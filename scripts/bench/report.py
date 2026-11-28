@@ -86,6 +86,9 @@ def other_systems(loads):
             f"| {med(w, 'find-100mb', 'find_ms')} | {med(w, 'type-50mb', 'ui_ms_p95')} "
             f"| {med(w, 'open-100mb', 'peak_rss_mib')} |"
         )
+    for name, w in sorted(latest.items()):
+        if w["machine"].get("note") and w.get("note"):
+            out += ["", f"{name}: {w['note']}"]
     out += ["", "Results: `bench/results/*-workloads-*.json`. The virtual machines are set up as in docs/TESTING.md (\"Virtual machines\").", ""]
     return out
 
@@ -264,8 +267,8 @@ def main():
         "  throwaway CI runners, so no third-party program is installed on a",
         "  developer's own machine.",
         "- Large files, typing latency and search speed in other editors (Text³'s",
-        "  own are above), and the large-file workloads on Windows outside CI",
-        "  (a Windows 11 virtual machine is being set up).",
+        "  own are above), and the large-file workloads on Windows hardware",
+        "  outside a virtual machine.",
         "",
     ]
     OUT.write_text("\n".join(md), encoding="utf-8")

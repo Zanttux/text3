@@ -53,6 +53,21 @@ ssh -p 2222 -i $K text3@127.0.0.1 'mkdir -p text3 && tar xzf src.tgz -C text3 &&
 
 **Text3 Windows 11** (aarch64, 4 cores, 8 GB, 64 GB disk, TPM, UEFI)
 - Installer: the official Windows 11 ARM64 ISO from microsoft.com (26H2,
-  English, SHA-256 checked against Microsoft's list). Installing it means
-  accepting Microsoft's license, which is the owner's decision; it runs
-  unactivated (no product key), which is enough for testing.
+  English, SHA-256 checked against Microsoft's list). The owner accepted
+  the Windows license for this VM on 2026-11-28. Unactivated (Microsoft's
+  generic Pro install key), local account `text3` without a password.
+- Unattended: `~/VMs/text3/winseed.iso` holds `autounattend.xml`,
+  `setup.ps1`, UTM's guest tools (network and display drivers) and the
+  VM key. At first boot press a key for "boot from CD" (a missed prompt
+  ends in the UEFI shell: restart the VM).
+- Network: emulated (NAT), host 127.0.0.1:2223 → guest 22 (OpenSSH,
+  PowerShell as the shell).
+- Build: open-source toolchain only (no Visual Studio license): Rust
+  `aarch64-pc-windows-gnullvm` host toolchain plus llvm-mingw (ucrt,
+  aarch64) in `C:\llvm-mingw-*`; Python embeddable zip in `C:\python`.
+- GUI runs need the desktop session, not SSH: run them as a scheduled
+  task (`schtasks /create ... /ru text3 /it /rl highest`, then `/run`),
+  writing results under `%USERPROFILE%`.
+- Memory is slow in this VM (touching 400 MB takes about 280 ms), which
+  dominates opening large files; compare Windows VM numbers with each
+  other, not with the Mac.

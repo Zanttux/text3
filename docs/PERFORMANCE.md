@@ -52,7 +52,10 @@ The same full set on each system, medians in ms (memory in MiB).
 | System | Open 100 MB | Log 1 GiB indexed / filtered | Find 100 MB | Typing app p95 | Peak memory, open 100 MB |
 |---|---|---|---|---|---|
 | Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa) (commit `c97bee1`) | 201 | 446 / 973 | 40 | 0.4 | 367 |
+| Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on (commit `303212b`) | 671 | 1,298 / 1,900 | 71 | 1.2 | 269 |
 | Apple M5, 24 GB, macOS-27.2.1 (commit `0444bfd`) | 192 | 413 / 967 | 60 | 5.3 | 420 |
+
+Windows: In this VM, reading a 100 MB file takes about 50 ms but allocating and touching 400 MB of memory takes about 280 ms (page faults through the hypervisor), and open-100mb varied from 386 to 1090 ms between runs; a run with a Defender exclusion for the test folder was no faster. Opening 100 MB is therefore dominated by the VM's memory cost here and is over the local budget (670 vs 600 ms); native Windows hardware is expected to be faster.
 
 Results: `bench/results/*-workloads-*.json`. The virtual machines are set up as in docs/TESTING.md ("Virtual machines").
 
@@ -69,5 +72,5 @@ results file here, so the history accumulates with the code.
   throwaway CI runners, so no third-party program is installed on a
   developer's own machine.
 - Large files, typing latency and search speed in other editors (Text³'s
-  own are above), and the large-file workloads on Windows outside CI
-  (a Windows 11 virtual machine is being set up).
+  own are above), and the large-file workloads on Windows hardware
+  outside a virtual machine.

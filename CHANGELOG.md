@@ -23,6 +23,10 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 - Large-file workloads measured on Ubuntu 24.04 ARM64 in a UTM virtual
   machine too, with a per-system table in docs/PERFORMANCE.md; the VM
   setup is in docs/TESTING.md (#206).
+- Large-file workloads measured on Windows 11 ARM64 in a UTM virtual
+  machine (native build with an open-source toolchain); all within the
+  budgets except opening 100 MB, which the VM's slow memory dominates
+  (#206).
 
 ### Fixed
 - Linux .deb: list the libraries the window system loads at run time
