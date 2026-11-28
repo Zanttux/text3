@@ -1,0 +1,46 @@
+Text³ este un editor de text nativ pentru text de zi cu zi, cod, fișiere de configurare, Markdown și date. Este scris în Rust, se deschide rapid și funcționează complet offline.
+
+Această versiune din App Store are aceleași funcții ca descărcarea gratuită. Text³ este open source sub licența Mozilla Public License 2.0, iar cumpărarea lui de aici îi susține dezvoltarea și aduce actualizări prin App Store.
+
+EDITARE
+• File (reordonare, fixare, închiderea celorlalte) și editor împărțit
+• Cursoare multiple, selecție pe coloane, Selectează următoarea apariție
+• Anulare și refacere, indentare automată, comentarii de linie, potrivirea parantezelor
+• Macrocomenzi de tastatură, încadrare cuvinte, plierea codului
+• Salt la linia, Salt la titlu, paleta de comenzi și Salt la orice
+• Comenzi rapide de la tastatură configurabile, cu o presetare Notepad++
+
+CĂUTARE ȘI ÎNLOCUIRE
+• Expresii regulate, opțiuni pentru cuvânt întreg și majuscule/minuscule
+• O previzualizare înainte de Înlocuiește tot
+
+FIȘIERELE TALE RĂMÂN INTACTE
+• Fișierele nemodificate sunt salvate octet cu octet; terminațiile de linie și codificările sunt păstrate
+• Salvările sunt atomice, iar Text³ nu suprascrie un fișier modificat de alt program
+• Textul nesalvat supraviețuiește unei închideri neașteptate și revine la următoarea pornire
+• Istoricul local păstrează versiunile salvate anterior pe Mac-ul tău, ca să le poți restaura
+• UTF-8, UTF-16 și codificări vechi precum Windows-1252 și Shift_JIS
+
+MARKDOWN
+• Sursă, împărțit și previzualizare, cu tabele, liste de sarcini, blocuri de cod colorate și imagini locale
+• Diagrame Mermaid de flux, de secvență, de stare și de clase, desenate nativ
+• O schiță a titlurilor
+• Nimic dintr-un document nu rulează și nu se încarcă din rețea
+
+DATE ȘI JURNALE
+• Evidențierea sintaxei pentru 22 de limbaje
+• Validare, formatare și minimizare JSON, păstrând numerele și cheile așa cum au fost scrise
+• Arbori JSON, XML și YAML editabili și o grilă CSV editabilă
+• Comparare alăturată cu altă filă, un fișier, versiunea salvată sau clipboardul
+• Instrumente de text: sortare, eliminarea duplicatelor, schimbarea majusculelor, conversia terminațiilor de linie
+• Un vizualizator de jurnale pentru fișiere de orice dimensiune, cu culori pe niveluri, filtrare și mod de urmărire
+
+CONFORT
+• Teme deschise, întunecate și cu contrast ridicat, zoom și fontul ales de tine
+• Restaurarea sesiunii și meniuri macOS native
+• Interfața este disponibilă în 26 de limbi
+
+CONFIDENȚIALITATE
+Text³ funcționează offline. Nu are cont, reclame sau telemetrie, iar această versiune nu face deloc conexiuni la rețea. Fișierele tale nu părăsesc niciodată Mac-ul tău.
+
+Text³ este dezvoltat public. Claude, un model AI creat de Anthropic, scrie codul sub îndrumarea fondatorului proiectului.

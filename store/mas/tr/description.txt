@@ -1,0 +1,46 @@
+Text³; günlük metinler, kod, yapılandırma dosyaları, Markdown ve veriler için yerel bir metin düzenleyicidir. Rust ile yazılmıştır, hızlı açılır ve tamamen çevrimdışı çalışır.
+
+Bu App Store sürümü, ücretsiz indirmeyle aynı özelliklere sahiptir. Text³, Mozilla Public License 2.0 kapsamında açık kaynaklıdır; buradan satın almak geliştirilmesini destekler ve güncellemeleri App Store üzerinden getirir.
+
+DÜZENLEME
+• Sekmeler (yeniden sıralama, sabitleme, diğerlerini kapatma) ve bölünmüş düzenleyici
+• Çoklu imleç, sütun seçimi, Sonraki Eşleşmeyi Seç
+• Geri alma ve yineleme, otomatik girinti, satır yorumları, ayraç eşleştirme
+• Klavye makroları, sözcük kaydırma, kod daraltma
+• Satıra Git, Başlığa Git, komut paleti ve Herhangi Bir Yere Git
+• Notepad++ ön ayarı da içeren yapılandırılabilir klavye kısayolları
+
+BUL VE DEĞİŞTİR
+• Normal ifadeler, tam sözcük ve büyük/küçük harf seçenekleri
+• Tümünü Değiştir öncesinde önizleme
+
+DOSYALARINIZ BOZULMADAN KALIR
+• Değiştirilmemiş dosyalar bayt bayt kaydedilir; satır sonları ve kodlamalar korunur
+• Kaydetme atomiktir ve Text³, başka bir programın değiştirdiği bir dosyanın üzerine yazmaz
+• Kaydedilmemiş metin bir çökmeden sonra korunur ve bir sonraki açılışta geri gelir
+• Yerel geçmiş, önceki kaydedilmiş sürümleri geri yükleyebilmeniz için Mac'inizde saklar
+• UTF-8, UTF-16 ve Windows-1252 ile Shift_JIS gibi eski kodlamalar
+
+MARKDOWN
+• Kaynak, bölünmüş görünüm ve önizleme; tablolar, görev listeleri, renkli kod blokları ve yerel görsellerle
+• Yerel olarak çizilen Mermaid akış şemaları, sıra, durum ve sınıf diyagramları
+• Başlıkların ana hattı
+• Bir belgedeki hiçbir şey çalıştırılmaz veya ağdan yüklenmez
+
+VERİLER VE GÜNLÜKLER
+• 22 dil için sözdizimi vurgulama
+• JSON doğrulama, biçimlendirme ve küçültme; sayılar ve anahtarlar yazıldığı gibi korunur
+• Düzenlenebilir JSON, XML ve YAML ağaçları ile düzenlenebilir bir CSV tablosu
+• Başka bir sekme, bir dosya, kaydedilmiş sürüm veya panoyla yan yana karşılaştırma
+• Metin araçları: sıralama, yinelenenleri kaldırma, büyük/küçük harf değiştirme, satır sonlarını dönüştürme
+• Her boyutta dosya için düzey renkleri, filtreleme ve takip moduna sahip bir günlük görüntüleyici
+
+KONFOR
+• Açık, koyu ve yüksek karşıtlıklı temalar, yakınlaştırma ve dilediğiniz yazı tipi
+• Oturum geri yükleme ve yerel macOS menüleri
+• Arayüz 26 dilde kullanılabilir
+
+GİZLİLİK
+Text³ çevrimdışı çalışır. Hesap, reklam ve telemetri yoktur; bu sürüm hiçbir ağ bağlantısı kurmaz. Dosyalarınız Mac'inizden asla çıkmaz.
+
+Text³ açık bir şekilde geliştirilir. Kodu, projenin kurucusunun yönetiminde Anthropic'in bir yapay zekâ modeli olan Claude yazar.

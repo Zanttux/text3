@@ -1,0 +1,1 @@
+Trình soạn thảo gốc, mã nguồn mở cho văn bản, mã, Markdown và dữ liệu. Hoạt động ngoại tuyến, không cần tài khoản và không thu thập dữ liệu.

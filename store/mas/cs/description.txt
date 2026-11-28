@@ -1,0 +1,46 @@
+Text³ je nativní textový editor pro běžný text, kód, konfigurační soubory, Markdown a data. Je napsaný v Rustu, rychle se otevírá a funguje zcela offline.
+
+Tato verze z App Storu má stejné funkce jako bezplatná verze ke stažení. Text³ je open source pod licencí Mozilla Public License 2.0; nákupem zde podpoříte jeho vývoj a aktualizace dostanete přes App Store.
+
+ÚPRAVY
+• Karty (změna pořadí, připnutí, zavření ostatních) a rozdělený editor
+• Více kurzorů, sloupcový výběr, Vybrat další výskyt
+• Zpět a znovu, automatické odsazení, řádkové komentáře, párování závorek
+• Klávesová makra, zalamování řádků, sbalování kódu
+• Přejít na řádek, Přejít na nadpis, paleta příkazů a Přejít kamkoli
+• Nastavitelné klávesové zkratky s předvolbou Notepad++
+
+NAJÍT A NAHRADIT
+• Regulární výrazy, volby pro celá slova a velikost písmen
+• Náhled před Nahradit vše
+
+VAŠE SOUBORY ZŮSTANOU NEPORUŠENÉ
+• Nezměněné soubory se ukládají bajt po bajtu; konce řádků a kódování se zachovají
+• Ukládání je atomické a Text³ nepřepíše soubor, který změnil jiný program
+• Neuložený text přežije pád aplikace a vrátí se při dalším spuštění
+• Místní historie uchovává dřívější uložené verze na vašem Macu, abyste je mohli obnovit
+• UTF-8, UTF-16 a starší kódování jako Windows-1252 a Shift_JIS
+
+MARKDOWN
+• Zdroj, rozdělené zobrazení a náhled, s tabulkami, seznamy úkolů, barevnými bloky kódu a místními obrázky
+• Vývojové diagramy Mermaid, sekvenční, stavové a třídní diagramy, vykreslené nativně
+• Osnova nadpisů
+• Nic v dokumentu se nespouští ani nenačítá ze sítě
+
+DATA A PROTOKOLY
+• Zvýrazňování syntaxe pro 22 jazyků
+• Ověření, formátování a minifikace JSON se zachováním čísel a klíčů tak, jak jsou zapsány
+• Upravitelné stromy JSON, XML a YAML a upravitelná mřížka CSV
+• Porovnání vedle sebe s jinou kartou, souborem, uloženou verzí nebo schránkou
+• Textové nástroje: řazení, odstranění duplicit, změna velikosti písmen, převod konců řádků
+• Prohlížeč protokolů pro soubory libovolné velikosti, s barvami podle úrovně, filtrováním a režimem sledování
+
+POHODLÍ
+• Světlý, tmavý a vysoce kontrastní motiv, zvětšení a písmo dle vašeho výběru
+• Obnovení relace a nativní nabídky macOS
+• Rozhraní je dostupné ve 26 jazycích
+
+SOUKROMÍ
+Text³ funguje offline. Nemá účet, reklamy ani telemetrii a tato verze nenavazuje vůbec žádná síťová připojení. Vaše soubory nikdy neopustí váš Mac.
+
+Text³ se vyvíjí veřejně. Kód píše Claude, model umělé inteligence od společnosti Anthropic, pod vedením zakladatele projektu.

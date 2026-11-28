@@ -1,0 +1,1 @@
+Natiivi avoimen lähdekoodin editori tekstille, koodille, Markdownille ja datalle. Toimii ilman verkkoa, ei vaadi tiliä eikä kerää tietoja.

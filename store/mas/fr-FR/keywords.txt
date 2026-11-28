@@ -1,0 +1,1 @@
+éditeur,code,markdown,json,csv,yaml,xml,log,diff,comparer,regex,texte brut,syntaxe,notepad,mermaid

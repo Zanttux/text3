@@ -1,0 +1,1 @@
+düzenleyici,kod,markdown,json,csv,yaml,xml,günlük,log,diff,karşılaştır,regex,düz metin,sözdizimi

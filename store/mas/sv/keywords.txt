@@ -1,0 +1,1 @@
+textredigerare,kod,markdown,json,csv,yaml,xml,logg,diff,jämför,regex,ren text,syntax,notepad

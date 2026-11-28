@@ -47,13 +47,113 @@ Engineering (Claude):
    bookmark).
 4. ~~CI job for `v*` tags~~ (done: `package (Mac App Store)` in
    `.github/workflows/package.yml`, see "Uploading a build" below).
-5. Store listing texts in English and Finnish, screenshots from a real
-   build, privacy answers ("Data Not Collected"), age rating.
+5. ~~Store listing texts, screenshots, privacy answers, age rating~~
+   (done in the repository, #225: see "Store listing" below). Entering
+   them in App Store Connect is a manual step that remains; the privacy
+   and age-rating answers have no API.
+6. An in-app link to the privacy policy. App Review guideline 5.1.1(i)
+   asks for one inside the app, not only in the listing; today About
+   links only to the source code. Needs a UI change (G1, G7); #226.
 
 Owner decisions:
 - ~~**Price**~~ decided: 4.99 € (D31), one paid tier, no in-app
   purchases, every feature identical to the free download.
 - Submitting for review, once the build and listing are ready.
+
+## Store listing (#225)
+Texts for every interface language are in `store/mas/<code>/`, one folder
+per App Store Connect localization, in the folder layout of fastlane
+`deliver` (`name.txt`, `subtitle.txt`, `description.txt`, `keywords.txt`,
+`promotional_text.txt`, `release_notes.txt`). English is the source;
+Finnish is a draft by Claude; the other 24 are machine translations by
+Claude, accepted like the interface (D24) and open to corrections.
+`scripts/store/check_metadata.py` (in CI, job `cargo-deny`) checks that
+every interface language has a folder with every file and that each text
+is within the limits: name and subtitle 30 characters, keywords 100
+(comma-separated, no spaces), promotional text 170, description and
+release notes 4000.
+
+The listing describes the store build only: no update check, command-line
+registration or default-app offer, and no claim about folder search until
+item 3 works in the sandbox. Update `release_notes.txt` in all languages
+for each submitted version.
+
+### Languages
+All 26 interface languages have an App Store localization (Apple's list
+of locale shortcodes, checked 2026-11-28); none is missing.
+
+| Interface | App Store | | Interface | App Store |
+|---|---|---|---|---|
+| cs-CZ | `cs` Czech | | it-IT | `it` Italian |
+| da-DK | `da` Danish | | ja-JP | `ja` Japanese |
+| de-DE | `de-DE` German | | ko-KR | `ko` Korean |
+| el-GR | `el` Greek | | nb-NO | `no` Norwegian |
+| en-US | `en-US` English (U.S.), primary | | nl-NL | `nl-NL` Dutch |
+| es-ES | `es-ES` Spanish (Spain) | | pl-PL | `pl` Polish |
+| fi-FI | `fi` Finnish | | pt-BR | `pt-BR` Portuguese (Brazil) |
+| fr-FR | `fr-FR` French | | pt-PT | `pt-PT` Portuguese (Portugal) |
+| hu-HU | `hu` Hungarian | | ro-RO | `ro` Romanian |
+| id-ID | `id` Indonesian | | ru-RU | `ru` Russian |
+| sv-SE | `sv` Swedish | | tr-TR | `tr` Turkish |
+| uk-UA | `uk` Ukrainian | | vi-VN | `vi` Vietnamese |
+| zh-CN | `zh-Hans` Chinese (Simplified) | | zh-TW | `zh-Hant` Chinese (Traditional) |
+
+### Screenshots
+Six 2880×1800 screenshots per language (editor, Markdown preview, find,
+CSV grid, split editor, log viewer), taken from a real store-flavour
+build with the interface in that language:
+
+    TEXT3_CARGO_FEATURES=store sh scripts/macos-bundle.sh release
+    python3 scripts/screenshots/shoot.py --mas --all-locales   # about 20 minutes
+    python3 scripts/screenshots/shoot.py --mas --locale de-DE  # one language
+
+Needs a Retina screen of at least 1440×900 points and the Screen Recording
+and Accessibility permissions for the terminal; Text³ must stay frontmost
+while it runs. Output: `store/mas/<code>/screenshots/<n>-<scene>.png`.
+Only `en-US` and `fi` are kept in the repository (about 5 MB per language,
+so all 26 would add 130 MB); the others are ignored by git and made again
+before an upload. App Store Connect shows the primary language's
+screenshots for a localization that has none. The sample documents are
+English in every language; only the interface is translated. All 26 were
+taken successfully on 2026-11-28 (MacBook Pro, macOS 27.2, 5K display).
+
+### App Store Connect answers
+- **Category:** primary Developer Tools, secondary Productivity.
+- **Price:** 4.99 € (D31), no in-app purchases.
+- **App Privacy:** "Data Not Collected". The store build makes no network
+  connections (no network entitlement, no update check), has no account,
+  analytics, advertising or crash reporting service; settings, recovery
+  files and local history stay in the app's container on the Mac.
+- **Age rating:** every content question "None" or "No": no violence,
+  sexual content, profanity, drugs, gambling, horror or medical content;
+  no user-generated content, messaging or chat; no unrestricted web
+  access (links in Markdown open in the user's browser, and only on
+  request); no advertising, contests or parental controls. Expected
+  result: 4+.
+- **Encryption:** `ITSAppUsesNonExemptEncryption = false` (Info.plist).
+- **Copyright:** © 2026 Text³ contributors.
+- **URLs** (all answered 200 on 2026-11-28):
+  - Support: https://github.com/Zanttux/text3/issues
+  - Marketing: https://zanttux.github.io/text3/
+  - Privacy policy: https://github.com/Zanttux/text3/blob/main/PRIVACY.md
+- **Notes for Review:** no account or sign-in is needed. Open any text
+  file with File › Open; View › Markdown Source and Preview and View ›
+  Structured View show the main views. The app is open source
+  (MPL-2.0); the same features are in the free download.
+
+### Entering the listing (manual)
+Pushing the texts and screenshots from CI is not set up: it needs an App
+Store version in "Prepare for Submission" and a tool (fastlane `deliver`
+or the App Store Connect API) on the runner, and the privacy and age
+answers have no API anyway. Until then, for each version:
+1. App Store Connect › Text³ › the macOS version › each language
+   (add the 25 localizations once): paste the six texts from
+   `store/mas/<code>/` and upload the screenshots.
+2. Or locally, with fastlane installed and the API key from
+   `~/.config/text3-signing`: `fastlane deliver --metadata_path store/mas
+   --skip_binary_upload --skip_screenshots` (screenshots need the
+   `screenshots/<code>/` layout of fastlane, so upload them by hand).
+   Not tried yet.
 
 ## Uploading a build
 The `package (Mac App Store)` job in `.github/workflows/package.yml` runs

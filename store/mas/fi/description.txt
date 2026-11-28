@@ -1,0 +1,46 @@
+Text³ on natiivi tekstieditori arkiseen tekstiin, koodiin, asetustiedostoihin, Markdowniin ja dataan. Se on kirjoitettu Rustilla, avautuu nopeasti ja toimii kokonaan ilman verkkoa.
+
+Tässä App Store -versiossa on samat ominaisuudet kuin ilmaisessa latauksessa. Text³ on avointa lähdekoodia Mozilla Public License 2.0 -lisenssillä, ja täältä ostaminen tukee sen kehitystä ja tuo päivitykset App Storen kautta.
+
+MUOKKAUS
+• Välilehdet (järjestely, kiinnitys, muiden sulkeminen) ja jaettu editori
+• Useat kohdistimet, sarakevalinta, Valitse seuraava esiintymä
+• Kumoa ja tee uudelleen, automaattinen sisennys, rivikommentit, sulkeparien korostus
+• Näppäinmakrot, rivitys, koodin laskostus
+• Siirry riville, Siirry otsikkoon, komentopaletti ja Siirry mihin tahansa
+• Muokattavat pikanäppäimet ja Notepad++-esiasetus
+
+ETSI JA KORVAA
+• Säännölliset lausekkeet, kokonaisen sanan ja kirjainkoon valinnat
+• Esikatselu ennen Korvaa kaikki -toimintoa
+
+TIEDOSTOSI PYSYVÄT EHJINÄ
+• Muuttamattomat tiedostot tallennetaan tavu tavulta; rivinvaihdot ja merkistökoodaukset säilyvät
+• Tallennukset ovat atomisia, eikä Text³ korvaa tiedostoa, jota toinen ohjelma on muuttanut
+• Tallentamaton teksti säilyy kaatumisen yli ja palaa seuraavalla käynnistyskerralla
+• Paikallinen historia säilyttää aiemmat tallennetut versiot Macillasi, jotta voit palauttaa ne
+• UTF-8, UTF-16 ja vanhat merkistökoodaukset, kuten Windows-1252 ja Shift_JIS
+
+MARKDOWN
+• Lähde, jaettu näkymä ja esikatselu, taulukot, tehtävälistat, väritetyt koodilohkot ja paikalliset kuvat
+• Mermaid-vuokaaviot sekä sekvenssi-, tila- ja luokkakaaviot natiivisti piirrettyinä
+• Otsikoiden jäsennys
+• Mikään dokumentissa ei suoritu eikä lataudu verkosta
+
+DATA JA LOKIT
+• Syntaksikorostus 22 kielelle
+• JSONin tarkistus, muotoilu ja tiivistys niin, että luvut ja avaimet säilyvät kirjoitetussa muodossa
+• Muokattavat JSON-, XML- ja YAML-puut sekä muokattava CSV-taulukko
+• Rinnakkainen vertailu toiseen välilehteen, tiedostoon, tallennettuun versioon tai leikepöytään
+• Tekstityökalut: lajittelu, kaksoiskappaleiden poisto, kirjainkoon muutos, rivinvaihtojen muunnos
+• Lokikatselu minkä tahansa kokoisille tiedostoille, tasokohtaiset värit, suodatus ja seurantatila
+
+MUKAVUUS
+• Vaalea, tumma ja suuren kontrastin teema, zoomaus ja valitsemasi fontti
+• Istunnon palautus ja natiivit macOS-valikot
+• Käyttöliittymä on saatavilla 26 kielellä
+
+YKSITYISYYS
+Text³ toimii ilman verkkoa. Siinä ei ole tiliä, mainoksia eikä telemetriaa, eikä tämä versio muodosta lainkaan verkkoyhteyksiä. Tiedostosi eivät koskaan poistu Macistasi.
+
+Text³:a kehitetään avoimesti. Claude, Anthropicin tekoälymalli, kirjoittaa koodin projektin perustajan ohjauksessa.

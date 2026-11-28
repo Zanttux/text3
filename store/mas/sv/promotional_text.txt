@@ -1,0 +1,1 @@
+En inbyggd editor med öppen källkod för text, kod, Markdown och data. Fungerar offline, kräver inget konto och samlar inte in några data.

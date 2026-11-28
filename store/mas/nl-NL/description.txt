@@ -1,0 +1,46 @@
+Text³ is een native teksteditor voor alledaagse tekst, code, configuratiebestanden, Markdown en data. Hij is geschreven in Rust, opent snel en werkt volledig offline.
+
+Deze App Store-versie heeft dezelfde functies als de gratis download. Text³ is opensource onder de Mozilla Public License 2.0; door hem hier te kopen steun je de ontwikkeling en krijg je updates via de App Store.
+
+BEWERKEN
+• Tabbladen (volgorde wijzigen, vastmaken, andere sluiten) en een gesplitste editor
+• Meerdere cursors, kolomselectie, Selecteer volgende overeenkomst
+• Herstel en Opnieuw, automatisch inspringen, regelcommentaar, bijpassende haakjes
+• Toetsenbordmacro's, automatische terugloop, code invouwen
+• Ga naar regel, Ga naar kop, een opdrachtpalet en Ga naar alles
+• Instelbare toetscombinaties, met een Notepad++-voorinstelling
+
+ZOEKEN EN VERVANGEN
+• Reguliere expressies, opties voor heel woord en hoofdlettergevoeligheid
+• Een voorvertoning vóór Vervang alles
+
+JE BESTANDEN BLIJVEN INTACT
+• Ongewijzigde bestanden worden byte voor byte opgeslagen; regeleinden en coderingen blijven behouden
+• Opslaan gebeurt atomair, en Text³ overschrijft geen bestand dat een ander programma heeft gewijzigd
+• Niet-opgeslagen tekst overleeft een crash en komt terug bij de volgende start
+• Lokale geschiedenis bewaart eerder opgeslagen versies op je Mac, zodat je ze kunt terugzetten
+• UTF-8, UTF-16 en oudere coderingen zoals Windows-1252 en Shift_JIS
+
+MARKDOWN
+• Bron, gesplitst en voorvertoning, met tabellen, takenlijsten, gekleurde codeblokken en lokale afbeeldingen
+• Mermaid-stroomdiagrammen, sequentie-, toestands- en klassendiagrammen, native getekend
+• Een overzicht van de koppen
+• Niets in een document wordt uitgevoerd of van het netwerk geladen
+
+DATA EN LOGS
+• Syntaxiskleuring voor 22 talen
+• JSON valideren, formatteren en minimaliseren, met getallen en sleutels zoals ze geschreven zijn
+• Bewerkbare JSON-, XML- en YAML-bomen en een bewerkbaar CSV-raster
+• Vergelijking naast elkaar met een ander tabblad, een bestand, de opgeslagen versie of het klembord
+• Teksthulpmiddelen: sorteren, duplicaten verwijderen, hoofdletters wijzigen, regeleinden omzetten
+• Een logviewer voor bestanden van elke grootte, met kleuren per niveau, filteren en volgmodus
+
+GEMAK
+• Lichte, donkere en hoog-contrastthema's, zoom en een lettertype naar keuze
+• Sessieherstel en native macOS-menu's
+• De interface is beschikbaar in 26 talen
+
+PRIVACY
+Text³ werkt offline. Er is geen account, er zijn geen advertenties en er is geen telemetrie, en deze versie maakt helemaal geen netwerkverbindingen. Je bestanden verlaten je Mac nooit.
+
+Text³ wordt in het openbaar ontwikkeld. Claude, een AI-model van Anthropic, schrijft de code onder leiding van de oprichter van het project.

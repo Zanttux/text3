@@ -1,0 +1,1 @@
+szövegszerkesztő,kód,markdown,json,csv,yaml,xml,napló,diff,összehasonlítás,regex,szintaxis,notepad

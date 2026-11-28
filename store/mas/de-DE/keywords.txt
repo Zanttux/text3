@@ -1,0 +1,1 @@
+Texteditor,Code,Markdown,JSON,CSV,YAML,XML,Log,Diff,Vergleich,Regex,Klartext,Syntax,Notepad,Mermaid

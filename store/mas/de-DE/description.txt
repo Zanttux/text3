@@ -1,0 +1,46 @@
+Text³ ist ein nativer Texteditor für alltägliche Texte, Code, Konfigurationsdateien, Markdown und Daten. Er ist in Rust geschrieben, startet schnell und funktioniert vollständig offline.
+
+Diese App-Store-Version hat dieselben Funktionen wie der kostenlose Download. Text³ ist Open Source unter der Mozilla Public License 2.0; ein Kauf hier unterstützt die Entwicklung und bringt Updates über den App Store.
+
+BEARBEITEN
+• Tabs (neu anordnen, anheften, andere schließen) und ein geteilter Editor
+• Mehrere Cursor, Spaltenauswahl, Nächstes Vorkommen auswählen
+• Rückgängig und Wiederholen, automatische Einrückung, Zeilenkommentare, Klammerpaare
+• Tastaturmakros, Zeilenumbruch, Code einklappen
+• Gehe zu Zeile, Gehe zu Überschrift, eine Befehlspalette und Gehe zu beliebigem Ziel
+• Anpassbare Tastenkürzel, mit einer Notepad++-Vorlage
+
+SUCHEN UND ERSETZEN
+• Reguläre Ausdrücke, Optionen für ganzes Wort und Groß-/Kleinschreibung
+• Eine Vorschau vor Alle ersetzen
+
+IHRE DATEIEN BLEIBEN UNVERSEHRT
+• Unveränderte Dateien werden Byte für Byte gespeichert; Zeilenenden und Kodierungen bleiben erhalten
+• Speichern ist atomar, und Text³ überschreibt keine Datei, die ein anderes Programm geändert hat
+• Nicht gespeicherter Text übersteht einen Absturz und ist beim nächsten Start wieder da
+• Der lokale Verlauf bewahrt frühere gespeicherte Versionen auf Ihrem Mac auf, damit Sie sie wiederherstellen können
+• UTF-8, UTF-16 und ältere Kodierungen wie Windows-1252 und Shift_JIS
+
+MARKDOWN
+• Quelltext, geteilte Ansicht und Vorschau, mit Tabellen, Aufgabenlisten, farbigen Codeblöcken und lokalen Bildern
+• Mermaid-Flussdiagramme, Sequenz-, Zustands- und Klassendiagramme, nativ gezeichnet
+• Eine Gliederung der Überschriften
+• Nichts in einem Dokument wird ausgeführt oder aus dem Netz geladen
+
+DATEN UND PROTOKOLLE
+• Syntaxhervorhebung für 22 Sprachen
+• JSON prüfen, formatieren und minimieren, wobei Zahlen und Schlüssel wie geschrieben bleiben
+• Bearbeitbare JSON-, XML- und YAML-Bäume und ein bearbeitbares CSV-Raster
+• Vergleich nebeneinander mit einem anderen Tab, einer Datei, der gespeicherten Version oder der Zwischenablage
+• Textwerkzeuge: sortieren, Duplikate entfernen, Groß-/Kleinschreibung ändern, Zeilenenden umwandeln
+• Eine Protokollanzeige für Dateien jeder Größe, mit Farben je Stufe, Filtern und Folgen-Modus
+
+KOMFORT
+• Helle, dunkle und kontrastreiche Designs, Zoom und eine Schrift Ihrer Wahl
+• Wiederherstellung der Sitzung und native macOS-Menüs
+• Die Oberfläche ist in 26 Sprachen verfügbar
+
+DATENSCHUTZ
+Text³ funktioniert offline. Es gibt kein Konto, keine Werbung und keine Telemetrie, und diese Version baut überhaupt keine Netzwerkverbindungen auf. Ihre Dateien verlassen nie Ihren Mac.
+
+Text³ wird öffentlich entwickelt. Claude, ein KI-Modell von Anthropic, schreibt den Code unter der Leitung des Projektgründers.

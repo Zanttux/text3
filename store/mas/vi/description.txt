@@ -1,0 +1,46 @@
+Text³ là trình soạn thảo văn bản gốc dành cho văn bản hằng ngày, mã, tệp cấu hình, Markdown và dữ liệu. Ứng dụng được viết bằng Rust, mở nhanh và hoạt động hoàn toàn ngoại tuyến.
+
+Phiên bản App Store này có cùng tính năng với bản tải xuống miễn phí. Text³ là mã nguồn mở theo giấy phép Mozilla Public License 2.0, và việc mua tại đây hỗ trợ quá trình phát triển và mang lại bản cập nhật qua App Store.
+
+CHỈNH SỬA
+• Thẻ (sắp xếp lại, ghim, đóng các thẻ khác) và trình soạn thảo chia đôi
+• Nhiều con trỏ, chọn theo cột, Chọn lần xuất hiện tiếp theo
+• Hoàn tác và làm lại, thụt lề tự động, chú thích dòng, khớp dấu ngoặc
+• Macro bàn phím, ngắt dòng tự động, thu gọn mã
+• Đi tới dòng, Đi tới tiêu đề, bảng lệnh và Đi tới bất cứ đâu
+• Phím tắt có thể tùy chỉnh, kèm bộ thiết lập sẵn kiểu Notepad++
+
+TÌM VÀ THAY THẾ
+• Biểu thức chính quy, tùy chọn nguyên từ và phân biệt chữ hoa/thường
+• Xem trước trước khi Thay thế tất cả
+
+TỆP CỦA BẠN ĐƯỢC GIỮ NGUYÊN
+• Tệp không thay đổi được lưu đúng từng byte; ký tự xuống dòng và bảng mã được giữ nguyên
+• Việc lưu là nguyên tử, và Text³ sẽ không ghi đè tệp mà chương trình khác đã thay đổi
+• Văn bản chưa lưu vẫn còn sau sự cố và quay lại ở lần khởi động tiếp theo
+• Lịch sử cục bộ giữ các phiên bản đã lưu trước đó trên máy Mac của bạn để bạn có thể khôi phục
+• UTF-8, UTF-16 và các bảng mã cũ như Windows-1252 và Shift_JIS
+
+MARKDOWN
+• Mã nguồn, chia đôi và xem trước, với bảng, danh sách công việc, khối mã có màu và hình ảnh cục bộ
+• Lưu đồ, sơ đồ tuần tự, trạng thái và lớp Mermaid, được vẽ gốc
+• Dàn ý các tiêu đề
+• Không có gì trong tài liệu được chạy hoặc tải từ mạng
+
+DỮ LIỆU VÀ NHẬT KÝ
+• Tô sáng cú pháp cho 22 ngôn ngữ
+• Kiểm tra, định dạng và rút gọn JSON, giữ nguyên số và khóa như khi viết
+• Cây JSON, XML và YAML có thể chỉnh sửa và lưới CSV có thể chỉnh sửa
+• So sánh song song với thẻ khác, một tệp, phiên bản đã lưu hoặc bảng nhớ tạm
+• Công cụ văn bản: sắp xếp, xóa dòng trùng lặp, đổi chữ hoa/thường, chuyển đổi ký tự xuống dòng
+• Trình xem nhật ký cho tệp ở mọi kích thước, với màu theo mức, bộ lọc và chế độ theo dõi
+
+TIỆN NGHI
+• Chủ đề sáng, tối và tương phản cao, thu phóng và phông chữ tùy chọn
+• Khôi phục phiên làm việc và menu macOS gốc
+• Giao diện có sẵn bằng 26 ngôn ngữ
+
+QUYỀN RIÊNG TƯ
+Text³ hoạt động ngoại tuyến. Ứng dụng không có tài khoản, không quảng cáo và không đo từ xa, và phiên bản này hoàn toàn không tạo kết nối mạng nào. Tệp của bạn không bao giờ rời khỏi máy Mac.
+
+Text³ được phát triển công khai. Claude, một mô hình AI của Anthropic, viết mã dưới sự chỉ đạo của người sáng lập dự án.

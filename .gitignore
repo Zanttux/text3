@@ -16,3 +16,9 @@
 *.keychain-db
 AuthKey_*
 *.notarize.zip
+# Mac App Store screenshots: only en-US and fi are kept in the repository
+# (about 5 MB per language); the others are made before an upload with
+# scripts/screenshots/shoot.py --mas --all-locales (docs/APP_STORE.md).
+/store/mas/*/screenshots/
+!/store/mas/en-US/screenshots/
+!/store/mas/fi/screenshots/

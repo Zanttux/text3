@@ -1,0 +1,46 @@
+Text³ is a native text editor for everyday text, code, configuration files, Markdown and data. It is written in Rust, opens quickly and works entirely offline.
+
+This App Store version has the same features as the free download. Text³ is open source under the Mozilla Public License 2.0, and buying it here supports its development and brings updates through the App Store.
+
+EDITING
+• Tabs (reorder, pin, close others) and a split editor
+• Multiple cursors, column selection, Select Next Occurrence
+• Undo and redo, automatic indentation, line comments, bracket matching
+• Keyboard macros, word wrap, code folding
+• Go to Line, Go to Heading, a command palette and Goto Anything
+• Configurable keyboard shortcuts, with a Notepad++ preset
+
+FIND AND REPLACE
+• Regular expressions, whole word and case options
+• A preview before Replace All
+
+YOUR FILES STAY INTACT
+• Unchanged files are saved byte for byte; line endings and encodings are kept
+• Saves are atomic, and Text³ will not overwrite a file another program changed
+• Unsaved text survives a crash and comes back on the next launch
+• Local history keeps earlier saved versions on your Mac so you can restore them
+• UTF-8, UTF-16 and legacy encodings such as Windows-1252 and Shift_JIS
+
+MARKDOWN
+• Source, split and preview, with tables, task lists, coloured code blocks and local images
+• Mermaid flowcharts, sequence, state and class diagrams, drawn natively
+• An outline of the headings
+• Nothing in a document runs or loads from the network
+
+DATA AND LOGS
+• Syntax highlighting for 22 languages
+• JSON validate, format and minify, keeping numbers and keys as written
+• Editable JSON, XML and YAML trees and an editable CSV grid
+• Side-by-side comparison with another tab, a file, the saved version or the clipboard
+• Text tools: sort, remove duplicates, change case, convert line endings
+• A log viewer for files of any size, with level colours, filtering and follow mode
+
+COMFORT
+• Light, dark and high-contrast themes, zoom and your choice of font
+• Session restore and native macOS menus
+• The interface is available in 26 languages
+
+PRIVACY
+Text³ works offline. It has no account, no ads and no telemetry, and this version makes no network connections at all. Your files never leave your Mac.
+
+Text³ is developed in public. Claude, an AI model by Anthropic, writes the code under the direction of the project's founder.

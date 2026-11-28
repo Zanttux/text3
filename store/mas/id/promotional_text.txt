@@ -1,0 +1,1 @@
+Editor native dan sumber terbuka untuk teks, kode, Markdown, dan data. Bekerja offline, tanpa akun, dan tidak mengumpulkan data.

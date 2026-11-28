@@ -1,0 +1,46 @@
+Text³ adalah editor teks native untuk teks sehari-hari, kode, berkas konfigurasi, Markdown, dan data. Ditulis dengan Rust, cepat dibuka, dan bekerja sepenuhnya offline.
+
+Versi App Store ini memiliki fitur yang sama dengan unduhan gratis. Text³ adalah sumber terbuka di bawah Mozilla Public License 2.0, dan membelinya di sini mendukung pengembangannya serta menghadirkan pembaruan melalui App Store.
+
+PENYUNTINGAN
+• Tab (ubah urutan, sematkan, tutup tab lain) dan editor terbagi
+• Banyak kursor, pemilihan kolom, Pilih Kemunculan Berikutnya
+• Urungkan dan ulangi, indentasi otomatis, komentar baris, pencocokan tanda kurung
+• Makro keyboard, bungkus kata, pelipatan kode
+• Ke Baris, Ke Judul, palet perintah, dan Ke Mana Saja
+• Pintasan keyboard yang dapat diatur, dengan preset Notepad++
+
+CARI DAN GANTI
+• Ekspresi reguler, opsi seluruh kata dan huruf besar/kecil
+• Pratinjau sebelum Ganti Semua
+
+BERKAS ANDA TETAP UTUH
+• Berkas yang tidak diubah disimpan byte demi byte; akhir baris dan pengodean dipertahankan
+• Penyimpanan bersifat atomik, dan Text³ tidak akan menimpa berkas yang telah diubah program lain
+• Teks yang belum disimpan tetap aman saat terjadi crash dan kembali saat aplikasi dibuka berikutnya
+• Riwayat lokal menyimpan versi tersimpan sebelumnya di Mac Anda agar dapat dipulihkan
+• UTF-8, UTF-16, dan pengodean lama seperti Windows-1252 dan Shift_JIS
+
+MARKDOWN
+• Sumber, tampilan terbagi, dan pratinjau, dengan tabel, daftar tugas, blok kode berwarna, dan gambar lokal
+• Diagram alir, urutan, status, dan kelas Mermaid, digambar secara native
+• Kerangka judul
+• Tidak ada isi dokumen yang dijalankan atau dimuat dari jaringan
+
+DATA DAN LOG
+• Penyorotan sintaks untuk 22 bahasa
+• Validasi, format, dan perkecil JSON, dengan angka dan kunci tetap seperti yang ditulis
+• Pohon JSON, XML, dan YAML yang dapat diedit serta kisi CSV yang dapat diedit
+• Perbandingan berdampingan dengan tab lain, berkas, versi tersimpan, atau papan klip
+• Alat teks: urutkan, hapus duplikat, ubah huruf besar/kecil, konversi akhir baris
+• Penampil log untuk berkas berukuran berapa pun, dengan warna per level, penyaringan, dan mode ikuti
+
+KENYAMANAN
+• Tema terang, gelap, dan kontras tinggi, zoom, dan font pilihan Anda
+• Pemulihan sesi dan menu macOS native
+• Antarmuka tersedia dalam 26 bahasa
+
+PRIVASI
+Text³ bekerja offline. Tidak ada akun, iklan, maupun telemetri, dan versi ini sama sekali tidak membuat koneksi jaringan. Berkas Anda tidak pernah meninggalkan Mac Anda.
+
+Text³ dikembangkan secara terbuka. Claude, model AI buatan Anthropic, menulis kodenya di bawah arahan pendiri proyek.

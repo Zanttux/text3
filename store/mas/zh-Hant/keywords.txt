@@ -1,0 +1,1 @@
+編輯器,文字編輯器,程式碼,markdown,json,csv,yaml,xml,記錄檔,log,diff,比較,規則運算式,純文字,語法,記事本,mermaid

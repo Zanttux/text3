@@ -1,0 +1,1 @@
+editor,cod,markdown,json,csv,yaml,xml,jurnal,diff,comparare,regex,text simplu,sintaxă,notepad

@@ -1,0 +1,1 @@
+Nativní open source editor pro text, kód, Markdown a data. Funguje offline, nepotřebuje účet a nesbírá žádná data.

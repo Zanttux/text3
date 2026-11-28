@@ -1,0 +1,1 @@
+Un editor nativ, open source, pentru text, cod, Markdown și date. Funcționează offline, nu necesită cont și nu colectează date.

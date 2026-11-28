@@ -1,0 +1,1 @@
+편집기,에디터,코드,markdown,json,csv,yaml,xml,로그,diff,비교,정규식,일반 텍스트,구문,메모장,mermaid

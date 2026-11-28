@@ -1,0 +1,1 @@
+редактор,код,markdown,json,csv,yaml,xml,журнал,лог,diff,порівняння,regex,текст,синтаксис,notepad
