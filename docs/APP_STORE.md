@@ -45,17 +45,39 @@ Engineering (Claude):
 2. ~~Show in Finder through NSWorkspace~~ (done).
 3. Find in Folder and Goto Anything on a folder the user chose (folder
    bookmark).
-4. CI job for `v*` tags: build the store package and upload it to App Store
-   Connect with the API key (secrets in the `signing` environment); review
-   submission stays a manual step.
+4. ~~CI job for `v*` tags~~ (done: `package (Mac App Store)` in
+   `.github/workflows/package.yml`, see "Uploading a build" below).
 5. Store listing texts in English and Finnish, screenshots from a real
    build, privacy answers ("Data Not Collected"), age rating.
 
 Owner decisions:
-- **Price** (reserved: a financial decision). Proposal: one paid tier,
-  for example 4.99 €, no in-app purchases, every feature identical to the
-  free download.
+- ~~**Price**~~ decided: 4.99 € (D31), one paid tier, no in-app
+  purchases, every feature identical to the free download.
 - Submitting for review, once the build and listing are ready.
+
+## Uploading a build
+The `package (Mac App Store)` job in `.github/workflows/package.yml` runs
+in the `signing` environment, never for pull requests or pushes to main:
+- **Push a `v*` tag:** it builds and signs the package with
+  `scripts/package-mas.sh` and uploads it to App Store Connect
+  (`xcrun altool --upload-app` with the API key). The build then appears
+  in App Store Connect › Text³ › TestFlight/builds after Apple processes
+  it; choosing it for a version and submitting for review stays manual.
+- **Dry run:** Actions › Package › Run workflow (on `main`). Same build
+  and signature, then `xcrun altool --validate-app` instead of the upload:
+  Apple checks the package, nothing is stored.
+
+The build number (`CFBundleVersion`) is the workflow run number, so every
+upload is new and higher. Secrets used: `MAS_APP_CERT_P12`,
+`MAS_INSTALLER_CERT_P12`, `MAS_PROVISIONING_PROFILE`, `APPLE_TEAM_ID`,
+`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, and
+`MACOS_CERT_PASSWORD`, which is assumed to be the password of both store
+`.p12` files too (the import fails at once if it is not). They live in a
+temporary keychain and `$RUNNER_TEMP` files removed at the end of the job.
+The package is not kept as an artifact.
+
+Not verified yet: the real upload and validation run only on GitHub; the
+first `v*` tag (or a dry run) is the first test.
 
 ## Secrets
 Keys and certificates live only in `~/.config/text3-signing` on the

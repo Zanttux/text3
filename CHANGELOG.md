@@ -39,6 +39,10 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   with an empty config and sample files (#205).
 
 ### Added
+- Release builds: a `v*` tag also builds the Mac App Store package,
+  signs it and uploads it to App Store Connect; a manual run of the
+  Package workflow only validates it with Apple. Submitting for review
+  stays manual (#79).
 - Page Up and Page Down move every caret one screen (one row less, so a
   row stays in view), keeping the column, and the view scrolls with the
   caret; wrapped rows count as rows and folded lines are skipped. Shift

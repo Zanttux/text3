@@ -62,8 +62,11 @@ are cross-platform verification and release readiness.
   files, session restore and hot exit (`text3_app::bookmarks`,
   `text3_platform::{bookmark, open_bookmark}`; verified with a sandboxed
   build: the file reopens after restart with the bookmark and is dropped
-  without it). Open: folder bookmarks for Find in Folder, CI upload job,
-  listing; owner decides the price.
+  without it). CI job `package (Mac App Store)`: `v*` tags
+  build, sign and upload the store package to App Store Connect, manual
+  runs validate it only (untested until the first tag or dry run; assumes
+  the store .p12 files share `MACOS_CERT_PASSWORD`). Price decided: 4.99 €
+  (D31). Open: folder bookmarks for Find in Folder, listing.
 - Default apps (#164, D29): `text3_app::defaults` (five groups with
   extensions, MIME types and macOS content types; web pages unticked),
   `text3_platform::{default_editor, set_default_editor}` (Launch Services,
