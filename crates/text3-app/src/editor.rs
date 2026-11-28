@@ -46,6 +46,22 @@ pub enum Command {
     LineEnd {
         extend: bool,
     },
+    /// Page Up/Down by lines: every caret moves `lines` lines, keeping
+    /// its goal column. The view moves by display rows instead; it sends
+    /// this while a macro records, so that recording and replay agree.
+    Page {
+        down: bool,
+        extend: bool,
+        lines: usize,
+    },
+    /// Go to the start of the document; several carets become one.
+    DocumentStart {
+        extend: bool,
+    },
+    /// Go to the end of the document; several carets become one.
+    DocumentEnd {
+        extend: bool,
+    },
     SelectAll,
     /// Place a single caret, or extend the primary selection to `at`.
     /// Add a caret at `at`, or remove the selection there if there are
@@ -411,6 +427,31 @@ impl Editor {
                 let next = sel::move_vertical_to(rope, &self.sels, down, extend, &goals);
                 self.goal = Some(goals);
                 (None, next)
+            }
+            Command::Page {
+                down,
+                extend,
+                lines,
+            } => {
+                let goals = goal
+                    .filter(|g| g.len() == self.sels.len())
+                    .unwrap_or_else(|| sel::columns(rope, &self.sels));
+                let next = sel::move_vertical_by(rope, &self.sels, down, extend, &goals, lines);
+                self.goal = Some(goals);
+                (None, next)
+            }
+            Command::DocumentStart { extend } | Command::DocumentEnd { extend } => {
+                let at = if matches!(cmd, Command::DocumentEnd { .. }) {
+                    rope.len_chars()
+                } else {
+                    0
+                };
+                let anchor = if extend {
+                    self.sels.primary().anchor
+                } else {
+                    at
+                };
+                (None, Selections::single(Selection::new(anchor, at)))
             }
             Command::DeleteLine => {
                 let (tx, s) = lines::delete_lines(rope, &self.sels);
@@ -1314,6 +1355,57 @@ mod tests {
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "hello world");
         assert_eq!(ed.selections().primary(), Selection::cursor(11));
+    }
+
+    #[test]
+    fn document_start_and_end_collapse_carets_and_extend_from_the_primary() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("one\ntwo\nthree".into()));
+        ed.execute(Command::SetSelections(vec![(1, 1), (5, 6)]));
+        ed.execute(Command::DocumentEnd { extend: false });
+        assert_eq!(ed.selections().len(), 1);
+        assert_eq!(ed.selections().primary(), Selection::cursor(13));
+        ed.execute(Command::DocumentStart { extend: false });
+        assert_eq!(ed.selections().primary(), Selection::cursor(0));
+        ed.execute(Command::SetSelections(vec![(1, 1), (5, 6)]));
+        ed.execute(Command::DocumentEnd { extend: true });
+        assert_eq!(ed.selections().len(), 1);
+        assert_eq!(ed.selections().primary(), Selection::new(5, 13));
+        ed.execute(Command::DocumentStart { extend: true });
+        assert_eq!(ed.selections().primary(), Selection::new(5, 0));
+    }
+
+    #[test]
+    fn page_moves_by_lines_keep_the_goal_column_and_record() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("abcdef\nx\nabcdef\nabcdef\nab".into()));
+        ed.go_to(0, 5);
+        ed.start_recording();
+        let page = |down, extend| Command::Page {
+            down,
+            extend,
+            lines: 2,
+        };
+        ed.execute(page(true, false));
+        assert_eq!(ed.selections().primary(), Selection::cursor(14));
+        ed.execute(page(true, false));
+        assert_eq!(
+            ed.selections().primary(),
+            Selection::cursor(25),
+            "last line"
+        );
+        ed.execute(page(true, true));
+        assert_eq!(ed.selections().primary(), Selection::cursor(25), "end");
+        ed.execute(page(false, false));
+        // Back up by two lines: the goal column 5 again.
+        assert_eq!(ed.selections().primary(), Selection::cursor(14));
+        let steps = ed.stop_recording();
+        assert_eq!(steps.len(), 4);
+        let mut replay = Editor::new();
+        replay.execute(Command::Insert("abcdef\nx\nabcdef\nabcdef\nab".into()));
+        replay.go_to(0, 5);
+        replay.play(&steps);
+        assert_eq!(replay.selections().primary(), Selection::cursor(14));
     }
 
     #[test]

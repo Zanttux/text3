@@ -31,6 +31,15 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Page Up/Down and document start/end (#209, #215): Page keys move every
+  caret by the visible display rows minus one (wrap and folds counted as
+  rows), keep the goal column and scroll the view by the same amount;
+  Ctrl+Home/End (Cmd+Up/Down and Cmd+Home/End on macOS) go to the
+  document ends. While a macro records, Page keys use the line-based
+  `Command::Page` so replay matches. No menu item or keymap id; Notepad++
+  SCI_PAGE*/SCI_DOCUMENT* stay unmapped. Verified by headless view tests
+  on macOS only; Windows/Linux Ctrl conventions are covered by
+  `cfg`-gated tests that run in CI.
 - Large-file workloads (#206): `TEXT3_BENCH` in-app driver
   (`text3_app::benchprobe`, `shell/bench.rs`) and
   `scripts/bench/workloads.py`; open 10/100/300 MB, 1 GB log index and
@@ -38,8 +47,7 @@ are cross-platform verification and release readiness.
   Full results for macOS in bench/results and docs/PERFORMANCE.md; CI
   job `workloads` checks bench/budgets.json on all three platforms.
   Found and fixed: line-ending detection scanned the whole document per
-  keystroke (29 → 4 ms per keystroke at 50 MB). Seen, not fixed: the
-  editor has no Page Down/Page Up; find in a large file copies the whole
+  keystroke (29 → 4 ms per keystroke at 50 MB). Seen, not fixed: find in a large file copies the whole
   text (100 MB file: 627 MiB peak vs 420 MiB just open); log filtering
   costs the same for plain text and regex (per-line decoding dominates).
 - Mac App Store preparation (#79, docs/APP_STORE.md): `store` feature,
