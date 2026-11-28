@@ -344,6 +344,21 @@ pub fn move_vertical_to(
     extend: bool,
     goals: &[usize],
 ) -> Selections {
+    move_vertical_by(rope, sels, down, extend, goals, 1)
+}
+
+/// Like [`move_vertical_to`], but `lines` lines at once (Page Up/Down).
+/// A caret already on the first or last line goes to the document start
+/// or end; one closer to the edge than `lines` stops on the edge line.
+pub fn move_vertical_by(
+    rope: &Rope,
+    sels: &Selections,
+    down: bool,
+    extend: bool,
+    goals: &[usize],
+    lines: usize,
+) -> Selections {
+    let lines = lines.max(1);
     let last_line = rope.len_lines().saturating_sub(1);
     let moved = sels
         .iter()
@@ -355,7 +370,11 @@ pub fn move_vertical_to(
                 (false, 0) => 0,
                 (true, l) if l >= last_line => rope.len_chars(),
                 _ => {
-                    let target = if down { line + 1 } else { line - 1 };
+                    let target = if down {
+                        line.saturating_add(lines).min(last_line)
+                    } else {
+                        line.saturating_sub(lines)
+                    };
                     let start = rope.line_to_char(target);
                     let mut at = (start + col).min(line_content_end(rope, target));
                     if !grapheme::is_boundary(rope, at) {
@@ -836,6 +855,34 @@ mod tests {
             move_vertical(&rope, &s, false, true).primary(),
             Selection::new(3, 0)
         );
+    }
+
+    #[test]
+    fn vertical_movement_by_several_lines_stops_at_edges() {
+        let rope = Rope::from_str("abcd\nx\nefgh\nijkl\nmn");
+        let s = Selections::single(Selection::cursor(3)); // line 0 col 3
+        let goals = columns(&rope, &s);
+        let d = move_vertical_by(&rope, &s, true, false, &goals, 2);
+        assert_eq!(line_col(&rope, d.primary().head), (2, 3));
+        // Fewer lines left than asked: the last line, at the goal column.
+        let d = move_vertical_by(&rope, &d, true, false, &goals, 5);
+        assert_eq!(line_col(&rope, d.primary().head), (4, 2));
+        // Already on the last line: the document end.
+        let d = move_vertical_by(&rope, &d, true, true, &goals, 5);
+        assert_eq!(
+            d.primary(),
+            Selection::new(rope.len_chars(), rope.len_chars())
+        );
+        let u = move_vertical_by(&rope, &d, false, false, &goals, 3);
+        assert_eq!(line_col(&rope, u.primary().head), (1, 1));
+        let u = move_vertical_by(&rope, &u, false, true, &goals, 3);
+        assert_eq!(line_col(&rope, u.primary().head), (0, 3));
+        assert_eq!(u.primary().anchor, 6);
+        let u = move_vertical_by(&rope, &u, false, false, &goals, 3);
+        assert_eq!(u.primary(), Selection::cursor(0));
+        // Zero lines is treated as one.
+        let z = move_vertical_by(&rope, &s, true, false, &goals, 0);
+        assert_eq!(line_col(&rope, z.primary().head), (1, 1));
     }
 
     #[test]

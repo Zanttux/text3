@@ -159,6 +159,28 @@ pub(crate) fn column_key(event: &Event) -> Option<Key> {
     }
 }
 
+/// Modifiers that turn Home/End into document start/end: Cmd on macOS,
+/// Ctrl elsewhere (Cmd+Up/Down on macOS are handled separately).
+fn document_edge_mods(m: &egui::Modifiers) -> bool {
+    m.command || (m.ctrl && !cfg!(target_os = "macos"))
+}
+
+/// `pairs` (one per selection, in order) with the primary's last, the
+/// order `SetSelections` takes.
+fn primary_last(
+    mut pairs: Vec<(usize, usize)>,
+    sels: &text3_core::selection::Selections,
+) -> Vec<(usize, usize)> {
+    let primary = sels.primary();
+    if let Some(i) = sels.iter().position(|s| *s == primary)
+        && i < pairs.len()
+    {
+        let p = pairs.remove(i);
+        pairs.push(p);
+    }
+    pairs
+}
+
 #[derive(Debug, Default)]
 pub struct EditorView {
     /// IME composition text, shown at the caret until committed.
@@ -172,8 +194,10 @@ pub struct EditorView {
     /// Where an Alt+drag block selection started (relative to the text
     /// area's origin).
     block_from: Option<Vec2>,
-    /// Goal x positions for Up/Down by display row (wrapping).
-    goal_x: Option<Vec<f32>>,
+    /// Goal x positions for Up/Down by display row and Page Up/Down, with
+    /// the caret positions they belong to: carets moved by anything else
+    /// (a command from the menu, Find) get fresh goals.
+    goal_x: Option<(Vec<usize>, Vec<f32>)>,
     /// Display rows for wrapping, cached until text, folds or width change.
     wrap_cache: Option<(WrapKey, Arc<text3_core::wrap::RowMap>)>,
     /// The editor widget's id, to tell it apart from other focused fields.
@@ -201,6 +225,22 @@ impl EditorView {
         ));
         self.wrap_cache = Some((key, m.clone()));
         Rows::Wrap(m)
+    }
+
+    /// The kept goal x positions, if they belong to these selections.
+    fn take_goal_x(&mut self, sels: &[text3_core::selection::Selection]) -> Option<Vec<f32>> {
+        self.goal_x
+            .take()
+            .filter(|(heads, _)| heads.iter().eq(sels.iter().map(|s| &s.head)))
+            .map(|(_, xs)| xs)
+    }
+
+    /// Keep goal x positions (one per selection, in order) for the next
+    /// vertical move. Moves keep the carets' order, so the goals still
+    /// pair with them unless carets merged; then they are dropped.
+    fn keep_goal_x(&mut self, editor: &Editor, xs: Vec<f32>) {
+        let sels = editor.selections();
+        self.goal_x = (sels.len() == xs.len()).then(|| (sels.iter().map(|s| s.head).collect(), xs));
     }
 
     /// Native menu shortcuts may never produce an egui key event.
@@ -277,6 +317,7 @@ impl EditorView {
                 },
                 (rows.count() as f32 * row_h + row_h * 4.0).max(ui.available_height()),
             );
+            let content_h = size.y;
             let (_, rect) = ui.allocate_space(size);
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let response = response.on_hover_cursor(CursorIcon::Text);
@@ -367,6 +408,13 @@ impl EditorView {
                 } else {
                     at
                 }
+            };
+            // Screen x of a caret at `head`, the goal for vertical moves.
+            let caret_x = |ui: &Ui, head: usize, rows: &Rows, editor: &Editor| -> f32 {
+                let (line, col) = text3_core::selection::line_col(editor.document().rope(), head);
+                let l = layout_row(ui, rows.at(rows.row_of(line, col)), editor);
+                let c = head.saturating_sub(l.from);
+                text_x + l.x + l.galley.pos_from_cursor(CCursor::new(c)).min.x
             };
             let hit = |ui: &Ui, pos: Pos2, rows: &Rows, editor: &Editor| -> usize {
                 hit_row(ui, row_at(pos, rows), pos.x, rows, editor)
@@ -524,6 +572,9 @@ impl EditorView {
 
             // Keyboard and text input.
             let mut moved_by_keyboard = false;
+            // Scroll offset after Page Up/Down: the view moves with the
+            // caret, so the caret keeps its place on screen.
+            let mut page_top: Option<f32> = None;
             if response.has_focus() {
                 let events = ui.input(|i| i.events.clone());
                 for event in events {
@@ -545,7 +596,7 @@ impl EditorView {
                             ..
                         },
                     ) = (wrap_cols, &event)
-                        && (matches!(key, Key::Home | Key::End)
+                        && ((matches!(key, Key::Home | Key::End) && !document_edge_mods(m))
                             || (m.mac_cmd && matches!(key, Key::ArrowLeft | Key::ArrowRight)))
                         && !m.alt
                         && self.preedit.is_empty()
@@ -594,32 +645,15 @@ impl EditorView {
                         let rows = self.rows(editor, tab, wrap_cols);
                         let down = *key == Key::ArrowDown;
                         let rope = editor.document().rope();
-                        let sels = editor.selections();
-                        let primary = sels.primary();
-                        let mut list: Vec<_> =
-                            sels.iter().copied().filter(|s| *s != primary).collect();
-                        list.push(primary);
-                        let goals = self
-                            .goal_x
-                            .take()
-                            .filter(|g| g.len() == list.len())
-                            .unwrap_or_else(|| {
-                                list.iter()
-                                    .map(|s| {
-                                        let (line, col) =
-                                            text3_core::selection::line_col(rope, s.head);
-                                        let r = rows.row_of(line, col);
-                                        let l = layout_row(ui, rows.at(r), editor);
-                                        let c = s.head.saturating_sub(l.from);
-                                        text_x
-                                            + l.x
-                                            + l.galley.pos_from_cursor(CCursor::new(c)).min.x
-                                    })
-                                    .collect()
-                            });
+                        let all: Vec<_> = editor.selections().iter().copied().collect();
+                        let goals = self.take_goal_x(&all).unwrap_or_else(|| {
+                            all.iter()
+                                .map(|s| caret_x(ui, s.head, &rows, editor))
+                                .collect()
+                        });
                         let last_row = rows.count().saturating_sub(1);
                         let len = rope.len_chars();
-                        let pairs: Vec<(usize, usize)> = list
+                        let pairs: Vec<(usize, usize)> = all
                             .iter()
                             .zip(&goals)
                             .map(|(s, &x)| {
@@ -634,10 +668,116 @@ impl EditorView {
                                 (if m.shift { s.anchor } else { head }, head)
                             })
                             .collect();
+                        let pairs = primary_last(pairs, editor.selections());
                         editor.execute(Command::SetSelections(pairs));
-                        self.goal_x = Some(goals);
+                        self.keep_goal_x(editor, goals);
                         changed = true;
                         moved_by_keyboard = true;
+                        continue;
+                    }
+                    // Page Up/Down move every caret a screen of display rows
+                    // (one less, so a row stays in view), keeping the goal
+                    // column, and the view scrolls with them (#209).
+                    if let Event::Key {
+                        key: key @ (Key::PageUp | Key::PageDown),
+                        pressed: true,
+                        modifiers: m,
+                        ..
+                    } = &event
+                        && !m.alt
+                        && !m.command
+                        && !m.ctrl
+                        && self.preedit.is_empty()
+                    {
+                        // Handled here: nothing else may act on it.
+                        ui.input_mut(|i| i.events.retain(|e| e != &event));
+                        let down = *key == Key::PageDown;
+                        let step = ((viewport.height() / row_h).floor() as usize)
+                            .saturating_sub(1)
+                            .max(1);
+                        changed = true;
+                        moved_by_keyboard = true;
+                        let rows = self.rows(editor, tab, wrap_cols);
+                        let rope = editor.document().rope();
+                        let row_of = |head: usize| {
+                            let (line, col) = text3_core::selection::line_col(rope, head);
+                            rows.row_of(line, col)
+                        };
+                        let all: Vec<_> = editor.selections().iter().copied().collect();
+                        let primary = editor.selections().primary();
+                        // Goals, one per selection: with wrapping the x
+                        // positions Up/Down by display row keep; without,
+                        // the editor's goal columns, which Up/Down keep.
+                        let goal_x = if wrap_cols.is_some() {
+                            let xs = self.take_goal_x(&all).unwrap_or_else(|| {
+                                all.iter()
+                                    .map(|s| caret_x(ui, s.head, &rows, editor))
+                                    .collect()
+                            });
+                            Some(xs)
+                        } else {
+                            self.goal_x = None;
+                            None
+                        };
+                        let goal_cols = editor.goal_columns();
+                        let last_row = rows.count().saturating_sub(1);
+                        let len = rope.len_chars();
+                        let land = |i: usize, row: usize| -> usize {
+                            if let Some(xs) = &goal_x {
+                                return hit_row(ui, row, xs[i], &rows, editor);
+                            }
+                            let line = rows.at(row).line;
+                            let start = rope.line_to_char(line);
+                            let at = (start + goal_cols[i]).min(line_content_end(rope, line));
+                            if text3_core::grapheme::is_boundary(rope, at) {
+                                at
+                            } else {
+                                text3_core::grapheme::prev_boundary(rope, at)
+                            }
+                        };
+                        let pairs: Vec<(usize, usize)> = all
+                            .iter()
+                            .enumerate()
+                            .map(|(i, s)| {
+                                let head = match (down, row_of(s.head)) {
+                                    (false, 0) => 0,
+                                    (true, r) if r >= last_row => len,
+                                    (false, r) => land(i, r.saturating_sub(step)),
+                                    (true, r) => land(i, (r + step).min(last_row)),
+                                };
+                                (if m.shift { s.anchor } else { head }, head)
+                            })
+                            .collect();
+                        let pairs = primary_last(pairs, editor.selections());
+                        let old_row = row_of(primary.head);
+                        let new_head = pairs.last().map_or(primary.head, |p| p.1);
+                        let new_row = row_of(new_head);
+                        let base = page_top.unwrap_or(viewport.min.y);
+                        let max_top = (content_h - viewport.height()).max(0.0);
+                        let dy = (new_row as f32 - old_row as f32) * row_h;
+                        page_top = Some((base + dy).clamp(0.0, max_top));
+                        if editor.is_recording() {
+                            // Macros record line-based moves: as many
+                            // document lines as the primary caret crosses
+                            // here (at least one), so recording and replay
+                            // agree, also over folds and wrapped lines.
+                            let lines = rope
+                                .char_to_line(new_head)
+                                .abs_diff(rope.char_to_line(primary.head))
+                                .max(1);
+                            editor.execute(Command::Page {
+                                down,
+                                extend: m.shift,
+                                lines,
+                            });
+                            self.goal_x = None;
+                            continue;
+                        }
+                        editor.execute(Command::SetSelections(pairs));
+                        match goal_x {
+                            Some(xs) => self.keep_goal_x(editor, xs),
+                            None => editor.set_goal_columns(goal_cols),
+                        }
                         continue;
                     }
                     if let Some(done) = self.handle_event(ui, editor, &event, &opts.indent) {
@@ -834,7 +974,21 @@ impl EditorView {
                 };
                 Rect::from_min_size(pos2(x, origin.y + row as f32 * row_h), vec2(2.0, row_h))
             });
-            if moved_by_keyboard || std::mem::take(&mut self.reveal_requested) {
+            let reveal = std::mem::take(&mut self.reveal_requested);
+            // After Page Up/Down, scroll by the caret's move, unless that
+            // leaves the caret out of view (it was off screen, or later
+            // keys in this frame moved it on).
+            let paged = page_top.filter(|&top| {
+                let y = caret_rect.min.y - origin.y;
+                !reveal && y >= top - 0.5 && y + row_h <= top + viewport.height() + 0.5
+            });
+            if let Some(top) = paged {
+                // egui's scroll delta is inverted: positive moves content down.
+                ui.scroll_with_delta_animation(
+                    vec2(0.0, viewport.min.y - top),
+                    egui::style::ScrollAnimation::none(),
+                );
+            } else if moved_by_keyboard || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
             }
             if response.has_focus() {
@@ -1037,6 +1191,12 @@ impl EditorView {
                     Key::ArrowRight if m.mac_cmd => Command::LineEnd { extend },
                     Key::ArrowLeft => Command::Left { extend },
                     Key::ArrowRight => Command::Right { extend },
+                    // Document start/end (#215): Cmd+Up/Down on macOS,
+                    // Ctrl+Home/End elsewhere (Cmd+Home/End on macOS too).
+                    Key::ArrowUp if m.mac_cmd && !m.alt => Command::DocumentStart { extend },
+                    Key::ArrowDown if m.mac_cmd && !m.alt => Command::DocumentEnd { extend },
+                    Key::Home if document_edge_mods(m) => Command::DocumentStart { extend },
+                    Key::End if document_edge_mods(m) => Command::DocumentEnd { extend },
                     Key::ArrowUp => Command::Up { extend },
                     Key::ArrowDown => Command::Down { extend },
                     Key::Home => Command::LineStart { extend },
@@ -1313,5 +1473,519 @@ mod tests {
             assert_eq!(empty.character_at(100.0, char_w, false), 10);
         });
         output.textures_delta.clear();
+    }
+
+    /// Drives an `EditorView` over a screen of a given size.
+    struct Probe {
+        ctx: egui::Context,
+        view: EditorView,
+        editor: Editor,
+        opts: ViewOptions,
+        size: Vec2,
+        time: f64,
+    }
+
+    impl Probe {
+        fn new(text: &str, wrap: bool, size: Vec2) -> Self {
+            let mut editor = Editor::new();
+            editor.execute(Command::Insert(text.into()));
+            editor.execute(Command::PlaceCaret {
+                at: 0,
+                extend: false,
+            });
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut p = Self {
+                ctx,
+                view: EditorView::default(),
+                editor,
+                opts: ViewOptions {
+                    font_size: 16.0,
+                    indent: "    ".into(),
+                    tab_width: 4,
+                    wrap,
+                    menu: ContextLabels::default(),
+                },
+                size,
+                time: 0.0,
+            };
+            p.frame(Vec::new());
+            p
+        }
+
+        fn frame(&mut self, events: Vec<Event>) -> egui::FullOutput {
+            self.time += 0.05;
+            self.view.request_focus();
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.size)),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (view, editor, opts) = (&mut self.view, &mut self.editor, &self.opts);
+            let mut out = self.ctx.run_ui(input, |ui| {
+                view.show(ui, editor, "Editor", &[], &[], opts);
+            });
+            out.textures_delta.clear();
+            out
+        }
+
+        /// Press `key`, then let the scroll settle; the last frame's output.
+        fn key(&mut self, key: Key, modifiers: egui::Modifiers) -> egui::FullOutput {
+            self.frame(vec![key_event(key, modifiers)]);
+            self.settle()
+        }
+
+        /// Idle frames until any scroll animation (at most 0.3 s) is over.
+        fn settle(&mut self) -> egui::FullOutput {
+            for _ in 0..10 {
+                self.frame(Vec::new());
+            }
+            self.frame(Vec::new())
+        }
+
+        fn place(&mut self, line: usize, col: usize) {
+            self.editor.go_to(line, col);
+            self.view.reveal();
+            self.settle();
+        }
+
+        fn head(&self) -> usize {
+            self.editor.selections().primary().head
+        }
+
+        fn line_col(&self) -> (usize, usize) {
+            text3_core::selection::line_col(self.editor.document().rope(), self.head())
+        }
+
+        fn caret_y(&mut self) -> f32 {
+            let out = self.frame(Vec::new());
+            out.platform_output.ime.unwrap().cursor_rect.min.y
+        }
+
+        fn pairs(&self) -> Vec<(usize, usize)> {
+            self.editor
+                .selections()
+                .iter()
+                .map(|s| (s.anchor, s.head))
+                .collect()
+        }
+    }
+
+    fn key_event(key: Key, modifiers: egui::Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    const NONE: egui::Modifiers = egui::Modifiers::NONE;
+    const SCREEN: Vec2 = vec2(600.0, 400.0);
+
+    fn numbered_lines(n: usize) -> String {
+        (0..n)
+            .map(|i| format!("line {i:03} abcdefgh"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    /// Display rows one Page Down moves on `SCREEN`.
+    fn page_step() -> usize {
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.key(Key::PageDown, NONE);
+        let (line, col) = p.line_col();
+        assert_eq!(col, 0);
+        line
+    }
+
+    #[test]
+    fn page_keys_move_a_screen_less_one_row_and_keep_the_caret_on_screen() {
+        let k = page_step();
+        // About 400 / 19 rows are visible.
+        assert!((10..=22).contains(&k), "{k}");
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.place(100, 4);
+        let y0 = p.caret_y();
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (100 + k, 4));
+        let y1 = p.caret_y();
+        assert!((y1 - y0).abs() < 1.0, "caret keeps its screen y: {y0} {y1}");
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (100 + 2 * k, 4));
+        assert!((p.caret_y() - y0).abs() < 1.0);
+        p.key(Key::PageUp, NONE);
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.line_col(), (100, 4));
+        assert!((p.caret_y() - y0).abs() < 1.0);
+    }
+
+    #[test]
+    fn page_keys_keep_the_goal_column_through_short_lines() {
+        let k = page_step();
+        let text: Vec<String> = (0..300)
+            .map(|i| {
+                if i == 50 + k {
+                    "ab".to_owned()
+                } else {
+                    format!("line {i:03} abcdefgh")
+                }
+            })
+            .collect();
+        let mut p = Probe::new(&text.join("\n"), false, SCREEN);
+        p.place(50, 10);
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (50 + k, 2));
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (50 + 2 * k, 10));
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.line_col(), (50 + k, 2));
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.line_col(), (50, 10));
+    }
+
+    #[test]
+    fn page_keys_stop_at_the_edge_rows_then_go_to_the_document_ends() {
+        let k = page_step();
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.place(3, 5);
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.line_col(), (0, 5), "first row, at the goal column");
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.head(), 0, "already on the first row");
+        let y = p.caret_y();
+        assert!((0.0..SCREEN.y).contains(&y), "{y}");
+        p.place(299 - k / 2, 5);
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (299, 5), "last row, at the goal column");
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.head(), p.editor.document().len_chars());
+        let y = p.caret_y();
+        assert!((0.0..SCREEN.y).contains(&y), "{y}");
+        // Shift on the edge row selects to the document start.
+        p.place(0, 5);
+        p.key(Key::PageUp, egui::Modifiers::SHIFT);
+        assert_eq!(p.pairs(), vec![(5, 0)]);
+    }
+
+    #[test]
+    fn shift_page_extends_from_each_anchor_and_carets_move_independently() {
+        let k = page_step();
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        let rope = p.editor.document().rope().clone();
+        let at = |line: usize, col: usize| rope.line_to_char(line) + col;
+        p.editor.execute(Command::SetSelections(vec![
+            (at(20, 2), at(20, 2)),
+            (at(60, 7), at(60, 7)),
+        ]));
+        p.key(Key::PageDown, egui::Modifiers::SHIFT);
+        assert_eq!(
+            p.pairs(),
+            vec![(at(20, 2), at(20 + k, 2)), (at(60, 7), at(60 + k, 7))]
+        );
+        p.key(Key::PageUp, NONE);
+        assert_eq!(
+            p.pairs(),
+            vec![(at(20, 2), at(20, 2)), (at(60, 7), at(60, 7))]
+        );
+        // Carets that land on the same place merge.
+        p.editor.execute(Command::SetSelections(vec![
+            (at(1, 3), at(1, 3)),
+            (at(2, 3), at(2, 3)),
+        ]));
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.pairs(), vec![(at(0, 3), at(0, 3))]);
+    }
+
+    #[test]
+    fn page_keys_count_wrapped_display_rows() {
+        let k = page_step();
+        let long = "x".repeat(3000);
+        let text = format!("{long}\n{long}");
+        let mut by_page = Probe::new(&text, true, SCREEN);
+        by_page.place(0, 3);
+        by_page.key(Key::PageDown, NONE);
+        let mut by_rows = Probe::new(&text, true, SCREEN);
+        by_rows.place(0, 3);
+        for _ in 0..k {
+            by_rows.key(Key::ArrowDown, NONE);
+        }
+        assert_eq!(by_page.line_col().0, 0, "still inside the first line");
+        assert!(by_page.head() > 3 + k);
+        assert_eq!(by_page.head(), by_rows.head());
+        by_page.key(Key::PageUp, NONE);
+        assert_eq!(by_page.head(), 3);
+    }
+
+    #[test]
+    fn page_keys_skip_folded_lines_with_and_without_wrapping() {
+        let k = page_step();
+        let mut text = String::from("block:\n");
+        for _ in 0..40 {
+            text.push_str("    folded\n");
+        }
+        text.push_str(&numbered_lines(200));
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            assert!(p.editor.toggle_fold(0, 4));
+            p.frame(Vec::new());
+            p.key(Key::PageDown, NONE);
+            // Row 1 is line 41, after the 40 hidden lines.
+            assert_eq!(p.line_col(), (40 + k, 0), "wrap {wrap}");
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (0, 0), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn goals_are_dropped_when_carets_merge() {
+        let k = page_step();
+        for wrap in [true, false] {
+            let mut p = Probe::new(&numbered_lines(100), wrap, SCREEN);
+            let rope = p.editor.document().rope().clone();
+            let at = |line: usize, col: usize| rope.line_to_char(line) + col;
+            p.editor.execute(Command::SetSelections(vec![
+                (at(0, 3), at(0, 3)),
+                (at(0, 5), at(0, 5)),
+                (at(60, 15), at(60, 15)),
+            ]));
+            // The two carets on the first row merge at the start.
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.pairs(), vec![(0, 0), (at(59, 15), at(59, 15))]);
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.line_col(), (58, 15), "wrap {wrap}");
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (58 - k, 15), "wrap {wrap}");
+            // And the same when a page move merges them.
+            p.editor.execute(Command::SetSelections(vec![
+                (at(0, 3), at(0, 3)),
+                (at(0, 5), at(0, 5)),
+                (at(60, 15), at(60, 15)),
+            ]));
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (60 - k, 15), "wrap {wrap}");
+            assert_eq!(p.editor.selections().len(), 2);
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (60 - 2 * k, 15), "wrap {wrap}");
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.line_col(), (59 - 2 * k, 15), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn page_and_arrow_keys_share_one_goal_column() {
+        let k = page_step();
+        let text: Vec<String> = (0..300)
+            .map(|i| {
+                if i == 50 + k {
+                    "ab".to_owned()
+                } else {
+                    format!("line {i:03} abcdefgh")
+                }
+            })
+            .collect();
+        let text = text.join("\n");
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            p.place(50, 10);
+            p.key(Key::PageDown, NONE);
+            assert_eq!(p.line_col(), (50 + k, 2), "wrap {wrap}");
+            p.key(Key::ArrowDown, NONE);
+            assert_eq!(p.line_col(), (51 + k, 10), "wrap {wrap}");
+            // The other way round: an arrow into the short line, then a page.
+            p.place(49 + k, 10);
+            p.key(Key::ArrowDown, NONE);
+            assert_eq!(p.line_col(), (50 + k, 2), "wrap {wrap}");
+            p.key(Key::PageDown, NONE);
+            assert_eq!(p.line_col(), (50 + 2 * k, 10), "wrap {wrap}");
+            p.key(Key::ArrowUp, NONE);
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (49 + k, 10), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn recorded_page_moves_count_the_lines_crossed_over_folds() {
+        let k = page_step();
+        let mut text = String::from("block:\n");
+        for _ in 0..40 {
+            text.push_str("    folded\n");
+        }
+        text.push_str(&numbered_lines(200));
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            assert!(p.editor.toggle_fold(0, 4));
+            p.frame(Vec::new());
+            p.editor.start_recording();
+            p.key(Key::PageDown, NONE);
+            let steps = p.editor.stop_recording();
+            assert_eq!(p.line_col(), (40 + k, 0), "wrap {wrap}");
+            assert!(p.editor.is_folded(0), "the fold stays closed");
+            assert_eq!(
+                steps,
+                vec![Command::Page {
+                    down: true,
+                    extend: false,
+                    lines: 40 + k
+                }]
+            );
+            let mut replay = Editor::new();
+            replay.execute(Command::Insert(text.clone()));
+            replay.go_to(0, 0);
+            replay.play(&steps);
+            assert_eq!(
+                replay.selections().primary(),
+                p.editor.selections().primary()
+            );
+        }
+    }
+
+    #[test]
+    fn page_keys_move_one_row_in_a_view_shorter_than_two_rows() {
+        // A scroll area is at least 64 points tall; 48 pt text leaves room
+        // for one row only.
+        let mut p = Probe::new(&numbered_lines(50), false, vec2(600.0, 20.0));
+        p.opts.font_size = 48.0;
+        p.settle();
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (1, 0));
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.line_col(), (2, 0));
+        p.key(Key::PageUp, NONE);
+        assert_eq!(p.line_col(), (1, 0));
+    }
+
+    #[test]
+    fn page_keys_record_line_moves_that_replay_alike() {
+        let k = page_step();
+        let text = numbered_lines(300);
+        let mut p = Probe::new(&text, true, SCREEN);
+        p.place(10, 4);
+        p.editor.start_recording();
+        p.key(Key::PageDown, egui::Modifiers::SHIFT);
+        p.key(Key::PageUp, NONE);
+        p.key(Key::PageDown, NONE);
+        let steps = p.editor.stop_recording();
+        let page = |down, extend| Command::Page {
+            down,
+            extend,
+            lines: k,
+        };
+        assert_eq!(
+            steps,
+            vec![page(true, true), page(false, false), page(true, false)]
+        );
+        assert_eq!(p.line_col(), (10 + k, 4));
+        let mut replay = Editor::new();
+        replay.execute(Command::Insert(text));
+        replay.go_to(10, 4);
+        replay.play(&steps);
+        assert_eq!(
+            replay.selections().primary(),
+            p.editor.selections().primary()
+        );
+    }
+
+    #[test]
+    fn page_keys_wait_for_ime_end_column_mode_and_are_consumed() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.frame(vec![Event::Ime(ImeEvent::Preedit {
+            text: "k".into(),
+            active_range_chars: None,
+        })]);
+        p.key(Key::PageDown, NONE);
+        assert_eq!(p.head(), 0, "the IME owns navigation keys");
+        p.frame(vec![Event::Ime(ImeEvent::Commit(String::new()))]);
+        p.frame(vec![column_event(Key::ArrowDown)]);
+        assert!(p.view.column_mode.is_some());
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert!(p.view.column_mode.is_none());
+        assert!(p.line_col().0 > 1);
+        let left = p.ctx.input(|i| {
+            i.events.iter().any(|e| {
+                matches!(
+                    e,
+                    Event::Key {
+                        key: Key::PageDown,
+                        ..
+                    }
+                )
+            })
+        });
+        assert!(!left, "the key event is consumed");
+    }
+
+    #[test]
+    fn accessible_caret_after_page_down_lies_in_the_exposed_line() {
+        let mut p = Probe::new(&numbered_lines(100), false, SCREEN);
+        p.place(0, 6);
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        let out = p.frame(Vec::new());
+        let (line, col) = p.line_col();
+        assert!(line > 1);
+        let update = out.platform_output.accesskit_update.unwrap();
+        let id = p.view.widget_id.unwrap().accesskit_id();
+        let node = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(n, _)| *n == id)
+                .map(|(_, node)| node)
+                .unwrap()
+        };
+        let editor = node(id);
+        let expected = format!("line {line:03} abcdefgh");
+        assert_eq!(editor.value(), Some(expected.as_str()));
+        let sel = editor.text_selection().unwrap();
+        let run = node(sel.focus.node);
+        let run_len = run.value().unwrap().chars().count();
+        assert!(sel.focus.character_index <= run_len);
+        assert_eq!(sel.focus.character_index, col);
+    }
+
+    #[test]
+    fn document_start_and_end_keys_on_each_modifier_convention() {
+        use egui::Modifiers as M;
+        let mut combos = vec![
+            (Key::Home, Key::End, M::COMMAND),
+            // macOS: Cmd+Up/Down (egui sets both mac_cmd and command).
+            (Key::ArrowUp, Key::ArrowDown, M::MAC_CMD | M::COMMAND),
+        ];
+        if !cfg!(target_os = "macos") {
+            // Windows and Linux: the physical Ctrl key.
+            combos.push((Key::Home, Key::End, M::CTRL));
+            combos.push((Key::Home, Key::End, M::CTRL | M::COMMAND));
+        }
+        for wrap in [false, true] {
+            for &(start, end, mods) in &combos {
+                let mut p = Probe::new(&numbered_lines(200), wrap, SCREEN);
+                let len = p.editor.document().len_chars();
+                let rope = p.editor.document().rope().clone();
+                let at = |line: usize, col: usize| rope.line_to_char(line) + col;
+                let two = vec![(at(5, 1), at(5, 1)), (at(9, 2), at(9, 4))];
+                p.editor.execute(Command::SetSelections(two.clone()));
+                p.key(end, mods);
+                assert_eq!(p.pairs(), vec![(len, len)], "{wrap} {mods:?}");
+                let y = p.caret_y();
+                assert!((0.0..SCREEN.y).contains(&y), "end is scrolled into view");
+                p.key(start, mods);
+                assert_eq!(p.pairs(), vec![(0, 0)], "{wrap} {mods:?}");
+                // Shift extends from the primary anchor; carets collapse.
+                p.editor.execute(Command::SetSelections(two));
+                p.key(end, mods | M::SHIFT);
+                assert_eq!(p.pairs(), vec![(at(9, 2), len)], "{wrap} {mods:?}");
+                p.key(start, mods | M::SHIFT);
+                assert_eq!(p.pairs(), vec![(at(9, 2), 0)], "{wrap} {mods:?}");
+            }
+            // Plain Home/End still go to the line (or row) edges.
+            let mut p = Probe::new(&numbered_lines(20), wrap, SCREEN);
+            p.place(4, 3);
+            p.key(Key::End, M::NONE);
+            assert_eq!(p.line_col(), (4, 17));
+            p.key(Key::Home, M::NONE);
+            assert_eq!(p.line_col(), (4, 0));
+        }
     }
 }

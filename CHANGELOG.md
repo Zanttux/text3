@@ -35,6 +35,18 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   with an empty config and sample files (#205).
 
 ### Added
+- Page Up and Page Down move every caret one screen (one row less, so a
+  row stays in view), keeping the column, and the view scrolls with the
+  caret; wrapped rows count as rows and folded lines are skipped. Shift
+  selects. On the first or last row they go to the document start or
+  end (#209).
+- Ctrl+Home and Ctrl+End (Cmd+Up and Cmd+Down, or Cmd+Home and Cmd+End,
+  on macOS) go to the start and end of the document; Shift selects and
+  several cursors become one (#215). With the Notepad++ shortcut preset
+  on macOS, Cmd+Shift+Up/Down move lines, as Ctrl+Shift+Up/Down do in
+  Notepad++; Cmd+Shift+Home/End still select to the document ends.
+- Macros record both. A recorded Page Up/Down replays as the number of
+  lines the caret crossed (`page-down 20` in the `macros` file).
 - App Store build: files you opened come back after a restart inside the
   sandbox. Open Recent, session restore and hot exit keep access through
   security-scoped bookmarks (`bookmarks` in the config folder). Other

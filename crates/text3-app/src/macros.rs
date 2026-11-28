@@ -48,6 +48,8 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 pub const NAME_MAX: usize = 80;
 /// Largest outdent width accepted from the file.
 const OUTDENT_MAX: usize = 64;
+/// Most lines one recorded Page Up/Down step moves.
+const PAGE_LINES_MAX: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SavedMacro {
@@ -277,6 +279,17 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::WordRight { extend } => format!("word-right{}", flag(*extend)),
         Command::LineStart { extend } => format!("line-start{}", flag(*extend)),
         Command::LineEnd { extend } => format!("line-end{}", flag(*extend)),
+        Command::Page {
+            down,
+            extend,
+            lines,
+        } => format!(
+            "{} {lines}{}",
+            if *down { "page-down" } else { "page-up" },
+            flag(*extend)
+        ),
+        Command::DocumentStart { extend } => format!("document-start{}", flag(*extend)),
+        Command::DocumentEnd { extend } => format!("document-end{}", flag(*extend)),
         Command::DeleteWordBackward => "delete-word-backward".into(),
         Command::DeleteWordForward => "delete-word-forward".into(),
         Command::DeleteLine => "delete-line".into(),
@@ -331,6 +344,28 @@ fn decode_step(line: &str) -> Option<Command> {
         "word-right" => extend.map(|extend| Command::WordRight { extend }),
         "line-start" => extend.map(|extend| Command::LineStart { extend }),
         "line-end" => extend.map(|extend| Command::LineEnd { extend }),
+        "document-start" => extend.map(|extend| Command::DocumentStart { extend }),
+        "document-end" => extend.map(|extend| Command::DocumentEnd { extend }),
+        "page-up" | "page-down" => {
+            let (n, rest) = match arg?.split_once(' ') {
+                Some((n, rest)) => (n, Some(rest)),
+                None => (arg?, None),
+            };
+            let extend = match rest {
+                None => false,
+                Some("extend") => true,
+                Some(_) => return None,
+            };
+            let lines = n
+                .parse::<usize>()
+                .ok()
+                .filter(|n| (1..=PAGE_LINES_MAX).contains(n))?;
+            Some(Command::Page {
+                down: word == "page-down",
+                extend,
+                lines,
+            })
+        }
         "newline" => plain(Command::NewLine),
         "backspace" => plain(Command::Backspace),
         "delete" => plain(Command::Delete),
@@ -445,6 +480,18 @@ mod tests {
                 Command::WordRight { extend },
                 Command::LineStart { extend },
                 Command::LineEnd { extend },
+                Command::DocumentStart { extend },
+                Command::DocumentEnd { extend },
+                Command::Page {
+                    down: false,
+                    extend,
+                    lines: 1,
+                },
+                Command::Page {
+                    down: true,
+                    extend,
+                    lines: 37,
+                },
             ]);
         }
         v
@@ -554,6 +601,15 @@ mod tests {
             end\n\
             macro bad outdent\n\
             outdent 0\n\
+            end\n\
+            macro bad page\n\
+            page-down 0\n\
+            end\n\
+            macro bad page flag\n\
+            page-up 3 sideways\n\
+            end\n\
+            macro page without lines\n\
+            page-up\n\
             end\n\
             macro empty\n\
             end\n\

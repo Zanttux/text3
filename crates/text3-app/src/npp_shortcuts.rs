@@ -20,6 +20,12 @@
 //! mapped; macros, run commands, plugin commands and unknown ids or keys are
 //! counted as skipped. The input is size-capped, entities are never
 //! expanded (attribute values are read raw) and parsing never panics.
+//!
+//! Caret movement keys are built into the editor and have no command id,
+//! so Scintilla's movement messages are skipped too: SCI_PAGEUP (2320),
+//! SCI_PAGEDOWN (2322), SCI_DOCUMENTSTART (2316), SCI_DOCUMENTEND (2318)
+//! and their `…EXTEND` forms. Text³ already uses Notepad++'s keys for them
+//! (Page Up/Down, Ctrl+Home/End, Shift to extend).
 
 use crate::keymap::{Chord, Mods};
 
@@ -347,6 +353,23 @@ mod tests {
         // Unknown id 99999, Backslash key 220, Shift+U without Ctrl/Alt,
         // one macro, one run command, SCI_LINEDUPLICATE (not mapped).
         assert_eq!(got.skipped, 6);
+    }
+
+    #[test]
+    fn caret_movement_messages_are_skipped() {
+        // SCI_DOCUMENTSTART(EXTEND), SCI_DOCUMENTEND(EXTEND),
+        // SCI_PAGEUP(EXTEND), SCI_PAGEDOWN(EXTEND).
+        let ids = [2316, 2317, 2318, 2319, 2320, 2321, 2322, 2323];
+        for id in ids {
+            assert!(SCINTILLA_COMMANDS.iter().all(|(sci, _)| *sci != id), "{id}");
+        }
+        let xml = r#"<NotepadPlus><ScintillaKeys>
+            <ScintKey ScintID="2320" menuCmdID="0" Ctrl="no" Alt="yes" Shift="no" Key="33"/>
+            <ScintKey ScintID="2316" menuCmdID="0" Ctrl="yes" Alt="no" Shift="no" Key="36"/>
+            </ScintillaKeys></NotepadPlus>"#;
+        let got = parse(xml.as_bytes()).unwrap();
+        assert!(got.entries.is_empty());
+        assert_eq!(got.skipped, 2);
     }
 
     #[test]
