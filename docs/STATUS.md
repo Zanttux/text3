@@ -35,8 +35,11 @@ are cross-platform verification and release readiness.
   caret by the visible display rows minus one (wrap and folds counted as
   rows), keep the goal column and scroll the view by the same amount;
   Ctrl+Home/End (Cmd+Up/Down and Cmd+Home/End on macOS) go to the
-  document ends. While a macro records, Page keys use the line-based
-  `Command::Page` so replay matches. No menu item or keymap id; Notepad++
+  document ends. While a macro records, Page keys run the line-based
+  `Command::Page` with the lines the caret crossed, so replay matches.
+  Page and arrow keys share one goal (pixel x with wrap, the editor's
+  column without). The Notepad++ preset keeps Cmd+Shift+Up/Down (macOS)
+  for moving lines. No menu item or keymap id; Notepad++
   SCI_PAGE*/SCI_DOCUMENT* stay unmapped. Verified by headless view tests
   on macOS only; Windows/Linux Ctrl conventions are covered by
   `cfg`-gated tests that run in CI.

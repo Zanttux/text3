@@ -165,12 +165,20 @@ fn document_edge_mods(m: &egui::Modifiers) -> bool {
     m.command || (m.ctrl && !cfg!(target_os = "macos"))
 }
 
-/// Selections with the primary last, the order `SetSelections` takes.
-fn caret_order(sels: &text3_core::selection::Selections) -> Vec<text3_core::selection::Selection> {
+/// `pairs` (one per selection, in order) with the primary's last, the
+/// order `SetSelections` takes.
+fn primary_last(
+    mut pairs: Vec<(usize, usize)>,
+    sels: &text3_core::selection::Selections,
+) -> Vec<(usize, usize)> {
     let primary = sels.primary();
-    let mut list: Vec<_> = sels.iter().copied().filter(|s| *s != primary).collect();
-    list.push(primary);
-    list
+    if let Some(i) = sels.iter().position(|s| *s == primary)
+        && i < pairs.len()
+    {
+        let p = pairs.remove(i);
+        pairs.push(p);
+    }
+    pairs
 }
 
 #[derive(Debug, Default)]
@@ -217,6 +225,22 @@ impl EditorView {
         ));
         self.wrap_cache = Some((key, m.clone()));
         Rows::Wrap(m)
+    }
+
+    /// The kept goal x positions, if they belong to these selections.
+    fn take_goal_x(&mut self, sels: &[text3_core::selection::Selection]) -> Option<Vec<f32>> {
+        self.goal_x
+            .take()
+            .filter(|(heads, _)| heads.iter().eq(sels.iter().map(|s| &s.head)))
+            .map(|(_, xs)| xs)
+    }
+
+    /// Keep goal x positions (one per selection, in order) for the next
+    /// vertical move. Moves keep the carets' order, so the goals still
+    /// pair with them unless carets merged; then they are dropped.
+    fn keep_goal_x(&mut self, editor: &Editor, xs: Vec<f32>) {
+        let sels = editor.selections();
+        self.goal_x = (sels.len() == xs.len()).then(|| (sels.iter().map(|s| s.head).collect(), xs));
     }
 
     /// Native menu shortcuts may never produce an egui key event.
@@ -621,20 +645,15 @@ impl EditorView {
                         let rows = self.rows(editor, tab, wrap_cols);
                         let down = *key == Key::ArrowDown;
                         let rope = editor.document().rope();
-                        let list = caret_order(editor.selections());
-                        let goals = self
-                            .goal_x
-                            .take()
-                            .filter(|(heads, _)| heads.iter().eq(list.iter().map(|s| &s.head)))
-                            .map(|(_, g)| g)
-                            .unwrap_or_else(|| {
-                                list.iter()
-                                    .map(|s| caret_x(ui, s.head, &rows, editor))
-                                    .collect()
-                            });
+                        let all: Vec<_> = editor.selections().iter().copied().collect();
+                        let goals = self.take_goal_x(&all).unwrap_or_else(|| {
+                            all.iter()
+                                .map(|s| caret_x(ui, s.head, &rows, editor))
+                                .collect()
+                        });
                         let last_row = rows.count().saturating_sub(1);
                         let len = rope.len_chars();
-                        let pairs: Vec<(usize, usize)> = list
+                        let pairs: Vec<(usize, usize)> = all
                             .iter()
                             .zip(&goals)
                             .map(|(s, &x)| {
@@ -649,9 +668,9 @@ impl EditorView {
                                 (if m.shift { s.anchor } else { head }, head)
                             })
                             .collect();
+                        let pairs = primary_last(pairs, editor.selections());
                         editor.execute(Command::SetSelections(pairs));
-                        let heads = caret_order(editor.selections());
-                        self.goal_x = Some((heads.iter().map(|s| s.head).collect(), goals));
+                        self.keep_goal_x(editor, goals);
                         changed = true;
                         moved_by_keyboard = true;
                         continue;
@@ -678,64 +697,87 @@ impl EditorView {
                             .max(1);
                         changed = true;
                         moved_by_keyboard = true;
-                        if editor.is_recording() {
-                            // Macros record line-based moves, which replay
-                            // alike (as Up/Down do while recording).
-                            editor.execute(Command::Page {
-                                down,
-                                extend: m.shift,
-                                lines: step,
-                            });
-                            self.goal_x = None;
-                            page_top = None;
-                            continue;
-                        }
                         let rows = self.rows(editor, tab, wrap_cols);
                         let rope = editor.document().rope();
                         let row_of = |head: usize| {
                             let (line, col) = text3_core::selection::line_col(rope, head);
                             rows.row_of(line, col)
                         };
-                        let list = caret_order(editor.selections());
-                        let primary = *list.last().expect("one selection at least");
-                        let goals = self
-                            .goal_x
-                            .take()
-                            .filter(|(heads, _)| heads.iter().eq(list.iter().map(|s| &s.head)))
-                            .map(|(_, g)| g)
-                            .unwrap_or_else(|| {
-                                list.iter()
+                        let all: Vec<_> = editor.selections().iter().copied().collect();
+                        let primary = editor.selections().primary();
+                        // Goals, one per selection: with wrapping the x
+                        // positions Up/Down by display row keep; without,
+                        // the editor's goal columns, which Up/Down keep.
+                        let goal_x = if wrap_cols.is_some() {
+                            let xs = self.take_goal_x(&all).unwrap_or_else(|| {
+                                all.iter()
                                     .map(|s| caret_x(ui, s.head, &rows, editor))
                                     .collect()
                             });
+                            Some(xs)
+                        } else {
+                            self.goal_x = None;
+                            None
+                        };
+                        let goal_cols = editor.goal_columns();
                         let last_row = rows.count().saturating_sub(1);
                         let len = rope.len_chars();
-                        let pairs: Vec<(usize, usize)> = list
+                        let land = |i: usize, row: usize| -> usize {
+                            if let Some(xs) = &goal_x {
+                                return hit_row(ui, row, xs[i], &rows, editor);
+                            }
+                            let line = rows.at(row).line;
+                            let start = rope.line_to_char(line);
+                            let at = (start + goal_cols[i]).min(line_content_end(rope, line));
+                            if text3_core::grapheme::is_boundary(rope, at) {
+                                at
+                            } else {
+                                text3_core::grapheme::prev_boundary(rope, at)
+                            }
+                        };
+                        let pairs: Vec<(usize, usize)> = all
                             .iter()
-                            .zip(&goals)
-                            .map(|(s, &x)| {
+                            .enumerate()
+                            .map(|(i, s)| {
                                 let head = match (down, row_of(s.head)) {
                                     (false, 0) => 0,
                                     (true, r) if r >= last_row => len,
-                                    (false, r) => {
-                                        hit_row(ui, r.saturating_sub(step), x, &rows, editor)
-                                    }
-                                    (true, r) => {
-                                        hit_row(ui, (r + step).min(last_row), x, &rows, editor)
-                                    }
+                                    (false, r) => land(i, r.saturating_sub(step)),
+                                    (true, r) => land(i, (r + step).min(last_row)),
                                 };
                                 (if m.shift { s.anchor } else { head }, head)
                             })
                             .collect();
+                        let pairs = primary_last(pairs, editor.selections());
                         let old_row = row_of(primary.head);
-                        let new_row = pairs.last().map_or(old_row, |p| row_of(p.1));
+                        let new_head = pairs.last().map_or(primary.head, |p| p.1);
+                        let new_row = row_of(new_head);
                         let base = page_top.unwrap_or(viewport.min.y);
                         let max_top = (content_h - viewport.height()).max(0.0);
                         let dy = (new_row as f32 - old_row as f32) * row_h;
                         page_top = Some((base + dy).clamp(0.0, max_top));
+                        if editor.is_recording() {
+                            // Macros record line-based moves: as many
+                            // document lines as the primary caret crosses
+                            // here (at least one), so recording and replay
+                            // agree, also over folds and wrapped lines.
+                            let lines = rope
+                                .char_to_line(new_head)
+                                .abs_diff(rope.char_to_line(primary.head))
+                                .max(1);
+                            editor.execute(Command::Page {
+                                down,
+                                extend: m.shift,
+                                lines,
+                            });
+                            self.goal_x = None;
+                            continue;
+                        }
                         editor.execute(Command::SetSelections(pairs));
-                        let heads = caret_order(editor.selections());
-                        self.goal_x = Some((heads.iter().map(|s| s.head).collect(), goals));
+                        match goal_x {
+                            Some(xs) => self.keep_goal_x(editor, xs),
+                            None => editor.set_goal_columns(goal_cols),
+                        }
                         continue;
                     }
                     if let Some(done) = self.handle_event(ui, editor, &event, &opts.indent) {
@@ -1694,6 +1736,109 @@ mod tests {
             assert_eq!(p.line_col(), (40 + k, 0), "wrap {wrap}");
             p.key(Key::PageUp, NONE);
             assert_eq!(p.line_col(), (0, 0), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn goals_are_dropped_when_carets_merge() {
+        let k = page_step();
+        for wrap in [true, false] {
+            let mut p = Probe::new(&numbered_lines(100), wrap, SCREEN);
+            let rope = p.editor.document().rope().clone();
+            let at = |line: usize, col: usize| rope.line_to_char(line) + col;
+            p.editor.execute(Command::SetSelections(vec![
+                (at(0, 3), at(0, 3)),
+                (at(0, 5), at(0, 5)),
+                (at(60, 15), at(60, 15)),
+            ]));
+            // The two carets on the first row merge at the start.
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.pairs(), vec![(0, 0), (at(59, 15), at(59, 15))]);
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.line_col(), (58, 15), "wrap {wrap}");
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (58 - k, 15), "wrap {wrap}");
+            // And the same when a page move merges them.
+            p.editor.execute(Command::SetSelections(vec![
+                (at(0, 3), at(0, 3)),
+                (at(0, 5), at(0, 5)),
+                (at(60, 15), at(60, 15)),
+            ]));
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (60 - k, 15), "wrap {wrap}");
+            assert_eq!(p.editor.selections().len(), 2);
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (60 - 2 * k, 15), "wrap {wrap}");
+            p.key(Key::ArrowUp, NONE);
+            assert_eq!(p.line_col(), (59 - 2 * k, 15), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn page_and_arrow_keys_share_one_goal_column() {
+        let k = page_step();
+        let text: Vec<String> = (0..300)
+            .map(|i| {
+                if i == 50 + k {
+                    "ab".to_owned()
+                } else {
+                    format!("line {i:03} abcdefgh")
+                }
+            })
+            .collect();
+        let text = text.join("\n");
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            p.place(50, 10);
+            p.key(Key::PageDown, NONE);
+            assert_eq!(p.line_col(), (50 + k, 2), "wrap {wrap}");
+            p.key(Key::ArrowDown, NONE);
+            assert_eq!(p.line_col(), (51 + k, 10), "wrap {wrap}");
+            // The other way round: an arrow into the short line, then a page.
+            p.place(49 + k, 10);
+            p.key(Key::ArrowDown, NONE);
+            assert_eq!(p.line_col(), (50 + k, 2), "wrap {wrap}");
+            p.key(Key::PageDown, NONE);
+            assert_eq!(p.line_col(), (50 + 2 * k, 10), "wrap {wrap}");
+            p.key(Key::ArrowUp, NONE);
+            p.key(Key::PageUp, NONE);
+            assert_eq!(p.line_col(), (49 + k, 10), "wrap {wrap}");
+        }
+    }
+
+    #[test]
+    fn recorded_page_moves_count_the_lines_crossed_over_folds() {
+        let k = page_step();
+        let mut text = String::from("block:\n");
+        for _ in 0..40 {
+            text.push_str("    folded\n");
+        }
+        text.push_str(&numbered_lines(200));
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            assert!(p.editor.toggle_fold(0, 4));
+            p.frame(Vec::new());
+            p.editor.start_recording();
+            p.key(Key::PageDown, NONE);
+            let steps = p.editor.stop_recording();
+            assert_eq!(p.line_col(), (40 + k, 0), "wrap {wrap}");
+            assert!(p.editor.is_folded(0), "the fold stays closed");
+            assert_eq!(
+                steps,
+                vec![Command::Page {
+                    down: true,
+                    extend: false,
+                    lines: 40 + k
+                }]
+            );
+            let mut replay = Editor::new();
+            replay.execute(Command::Insert(text.clone()));
+            replay.go_to(0, 0);
+            replay.play(&steps);
+            assert_eq!(
+                replay.selections().primary(),
+                p.editor.selections().primary()
+            );
         }
     }
 

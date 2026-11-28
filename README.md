@@ -29,7 +29,8 @@ Method, machine, versions and all numbers: [docs/PERFORMANCE.md](docs/PERFORMANC
   multiple cursors (Option/Alt+click, Option/Alt+drag for a column
   selection, Add Cursor Above/Below, Select Next and Skip Occurrence,
   move tabs from the keyboard), the usual caret keys (Page Up/Down by
-  screen, Ctrl+Home/End or Cmd+Up/Down to the document ends), automatic
+  screen, Ctrl+Home/End or Cmd+Up/Down to the document ends; with the
+  Notepad++ preset, Cmd+Shift+Up/Down move lines), automatic
   indentation, indent/outdent and line comments, bracket matching, word
   and line operations, undo/redo, keyboard macros (also run many times
   in one undo step), word wrap, code

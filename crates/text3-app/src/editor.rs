@@ -307,6 +307,21 @@ impl Editor {
         &self.sels
     }
 
+    /// Goal columns for vertical moves, one per selection in order: the
+    /// ones kept from the last Up/Down/Page move, else the current columns.
+    pub fn goal_columns(&self) -> Vec<usize> {
+        self.goal
+            .clone()
+            .filter(|g| g.len() == self.sels.len())
+            .unwrap_or_else(|| sel::columns(self.doc.rope(), &self.sels))
+    }
+
+    /// Keep `goals` (one per selection) for the next vertical move, after a
+    /// view moved the carets itself. Ignored when carets merged meanwhile.
+    pub fn set_goal_columns(&mut self, goals: Vec<usize>) {
+        self.goal = (goals.len() == self.sels.len()).then_some(goals);
+    }
+
     pub fn file(&self) -> Option<&FileBinding> {
         self.file.as_ref()
     }
