@@ -249,7 +249,9 @@ mod finder {
 }
 
 /// A security-scoped bookmark for `path`, a file or folder this process
-/// may use now (the user chose it). Stored and handed to
+/// may use now (the user chose it). It is read-write (no
+/// `SecurityScopeAllowOnlyReadAccess`), so files inside a chosen folder
+/// can be edited and saved too. Stored and handed to
 /// [`open_bookmark`] after a restart, it gives the sandboxed App Store
 /// build access to the file again. `None` on other platforms or when the
 /// system refuses (outside the sandbox it usually works too).
@@ -606,6 +608,27 @@ mod tests {
         let (path, _) = open_bookmark(&data).expect("resolve");
         assert_eq!(path.canonicalize().unwrap(), file.canonicalize().unwrap());
         assert!(open_bookmark(b"not a bookmark").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Find in Folder and Goto Anything keep a folder the user chose
+    /// (#229): the same read-write bookmark works for a folder.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn folder_bookmarks_round_trip_outside_the_sandbox() {
+        let dir = std::env::temp_dir().join(format!("text3-bmd-{}", std::process::id()));
+        let folder = dir.join("pro ject ä");
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        std::fs::write(folder.join("src/a.rs"), "x").unwrap();
+        let data = bookmark(&folder).expect("bookmark");
+        let (path, _) = open_bookmark(&data).expect("resolve");
+        assert_eq!(path.canonicalize().unwrap(), folder.canonicalize().unwrap());
+        assert!(path.is_dir());
+        std::fs::write(path.join("src/a.rs"), "y").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(folder.join("src/a.rs")).unwrap(),
+            "y"
+        );
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

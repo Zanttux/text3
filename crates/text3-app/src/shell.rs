@@ -276,6 +276,8 @@ pub struct Shell {
     allow_close: bool,
     find: FindBar,
     folder: crate::folderpanel::FolderPanel,
+    /// Folder access in the sandboxed store build (#229).
+    folder_access: FolderAccess,
     syntax: SyntaxWorker,
     /// Latest highlight result and the revision requested last, per tab.
     spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
@@ -473,6 +475,49 @@ impl Shell {
         }
     }
 
+    /// The open panel for a folder, started at `at`, with `message` above
+    /// it (empty: none). In the store build the chosen folder's access is
+    /// kept for later starts (#229).
+    fn choose_folder(&mut self, at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
+        let dir = (self.folder_access.choose)(at, message)?;
+        if let Some(cfg) = &self.settings_dir {
+            text3_app::bookmarks::remember(cfg, &dir);
+        }
+        Some(dir)
+    }
+
+    /// When the store build may not read `dir`: the open panel, started
+    /// at `dir`, to let the user give access. Returns the folder to use
+    /// (the chosen one, or `dir` itself when no access is needed) or None
+    /// when there is still no access.
+    fn ask_folder_access(&mut self, dir: &Path) -> Option<std::path::PathBuf> {
+        if !(self.folder_access.denied)(dir) {
+            return Some(dir.to_owned());
+        }
+        let name = folder_name(dir);
+        let message = self.t("folder-access-message", &[("folder", name.into())]);
+        self.choose_folder(Some(dir), &message)
+            .filter(|d| !(self.folder_access.denied)(d))
+    }
+
+    /// Find in Folder's Search: start it, after getting access to the
+    /// folder in the store build.
+    fn folder_search(&mut self, ctx: &egui::Context) {
+        let Some(root) = self.folder.root.clone() else {
+            return;
+        };
+        if (self.folder_access.denied)(&root) {
+            let name = folder_name(&root);
+            let refused = self.t("folder-search-no-access", &[("folder", name.into())]);
+            self.folder.refuse(refused);
+            match self.ask_folder_access(&root) {
+                Some(dir) => self.folder.root = Some(dir),
+                None => return,
+            }
+        }
+        self.folder.start(ctx);
+    }
+
     /// Load the recent-files list and add the files open at startup.
     pub fn init_recent(&mut self) {
         if let Some(dir) = &self.settings_dir {
@@ -533,6 +578,7 @@ impl Shell {
             allow_close: false,
             find: FindBar::default(),
             folder: Default::default(),
+            folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
             spans: HashMap::new(),
             requested: HashMap::new(),
@@ -4912,7 +4958,7 @@ impl Shell {
                     .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf));
                 self.folder.show_panel(dir);
                 if self.folder.root.is_none() {
-                    self.folder.root = rfd::FileDialog::new().pick_folder();
+                    self.folder.root = self.choose_folder(None, "");
                 }
                 return;
             }
@@ -6410,10 +6456,11 @@ impl eframe::App for Shell {
                     self.focus_active();
                 }
                 Some(PanelEvent::ChooseFolder) => {
-                    if let Some(dir) = rfd::FileDialog::new().pick_folder() {
+                    if let Some(dir) = self.choose_folder(None, "") {
                         self.folder.root = Some(dir);
                     }
                 }
+                Some(PanelEvent::Search) => self.folder_search(ui.ctx()),
                 Some(PanelEvent::ReplaceInFiles) => {
                     let (count, files) = (self.folder.hit_count(), self.folder.hit_files().len());
                     self.dialog = Some(Dialog::ConfirmReplaceFiles(count, files));
@@ -6597,6 +6644,45 @@ fn json_reason_id(message: &str) -> String {
 
 /// Format a localized message. Fluent's isolation marks are stripped
 /// because egui renders them as visible boxes.
+/// How Find in Folder and Goto Anything reach folders. Tests replace
+/// both functions; the app uses the open panel and the sandbox check.
+#[derive(Clone, Copy)]
+struct FolderAccess {
+    /// The store build may not read this folder yet.
+    denied: fn(&Path) -> bool,
+    /// The open panel for a folder: start folder, message.
+    choose: fn(Option<&Path>, &str) -> Option<std::path::PathBuf>,
+}
+
+impl Default for FolderAccess {
+    fn default() -> Self {
+        Self {
+            denied: text3_app::bookmarks::needs_grant,
+            choose: pick_folder,
+        }
+    }
+}
+
+fn pick_folder(at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
+    let mut d = rfd::FileDialog::new();
+    if let Some(at) = at.filter(|_| !message.is_empty()) {
+        d = d.set_directory(at);
+    }
+    if !message.is_empty() {
+        // The panel's message on macOS (NSOpenPanel setMessage).
+        d = d.set_title(message);
+    }
+    d.pick_folder()
+}
+
+/// A folder's own name, as messages show it.
+fn folder_name(dir: &Path) -> String {
+    dir.file_name().map_or_else(
+        || dir.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    )
+}
+
 /// A folder for display in a narrow column: the home folder as `~` and
 /// at most 40 characters, keeping the end (`…/project/src`).
 fn short_dir(dir: &Path) -> String {

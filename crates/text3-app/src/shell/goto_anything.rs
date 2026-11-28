@@ -26,6 +26,9 @@ pub(super) struct GotoState {
     symbols: Option<((TabId, Revision), Symbols)>,
     highlighter: Option<text3_language::Highlighter>,
     hits: Option<((TabId, Revision, String), Vec<LineHit>)>,
+    /// The folder the store build may not read yet (#229): not listed,
+    /// a "Choose Folder…" row instead.
+    denied: Option<PathBuf>,
 }
 
 /// What a row does when chosen.
@@ -38,6 +41,8 @@ enum Pick {
     At(usize),
     /// A `#` match, by index.
     Hit(usize),
+    /// Give access to the folder that could not be listed.
+    ChooseFolder,
 }
 
 impl Shell {
@@ -59,6 +64,11 @@ impl Shell {
             ..GotoState::default()
         };
         if let Some(root) = self.goto_root() {
+            if (self.folder_access.denied)(&root) {
+                self.goto.denied = Some(root);
+                self.palette.open(Mode::Anything);
+                return;
+            }
             let ctx = self.ctx.clone();
             self.goto.scan = Some(goto::Scan::start(&root, goto::MAX_FILES, move || {
                 ctx.request_repaint()
@@ -161,7 +171,7 @@ impl Shell {
             self.goto.ranked = Some((text.to_owned(), ranked));
         }
         let open = self.t("goto-anything-open", &[]);
-        let entries = self
+        let mut entries: Vec<Entry<Pick>> = self
             .goto
             .ranked
             .as_ref()
@@ -192,6 +202,18 @@ impl Shell {
                 })
             })
             .collect();
+        if let Some(dir) = &self.goto.denied {
+            let folder = short_dir(dir);
+            // Last, and whatever the query, so it is never filtered away.
+            entries.push(Entry {
+                action: Pick::ChooseFolder,
+                label: self.t("folder-choose", &[]),
+                shortcut: String::new(),
+                enabled: true,
+            });
+            let note = self.t("goto-anything-no-access", &[("folder", folder.into())]);
+            return (entries, Some(note));
+        }
         let note = match &self.goto.scan {
             None => Some(self.t("goto-anything-no-folder", &[])),
             Some(s) => {
@@ -326,9 +348,24 @@ impl Shell {
         (entries, None)
     }
 
+    /// The "Choose Folder…" row: ask for access, then list the folder
+    /// (or, cancelled, come back as before), keeping what was typed.
+    fn goto_choose_folder(&mut self) {
+        let Some(dir) = self.goto.denied.clone() else {
+            return;
+        };
+        let query = self.palette.query().to_owned();
+        if let Some(granted) = self.ask_folder_access(&dir) {
+            self.folder.root = Some(granted);
+        }
+        self.start_goto();
+        self.palette.set_query(&query);
+    }
+
     fn goto_pick(&mut self, pick: Pick, line: Option<(usize, usize)>, other_pane: bool) {
         let id = self.ws.active().id;
         match pick {
+            Pick::ChooseFolder => self.goto_choose_folder(),
             Pick::File(i) => {
                 let Some(c) = self.goto.cands.get(i).cloned() else {
                     return;
@@ -681,6 +718,108 @@ mod tests {
         );
         // The first pane still shows the README.
         assert_eq!(split.get(0).unwrap().tab, readme);
+    }
+
+    // Folder access in the store build (#229), simulated: every folder is
+    // refused until `choose` "grants" it, as the sandbox would.
+    thread_local! {
+        static GRANTED: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
+        static OFFER: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+        static ASKED: std::cell::RefCell<Vec<(Option<PathBuf>, String)>> = const { std::cell::RefCell::new(Vec::new()) };
+    }
+
+    fn sandboxed(h: &mut Harness, offer: Option<&std::path::Path>) {
+        OFFER.with(|o| *o.borrow_mut() = offer.map(std::path::Path::to_path_buf));
+        h.shell.folder_access = super::super::FolderAccess {
+            denied: |p| !GRANTED.with(|g| g.borrow().iter().any(|d| p.starts_with(d))),
+            choose: |at, message| {
+                ASKED.with(|a| {
+                    a.borrow_mut()
+                        .push((at.map(std::path::Path::to_path_buf), message.to_owned()))
+                });
+                let dir = OFFER.with(|o| o.borrow().clone())?;
+                GRANTED.with(|g| g.borrow_mut().push(dir.clone()));
+                Some(dir)
+            },
+        };
+    }
+
+    #[test]
+    fn folder_without_access_offers_choose_folder_and_lists_it_once_granted() {
+        let d = project();
+        let mut h = Harness::new();
+        h.shell.open(&d.path().join("README.md"));
+        sandboxed(&mut h, None);
+        h.open();
+        assert!(
+            h.shell.goto.scan.is_none(),
+            "nothing is listed without access"
+        );
+        h.type_text("lib");
+        let choose = h.shell.t("folder-choose", &[]);
+        let labels: Vec<String> = h.options().into_iter().map(|(l, _)| l).collect();
+        assert_eq!(labels.last(), Some(&choose), "{labels:?}");
+        // Last row, reached with the keyboard; cancelled: back as before.
+        h.key(egui::Key::ArrowUp, egui::Modifiers::NONE);
+        h.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(h.shell.palette.open);
+        assert_eq!(h.shell.palette.query(), "lib");
+        let (at, message) = ASKED.with(|a| a.borrow().last().cloned()).unwrap();
+        assert_eq!(at.as_deref(), Some(d.path()));
+        assert!(message.contains(&*d.path().file_name().unwrap().to_string_lossy()));
+        // Granted: the folder is listed, what was typed is kept.
+        OFFER.with(|o| *o.borrow_mut() = Some(d.path().to_path_buf()));
+        h.key(egui::Key::ArrowUp, egui::Modifiers::NONE);
+        h.key(egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(h.shell.palette.open);
+        assert_eq!(h.shell.palette.query(), "lib");
+        assert_eq!(h.shell.folder.root.as_deref(), Some(d.path()));
+        h.settle();
+        let labels: Vec<String> = h.options().into_iter().map(|(l, _)| l).collect();
+        assert!(labels.iter().any(|l| l.starts_with("lib.rs")), "{labels:?}");
+        assert!(!labels.contains(&choose), "{labels:?}");
+    }
+
+    #[test]
+    fn find_in_folder_asks_for_access_before_searching() {
+        let d = project();
+        let mut h = Harness::new();
+        sandboxed(&mut h, None);
+        h.shell.folder.root = Some(d.path().to_path_buf());
+        h.shell.folder.query.pattern = "fn".into();
+        let ctx = h.ctx.clone();
+        h.shell.folder_search(&ctx);
+        let name = d.path().file_name().unwrap().to_string_lossy().into_owned();
+        let refused = h.shell.t(
+            "folder-search-no-access",
+            &[("folder", name.clone().into())],
+        );
+        assert_eq!(h.shell.folder.error(), Some(refused.as_str()));
+        assert!(!h.shell.folder.running());
+        let (at, message) = ASKED.with(|a| a.borrow().last().cloned()).unwrap();
+        assert_eq!(at.as_deref(), Some(d.path()));
+        let expected = h
+            .shell
+            .t("folder-access-message", &[("folder", name.into())]);
+        assert_eq!(message, expected);
+        // Granted in the open panel: the search runs.
+        OFFER.with(|o| *o.borrow_mut() = Some(d.path().to_path_buf()));
+        h.shell.folder_search(&ctx);
+        assert_eq!(h.shell.folder.error(), None);
+        assert!(h.shell.folder.running() || h.shell.folder.hit_count() > 0);
+    }
+
+    #[test]
+    fn other_builds_never_ask_for_folder_access() {
+        if text3_app::STORE {
+            return;
+        }
+        let d = project();
+        let mut h = Harness::new();
+        h.shell.open(&d.path().join("README.md"));
+        h.open();
+        assert!(h.shell.goto.denied.is_none());
+        assert!(h.shell.goto.scan.is_some());
     }
 
     #[test]

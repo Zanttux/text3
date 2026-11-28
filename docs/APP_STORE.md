@@ -43,8 +43,20 @@ Engineering (Claude):
 1. ~~Security-scoped bookmarks for Open Recent, session restore and hot
    exit~~ (done: `text3_app::bookmarks`).
 2. ~~Show in Finder through NSWorkspace~~ (done).
-3. Find in Folder and Goto Anything on a folder the user chose (folder
-   bookmark).
+3. ~~Find in Folder and Goto Anything on a folder the user chose (folder
+   bookmark)~~ (done, #229). Choosing a folder keeps a read-write
+   security-scoped bookmark for it in the same `bookmarks` file; the
+   existing start-up `bookmarks::restore` resolves it, starts access and
+   refreshes stale ones, so the folder and every file in it work again
+   after a restart. When Search or Goto Anything meets a folder the
+   sandbox refuses (`bookmarks::needs_grant`: `read_dir` fails with
+   permission denied), Find in Folder says so and opens the open panel at
+   that folder with a message; Goto Anything shows a "Choose Folder…"
+   row. Checked in a real sandbox (an ad-hoc signed bundle with the store
+   entitlements running the test binaries): an unchosen folder is refused
+   (`sandbox_refuses_a_folder_not_chosen`, run by hand) and the folder
+   bookmark round trip works. Not checked yet: the open-panel grant and
+   the restart in the signed store build by a person.
 4. ~~CI job for `v*` tags~~ (done: `package (Mac App Store)` in
    `.github/workflows/package.yml`, see "Uploading a build" below).
 5. ~~Store listing texts, screenshots, privacy answers, age rating~~
@@ -76,7 +88,7 @@ release notes 4000.
 
 The listing describes the store build only: no update check, command-line
 registration or default-app offer, and no claim about folder search until
-item 3 works in the sandbox. Update `release_notes.txt` in all languages
+item 3 has been tried by a person in the signed store build. Update `release_notes.txt` in all languages
 for each submitted version.
 
 ### Languages

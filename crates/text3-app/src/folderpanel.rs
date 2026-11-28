@@ -29,6 +29,9 @@ pub struct FolderPanel {
 /// What the panel asks the shell to do.
 pub enum PanelEvent {
     ChooseFolder,
+    /// Search or Enter: the shell checks access (store build), then
+    /// calls [`FolderPanel::start`].
+    Search,
     OpenHit(Hit),
     /// Replace the matches in the files of the current results.
     ReplaceInFiles,
@@ -90,6 +93,19 @@ impl FolderPanel {
         }
     }
 
+    /// Show why the search did not start (no access to the folder).
+    pub fn refuse(&mut self, message: String) {
+        self.hits.clear();
+        self.stats = None;
+        self.error = Some(message);
+    }
+
+    /// The message shown instead of results, if any.
+    #[cfg(test)]
+    pub fn error(&self) -> Option<&str> {
+        self.error.as_deref()
+    }
+
     fn poll(&mut self) {
         let Some(s) = &self.search else { return };
         let mut done = None;
@@ -146,7 +162,7 @@ impl FolderPanel {
             } else if (ui.button(t("folder-search-run", None, None)).clicked() || enter)
                 && self.root.is_some()
             {
-                self.start(ui.ctx());
+                event = Some(PanelEvent::Search);
             }
             let folder = self.root.as_ref().and_then(|r| r.file_name()).map_or_else(
                 || t("folder-search-no-folder", None, None),
@@ -198,7 +214,13 @@ impl FolderPanel {
                     .color(p.muted),
                     _ => RichText::new(""),
                 };
-                ui.label(status);
+                let r = ui.add(egui::Label::new(status).truncate());
+                if self.error.is_some() {
+                    // Read out when it appears (the search did not run).
+                    ui.ctx().accesskit_node_builder(r.id, |n| {
+                        n.set_live(egui::accesskit::Live::Polite);
+                    });
+                }
             });
         });
         ui.horizontal(|ui| {

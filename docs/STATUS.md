@@ -38,6 +38,14 @@ are cross-platform verification and release readiness.
   with changes (separate centered row, sentence case, no Help menu item,
   spacing literals in About moved to the 4/8/12 tokens); headless
   AccessKit test activates both links.
+- Mac App Store folder access (#229): folders chosen for Find in Folder
+  are kept as read-write security-scoped bookmarks and restored at start
+  (no new start-up work: the existing bookmark restore covers them);
+  a refused folder brings a localized prompt (open panel at the folder,
+  or "Choose Folder…" in Goto Anything; G1 designer review done, 4
+  strings in all 26 locales). Verified in a real sandbox with test
+  binaries only; the open-panel grant and restart in the signed build
+  still need a person.
 - Mac App Store listing (#225, docs/APP_STORE.md): texts in all 26
   interface languages (every one maps to an App Store localization;
   English source, Finnish draft, 24 machine translations), validated in
