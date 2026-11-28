@@ -2,6 +2,8 @@
 //! lets the app use a file only after the user chose it; a bookmark kept
 //! in the config folder (`bookmarks`) brings that access back after a
 //! restart, so Open Recent, session restore and hot exit work there.
+//! Folders chosen for Find in Folder and Goto Anything are kept the same
+//! way (#229); their bookmark covers every file inside.
 //! Only the store build uses it: the other builds are not sandboxed.
 //!
 //! File format: the header line, then one bookmark per line, most recent
@@ -109,7 +111,7 @@ pub fn restore(dir: &Path) {
 }
 
 /// In the store build, remember access to `path`, a file the user just
-/// opened or saved.
+/// opened or saved, or a folder the user chose.
 pub fn remember(dir: &Path, path: &Path) {
     if !crate::STORE {
         return;
@@ -122,6 +124,19 @@ pub fn remember(dir: &Path, path: &Path) {
         b.set(path, data);
         let _ = b.save(dir);
     }
+}
+
+/// Whether the store build may not read `dir` yet, so the user has to
+/// choose it in the open panel first. Always false in other builds.
+pub fn needs_grant(dir: &Path) -> bool {
+    crate::STORE && denied(dir)
+}
+
+/// The sandbox refuses an ungranted folder with EPERM, which Rust maps
+/// to `PermissionDenied` (as it does EACCES). A missing folder is not a
+/// question of access.
+fn denied(dir: &Path) -> bool {
+    matches!(fs::read_dir(dir), Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied)
 }
 
 fn to_hex(data: &[u8]) -> String {
@@ -218,6 +233,50 @@ mod tests {
         assert_eq!(Bookmarks::load(&d.path().join("cfg")), b);
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn denied_only_for_an_unreadable_folder() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        assert!(!denied(d.path()));
+        assert!(!denied(&d.path().join("missing")));
+        let locked = d.path().join("locked");
+        fs::create_dir(&locked).unwrap();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+        // Root reads anything; the check is meaningful only without it.
+        let readable = fs::read_dir(&locked).is_ok();
+        assert_eq!(denied(&locked), !readable);
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        if !crate::STORE {
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).unwrap();
+            assert!(!needs_grant(&locked));
+            fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+
+    /// Run by hand inside the sandbox (docs/APP_STORE.md, #229): the
+    /// store-feature test binary signed with the store entitlements must
+    /// see the folder in `TEXT3_SANDBOX_PROBE` as needing a grant.
+    #[cfg(feature = "store")]
+    #[test]
+    #[ignore = "needs a sandboxed, signed test binary"]
+    fn sandbox_refuses_a_folder_not_chosen() {
+        let dir = std::env::var_os("TEXT3_SANDBOX_PROBE").expect("TEXT3_SANDBOX_PROBE");
+        assert!(needs_grant(Path::new(&dir)));
+    }
+
+    #[test]
+    fn folders_share_the_store_with_files() {
+        let mut b = Bookmarks::default();
+        b.set(&p("/proj/a.rs"), vec![1]);
+        b.set(&p("/proj"), vec![2]);
+        let back = Bookmarks::decode(&b.encode());
+        assert_eq!(
+            back.paths().collect::<Vec<_>>(),
+            [Path::new("/proj"), Path::new("/proj/a.rs")]
+        );
+    }
+
     #[test]
     fn other_builds_never_touch_the_file() {
         if crate::STORE {
@@ -226,6 +285,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         fs::write(d.path().join("x"), "x").unwrap();
         remember(d.path(), &d.path().join("x"));
+        remember(d.path(), d.path());
         restore(d.path());
         assert!(!d.path().join(FILE).exists());
     }

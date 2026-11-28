@@ -64,6 +64,11 @@ impl Palette {
         self.command_enter = false;
     }
 
+    /// Put back text typed before (the palette reopened).
+    pub fn set_query(&mut self, query: &str) {
+        query.clone_into(&mut self.query);
+    }
+
     /// The text typed so far.
     pub fn query(&self) -> &str {
         &self.query

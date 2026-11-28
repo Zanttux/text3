@@ -9,6 +9,11 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   link, on every build, in all 26 languages; it asks before leaving the
   app like the other links. App Review guideline 5.1.1(i) asks for this
   link inside the app (#226).
+- Find in Folder and Goto Anything work on a folder you chose, also
+  after a restart (#229): the store build keeps a security-scoped
+  bookmark for the folder. For a folder it may not read yet, Find in
+  Folder opens the open panel at that folder and Goto Anything offers
+  "Choose Folder…". Other builds are unchanged.
 - Store listing in all 26 interface languages (#225): name, subtitle,
   description, keywords, promotional text and release notes in
   `store/mas/<App Store code>/` (English source, Finnish draft, 24
