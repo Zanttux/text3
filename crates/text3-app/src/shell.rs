@@ -244,6 +244,10 @@ enum Action {
     Overwrite,
 }
 
+/// The privacy policy linked from About (App Review 5.1.1(i), #226); the
+/// same address as the store listing in docs/APP_STORE.md.
+const PRIVACY_POLICY_URL: &str = "https://github.com/Zanttux/text3/blob/main/PRIVACY.md";
+
 #[derive(Debug, Clone)]
 enum Dialog {
     Unsaved(Then),
@@ -2865,14 +2869,15 @@ impl Shell {
                 ctx.load_texture("text3-about-logo", color, egui::TextureOptions::LINEAR)
             })
             .clone();
-        let (license, ai, notices, repo_l) = (
+        let (license, ai, notices, repo_l, privacy_l) = (
             self.t("about-license", &[]),
             self.t("about-ai", &[]),
             self.t("about-notices", &[]),
             self.t("about-source", &[]),
+            self.t("about-privacy", &[]),
         );
         let mut open = true;
-        let mut link = false;
+        let mut link: Option<&'static str> = None;
         egui::Window::new(self.t("app-about", &[]).trim_end_matches('…').to_owned())
             .id(egui::Id::unique("text3-about"))
             .open(&mut open)
@@ -2881,7 +2886,7 @@ impl Shell {
             .default_width(380.0)
             .show(ctx, |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(6.0);
+                    ui.add_space(8.0);
                     // The lockup sits on a white plate, also in dark themes
                     // (docs/BRAND.md: never recolour the artwork).
                     egui::Frame::new()
@@ -2899,7 +2904,7 @@ impl Shell {
                         });
                     ui.add_space(8.0);
                     ui.label(version);
-                    ui.add_space(10.0);
+                    ui.add_space(12.0);
                     ui.label(license);
                     ui.add_space(4.0);
                     ui.label(egui::RichText::new(ai).color(p.muted));
@@ -2907,17 +2912,23 @@ impl Shell {
                     ui.label(egui::RichText::new(notices).color(p.muted));
                     ui.add_space(8.0);
                     if ui.link(repo_l).clicked() {
-                        link = true;
+                        link = Some(REPO);
                     }
-                    ui.add_space(6.0);
+                    ui.add_space(4.0);
+                    // App Review 5.1.1(i) asks for this inside the app; it is
+                    // shown on every build, not only the store one (#226).
+                    if ui.link(privacy_l).clicked() {
+                        link = Some(PRIVACY_POLICY_URL);
+                    }
+                    ui.add_space(8.0);
                 });
             });
         if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.about_open = false;
         }
-        if link {
+        if let Some(url) = link {
             // The usual confirmation before leaving the app.
-            self.dialog = Some(Dialog::OpenLink(REPO.to_owned()));
+            self.dialog = Some(Dialog::OpenLink(url.to_owned()));
         }
     }
 
@@ -7007,5 +7018,88 @@ mod count_tests {
         // Encoding, line endings and language only.
         assert_eq!(h.shell.focus.last.status.len(), 3);
         assert!(!h.shell.counts_open);
+    }
+}
+
+#[cfg(test)]
+mod about_tests {
+    use super::*;
+
+    fn frame(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<egui::Event>,
+    ) -> Option<egui::accesskit::TreeUpdate> {
+        *time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 700.0),
+            )),
+            time: Some(*time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.about_window(&ctx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update
+    }
+
+    /// Both About links are links a screen reader can name and activate,
+    /// and each asks before leaving the app with its own address (#226).
+    #[test]
+    fn about_links_to_source_and_privacy_policy() {
+        for (label, url) in [
+            (
+                "Source code and issues on GitHub",
+                "https://github.com/Zanttux/text3",
+            ),
+            ("Privacy policy", PRIVACY_POLICY_URL),
+        ] {
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            shell.about_open = true;
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut time = 0.0;
+            frame(&mut shell, &ctx, &mut time, Vec::new());
+            let update = frame(&mut shell, &ctx, &mut time, Vec::new()).unwrap();
+            let target_node = update
+                .nodes
+                .into_iter()
+                .find_map(|(id, n)| {
+                    (n.role() == egui::accesskit::Role::Link && n.label() == Some(label))
+                        .then_some(id)
+                })
+                .unwrap_or_else(|| panic!("no link {label:?}"));
+            frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Click,
+                        target_tree: egui::accesskit::TreeId::ROOT,
+                        target_node,
+                        data: None,
+                    },
+                )],
+            );
+            match &shell.dialog {
+                Some(Dialog::OpenLink(u)) => assert_eq!(u, url),
+                other => panic!("{label:?}: expected the link confirmation, got {other:?}"),
+            }
+        }
     }
 }
