@@ -12,7 +12,9 @@ artifacts.
   password manager; it is not in any repository.
 - **GitHub, encrypted, write-only:** the environment `signing` holds
   `MACOS_CERT_P12`, `MACOS_CERT_PASSWORD`, `APPLE_API_KEY_P8`,
-  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `APPLE_TEAM_ID`. Only jobs that run
+  `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`, `APPLE_TEAM_ID`, and for the Mac
+  App Store `MAS_APP_CERT_P12`, `MAS_INSTALLER_CERT_P12`,
+  `MAS_PROVISIONING_PROFILE` (docs/APP_STORE.md). Only jobs that run
   for `main` or a `v*` tag can use it (deployment branch policy); pull
   requests, forks and other branches cannot.
 - Account passwords, two-factor codes, payment and tax details are never
