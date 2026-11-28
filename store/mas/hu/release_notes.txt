@@ -1,0 +1,1 @@
+Az első verzió a Mac App Store-ban. Ugyanazokat a funkciókat tudja, mint a Text³ 0.2.2 ingyenes letöltése.

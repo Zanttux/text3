@@ -1,0 +1,1 @@
+Metin, kod, Markdown ve veriler için yerel, açık kaynaklı bir düzenleyici. Çevrimdışı çalışır, hesap gerektirmez ve veri toplamaz.

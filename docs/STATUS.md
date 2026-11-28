@@ -31,6 +31,16 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Mac App Store listing (#225, docs/APP_STORE.md): texts in all 26
+  interface languages (every one maps to an App Store localization;
+  English source, Finnish draft, 24 machine translations), validated in
+  CI by `scripts/store/check_metadata.py`; 2880×1800 screenshots per
+  language from `shoot.py --mas` (all 26 taken on this Mac; only en-US
+  and fi committed, 5 MB each, the rest regenerated before upload —
+  decision logged here to keep the repository light); privacy, age
+  rating, category and URL answers documented. Remaining: entering it
+  in App Store Connect (manual, no API for privacy/age), and an in-app
+  privacy-policy link (App Review 5.1.1(i), #226).
 - Page Up/Down and document start/end (#209, #215): Page keys move every
   caret by the visible display rows minus one (wrap and folds counted as
   rows), keep the goal column and scroll the view by the same amount;

@@ -1,0 +1,1 @@
+Un editor nativo e open source per testo, codice, Markdown e dati. Funziona offline, non richiede un account e non raccoglie dati.

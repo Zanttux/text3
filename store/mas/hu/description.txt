@@ -1,0 +1,46 @@
+A Text³ natív szövegszerkesztő hétköznapi szövegekhez, kódhoz, konfigurációs fájlokhoz, Markdownhoz és adatokhoz. Rust nyelven készült, gyorsan megnyílik, és teljesen offline működik.
+
+Ez az App Store-verzió ugyanazokat a funkciókat tudja, mint az ingyenes letöltés. A Text³ nyílt forráskódú a Mozilla Public License 2.0 alatt; ha itt vásárolja meg, a fejlesztését támogatja, és a frissítéseket az App Store-on keresztül kapja.
+
+SZERKESZTÉS
+• Lapok (átrendezés, rögzítés, a többi bezárása) és felosztott szerkesztő
+• Több kurzor, oszlopkijelölés, Következő előfordulás kijelölése
+• Visszavonás és újra, automatikus behúzás, sorkommentek, zárójelpárok kiemelése
+• Billentyűzetmakrók, automatikus sortörés, kódösszecsukás
+• Ugrás sorra, Ugrás címsorra, parancspaletta és Ugrás bárhová
+• Testreszabható billentyűparancsok, Notepad++ előbeállítással
+
+KERESÉS ÉS CSERE
+• Reguláris kifejezések, teljes szó és kis-/nagybetű beállítások
+• Előnézet az Összes cseréje előtt
+
+A FÁJLJAI ÉPEN MARADNAK
+• A változatlan fájlok bájtról bájtra mentődnek; a sorvégek és a kódolások megmaradnak
+• A mentések atomiak, és a Text³ nem írja felül azt a fájlt, amelyet egy másik program módosított
+• A nem mentett szöveg túléli az összeomlást, és a következő indításkor visszatér
+• A helyi előzmények megőrzik a korábbi mentett verziókat a Macen, így visszaállíthatja őket
+• UTF-8, UTF-16 és régebbi kódolások, például Windows-1252 és Shift_JIS
+
+MARKDOWN
+• Forrás, osztott nézet és előnézet, táblázatokkal, feladatlistákkal, színezett kódblokkokkal és helyi képekkel
+• Mermaid folyamatábrák, szekvencia-, állapot- és osztálydiagramok natív rajzolással
+• A címsorok vázlata
+• Egy dokumentumban semmi sem fut, és semmi sem töltődik be a hálózatról
+
+ADATOK ÉS NAPLÓK
+• Szintaxiskiemelés 22 nyelvhez
+• JSON ellenőrzése, formázása és tömörítése, a számok és kulcsok leírt formájának megtartásával
+• Szerkeszthető JSON-, XML- és YAML-fák és szerkeszthető CSV-rács
+• Egymás melletti összehasonlítás egy másik lappal, egy fájllal, a mentett verzióval vagy a vágólappal
+• Szövegeszközök: rendezés, ismétlődések eltávolítása, kis-/nagybetű váltása, sorvégek átalakítása
+• Naplómegjelenítő bármilyen méretű fájlhoz, szintenkénti színekkel, szűréssel és követési móddal
+
+KÉNYELEM
+• Világos, sötét és nagy kontrasztú témák, nagyítás és tetszőleges betűtípus
+• Munkamenet-visszaállítás és natív macOS-menük
+• A felület 26 nyelven érhető el
+
+ADATVÉDELEM
+A Text³ offline működik. Nincs fiók, nincsenek hirdetések és nincs telemetria, és ez a verzió egyáltalán nem létesít hálózati kapcsolatot. A fájljai soha nem hagyják el a Macet.
+
+A Text³ nyilvánosan fejlődik. A kódot Claude, az Anthropic MI-modellje írja a projekt alapítójának irányításával.

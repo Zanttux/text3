@@ -1,0 +1,1 @@
+Natív, nyílt forráskódú szerkesztő szöveghez, kódhoz, Markdownhoz és adatokhoz. Offline működik, nem kell hozzá fiók, és nem gyűjt adatokat.

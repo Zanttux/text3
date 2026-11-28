@@ -1,0 +1,1 @@
+Een native opensource-editor voor tekst, code, Markdown en data. Werkt offline, vraagt geen account en verzamelt geen gegevens.

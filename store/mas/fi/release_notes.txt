@@ -1,0 +1,1 @@
+Ensimmäinen versio Mac App Storessa. Siinä on samat ominaisuudet kuin Text³ 0.2.2:n ilmaisessa latauksessa.

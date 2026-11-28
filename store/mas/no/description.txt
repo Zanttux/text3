@@ -1,0 +1,46 @@
+Text³ er en nativ tekstredigerer for hverdagstekst, kode, konfigurasjonsfiler, Markdown og data. Den er skrevet i Rust, åpner raskt og fungerer helt frakoblet.
+
+Denne App Store-versjonen har de samme funksjonene som gratisnedlastingen. Text³ har åpen kildekode under Mozilla Public License 2.0, og kjøp her støtter utviklingen og gir oppdateringer gjennom App Store.
+
+REDIGERING
+• Faner (endre rekkefølge, feste, lukke andre) og delt editor
+• Flere markører, kolonnemerking, Merk neste forekomst
+• Angre og gjør om, automatisk innrykk, linjekommentarer, parentesmatching
+• Tastaturmakroer, tekstbryting, kodebretting
+• Gå til linje, Gå til overskrift, en kommandopalett og Gå til hva som helst
+• Konfigurerbare hurtigtaster, med en Notepad++-forhåndsinnstilling
+
+SØK OG ERSTATT
+• Regulære uttrykk, valg for hele ord og store/små bokstaver
+• En forhåndsvisning før Erstatt alle
+
+FILENE DINE FORBLIR INTAKTE
+• Uendrede filer lagres byte for byte; linjeskift og tegnkodinger beholdes
+• Lagring skjer atomisk, og Text³ overskriver ikke en fil som et annet program har endret
+• Ulagret tekst overlever et krasj og kommer tilbake ved neste oppstart
+• Lokal historikk tar vare på tidligere lagrede versjoner på Macen din, slik at du kan gjenopprette dem
+• UTF-8, UTF-16 og eldre tegnkodinger som Windows-1252 og Shift_JIS
+
+MARKDOWN
+• Kilde, delt visning og forhåndsvisning, med tabeller, oppgavelister, fargelagte kodeblokker og lokale bilder
+• Mermaid-flytdiagrammer, sekvens-, tilstands- og klassediagrammer, tegnet nativt
+• En disposisjon over overskriftene
+• Ingenting i et dokument kjøres eller lastes inn fra nettverket
+
+DATA OG LOGGER
+• Syntaksutheving for 22 språk
+• Valider, formater og minimer JSON, med tall og nøkler beholdt slik de er skrevet
+• Redigerbare JSON-, XML- og YAML-trær og et redigerbart CSV-rutenett
+• Sammenligning side om side med en annen fane, en fil, den lagrede versjonen eller utklippstavlen
+• Tekstverktøy: sorter, fjern duplikater, endre store/små bokstaver, konverter linjeskift
+• En loggviser for filer av alle størrelser, med nivåfarger, filtrering og følgemodus
+
+KOMFORT
+• Lyse, mørke og høykontrast-temaer, zoom og valgfri skrift
+• Gjenoppretting av økter og native macOS-menyer
+• Grensesnittet er tilgjengelig på 26 språk
+
+PERSONVERN
+Text³ fungerer frakoblet. Det har ingen konto, ingen reklame og ingen telemetri, og denne versjonen oppretter ingen nettverkstilkoblinger i det hele tatt. Filene dine forlater aldri Macen din.
+
+Text³ utvikles åpent. Claude, en AI-modell fra Anthropic, skriver koden under ledelse av prosjektets grunnlegger.

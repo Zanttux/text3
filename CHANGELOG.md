@@ -4,6 +4,17 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Mac App Store
+- Store listing in all 26 interface languages (#225): name, subtitle,
+  description, keywords, promotional text and release notes in
+  `store/mas/<App Store code>/` (English source, Finnish draft, 24
+  machine translations, D24), checked for completeness and App Store
+  Connect's length limits by `scripts/store/check_metadata.py` in CI.
+  `scripts/screenshots/shoot.py --mas` takes 2880×1800 screenshots with
+  the interface in any language (`--locale`, `--all-locales`). Privacy
+  ("Data Not Collected"), age rating, category and URLs are written down
+  in docs/APP_STORE.md.
+
 ### Performance
 - Find and Replace All no longer copy the whole document: the text is
   searched in pieces of about 1 MB that end at line breaks (whole-text

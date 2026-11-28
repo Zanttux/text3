@@ -1,0 +1,1 @@
+soạn thảo,mã,markdown,json,csv,yaml,xml,nhật ký,log,diff,so sánh,regex,văn bản,cú pháp,notepad

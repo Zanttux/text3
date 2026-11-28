@@ -7,15 +7,28 @@ the terminal (window capture, key presses through System Events).
     sh scripts/macos-bundle.sh release
     python3 scripts/screenshots/shoot.py [scene ...]
 
+Mac App Store screenshots (#225), 2880×1800 pixels (16:10, a Retina
+screen of at least 1440×900 points), one folder per App Store
+localization:
+
+    TEXT3_CARGO_FEATURES=store sh scripts/macos-bundle.sh release
+    python3 scripts/screenshots/shoot.py --mas --locale fi-FI [scene ...]
+    python3 scripts/screenshots/shoot.py --mas --all-locales
+
+The interface language comes from TEXT3_LOCALE; menu items are clicked by
+their translated names from locales/<locale>/main.ftl.
+
 Every scene starts Text³ with an empty config and recovery folder, so the
 user's own settings and files are never shown or touched. The sample
 files are repository files plus generated data (no personal content).
 Output: docs/screenshots/<scene>.png (window only, no shadow), and the
-website copy in website/screenshots/ when that folder exists.
+website copy in website/screenshots/ when that folder exists; with --mas,
+store/mas/<App Store code>/screenshots/<n>-<scene>.png.
 """
 
 import os
 import random
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +42,28 @@ BIN = APP / "Contents/MacOS/text3"
 OUT = ROOT / "docs/screenshots"
 SIZE = (800, 600)  # points; 1600×1200 pixels on a Retina screen
 PROC = "text3"
+MAS_SIZE = (1440, 900)  # points; 2880×1800 pixels, a Mac App Store size
+MAS_SCENES = ["editor", "markdown", "find", "csv", "split", "log"]
+LOCALE = "en-US"
+_FTL: dict = {}
+
+
+def tr(msg: str) -> str:
+    """A menu label in the current LOCALE, falling back to en-US like the app."""
+    for loc in (LOCALE, "en-US"):
+        if loc not in _FTL:
+            text = (ROOT / "locales" / loc / "main.ftl").read_text(encoding="utf-8")
+            _FTL[loc] = dict(re.findall(r"^([a-z0-9-]+) = (.+)$", text, re.M))
+        if msg in _FTL[loc]:
+            return _FTL[loc][msg]
+    raise KeyError(msg)
+
+
+def store_code(locale: str) -> str:
+    sys.path.insert(0, str(ROOT / "scripts/store"))
+    from check_metadata import LOCALES  # noqa: E402
+
+    return LOCALES[locale]
 
 
 def osa(script: str) -> str:
@@ -60,6 +95,7 @@ def key_code(code: int) -> None:
 
 
 def menu(top: str, item: str) -> None:
+    top, item = tr(top), tr(item)
     front()
     osa(
         f'tell application "System Events" to tell process "{PROC}" to '
@@ -158,21 +194,23 @@ def session(tabs, active: int, extra: str = "") -> str:
     return out + extra
 
 
-def run(name: str, files: dict, theme: str, sess: str, args=(), act=None) -> None:
+def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, args=(), act=None) -> None:
+    font = 12 if size == SIZE else 15  # same text size relative to the window
     with tempfile.TemporaryDirectory(prefix="text3-shot-") as tmp:
         tmp = Path(tmp)
         cfg, rec = tmp / "config", tmp / "state/recovery"
         cfg.mkdir()
         rec.mkdir(parents=True)
         (cfg / "settings").write_text(
-            "text3-settings 1\nfont_size=12\ntab_width=4\ninsert_spaces=true\n"
+            f"text3-settings 1\nfont_size={font}\ntab_width=4\ninsert_spaces=true\n"
             f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
             "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
             "show_counts=false\ndefault_apps_asked=true\n"
         )
         if sess:
             (tmp / "state/session").write_text(sess)
-        env = dict(os.environ, TEXT3_CONFIG_DIR=str(cfg), TEXT3_RECOVERY_DIR=str(rec))
+        env = dict(os.environ, TEXT3_CONFIG_DIR=str(cfg), TEXT3_RECOVERY_DIR=str(rec),
+                   TEXT3_LOCALE=LOCALE)
         p = subprocess.Popen([str(BIN), *map(str, args)], env=env,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -180,7 +218,7 @@ def run(name: str, files: dict, theme: str, sess: str, args=(), act=None) -> Non
             front()
             osa(
                 f'tell application "System Events" to tell process "{PROC}" to tell window 1\n'
-                f"set position to {{120, 80}}\nset size to {{{SIZE[0]}, {SIZE[1]}}}\nend tell"
+                f"set position to {{40, 40}}\nset size to {{{size[0]}, {size[1]}}}\nend tell"
             )
             time.sleep(0.8)
             if act:
@@ -188,9 +226,14 @@ def run(name: str, files: dict, theme: str, sess: str, args=(), act=None) -> Non
             time.sleep(1.0)
             wid = subprocess.run([str(WINID), str(p.pid)], check=True, capture_output=True,
                                  text=True).stdout.strip()
-            out = OUT / f"{name}.png"
             subprocess.run(["screencapture", "-x", "-o", "-l", wid, str(out)], check=True)
-            print(f"{name}: {out.relative_to(ROOT)}")
+            got = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(out)],
+                                 check=True, capture_output=True, text=True).stdout.split()
+            px = (int(got[-3]), int(got[-1]))
+            if size != SIZE and px != (size[0] * 2, size[1] * 2):
+                raise SystemExit(f"{out}: {px[0]}×{px[1]} pixels, want {size[0] * 2}×{size[1] * 2} "
+                                 "(needs a Retina screen of at least 1440×900 points)")
+            print(f"{name}: {out.relative_to(ROOT)} ({px[0]}×{px[1]})")
         finally:
             p.terminate()
             p.wait(timeout=10)
@@ -209,7 +252,7 @@ def main() -> None:
         keys("selection")
 
     def log():
-        menu("File", "Open in Log Viewer…")
+        menu("menu-file", "file-open-log")
         time.sleep(1.0)
         keys("g", "command down, shift down")
         keys(str(f["log"]))
@@ -222,23 +265,49 @@ def main() -> None:
         "editor": dict(theme="dark", sess=session(three, 2)),
         "find": dict(theme="dark", sess=session([(f["readme"], None), (f["csv"], None), (f["rust"], 0)], 2), act=find),
         "markdown": dict(theme="dark", sess=session([(f["notes"], 0)], 0),
-                         act=lambda: menu("View", "Markdown Source and Preview")),
+                         act=lambda: menu("menu-view", "view-markdown-split")),
         "csv": dict(theme="dark", sess=session([(f["csv"], 0)], 0),
-                    act=lambda: menu("View", "Structured View (CSV, JSON, XML, YAML)")),
+                    act=lambda: menu("menu-view", "view-structured")),
         "light": dict(theme="light", sess=session([(f["rust"], caret_at(f["rust"], 186, 1))], 0)),
         "split": dict(theme="dark", sess=session(
             [(f["rust"], caret_at(f["rust"], 186, 1)), (f["readme"], 0)], 0,
             "split=right\ngroup=0.5\npane=0,1\ngroup=0.5\npane=1,1\nfocus=0\n"), act=front),
         "log": dict(theme="dark", sess="", act=log),
     }
-    want = sys.argv[1:] or list(scenes)
-    for name in want:
-        s = scenes[name]
-        run(name, f, s["theme"], s["sess"], act=s.get("act"))
-    site = ROOT / "website/screenshots"
-    if site.is_dir():
+    argv = sys.argv[1:]
+    mas = "--mas" in argv
+    locales = []
+    if "--all-locales" in argv:
+        locales = sorted(p.name for p in (ROOT / "locales").iterdir() if p.is_dir())
+    while "--locale" in argv:
+        i = argv.index("--locale")
+        locales.append(argv[i + 1])
+        del argv[i:i + 2]
+    want = [a for a in argv if not a.startswith("--")]
+    unknown = [n for n in want if n not in scenes]
+    if unknown:
+        raise SystemExit(f"unknown scene: {', '.join(unknown)}; scenes: {', '.join(scenes)}")
+    global LOCALE
+    if not mas:
+        want = want or list(scenes)
+        LOCALE = locales[0] if locales else "en-US"
         for name in want:
-            shutil.copy(OUT / f"{name}.png", site / f"{name}.png")
+            s = scenes[name]
+            run(name, f, s["theme"], s["sess"], OUT / f"{name}.png", act=s.get("act"))
+        site = ROOT / "website/screenshots"
+        if site.is_dir() and LOCALE == "en-US":
+            for name in want:
+                shutil.copy(OUT / f"{name}.png", site / f"{name}.png")
+    else:
+        want = want or MAS_SCENES
+        for LOCALE in locales or ["en-US"]:
+            out = ROOT / "store/mas" / store_code(LOCALE) / "screenshots"
+            out.mkdir(parents=True, exist_ok=True)
+            for name in want:
+                s = scenes[name]
+                n = MAS_SCENES.index(name) + 1 if name in MAS_SCENES else 9
+                run(name, f, s["theme"], s["sess"], out / f"{n}-{name}.png", size=MAS_SIZE,
+                    act=s.get("act"))
     shutil.rmtree(work)
 
 

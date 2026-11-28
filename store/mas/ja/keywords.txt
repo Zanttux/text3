@@ -1,0 +1,1 @@
+エディタ,テキストエディタ,コード,markdown,json,csv,yaml,xml,ログ,diff,比較,正規表現,プレーンテキスト,構文,メモ帳,mermaid

@@ -1,0 +1,1 @@
+编辑器,文本编辑器,代码,markdown,json,csv,yaml,xml,日志,diff,比较,正则表达式,纯文本,语法高亮,记事本,notepad,mermaid

@@ -1,0 +1,1 @@
+En nativ editor med åpen kildekode for tekst, kode, Markdown og data. Fungerer frakoblet, krever ingen konto og samler ikke inn data.

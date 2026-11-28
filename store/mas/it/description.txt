@@ -1,0 +1,46 @@
+Text³ è un editor di testo nativo per testi di tutti i giorni, codice, file di configurazione, Markdown e dati. È scritto in Rust, si apre rapidamente e funziona interamente offline.
+
+Questa versione per App Store ha le stesse funzionalità del download gratuito. Text³ è open source con licenza Mozilla Public License 2.0: acquistarlo qui ne sostiene lo sviluppo e porta gli aggiornamenti tramite l’App Store.
+
+MODIFICA
+• Schede (riordina, blocca, chiudi le altre) ed editor diviso
+• Cursori multipli, selezione a colonna, Seleziona occorrenza successiva
+• Annulla e ripeti, rientro automatico, commenti di riga, corrispondenza delle parentesi
+• Macro da tastiera, a capo automatico, compressione del codice
+• Vai alla riga, Vai al titolo, una tavolozza comandi e Vai a qualsiasi cosa
+• Scorciatoie da tastiera configurabili, con una preimpostazione Notepad++
+
+TROVA E SOSTITUISCI
+• Espressioni regolari, opzioni parola intera e maiuscole/minuscole
+• Un’anteprima prima di Sostituisci tutto
+
+I TUOI FILE RESTANO INTATTI
+• I file non modificati vengono salvati byte per byte; fine riga e codifiche vengono mantenuti
+• I salvataggi sono atomici e Text³ non sovrascrive un file modificato da un altro programma
+• Il testo non salvato sopravvive a un arresto anomalo e ricompare all’avvio successivo
+• La cronologia locale conserva le versioni salvate in precedenza sul tuo Mac, così puoi ripristinarle
+• UTF-8, UTF-16 e codifiche legacy come Windows-1252 e Shift_JIS
+
+MARKDOWN
+• Sorgente, vista divisa e anteprima, con tabelle, elenchi di attività, blocchi di codice colorati e immagini locali
+• Diagrammi di flusso, di sequenza, di stato e di classe Mermaid, disegnati in modo nativo
+• Una struttura dei titoli
+• Nulla in un documento viene eseguito o caricato dalla rete
+
+DATI E LOG
+• Evidenziazione della sintassi per 22 linguaggi
+• Convalida, formatta e minimizza JSON, mantenendo numeri e chiavi come sono scritti
+• Alberi JSON, XML e YAML modificabili e una griglia CSV modificabile
+• Confronto affiancato con un’altra scheda, un file, la versione salvata o gli appunti
+• Strumenti di testo: ordina, rimuovi duplicati, cambia maiuscole/minuscole, converti i fine riga
+• Un visualizzatore di log per file di qualsiasi dimensione, con colori per livello, filtri e modalità Segui
+
+COMODITÀ
+• Temi chiaro, scuro e a contrasto elevato, zoom e il carattere che preferisci
+• Ripristino della sessione e menu nativi di macOS
+• L’interfaccia è disponibile in 26 lingue
+
+PRIVACY
+Text³ funziona offline. Non ha account, pubblicità né telemetria, e questa versione non effettua alcuna connessione di rete. I tuoi file non lasciano mai il tuo Mac.
+
+Text³ è sviluppato pubblicamente. Claude, un modello di IA di Anthropic, scrive il codice sotto la direzione del fondatore del progetto.

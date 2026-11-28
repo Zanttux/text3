@@ -1,0 +1,1 @@
+En indbygget open source-editor til tekst, kode, Markdown og data. Virker offline, kræver ingen konto og indsamler ingen data.
