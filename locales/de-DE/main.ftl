@@ -390,6 +390,7 @@ about-license = Freie und quelloffene Software unter der Mozilla Public License 
 about-ai = Mit KI-Unterstützung (Claude von Anthropic) unter der Leitung des Maintainers entwickelt.
 about-notices = Komponenten von Drittanbietern und ihre Lizenzen sind in THIRD_PARTY_NOTICES aufgeführt, das jeder Version beiliegt.
 about-source = Quellcode und Fehlermeldungen auf GitHub
+about-privacy = Datenschutzerklärung
 tools-xml-validate = XML prüfen
 tools-yaml-validate = YAML prüfen
 tools-markup-valid = { $format } ist gültig

@@ -5,6 +5,10 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 ## [Unreleased]
 
 ### Mac App Store
+- About links to the privacy policy (PRIVACY.md) below the source-code
+  link, on every build, in all 26 languages; it asks before leaving the
+  app like the other links. App Review guideline 5.1.1(i) asks for this
+  link inside the app (#226).
 - Store listing in all 26 interface languages (#225): name, subtitle,
   description, keywords, promotional text and release notes in
   `store/mas/<App Store code>/` (English source, Finnish draft, 24

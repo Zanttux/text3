@@ -390,6 +390,7 @@ about-license = Fri og åpen kildekode under Mozilla Public License 2.0.
 about-ai = Utviklet med KI-hjelp (Claude fra Anthropic) under ledelse av prosjektets vedlikeholder.
 about-notices = Tredjepartskomponenter og lisensene deres er oppført i THIRD_PARTY_NOTICES, som følger med hver utgivelse.
 about-source = Kildekode og feilrapporter på GitHub
+about-privacy = Personvernerklæring
 tools-xml-validate = Valider XML
 tools-yaml-validate = Valider YAML
 tools-markup-valid = { $format } er gyldig

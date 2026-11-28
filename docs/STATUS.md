@@ -31,6 +31,13 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Privacy-policy link in About (#226, App Review 5.1.1(i)): a second
+  link "Privacy policy" below the source-code link opens PRIVACY.md on
+  GitHub after the usual confirmation, on every build; localized in all
+  26 languages (machine translations, D24). G1 designer review approved
+  with changes (separate centered row, sentence case, no Help menu item,
+  spacing literals in About moved to the 4/8/12 tokens); headless
+  AccessKit test activates both links.
 - Mac App Store listing (#225, docs/APP_STORE.md): texts in all 26
   interface languages (every one maps to an App Store localization;
   English source, Finnish draft, 24 machine translations), validated in
@@ -39,8 +46,8 @@ are cross-platform verification and release readiness.
   and fi committed, 5 MB each, the rest regenerated before upload —
   decision logged here to keep the repository light); privacy, age
   rating, category and URL answers documented. Remaining: entering it
-  in App Store Connect (manual, no API for privacy/age), and an in-app
-  privacy-policy link (App Review 5.1.1(i), #226).
+  in App Store Connect (manual, no API for privacy/age); the in-app
+  privacy-policy link is done (#226).
 - Page Up/Down and document start/end (#209, #215): Page keys move every
   caret by the visible display rows minus one (wrap and folds counted as
   rows), keep the goal column and scroll the view by the same amount;

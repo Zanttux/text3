@@ -424,6 +424,7 @@ about-license = Svobodný a otevřený software pod licencí Mozilla Public Lice
 about-ai = Vyvíjeno s pomocí AI (Claude od Anthropic) pod vedením správce projektu.
 about-notices = Komponenty třetích stran a jejich licence jsou uvedeny v souboru THIRD_PARTY_NOTICES, který je součástí každého vydání.
 about-source = Zdrojový kód a hlášení chyb na GitHubu
+about-privacy = Zásady ochrany osobních údajů
 tools-xml-validate = Ověřit XML
 tools-yaml-validate = Ověřit YAML
 tools-markup-valid = { $format } je platný

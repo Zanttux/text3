@@ -373,6 +373,7 @@ about-license = 依 Mozilla Public License 2.0 授權的自由開放原始碼軟
 about-ai = 在維護者的指導下，借助 AI（Anthropic 的 Claude）開發。
 about-notices = 第三方元件及其授權條款列於 THIRD_PARTY_NOTICES，隨每個版本一併提供。
 about-source = GitHub 上的原始碼與問題回報
+about-privacy = 隱私權政策
 tools-xml-validate = 驗證 XML
 tools-yaml-validate = 驗證 YAML
 tools-markup-valid = { $format } 有效

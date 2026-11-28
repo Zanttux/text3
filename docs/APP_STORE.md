@@ -51,9 +51,10 @@ Engineering (Claude):
    (done in the repository, #225: see "Store listing" below). Entering
    them in App Store Connect is a manual step that remains; the privacy
    and age-rating answers have no API.
-6. An in-app link to the privacy policy. App Review guideline 5.1.1(i)
-   asks for one inside the app, not only in the listing; today About
-   links only to the source code. Needs a UI change (G1, G7); #226.
+6. ~~An in-app link to the privacy policy~~ (done, #226: About has a
+   "Privacy policy" link to the PRIVACY.md address below, on every
+   build, behind the usual link confirmation). App Review guideline
+   5.1.1(i) asks for one inside the app, not only in the listing.
 
 Owner decisions:
 - ~~**Price**~~ decided: 4.99 € (D31), one paid tier, no in-app

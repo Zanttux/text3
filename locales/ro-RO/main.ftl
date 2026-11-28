@@ -407,6 +407,7 @@ about-license = Liber și open source sub licența Mozilla Public License 2.0.
 about-ai = Dezvoltat cu ajutorul AI (Claude de la Anthropic) sub îndrumarea întreținătorului.
 about-notices = Componentele terțe și licențele lor sunt enumerate în THIRD_PARTY_NOTICES, inclus în fiecare versiune.
 about-source = Cod sursă și probleme pe GitHub
+about-privacy = Politica de confidențialitate
 tools-xml-validate = Validează XML
 tools-yaml-validate = Validează YAML
 tools-markup-valid = { $format } este valid

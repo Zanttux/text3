@@ -390,6 +390,7 @@ about-license = Szabad és nyílt forráskódú szoftver a Mozilla Public Licens
 about-ai = MI segítségével (az Anthropic Claude modelljével) fejlesztve, a karbantartó irányításával.
 about-notices = A külső komponensek és licenceik a THIRD_PARTY_NOTICES fájlban találhatók, amely minden kiadás része.
 about-source = Forráskód és hibajegyek a GitHubon
+about-privacy = Adatvédelmi irányelvek
 tools-xml-validate = XML ellenőrzése
 tools-yaml-validate = YAML ellenőrzése
 tools-markup-valid = A { $format } érvényes

@@ -373,6 +373,7 @@ about-license = Bebas dan sumber terbuka di bawah Mozilla Public License 2.0.
 about-ai = Dikembangkan dengan bantuan AI (Claude dari Anthropic) di bawah arahan pengelolanya.
 about-notices = Komponen pihak ketiga beserta lisensinya tercantum dalam THIRD_PARTY_NOTICES, yang disertakan di setiap rilis.
 about-source = Kode sumber dan laporan masalah di GitHub
+about-privacy = Kebijakan privasi
 tools-xml-validate = Validasi XML
 tools-yaml-validate = Validasi YAML
 tools-markup-valid = { $format } valid

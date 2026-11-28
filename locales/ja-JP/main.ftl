@@ -373,6 +373,7 @@ about-license = Mozilla Public License 2.0 に基づく自由なオープンソ�
 about-ai = AI（Anthropic の Claude）の支援を受け、メンテナーの指揮のもとで開発されています。
 about-notices = サードパーティ製コンポーネントとそのライセンスは、各リリースに含まれる THIRD_PARTY_NOTICES に記載されています。
 about-source = GitHub のソースコードと Issue
+about-privacy = プライバシーポリシー
 tools-xml-validate = XML を検証
 tools-yaml-validate = YAML を検証
 tools-markup-valid = { $format } は有効です

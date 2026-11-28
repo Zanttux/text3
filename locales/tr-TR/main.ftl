@@ -390,6 +390,7 @@ about-license = Mozilla Public License 2.0 kapsamında özgür ve açık kaynakl
 about-ai = Bakımcısının yönetiminde yapay zekâ desteğiyle (Anthropic’in Claude’u) geliştirilmektedir.
 about-notices = Üçüncü taraf bileşenler ve lisansları, her sürüme dahil olan THIRD_PARTY_NOTICES dosyasında listelenmiştir.
 about-source = GitHub’da kaynak kodu ve sorunlar
+about-privacy = Gizlilik politikası
 tools-xml-validate = XML'i Doğrula
 tools-yaml-validate = YAML'ı Doğrula
 tools-markup-valid = { $format } geçerli

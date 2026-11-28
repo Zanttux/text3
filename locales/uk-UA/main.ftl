@@ -424,6 +424,7 @@ about-license = Вільне ПЗ з відкритим кодом за ліце
 about-ai = Розробляється за допомогою ШІ (Claude від Anthropic) під керівництвом супровідника.
 about-notices = Сторонні компоненти та їхні ліцензії перелічено у файлі THIRD_PARTY_NOTICES, що входить до кожного випуску.
 about-source = Вихідний код і задачі на GitHub
+about-privacy = Політика конфіденційності
 tools-xml-validate = Перевірити XML
 tools-yaml-validate = Перевірити YAML
 tools-markup-valid = { $format } коректний

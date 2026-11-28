@@ -390,6 +390,7 @@ about-license = Ελεύθερο λογισμικό ανοιχτού κώδικ�
 about-ai = Αναπτύσσεται με τη βοήθεια ΤΝ (Claude της Anthropic) υπό την καθοδήγηση του υπεύθυνου του έργου.
 about-notices = Τα στοιχεία τρίτων και οι άδειές τους αναφέρονται στο αρχείο THIRD_PARTY_NOTICES, που περιλαμβάνεται σε κάθε έκδοση.
 about-source = Πηγαίος κώδικας και αναφορές προβλημάτων στο GitHub
+about-privacy = Πολιτική απορρήτου
 tools-xml-validate = Επικύρωση XML
 tools-yaml-validate = Επικύρωση YAML
 tools-markup-valid = Το { $format } είναι έγκυρο
