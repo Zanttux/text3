@@ -667,6 +667,9 @@ mod tests {
         assert!(panes.split(Direction::Right, readme));
         h.shell.set_split(Some(panes));
         h.open();
+        // lib.rs is not open: wait for the folder scan to find it (on a
+        // slow runner Enter could otherwise come first).
+        h.settle();
         h.type_text("lib.rs");
         h.key(egui::Key::Enter, egui::Modifiers::COMMAND);
         let split = h.shell.split.as_ref().unwrap();
