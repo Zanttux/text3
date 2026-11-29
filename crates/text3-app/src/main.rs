@@ -224,8 +224,10 @@ fn main() -> eframe::Result {
     text3_platform::prepare_open_documents();
     text3_app::startprobe::mark("files");
 
+    // Where a Windows OpenGL fallback is remembered (see below).
+    let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
     let options = eframe::NativeOptions {
-        renderer: renderer(),
+        renderer: renderer(renderer_file.as_deref()),
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("Text³")
             .with_app_id("text3")
@@ -293,6 +295,15 @@ fn main() -> eframe::Result {
         // drivers): winit makes one event loop per process, so start again
         // with wgpu, which falls back to Direct3D's software adapter. The
         // owner lock went with the app closure when run_native returned.
+        // Remembered for this version, so later starts skip the failed
+        // OpenGL attempt (about 24 ms in the Windows VM); an update tries
+        // OpenGL again.
+        if let Some(f) = &renderer_file {
+            if let Some(dir) = f.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(f, remembered(env!("CARGO_PKG_VERSION")));
+        }
         let relaunched = std::env::current_exe().is_ok_and(|exe| {
             std::process::Command::new(exe)
                 .args(std::env::args_os().skip(1))
@@ -453,24 +464,44 @@ fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
 
 /// Windows uses OpenGL (glow): wgpu flickers and lags while the window is
 /// moved on some drivers (#95). `TEXT3_RENDERER=wgpu` or `glow` overrides
-/// it where both are built in.
-fn renderer() -> eframe::Renderer {
+/// it where both are built in; without either, a wgpu fallback remembered
+/// in `file` for this version is used.
+fn renderer(file: Option<&std::path::Path>) -> eframe::Renderer {
     #[cfg(windows)]
     {
-        if text3_app::migrate::var("RENDERER").as_deref() == Some("wgpu") {
+        match text3_app::migrate::var("RENDERER").as_deref() {
+            Some("wgpu") => return eframe::Renderer::Wgpu,
+            Some(_) => return eframe::Renderer::Glow,
+            None => {}
+        }
+        let saved = file.and_then(|f| std::fs::read_to_string(f).ok());
+        if saved.as_deref() == Some(remembered(env!("CARGO_PKG_VERSION")).as_str()) {
             return eframe::Renderer::Wgpu;
         }
         eframe::Renderer::Glow
     }
     #[cfg(not(windows))]
     {
+        let _ = file;
         eframe::Renderer::Wgpu
     }
 }
 
+/// The `renderer` file's content after an OpenGL fallback in `version`.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn remembered(version: &str) -> String {
+    format!("wgpu {version}\n")
+}
+
 #[cfg(test)]
 mod renderer_tests {
-    use super::glow_fallback;
+    use super::{glow_fallback, remembered};
+
+    #[test]
+    fn a_remembered_fallback_belongs_to_one_version() {
+        assert_eq!(remembered("0.2.2"), "wgpu 0.2.2\n");
+        assert_ne!(remembered("0.2.2"), remembered("0.2.3"));
+    }
 
     #[test]
     fn opengl_failure_restarts_with_wgpu_once() {
