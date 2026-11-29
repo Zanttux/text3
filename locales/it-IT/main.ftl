@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } file salvati.
     }
 edit-toggle-comment = Attiva/disattiva commento riga
+menu-bookmarks = Segnalibri
+edit-toggle-bookmark = Attiva/disattiva segnalibro
+edit-next-bookmark = Segnalibro successivo
+edit-prev-bookmark = Segnalibro precedente
+edit-go-to-bookmark = Vai al segnalibro…
+edit-clear-bookmarks = Cancella segnalibri
+bookmark-added = Segnalibro aggiunto alla riga { $line }.
+bookmark-removed = Segnalibro rimosso dalla riga { $line }.
+bookmark-wrapped-first = Ripreso dal primo segnalibro.
+bookmark-wrapped-last = Ripreso dall’ultimo segnalibro.
+bookmark-none = Questo documento non ha segnalibri.
+bookmark-cleared = Segnalibri cancellati.
+bookmark-hint = Digita per filtrare i segnalibri
+bookmark-line = Riga { $line }
 menu-markdown = Markdown
 edit-md-bold = Grassetto
 edit-md-italic = Corsivo

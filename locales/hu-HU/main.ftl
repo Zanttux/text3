@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } fájl mentve.
     }
 edit-toggle-comment = Sorkomment be/ki
+menu-bookmarks = Könyvjelzők
+edit-toggle-bookmark = Könyvjelző be/ki
+edit-next-bookmark = Következő könyvjelző
+edit-prev-bookmark = Előző könyvjelző
+edit-go-to-bookmark = Ugrás könyvjelzőre…
+edit-clear-bookmarks = Könyvjelzők törlése
+bookmark-added = Könyvjelző hozzáadva a(z) { $line }. sorhoz.
+bookmark-removed = Könyvjelző eltávolítva a(z) { $line }. sorból.
+bookmark-wrapped-first = Folytatás az első könyvjelzőnél.
+bookmark-wrapped-last = Folytatás az utolsó könyvjelzőnél.
+bookmark-none = Ebben a dokumentumban nincs könyvjelző.
+bookmark-cleared = Könyvjelzők törölve.
+bookmark-hint = Gépeljen a könyvjelzők szűréséhez
+bookmark-line = { $line }. sor
 menu-markdown = Markdown
 edit-md-bold = Félkövér
 edit-md-italic = Dőlt

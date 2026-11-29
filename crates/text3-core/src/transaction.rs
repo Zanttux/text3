@@ -100,6 +100,11 @@ impl Transaction {
         carets
     }
 
+    /// Bytes of text this transaction inserts (for bounded logs).
+    pub fn text_len(&self) -> usize {
+        self.changes.iter().map(|c| c.text.len()).sum()
+    }
+
     /// Where `pos` (a char index before the transaction) ends up after it.
     /// Positions inside a replaced range move to its start.
     pub fn map_pos(&self, mut pos: usize) -> usize {

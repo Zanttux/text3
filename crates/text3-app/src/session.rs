@@ -6,7 +6,8 @@
 //! untitled tab kept by hot exit (its text is recovery snapshot `ID`).
 //! A tab line may be followed by `recovery=ID` (a file tab's unsaved edits
 //! kept by hot exit) and `caret=A,H` (the selection's anchor and head, in
-//! characters). Then `pinned=I` for each pinned tab (an index into the
+//! characters) and `bookmarks=L,L,…` (bookmarked lines, 0-based). Then
+//! `pinned=I` for each pinned tab (an index into the
 //! tabs). Unknown lines are ignored. Paths that are not valid UTF-8 or
 //! contain line breaks are not recorded.
 //!
@@ -40,6 +41,8 @@ use crate::panes::{Direction, GroupLayout, Layout};
 const HEADER: &str = "text3-session 1";
 /// The header written by earlier versions (docs/COMPATIBILITY.md).
 const LEGACY_HEADER: &str = "sanain-session 1";
+/// Bookmarks read per tab at most (a damaged file stays harmless).
+const MAX_BOOKMARKS: usize = 10_000;
 
 /// One tab of a session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -50,6 +53,8 @@ pub struct SessionTab {
     pub recovery: Option<String>,
     /// Primary selection as (anchor, head) char indices.
     pub caret: Option<(usize, usize)>,
+    /// Bookmarked lines (0-based).
+    pub bookmarks: Vec<usize>,
 }
 
 impl SessionTab {
@@ -190,6 +195,10 @@ impl Session {
             if let Some((a, h)) = t.caret {
                 out.push_str(&format!("caret={a},{h}\n"));
             }
+            if !t.bookmarks.is_empty() {
+                let list: Vec<String> = t.bookmarks.iter().map(usize::to_string).collect();
+                out.push_str(&format!("bookmarks={}\n", list.join(",")));
+            }
         }
         for i in pinned {
             out.push_str(&format!("pinned={i}\n"));
@@ -247,6 +256,15 @@ impl Session {
                         t.caret = caret;
                     }
                 }
+                Some(("bookmarks", v)) => {
+                    if let Some(t) = s.tabs.last_mut() {
+                        t.bookmarks = v
+                            .split(',')
+                            .filter_map(|n| n.parse().ok())
+                            .take(MAX_BOOKMARKS)
+                            .collect();
+                    }
+                }
                 Some(("pinned", v)) => s.pinned.extend(v.parse::<usize>().ok()),
                 Some((k @ ("split" | "group" | "pane" | "focus"), v)) => layout.line(k, v),
                 _ => {}
@@ -276,6 +294,26 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bookmarks_round_trip_and_bad_values_are_skipped() {
+        let s = Session {
+            tabs: vec![SessionTab {
+                path: Some("/a.txt".into()),
+                bookmarks: vec![0, 7, 41],
+                ..SessionTab::default()
+            }],
+            ..Session::default()
+        };
+        let text = s.encode();
+        assert!(text.contains("bookmarks=0,7,41\n"));
+        assert_eq!(
+            Session::decode(&text).unwrap().tabs[0].bookmarks,
+            [0, 7, 41]
+        );
+        let bad = "text3-session 1\nactive=0\npath=/a\nbookmarks=3,x,-1,5\n";
+        assert_eq!(Session::decode(bad).unwrap().tabs[0].bookmarks, [3, 5]);
+    }
 
     /// Written as Text³; files from earlier versions are still read (docs/COMPATIBILITY.md).
     #[test]

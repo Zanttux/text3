@@ -427,6 +427,20 @@ status-saved-all = { $count ->
    *[other] Đã lưu { $count } tệp.
     }
 edit-toggle-comment = Bật/tắt chú thích dòng
+menu-bookmarks = Dấu trang
+edit-toggle-bookmark = Bật/tắt dấu trang
+edit-next-bookmark = Dấu trang tiếp theo
+edit-prev-bookmark = Dấu trang trước
+edit-go-to-bookmark = Đi tới dấu trang…
+edit-clear-bookmarks = Xóa dấu trang
+bookmark-added = Đã thêm dấu trang ở dòng { $line }.
+bookmark-removed = Đã bỏ dấu trang ở dòng { $line }.
+bookmark-wrapped-first = Quay lại dấu trang đầu tiên.
+bookmark-wrapped-last = Quay lại dấu trang cuối cùng.
+bookmark-none = Tài liệu này không có dấu trang.
+bookmark-cleared = Đã xóa dấu trang.
+bookmark-hint = Gõ để lọc dấu trang
+bookmark-line = Dòng { $line }
 menu-markdown = Markdown
 edit-md-bold = Đậm
 edit-md-italic = Nghiêng

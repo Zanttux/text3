@@ -481,6 +481,20 @@ status-saved-all = { $count ->
    *[other] Збережено { $count } файлу.
     }
 edit-toggle-comment = Закоментувати/розкоментувати рядки
+menu-bookmarks = Закладки
+edit-toggle-bookmark = Перемкнути закладку
+edit-next-bookmark = Наступна закладка
+edit-prev-bookmark = Попередня закладка
+edit-go-to-bookmark = Перейти до закладки…
+edit-clear-bookmarks = Видалити закладки
+bookmark-added = Закладку додано в рядку { $line }.
+bookmark-removed = Закладку прибрано з рядка { $line }.
+bookmark-wrapped-first = Перехід до першої закладки.
+bookmark-wrapped-last = Перехід до останньої закладки.
+bookmark-none = У цьому документі немає закладок.
+bookmark-cleared = Закладки видалено.
+bookmark-hint = Введіть текст, щоб відфільтрувати закладки
+bookmark-line = Рядок { $line }
 menu-markdown = Markdown
 edit-md-bold = Жирний
 edit-md-italic = Курсив

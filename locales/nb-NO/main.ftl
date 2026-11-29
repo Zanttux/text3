@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } filer er lagret.
     }
 edit-toggle-comment = Slå linjekommentar av/på
+menu-bookmarks = Bokmerker
+edit-toggle-bookmark = Slå bokmerke av/på
+edit-next-bookmark = Neste bokmerke
+edit-prev-bookmark = Forrige bokmerke
+edit-go-to-bookmark = Gå til bokmerke…
+edit-clear-bookmarks = Fjern bokmerker
+bookmark-added = Bokmerke lagt til på linje { $line }.
+bookmark-removed = Bokmerke fjernet fra linje { $line }.
+bookmark-wrapped-first = Fortsatte til første bokmerke.
+bookmark-wrapped-last = Fortsatte til siste bokmerke.
+bookmark-none = Dette dokumentet har ingen bokmerker.
+bookmark-cleared = Bokmerkene ble fjernet.
+bookmark-hint = Skriv for å filtrere bokmerker
+bookmark-line = Linje { $line }
 menu-markdown = Markdown
 edit-md-bold = Fet
 edit-md-italic = Kursiv

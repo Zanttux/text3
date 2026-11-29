@@ -17,6 +17,7 @@ pub mod fuzzy;
 pub mod goto;
 pub mod images;
 pub mod keymap;
+pub mod linemarks;
 pub mod macros;
 pub mod migrate;
 pub mod npp_shortcuts;

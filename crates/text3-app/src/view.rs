@@ -24,6 +24,8 @@ pub struct ViewOptions {
     pub wrap: bool,
     /// Localized labels for the right-click menu.
     pub menu: ContextLabels,
+    /// Bookmarked lines (0-based, ascending), marked in the gutter.
+    pub marks: Vec<usize>,
 }
 
 /// Localized labels of the editor's right-click menu.
@@ -882,6 +884,18 @@ impl EditorView {
                 }
 
                 let caret_line = caret_lines.contains(&line);
+                // Bookmark: a small accent dot in the margin left of the
+                // number, first row of the line only; the gutter keeps its
+                // width.
+                if seg.start == 0 && opts.marks.binary_search(&line).is_ok() {
+                    let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
+                    let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
+                    painter.circle_filled(
+                        pos2(x.max(origin.x + 4.0), y + row_h / 2.0),
+                        3.0,
+                        palette.accent,
+                    );
+                }
                 if seg.start == 0 {
                     painter.text(
                         pos2(text_x - 2.0 * char_w, y),
@@ -1318,6 +1332,7 @@ mod tests {
                 tab_width: 4,
                 wrap,
                 menu: ContextLabels::default(),
+                marks: Vec::new(),
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -1516,6 +1531,7 @@ mod tests {
                     tab_width: 4,
                     wrap,
                     menu: ContextLabels::default(),
+                    marks: Vec::new(),
                 },
                 size,
                 time: 0.0,

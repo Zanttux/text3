@@ -427,6 +427,20 @@ status-saved-all = { $count ->
    *[other] { $count } 個のファイルを保存しました。
     }
 edit-toggle-comment = 行コメントの切り替え
+menu-bookmarks = ブックマーク
+edit-toggle-bookmark = ブックマークの切り替え
+edit-next-bookmark = 次のブックマーク
+edit-prev-bookmark = 前のブックマーク
+edit-go-to-bookmark = ブックマークへ移動…
+edit-clear-bookmarks = ブックマークをすべて解除
+bookmark-added = { $line } 行目にブックマークを追加しました。
+bookmark-removed = { $line } 行目のブックマークを解除しました。
+bookmark-wrapped-first = 最初のブックマークに戻りました。
+bookmark-wrapped-last = 最後のブックマークに戻りました。
+bookmark-none = この文書にはブックマークがありません。
+bookmark-cleared = ブックマークを解除しました。
+bookmark-hint = 入力してブックマークを絞り込む
+bookmark-line = { $line } 行
 menu-markdown = Markdown
 edit-md-bold = 太字
 edit-md-italic = 斜体

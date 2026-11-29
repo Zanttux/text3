@@ -82,6 +82,11 @@ pub enum MenuAction {
     Outline,
     GoToLine,
     GoToHeading,
+    ToggleBookmark,
+    NextBookmark,
+    PrevBookmark,
+    GoToBookmark,
+    ClearBookmarks,
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
@@ -128,7 +133,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 118] = [
+    pub const ALL: [MenuAction; 123] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -204,6 +209,11 @@ impl MenuAction {
         Self::Outline,
         Self::GoToLine,
         Self::GoToHeading,
+        Self::ToggleBookmark,
+        Self::NextBookmark,
+        Self::PrevBookmark,
+        Self::GoToBookmark,
+        Self::ClearBookmarks,
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
@@ -327,6 +337,11 @@ impl MenuAction {
             Self::Outline => "view.outline",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
+            Self::ToggleBookmark => "edit.toggle-bookmark",
+            Self::NextBookmark => "edit.next-bookmark",
+            Self::PrevBookmark => "edit.prev-bookmark",
+            Self::GoToBookmark => "edit.go-to-bookmark",
+            Self::ClearBookmarks => "edit.clear-bookmarks",
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
@@ -457,6 +472,11 @@ impl MenuAction {
             Self::Outline => "view-outline",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
+            Self::ToggleBookmark => "edit-toggle-bookmark",
+            Self::NextBookmark => "edit-next-bookmark",
+            Self::PrevBookmark => "edit-prev-bookmark",
+            Self::GoToBookmark => "edit-go-to-bookmark",
+            Self::ClearBookmarks => "edit-clear-bookmarks",
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
@@ -568,6 +588,9 @@ impl MenuAction {
             Self::ReopenTab => (cmd_shift, Key::T),
             Self::NextTab => (Modifiers::CTRL, Key::Tab),
             Self::FocusNextRegion => (Modifiers::NONE, Key::F6),
+            Self::ToggleBookmark => (cmd, Key::F2),
+            Self::NextBookmark => (Modifiers::NONE, Key::F2),
+            Self::PrevBookmark => (Modifiers::SHIFT, Key::F2),
             Self::FocusPrevRegion => (Modifiers::SHIFT, Key::F6),
             Self::PrevTab => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab),
             Self::MoveTabLeft => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::PageUp),
@@ -596,6 +619,8 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::GoToBookmark
+            | Self::ClearBookmarks
             | Self::InsertAtCursors
             | Self::MdHeading
             | Self::MdBullet
@@ -914,6 +939,14 @@ const MARKDOWN_ITEMS: &[Item] = &[
     A(MenuAction::MdTask),
     A(MenuAction::MdQuote),
 ];
+const BOOKMARK_ITEMS: &[Item] = &[
+    A(MenuAction::ToggleBookmark),
+    A(MenuAction::NextBookmark),
+    A(MenuAction::PrevBookmark),
+    A(MenuAction::GoToBookmark),
+    Sep,
+    A(MenuAction::ClearBookmarks),
+];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -933,6 +966,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    Sub("menu-bookmarks", BOOKMARK_ITEMS),
     Sep,
     A(MenuAction::ToggleComment),
     Sub("menu-markdown", MARKDOWN_ITEMS),
@@ -1266,6 +1300,9 @@ mod native {
             MenuAction::ReopenTab => (cmd_shift, ch("t")),
             MenuAction::NextTab => (Modifiers::CONTROL, Key::Named(NamedKey::Tab)),
             MenuAction::FocusNextRegion => (Modifiers::empty(), Key::Named(NamedKey::F6)),
+            MenuAction::ToggleBookmark => (cmd, Key::Named(NamedKey::F2)),
+            MenuAction::NextBookmark => (Modifiers::empty(), Key::Named(NamedKey::F2)),
+            MenuAction::PrevBookmark => (Modifiers::SHIFT, Key::Named(NamedKey::F2)),
             MenuAction::FocusPrevRegion => (Modifiers::SHIFT, Key::Named(NamedKey::F6)),
             MenuAction::PrevTab => (
                 Modifiers::CONTROL | Modifiers::SHIFT,
@@ -1302,6 +1339,8 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::GoToBookmark
+            | MenuAction::ClearBookmarks
             | MenuAction::InsertAtCursors
             | MenuAction::MdHeading
             | MenuAction::MdBullet

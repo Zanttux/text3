@@ -25,7 +25,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Should: folder sidebar (file tree of the opened folder, hidden by default per UX).
   - Done (2026-11-29): Column Editor — Edit › Multiple Cursors › Insert Text or Numbers… puts text or a number sequence (step, leading zeros, hex, binary; ' for literal text) at every cursor, with a live preview.
   - Should: spell check for prose (offline system or bundled dictionaries, off for code).
-  - Could: line bookmarks (toggle, next/previous, list).
+  - Done (2026-11-29): line bookmarks (toggle, next/previous, list, clear; follow edits; kept in the session).
   - Could: minimap / document map.
   - Could: distraction-free (full-screen, chrome hidden) mode.
   - Could: more highlighted languages (Notepad++ ships about 90; Text³ 22).
