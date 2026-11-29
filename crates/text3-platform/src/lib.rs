@@ -219,12 +219,84 @@ pub fn reveal_in_finder(path: &std::path::Path) -> bool {
     }
 }
 
+/// Open a folder in Finder (macOS, through NSWorkspace, which also works
+/// inside the App Store sandbox). `false` elsewhere or when it fails.
+pub fn open_in_finder(path: &std::path::Path) -> bool {
+    #[cfg(target_os = "macos")]
+    return finder::open(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        false
+    }
+}
+
+/// Whether the system asks apps for more contrast: Windows high contrast,
+/// macOS "Increase contrast", or a GTK high-contrast theme (best effort).
+pub fn high_contrast() -> bool {
+    #[cfg(target_os = "macos")]
+    return finder::increase_contrast();
+    #[cfg(windows)]
+    return windows_high_contrast();
+    #[cfg(not(any(target_os = "macos", windows)))]
+    std::env::var("GTK_THEME").is_ok_and(|t| t.to_ascii_lowercase().contains("highcontrast"))
+}
+
+#[cfg(windows)]
+fn windows_high_contrast() -> bool {
+    use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
+    let mut hc = HIGHCONTRASTW {
+        cbSize: std::mem::size_of::<HIGHCONTRASTW>() as u32,
+        dwFlags: 0,
+        lpszDefaultScheme: std::ptr::null_mut(),
+    };
+    // SAFETY: SPI_GETHIGHCONTRAST fills the HIGHCONTRASTW whose size is
+    // given in both `cbSize` and the second argument; nothing is kept.
+    #[allow(unsafe_code)]
+    let ok =
+        unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, (&raw mut hc).cast(), 0) };
+    ok != 0 && hc.dwFlags & HCF_HIGHCONTRASTON != 0
+}
+
 #[cfg(target_os = "macos")]
 mod finder {
     use objc2::msg_send;
     use objc2::rc::Retained;
     use objc2::runtime::{AnyClass, AnyObject};
     use objc2_foundation::{NSArray, NSString, NSURL};
+
+    pub(super) fn open(path: &std::path::Path) -> bool {
+        let Some(s) = path.to_str() else { return false };
+        let url = NSURL::fileURLWithPath(&NSString::from_str(s));
+        let Some(cls) = AnyClass::get(c"NSWorkspace") else {
+            return false;
+        };
+        // SAFETY: `sharedWorkspace` returns the shared NSWorkspace and
+        // `openURL:` takes an NSURL and returns a BOOL.
+        #[allow(unsafe_code)]
+        unsafe {
+            let ws: Option<Retained<AnyObject>> = msg_send![cls, sharedWorkspace];
+            let Some(ws) = ws else { return false };
+            let ok: bool = msg_send![&*ws, openURL: &*url];
+            ok
+        }
+    }
+
+    pub(super) fn increase_contrast() -> bool {
+        let Some(cls) = AnyClass::get(c"NSWorkspace") else {
+            return false;
+        };
+        // SAFETY: `accessibilityDisplayShouldIncreaseContrast` is a BOOL
+        // property of the shared NSWorkspace (macOS 10.10+).
+        #[allow(unsafe_code)]
+        unsafe {
+            let ws: Option<Retained<AnyObject>> = msg_send![cls, sharedWorkspace];
+            let Some(ws) = ws else { return false };
+            let on: bool = msg_send![&*ws, accessibilityDisplayShouldIncreaseContrast];
+            on
+        }
+    }
 
     pub(super) fn reveal(path: &std::path::Path) -> bool {
         let Some(s) = path.to_str() else { return false };
@@ -507,6 +579,23 @@ mod macos {
         register(&handler);
         std::mem::forget(handler);
     }
+}
+
+/// Memory-map a file read-only (system font files for the interface font,
+/// #185): only the pages used count toward memory, unlike reading the
+/// whole file (a CJK collection is 20–60 MB).
+pub fn map_file(
+    path: &std::path::Path,
+) -> std::io::Result<std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: the mapping is read-only and kept alive by the returned Arc.
+    // Changing or truncating the file while mapped is undefined behaviour;
+    // the callers map only operating-system font files, which do not change
+    // while the system runs (egui's own font fallback maps them the same
+    // way).
+    #[allow(unsafe_code)]
+    let map = unsafe { memmap2::Mmap::map(&file)? };
+    Ok(std::sync::Arc::new(map))
 }
 
 #[cfg(test)]

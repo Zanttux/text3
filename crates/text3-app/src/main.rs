@@ -231,6 +231,8 @@ fn main() -> eframe::Result {
             .with_inner_size([960.0, 680.0])
             .with_min_inner_size([360.0, 240.0])
             .with_icon(app_icon()),
+        // Installed below with the interface language (#185).
+        system_font_fallback: false,
         ..Default::default()
     };
     eframe::run_native(
@@ -240,6 +242,13 @@ fn main() -> eframe::Result {
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
             theme::install(&cc.egui_ctx);
+            // Missing glyphs (CJK in a document, other scripts) come from the
+            // system's fonts, picked for the interface language: Japanese
+            // forms for a Japanese interface, not the system locale's.
+            cc.egui_ctx.set_font_providers(vec![std::sync::Arc::new(
+                egui_system_font_provider::SystemFontProvider::new()
+                    .with_locale(Some(&l10n.locale())),
+            )]);
             let mut shell = shell::Shell::new(
                 workspace,
                 l10n,

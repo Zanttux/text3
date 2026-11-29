@@ -110,8 +110,11 @@ settings-title = Beállítások
 settings-font-size = Betűméret
 settings-tab-width = Tabulátor szélessége
 settings-insert-spaces = Szóközök beszúrása a Tab lenyomásakor
-settings-theme = Megjelenés
+settings-theme = Téma
 settings-theme-system = Rendszerbeállítás szerint
+settings-theme-system-detail = A rendszer világos, sötét és nagy kontrasztú beállítását követi.
+settings-theme-open-folder = Témák mappájának megnyitása
+settings-theme-folder-failed = A témák mappája nem nyitható meg: { $reason }
 settings-theme-light = Világos
 settings-theme-dark = Sötét
 settings-restore-session = Az előző munkamenet fájljainak újranyitása
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } fájl mentve.
     }
 edit-toggle-comment = Sorkomment be/ki
+menu-markdown = Markdown
+edit-md-bold = Félkövér
+edit-md-italic = Dőlt
+edit-md-code = Szövegközi kód
+edit-md-link = Hivatkozás
+edit-md-heading = Címsor
+edit-md-bullet = Felsorolás
+edit-md-numbered = Számozott lista
+edit-md-task = Feladatlista
+edit-md-quote = Idézet
+md-heading-level = { $level }. szintű címsor.
+md-heading-removed = Címsor eltávolítva.
 edit-indent = Sorok behúzása
 edit-outdent = Sorok behúzásának csökkentése
 comment-unsupported = Ez a fájltípus nem támogatja a sorkommenteket.
@@ -474,6 +489,20 @@ cli-diff-needs-two = A --diff két fájlt igényel: text3 --diff BAL JOBB
 window-move-tab-left = Lap mozgatása balra
 window-move-tab-right = Lap mozgatása jobbra
 edit-skip-occurrence = Ugrás a következő előfordulásra
+edit-insert-at-cursors = Szöveg vagy számok beszúrása…
+insert-at-cursors-hint = Szöveg, vagy számok, mint 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Írj szöveget, vagy egy kezdőszámot opcionális +lépéssel vagy -lépéssel. Kezdd aposztróffal, ha számot szövegként szúrnál be.
+insert-at-cursors-numbers = Beszúrja: { $values }, helye: { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzor
+    }
+insert-at-cursors-text = Beszúrja: „{ $text }”, helye: { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzor
+    }
+insert-at-cursors-below-zero = A sorozat 0 alá megy a(z) { $n }. kurzornál. Használj kisebb lépést.
+insert-at-cursors-too-large = A sorozat túl nagy a(z) { $n }. kurzornál. Használj kisebb kezdőértéket vagy lépést.
+insert-at-cursors-nothing = Semmi sem lett beszúrva.
 tools-play-macro-times = Makró lejátszása többször…
 macro-times-hint = Ismétlések száma
 macro-times-note = 1 és { $max } között
@@ -550,10 +579,14 @@ settings-tab-appearance = Megjelenés
 settings-shortcut-search = Parancsok vagy billentyűk keresése
 settings-font = Betűtípus
 settings-font-default = Beépített fix szélességű
+settings-font-filter = Betűtípusok szűrése
+settings-font-none = Nincs egyező betűtípus
+settings-font-count = { $count ->
+    [one] 1 betűtípus
+   *[other] { $count } betűtípus
+    }
 settings-font-loading = Telepített betűtípusok keresése…
 settings-font-missing = A(z) { $font } betűtípus nem található; a beépített betűtípus van használatban.
-settings-theme-more = További témák
-settings-theme-user-note = Saját témák: .theme fájlok ebben a mappában: { $folder } (lásd: docs/THEMES.md).
 language-auto = Automatikus felismerés
 language-choose = Válassza ki ennek a lapnak a nyelvét
 tools-xml-format = XML formázása

@@ -84,6 +84,8 @@ pub enum Command {
     OutdentLines(usize),
     /// Comment out or uncomment the selected lines with this prefix.
     ToggleComment(String),
+    /// A Markdown formatting command on the selections.
+    Markdown(MdCmd),
     /// With an empty selection, select the word at the caret; otherwise
     /// add the next occurrence of the selected text (wrapping around).
     SelectNextOccurrence,
@@ -589,6 +591,24 @@ impl Editor {
                 let (tx, s) = lines::toggle_comment(rope, &self.sels, &prefix);
                 (Some(tx), s)
             }
+            Command::Markdown(md) => {
+                use text3_core::markdown_edit as me;
+                let (tx, s) = match md {
+                    MdCmd::Bold => me::toggle_wrap(rope, &self.sels, "**"),
+                    MdCmd::Italic => me::toggle_wrap(rope, &self.sels, "*"),
+                    MdCmd::Code => me::toggle_wrap(rope, &self.sels, "`"),
+                    MdCmd::Link => me::link(rope, &self.sels),
+                    MdCmd::Heading => {
+                        let level = me::next_heading(rope, &self.sels);
+                        me::set_heading(rope, &self.sels, level)
+                    }
+                    MdCmd::Bullet => me::toggle_lines(rope, &self.sels, me::LineKind::Bullet),
+                    MdCmd::Numbered => me::toggle_lines(rope, &self.sels, me::LineKind::Numbered),
+                    MdCmd::Task => me::toggle_lines(rope, &self.sels, me::LineKind::Task),
+                    MdCmd::Quote => me::toggle_lines(rope, &self.sels, me::LineKind::Quote),
+                };
+                (Some(tx), s)
+            }
             Command::SkipOccurrence => {
                 let primary = self.sels.primary();
                 let len = rope.len_chars();
@@ -727,6 +747,14 @@ impl Editor {
     pub fn replace_range(&mut self, range: std::ops::Range<usize>, text: &str) {
         self.select(range);
         self.execute(Command::Insert(text.to_owned()));
+    }
+
+    /// Insert `texts[k]` at the k-th selection in document order, replacing
+    /// what it selects, as one undoable edit.
+    pub fn insert_at_cursors(&mut self, texts: &[String]) {
+        self.goal = None;
+        let (tx, next) = sel::insert_each(&self.sels, texts);
+        self.commit(tx, next);
     }
 
     /// Put the caret at 0-based `line`, `col` (clamped to the document
@@ -1111,6 +1139,49 @@ impl Command {
                 | Command::Undo
                 | Command::Redo
         )
+    }
+}
+
+/// Markdown formatting commands (Edit › Markdown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MdCmd {
+    Bold,
+    Italic,
+    Code,
+    Link,
+    Heading,
+    Bullet,
+    Numbered,
+    Task,
+    Quote,
+}
+
+impl MdCmd {
+    pub const ALL: [MdCmd; 9] = [
+        Self::Bold,
+        Self::Italic,
+        Self::Code,
+        Self::Link,
+        Self::Heading,
+        Self::Bullet,
+        Self::Numbered,
+        Self::Task,
+        Self::Quote,
+    ];
+
+    /// The word in recorded macros.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Bold => "bold",
+            Self::Italic => "italic",
+            Self::Code => "code",
+            Self::Link => "link",
+            Self::Heading => "heading",
+            Self::Bullet => "bullet",
+            Self::Numbered => "numbered",
+            Self::Task => "task",
+            Self::Quote => "quote",
+        }
     }
 }
 

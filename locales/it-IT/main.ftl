@@ -110,8 +110,11 @@ settings-title = Impostazioni
 settings-font-size = Dimensione carattere
 settings-tab-width = Larghezza tabulazione
 settings-insert-spaces = Inserisci spazi premendo Tab
-settings-theme = Aspetto
+settings-theme = Tema
 settings-theme-system = Come il sistema
+settings-theme-system-detail = Segue le impostazioni chiaro, scuro e contrasto elevato del sistema.
+settings-theme-open-folder = Apri cartella temi
+settings-theme-folder-failed = Impossibile aprire la cartella dei temi: { $reason }
 settings-theme-light = Chiaro
 settings-theme-dark = Scuro
 settings-restore-session = Riapri i file dell’ultima sessione
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } file salvati.
     }
 edit-toggle-comment = Attiva/disattiva commento riga
+menu-markdown = Markdown
+edit-md-bold = Grassetto
+edit-md-italic = Corsivo
+edit-md-code = Codice in linea
+edit-md-link = Collegamento
+edit-md-heading = Titolo
+edit-md-bullet = Elenco puntato
+edit-md-numbered = Elenco numerato
+edit-md-task = Elenco di attività
+edit-md-quote = Citazione
+md-heading-level = Titolo di livello { $level }.
+md-heading-removed = Titolo rimosso.
 edit-indent = Aumenta rientro righe
 edit-outdent = Riduci rientro righe
 comment-unsupported = Questo tipo di file non ha commenti di riga.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff richiede due file: text3 --diff SINISTRA DESTRA
 window-move-tab-left = Sposta scheda a sinistra
 window-move-tab-right = Sposta scheda a destra
 edit-skip-occurrence = Salta all’occorrenza successiva
+edit-insert-at-cursors = Inserisci testo o numeri…
+insert-at-cursors-hint = Testo, o numeri come 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Digita del testo, o un numero iniziale con un +passo o -passo facoltativo. Inizia con un apostrofo per inserire un numero come testo.
+insert-at-cursors-numbers = Inserisce { $values } in { $count ->
+        [one] 1 cursore
+       *[other] { $count } cursori
+    }
+insert-at-cursors-text = Inserisce «{ $text }» in { $count ->
+        [one] 1 cursore
+       *[other] { $count } cursori
+    }
+insert-at-cursors-below-zero = La sequenza scende sotto 0 al cursore { $n }. Usa un passo più piccolo.
+insert-at-cursors-too-large = La sequenza diventa troppo grande al cursore { $n }. Usa un inizio o un passo più piccolo.
+insert-at-cursors-nothing = Non è stato inserito nulla.
 tools-play-macro-times = Esegui macro più volte…
 macro-times-hint = Numero di volte
 macro-times-note = Da 1 a { $max }
@@ -550,10 +579,14 @@ settings-tab-appearance = Aspetto
 settings-shortcut-search = Cerca comandi o tasti
 settings-font = Carattere
 settings-font-default = Monospaziato integrato
+settings-font-filter = Filtra i font
+settings-font-none = Nessun font corrispondente
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } font
+    }
 settings-font-loading = Ricerca dei caratteri installati…
 settings-font-missing = Il carattere { $font } non è stato trovato; viene usato il carattere integrato.
-settings-theme-more = Altri temi
-settings-theme-user-note = Temi personali: file .theme nella cartella { $folder } (vedi docs/THEMES.md).
 language-auto = Rileva automaticamente
 language-choose = Scegli il linguaggio di questa scheda
 tools-xml-format = Formatta XML

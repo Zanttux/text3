@@ -41,6 +41,9 @@ import sys
 import time
 from pathlib import Path
 
+# Interface language for the runs (--locale).
+LOCALE = "en-US"
+
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_SCRATCH = Path(
     os.environ.get("TEXT3_MEASURE_SCRATCH")
@@ -88,7 +91,7 @@ def make_env(profile, measure_file, exit_after):
     env["TEXT3_CONFIG_DIR"] = str(profile / "config")
     env["TEXT3_RECOVERY_DIR"] = str(profile / "data" / "recovery")
     env["TEXT3_NO_SESSION"] = "1"
-    env["TEXT3_LOCALE"] = "en-US"
+    env["TEXT3_LOCALE"] = LOCALE
     env["TEXT3_MEASURE_STARTUP"] = str(measure_file)
     if exit_after:
         env["TEXT3_MEASURE_EXIT"] = "1"
@@ -306,7 +309,14 @@ def main():
         help="installed monospaced family for the editor-font run",
     )
     ap.add_argument("--json", type=Path)
+    ap.add_argument(
+        "--locale",
+        default="en-US",
+        help="interface language for every run (ja-JP loads a CJK font, #185)",
+    )
     args = ap.parse_args()
+    global LOCALE
+    LOCALE = args.locale
 
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)

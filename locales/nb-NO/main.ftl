@@ -110,8 +110,11 @@ settings-title = Innstillinger
 settings-font-size = Skriftstørrelse
 settings-tab-width = Tabulatorbredde
 settings-insert-spaces = Sett inn mellomrom ved trykk på Tab
-settings-theme = Utseende
+settings-theme = Tema
 settings-theme-system = Følg systemet
+settings-theme-system-detail = Følger systemets innstillinger for lys, mørk og høy kontrast.
+settings-theme-open-folder = Åpne temamappen
+settings-theme-folder-failed = Temamappen kunne ikke åpnes: { $reason }
 settings-theme-light = Lyst
 settings-theme-dark = Mørkt
 settings-restore-session = Åpne filer fra forrige økt på nytt
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } filer er lagret.
     }
 edit-toggle-comment = Slå linjekommentar av/på
+menu-markdown = Markdown
+edit-md-bold = Fet
+edit-md-italic = Kursiv
+edit-md-code = Kode i tekst
+edit-md-link = Lenke
+edit-md-heading = Overskrift
+edit-md-bullet = Punktliste
+edit-md-numbered = Nummerert liste
+edit-md-task = Oppgaveliste
+edit-md-quote = Sitat
+md-heading-level = Overskriftsnivå { $level }.
+md-heading-removed = Overskrift fjernet.
 edit-indent = Rykk inn linjer
 edit-outdent = Fjern innrykk for linjer
 comment-unsupported = Denne filtypen har ingen linjekommentarer.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff trenger to filer: text3 --diff VENSTRE HØYRE
 window-move-tab-left = Flytt fane til venstre
 window-move-tab-right = Flytt fane til høyre
 edit-skip-occurrence = Hopp til neste forekomst
+edit-insert-at-cursors = Sett inn tekst eller tall…
+insert-at-cursors-hint = Tekst, eller tall som 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Skriv tekst, eller et starttall med valgfritt +steg eller -steg. Start med en apostrof for å sette inn et tall som tekst.
+insert-at-cursors-numbers = Setter inn { $values } ved { $count ->
+        [one] 1 markør
+       *[other] { $count } markører
+    }
+insert-at-cursors-text = Setter inn «{ $text }» ved { $count ->
+        [one] 1 markør
+       *[other] { $count } markører
+    }
+insert-at-cursors-below-zero = Rekken går under 0 ved markør { $n }. Bruk et mindre steg.
+insert-at-cursors-too-large = Rekken blir for stor ved markør { $n }. Bruk en mindre start eller et mindre steg.
+insert-at-cursors-nothing = Ingenting ble satt inn.
 tools-play-macro-times = Spill av makro flere ganger…
 macro-times-hint = Antall ganger
 macro-times-note = Fra 1 til { $max }
@@ -550,10 +579,14 @@ settings-tab-appearance = Utseende
 settings-shortcut-search = Søk etter kommandoer eller taster
 settings-font = Skrifttype
 settings-font-default = Innebygd fastbreddeskrift
+settings-font-filter = Filtrer skrifter
+settings-font-none = Ingen samsvarende skrifter
+settings-font-count = { $count ->
+    [one] 1 skrift
+   *[other] { $count } skrifter
+    }
 settings-font-loading = Søker etter installerte skrifttyper…
 settings-font-missing = Fant ikke skrifttypen { $font }; bruker den innebygde skrifttypen.
-settings-theme-more = Flere temaer
-settings-theme-user-note = Egne temaer: .theme-filer i { $folder } (se docs/THEMES.md).
 language-auto = Oppdag automatisk
 language-choose = Velg språket for denne fanen
 tools-xml-format = Formater XML

@@ -34,6 +34,12 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
   `Contents/Resources/fonts` in Text³.app, `/usr/share/text3/fonts` in the
   deb), not compiled in: start-up time and memory are unchanged until one
   is chosen; downloads grow by 1.8 MB.
+- Download size (#198, measured 2026-11-29): the six files are 1.8 MB,
+  0.86 MB compressed (tar.gz or zip -9), so each package grows by about
+  0.86 MB. Nightly 0.2.2 packages are 11.5–16.4 MB (largest: the Linux
+  portable tar.gz) against the 18 MB budget in bench/budgets.json: 1.6 MB
+  left. All six stay; Inconsolata is the variable font (347 KB) and its
+  static Regular would save about 250 KB if room gets tight.
 - Settings › Editor › Font lists the recommended fonts that are available
   first (`text3_app::fonts::RECOMMENDED`), then every other installed
   monospaced font.
@@ -51,3 +57,21 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
 | SourceCodePro-Regular.ttf | github.com/adobe-fonts/source-code-pro branch `release`, `TTF/` | 74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37 |
 | IBMPlexMono-Regular.ttf | github.com/google/fonts `ofl/ibmplexmono` | 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 |
 | Inconsolata-Regular.ttf | github.com/google/fonts `ofl/inconsolata/Inconsolata[wdth,wght].ttf` (variable; default instance is Regular) | 23ded25b447074d00659392bf9b1123d89df55cb07b0ad9bfef3366d199b5fcb |
+
+# Interface font (#185)
+- The interface uses the system's own font: SF Pro on macOS
+  (`/System/Library/Fonts/SFNS.ttf`), Segoe UI on Windows, Noto Sans or
+  Cantarell on Linux (fixed paths, no font scan), else egui's built-in
+  font. Files are memory-mapped (`text3_platform::map_file`), never read
+  whole.
+- Japanese, Korean and Simplified Chinese interfaces get their language's
+  system CJK font before the first frame (Hiragino Sans, Apple SD Gothic
+  Neo, Hiragino Sans GB; Yu Gothic/Meiryo, Malgun Gothic, Microsoft
+  YaHei; Noto Sans CJK faces JP/KR/SC/TC), lowered by 0.2 of the font
+  size onto the Latin baseline. Traditional Chinese and every other
+  missing character come from egui's system font provider, which Text³
+  installs with the interface language (not the system locale), so a
+  Japanese interface on an English system gets Japanese glyph forms.
+- Test: every character of every interface language has a glyph in that
+  language's fonts (skipped, with a message, where the CJK font is
+  missing).

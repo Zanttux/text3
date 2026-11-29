@@ -118,8 +118,11 @@ settings-title = Nastavení
 settings-font-size = Velikost písma
 settings-tab-width = Šířka tabulátoru
 settings-insert-spaces = Při stisku Tab vkládat mezery
-settings-theme = Vzhled
+settings-theme = Motiv
 settings-theme-system = Podle systému
+settings-theme-system-detail = Řídí se systémovým nastavením světlého, tmavého a vysokého kontrastu.
+settings-theme-open-folder = Otevřít složku motivů
+settings-theme-folder-failed = Složku motivů nelze otevřít: { $reason }
 settings-theme-light = Světlý
 settings-theme-dark = Tmavý
 settings-restore-session = Znovu otevřít soubory z minulé relace
@@ -478,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+menu-markdown = Markdown
+edit-md-bold = Tučné
+edit-md-italic = Kurzíva
+edit-md-code = Kód v textu
+edit-md-link = Odkaz
+edit-md-heading = Nadpis
+edit-md-bullet = Odrážkový seznam
+edit-md-numbered = Číslovaný seznam
+edit-md-task = Seznam úkolů
+edit-md-quote = Citace
+md-heading-level = Nadpis úrovně { $level }.
+md-heading-removed = Nadpis odstraněn.
 edit-indent = Odsadit řádky
 edit-outdent = Zrušit odsazení řádků
 comment-unsupported = Tento typ souboru nemá řádkové komentáře.
@@ -512,6 +527,20 @@ cli-diff-needs-two = --diff vyžaduje dva soubory: text3 --diff LEVÝ PRAVÝ
 window-move-tab-left = Přesunout kartu doleva
 window-move-tab-right = Přesunout kartu doprava
 edit-skip-occurrence = Přeskočit na další výskyt
+edit-insert-at-cursors = Vložit text nebo čísla…
+insert-at-cursors-hint = Text nebo čísla jako 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Napište text nebo počáteční číslo s volitelným +krokem nebo -krokem. Začněte apostrofem, chcete-li vložit číslo jako text.
+insert-at-cursors-numbers = Vloží { $values } na { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzorů
+    }
+insert-at-cursors-text = Vloží „{ $text }“ na { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzorů
+    }
+insert-at-cursors-below-zero = Řada klesne pod 0 u kurzoru { $n }. Použijte menší krok.
+insert-at-cursors-too-large = Řada je u kurzoru { $n } příliš velká. Použijte menší začátek nebo krok.
+insert-at-cursors-nothing = Nic nebylo vloženo.
 tools-play-macro-times = Přehrát makro vícekrát…
 macro-times-hint = Počet opakování
 macro-times-note = Od 1 do { $max }
@@ -600,10 +629,16 @@ settings-tab-appearance = Vzhled
 settings-shortcut-search = Hledat příkazy nebo klávesy
 settings-font = Písmo
 settings-font-default = Vestavěné neproporcionální
+settings-font-filter = Filtrovat písma
+settings-font-none = Žádná odpovídající písma
+settings-font-count = { $count ->
+    [one] { $count } písmo
+    [few] { $count } písma
+    [many] { $count } písma
+   *[other] { $count } písem
+    }
 settings-font-loading = Hledání nainstalovaných písem…
 settings-font-missing = Písmo { $font } nebylo nalezeno; používá se vestavěné písmo.
-settings-theme-more = Další motivy
-settings-theme-user-note = Vlastní motivy: soubory .theme ve složce { $folder } (viz docs/THEMES.md).
 language-auto = Rozpoznat automaticky
 language-choose = Vyberte jazyk této karty
 tools-xml-format = Formátovat XML

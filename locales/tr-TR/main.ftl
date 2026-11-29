@@ -110,8 +110,11 @@ settings-title = Ayarlar
 settings-font-size = Yazı tipi boyutu
 settings-tab-width = Tab genişliği
 settings-insert-spaces = Tab tuşuna basıldığında boşluk ekle
-settings-theme = Görünüm
+settings-theme = Tema
 settings-theme-system = Sistemle aynı
+settings-theme-system-detail = Sistemin açık, koyu ve yüksek karşıtlık ayarlarını izler.
+settings-theme-open-folder = Tema Klasörünü Aç
+settings-theme-folder-failed = Tema klasörü açılamadı: { $reason }
 settings-theme-light = Açık
 settings-theme-dark = Koyu
 settings-restore-session = Önceki oturumdaki dosyaları yeniden aç
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } dosya kaydedildi.
     }
 edit-toggle-comment = Satır Yorumunu Aç/Kapat
+menu-markdown = Markdown
+edit-md-bold = Kalın
+edit-md-italic = İtalik
+edit-md-code = Satır İçi Kod
+edit-md-link = Bağlantı
+edit-md-heading = Başlık
+edit-md-bullet = Madde İşaretli Liste
+edit-md-numbered = Numaralı Liste
+edit-md-task = Görev Listesi
+edit-md-quote = Alıntı
+md-heading-level = { $level }. düzey başlık.
+md-heading-removed = Başlık kaldırıldı.
 edit-indent = Satırları Girintile
 edit-outdent = Satır Girintisini Azalt
 comment-unsupported = Bu dosya türünde satır yorumu yok.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff iki dosya gerektirir: text3 --diff SOL SAĞ
 window-move-tab-left = Sekmeyi Sola Taşı
 window-move-tab-right = Sekmeyi Sağa Taşı
 edit-skip-occurrence = Sonraki Eşleşmeye Atla
+edit-insert-at-cursors = Metin veya Sayı Ekle…
+insert-at-cursors-hint = Metin ya da 1, 10+5, 001, 0x0A gibi sayılar
+insert-at-cursors-empty = Metin yazın ya da isteğe bağlı +adım veya -adım ile bir başlangıç sayısı. Bir sayıyı metin olarak eklemek için kesme işaretiyle başlayın.
+insert-at-cursors-numbers = { $count ->
+        [one] 1 imleç
+       *[other] { $count } imleç
+    } konumuna { $values } ekler
+insert-at-cursors-text = { $count ->
+        [one] 1 imleç
+       *[other] { $count } imleç
+    } konumuna “{ $text }” ekler
+insert-at-cursors-below-zero = Dizi { $n }. imleçte 0’ın altına iniyor. Daha küçük bir adım kullanın.
+insert-at-cursors-too-large = Dizi { $n }. imleçte çok büyüyor. Daha küçük bir başlangıç veya adım kullanın.
+insert-at-cursors-nothing = Hiçbir şey eklenmedi.
 tools-play-macro-times = Makroyu Birden Çok Kez Oynat…
 macro-times-hint = Tekrar sayısı
 macro-times-note = 1 ile { $max } arası
@@ -550,10 +579,14 @@ settings-tab-appearance = Görünüm
 settings-shortcut-search = Komut veya tuş ara
 settings-font = Yazı tipi
 settings-font-default = Yerleşik eş aralıklı
+settings-font-filter = Yazı tiplerini süz
+settings-font-none = Eşleşen yazı tipi yok
+settings-font-count = { $count ->
+    [one] 1 yazı tipi
+   *[other] { $count } yazı tipi
+    }
 settings-font-loading = Yüklü yazı tipleri aranıyor…
 settings-font-missing = { $font } yazı tipi bulunamadı; yerleşik yazı tipi kullanılıyor.
-settings-theme-more = Diğer temalar
-settings-theme-user-note = Kendi temalarınız: { $folder } klasöründeki .theme dosyaları (bkz. docs/THEMES.md).
 language-auto = Otomatik Algıla
 language-choose = Bu sekmenin dilini seçin
 tools-xml-format = XML'i Biçimlendir

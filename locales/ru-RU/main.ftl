@@ -118,8 +118,11 @@ settings-title = Настройки
 settings-font-size = Размер шрифта
 settings-tab-width = Ширина табуляции
 settings-insert-spaces = Вставлять пробелы при нажатии Tab
-settings-theme = Оформление
+settings-theme = Тема
 settings-theme-system = Как в системе
+settings-theme-system-detail = Следует системным настройкам светлой, тёмной темы и высокой контрастности.
+settings-theme-open-folder = Открыть папку тем
+settings-theme-folder-failed = Не удалось открыть папку тем: { $reason }
 settings-theme-light = Светлое
 settings-theme-dark = Тёмное
 settings-restore-session = Открывать файлы из прошлого сеанса
@@ -478,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Сохранено { $count } файла.
     }
 edit-toggle-comment = Закомментировать/раскомментировать строки
+menu-markdown = Markdown
+edit-md-bold = Жирный
+edit-md-italic = Курсив
+edit-md-code = Код в строке
+edit-md-link = Ссылка
+edit-md-heading = Заголовок
+edit-md-bullet = Маркированный список
+edit-md-numbered = Нумерованный список
+edit-md-task = Список задач
+edit-md-quote = Цитата
+md-heading-level = Заголовок уровня { $level }.
+md-heading-removed = Заголовок удалён.
 edit-indent = Увеличить отступ строк
 edit-outdent = Уменьшить отступ строк
 comment-unsupported = Этот тип файлов не поддерживает строчные комментарии.
@@ -512,6 +527,20 @@ cli-diff-needs-two = Для --diff нужны два файла: text3 --diff Л
 window-move-tab-left = Переместить вкладку влево
 window-move-tab-right = Переместить вкладку вправо
 edit-skip-occurrence = Перейти к следующему вхождению
+edit-insert-at-cursors = Вставить текст или числа…
+insert-at-cursors-hint = Текст или числа, например 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Введите текст или начальное число с необязательным +шагом или -шагом. Начните с апострофа, чтобы вставить число как текст.
+insert-at-cursors-numbers = Вставит { $values } в { $count ->
+        [one] 1 курсор
+       *[other] курсоров: { $count }
+    }
+insert-at-cursors-text = Вставит «{ $text }» в { $count ->
+        [one] 1 курсор
+       *[other] курсоров: { $count }
+    }
+insert-at-cursors-below-zero = Последовательность уходит ниже 0 у курсора { $n }. Уменьшите шаг.
+insert-at-cursors-too-large = Последовательность слишком велика у курсора { $n }. Уменьшите начало или шаг.
+insert-at-cursors-nothing = Ничего не вставлено.
 tools-play-macro-times = Воспроизвести макрос несколько раз…
 macro-times-hint = Количество повторов
 macro-times-note = От 1 до { $max }
@@ -600,10 +629,16 @@ settings-tab-appearance = Оформление
 settings-shortcut-search = Поиск команд или клавиш
 settings-font = Шрифт
 settings-font-default = Встроенный моноширинный
+settings-font-filter = Фильтр шрифтов
+settings-font-none = Нет подходящих шрифтов
+settings-font-count = { $count ->
+    [one] { $count } шрифт
+    [few] { $count } шрифта
+    [many] { $count } шрифтов
+   *[other] { $count } шрифта
+    }
 settings-font-loading = Поиск установленных шрифтов…
 settings-font-missing = Шрифт { $font } не найден; используется встроенный шрифт.
-settings-theme-more = Другие темы
-settings-theme-user-note = Свои темы: файлы .theme в папке { $folder } (см. docs/THEMES.md).
 language-auto = Определять автоматически
 language-choose = Выбрать язык этой вкладки
 tools-xml-format = Форматировать XML

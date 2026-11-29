@@ -106,8 +106,11 @@ settings-title = 설정
 settings-font-size = 글꼴 크기
 settings-tab-width = 탭 너비
 settings-insert-spaces = Tab 키를 누르면 공백 삽입
-settings-theme = 모양
+settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
+settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
+settings-theme-open-folder = 테마 폴더 열기
+settings-theme-folder-failed = 테마 폴더를 열 수 없습니다: { $reason }
 settings-theme-light = 라이트
 settings-theme-dark = 다크
 settings-restore-session = 지난 세션의 파일 다시 열기
@@ -424,6 +427,18 @@ status-saved-all = { $count ->
    *[other] 파일 { $count }개를 저장했습니다.
     }
 edit-toggle-comment = 줄 주석 전환
+menu-markdown = Markdown
+edit-md-bold = 굵게
+edit-md-italic = 기울임꼴
+edit-md-code = 인라인 코드
+edit-md-link = 링크
+edit-md-heading = 제목
+edit-md-bullet = 글머리 기호 목록
+edit-md-numbered = 번호 매기기 목록
+edit-md-task = 작업 목록
+edit-md-quote = 인용
+md-heading-level = 제목 수준 { $level }.
+md-heading-removed = 제목을 없앴습니다.
 edit-indent = 줄 들여쓰기
 edit-outdent = 줄 내어쓰기
 comment-unsupported = 이 파일 형식에는 줄 주석이 없습니다.
@@ -455,6 +470,20 @@ cli-diff-needs-two = --diff에는 두 파일이 필요합니다: text3 --diff �
 window-move-tab-left = 탭을 왼쪽으로 이동
 window-move-tab-right = 탭을 오른쪽으로 이동
 edit-skip-occurrence = 다음 항목으로 건너뛰기
+edit-insert-at-cursors = 텍스트 또는 숫자 삽입…
+insert-at-cursors-hint = 텍스트, 또는 1, 10+5, 001, 0x0A 같은 숫자
+insert-at-cursors-empty = 텍스트를 입력하거나 시작 숫자와 선택적인 +간격 또는 -간격을 입력하세요. 숫자를 텍스트로 넣으려면 아포스트로피로 시작하세요.
+insert-at-cursors-numbers = { $count ->
+        [one] 커서 1개
+       *[other] 커서 { $count }개
+    }에 { $values } 삽입
+insert-at-cursors-text = { $count ->
+        [one] 커서 1개
+       *[other] 커서 { $count }개
+    }에 “{ $text }” 삽입
+insert-at-cursors-below-zero = 커서 { $n }에서 수열이 0 아래로 내려갑니다. 간격을 줄이세요.
+insert-at-cursors-too-large = 커서 { $n }에서 수열이 너무 커집니다. 시작값이나 간격을 줄이세요.
+insert-at-cursors-nothing = 아무것도 삽입되지 않았습니다.
 tools-play-macro-times = 매크로 여러 번 재생…
 macro-times-hint = 반복 횟수
 macro-times-note = 1~{ $max }
@@ -526,10 +555,11 @@ settings-tab-appearance = 모양
 settings-shortcut-search = 명령 또는 키 검색
 settings-font = 글꼴
 settings-font-default = 내장 고정폭 글꼴
+settings-font-filter = 글꼴 필터
+settings-font-none = 일치하는 글꼴이 없습니다
+settings-font-count = 글꼴 { $count }개
 settings-font-loading = 설치된 글꼴을 찾는 중…
 settings-font-missing = { $font } 글꼴을 찾을 수 없어 내장 글꼴을 사용합니다.
-settings-theme-more = 테마 더 보기
-settings-theme-user-note = 사용자 테마: { $folder } 폴더의 .theme 파일 (docs/THEMES.md 참조)
 language-auto = 자동 감지
 language-choose = 이 탭의 언어 선택
 tools-xml-format = XML 서식 지정

@@ -110,8 +110,11 @@ settings-title = Inställningar
 settings-font-size = Teckenstorlek
 settings-tab-width = Tabbbredd
 settings-insert-spaces = Infoga blanksteg när Tab trycks
-settings-theme = Utseende
+settings-theme = Tema
 settings-theme-system = Följ systemet
+settings-theme-system-detail = Följer systemets inställningar för ljust, mörkt och hög kontrast.
+settings-theme-open-folder = Öppna temamappen
+settings-theme-folder-failed = Temamappen kunde inte öppnas: { $reason }
 settings-theme-light = Ljust
 settings-theme-dark = Mörkt
 settings-restore-session = Öppna filer från förra sessionen igen
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } filer har sparats.
     }
 edit-toggle-comment = Växla radkommentar
+menu-markdown = Markdown
+edit-md-bold = Fetstil
+edit-md-italic = Kursiv
+edit-md-code = Kod i text
+edit-md-link = Länk
+edit-md-heading = Rubrik
+edit-md-bullet = Punktlista
+edit-md-numbered = Numrerad lista
+edit-md-task = Uppgiftslista
+edit-md-quote = Citat
+md-heading-level = Rubriknivå { $level }.
+md-heading-removed = Rubriken togs bort.
 edit-indent = Öka indrag för rader
 edit-outdent = Minska indrag för rader
 comment-unsupported = Den här filtypen har inga radkommentarer.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff behöver två filer: text3 --diff VÄNSTER HÖGER
 window-move-tab-left = Flytta flik åt vänster
 window-move-tab-right = Flytta flik åt höger
 edit-skip-occurrence = Hoppa till nästa förekomst
+edit-insert-at-cursors = Infoga text eller nummer…
+insert-at-cursors-hint = Text, eller nummer som 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Skriv text, eller ett startnummer med valfritt +steg eller -steg. Börja med en apostrof för att infoga ett nummer som text.
+insert-at-cursors-numbers = Infogar { $values } vid { $count ->
+        [one] 1 markör
+       *[other] { $count } markörer
+    }
+insert-at-cursors-text = Infogar ”{ $text }” vid { $count ->
+        [one] 1 markör
+       *[other] { $count } markörer
+    }
+insert-at-cursors-below-zero = Serien går under 0 vid markör { $n }. Använd ett mindre steg.
+insert-at-cursors-too-large = Serien blir för stor vid markör { $n }. Använd en mindre start eller ett mindre steg.
+insert-at-cursors-nothing = Inget infogades.
 tools-play-macro-times = Spela upp makro flera gånger…
 macro-times-hint = Antal gånger
 macro-times-note = Från 1 till { $max }
@@ -550,10 +579,14 @@ settings-tab-appearance = Utseende
 settings-shortcut-search = Sök kommandon eller tangenter
 settings-font = Teckensnitt
 settings-font-default = Inbyggt med fast bredd
+settings-font-filter = Filtrera teckensnitt
+settings-font-none = Inga matchande teckensnitt
+settings-font-count = { $count ->
+    [one] 1 teckensnitt
+   *[other] { $count } teckensnitt
+    }
 settings-font-loading = Söker efter installerade teckensnitt…
 settings-font-missing = Teckensnittet { $font } hittades inte; det inbyggda teckensnittet används.
-settings-theme-more = Fler teman
-settings-theme-user-note = Egna teman: .theme-filer i mappen { $folder } (se docs/THEMES.md).
 language-auto = Identifiera automatiskt
 language-choose = Välj språk för den här fliken
 tools-xml-format = Formatera XML

@@ -106,8 +106,11 @@ settings-title = 設定
 settings-font-size = フォントサイズ
 settings-tab-width = タブ幅
 settings-insert-spaces = Tab キーでスペースを挿入
-settings-theme = 外観
+settings-theme = テーマ
 settings-theme-system = システムに合わせる
+settings-theme-system-detail = システムのライト、ダーク、ハイコントラストの設定に従います。
+settings-theme-open-folder = テーマフォルダを開く
+settings-theme-folder-failed = テーマフォルダを開けませんでした: { $reason }
 settings-theme-light = ライト
 settings-theme-dark = ダーク
 settings-restore-session = 前回のセッションのファイルを再度開く
@@ -424,6 +427,18 @@ status-saved-all = { $count ->
    *[other] { $count } 個のファイルを保存しました。
     }
 edit-toggle-comment = 行コメントの切り替え
+menu-markdown = Markdown
+edit-md-bold = 太字
+edit-md-italic = 斜体
+edit-md-code = インラインコード
+edit-md-link = リンク
+edit-md-heading = 見出し
+edit-md-bullet = 箇条書き
+edit-md-numbered = 番号付きリスト
+edit-md-task = タスクリスト
+edit-md-quote = 引用
+md-heading-level = 見出しレベル { $level }。
+md-heading-removed = 見出しを解除しました。
 edit-indent = 行のインデント
 edit-outdent = 行のインデント解除
 comment-unsupported = このファイル形式には行コメントがありません。
@@ -455,6 +470,20 @@ cli-diff-needs-two = --diff には 2 つのファイルが必要です: text3 --
 window-move-tab-left = タブを左に移動
 window-move-tab-right = タブを右に移動
 edit-skip-occurrence = 次の出現箇所へスキップ
+edit-insert-at-cursors = テキストまたは数値を挿入…
+insert-at-cursors-hint = テキスト、または 1、10+5、001、0x0A のような数値
+insert-at-cursors-empty = テキスト、または開始番号と任意の +増分・-増分を入力します。数値をテキストとして挿入するにはアポストロフィで始めます。
+insert-at-cursors-numbers = { $count ->
+        [one] 1 個のカーソル
+       *[other] { $count } 個のカーソル
+    }に { $values } を挿入
+insert-at-cursors-text = { $count ->
+        [one] 1 個のカーソル
+       *[other] { $count } 個のカーソル
+    }に「{ $text }」を挿入
+insert-at-cursors-below-zero = カーソル { $n } で連番が 0 未満になります。増分を小さくしてください。
+insert-at-cursors-too-large = カーソル { $n } で連番が大きすぎます。開始値か増分を小さくしてください。
+insert-at-cursors-nothing = 何も挿入されませんでした。
 tools-play-macro-times = マクロを指定回数再生…
 macro-times-hint = 回数
 macro-times-note = 1～{ $max }
@@ -526,10 +555,11 @@ settings-tab-appearance = 外観
 settings-shortcut-search = コマンドまたはキーを検索
 settings-font = フォント
 settings-font-default = 内蔵の等幅フォント
+settings-font-filter = フォントを絞り込む
+settings-font-none = 一致するフォントはありません
+settings-font-count = { $count } 件のフォント
 settings-font-loading = インストール済みのフォントを検索しています…
 settings-font-missing = フォント { $font } が見つかりません。内蔵フォントを使用します。
-settings-theme-more = その他のテーマ
-settings-theme-user-note = 独自のテーマ: フォルダ { $folder } 内の .theme ファイル（docs/THEMES.md を参照）。
 language-auto = 自動検出
 language-choose = このタブの言語を選択
 tools-xml-format = XML を整形

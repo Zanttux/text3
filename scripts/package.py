@@ -3,7 +3,8 @@
 archive (with the `text3-portable` marker) and an installer (Windows:
 Inno Setup per-user setup.exe; macOS: .dmg; Linux: .deb).
 
-Writes target/dist/text3-<version>-<os>-<arch>.(zip|tar.gz) and a
+Writes target/dist/text3-<version>-<os>-<arch>.(zip|tar.gz), a CycloneDX
+SBOM (text3-<version>-<os>-<arch>.cdx.json) and a
 .sha256 file next to it. The archive holds the program (Text³.app on
 macOS), LICENSE, README.md, CHANGELOG.md and THIRD_PARTY_NOTICES.md.
 
@@ -365,6 +366,18 @@ def main():
         shutil.copy2(os.path.join(ROOT, doc), os.path.join(stage, doc))
     notices = os.path.join(stage, "THIRD_PARTY_NOTICES.md")
     run(sys.executable, "scripts/third-party-notices.py", notices)
+    # Software bill of materials for this platform's build, next to the
+    # packages (CycloneDX JSON).
+    host = next(
+        line.split(":", 1)[1].strip()
+        for line in subprocess.run(
+            ["rustc", "-vV"], check=True, capture_output=True, text=True
+        ).stdout.splitlines()
+        if line.startswith("host:")
+    )
+    sbom = os.path.join(dist, name + ".cdx.json")
+    run(sys.executable, "scripts/sbom.py", sbom, "--target", host)
+    checksum(sbom)
 
     # Installer first, from the stage without the portable marker.
     installer = None

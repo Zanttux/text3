@@ -11,7 +11,7 @@
     "cpus": 10,
     "cpu": "Apple M5",
     "ram_bytes": "25769803776",
-    "commit": "750e4bd",
+    "commit": "750e4bd plus #220",
     "load_average_start": [
       5.4,
       3.2,
@@ -1078,5 +1078,9 @@
         }
       ]
     }
-  }
+  },
+  "notes": [
+    "Measured on commit 0444bfd plus the perf/workloads branch (benchmark driver and the faster line-ending check). type-50mb with 0444bfd's line-ending check, same machine, 5 runs: ui_ms_p95 median 29.7 ms, frame_ms_p95 30.2 ms, peak RSS 422 MiB.",
+    "Streamed loading (#220): the editor builds its rope while the file is read instead of reading the whole file, copying it into a string and then building the rope from that. Before, same machine and set (commit `750e4bd`): open 100 MB peaked at 420 MiB and find in 100 MB at 627 MiB. The Linux and Windows rows below predate #220."
+  ]
 }

@@ -36,6 +36,8 @@ against these before it is built.
    titles; sentence case for labels, check boxes, tooltips and messages.
    "…" only when more input follows. Curly quotes. No shortcuts, file
    paths or repository paths inside strings. One term per concept.
+   Checked in CI for en-US (#196): `en_us_follows_the_wording_rules`
+   (quotes, shortcuts, paths, percent sign) and `menu_labels_are_title_case`.
 6. **Keyboard and screen reader.** Everything reachable with Tab or F6
    with a visible focus ring; every control has a localized accessible
    name (icon-only controls too); toggled, selected and expanded states

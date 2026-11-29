@@ -114,8 +114,11 @@ settings-title = Setări
 settings-font-size = Dimensiunea fontului
 settings-tab-width = Lățimea tabulatorului
 settings-insert-spaces = Inserează spații la apăsarea tastei Tab
-settings-theme = Aspect
+settings-theme = Temă
 settings-theme-system = Ca sistemul
+settings-theme-system-detail = Urmează setările de sistem pentru luminos, întunecat și contrast ridicat.
+settings-theme-open-folder = Deschide dosarul de teme
+settings-theme-folder-failed = Dosarul de teme nu a putut fi deschis: { $reason }
 settings-theme-light = Luminos
 settings-theme-dark = Întunecat
 settings-restore-session = Redeschide fișierele din sesiunea anterioară
@@ -460,6 +463,18 @@ status-saved-all = { $count ->
    *[other] Au fost salvate { $count } de fișiere.
     }
 edit-toggle-comment = Comută comentariul de linie
+menu-markdown = Markdown
+edit-md-bold = Aldin
+edit-md-italic = Cursiv
+edit-md-code = Cod în text
+edit-md-link = Link
+edit-md-heading = Titlu
+edit-md-bullet = Listă cu marcatori
+edit-md-numbered = Listă numerotată
+edit-md-task = Listă de sarcini
+edit-md-quote = Citat
+md-heading-level = Titlu de nivel { $level }.
+md-heading-removed = Titlu eliminat.
 edit-indent = Indentează liniile
 edit-outdent = Anulează indentarea liniilor
 comment-unsupported = Acest tip de fișier nu are comentarii de linie.
@@ -493,6 +508,20 @@ cli-diff-needs-two = --diff necesită două fișiere: text3 --diff STÂNGA DREAP
 window-move-tab-left = Mută fila la stânga
 window-move-tab-right = Mută fila la dreapta
 edit-skip-occurrence = Sari la următoarea apariție
+edit-insert-at-cursors = Inserează text sau numere…
+insert-at-cursors-hint = Text, sau numere ca 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Scrie text, sau un număr de început cu un +pas sau -pas opțional. Începe cu un apostrof pentru a insera un număr ca text.
+insert-at-cursors-numbers = Inserează { $values } la { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursoare
+    }
+insert-at-cursors-text = Inserează „{ $text }” la { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursoare
+    }
+insert-at-cursors-below-zero = Secvența scade sub 0 la cursorul { $n }. Folosește un pas mai mic.
+insert-at-cursors-too-large = Secvența devine prea mare la cursorul { $n }. Folosește un început sau un pas mai mic.
+insert-at-cursors-nothing = Nu s-a inserat nimic.
 tools-play-macro-times = Redă macro de mai multe ori…
 macro-times-hint = Număr de repetări
 macro-times-note = De la 1 la { $max }
@@ -575,10 +604,14 @@ settings-tab-appearance = Aspect
 settings-shortcut-search = Caută comenzi sau taste
 settings-font = Font
 settings-font-default = Monospațiat integrat
+settings-font-filter = Filtrează fonturile
+settings-font-none = Niciun font potrivit
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } fonturi
+    }
 settings-font-loading = Se caută fonturile instalate…
 settings-font-missing = Fontul { $font } nu a fost găsit; se folosește fontul integrat.
-settings-theme-more = Mai multe teme
-settings-theme-user-note = Teme proprii: fișiere .theme în dosarul { $folder } (vezi docs/THEMES.md).
 language-auto = Detectează automat
 language-choose = Alegeți limbajul acestei file
 tools-xml-format = Formatează XML

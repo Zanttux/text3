@@ -106,8 +106,11 @@ settings-title = 設定
 settings-font-size = 字體大小
 settings-tab-width = 定位點寬度
 settings-insert-spaces = 按下 Tab 鍵時插入空格
-settings-theme = 外觀
+settings-theme = 主題
 settings-theme-system = 跟隨系統
+settings-theme-system-detail = 跟隨系統的淺色、深色與高對比設定。
+settings-theme-open-folder = 開啟主題資料夾
+settings-theme-folder-failed = 無法開啟主題資料夾：{ $reason }
 settings-theme-light = 淺色
 settings-theme-dark = 深色
 settings-restore-session = 重新打開上次工作階段中的檔案
@@ -424,6 +427,18 @@ status-saved-all = { $count ->
    *[other] 已儲存 { $count } 個檔案。
     }
 edit-toggle-comment = 切換行註解
+menu-markdown = Markdown
+edit-md-bold = 粗體
+edit-md-italic = 斜體
+edit-md-code = 行內程式碼
+edit-md-link = 連結
+edit-md-heading = 標題
+edit-md-bullet = 項目符號清單
+edit-md-numbered = 編號清單
+edit-md-task = 工作清單
+edit-md-quote = 引言
+md-heading-level = 標題層級 { $level }。
+md-heading-removed = 已移除標題。
 edit-indent = 縮排行
 edit-outdent = 減少行縮排
 comment-unsupported = 此檔案類型不支援行註解。
@@ -455,6 +470,20 @@ cli-diff-needs-two = --diff 需要兩個檔案：text3 --diff 左 右
 window-move-tab-left = 向左移動標籤頁
 window-move-tab-right = 向右移動標籤頁
 edit-skip-occurrence = 跳至下一個符合項目
+edit-insert-at-cursors = 插入文字或數字…
+insert-at-cursors-hint = 文字，或像 1、10+5、001、0x0A 這樣的數字
+insert-at-cursors-empty = 輸入文字，或起始數字加選用的 +間隔 或 -間隔。以撇號開頭可將數字當作文字插入。
+insert-at-cursors-numbers = 在{ $count ->
+        [one] 1 個游標處
+       *[other] { $count } 個游標處
+    }插入 { $values }
+insert-at-cursors-text = 在{ $count ->
+        [one] 1 個游標處
+       *[other] { $count } 個游標處
+    }插入「{ $text }」
+insert-at-cursors-below-zero = 序列在第 { $n } 個游標處小於 0。請使用較小的間隔。
+insert-at-cursors-too-large = 序列在第 { $n } 個游標處過大。請使用較小的起始值或間隔。
+insert-at-cursors-nothing = 未插入任何內容。
 tools-play-macro-times = 多次播放巨集…
 macro-times-hint = 次數
 macro-times-note = 1 到 { $max }
@@ -526,10 +555,11 @@ settings-tab-appearance = 外觀
 settings-shortcut-search = 搜尋命令或按鍵
 settings-font = 字體
 settings-font-default = 內建等寬字體
+settings-font-filter = 篩選字型
+settings-font-none = 沒有相符的字型
+settings-font-count = { $count } 種字型
 settings-font-loading = 正在尋找已安裝的字體…
 settings-font-missing = 找不到字體 { $font }，改用內建字體。
-settings-theme-more = 更多主題
-settings-theme-user-note = 自訂主題：{ $folder } 資料夾中的 .theme 檔案（請參閱 docs/THEMES.md）。
 language-auto = 自動偵測
 language-choose = 選擇此分頁的語言
 tools-xml-format = 格式化 XML

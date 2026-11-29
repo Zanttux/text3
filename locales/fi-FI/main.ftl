@@ -110,8 +110,11 @@ settings-title = Asetukset
 settings-font-size = Fonttikoko
 settings-tab-width = Sarkaimen leveys
 settings-insert-spaces = Lisää välilyöntejä sarkainnäppäimellä
-settings-theme = Ulkoasu
+settings-theme = Teema
 settings-theme-system = Järjestelmän mukaan
+settings-theme-system-detail = Seuraa järjestelmän vaaleaa, tummaa ja suuren kontrastin asetusta.
+settings-theme-open-folder = Avaa teemakansio
+settings-theme-folder-failed = Teemakansiota ei voitu avata: { $reason }
 settings-theme-light = Vaalea
 settings-theme-dark = Tumma
 settings-restore-session = Avaa edellisen istunnon tiedostot
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } tiedostoa tallennettiin.
     }
 edit-toggle-comment = Kommentoi rivit / poista kommentointi
+menu-markdown = Markdown
+edit-md-bold = Lihavointi
+edit-md-italic = Kursivointi
+edit-md-code = Koodi tekstissä
+edit-md-link = Linkki
+edit-md-heading = Otsikko
+edit-md-bullet = Luettelo
+edit-md-numbered = Numeroitu luettelo
+edit-md-task = Tehtävälista
+edit-md-quote = Lainaus
+md-heading-level = Otsikkotaso { $level }.
+md-heading-removed = Otsikko poistettu.
 edit-indent = Sisennä rivit
 edit-outdent = Poista rivien sisennys
 comment-unsupported = Tällä tiedostotyypillä ei ole rivikommentteja.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff tarvitsee kaksi tiedostoa: text3 --diff VASEN OIKEA
 window-move-tab-left = Siirrä välilehti vasemmalle
 window-move-tab-right = Siirrä välilehti oikealle
 edit-skip-occurrence = Ohita ja valitse seuraava esiintymä
+edit-insert-at-cursors = Lisää tekstiä tai numeroita…
+insert-at-cursors-hint = Tekstiä tai numeroita, kuten 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Kirjoita tekstiä tai aloitusnumero ja halutessasi +askel tai -askel. Aloita heittomerkillä, jos haluat lisätä numeron tekstinä.
+insert-at-cursors-numbers = Lisää { $values } kohtaan { $count ->
+        [one] 1 kohdistin
+       *[other] { $count } kohdistinta
+    }
+insert-at-cursors-text = Lisää ”{ $text }” kohtaan { $count ->
+        [one] 1 kohdistin
+       *[other] { $count } kohdistinta
+    }
+insert-at-cursors-below-zero = Sarja menee alle nollan kohdistimessa { $n }. Käytä pienempää askelta.
+insert-at-cursors-too-large = Sarja on liian suuri kohdistimessa { $n }. Käytä pienempää alkua tai askelta.
+insert-at-cursors-nothing = Mitään ei lisätty.
 tools-play-macro-times = Toista makro useita kertoja…
 macro-times-hint = Toistokerrat
 macro-times-note = 1–{ $max }
@@ -553,10 +582,14 @@ settings-tab-appearance = Ulkoasu
 settings-shortcut-search = Hae komentoa tai näppäintä
 settings-font = Fontti
 settings-font-default = Sisäänrakennettu tasaväli
+settings-font-filter = Suodata fontteja
+settings-font-none = Ei sopivia fontteja
+settings-font-count = { $count ->
+    [one] 1 fontti
+   *[other] { $count } fonttia
+    }
 settings-font-loading = Haetaan asennettuja fontteja…
 settings-font-missing = Fonttia { $font } ei löytynyt; käytetään sisäänrakennettua fonttia.
-settings-theme-more = Lisää teemoja
-settings-theme-user-note = Omat teemat: .theme-tiedostot kansiossa { $folder } (ks. docs/THEMES.md).
 language-auto = Tunnista automaattisesti
 language-choose = Valitse tämän välilehden kieli
 tools-xml-format = Muotoile XML

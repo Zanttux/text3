@@ -34,13 +34,13 @@ line-ending-cr = CR
 line-ending-mixed = Mixed line endings
 editor-accessible-name = Text editor
 button-save = Save
-button-dont-save = Don't Save
+button-dont-save = Don’t Save
 button-cancel = Cancel
 button-ok = OK
 button-overwrite = Overwrite
 button-save-as = Save As…
 dialog-unsaved-title = Save changes to { $name }?
-dialog-unsaved-body = Your changes will be lost if you don't save them.
+dialog-unsaved-body = Your changes will be lost if you don’t save them.
 dialog-conflict-title = { $name } changed on disk
 dialog-conflict-body = Another program modified this file after you opened it. Overwriting replaces those changes.
 dialog-readonly-title = { $name } is read-only
@@ -109,13 +109,16 @@ settings-title = Settings
 settings-font-size = Font size
 settings-tab-width = Tab width
 settings-insert-spaces = Insert spaces when pressing Tab
-settings-theme = Appearance
+settings-theme = Theme
 settings-theme-system = Match system
+settings-theme-system-detail = Follows your system’s light, dark and high-contrast settings.
+settings-theme-open-folder = Open Themes Folder
+settings-theme-folder-failed = The themes folder could not be opened: { $reason }
 settings-theme-light = Light
 settings-theme-dark = Dark
 settings-restore-session = Reopen files from the last session
 settings-hot-exit = Remember unsaved changes on exit
-settings-hot-exit-detail = Quit without being asked about each unsaved tab. Unsaved and untitled tabs come back with their text at the next start, even when reopening the last session's files is off. Closing a single tab still asks.
+settings-hot-exit-detail = Quit without being asked about each unsaved tab. Unsaved and untitled tabs come back with their text at the next start, even when reopening the last session’s files is off. Closing a single tab still asks.
 settings-language = Language
 settings-language-system = Match system
 settings-language-note = Language changes apply after restarting Text³.
@@ -179,13 +182,13 @@ json-reason-unexpected-character = unexpected character
 json-reason-unexpected-content-after-the-value = unexpected content after the value
 json-reason-unexpected-comma = unexpected comma
 json-reason-expected-a-string-key = expected a string key
-json-reason-expected = expected ':'
-json-reason-expected-or-a-closing-bracket = expected ',' or a closing bracket
+json-reason-expected = expected ‘:’
+json-reason-expected-or-a-closing-bracket = expected ‘,’ or a closing bracket
 json-reason-expected-a-value = expected a value
 json-reason-empty-document = empty document
 json-reason-unexpected-end-of-input = unexpected end of input
 json-reason-too-deeply-nested-to-format = too deeply nested to format
-tools-compare = Compare With…
+tools-compare = Compare with Tab…
 compare-need-two = Open another tab to compare with.
 compare-pick-placeholder = Compare { $name } with
 compare-count = { $count ->
@@ -211,14 +214,14 @@ csv-truncated = Showing the first 200,000 rows
 csv-edit-cell = Edit Cell
 csv-insert-row-below = Insert Row Below
 csv-delete-row = Delete Row
-csv-read-only = Read-only file: the grid can't be edited
+csv-read-only = Read-only file: the grid can’t be edited
 json-more = … { $count } more
 json-edit-value = Edit Value
 json-rename-key = Rename Key
 json-add-after = Add After
 json-add-inside = Add Inside
 json-delete-node = Delete
-json-read-only = Read-only file: the tree can't be edited
+json-read-only = Read-only file: the tree can’t be edited
 json-invalid-value = Not a valid JSON value
 json-duplicate-key = The object already has a key with this name
 xml-edit-value = Edit Value
@@ -233,15 +236,15 @@ xml-duplicate-attribute = The element already has an attribute with this name
 xml-not-well-formed = This change would make the XML invalid
 yaml-not-preserved = This change would alter other parts of the YAML
 yaml-key-too-long = A key can be at most 1024 characters long
-yaml-read-only-flow = Flow style (written inside brackets) can't be edited in the tree yet
-yaml-read-only-anchor = Values with an anchor (&) can't be edited in the tree
-yaml-read-only-tag = Values with a tag (!) can't be edited in the tree
-yaml-read-only-alias = Aliases (*) can't be edited in the tree
-yaml-read-only-block-scalar = Block text (| or >) can't be edited in the tree yet
-yaml-read-only-complex-key = Complex keys can't be edited in the tree
+yaml-read-only-flow = Flow style (written inside brackets) can’t be edited in the tree yet
+yaml-read-only-anchor = Values with an anchor (&) can’t be edited in the tree
+yaml-read-only-tag = Values with a tag (!) can’t be edited in the tree
+yaml-read-only-alias = Aliases (*) can’t be edited in the tree
+yaml-read-only-block-scalar = Block text (| or >) can’t be edited in the tree yet
+yaml-read-only-complex-key = Complex keys can’t be edited in the tree
 yaml-read-only-document = Only the first document can be edited in the tree
-yaml-read-only-layout = This entry shares its lines with other content, so it can't be changed here
-yaml-read-only-only-child = The only entry can't be removed
+yaml-read-only-layout = This entry shares its lines with other content, so it can’t be changed here
+yaml-read-only-only-child = The only entry can’t be removed
 dialog-open-link-title = Open this link in your web browser?
 button-open = Open
 link-blocked = This kind of link is not opened, for safety.
@@ -271,7 +274,7 @@ encoding-not-exact = This encoding cannot open the file without changing it: { $
 encoding-unencodable = “{ $character }” cannot be saved as { $encoding }. Choose another encoding or change the text; nothing was written.
 encoding-save-first = Save or undo your changes before reopening with another encoding.
 image-remote = Remote images are not loaded.
-image-blocked = Only images in this document's folder are shown.
+image-blocked = Only images in this document’s folder are shown.
 image-unsupported = Unsupported image format.
 image-too-large = Image is too large to show.
 image-unreadable = Image could not be read.
@@ -342,7 +345,7 @@ log-lines = { $count ->
     [one] 1 line
    *[other] { $count } lines
     }
-log-indexing = Reading… { $percent } %
+log-indexing = Reading… { $percent }%
 log-matches = { $count ->
     [one] 1 matching line
    *[other] { $count } matching lines
@@ -372,7 +375,7 @@ goto-heading-none = This document has no headings.
 edit-goto-anything = Go to Anything…
 goto-anything-hint = File name, or :line, @symbol, #text
 goto-anything-line = Go to line { $line }
-goto-anything-open = open
+goto-anything-open = Open
 goto-anything-scanning = Listing files in { $folder }…
 goto-anything-scanned = Files in { $folder }: { $count }
 goto-anything-limit = Only the first { $max } files in { $folder } are listed.
@@ -413,8 +416,8 @@ replace-preview-confirm = { $count ->
     }
 replace-preview-more = Only the first 200 changed lines are shown.
 replace-preview-stale = The document changed; nothing was replaced. Run Replace All again.
-encoding-detected = Opened as { $encoding } (detected from the file's contents).
-encoding-suggested = Suggested from the file's contents: { $encoding }. Check the preview before opening.
+encoding-detected = Opened as { $encoding } (detected from the file’s contents).
+encoding-suggested = Suggested from the file’s contents: { $encoding }. Check the preview before opening.
 app-about = About Text³
 menu-help = Help
 about-version = Version { $version }
@@ -441,6 +444,18 @@ status-saved-all = { $count ->
    *[other] Saved { $count } files.
     }
 edit-toggle-comment = Toggle Line Comment
+menu-markdown = Markdown
+edit-md-bold = Bold
+edit-md-italic = Italic
+edit-md-code = Inline Code
+edit-md-link = Link
+edit-md-heading = Heading
+edit-md-bullet = Bulleted List
+edit-md-numbered = Numbered List
+edit-md-task = Task List
+edit-md-quote = Quote
+md-heading-level = Heading level { $level }.
+md-heading-removed = Heading removed.
 edit-indent = Indent Lines
 edit-outdent = Outdent Lines
 comment-unsupported = This file type has no line comments.
@@ -473,6 +488,20 @@ cli-diff-needs-two = --diff needs two files: text3 --diff LEFT RIGHT
 window-move-tab-left = Move Tab Left
 window-move-tab-right = Move Tab Right
 edit-skip-occurrence = Skip to Next Occurrence
+edit-insert-at-cursors = Insert Text or Numbers…
+insert-at-cursors-hint = Text, or numbers like 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Type text, or a start number with an optional +step or -step. Start with an apostrophe to insert a number as text.
+insert-at-cursors-numbers = Inserts { $values } at { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-text = Inserts “{ $text }” at { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-below-zero = The sequence goes below 0 at cursor { $n }. Use a smaller step.
+insert-at-cursors-too-large = The sequence is too large at cursor { $n }. Use a smaller start or step.
+insert-at-cursors-nothing = Nothing was inserted.
 tools-play-macro-times = Play Macro Multiple Times…
 macro-times-hint = Number of times
 macro-times-note = From 1 to { $max }
@@ -512,16 +541,16 @@ replace-files-failed = { $failed ->
     [one] 1 file was not changed:
    *[other] { $failed } files were not changed; first:
 } { $first }
-image-outside = This image is outside the document's folder.
+image-outside = This image is outside the document’s folder.
 image-allow = Show images from this folder
 cli-help-integration =
     Integration with the file manager (current user only):
-      text3 --register            add Text³ to "Open With" (Linux, Windows)
+      text3 --register            add Text³ to “Open With” (Linux, Windows)
       text3 --unregister          remove it again
       text3 --default-apps[=plain,markdown,code,data,web]
                                   make Text³ the default app for these files
-cli-registered = Text³ was added to "Open With". { $place }
-cli-unregistered = Text³ was removed from "Open With".
+cli-registered = Text³ was added to “Open With”. { $place }
+cli-unregistered = Text³ was removed from “Open With”.
 cli-register-failed = The file manager integration could not be changed: { $reason }
 cli-register-macos = On macOS nothing needs to be registered: once Text³.app is in the Applications folder, Finder offers it in Open With.
 cli-default-apps-set = Text³ now opens these file types: { $types }
@@ -552,10 +581,14 @@ settings-tab-appearance = Appearance
 settings-shortcut-search = Search commands or keys
 settings-font = Font
 settings-font-default = Built-in monospace
+settings-font-filter = Filter fonts
+settings-font-none = No matching fonts
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } fonts
+    }
 settings-font-loading = Looking for installed fonts…
 settings-font-missing = The font { $font } was not found; using the built-in font.
-settings-theme-more = More themes
-settings-theme-user-note = Your own themes: .theme files in { $folder } (see docs/THEMES.md).
 language-auto = Detect automatically
 language-choose = Choose the language of this tab
 tools-xml-format = Format XML

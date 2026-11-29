@@ -66,3 +66,7 @@ footer a { color: var(--link); }
   .grid, .shots { grid-template-columns: 1fr; }
   table.dl th:nth-child(3), table.dl td:nth-child(3) { display: none; }
 }
+
+/* Speed chart (#179): the SVG scales down on narrow screens. */
+.chart { margin: 1rem 0; }
+.chart img { max-width: 100%; height: auto; }

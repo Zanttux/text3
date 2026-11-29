@@ -34,10 +34,47 @@ enum FontMsg {
     Loaded(String, Option<(Vec<u8>, u32)>),
 }
 
-/// Use `face` as the first monospace font (the built-in fonts stay as
-/// fallbacks for missing glyphs); `None` restores the default.
-fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>) {
+/// The system interface font and the interface language's CJK font
+/// (#185), found once at start.
+#[derive(Default, Clone)]
+struct UiFonts {
+    ui: Option<text3_app::fonts::Face>,
+    cjk: Option<text3_app::fonts::Face>,
+}
+
+/// See [`apply_editor_font`].
+const CJK_Y_OFFSET: f32 = 0.2;
+
+/// Install the fonts: the system interface font first for proportional
+/// text, `face` first for monospace (`None`: the built-in one), the CJK
+/// font after each, and egui's built-in fonts as fallbacks.
+fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiFonts) {
     let mut fonts = egui::FontDefinitions::default();
+    let blob = |(data, index): &text3_app::fonts::Face| {
+        std::sync::Arc::new(egui::FontData::from_blob(data.clone(), *index))
+    };
+    if let Some(f) = &ui.ui {
+        fonts.font_data.insert("text3-ui".into(), blob(f));
+        if let Some(prop) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            prop.insert(0, "text3-ui".into());
+        }
+    }
+    if let Some(f) = &ui.cjk {
+        // CJK faces have a taller ascent than the Latin faces: lower their
+        // glyphs onto the shared baseline (measured on Hiragino and Apple
+        // SD Gothic Neo in the status bar; 0.2 lines kanji up with digits).
+        let mut cjk = egui::FontData::from_blob(f.0.clone(), f.1);
+        cjk.tweak.y_offset_factor = CJK_Y_OFFSET;
+        fonts
+            .font_data
+            .insert("text3-cjk".into(), std::sync::Arc::new(cjk));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                // After the main face, before the built-in fallbacks.
+                list.insert(1.min(list.len()), "text3-cjk".into());
+            }
+        }
+    }
     if let Some((bytes, index)) = face {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
@@ -389,6 +426,9 @@ pub struct Shell {
     floating_last: Option<Floating>,
     /// The floating windows open last frame (one at a time).
     floating_open: Vec<Floating>,
+    ui_fonts: UiFonts,
+    /// The font list's filter (#198).
+    font_pick: FontPick,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -402,7 +442,12 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>)>,
+    applied_theme: Option<(ThemeChoice, Option<String>, bool)>,
+    /// The system asks for more contrast (#190), read at start, when the
+    /// window regains focus and when the system theme changes.
+    os_high_contrast: bool,
+    /// Window focus and system theme last frame, to notice those changes.
+    seen_system: (bool, Option<egui::Theme>),
     /// Bundled and user colour themes, and user theme files that failed.
     themes: (Vec<crate::themes::ThemeEntry>, Vec<(String, String)>),
     /// Set once the session was recorded for the current quit attempt.
@@ -672,6 +717,8 @@ impl Shell {
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
+            ui_fonts: UiFonts::default(),
+            font_pick: FontPick::default(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -684,6 +731,8 @@ impl Shell {
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
+            os_high_contrast: text3_platform::high_contrast(),
+            seen_system: (true, None),
             themes: (Vec::new(), Vec::new()),
             quit_recorded: false,
             hot_exited: Vec::new(),
@@ -1373,8 +1422,41 @@ impl Shell {
         }
     }
 
+    /// Read the system's contrast setting again when the window regains
+    /// focus or the system theme changes (no polling), and the user's
+    /// theme files while Settings › Appearance is open.
+    fn check_system_appearance(&mut self, ctx: &egui::Context) {
+        let now = (ctx.input(|i| i.focused), ctx.system_theme());
+        if now == self.seen_system {
+            return;
+        }
+        let regained = now.0 && !self.seen_system.0;
+        let theme_changed = now.1 != self.seen_system.1;
+        self.seen_system = now;
+        if regained || theme_changed {
+            self.os_high_contrast = text3_platform::high_contrast();
+            if self.settings_open && self.settings_tab == SettingsTab::Appearance {
+                self.reload_themes();
+            }
+        }
+    }
+
+    /// Whether "Match system" shows the high-contrast palette: always for
+    /// Windows high contrast; for macOS "Increase contrast" and GTK only
+    /// in dark mode (the palette is dark).
+    fn system_high_contrast(&self, ctx: &egui::Context) -> bool {
+        self.settings.theme == ThemeChoice::System
+            && self.os_high_contrast
+            && (cfg!(windows) || ctx.system_theme() == Some(egui::Theme::Dark))
+    }
+
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let key = (self.settings.theme, self.settings.color_theme.clone());
+        let os_hc = self.system_high_contrast(ctx);
+        let key = (
+            self.settings.theme,
+            self.settings.color_theme.clone(),
+            os_hc,
+        );
         if self.applied_theme.as_ref() == Some(&key) {
             return;
         }
@@ -1392,8 +1474,12 @@ impl Shell {
             theme::set_override(ctx, Some(p));
         } else {
             theme::set_override(ctx, None);
-            theme::set_high_contrast(ctx, self.settings.theme == ThemeChoice::HighContrast);
+            theme::set_high_contrast(
+                ctx,
+                self.settings.theme == ThemeChoice::HighContrast || os_hc,
+            );
             ctx.set_theme(match self.settings.theme {
+                ThemeChoice::System if os_hc => egui::ThemePreference::Dark,
                 ThemeChoice::System => egui::ThemePreference::System,
                 ThemeChoice::Light => egui::ThemePreference::Light,
                 ThemeChoice::Dark | ThemeChoice::HighContrast => egui::ThemePreference::Dark,
@@ -1465,6 +1551,36 @@ impl Shell {
         }
     }
 
+    /// Create the user's themes folder if needed and show it in the file
+    /// manager; a failure is reported in the status bar.
+    fn open_themes_folder(&mut self, dir: &Path) {
+        let result = std::fs::create_dir_all(dir).and_then(|()| {
+            if text3_platform::open_in_finder(dir) {
+                return Ok(());
+            }
+            use text3_platform::{SystemDir, system_program};
+            let missing = || std::io::Error::other("the system folder was not found");
+            let program = if cfg!(target_os = "macos") {
+                system_program("open", SystemDir::System).ok_or_else(missing)?
+            } else if cfg!(windows) {
+                system_program("explorer.exe", SystemDir::Windows).ok_or_else(missing)?
+            } else {
+                "xdg-open".into()
+            };
+            std::process::Command::new(program)
+                .arg(dir)
+                .spawn()
+                .map(drop)
+        });
+        if let Err(e) = result {
+            let msg = self.t(
+                "settings-theme-folder-failed",
+                &[("reason", e.to_string().into())],
+            );
+            self.status = Some((msg, true));
+        }
+    }
+
     /// Read the bundled themes and the user's `.theme` files again.
     fn reload_themes(&mut self) {
         self.themes = crate::themes::all(self.settings_dir.as_deref());
@@ -1480,17 +1596,8 @@ impl Shell {
         }
         let theme_list = self.themes.0.clone();
         let theme_errors = self.themes.1.clone();
-        let user_theme_note = self.t(
-            "settings-theme-user-note",
-            &[(
-                "folder",
-                self.settings_dir
-                    .as_ref()
-                    .map(|d| d.join("themes").display().to_string())
-                    .unwrap_or_default()
-                    .into(),
-            )],
-        );
+        let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+        let mut open_themes = false;
         let mut open = true;
         let title = self.t("settings-title", &[]);
         let l = |id: &str| tr(&self.l10n, id, &[]);
@@ -1501,6 +1608,7 @@ impl Shell {
         let l10n = &self.l10n;
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
+        let font_pick = &mut self.font_pick;
         let families = self.font_families.clone();
         let scanning = self.font_rx.is_some();
         let mut scan_fonts = false;
@@ -1652,7 +1760,8 @@ impl Shell {
                                             });
                                         ui.end_row();
                                         ui.label("");
-                                        ui.weak(l("settings-language-note"));
+                                        let p = theme::palette(ui.ctx());
+                                        ui.colored_label(p.muted, l("settings-language-note"));
                                         ui.end_row();
                                         ui.label("");
                                         ui.checkbox(
@@ -1661,26 +1770,31 @@ impl Shell {
                                         );
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(&mut s.hot_exit, l("settings-hot-exit"))
-                                            .on_hover_text(l("settings-hot-exit-detail"));
+                                        let r =
+                                            ui.checkbox(&mut s.hot_exit, l("settings-hot-exit"));
                                         ui.end_row();
+                                        setting_detail(ui, &r, &l("settings-hot-exit-detail"));
                                         ui.label("");
-                                        ui.checkbox(
+                                        let r = ui.checkbox(
                                             &mut s.local_history,
                                             l("settings-local-history"),
-                                        )
-                                        .on_hover_text(l("settings-local-history-detail"));
+                                        );
                                         ui.end_row();
+                                        setting_detail(ui, &r, &l("settings-local-history-detail"));
                                         // The App Store build: updates come from the
                                         // store; the sandbox cannot change defaults.
                                         if !text3_app::STORE {
                                             ui.label("");
-                                            ui.checkbox(
+                                            let r = ui.checkbox(
                                                 &mut s.check_updates,
                                                 l("settings-check-updates"),
-                                            )
-                                            .on_hover_text(l("settings-check-updates-detail"));
+                                            );
                                             ui.end_row();
+                                            setting_detail(
+                                                ui,
+                                                &r,
+                                                &l("settings-check-updates-detail"),
+                                            );
                                             ui.label(l("settings-default-apps"));
                                             if ui
                                                 .button(l("settings-default-apps-button"))
@@ -1712,34 +1826,26 @@ impl Shell {
                                                 });
                                             }
                                             Some(list) => {
-                                                egui::ComboBox::from_id_salt("settings-font")
-                                                    .selected_text(current)
-                                                    .width(240.0)
-                                                    .height(320.0)
-                                                    .show_ui(ui, |ui| {
-                                                        ui.selectable_value(
-                                                            &mut s.editor_font,
-                                                            None,
-                                                            default_name,
-                                                        );
-                                                        // Popular fonts first (#176).
-                                                        for (i, group) in
-                                                            [&list.recommended, &list.others]
-                                                                .into_iter()
-                                                                .enumerate()
-                                                        {
-                                                            if i > 0 && !group.is_empty() {
-                                                                ui.separator();
-                                                            }
-                                                            for f in group {
-                                                                ui.selectable_value(
-                                                                    &mut s.editor_font,
-                                                                    Some(f.clone()),
-                                                                    f,
-                                                                );
-                                                            }
-                                                        }
-                                                    });
+                                                let labels = FontPickLabels {
+                                                    default: default_name,
+                                                    filter: l("settings-font-filter"),
+                                                    none: l("settings-font-none"),
+                                                    count: &|n| {
+                                                        tr(
+                                                            l10n,
+                                                            "settings-font-count",
+                                                            &[("count", (n as i64).into())],
+                                                        )
+                                                    },
+                                                };
+                                                let _ = font_picker(
+                                                    ui,
+                                                    current,
+                                                    list,
+                                                    &mut s.editor_font,
+                                                    font_pick,
+                                                    &labels,
+                                                );
                                             }
                                         }
                                         ui.end_row();
@@ -1782,31 +1888,54 @@ impl Shell {
                                     });
                             }
                             SettingsTab::Appearance => {
-                                ui.label(l("settings-theme"));
-                                ui.add_space(4.0);
-                                for (v, id) in [
-                                    (ThemeChoice::System, "settings-theme-system"),
-                                    (ThemeChoice::Light, "settings-theme-light"),
-                                    (ThemeChoice::Dark, "settings-theme-dark"),
-                                    (ThemeChoice::HighContrast, "settings-theme-high-contrast"),
-                                ] {
-                                    if ui
-                                        .radio(s.color_theme.is_none() && s.theme == v, l(id))
-                                        .clicked()
-                                    {
-                                        s.theme = v;
-                                        s.color_theme = None;
-                                    }
-                                }
-                                ui.add_space(10.0);
-                                ui.strong(l("settings-theme-more"));
+                                // One Theme choice (#190): the Text³ themes,
+                                // then the bundled and the user's own. The
+                                // pane scrolls, not the list.
                                 egui::ScrollArea::vertical()
-                                    .id_salt("settings-themes")
-                                    .max_height(240.0)
+                                    .id_salt("settings-appearance")
                                     .show(ui, |ui| {
+                                        ui.strong(l("settings-theme"));
+                                        ui.add_space(4.0);
+                                        for (v, id) in [
+                                            (ThemeChoice::System, "settings-theme-system"),
+                                            (ThemeChoice::Light, "settings-theme-light"),
+                                            (ThemeChoice::Dark, "settings-theme-dark"),
+                                            (
+                                                ThemeChoice::HighContrast,
+                                                "settings-theme-high-contrast",
+                                            ),
+                                        ] {
+                                            let r = ui.radio(
+                                                s.color_theme.is_none() && s.theme == v,
+                                                l(id),
+                                            );
+                                            if r.clicked() {
+                                                s.theme = v;
+                                                s.color_theme = None;
+                                            }
+                                            if v == ThemeChoice::System {
+                                                let detail = l("settings-theme-system-detail");
+                                                let indent = ui.spacing().icon_width
+                                                    + ui.spacing().icon_spacing;
+                                                ui.horizontal(|ui| {
+                                                    ui.add_space(indent);
+                                                    ui.colored_label(
+                                                        theme::palette(ui.ctx()).muted,
+                                                        &detail,
+                                                    );
+                                                });
+                                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                    n.set_description(detail);
+                                                });
+                                            }
+                                        }
+                                        ui.separator();
                                         for t in &theme_list {
                                             ui.horizontal(|ui| {
                                                 let sel = s.color_theme.as_deref() == Some(&t.id);
+                                                if ui.radio(sel, &t.name).clicked() {
+                                                    s.color_theme = Some(t.id.clone());
+                                                }
                                                 let (rect, _) = ui.allocate_exact_size(
                                                     egui::vec2(54.0, 16.0),
                                                     egui::Sense::hover(),
@@ -1830,20 +1959,24 @@ impl Shell {
                                                         c,
                                                     );
                                                 }
-                                                if ui.radio(sel, &t.name).clicked() {
-                                                    s.color_theme = Some(t.id.clone());
-                                                }
                                             });
                                         }
+                                        ui.add_space(8.0);
+                                        let r = ui.button(l("settings-theme-open-folder"));
+                                        let r = match &themes_dir {
+                                            Some(d) => r.on_hover_text(d.display().to_string()),
+                                            None => r,
+                                        };
+                                        if r.clicked() {
+                                            open_themes = true;
+                                        }
+                                        for (file, err) in &theme_errors {
+                                            ui.colored_label(
+                                                theme::palette(ui.ctx()).warning,
+                                                format!("{file}: {err}"),
+                                            );
+                                        }
                                     });
-                                ui.add_space(6.0);
-                                ui.weak(user_theme_note.clone());
-                                for (file, err) in &theme_errors {
-                                    ui.colored_label(
-                                        theme::palette(ui.ctx()).warning,
-                                        format!("{file}: {err}"),
-                                    );
-                                }
                             }
                             SettingsTab::Shortcuts => {
                                 ui.horizontal(|ui| {
@@ -2067,6 +2200,9 @@ impl Shell {
         );
         if open_default_apps {
             self.open_default_apps();
+        }
+        if open_themes && let Some(dir) = themes_dir {
+            self.open_themes_folder(&dir);
         }
         if scan_fonts {
             self.font_job(|| FontMsg::Families(text3_app::fonts::monospace_families()));
@@ -2763,6 +2899,27 @@ impl Shell {
                 }
                 None
             }
+            Mode::InsertAtCursors => {
+                let hint = self.t("insert-at-cursors-hint", &[]);
+                let n = self.editor().selections().len();
+                let input = self.palette.query().to_owned();
+                let note = self.insert_at_cursors_note(&input, n);
+                if let Some(text) = self.palette.show_input(ctx, &hint, &note) {
+                    match text3_tools::sequence::expand(&text, n) {
+                        Ok(values) => {
+                            self.editor_mut().insert_at_cursors(&values);
+                            let id = self.ws.active().id;
+                            self.active_view(id).reveal();
+                        }
+                        Err(_) => {
+                            let msg =
+                                format!("{note} {}", self.t("insert-at-cursors-nothing", &[]));
+                            self.status = Some((msg, true));
+                        }
+                    }
+                }
+                None
+            }
             Mode::MacroSave => {
                 let hint = self.t("macro-save-hint", &[]);
                 let note = self.t("macro-save-note", &[]);
@@ -2949,6 +3106,12 @@ impl Shell {
     /// At startup: load the saved editor font in the background.
     pub fn start_editor_font(&mut self, ctx: &egui::Context) {
         self.ctx = ctx.clone();
+        // Before the first frame: the files are only mapped (#185).
+        self.ui_fonts = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk: text3_app::fonts::cjk_face(&self.l10n.locale()),
+        };
+        apply_editor_font(ctx, None, &self.ui_fonts);
         if self.settings.editor_font.is_some() {
             self.request_editor_font();
         }
@@ -2962,7 +3125,7 @@ impl Shell {
                 let face = text3_app::fonts::load_family(&family);
                 FontMsg::Loaded(family, face)
             }),
-            None => apply_editor_font(&self.ctx, None),
+            None => apply_editor_font(&self.ctx, None, &self.ui_fonts),
         }
     }
 
@@ -2980,7 +3143,48 @@ impl Shell {
                     let msg = self.t("settings-font-missing", &[("font", family.into())]);
                     self.status = Some((msg, true));
                 }
-                apply_editor_font(ctx, face);
+                apply_editor_font(ctx, face, &self.ui_fonts);
+            }
+        }
+    }
+
+    /// The live note under Insert Text or Numbers: how `input` will be
+    /// read at `n` cursors, or why it cannot be.
+    fn insert_at_cursors_note(&self, input: &str, n: usize) -> String {
+        use text3_tools::sequence;
+        if input.is_empty() {
+            return self.t("insert-at-cursors-empty", &[]);
+        }
+        let cursors = ("count", (n as i64).into());
+        match sequence::expand(input, n) {
+            Err((_, k)) => {
+                let id = if sequence::goes_below_zero(input) {
+                    "insert-at-cursors-below-zero"
+                } else {
+                    "insert-at-cursors-too-large"
+                };
+                self.t(id, &[("n", (k as i64).into())])
+            }
+            Ok(values) if sequence::is_sequence(input) && !input.starts_with('\'') => {
+                let shown = if values.len() <= 3 {
+                    values.join(", ")
+                } else {
+                    format!(
+                        "{}, {}, {} … {}",
+                        values[0],
+                        values[1],
+                        values[2],
+                        values[values.len() - 1]
+                    )
+                };
+                self.t(
+                    "insert-at-cursors-numbers",
+                    &[("values", shown.into()), cursors],
+                )
+            }
+            Ok(_) => {
+                let text = input.strip_prefix('\'').unwrap_or(input).to_owned();
+                self.t("insert-at-cursors-text", &[("text", text.into()), cursors])
             }
         }
     }
@@ -5216,6 +5420,19 @@ impl Shell {
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                // Markdown source only, not the preview on its own.
+                MenuAction::MdBold
+                | MenuAction::MdItalic
+                | MenuAction::MdCode
+                | MenuAction::MdLink
+                | MenuAction::MdHeading
+                | MenuAction::MdBullet
+                | MenuAction::MdNumbered
+                | MenuAction::MdTask
+                | MenuAction::MdQuote => {
+                    Self::is_markdown(self.editor())
+                        && self.md_modes.get(&self.ws.active().id).copied() != Some(MdMode::Preview)
+                }
                 MenuAction::CompareSaved
                 | MenuAction::Revert
                 | MenuAction::CopyPath
@@ -5799,6 +6016,10 @@ impl Shell {
                 self.palette.open(crate::palette::Mode::GoToLine);
                 return;
             }
+            MenuAction::InsertAtCursors => {
+                self.palette.open(crate::palette::Mode::InsertAtCursors);
+                return;
+            }
             MenuAction::PlayMacroTimes => {
                 self.palette.open(crate::palette::Mode::MacroTimes);
                 return;
@@ -5858,6 +6079,48 @@ impl Shell {
             MenuAction::DuplicateLine => editor_cmd(Command::DuplicateLine),
             MenuAction::IndentLines => editor_cmd(Command::IndentLines(tab_indent)),
             MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(tab_width)),
+            MenuAction::MdBold
+            | MenuAction::MdItalic
+            | MenuAction::MdCode
+            | MenuAction::MdLink
+            | MenuAction::MdHeading
+            | MenuAction::MdBullet
+            | MenuAction::MdNumbered
+            | MenuAction::MdTask
+            | MenuAction::MdQuote => {
+                use text3_app::editor::MdCmd;
+                // Not a Markdown source (or a text field has the keys):
+                // the shortcut does nothing.
+                if !self.enabled(action) || self.text_field_focused(ctx) {
+                    return;
+                }
+                let md = match action {
+                    MenuAction::MdBold => MdCmd::Bold,
+                    MenuAction::MdItalic => MdCmd::Italic,
+                    MenuAction::MdCode => MdCmd::Code,
+                    MenuAction::MdLink => MdCmd::Link,
+                    MenuAction::MdHeading => MdCmd::Heading,
+                    MenuAction::MdBullet => MdCmd::Bullet,
+                    MenuAction::MdNumbered => MdCmd::Numbered,
+                    MenuAction::MdTask => MdCmd::Task,
+                    _ => MdCmd::Quote,
+                };
+                let before = (md == MdCmd::Heading).then(|| {
+                    text3_core::markdown_edit::next_heading(
+                        self.editor().document().rope(),
+                        self.editor().selections(),
+                    )
+                });
+                if let Some(level) = before {
+                    // Said politely: the level is not visible from the caret.
+                    let msg = match level {
+                        Some(n) => self.t("md-heading-level", &[("level", i64::from(n).into())]),
+                        None => self.t("md-heading-removed", &[]),
+                    };
+                    self.status = Some((msg, false));
+                }
+                editor_cmd(Command::Markdown(md))
+            }
             MenuAction::ToggleComment => {
                 match self
                     .language(self.ws.active().id, self.editor())
@@ -7258,6 +7521,7 @@ impl eframe::App for Shell {
                 self.focus_active();
             }
         }
+        self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);
         self.focus.end_frame(&ctx);
 
@@ -8604,5 +8868,505 @@ mod floating_tests {
         s.dispatch(MenuAction::CompareTabs, &ctx);
         assert!(s.palette.open);
         assert_eq!(s.palette.mode, crate::palette::Mode::CompareWith);
+    }
+}
+
+/// The explanation under a setting (#190), in a row of its own in the
+/// settings grid's second column: muted, wrapped, indented to the check
+/// box's text, and the control's accessible description.
+fn setting_detail(ui: &mut egui::Ui, control: &egui::Response, text: &str) {
+    let p = theme::palette(ui.ctx());
+    ui.label("");
+    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        ui.set_max_width(440.0);
+        ui.add(egui::Label::new(egui::RichText::new(text).color(p.muted)).wrap());
+    });
+    ui.end_row();
+    let text = text.to_owned();
+    ui.ctx()
+        .accesskit_node_builder(control.id, |n| n.set_description(text));
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    fn shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    fn frame(
+        ctx: &egui::Context,
+        shell: &mut Shell,
+        system_theme: Option<egui::Theme>,
+    ) -> egui::accesskit::TreeUpdate {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            system_theme,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    }
+
+    /// The explanation under a setting is visible and is the check box's
+    /// accessible description (#190).
+    #[test]
+    fn setting_details_are_shown_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let detail = shell.t("settings-hot-exit-detail", &[]);
+        let hot_exit = shell.t("settings-hot-exit", &[]);
+        let node = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(hot_exit.as_str()))
+            .map(|(_, n)| n)
+            .expect("the hot exit check box");
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let shown = update.nodes.iter().any(|(_, n)| {
+            n.role() == egui::accesskit::Role::Label && n.value() == Some(detail.as_str())
+                || n.label() == Some(detail.as_str())
+        });
+        assert!(shown, "the detail is drawn as text");
+    }
+
+    /// "Match system" follows the system's contrast setting: Windows high
+    /// contrast always, macOS and GTK only in dark mode (#190).
+    #[test]
+    fn match_system_follows_system_contrast() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.os_high_contrast = true;
+        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+        assert!(shell.system_high_contrast(&ctx));
+        frame(&ctx, &mut shell, Some(egui::Theme::Light));
+        assert_eq!(shell.system_high_contrast(&ctx), cfg!(windows));
+        shell.settings.theme = ThemeChoice::Light;
+        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+        assert!(!shell.system_high_contrast(&ctx), "an explicit choice wins");
+    }
+}
+
+#[cfg(test)]
+mod ui_font_tests {
+    use super::*;
+
+    /// Every letter and digit of every interface language has a glyph in the
+    /// fonts that language gets before any system fallback (#185): the
+    /// built-in fonts and the system interface font for all, plus the CJK
+    /// font for ja, ko and zh (skipped, and said so, where it is missing).
+    #[test]
+    fn every_language_renders_without_missing_glyphs() {
+        for (tag, source) in text3_i18n::RESOURCES {
+            let chars: std::collections::BTreeSet<char> = source
+                .lines()
+                .filter(|l| !l.trim_start().starts_with('#'))
+                .map(|l| l.split_once(" = ").map_or(l, |(_, v)| v))
+                .flat_map(str::chars)
+                // Letters and digits: the scripts. Symbols such as "●"
+                // may come from the system font fallback at run time.
+                .filter(|c| c.is_alphanumeric())
+                .collect();
+            let cjk = ["ja", "ko", "zh"].iter().any(|p| tag.starts_with(p));
+            let ui = UiFonts {
+                ui: text3_app::fonts::ui_face(),
+                cjk: text3_app::fonts::cjk_face(tag),
+            };
+            if cjk && ui.cjk.is_none() {
+                eprintln!("{tag}: skipped, no CJK system font on this machine");
+                continue;
+            }
+            let ctx = egui::Context::default();
+            apply_editor_font(&ctx, None, &ui);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+            let font = egui::FontId::proportional(14.0);
+            let missing: String =
+                ctx.fonts_mut(|f| chars.iter().filter(|c| !f.has_glyph(&font, **c)).collect());
+            if !missing.is_empty() && ui.ui.is_none() {
+                // No system interface font here (a bare CI image): these
+                // come from the system font fallback at run time.
+                eprintln!("{tag}: skipped, no system interface font for {missing:?}");
+                continue;
+            }
+            assert!(missing.is_empty(), "{tag}: no glyph for {missing:?}");
+        }
+    }
+}
+
+/// The editor font list's filter and highlighted row (#198).
+#[derive(Debug, Default)]
+struct FontPick {
+    query: String,
+    highlight: usize,
+    /// The list was open last frame (a new opening resets the filter).
+    open: bool,
+}
+
+struct FontPickLabels<'a> {
+    default: String,
+    filter: String,
+    none: String,
+    count: &'a dyn Fn(usize) -> String,
+}
+
+/// Whether `name` matches `query`: case and spaces ignored, so
+/// "jetbrainsmono" finds "JetBrains Mono".
+fn font_matches(name: &str, query: &str) -> bool {
+    let norm = |t: &str| -> String {
+        t.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    norm(name).contains(&norm(query))
+}
+
+/// Settings › Editor › Font (#198): a drop-down whose list starts with a
+/// filter field. Typing keeps the matching fonts in list order (Default,
+/// recommended, others); Up/Down move the highlight, Return picks it,
+/// Escape closes the list only.
+fn font_picker(
+    ui: &mut egui::Ui,
+    current: String,
+    list: &text3_app::fonts::FontList,
+    chosen: &mut Option<String>,
+    pick: &mut FontPick,
+    labels: &FontPickLabels<'_>,
+) -> egui::Response {
+    // Rows: (value, label, group); group 0 Default, 1 recommended, 2 others.
+    let mut rows: Vec<(Option<String>, String, u8)> = vec![(None, labels.default.clone(), 0)];
+    rows.extend(
+        list.recommended
+            .iter()
+            .map(|f| (Some(f.clone()), f.clone(), 1)),
+    );
+    rows.extend(list.others.iter().map(|f| (Some(f.clone()), f.clone(), 2)));
+    let r = egui::ComboBox::from_id_salt("settings-font")
+        .selected_text(current)
+        .width(240.0)
+        .height(320.0)
+        .show_ui(ui, |ui| {
+            let opened = !pick.open;
+            if opened {
+                pick.query.clear();
+                pick.highlight = rows.iter().position(|r| r.0 == *chosen).unwrap_or(0);
+            }
+            // Escape closes the list and goes no further (not Settings).
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                ui.close();
+                return;
+            }
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut pick.query)
+                    .hint_text(labels.filter.as_str())
+                    .desired_width(f32::INFINITY),
+            );
+            if opened {
+                field.request_focus();
+            }
+            let shown: Vec<usize> = (0..rows.len())
+                .filter(|&i| font_matches(&rows[i].1, &pick.query))
+                .collect();
+            // Named, with the number of matches as its description.
+            let count = (labels.count)(shown.len());
+            let name = labels.filter.clone();
+            ui.ctx().accesskit_node_builder(field.id, |n| {
+                n.set_label(name);
+                n.set_description(count);
+            });
+            // The highlight is a position in `shown`.
+            let mut at = shown.iter().position(|&i| i == pick.highlight);
+            if field.changed() || at.is_none() {
+                at = (!shown.is_empty()).then_some(0);
+            }
+            let (down, up, enter) = ui.input_mut(|i| {
+                use egui::{Key, Modifiers as M};
+                (
+                    i.consume_key(M::NONE, Key::ArrowDown),
+                    i.consume_key(M::NONE, Key::ArrowUp),
+                    i.consume_key(M::NONE, Key::Enter),
+                )
+            });
+            let mut scroll = opened;
+            if let Some(a) = at.as_mut() {
+                if down && *a + 1 < shown.len() {
+                    *a += 1;
+                    scroll = true;
+                }
+                if up && *a > 0 {
+                    *a -= 1;
+                    scroll = true;
+                }
+            }
+            if down || up || enter {
+                field.request_focus();
+            }
+            pick.highlight = at.map_or(usize::MAX, |a| shown[a]);
+            if enter && let Some(a) = at {
+                *chosen = rows[shown[a]].0.clone();
+                ui.close();
+                return;
+            }
+            if shown.is_empty() {
+                let p = theme::palette(ui.ctx());
+                ui.colored_label(p.muted, &labels.none);
+            }
+            let mut last_group = None;
+            for (k, &i) in shown.iter().enumerate() {
+                let (value, label, group) = &rows[i];
+                if last_group.is_some_and(|g| g != *group && *group == 2) {
+                    ui.separator();
+                }
+                last_group = Some(*group);
+                let r = ui.selectable_label(at == Some(k), label);
+                if scroll && at == Some(k) {
+                    r.scroll_to_me(Some(egui::Align::Center));
+                }
+                if r.clicked() {
+                    *chosen = value.clone();
+                    ui.close();
+                }
+            }
+        });
+    pick.open = r.inner.is_some();
+    r.response
+}
+
+#[cfg(test)]
+mod font_pick_tests {
+    use super::*;
+
+    #[test]
+    fn matching_ignores_case_and_spaces() {
+        assert!(font_matches("JetBrains Mono", "jetbrainsmono"));
+        assert!(font_matches("JetBrains Mono", "Brains m"));
+        assert!(!font_matches("Fira Code", "mono"));
+        assert!(font_matches("Anything", ""));
+    }
+
+    /// Open the list, type "fira", press Return: Fira Code is chosen, and
+    /// the filter field is named with the match count (#198).
+    #[test]
+    fn type_and_return_picks_the_first_match() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let list = text3_app::fonts::FontList {
+            recommended: vec!["JetBrains Mono".into(), "Fira Code".into()],
+            others: vec!["Menlo".into()],
+        };
+        let mut chosen: Option<String> = None;
+        let mut pick = FontPick::default();
+        let count = |n: usize| format!("{n} fonts");
+        let labels = FontPickLabels {
+            default: "Built-in monospace".into(),
+            filter: "Filter fonts".into(),
+            none: "No matching fonts".into(),
+            count: &count,
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut last = None;
+        let step = |events: Vec<egui::Event>,
+                    chosen: &mut Option<String>,
+                    pick: &mut FontPick,
+                    rect: &mut egui::Rect| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                *rect = font_picker(
+                    ui,
+                    "Built-in monospace".into(),
+                    &list,
+                    chosen,
+                    pick,
+                    &labels,
+                )
+                .rect;
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        let at = rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        step(
+            vec![egui::Event::PointerMoved(at)],
+            &mut chosen,
+            &mut pick,
+            &mut rect,
+        );
+        step(vec![button(true)], &mut chosen, &mut pick, &mut rect);
+        step(vec![button(false)], &mut chosen, &mut pick, &mut rect);
+        step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        assert!(pick.open, "the list is open");
+        step(
+            vec![egui::Event::Text("fira".into())],
+            &mut chosen,
+            &mut pick,
+            &mut rect,
+        );
+        for _ in 0..2 {
+            last = step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        }
+        let update = last.expect("accesskit");
+        let field = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Filter fonts"))
+            .map(|(_, n)| n)
+            .expect("the named filter field");
+        assert_eq!(field.description(), Some("1 fonts"));
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        step(vec![enter], &mut chosen, &mut pick, &mut rect);
+        assert_eq!(chosen.as_deref(), Some("Fira Code"));
+    }
+}
+
+#[cfg(test)]
+mod insert_at_cursors_tests {
+    use super::*;
+
+    /// Insert Text or Numbers puts a sequence at three cursors in one step,
+    /// and its note says how the input is read (Column Editor, roadmap).
+    #[test]
+    fn numbers_at_three_cursors() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "a\nb\nc");
+        s.editor_mut().select(0..0);
+        s.dispatch(MenuAction::AddCursorBelow, &ctx);
+        s.dispatch(MenuAction::AddCursorBelow, &ctx);
+        assert_eq!(s.editor().selections().len(), 3);
+        assert_eq!(
+            s.insert_at_cursors_note("001", 3),
+            "Inserts 001, 002, 003 at 3 cursors"
+        );
+        assert_eq!(s.insert_at_cursors_note("'7", 1), "Inserts “7” at 1 cursor");
+        assert!(
+            s.insert_at_cursors_note("2-1", 4)
+                .starts_with("The sequence goes below 0 at cursor 4.")
+        );
+        s.dispatch(MenuAction::InsertAtCursors, &ctx);
+        let frame = |s: &mut Shell, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                s.goto_palette(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        frame(&mut s, Vec::new());
+        frame(&mut s, vec![egui::Event::Text("001".into())]);
+        let update = frame(&mut s, Vec::new()).expect("accesskit");
+        let hint = s.t("insert-at-cursors-hint", &[]);
+        let field = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(hint.as_str()))
+            .map(|(_, n)| n)
+            .expect("the field is named by its hint");
+        assert_eq!(
+            field.description(),
+            Some("Inserts 001, 002, 003 at 3 cursors")
+        );
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut s, vec![enter]);
+        assert_eq!(s.editor().document().rope().to_string(), "001a\n002b\n003c");
+        assert!(s.editor_mut().document().can_undo());
+    }
+}
+
+#[cfg(test)]
+mod markdown_command_tests {
+    use super::*;
+
+    /// Edit › Markdown formats Markdown source, and does nothing in other
+    /// files (its shortcuts insert nothing there).
+    #[test]
+    fn bold_in_markdown_only() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let txt = dir.path().join("a.txt");
+        std::fs::write(&md, "a word\n").unwrap();
+        std::fs::write(&txt, "a word\n").unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.open(&md);
+        s.editor_mut().select(3..3);
+        s.dispatch(MenuAction::MdBold, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "a **word**\n");
+        s.dispatch(MenuAction::MdHeading, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "# a **word**\n");
+        assert_eq!(
+            s.status.as_ref().map(|m| m.0.as_str()),
+            Some("Heading level 1.")
+        );
+        s.open(&txt);
+        assert!(!s.enabled(MenuAction::MdBold));
+        s.dispatch(MenuAction::MdBold, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "a word\n");
     }
 }

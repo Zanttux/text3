@@ -110,8 +110,11 @@ settings-title = Ρυθμίσεις
 settings-font-size = Μέγεθος γραμματοσειράς
 settings-tab-width = Πλάτος Tab
 settings-insert-spaces = Εισαγωγή κενών με το πλήκτρο Tab
-settings-theme = Εμφάνιση
+settings-theme = Θέμα
 settings-theme-system = Όπως το σύστημα
+settings-theme-system-detail = Ακολουθεί τις ρυθμίσεις φωτεινού, σκοτεινού και υψηλής αντίθεσης του συστήματος.
+settings-theme-open-folder = Άνοιγμα φακέλου θεμάτων
+settings-theme-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου θεμάτων: { $reason }
 settings-theme-light = Φωτεινό
 settings-theme-dark = Σκούρο
 settings-restore-session = Επανάνοιγμα αρχείων από την προηγούμενη περίοδο λειτουργίας
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] Αποθηκεύτηκαν { $count } αρχεία.
     }
 edit-toggle-comment = Εναλλαγή σχολίου γραμμής
+menu-markdown = Markdown
+edit-md-bold = Έντονα
+edit-md-italic = Πλάγια
+edit-md-code = Κώδικας σε γραμμή
+edit-md-link = Σύνδεσμος
+edit-md-heading = Επικεφαλίδα
+edit-md-bullet = Λίστα κουκκίδων
+edit-md-numbered = Αριθμημένη λίστα
+edit-md-task = Λίστα εργασιών
+edit-md-quote = Παράθεση
+md-heading-level = Επικεφαλίδα επιπέδου { $level }.
+md-heading-removed = Η επικεφαλίδα αφαιρέθηκε.
 edit-indent = Εσοχή γραμμών
 edit-outdent = Αφαίρεση εσοχής γραμμών
 comment-unsupported = Αυτός ο τύπος αρχείου δεν έχει σχόλια γραμμής.
@@ -474,6 +489,20 @@ cli-diff-needs-two = Το --diff χρειάζεται δύο αρχεία: text3
 window-move-tab-left = Μετακίνηση καρτέλας αριστερά
 window-move-tab-right = Μετακίνηση καρτέλας δεξιά
 edit-skip-occurrence = Μετάβαση στην επόμενη εμφάνιση
+edit-insert-at-cursors = Εισαγωγή κειμένου ή αριθμών…
+insert-at-cursors-hint = Κείμενο, ή αριθμοί όπως 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Πληκτρολογήστε κείμενο, ή έναν αρχικό αριθμό με προαιρετικό +βήμα ή -βήμα. Ξεκινήστε με απόστροφο για να εισαγάγετε αριθμό ως κείμενο.
+insert-at-cursors-numbers = Εισάγει { $values } σε { $count ->
+        [one] 1 δρομέα
+       *[other] { $count } δρομείς
+    }
+insert-at-cursors-text = Εισάγει «{ $text }» σε { $count ->
+        [one] 1 δρομέα
+       *[other] { $count } δρομείς
+    }
+insert-at-cursors-below-zero = Η ακολουθία πέφτει κάτω από 0 στον δρομέα { $n }. Χρησιμοποιήστε μικρότερο βήμα.
+insert-at-cursors-too-large = Η ακολουθία γίνεται πολύ μεγάλη στον δρομέα { $n }. Χρησιμοποιήστε μικρότερη αρχή ή βήμα.
+insert-at-cursors-nothing = Δεν εισήχθη τίποτα.
 tools-play-macro-times = Αναπαραγωγή μακροεντολής πολλές φορές…
 macro-times-hint = Αριθμός επαναλήψεων
 macro-times-note = Από 1 έως { $max }
@@ -550,10 +579,14 @@ settings-tab-appearance = Εμφάνιση
 settings-shortcut-search = Αναζήτηση εντολών ή πλήκτρων
 settings-font = Γραμματοσειρά
 settings-font-default = Ενσωματωμένη σταθερού πλάτους
+settings-font-filter = Φιλτράρισμα γραμματοσειρών
+settings-font-none = Καμία γραμματοσειρά δεν ταιριάζει
+settings-font-count = { $count ->
+    [one] 1 γραμματοσειρά
+   *[other] { $count } γραμματοσειρές
+    }
 settings-font-loading = Αναζήτηση εγκατεστημένων γραμματοσειρών…
 settings-font-missing = Η γραμματοσειρά { $font } δεν βρέθηκε· χρησιμοποιείται η ενσωματωμένη γραμματοσειρά.
-settings-theme-more = Περισσότερα θέματα
-settings-theme-user-note = Δικά σας θέματα: αρχεία .theme στον φάκελο { $folder } (δείτε docs/THEMES.md).
 language-auto = Αυτόματη ανίχνευση
 language-choose = Επιλέξτε τη γλώσσα αυτής της καρτέλας
 tools-xml-format = Μορφοποίηση XML

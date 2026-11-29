@@ -27,7 +27,7 @@ Machine load average at the end of the run: 6.4. Window time is not the same as 
 
 ## Large files (2026-11-29)
 
-Apple M5, 24 GB, macOS-27.2.1-arm64-arm-64bit-Mach-O. Commit `750e4bd` plus #220 (streamed file loading). Method: `scripts/bench/workloads.py` (#206): the release build runs each workload itself, through the window's own code (File › Open, File › Open Log, the find bar, the log viewer's filter field, text and key events delivered to the editor as keyboard input), after its first frame is on screen, then writes the times and exits (`TEXT3_BENCH`, crates/text3-app/src/benchprobe.rs). 5 runs per workload, a fresh scratch profile each run, medians shown. Files are generated ASCII log lines (fixed generator, about 79 bytes per line). *Shown* is from the open command to the start of the frame after the first one showing the file, i.e. until that frame is on screen. Peak memory is the largest resident size of the whole process (start-up included), from the operating system.
+Apple M5, 24 GB, macOS-27.2.1-arm64-arm-64bit-Mach-O. Commit `750e4bd plus #220`. Method: `scripts/bench/workloads.py` (#206): the release build runs each workload itself, through the window's own code (File › Open, File › Open Log, the find bar, the log viewer's filter field, text and key events delivered to the editor as keyboard input), after its first frame is on screen, then writes the times and exits (`TEXT3_BENCH`, crates/text3-app/src/benchprobe.rs). 5 runs per workload, a fresh scratch profile each run, medians shown. Files are generated ASCII log lines (fixed generator, about 79 bytes per line). *Shown* is from the open command to the start of the frame after the first one showing the file, i.e. until that frame is on screen. Peak memory is the largest resident size of the whole process (start-up included), from the operating system.
 
 | Workload | Result | Peak memory |
 |---|---|---|
@@ -55,7 +55,7 @@ The same full set on each system, medians in ms (memory in MiB).
 |---|---|---|---|---|---|
 | Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa) (commit `c97bee1`) | 201 | 446 / 973 | 40 | 0.4 | 367 |
 | Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on (commit `303212b`) | 671 | 1,298 / 1,900 | 71 | 1.2 | 269 |
-| Apple M5, 24 GB, macOS-27.2.1 (commit `750e4bd` plus #220) | 178 | 363 / 967 | 54 | 4.6 | 221 |
+| Apple M5, 24 GB, macOS-27.2.1 (commit `750e4bd plus #220`) | 178 | 363 / 967 | 54 | 4.6 | 221 |
 
 Windows: In this VM, reading a 100 MB file takes about 50 ms but allocating and touching 400 MB of memory takes about 280 ms (page faults through the hypervisor), and open-100mb varied from 386 to 1090 ms between runs; a run with a Defender exclusion for the test folder was no faster. Opening 100 MB is therefore dominated by the VM's memory cost here and is over the local budget (670 vs 600 ms); native Windows hardware is expected to be faster.
 
@@ -67,6 +67,20 @@ Text³'s own start-up and memory per change are in docs/BENCHMARKS.md
 (`scripts/measure-startup.py`, which uses the in-app start-up probe and
 compares against the previous build). Each new comparison run adds a
 results file here, so the history accumulates with the code.
+
+### CI runners, per commit on main
+
+The quick workloads of every CI run on main (22 commits, 2026-11-28 to 2026-11-29), medians of 3 runs per system, collected by `scripts/bench/history.py`. Hosted runners are shared machines that paint in software, so single points are noisy and the systems are not comparable with each other; a lasting step up is a regression.
+
+![Open 100 MB over time](performance/history-open_100mb_ms.svg)
+
+![Index a 200 MB log over time](performance/history-log_200mb_indexed_ms.svg)
+
+![Find in 50 MB over time](performance/history-find_50mb_ms.svg)
+
+![Typing in 50 MB, app time p95 over time](performance/history-type_50mb_ui_p95_ms.svg)
+
+![Peak memory, open 100 MB over time](performance/history-open_100mb_rss_mib.svg)
 
 ## Not measured yet
 

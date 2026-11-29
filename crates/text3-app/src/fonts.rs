@@ -141,6 +141,106 @@ pub fn load_family(family: &str) -> Option<(Vec<u8>, u32)> {
     Some((bytes, face.index))
 }
 
+/// Font bytes shared with egui (memory-mapped) and the face index.
+pub type Face = (std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>, u32);
+
+/// Where the system interface font lives (#185), first match wins: SF Pro
+/// on macOS, Segoe UI on Windows, Noto Sans or Cantarell on Linux.
+fn ui_font_candidates() -> Vec<(PathBuf, u32)> {
+    if cfg!(target_os = "macos") {
+        vec![("/System/Library/Fonts/SFNS.ttf".into(), 0)]
+    } else if cfg!(windows) {
+        let fonts = windows_fonts();
+        vec![(fonts.join("segoeui.ttf"), 0)]
+    } else {
+        [
+            "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/google-noto/NotoSans-Regular.ttf",
+            "/usr/share/fonts/google-noto-vf/NotoSans[wght].ttf",
+            "/usr/share/fonts/opentype/cantarell/Cantarell-VF.otf",
+            "/usr/share/fonts/cantarell/Cantarell-VF.otf",
+        ]
+        .iter()
+        .map(|p| (PathBuf::from(p), 0))
+        .collect()
+    }
+}
+
+/// The CJK font for an interface language (ja, ko, zh-CN, zh-TW), so the
+/// interface is drawn with that language's glyph forms from the first
+/// frame. Other languages, and paths not found, are left to the system
+/// font fallback.
+fn cjk_font_candidates(locale: &str) -> Vec<(PathBuf, u32)> {
+    let lang = locale.to_ascii_lowercase();
+    let kind = if lang.starts_with("ja") {
+        0
+    } else if lang.starts_with("ko") {
+        1
+    } else if lang == "zh-tw" || lang == "zh-hk" || lang.starts_with("zh-hant") {
+        3
+    } else if lang.starts_with("zh") {
+        2
+    } else {
+        return Vec::new();
+    };
+    if cfg!(target_os = "macos") {
+        let f = "/System/Library/Fonts/";
+        match kind {
+            0 => vec![(format!("{f}ヒラギノ角ゴシック W3.ttc").into(), 0)],
+            1 => vec![(format!("{f}AppleSDGothicNeo.ttc").into(), 0)],
+            2 => vec![(format!("{f}Hiragino Sans GB.ttc").into(), 0)],
+            _ => Vec::new(),
+        }
+    } else if cfg!(windows) {
+        let f = windows_fonts();
+        let names: &[&str] = match kind {
+            0 => &["YuGothR.ttc", "meiryo.ttc", "msgothic.ttc"],
+            1 => &["malgun.ttf"],
+            2 => &["msyh.ttc", "simsun.ttc"],
+            _ => &["msjh.ttc", "mingliu.ttc"],
+        };
+        names.iter().map(|n| (f.join(n), 0)).collect()
+    } else {
+        // Noto Sans CJK collections: faces JP, KR, SC, TC in that order.
+        [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        ]
+        .iter()
+        .map(|p| (PathBuf::from(p), kind))
+        .collect()
+    }
+}
+
+#[cfg(windows)]
+fn windows_fonts() -> PathBuf {
+    std::env::var_os("WINDIR")
+        .map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from)
+        .join("Fonts")
+}
+
+#[cfg(not(windows))]
+fn windows_fonts() -> PathBuf {
+    PathBuf::new()
+}
+
+fn first_mapped(candidates: Vec<(PathBuf, u32)>) -> Option<Face> {
+    candidates
+        .into_iter()
+        .find_map(|(path, index)| text3_platform::map_file(&path).ok().map(|m| (m, index)))
+}
+
+/// The system interface font, memory-mapped, if found.
+pub fn ui_face() -> Option<Face> {
+    first_mapped(ui_font_candidates())
+}
+
+/// The CJK font for `locale`'s interface, memory-mapped, if any.
+pub fn cjk_face(locale: &str) -> Option<Face> {
+    first_mapped(cjk_font_candidates(locale))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

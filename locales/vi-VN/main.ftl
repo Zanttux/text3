@@ -106,8 +106,11 @@ settings-title = Cài đặt
 settings-font-size = Cỡ chữ
 settings-tab-width = Độ rộng Tab
 settings-insert-spaces = Chèn khoảng trắng khi nhấn Tab
-settings-theme = Giao diện
+settings-theme = Chủ đề
 settings-theme-system = Theo hệ thống
+settings-theme-system-detail = Theo cài đặt sáng, tối và độ tương phản cao của hệ thống.
+settings-theme-open-folder = Mở thư mục chủ đề
+settings-theme-folder-failed = Không thể mở thư mục chủ đề: { $reason }
 settings-theme-light = Sáng
 settings-theme-dark = Tối
 settings-restore-session = Mở lại các tệp từ phiên trước
@@ -424,6 +427,18 @@ status-saved-all = { $count ->
    *[other] Đã lưu { $count } tệp.
     }
 edit-toggle-comment = Bật/tắt chú thích dòng
+menu-markdown = Markdown
+edit-md-bold = Đậm
+edit-md-italic = Nghiêng
+edit-md-code = Mã nội dòng
+edit-md-link = Liên kết
+edit-md-heading = Tiêu đề
+edit-md-bullet = Danh sách dấu đầu dòng
+edit-md-numbered = Danh sách đánh số
+edit-md-task = Danh sách việc cần làm
+edit-md-quote = Trích dẫn
+md-heading-level = Tiêu đề cấp { $level }.
+md-heading-removed = Đã bỏ tiêu đề.
 edit-indent = Thụt lề dòng
 edit-outdent = Giảm thụt lề dòng
 comment-unsupported = Loại tệp này không có chú thích dòng.
@@ -455,6 +470,20 @@ cli-diff-needs-two = --diff cần hai tệp: text3 --diff TRÁI PHẢI
 window-move-tab-left = Di chuyển thẻ sang trái
 window-move-tab-right = Di chuyển thẻ sang phải
 edit-skip-occurrence = Bỏ qua đến lần xuất hiện tiếp theo
+edit-insert-at-cursors = Chèn văn bản hoặc số…
+insert-at-cursors-hint = Văn bản, hoặc số như 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Nhập văn bản, hoặc số bắt đầu với +bước hoặc -bước tùy chọn. Bắt đầu bằng dấu nháy đơn để chèn số dưới dạng văn bản.
+insert-at-cursors-numbers = Chèn { $values } tại { $count ->
+        [one] 1 con trỏ
+       *[other] { $count } con trỏ
+    }
+insert-at-cursors-text = Chèn “{ $text }” tại { $count ->
+        [one] 1 con trỏ
+       *[other] { $count } con trỏ
+    }
+insert-at-cursors-below-zero = Dãy xuống dưới 0 ở con trỏ { $n }. Dùng bước nhỏ hơn.
+insert-at-cursors-too-large = Dãy quá lớn ở con trỏ { $n }. Dùng giá trị đầu hoặc bước nhỏ hơn.
+insert-at-cursors-nothing = Không có gì được chèn.
 tools-play-macro-times = Phát macro nhiều lần…
 macro-times-hint = Số lần
 macro-times-note = Từ 1 đến { $max }
@@ -526,10 +555,11 @@ settings-tab-appearance = Giao diện
 settings-shortcut-search = Tìm lệnh hoặc phím
 settings-font = Phông chữ
 settings-font-default = Phông đơn cách tích hợp
+settings-font-filter = Lọc phông chữ
+settings-font-none = Không có phông chữ phù hợp
+settings-font-count = { $count } phông chữ
 settings-font-loading = Đang tìm phông chữ đã cài đặt…
 settings-font-missing = Không tìm thấy phông chữ { $font }; đang dùng phông chữ tích hợp.
-settings-theme-more = Thêm chủ đề
-settings-theme-user-note = Chủ đề của riêng bạn: tệp .theme trong thư mục { $folder } (xem docs/THEMES.md).
 language-auto = Tự động nhận diện
 language-choose = Chọn ngôn ngữ cho tab này
 tools-xml-format = Định dạng XML

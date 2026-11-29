@@ -106,8 +106,11 @@ settings-title = Pengaturan
 settings-font-size = Ukuran font
 settings-tab-width = Lebar Tab
 settings-insert-spaces = Sisipkan spasi saat menekan Tab
-settings-theme = Tampilan
+settings-theme = Tema
 settings-theme-system = Ikuti sistem
+settings-theme-system-detail = Mengikuti pengaturan terang, gelap, dan kontras tinggi sistem.
+settings-theme-open-folder = Buka Folder Tema
+settings-theme-folder-failed = Folder tema tidak dapat dibuka: { $reason }
 settings-theme-light = Terang
 settings-theme-dark = Gelap
 settings-restore-session = Buka ulang berkas dari sesi terakhir
@@ -424,6 +427,18 @@ status-saved-all = { $count ->
    *[other] { $count } berkas disimpan.
     }
 edit-toggle-comment = Alihkan Komentar Baris
+menu-markdown = Markdown
+edit-md-bold = Tebal
+edit-md-italic = Miring
+edit-md-code = Kode Sebaris
+edit-md-link = Tautan
+edit-md-heading = Judul
+edit-md-bullet = Daftar Berpoin
+edit-md-numbered = Daftar Bernomor
+edit-md-task = Daftar Tugas
+edit-md-quote = Kutipan
+md-heading-level = Judul tingkat { $level }.
+md-heading-removed = Judul dihapus.
 edit-indent = Indentasi Baris
 edit-outdent = Kurangi Indentasi Baris
 comment-unsupported = Jenis file ini tidak memiliki komentar baris.
@@ -455,6 +470,20 @@ cli-diff-needs-two = --diff memerlukan dua berkas: text3 --diff KIRI KANAN
 window-move-tab-left = Pindahkan Tab ke Kiri
 window-move-tab-right = Pindahkan Tab ke Kanan
 edit-skip-occurrence = Lewati ke Kemunculan Berikutnya
+edit-insert-at-cursors = Sisipkan Teks atau Angka…
+insert-at-cursors-hint = Teks, atau angka seperti 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Ketik teks, atau angka awal dengan +langkah atau -langkah opsional. Mulai dengan apostrof untuk menyisipkan angka sebagai teks.
+insert-at-cursors-numbers = Menyisipkan { $values } di { $count ->
+        [one] 1 kursor
+       *[other] { $count } kursor
+    }
+insert-at-cursors-text = Menyisipkan “{ $text }” di { $count ->
+        [one] 1 kursor
+       *[other] { $count } kursor
+    }
+insert-at-cursors-below-zero = Urutan turun di bawah 0 pada kursor { $n }. Gunakan langkah lebih kecil.
+insert-at-cursors-too-large = Urutan terlalu besar pada kursor { $n }. Gunakan awal atau langkah lebih kecil.
+insert-at-cursors-nothing = Tidak ada yang disisipkan.
 tools-play-macro-times = Putar Makro Beberapa Kali…
 macro-times-hint = Jumlah kali
 macro-times-note = Dari 1 hingga { $max }
@@ -526,10 +555,11 @@ settings-tab-appearance = Tampilan
 settings-shortcut-search = Cari perintah atau tombol
 settings-font = Font
 settings-font-default = Monospace bawaan
+settings-font-filter = Saring font
+settings-font-none = Tidak ada font yang cocok
+settings-font-count = { $count } font
 settings-font-loading = Mencari font yang terpasang…
 settings-font-missing = Font { $font } tidak ditemukan; menggunakan font bawaan.
-settings-theme-more = Tema lainnya
-settings-theme-user-note = Tema Anda sendiri: file .theme di folder { $folder } (lihat docs/THEMES.md).
 language-auto = Deteksi Otomatis
 language-choose = Pilih bahasa untuk tab ini
 tools-xml-format = Format XML

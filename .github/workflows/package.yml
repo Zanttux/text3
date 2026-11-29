@@ -228,6 +228,10 @@ jobs:
     permissions:
       contents: write
     steps:
+      # CHANGELOG.md and scripts/release-notes.py for the notes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # Linux and Windows from the builds, macOS from the signed job.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -254,11 +258,17 @@ jobs:
           set -eu
           ls -l dist
           cat dist/*.sha256 > dist/SHA256SUMS
-          notes="Development build of Text³ from commit ${SHA}.
+          header="Development build of Text³ from commit ${SHA}.
           macOS: signed with Developer ID and notarized by Apple; opens
           normally. Windows and Linux: not signed yet (Windows SmartScreen
-          may warn). Checksums in SHA256SUMS. Machine translations are
-          unreviewed. See CHANGELOG.md."
+          may warn). Checksums in SHA256SUMS; a CycloneDX SBOM (.cdx.json)
+          per platform. Machine translations are unreviewed."
+          if [ "$REF_TYPE" = tag ]; then
+            changes=$(python3 scripts/release-notes.py "$REF_NAME")
+          else
+            changes=$(python3 scripts/release-notes.py || echo "See CHANGELOG.md.")
+          fi
+          notes=$(printf '%s\n\n## Changes\n\n%s\n' "$header" "$changes")
           if [ "$REF_TYPE" = tag ]; then
             tag="$REF_NAME"; title="Text³ $REF_NAME (pre-release)"
           else

@@ -110,8 +110,11 @@ settings-title = Instellingen
 settings-font-size = Lettergrootte
 settings-tab-width = Tabbreedte
 settings-insert-spaces = Spaties invoegen bij drukken op Tab
-settings-theme = Weergave
+settings-theme = Thema
 settings-theme-system = Volg systeem
+settings-theme-system-detail = Volgt de systeeminstellingen voor licht, donker en hoog contrast.
+settings-theme-open-folder = Themamap openen
+settings-theme-folder-failed = De themamap kon niet worden geopend: { $reason }
 settings-theme-light = Licht
 settings-theme-dark = Donker
 settings-restore-session = Bestanden van de vorige sessie opnieuw openen
@@ -442,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } bestanden bewaard.
     }
 edit-toggle-comment = Schakel regelcommentaar in/uit
+menu-markdown = Markdown
+edit-md-bold = Vet
+edit-md-italic = Cursief
+edit-md-code = Code in tekst
+edit-md-link = Koppeling
+edit-md-heading = Kop
+edit-md-bullet = Lijst met opsommingstekens
+edit-md-numbered = Genummerde lijst
+edit-md-task = Takenlijst
+edit-md-quote = Citaat
+md-heading-level = Kopniveau { $level }.
+md-heading-removed = Kop verwijderd.
 edit-indent = Laat regels inspringen
 edit-outdent = Verklein inspringing van regels
 comment-unsupported = Dit bestandstype heeft geen regelcommentaar.
@@ -474,6 +489,20 @@ cli-diff-needs-two = --diff heeft twee bestanden nodig: text3 --diff LINKS RECHT
 window-move-tab-left = Tabblad naar links verplaatsen
 window-move-tab-right = Tabblad naar rechts verplaatsen
 edit-skip-occurrence = Spring naar volgende overeenkomst
+edit-insert-at-cursors = Tekst of getallen invoegen…
+insert-at-cursors-hint = Tekst, of getallen zoals 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Typ tekst, of een startgetal met een optionele +stap of -stap. Begin met een apostrof om een getal als tekst in te voegen.
+insert-at-cursors-numbers = Voegt { $values } in bij { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-text = Voegt ‘{ $text }’ in bij { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-below-zero = De reeks komt onder 0 bij cursor { $n }. Gebruik een kleinere stap.
+insert-at-cursors-too-large = De reeks wordt te groot bij cursor { $n }. Gebruik een kleinere start of stap.
+insert-at-cursors-nothing = Er is niets ingevoegd.
 tools-play-macro-times = Macro meerdere keren afspelen…
 macro-times-hint = Aantal keren
 macro-times-note = Van 1 tot en met { $max }
@@ -550,10 +579,14 @@ settings-tab-appearance = Weergave
 settings-shortcut-search = Zoek opdrachten of toetsen
 settings-font = Lettertype
 settings-font-default = Ingebouwd monospace
+settings-font-filter = Lettertypen filteren
+settings-font-none = Geen overeenkomende lettertypen
+settings-font-count = { $count ->
+    [one] 1 lettertype
+   *[other] { $count } lettertypen
+    }
 settings-font-loading = Geïnstalleerde lettertypen zoeken…
 settings-font-missing = Het lettertype { $font } is niet gevonden; het ingebouwde lettertype wordt gebruikt.
-settings-theme-more = Meer thema's
-settings-theme-user-note = Eigen thema's: .theme-bestanden in de map { $folder } (zie docs/THEMES.md).
 language-auto = Automatisch detecteren
 language-choose = Kies de taal van dit tabblad
 tools-xml-format = Formatteer XML

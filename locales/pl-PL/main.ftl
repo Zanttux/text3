@@ -118,8 +118,11 @@ settings-title = Ustawienia
 settings-font-size = Rozmiar czcionki
 settings-tab-width = Szerokość tabulacji
 settings-insert-spaces = Wstawiaj spacje po naciśnięciu Tab
-settings-theme = Wygląd
+settings-theme = Motyw
 settings-theme-system = Zgodnie z systemem
+settings-theme-system-detail = Zgodnie z ustawieniami systemu: jasny, ciemny i wysoki kontrast.
+settings-theme-open-folder = Otwórz folder motywów
+settings-theme-folder-failed = Nie można otworzyć folderu motywów: { $reason }
 settings-theme-light = Jasny
 settings-theme-dark = Ciemny
 settings-restore-session = Otwieraj ponownie pliki z poprzedniej sesji
@@ -478,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Zapisano { $count } pliku.
     }
 edit-toggle-comment = Przełącz komentarz wiersza
+menu-markdown = Markdown
+edit-md-bold = Pogrubienie
+edit-md-italic = Kursywa
+edit-md-code = Kod w tekście
+edit-md-link = Łącze
+edit-md-heading = Nagłówek
+edit-md-bullet = Lista punktowana
+edit-md-numbered = Lista numerowana
+edit-md-task = Lista zadań
+edit-md-quote = Cytat
+md-heading-level = Nagłówek poziomu { $level }.
+md-heading-removed = Nagłówek usunięty.
 edit-indent = Zwiększ wcięcie wierszy
 edit-outdent = Zmniejsz wcięcie wierszy
 comment-unsupported = Ten typ pliku nie obsługuje komentarzy wierszowych.
@@ -512,6 +527,20 @@ cli-diff-needs-two = --diff wymaga dwóch plików: text3 --diff LEWY PRAWY
 window-move-tab-left = Przenieś kartę w lewo
 window-move-tab-right = Przenieś kartę w prawo
 edit-skip-occurrence = Przeskocz do następnego wystąpienia
+edit-insert-at-cursors = Wstaw tekst lub liczby…
+insert-at-cursors-hint = Tekst lub liczby, np. 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Wpisz tekst lub liczbę początkową z opcjonalnym +krokiem lub -krokiem. Zacznij od apostrofu, aby wstawić liczbę jako tekst.
+insert-at-cursors-numbers = Wstawia { $values } w { $count ->
+        [one] 1 kursorze
+       *[other] { $count } kursorach
+    }
+insert-at-cursors-text = Wstawia „{ $text }” w { $count ->
+        [one] 1 kursorze
+       *[other] { $count } kursorach
+    }
+insert-at-cursors-below-zero = Ciąg spada poniżej 0 przy kursorze { $n }. Użyj mniejszego kroku.
+insert-at-cursors-too-large = Ciąg jest za duży przy kursorze { $n }. Użyj mniejszego początku lub kroku.
+insert-at-cursors-nothing = Nic nie wstawiono.
 tools-play-macro-times = Odtwórz makro wielokrotnie…
 macro-times-hint = Liczba powtórzeń
 macro-times-note = Od 1 do { $max }
@@ -600,10 +629,16 @@ settings-tab-appearance = Wygląd
 settings-shortcut-search = Szukaj poleceń lub klawiszy
 settings-font = Czcionka
 settings-font-default = Wbudowana o stałej szerokości
+settings-font-filter = Filtruj czcionki
+settings-font-none = Brak pasujących czcionek
+settings-font-count = { $count ->
+    [one] { $count } czcionka
+    [few] { $count } czcionki
+    [many] { $count } czcionek
+   *[other] { $count } czcionki
+    }
 settings-font-loading = Wyszukiwanie zainstalowanych czcionek…
 settings-font-missing = Nie znaleziono czcionki { $font }; używana jest czcionka wbudowana.
-settings-theme-more = Więcej motywów
-settings-theme-user-note = Własne motywy: pliki .theme w folderze { $folder } (zob. docs/THEMES.md).
 language-auto = Wykryj automatycznie
 language-choose = Wybierz język tej karty
 tools-xml-format = Formatuj XML

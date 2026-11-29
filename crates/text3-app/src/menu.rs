@@ -85,6 +85,7 @@ pub enum MenuAction {
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
+    InsertAtCursors,
     RecordMacro,
     PlayMacro,
     PlayMacroTimes,
@@ -109,6 +110,15 @@ pub enum MenuAction {
     SaveAll,
     Revert,
     ToggleComment,
+    MdBold,
+    MdItalic,
+    MdCode,
+    MdLink,
+    MdHeading,
+    MdBullet,
+    MdNumbered,
+    MdTask,
+    MdQuote,
     IndentLines,
     OutdentLines,
     CloseOthers,
@@ -118,7 +128,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 108] = [
+    pub const ALL: [MenuAction; 118] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -197,6 +207,7 @@ impl MenuAction {
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
+        Self::InsertAtCursors,
         Self::RecordMacro,
         Self::PlayMacro,
         Self::PlayMacroTimes,
@@ -221,6 +232,15 @@ impl MenuAction {
         Self::SaveAll,
         Self::Revert,
         Self::ToggleComment,
+        Self::MdBold,
+        Self::MdItalic,
+        Self::MdCode,
+        Self::MdLink,
+        Self::MdHeading,
+        Self::MdBullet,
+        Self::MdNumbered,
+        Self::MdTask,
+        Self::MdQuote,
         Self::IndentLines,
         Self::OutdentLines,
         Self::CloseOthers,
@@ -310,6 +330,7 @@ impl MenuAction {
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
+            Self::InsertAtCursors => "edit.insert-at-cursors",
             Self::RecordMacro => "tools.record-macro",
             Self::PlayMacro => "tools.play-macro",
             Self::PlayMacroTimes => "tools.play-macro-times",
@@ -335,6 +356,15 @@ impl MenuAction {
             Self::SaveAll => "file.save-all",
             Self::Revert => "file.revert",
             Self::ToggleComment => "edit.toggle-comment",
+            Self::MdBold => "edit.md-bold",
+            Self::MdItalic => "edit.md-italic",
+            Self::MdCode => "edit.md-code",
+            Self::MdLink => "edit.md-link",
+            Self::MdHeading => "edit.md-heading",
+            Self::MdBullet => "edit.md-bullet",
+            Self::MdNumbered => "edit.md-numbered",
+            Self::MdTask => "edit.md-task",
+            Self::MdQuote => "edit.md-quote",
             Self::IndentLines => "edit.indent",
             Self::OutdentLines => "edit.outdent",
             Self::CloseOthers => "file.close-others",
@@ -430,6 +460,7 @@ impl MenuAction {
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
+            Self::InsertAtCursors => "edit-insert-at-cursors",
             Self::RecordMacro => "tools-record-macro",
             Self::PlayMacro => "tools-play-macro",
             Self::PlayMacroTimes => "tools-play-macro-times",
@@ -454,6 +485,15 @@ impl MenuAction {
             Self::SaveAll => "file-save-all",
             Self::Revert => "file-revert",
             Self::ToggleComment => "edit-toggle-comment",
+            Self::MdBold => "edit-md-bold",
+            Self::MdItalic => "edit-md-italic",
+            Self::MdCode => "edit-md-code",
+            Self::MdLink => "edit-md-link",
+            Self::MdHeading => "edit-md-heading",
+            Self::MdBullet => "edit-md-bullet",
+            Self::MdNumbered => "edit-md-numbered",
+            Self::MdTask => "edit-md-task",
+            Self::MdQuote => "edit-md-quote",
             Self::IndentLines => "edit-indent",
             Self::OutdentLines => "edit-outdent",
             Self::CloseOthers => "tab-close-others",
@@ -514,6 +554,10 @@ impl MenuAction {
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
             Self::ToggleComment => (cmd, Key::Slash),
+            Self::MdBold => (cmd, Key::B),
+            Self::MdItalic => (cmd, Key::I),
+            Self::MdCode => (cmd, Key::E),
+            Self::MdLink => (cmd, Key::K),
             Self::IndentLines => (cmd, Key::CloseBracket),
             Self::OutdentLines => (cmd, Key::OpenBracket),
             Self::RecordMacro => (cmd_shift, Key::R),
@@ -552,6 +596,12 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::InsertAtCursors
+            | Self::MdHeading
+            | Self::MdBullet
+            | Self::MdNumbered
+            | Self::MdTask
+            | Self::MdQuote
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
@@ -849,6 +899,20 @@ const CURSOR_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::SelectNextOccurrence),
     A(MenuAction::SkipOccurrence),
+    Sep,
+    A(MenuAction::InsertAtCursors),
+];
+const MARKDOWN_ITEMS: &[Item] = &[
+    A(MenuAction::MdBold),
+    A(MenuAction::MdItalic),
+    A(MenuAction::MdCode),
+    A(MenuAction::MdLink),
+    Sep,
+    A(MenuAction::MdHeading),
+    A(MenuAction::MdBullet),
+    A(MenuAction::MdNumbered),
+    A(MenuAction::MdTask),
+    A(MenuAction::MdQuote),
 ];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
@@ -871,6 +935,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::GoToHeading),
     Sep,
     A(MenuAction::ToggleComment),
+    Sub("menu-markdown", MARKDOWN_ITEMS),
     Sub("menu-lines", LINE_ITEMS),
     Sub("menu-cursors", CURSOR_ITEMS),
 ];
@@ -1185,6 +1250,10 @@ mod native {
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
             MenuAction::ToggleComment => (cmd, ch("/")),
+            MenuAction::MdBold => (cmd, ch("b")),
+            MenuAction::MdItalic => (cmd, ch("i")),
+            MenuAction::MdCode => (cmd, ch("e")),
+            MenuAction::MdLink => (cmd, ch("k")),
             MenuAction::IndentLines => (cmd, ch("]")),
             MenuAction::OutdentLines => (cmd, ch("[")),
             MenuAction::RecordMacro => (cmd_shift, ch("r")),
@@ -1233,6 +1302,12 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::InsertAtCursors
+            | MenuAction::MdHeading
+            | MenuAction::MdBullet
+            | MenuAction::MdNumbered
+            | MenuAction::MdTask
+            | MenuAction::MdQuote
             | MenuAction::LogFollow
             | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault
@@ -1465,6 +1540,57 @@ mod native {
 
 #[cfg(test)]
 mod tests {
+
+    /// Title Case (en-US, docs/UX.md rule 5): words start with a capital
+    /// letter, except short articles, conjunctions and prepositions inside.
+    fn title_case(label: &str) -> bool {
+        const SMALL: &[&str] = &[
+            "a", "an", "the", "and", "or", "nor", "but", "as", "at", "by", "for", "in", "of", "on",
+            "to", "up", "via", "with", "from", "into",
+        ];
+        let words: Vec<&str> = label.split_whitespace().collect();
+        words.iter().enumerate().all(|(n, w)| {
+            let core = w.trim_matches(|c: char| !c.is_alphanumeric());
+            let Some(first) = core.chars().next() else {
+                return true;
+            };
+            let inner = n > 0 && n + 1 < words.len();
+            if inner && SMALL.contains(&core.to_lowercase().as_str()) {
+                return core.chars().all(char::is_lowercase);
+            }
+            !first.is_alphabetic() || first.is_uppercase() || core == "macOS"
+        })
+    }
+
+    #[test]
+    fn menu_labels_are_title_case() {
+        let l10n = text3_i18n::Localizer::new(&["en-US"]).unwrap();
+        let mut ids: Vec<&str> = MenuAction::ALL.iter().map(|a| a.label_id()).collect();
+        fn subs<'a>(items: &[Item], ids: &mut Vec<&'a str>)
+        where
+            'static: 'a,
+        {
+            for item in items {
+                if let Item::Sub(label, inner) = item {
+                    ids.push(label);
+                    subs(inner, ids);
+                }
+            }
+        }
+        for (label, items) in top_level() {
+            ids.push(label);
+            subs(&items, &mut ids);
+        }
+        ids.extend(["menu-stop-macro", "menu-record-macro"]);
+        let bad: Vec<String> = ids
+            .iter()
+            .map(|id| l10n.get(id))
+            .filter(|l| !title_case(l))
+            .collect();
+        assert!(bad.is_empty(), "not Title Case: {bad:?}");
+        assert!(title_case("Compare with Saved Version"));
+        assert!(!title_case("Compare With saved version"));
+    }
     use super::*;
 
     fn walk(items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {

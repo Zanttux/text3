@@ -168,6 +168,7 @@ def large_files(w):
     ]
     if w.get("note"):
         out += [w["note"], ""]
+    out += [x for n in w.get("notes", []) for x in (n, "")]
     out += [
         "CI runs a smaller set (`--quick`: 200 MB log, 50 MB find, 100 typed "
         "characters and scroll steps, 3 runs) on Linux under Xvfb, Windows and "
@@ -179,6 +180,76 @@ def large_files(w):
         "",
     ]
     return out
+
+
+def line_chart(title, unit, series, path):
+    """One line per system over commits; series = {system: [(i, value)]}."""
+    width, height, left, right, top, bottom = 640, 240, 56, 150, 34, 30
+    points = [v for s in series.values() for _, v in s]
+    if not points:
+        return False
+    n = max(i for s in series.values() for i, _ in s) + 1
+    vmax = max(points) * 1.1 or 1
+    colours = ["#788B53", "#4C78A8", "#B279A2", "#A3A3A3"]
+    x = lambda i: left + (width - left - right) * (i / max(n - 1, 1))
+    y = lambda v: top + (height - top - bottom) * (1 - v / vmax)
+    parts = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" font-family="system-ui, sans-serif" font-size="12">',
+        f'<text x="{left}" y="20" font-weight="600" fill="#888">{escape(title)} ({unit})</text>',
+        f'<line x1="{left}" y1="{height - bottom}" x2="{width - right}" y2="{height - bottom}" stroke="#888"/>',
+        f'<text x="{left - 6}" y="{y(vmax / 1.1) + 4:.1f}" text-anchor="end" fill="#888">{vmax / 1.1:.0f}</text>',
+        f'<text x="{left - 6}" y="{height - bottom + 4}" text-anchor="end" fill="#888">0</text>',
+        f'<text x="{left}" y="{height - 8}" fill="#888">older</text>',
+        f'<text x="{width - right}" y="{height - 8}" text-anchor="end" fill="#888">newer</text>',
+    ]
+    for k, (name, pts) in enumerate(sorted(series.items())):
+        c = colours[k % len(colours)]
+        d = " ".join(f"{x(i):.1f},{y(v):.1f}" for i, v in pts)
+        parts.append(f'<polyline points="{d}" fill="none" stroke="{c}" stroke-width="2"/>')
+        for i, v in pts:
+            parts.append(f'<circle cx="{x(i):.1f}" cy="{y(v):.1f}" r="2.5" fill="{c}"/>')
+        ly = top + 16 * k
+        parts.append(f'<rect x="{width - right + 12}" y="{ly}" width="10" height="10" fill="{c}"/>')
+        parts.append(f'<text x="{width - right + 28}" y="{ly + 9}" fill="#888">{escape(name)}</text>')
+    parts.append("</svg>")
+    path.write_text("\n".join(parts) + "\n", encoding="utf-8")
+    return True
+
+
+def history_section():
+    """Charts of the CI workloads per main commit (scripts/bench/history.py)."""
+    path = RESULTS / "history.json"
+    if not path.exists():
+        return []
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("history", Path(__file__).with_name("history.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    history = json.loads(path.read_text(encoding="utf-8"))
+    commits = list(history.items())
+    md = [
+        "### CI runners, per commit on main",
+        "",
+        f"The quick workloads of every CI run on main ({len(commits)} commits, "
+        f"{commits[0][1]['date'][:10]} to {commits[-1][1]['date'][:10]}), medians of "
+        "3 runs per system, collected by `scripts/bench/history.py`. Hosted "
+        "runners are shared machines that paint in software, so single points "
+        "are noisy and the systems are not comparable with each other; a lasting "
+        "step up is a regression.",
+        "",
+    ]
+    for key, _, _, label, unit in mod.METRICS:
+        series = {}
+        for i, (_, e) in enumerate(commits):
+            for system, values in e["systems"].items():
+                if key in values:
+                    series.setdefault(system, []).append((i, values[key]))
+        name = f"history-{key}.svg"
+        if line_chart(label, unit, series, CHARTS / name):
+            md += [f"![{label} over time](performance/{name})", ""]
+    return md
 
 
 def main():
@@ -261,6 +332,9 @@ def main():
         "compares against the previous build). Each new comparison run adds a",
         "results file here, so the history accumulates with the code.",
         "",
+    ]
+    md += history_section()
+    md += [
         "## Not measured yet",
         "",
         "- Windows (Notepad++, Sublime Text, VS Code) and Linux: planned on",
