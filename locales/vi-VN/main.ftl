@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = kết thúc dữ liệu đầu vào không
 json-reason-too-deeply-nested-to-format = lồng nhau quá sâu để định dạng
 tools-compare = So sánh với…
 compare-need-two = Mở một thẻ khác để so sánh.
-compare-pick-title = So sánh { $name } với
+compare-pick-placeholder = So sánh { $name } với
 compare-count = { $count ->
     [0] Không có khác biệt
    *[other] { $count } thay đổi
@@ -514,6 +514,7 @@ default-apps-apply = Đặt Text³ làm mặc định
 default-apps-open-settings = Mở Cài đặt Windows
 default-apps-not-now = Để sau
 default-apps-close = Đóng
+window-close = Đóng
 default-apps-done = Text³ hiện mở các loại tệp đã chọn.
 default-apps-settings-opened = Cài đặt Windows đang mở: chọn Text³ cho các loại tệp mà nó cần mở.
 default-apps-failed = Không thể thay đổi ứng dụng mặc định: { $reason }

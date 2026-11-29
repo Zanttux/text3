@@ -196,7 +196,7 @@ json-reason-unexpected-end-of-input = неожиданный конец данн
 json-reason-too-deeply-nested-to-format = слишком глубокая вложенность для форматирования
 tools-compare = Сравнить с…
 compare-need-two = Откройте ещё одну вкладку для сравнения.
-compare-pick-title = Сравнить { $name } с
+compare-pick-placeholder = Сравнить { $name } с
 compare-count = { $count ->
     [0] Различий нет
     [one] { $count } изменение
@@ -588,6 +588,7 @@ default-apps-apply = Сделать Text³ приложением по умол�
 default-apps-open-settings = Открыть параметры Windows
 default-apps-not-now = Не сейчас
 default-apps-close = Закрыть
+window-close = Закрыть
 default-apps-done = Text³ теперь открывает выбранные типы файлов.
 default-apps-settings-opened = Параметры Windows открыты: выберите Text³ для типов файлов, которые он должен открывать.
 default-apps-failed = Не удалось изменить приложения по умолчанию: { $reason }

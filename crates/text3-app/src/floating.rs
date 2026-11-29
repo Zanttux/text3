@@ -1,0 +1,127 @@
+//! One floating-window pattern (#192): Settings, About, Default apps and
+//! inspectors (a list with actions: Local History, Replace preview), plus
+//! the encoding chooser with its preview. A title row with a 24 px ×,
+//! 12 px margins, centred when first shown, the theme's subtle shadow, and
+//! the keyboard: Escape and Cmd/Ctrl+W close the window that has focus.
+//! Choosing one item is a quick-pick (the palette) and decisions are a
+//! modal (`dialogs`), never a window (docs/UX.md rule 2).
+
+use eframe::egui::{self, Key, Modifiers};
+
+/// The default size of a kind of window, in one place.
+#[derive(Debug, Clone, Copy)]
+pub struct Size {
+    pub width: f32,
+    pub height: Option<f32>,
+    pub resizable: bool,
+}
+
+pub const SETTINGS: Size = Size {
+    width: 680.0,
+    height: Some(480.0),
+    resizable: true,
+};
+pub const INSPECTOR: Size = Size {
+    width: 640.0,
+    height: None,
+    resizable: true,
+};
+pub const ENCODING: Size = Size {
+    width: 520.0,
+    height: None,
+    resizable: false,
+};
+pub const ABOUT: Size = Size {
+    width: 380.0,
+    height: None,
+    resizable: false,
+};
+pub const NOTICE: Size = Size {
+    width: 460.0,
+    height: None,
+    resizable: false,
+};
+
+/// What happened to the window this frame.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct Shown {
+    /// Closed with Escape: the caller returns focus to the editor.
+    pub closed_by_key: bool,
+    /// Keyboard focus is inside the window: Close Tab (Cmd/Ctrl+W) closes
+    /// the window instead of a tab (the shell checks this in `dispatch`).
+    pub focused: bool,
+}
+
+/// Show a floating window while `*open`. `close_name` names the ×
+/// ("Close"); `keys` is false while the window's own UI wants Escape
+/// (recording a shortcut). Returns the body's value and what happened.
+#[allow(clippy::too_many_arguments)]
+pub fn window<R>(
+    ctx: &egui::Context,
+    id: &str,
+    title: &str,
+    size: Size,
+    open: &mut bool,
+    close_name: &str,
+    keys: bool,
+    add: impl FnOnce(&mut egui::Ui) -> R,
+) -> (Option<R>, Shown) {
+    let mut shown = Shown::default();
+    if !*open {
+        return (None, shown);
+    }
+    let mut close = false;
+    let center = ctx.content_rect().center();
+    let mut w = egui::Window::new(title)
+        .id(egui::Id::unique(id))
+        .title_bar(false)
+        .collapsible(false)
+        .resizable(size.resizable)
+        .pivot(egui::Align2::CENTER_CENTER)
+        .default_pos(center)
+        .default_width(size.width)
+        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(12));
+    if let Some(h) = size.height {
+        w = w.default_height(h);
+    }
+    let r = w.show(ctx, |ui| {
+        let label = title.to_owned();
+        ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
+            n.set_role(egui::accesskit::Role::Window);
+            n.set_label(label);
+        });
+        ui.horizontal(|ui| {
+            ui.strong(title);
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let esc = egui::KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
+                if crate::barwidgets::close_button(ui, close_name, Some(esc)).clicked() {
+                    close = true;
+                }
+            });
+        });
+        ui.add_space(4.0);
+        add(ui)
+    });
+    let Some(r) = r else {
+        return (None, shown);
+    };
+    let layer = r.response.layer_id;
+    let focused = ctx.memory(|m| m.focused());
+    shown.focused = focused
+        .and_then(|f| ctx.read_response(f))
+        .is_some_and(|f| f.layer_id == layer);
+    // Escape: the innermost transient UI first (an open drop-down), then
+    // the window, when the focus is in it or nowhere.
+    if keys
+        && (shown.focused || focused.is_none())
+        && !egui::Popup::is_any_open(ctx)
+        && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+    {
+        close = true;
+        shown.closed_by_key = true;
+    }
+    if close {
+        *open = false;
+    }
+    (r.inner, shown)
+}

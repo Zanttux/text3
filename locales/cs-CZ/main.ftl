@@ -196,7 +196,7 @@ json-reason-unexpected-end-of-input = neočekávaný konec vstupu
 json-reason-too-deeply-nested-to-format = příliš hluboké vnoření pro formátování
 tools-compare = Porovnat s…
 compare-need-two = Otevřete další kartu k porovnání.
-compare-pick-title = Porovnat { $name } s
+compare-pick-placeholder = Porovnat { $name } s
 compare-count = { $count ->
     [0] Žádné rozdíly
     [one] 1 změna
@@ -588,6 +588,7 @@ default-apps-apply = Nastavit Text³ jako výchozí
 default-apps-open-settings = Otevřít Nastavení Windows
 default-apps-not-now = Teď ne
 default-apps-close = Zavřít
+window-close = Zavřít
 default-apps-done = Text³ nyní otevírá vybrané typy souborů.
 default-apps-settings-opened = Nastavení Windows je otevřené: vyberte Text³ pro typy souborů, které má otevírat.
 default-apps-failed = Výchozí aplikace se nepodařilo změnit: { $reason }

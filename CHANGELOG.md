@@ -4,6 +4,17 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Windows
+- Settings, About, Local History, the replace preview, the encoding
+  chooser and the default-apps offer share one window style (#192): a
+  title row with a larger close button, a soft shadow (none in high
+  contrast), centred when they open, one at a time. Escape closes them
+  (the encoding chooser cancels), and so does Close Tab (Cmd/Ctrl+W)
+  while the window has focus. Compare with Tab… is now a quick-pick list
+  with a filter. In the encoding chooser the arrow keys change the
+  encoding, and Return opens only when the preview has no undecodable
+  bytes.
+
 ### Tool bars
 - The find bar, folder search, outline and the log, comparison and CSV
   bars share one look (#193): the same height as the tabs, a line below,

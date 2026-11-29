@@ -192,6 +192,17 @@ enum DataKind {
     Yaml,
 }
 
+/// The floating windows (#192), for Close Tab while one has focus.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Floating {
+    Settings,
+    Encoding,
+    History,
+    About,
+    ReplacePreview,
+    DefaultApps,
+}
+
 /// How a Markdown tab is shown.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum MdMode {
@@ -372,13 +383,18 @@ pub struct Shell {
     palette: Palette,
     /// Comparison tabs (#187), by their tab.
     compares: HashMap<TabId, Compare>,
+    /// The floating window with keyboard focus, this frame and the last
+    /// (Close Tab is dispatched before the windows are drawn).
+    floating_now: Option<Floating>,
+    floating_last: Option<Floating>,
+    /// The floating windows open last frame (one at a time).
+    floating_open: Vec<Floating>,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
     csv_delimiter: HashMap<TabId, char>,
     csv_grids: HashMap<TabId, crate::structured::GridState>,
     trees: HashMap<TabId, crate::structured::TreeState>,
-    compare_pick: bool,
     md_modes: HashMap<TabId, MdMode>,
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
@@ -653,13 +669,15 @@ impl Shell {
             shortcut_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
+            floating_now: None,
+            floating_last: None,
+            floating_open: Vec::new(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
             csv_delimiter: HashMap::new(),
             csv_grids: HashMap::new(),
             trees: HashMap::new(),
-            compare_pick: false,
             md_modes: HashMap::new(),
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
@@ -1384,6 +1402,69 @@ impl Shell {
         self.applied_theme = Some(key);
     }
 
+    /// Remember which floating window has keyboard focus this frame: Close
+    /// Tab then closes it instead of a tab (#192).
+    fn note_floating(&mut self, kind: Floating, shown: crate::floating::Shown) {
+        if shown.focused {
+            self.floating_now = Some(kind);
+        }
+    }
+
+    /// The floating windows open now.
+    fn open_floating(&self) -> Vec<Floating> {
+        [
+            (Floating::Settings, self.settings_open),
+            (Floating::Encoding, self.encoding_pick.is_some()),
+            (Floating::History, self.history_open),
+            (Floating::About, self.about_open),
+            (Floating::ReplacePreview, self.replace_preview.is_some()),
+            (Floating::DefaultApps, self.default_apps.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(k, open)| open.then_some(k))
+        .collect()
+    }
+
+    /// One floating window at a time (#192), so Escape and Close Tab act on
+    /// the one in front: a window that just opened closes the others.
+    fn one_floating_window(&mut self) {
+        let now = self.open_floating();
+        if now.len() > 1
+            && let Some(&newest) = now.iter().find(|k| !self.floating_open.contains(k))
+        {
+            for k in now.iter().copied().filter(|k| *k != newest) {
+                self.shut_floating(k);
+            }
+        }
+        self.floating_open = self.open_floating();
+    }
+
+    /// Close a floating window (Close Tab while it has focus) and go back
+    /// to the editor.
+    fn close_floating(&mut self, kind: Floating) {
+        self.shut_floating(kind);
+        self.focus_active();
+    }
+
+    fn shut_floating(&mut self, kind: Floating) {
+        match kind {
+            Floating::Settings => self.settings_open = false,
+            Floating::Encoding => {
+                self.encoding_pick = None;
+                self.ctx
+                    .data_mut(|d| d.remove::<bool>(egui::Id::unique("text3-encoding-shown")));
+            }
+            Floating::History => self.history_open = false,
+            Floating::About => self.about_open = false,
+            Floating::ReplacePreview => self.replace_preview = None,
+            Floating::DefaultApps => {
+                if self.default_apps.take().is_some() {
+                    self.mark_default_apps_asked();
+                }
+            }
+        }
+    }
+
     /// Read the bundled themes and the user's `.theme` files again.
     fn reload_themes(&mut self) {
         self.themes = crate::themes::all(self.settings_dir.as_deref());
@@ -1427,14 +1508,16 @@ impl Shell {
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
-        egui::Window::new(title)
-            .id(egui::Id::unique("text3-settings"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(true)
-            .default_size([680.0, 480.0])
-            .min_size([520.0, 320.0])
-            .show(ctx, |ui| {
+        let close_l = l("window-close");
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-settings",
+            &title,
+            crate::floating::SETTINGS,
+            &mut open,
+            &close_l,
+            !was_recording,
+            |ui| {
                 ui.horizontal_top(|ui| {
                     // Section list: a tab list. Only the selected tab is a
                     // Tab stop; arrow keys move between the tabs, Tab goes on
@@ -1980,7 +2063,8 @@ impl Shell {
                         None => {}
                     }
                 }
-            });
+            },
+        );
         if open_default_apps {
             self.open_default_apps();
         }
@@ -2007,6 +2091,7 @@ impl Shell {
         }
         #[cfg(not(target_os = "macos"))]
         let _ = was_recording;
+        self.note_floating(Floating::Settings, shown);
         if !open {
             self.settings_open = false;
             self.focus_active();
@@ -2198,6 +2283,12 @@ impl Shell {
             }
             EncodingPick::Save { .. } => None,
         };
+        // Return confirms only a preview without undecodable bytes (#192);
+        // otherwise Cancel is the default.
+        let clean = preview.as_ref().is_none_or(|t| !t.contains('\u{FFFD}'));
+        let first_key = egui::Id::unique("text3-encoding-shown");
+        let first = ctx.data(|d| d.get_temp::<bool>(first_key)).is_none();
+        ctx.data_mut(|d| d.insert_temp(first_key, true));
         let suggestion = match pick {
             EncodingPick::Reopen {
                 suggested: Some(e), ..
@@ -2207,6 +2298,7 @@ impl Shell {
             )),
             _ => None,
         };
+        let close_l = self.t("window-close", &[]);
         let (selected, error) = match &mut self.encoding_pick {
             Some(
                 EncodingPick::Reopen {
@@ -2216,15 +2308,37 @@ impl Shell {
             ) => (selected, error),
             None => return,
         };
-        egui::Window::new(title)
-            .id(egui::Id::unique("text3-encoding"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(520.0)
-            .show(ctx, |ui| {
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-encoding",
+            &title,
+            crate::floating::ENCODING,
+            &mut open,
+            &close_l,
+            true,
+            |ui| {
                 if let Some(s) = &suggestion {
                     ui.colored_label(p.muted, s);
                     ui.add_space(4.0);
+                }
+                // Arrow keys move through the encodings (the list is
+                // closed; an open list handles them itself).
+                if !egui::Popup::is_any_open(ui.ctx()) {
+                    let step = ui.input_mut(|i| {
+                        use egui::{Key, Modifiers as M};
+                        if i.consume_key(M::NONE, Key::ArrowDown) {
+                            1
+                        } else if i.consume_key(M::NONE, Key::ArrowUp) {
+                            -1
+                        } else {
+                            0
+                        }
+                    });
+                    if step != 0 && !labels.is_empty() {
+                        *selected = (*selected as isize + step).clamp(0, labels.len() as isize - 1)
+                            as usize;
+                        *error = None;
+                    }
                 }
                 egui::ComboBox::from_id_salt("encoding-choice")
                     .width(360.0)
@@ -2255,17 +2369,33 @@ impl Shell {
                     ui.colored_label(p.error, err);
                 }
                 ui.add_space(6.0);
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button(&ok_label).clicked() {
-                        confirm = true;
-                    }
-                    if ui.button(&cancel_label).clicked() {
-                        cancel = true;
-                    }
-                });
-            });
+                use crate::dialogbuttons::{Button, Role};
+                let buttons = [
+                    Button {
+                        label: ok_label.clone(),
+                        role: Role::Primary,
+                    },
+                    Button {
+                        label: cancel_label.clone(),
+                        role: Role::Cancel,
+                    },
+                ];
+                let default = if clean { 0 } else { 1 };
+                match crate::dialogbuttons::row(ui, p, &buttons, default, first) {
+                    Some(0) => confirm = true,
+                    Some(_) => cancel = true,
+                    None => {}
+                }
+            },
+        );
+        self.note_floating(Floating::Encoding, shown);
+        if !open || cancel || confirm {
+            ctx.data_mut(|d| d.remove::<bool>(first_key));
+        }
         if !open || cancel {
+            // Escape and × are Cancel: the encoding is never applied.
             self.encoding_pick = None;
+            self.focus_active();
             return;
         }
         if !confirm {
@@ -2460,12 +2590,16 @@ impl Shell {
         );
         let mut open = true;
         let mut action: Option<(usize, bool)> = None;
-        egui::Window::new(title)
-            .id(egui::Id::unique("text3-history"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(420.0)
-            .show(ctx, |ui| {
+        let close_l = self.t("window-close", &[]);
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-history",
+            &title,
+            crate::floating::INSPECTOR,
+            &mut open,
+            &close_l,
+            true,
+            |ui| {
                 if rows.is_empty() {
                     ui.weak(empty_l);
                 }
@@ -2491,9 +2625,12 @@ impl Shell {
                                 }
                             });
                     });
-            });
+            },
+        );
+        self.note_floating(Floating::History, shown);
         if !open {
             self.history_open = false;
+            self.focus_active();
         }
         let Some((i, restore)) = action else { return };
         let Some(bytes) = versions.get(i).and_then(|v| v.read().ok()) else {
@@ -2631,6 +2768,43 @@ impl Shell {
                 let note = self.t("macro-save-note", &[]);
                 if let Some(name) = self.palette.show_input(ctx, &hint, &note) {
                     self.save_macro(&name);
+                }
+                None
+            }
+            Mode::CompareWith => {
+                // The other document tabs, in tab order; the folder tells
+                // equal names apart.
+                let active = self.ws.active().id;
+                let others: Vec<(TabId, String, String)> = self
+                    .ws
+                    .tabs()
+                    .iter()
+                    .filter(|t| t.id != active && !t.viewer)
+                    .map(|t| {
+                        let dir = t
+                            .editor
+                            .file()
+                            .and_then(|f| f.path.parent().map(|d| d.display().to_string()))
+                            .unwrap_or_default();
+                        (t.id, self.name_of(&t.editor), dir)
+                    })
+                    .collect();
+                let entries: Vec<Entry<TabId>> = others
+                    .iter()
+                    .map(|(id, name, dir)| Entry {
+                        action: *id,
+                        label: name.clone(),
+                        shortcut: dir.clone(),
+                        enabled: true,
+                    })
+                    .collect();
+                let hint = self.t(
+                    "compare-pick-placeholder",
+                    &[("name", self.display_name().into())],
+                );
+                if let Some(id) = self.palette.show(ctx, &entries, &hint) {
+                    self.palette.open = false;
+                    self.start_compare(Side::Tab(id));
                 }
                 None
             }
@@ -3071,13 +3245,17 @@ impl Shell {
         );
         let mut open = true;
         let mut link: Option<&'static str> = None;
-        egui::Window::new(self.t("app-about", &[]).trim_end_matches('…').to_owned())
-            .id(egui::Id::unique("text3-about"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .default_width(380.0)
-            .show(ctx, |ui| {
+        let about_title = self.t("app-about", &[]).trim_end_matches('…').to_owned();
+        let close_l = self.t("window-close", &[]);
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-about",
+            &about_title,
+            crate::floating::ABOUT,
+            &mut open,
+            &close_l,
+            true,
+            |ui| {
                 ui.vertical_centered(|ui| {
                     ui.add_space(8.0);
                     // The lockup sits on a white plate, also in dark themes
@@ -3115,9 +3293,12 @@ impl Shell {
                     }
                     ui.add_space(8.0);
                 });
-            });
-        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            },
+        );
+        self.note_floating(Floating::About, shown);
+        if !open {
             self.about_open = false;
+            self.focus_active();
         }
         if let Some(url) = link {
             // The usual confirmation before leaving the app.
@@ -3141,12 +3322,16 @@ impl Shell {
         let font = egui::FontId::monospace(self.settings.font_size * 0.9);
         let mut decision: Option<bool> = None;
         let mut open = true;
-        egui::Window::new(title)
-            .id(egui::Id::unique("text3-replace-preview"))
-            .open(&mut open)
-            .collapsible(false)
-            .default_width(640.0)
-            .show(ctx, |ui| {
+        let close_l = self.t("window-close", &[]);
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-replace-preview",
+            &title,
+            crate::floating::INSPECTOR,
+            &mut open,
+            &close_l,
+            true,
+            |ui| {
                 egui::ScrollArea::vertical()
                     .max_height(360.0)
                     .show(ui, |ui| {
@@ -3196,11 +3381,14 @@ impl Shell {
                         decision = Some(false);
                     }
                 });
-            });
-        // Esc cancels; confirming takes the button (Enter may belong to
-        // the find field underneath).
-        if !open || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            },
+        );
+        // Esc and × cancel; confirming takes the button (Enter may belong
+        // to the find field underneath).
+        self.note_floating(Floating::ReplacePreview, shown);
+        if !open {
             decision = Some(false);
+            self.focus_active();
         }
         let Some(go) = decision else { return };
         let Some(pv) = self.replace_preview.take() else {
@@ -4056,43 +4244,6 @@ impl Shell {
         let i = self.ws.position(id)?;
         let d = self.ws.tabs()[i].editor.document();
         Some((d.revision(), d.text()))
-    }
-
-    fn compare_picker(&mut self, ctx: &egui::Context) {
-        if !self.compare_pick {
-            return;
-        }
-        let active = self.ws.active().id;
-        let others: Vec<(TabId, String)> = self
-            .ws
-            .tabs()
-            .iter()
-            .filter(|t| t.id != active && !t.viewer)
-            .map(|t| (t.id, self.name_of(&t.editor)))
-            .collect();
-        let mut open = true;
-        let mut chosen = None;
-        egui::Window::new(self.t(
-            "compare-pick-title",
-            &[("name", self.display_name().into())],
-        ))
-        .id(egui::Id::unique("text3-compare-pick"))
-        .open(&mut open)
-        .collapsible(false)
-        .resizable(false)
-        .show(ctx, |ui| {
-            for (id, name) in &others {
-                if ui.button(name).clicked() {
-                    chosen = Some(*id);
-                }
-            }
-        });
-        if let Some(id) = chosen {
-            self.start_compare(Side::Tab(id));
-            self.compare_pick = false;
-        } else if !open {
-            self.compare_pick = false;
-        }
     }
 
     /// Draw the comparison if the active tab is its left side. Returns
@@ -5158,8 +5309,15 @@ impl Shell {
                 None
             }
             MenuAction::CloseTab => {
-                let id = self.ws.active().id;
-                self.request_close_tab(id, ctx);
+                // A floating window with focus closes instead (#192).
+                if let Some(k) = self.floating_now.or(self.floating_last) {
+                    self.floating_now = None;
+                    self.floating_last = None;
+                    self.close_floating(k);
+                } else {
+                    let id = self.ws.active().id;
+                    self.request_close_tab(id, ctx);
+                }
                 None
             }
             MenuAction::ReopenTab => {
@@ -5320,7 +5478,7 @@ impl Shell {
                 match others.as_slice() {
                     [] => self.status = Some((self.t("compare-need-two", &[]), false)),
                     [other] => self.start_compare(Side::Tab(*other)),
-                    _ => self.compare_pick = true,
+                    _ => self.palette.open(crate::palette::Mode::CompareWith),
                 }
                 None
             }
@@ -7048,9 +7206,10 @@ impl eframe::App for Shell {
 
         self.poll_update();
         self.dialogs(&ctx);
+        self.floating_last = self.floating_now.take();
+        self.one_floating_window();
         self.settings_window(&ctx);
         self.default_apps_window(&ctx);
-        self.compare_picker(&ctx);
         self.history_window(&ctx);
         self.replace_preview_window(&ctx);
         self.about_window(&ctx);
@@ -8339,5 +8498,111 @@ mod csv_toolbar_tests {
         }
         let node = found.expect("a node named Delimiter");
         assert_eq!(node.value(), Some("Semicolon"));
+    }
+}
+
+#[cfg(test)]
+mod floating_tests {
+    use super::*;
+
+    fn shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    fn esc() -> egui::Event {
+        egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// Draw the floating windows for one frame.
+    fn frame(ctx: &egui::Context, shell: &mut Shell, events: Vec<egui::Event>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 800.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.floating_last = shell.floating_now.take();
+            shell.one_floating_window();
+            shell.settings_window(&ctx);
+            shell.about_window(&ctx);
+            shell.encoding_window(&ctx);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Escape closes Settings, About and the encoding chooser (as Cancel),
+    /// each with the focus in it or nowhere (#192).
+    #[test]
+    fn escape_closes_each_window() {
+        let ctx = egui::Context::default();
+        let mut s = shell();
+        s.settings_open = true;
+        frame(&ctx, &mut s, Vec::new());
+        frame(&ctx, &mut s, vec![esc()]);
+        assert!(!s.settings_open, "Settings");
+        s.about_open = true;
+        frame(&ctx, &mut s, Vec::new());
+        frame(&ctx, &mut s, vec![esc()]);
+        assert!(!s.about_open, "About");
+        s.encoding_pick = Some(EncodingPick::Save {
+            selected: 0,
+            error: None,
+        });
+        frame(&ctx, &mut s, Vec::new());
+        frame(&ctx, &mut s, vec![esc()]);
+        assert!(s.encoding_pick.is_none(), "encoding chooser");
+    }
+
+    /// Close Tab with the focus in a window closes the window, not the tab;
+    /// opening a second window closes the first.
+    #[test]
+    fn close_tab_closes_the_focused_window_and_one_is_open() {
+        let ctx = egui::Context::default();
+        let mut s = shell();
+        s.settings_open = true;
+        s.settings_focus = true;
+        frame(&ctx, &mut s, Vec::new());
+        frame(&ctx, &mut s, Vec::new());
+        assert_eq!(s.floating_now, Some(Floating::Settings));
+        let tabs = s.ws.len();
+        s.dispatch(MenuAction::CloseTab, &ctx);
+        assert!(!s.settings_open);
+        assert_eq!(s.ws.len(), tabs);
+        s.settings_open = true;
+        frame(&ctx, &mut s, Vec::new());
+        s.about_open = true;
+        frame(&ctx, &mut s, Vec::new());
+        assert!(s.about_open && !s.settings_open, "the newest one stays");
+    }
+
+    /// Compare with… is a quick-pick of the other tabs when there are two
+    /// or more (#192).
+    #[test]
+    fn compare_with_is_a_quick_pick() {
+        let ctx = egui::Context::default();
+        let mut s = shell();
+        s.ws.new_tab();
+        s.ws.new_tab();
+        s.dispatch(MenuAction::CompareTabs, &ctx);
+        assert!(s.palette.open);
+        assert_eq!(s.palette.mode, crate::palette::Mode::CompareWith);
     }
 }

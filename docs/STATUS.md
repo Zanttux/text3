@@ -31,6 +31,15 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Floating windows (#192): `floating.rs` (`window`, size tokens, Esc
+  after pop-ups, focus tracking) used by six windows; Close Tab redirects
+  to the focused window (`floating_now/last`, the native menu dispatches
+  before windows draw); one at a time (`one_floating_window`); shadows as
+  theme constants; Compare picker → `palette::Mode::CompareWith`;
+  encoding chooser with `dialogbuttons::row`, arrows, Return only on a
+  clean preview. Tests: Esc per window, Close Tab, one at a time, quick
+  pick. G1 designer review: approve with changes, all done (window fill
+  stays surface). Not checked on screen: shadow at 200 %, fi/de/CJK.
 - One ToolBar (#193): `barwidgets::toolbar`, `field_width`,
   `close_button` used by find, folder search, outline, log, compare and
   CSV bars; 8×3 margins so a row is 30 px like a tab (test; G1 said 6 px,

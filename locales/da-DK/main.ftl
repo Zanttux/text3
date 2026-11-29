@@ -188,7 +188,7 @@ json-reason-unexpected-end-of-input = uventet slutning på input
 json-reason-too-deeply-nested-to-format = for dybt indlejret til at formatere
 tools-compare = Sammenlign med…
 compare-need-two = Åbn en anden fane at sammenligne med.
-compare-pick-title = Sammenlign { $name } med
+compare-pick-placeholder = Sammenlign { $name } med
 compare-count = { $count ->
     [0] Ingen forskelle
     [one] 1 ændring
@@ -538,6 +538,7 @@ default-apps-apply = Gør Text³ til standard
 default-apps-open-settings = Åbn Windows-indstillinger
 default-apps-not-now = Ikke nu
 default-apps-close = Luk
+window-close = Luk
 default-apps-done = Text³ åbner nu de valgte filtyper.
 default-apps-settings-opened = Windows-indstillinger er åbne: vælg Text³ for de filtyper, den skal åbne.
 default-apps-failed = Standardapps kunne ikke ændres: { $reason }

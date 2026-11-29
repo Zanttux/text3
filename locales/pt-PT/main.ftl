@@ -192,7 +192,7 @@ json-reason-unexpected-end-of-input = fim inesperado da entrada
 json-reason-too-deeply-nested-to-format = aninhamento demasiado profundo para formatar
 tools-compare = Comparar com…
 compare-need-two = Abra outro separador para comparar.
-compare-pick-title = Comparar { $name } com
+compare-pick-placeholder = Comparar { $name } com
 compare-count = { $count ->
     [0] Sem diferenças
     [one] 1 alteração
@@ -562,6 +562,7 @@ default-apps-apply = Tornar o Text³ predefinido
 default-apps-open-settings = Abrir Definições do Windows
 default-apps-not-now = Agora não
 default-apps-close = Fechar
+window-close = Fechar
 default-apps-done = O Text³ abre agora os tipos de ficheiro escolhidos.
 default-apps-settings-opened = As Definições do Windows estão abertas: escolha o Text³ para os tipos de ficheiro que deve abrir.
 default-apps-failed = Não foi possível alterar as aplicações predefinidas: { $reason }

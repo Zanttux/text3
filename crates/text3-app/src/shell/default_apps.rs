@@ -49,7 +49,7 @@ impl Shell {
     }
 
     /// Answering in any way (even closing) counts as asked.
-    fn mark_default_apps_asked(&mut self) {
+    pub(super) fn mark_default_apps_asked(&mut self) {
         if !self.settings.default_apps_asked {
             self.settings.default_apps_asked = true;
             self.save_settings();
@@ -86,13 +86,16 @@ impl Shell {
         let mut open = true;
         let mut apply = false;
         let mut dismiss = false;
-        egui::Window::new(title)
-            .id(egui::Id::unique("text3-default-apps"))
-            .open(&mut open)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
-            .show(ctx, |ui| {
+        let window_close = l("window-close");
+        let (_, shown) = crate::floating::window(
+            ctx,
+            "text3-default-apps",
+            &title,
+            crate::floating::NOTICE,
+            &mut open,
+            &window_close,
+            true,
+            |ui| {
                 ui.set_max_width(460.0);
                 ui.label(body);
                 ui.add_space(8.0);
@@ -136,7 +139,8 @@ impl Shell {
                         dismiss = true;
                     }
                 });
-            });
+            },
+        );
         if apply {
             let groups: Vec<Group> = Group::ALL
                 .into_iter()
@@ -160,8 +164,10 @@ impl Shell {
             });
             self.mark_default_apps_asked();
         }
+        self.note_floating(super::Floating::DefaultApps, shown);
         if dismiss || !open {
             self.mark_default_apps_asked();
+            self.focus_active();
         } else {
             self.default_apps = Some(state);
         }
@@ -292,7 +298,9 @@ mod tests {
             "unticked"
         );
         assert!(!h.shell.settings.default_apps_asked, "not answered yet");
-        h.click("Close window");
+        // The window's × (#192).
+        let close = h.shell.t("window-close", &[]);
+        h.click(&close);
         assert!(h.shell.default_apps.is_none());
         assert!(h.shell.settings.default_apps_asked);
     }

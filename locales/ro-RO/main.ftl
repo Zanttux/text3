@@ -192,7 +192,7 @@ json-reason-unexpected-end-of-input = sfârșit neașteptat al intrării
 json-reason-too-deeply-nested-to-format = imbricare prea adâncă pentru formatare
 tools-compare = Compară cu…
 compare-need-two = Deschideți altă filă pentru comparare.
-compare-pick-title = Compară { $name } cu
+compare-pick-placeholder = Compară { $name } cu
 compare-count = { $count ->
     [0] Nicio diferență
     [one] 1 modificare
@@ -563,6 +563,7 @@ default-apps-apply = Fă din Text³ aplicația implicită
 default-apps-open-settings = Deschide Setările Windows
 default-apps-not-now = Nu acum
 default-apps-close = Închide
+window-close = Închide
 default-apps-done = Text³ deschide acum tipurile de fișiere alese.
 default-apps-settings-opened = Setările Windows sunt deschise: alege Text³ pentru tipurile de fișiere pe care trebuie să le deschidă.
 default-apps-failed = Aplicațiile implicite nu au putut fi schimbate: { $reason }

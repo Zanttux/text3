@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = 입력이 예기치 않게 끝남
 json-reason-too-deeply-nested-to-format = 중첩이 너무 깊어 서식을 지정할 수 없음
 tools-compare = 비교 대상…
 compare-need-two = 비교할 다른 탭을 여십시오.
-compare-pick-title = { $name }과(와) 비교할 대상
+compare-pick-placeholder = { $name }과(와) 비교할 대상
 compare-count = { $count ->
     [0] 차이 없음
    *[other] 변경 사항 { $count }개
@@ -514,6 +514,7 @@ default-apps-apply = Text³ 앱을 기본으로 설정
 default-apps-open-settings = Windows 설정 열기
 default-apps-not-now = 나중에
 default-apps-close = 닫기
+window-close = 닫기
 default-apps-done = 이제 Text³ 앱이 선택한 파일 형식을 엽니다.
 default-apps-settings-opened = Windows 설정이 열려 있습니다. Text³ 앱이 열어야 할 파일 형식에 Text³ 앱을 선택하세요.
 default-apps-failed = 기본 앱을 바꾸지 못했습니다: { $reason }

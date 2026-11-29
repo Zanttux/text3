@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = 輸入意外結束
 json-reason-too-deeply-nested-to-format = 巢狀層級過深，無法格式化
 tools-compare = 比較…
 compare-need-two = 請打開另一個標籤頁進行比較。
-compare-pick-title = 將「{ $name }」與以下項目比較
+compare-pick-placeholder = 將「{ $name }」與以下項目比較
 compare-count = { $count ->
     [0] 沒有差異
    *[other] { $count } 處變更
@@ -514,6 +514,7 @@ default-apps-apply = 將 Text³ 設為預設
 default-apps-open-settings = 開啟 Windows 設定
 default-apps-not-now = 以後再說
 default-apps-close = 關閉
+window-close = 關閉
 default-apps-done = Text³ 現在會開啟所選的檔案類型。
 default-apps-settings-opened = Windows 設定已開啟：請為 Text³ 應開啟的檔案類型選擇 Text³。
 default-apps-failed = 無法變更預設 App：{ $reason }
