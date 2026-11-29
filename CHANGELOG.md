@@ -4,6 +4,51 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Markdown
+- Edit › Markdown formats Markdown source: Bold (Cmd/Ctrl+B), Italic
+  (Cmd/Ctrl+I), Inline Code (Cmd/Ctrl+E), Link (Cmd/Ctrl+K: `[text]()`
+  with the caret ready for the address), Heading (cycles # → ## → ### →
+  none), Bulleted, Numbered and Task List, and Quote. Running a command
+  again removes its formatting; a caret in a word formats the word; list
+  commands replace another list marker; one undo step, also with several
+  cursors. In other files the shortcuts do nothing.
+
+### Editing
+- Insert Text or Numbers… (Edit › Multiple Cursors), like Notepad++'s
+  Column Editor: puts the same text, or a number sequence, at every
+  cursor in one step. `1` counts 1, 2, 3; `10+5` and `10-1` set the step;
+  `001` keeps three digits; `0x0A` and `0b01` count in hexadecimal and
+  binary; start with an apostrophe to insert a number as text. A line
+  under the field shows what will be inserted, or why not.
+
+### Fonts
+- The interface uses your system's font (SF Pro, Segoe UI, Noto Sans or
+  Cantarell) (#185). Japanese, Korean and Chinese interfaces use the
+  system's font for that language from the first frame, with that
+  language's character forms, and open faster.
+
+### Settings
+- The editor font list has a filter field (#198): type part of a name
+  (case and spaces ignored), move with the arrow keys and press Return.
+  Escape closes the list without closing Settings.
+- Explanations under hot exit, local history and update checks are shown
+  below each setting instead of only on hover, and screen readers read
+  them (#190). Appearance has one Theme list: Match system, Light, Dark,
+  High contrast and the bundled and your own themes, with an Open Themes
+  Folder button. Match system follows the system's high-contrast setting
+  (Windows high contrast; macOS Increase contrast and GTK high-contrast
+  themes in dark mode).
+
+### Releases
+- Every release includes a software bill of materials (CycloneDX JSON)
+  for each platform, and its notes list the changes from this file.
+
+### Wording
+- Interface text follows one style (#196): curly quotes and apostrophes,
+  "Compare with Tab…" next to "Compare with File…", no space before the
+  percent sign, no repository path in Settings. CI checks the English
+  strings for these rules and menu items for Title Case.
+
 ### Windows
 - Settings, About, Local History, the replace preview, the encoding
   chooser and the default-apps offer share one window style (#192): a
@@ -101,6 +146,10 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   docs/UX.md.
 
 ### Performance
+- Speed and memory over time (#179): the large-file measurements of every
+  CI run on main are collected per commit (`scripts/bench/history.py`)
+  and drawn in docs/PERFORMANCE.md. The website shows the comparison with
+  other editors.
 - Opening a file takes about half the memory it did: a 100 MB file
   peaked at 420 MiB and now at 221 MiB on macOS, and opens slightly
   faster. The text is decoded into the editor's buffer while the file

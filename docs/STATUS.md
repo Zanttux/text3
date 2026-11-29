@@ -31,6 +31,67 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Batch merge (process, 2026-11-29): the main ruleset requires branches
+  to be up to date, so each merge restarted CI on every other open pull
+  request (about 25 minutes each). Reviewed, green slices are now merged
+  together in one batch pull request (one commit per slice in its branch,
+  one CI run); the single pull requests are closed with a link to it.
+- Markdown formatting commands (roadmap Could): `text3_core::markdown_edit`
+  (toggle_wrap with `**`/`__`, `*`/`_` and bold+italic, link without
+  placeholder text, heading cycle, line prefixes; tests),
+  `Command::Markdown(MdCmd)` (recorded in macros), Edit › Markdown
+  submenu (9 items), shortcuts Mod+B/I/E/K, enabled in Markdown source
+  only and never while a text field has focus; heading level announced in
+  the status bar. G1 designer review: approve with changes, all done.
+- Column Editor (roadmap Should): `text3_tools::sequence` (values,
+  expand, literal `'`, minimum width, hex case, range errors; tests),
+  `selection::insert_each` + `Editor::insert_at_cursors` (one undo
+  step), `MenuAction::InsertAtCursors` in Multiple Cursors (no shortcut),
+  palette input with a live note (AccessKit description; test). G1
+  designer review: approve with changes, all done except palette keyword
+  search ("column"), which the palette does not have.
+- Font list filter (#198): `font_picker` (filter field with focus, list
+  order kept, highlight with Up/Down/Return, Escape consumed, "No matching
+  fonts", AccessKit name and match count; tests). Download sizes measured
+  and recorded in docs/FONTS.md; all six bundled fonts kept (1.6 MB below
+  the 18 MB budget). G1 designer review: approve with changes, all done.
+- Interface font (#185): `fonts::ui_face`/`cjk_face` (fixed paths,
+  memory-mapped via `text3_platform::map_file`), installed with the
+  editor font in one place; eframe's fallback off, egui_system_font_provider
+  installed with the UI language; CJK y-offset 0.2 (screenshot-checked on
+  macOS). Measured (BENCHMARKS.md): en unchanged, ja first frame 135 → 122 ms.
+  Test: glyph coverage per locale. G1 designer review: approve with
+  changes, all done (mmap, synchronous, no document scan, locale provider,
+  one font install). Not checked: Windows/Linux rendering and offsets.
+- Performance history (#179): `scripts/bench/history.py` merges CI
+  `workloads-<os>` artifacts of main into bench/results/history.json
+  (medians per commit and system, survives artifact expiry); report.py
+  draws five trend charts; the hand-written PERFORMANCE.md notes moved into
+  the results file so regeneration keeps them; website "Fast and light"
+  section with the comparison chart. Still open in #179: comparisons with
+  other editors on Windows and Linux (throwaway CI runners).
+- Settings (#190): `setting_detail` rows (muted, wrapped, AccessKit
+  description; test); Appearance one Theme radio list in a scrolling pane,
+  Open Themes Folder (creates the folder; NSWorkspace, explorer.exe or
+  xdg-open; failures in the status bar); `text3_platform::high_contrast`
+  (SPI_GETHIGHCONTRAST, accessibilityDisplayShouldIncreaseContrast,
+  GTK_THEME) read at start, on focus regain and system theme change, which
+  also reload user themes while Appearance is open. G1 designer review:
+  approve with changes, all done; a light high-contrast palette is #246.
+  Not checked on screen: Windows high contrast, de/fi wrapping at 200 %.
+- Release SBOM and notes: `scripts/sbom.py` (CycloneDX 1.5 from cargo
+  metadata per target, no new tools) called by scripts/package.py with a
+  .sha256; `scripts/release-notes.py` feeds the publish job's notes from
+  CHANGELOG.md (tag section required, nightly falls back). The Linux
+  desktop entry and icons were already in the .deb (STATUS item was stale).
+- Release preparation: packages, SBOM, release notes from CHANGELOG,
+  Linux .deb with desktop entry and icons exist; Windows signing waits for
+  SignPath (#174).
+- UI wording lint (#196): en-US check in text3-i18n tests (straight
+  quotes outside placeables, shortcut and path text, space before %) and
+  a Title Case test over every menu label; en-US fixed. Parentheses in
+  "LF (Unix/macOS)" kept (descriptive, approved in #188). Other locales'
+  quotes are left to their own typography.
 - Change fragments (process, 2026-11-29): parallel pull requests all
   edited the top of CHANGELOG.md and docs/STATUS.md and conflicted after
   every merge (branch protection then needs a rebase and a new CI run).
