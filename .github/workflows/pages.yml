@@ -1,8 +1,8 @@
 name: Website
 
 # Publishes website/ (plus the screenshots and icon from docs/ and assets/)
-# to GitHub Pages: https://zanttux.github.io/text3/ (the old /Sanain/
-# address does not redirect)
+# to GitHub Pages: https://zanttux.github.io/text3/ (the address
+# of the earlier repository name does not redirect)
 on:
   workflow_dispatch:
   push:

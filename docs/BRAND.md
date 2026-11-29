@@ -2,8 +2,7 @@
 
 Public name **Text³** (U+00B3 SUPERSCRIPT THREE), spoken "Text Cubed".
 ASCII technical name `text3` for paths, the CLI, package identifiers and
-URLs. Formerly Sanain (D04/D20, superseded by D27); historical release
-names and changelog entries keep the old name. Positioning: a native,
+URLs (D27, D32). Positioning: a native,
 free, open-source editor for everyday text and technical files. No
 slogan, no three-part taglines, no generic AI marketing, no national
 symbols. Never imply official Notepad++ affiliation. Avoid unverified
@@ -31,7 +30,7 @@ rotation, recolouring or cropped ears.
 The SVG masters are flat-fill vector traces of the approved reference
 (scripts/brand-trace.py: vtracer, colours snapped to the artwork's own
 palette, incidental shading flattened, no embedded raster). They are draft
-masters until a designer reviews them (docs/REBRAND.md). Every raster in
+masters until a designer reviews them. Every raster in
 `packaging/`, `website/` and `assets/brand/` is rendered from them by
 `scripts/make-icons.py`.
 

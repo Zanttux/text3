@@ -27,7 +27,7 @@ fn main() {
   <key>CFBundleName</key><string>Text³</string>
   <key>CFBundleDisplayName</key><string>Text³</string>
   <key>CFBundleIdentifier</key><string>io.github.zanttux.sanain</string>
-  <!-- Bundle id kept from Sanain on purpose (docs/REBRAND.md). -->
+  <!-- Bundle id kept from earlier versions on purpose (docs/COMPATIBILITY.md). -->
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>{version}</string>
   <key>NSHighResolutionCapable</key><true/>

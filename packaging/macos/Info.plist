@@ -5,7 +5,7 @@
   <key>CFBundleName</key><string>Text³</string>
   <key>CFBundleDisplayName</key><string>Text³</string>
   <key>CFBundleIdentifier</key><string>io.github.zanttux.sanain</string>
-  <!-- Kept from Sanain so upgrades keep Launch Services and privacy grants (docs/REBRAND.md). -->
+  <!-- Kept from earlier versions so upgrades keep Launch Services and privacy grants (docs/COMPATIBILITY.md). -->
   <key>CFBundleExecutable</key><string>text3</string>
   <key>CFBundleIconFile</key><string>text3</string>
   <key>CFBundlePackageType</key><string>APPL</string>

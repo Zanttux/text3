@@ -9,8 +9,8 @@
 //!   Explorer context menu of every file and an "Open with" entry, written
 //!   with `reg.exe`, plus the ProgID and capabilities that list Text³ in
 //!   Settings › Default apps ([`crate::defaults::windows_reg_commands`]).
-//! - Both `--register` and `--unregister` also remove what Sanain (the
-//!   name before Text³) registered, so no stale "Edit with Sanain" entry
+//! - Both `--register` and `--unregister` also remove what earlier
+//!   versions registered under the previous name, so no stale entry
 //!   pointing at a removed program is left behind.
 //! - macOS: nothing to register; Info.plist declares the document types and
 //!   text3-platform handles Finder's open events (ADR 0003).
@@ -24,7 +24,7 @@ pub const DESKTOP_FILE: &str = "io.github.zanttux.text3.desktop";
 pub const ICON_NAME: &str = "io.github.zanttux.text3";
 const ICON_PNG: &[u8] = include_bytes!("../../../packaging/icons/text3-256.png");
 
-/// Desktop entry and icon name written by Sanain before the rename.
+/// Desktop entry and icon name written by earlier versions.
 pub const LEGACY_DESKTOP_FILE: &str = "io.github.zanttux.Sanain.desktop";
 pub const LEGACY_ICON_NAME: &str = "io.github.zanttux.Sanain";
 
@@ -138,7 +138,7 @@ pub fn unregister_freedesktop(apps: Option<PathBuf>) -> std::io::Result<bool> {
     }
 }
 
-/// Remove Sanain's desktop entry and icon; returns whether the entry existed.
+/// Remove the earlier versions' desktop entry and icon; returns whether the entry existed.
 fn remove_legacy_freedesktop(apps: &Path) -> bool {
     if let Some(icon) = icon_path(apps, LEGACY_ICON_NAME) {
         let _ = std::fs::remove_file(icon);
@@ -177,14 +177,14 @@ pub fn plain_path(p: &Path) -> PathBuf {
     }
 }
 
-/// Keys Sanain wrote before the rename; removed by register and unregister.
+/// Keys earlier versions wrote; removed by register and unregister.
 pub const LEGACY_WINDOWS_KEYS: [&str; 2] = [
     r"HKCU\Software\Classes\*\shell\Sanain",
     r"HKCU\Software\Classes\Applications\sanain.exe",
 ];
 
 /// `reg.exe` argument lists that register (`true`) or remove the Windows
-/// per-user keys for `exe`. Both also delete Sanain's old keys.
+/// per-user keys for `exe`. Both also delete the earlier versions' keys.
 pub fn windows_reg_commands(exe: &Path, register: bool) -> Vec<Vec<String>> {
     let exe = exe.to_string_lossy().into_owned();
     let name = Path::new(&exe).file_name().map_or_else(
@@ -293,9 +293,9 @@ mod tests {
         );
     }
 
-    /// Sanain's old entry and icon go away on register and on unregister.
+    /// The earlier entry and icon go away on register and on unregister.
     #[test]
-    fn freedesktop_removes_the_sanain_entry() {
+    fn freedesktop_removes_the_earlier_entry() {
         let d = tempfile::tempdir().unwrap();
         let apps = d.path().join("applications");
         let old_icon = d
@@ -316,7 +316,7 @@ mod tests {
         plant();
         assert!(
             unregister_freedesktop(Some(apps.clone())).unwrap(),
-            "only the Sanain entry: still reported as removed"
+            "only the earlier entry: still reported as removed"
         );
         assert!(!apps.join(LEGACY_DESKTOP_FILE).exists());
         assert!(!old_icon.exists());

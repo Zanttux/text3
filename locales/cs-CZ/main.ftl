@@ -629,7 +629,7 @@ status-indent-choose = Nastavení odsazení
 a11y-settings-sections = Oddíly nastavení
 a11y-tab-strip = Otevřené soubory
 a11y-tab-unsaved = { $name }, neuložené změny
-migration-copied = Nastavení a data ze Sanain byla zkopírována do Text³. Složky Sanain zůstaly beze změny.
+migration-copied = Nastavení a data z dřívější verze byla zkopírována do Text³. Původní složky zůstaly beze změny.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

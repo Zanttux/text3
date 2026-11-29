@@ -13,13 +13,8 @@ use std::time::Duration;
 /// pre-releases out of it, and every release so far is a pre-release, so
 /// it answered 404 ("no releases") forever.
 pub const RELEASES_API: &str = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30";
-/// Release pages we are willing to send the user to: the repository's
-/// current name and its name before the Text³ rename (GitHub redirects
-/// the old URLs, and older API answers may still use them).
-const RELEASE_PAGE_PREFIXES: [&str; 2] = [
-    "https://github.com/Zanttux/text3/releases/",
-    "https://github.com/Zanttux/Sanain/releases/",
-];
+/// Release pages we are willing to send the user to.
+const RELEASE_PAGE_PREFIXES: [&str; 1] = ["https://github.com/Zanttux/text3/releases/"];
 const MAX_RESPONSE: u64 = 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -263,19 +258,6 @@ mod tests {
         );
     }
 
-    /// Pages under the name before the rename (Zanttux/Text³) still work.
-    #[test]
-    fn accepts_release_pages_of_the_old_sanain_repository() {
-        let json = r#"{"tag_name":"v0.2.1","html_url":"https://github.com/Zanttux/Sanain/releases/tag/v0.2.1"}"#;
-        let r = parse_release(json).unwrap();
-        assert_eq!(
-            r.page,
-            "https://github.com/Zanttux/Sanain/releases/tag/v0.2.1"
-        );
-        let list = format!("[{json}]");
-        assert_eq!(parse_releases(&list).unwrap().unwrap().tag, "v0.2.1");
-    }
-
     #[test]
     fn rejects_unexpected_or_hostile_responses() {
         for json in [
@@ -283,8 +265,7 @@ mod tests {
             "[]",
             r#"{"tag_name":"v1.0.0"}"#,
             r#"{"tag_name":"v1.0.0","html_url":"https://evil.example/releases/x"}"#,
-            r#"{"tag_name":"v1.0.0","html_url":"https://github.com/Zanttux/Sanain/releases/x\" onclick"}"#,
-            r#"{"tag_name":"latest","html_url":"https://github.com/Zanttux/Sanain/releases/x"}"#,
+            r#"{"tag_name":"latest","html_url":"https://github.com/Zanttux/text3/releases/x"}"#,
             r#"{"tag_name":"v1.0.0","html_url":"https://github.com/Zanttux/text3/releases/x\" onclick"}"#,
             r#"{"tag_name":"v1.0.0","html_url":"https://github.com/Zanttux/text3-evil/releases/x"}"#,
         ] {

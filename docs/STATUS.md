@@ -31,6 +31,22 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Previous name removed from everything users read (#232, D32): README,
+  website, privacy note, changelog and docs no longer name it;
+  docs/REBRAND.md became docs/COMPATIBILITY.md (only the identifiers
+  kept for upgrades, pointing at the code). App: the first-start
+  migration message says "an earlier version" (26 locales, machine
+  translations, D24); crash recovery now writes `*.text3-recovery`
+  files and the migration marker is `migrated-to-text3` (older files
+  are still read and replaced). Packages no longer install the old
+  command alias. Kept (no UI shows them): macOS bundle id, old file
+  headers, folder names, registry keys, environment aliases. Still
+  open: old GitHub releases v0.1.0–v0.2.1 (titles and files carry the
+  old name), issue/PR texts and commit messages — owner choice, since
+  deleting releases or rewriting history cannot be undone.
+- #216 (Page keys in read-only views) paused on branch
+  feat/page-keys-readonly-216: helper written, G1 review done (approve
+  with changes), not wired yet.
 - Opening a file needs about its own size in memory (#220): the editor
   builds its rope while the file is read (`text3_io::load_into`, strict
   streaming UTF-8 decoder; UTF-16 files still decode whole). macOS, 5
@@ -267,17 +283,12 @@ reading of document text not yet verified by a person.
 Windows and Linux: automated tests and builds only (CI); the GUI has not
 been run on them.
 
-## Name availability (2026-11-25, automated lookups; historical, name was Sanain)
-crates.io `sanain*`: free. GitHub user `sanain`: taken (repository must
-live under the owner account or another org name). RDAP: sanain.com
-registered; .org, .dev, .app, .io returned no registration. Trademark
-registers (EUIPO, PRH, USPTO, WIPO) not searched: needs owner or counsel.
-
 ## Rebrand to Text³ (2026-11-27)
 Owner approved the rename to Text³ (handoff package, D27) and the
 repository rename to Zanttux/text3. Branch `rebrand/text3`: assets,
-crate rename, branding, data-folder migration with Sanain compatibility,
-installer/DMG/website. Report, tests and rollback: docs/REBRAND.md.
+crate rename, branding, data-folder migration with compatibility for
+earlier versions, installer/DMG/website. What is kept for upgrades and
+rollback: docs/COMPATIBILITY.md.
 
 ## Owner decisions (2026-11-25)
 Approved: MPL-2.0, egui/eframe, public repository with delegated routine
@@ -289,11 +300,9 @@ Standing order: no questions to the owner (D19).
   (Apple Developer ID, Windows Authenticode) and a key for signing update
   manifests. Only the check-and-notify part is implemented.
 - Trademark and domain clearance for "Text³"/"text3" (EUIPO, PRH, USPTO,
-  WIPO) before any launch announcement (the Sanain search is moot after
-  the rename, D27).
-- Text³ rebrand cutover (docs/REBRAND.md): rename the repository to
-  Zanttux/text3 (approved 2026-11-27), then Pages, Actions and release
-  checks; final visual sign-off of the traced artwork and icons.
+  WIPO) before any launch announcement (D27).
+- Final visual sign-off of the traced artwork and icons (D27); the
+  repository is already renamed to Zanttux/text3.
 
 ## Repository settings (verified 2026-11-25)
 Squash merge only, branches deleted on merge, wiki off, discussions on.

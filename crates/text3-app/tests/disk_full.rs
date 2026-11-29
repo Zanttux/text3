@@ -1,6 +1,6 @@
 //! Disk-full drill on a real, nearly full filesystem.
 //!
-//! Gated by `TEXT3_FULL_DIR` (or the old `SANAIN_FULL_DIR`), which must point to a directory on a small
+//! Gated by `TEXT3_FULL_DIR` (or its earlier name), which must point to a directory on a small
 //! throwaway filesystem (a 1 MiB tmpfs on Linux CI, a small VHD on Windows,
 //! a small disk image on macOS; see docs/TESTING.md). Without it the test
 //! prints "skipped" and passes. The test fills the filesystem itself, leaves

@@ -2,7 +2,7 @@
 
 # Text³
 
-Text³ ("Text Cubed", formerly Sanain) is a native, open-source text editor
+Text³ ("Text Cubed") is a native, open-source text editor
 for everyday text, code, configuration files, Markdown and data, written in
 Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
 

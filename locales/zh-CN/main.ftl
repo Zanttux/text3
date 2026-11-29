@@ -557,7 +557,7 @@ status-indent-choose = 缩进设置
 a11y-settings-sections = 设置分区
 a11y-tab-strip = 打开的文件
 a11y-tab-unsaved = { $name }，有未保存的更改
-migration-copied = 已将 Sanain 的设置和数据复制到 Text³。Sanain 的文件夹未作更改。
+migration-copied = 已将早期版本的设置和数据复制到 Text³。旧文件夹未作更改。
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

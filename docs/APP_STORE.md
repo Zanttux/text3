@@ -8,7 +8,7 @@ support the project and get automatic updates.
 ## What differs from the free download
 | | Free download (Developer ID) | Mac App Store |
 |---|---|---|
-| Bundle id | `io.github.zanttux.sanain` (kept from Sanain: upgrades keep settings) | `io.github.zanttux.text3` (new store app) |
+| Bundle id | unchanged from earlier versions, so upgrades keep settings (`MAC_BUNDLE_ID`, docs/COMPATIBILITY.md) | `io.github.zanttux.text3` (new store app) |
 | Build | default features | `--features store` |
 | Updates | optional GitHub check (off by default) | the App Store; no update check, no network |
 | Sandbox | no | yes: files the user opens (open panel, Finder, drag and drop) |

@@ -280,8 +280,6 @@ def linux_deb(ver, arch, dist, notices):
         return path
     shutil.copy2(os.path.join(ROOT, "target", "release", "text3"), p("usr", "bin", "text3"))
     os.chmod(p("usr", "bin", "text3"), 0o755)
-    # Compatibility: the command's name before the rename.
-    os.symlink("text3", p("usr", "bin", "sanain"))
     for n in (16, 24, 32, 48, 64, 128, 256, 512):
         shutil.copy2(
             os.path.join(ROOT, "packaging", "icons", f"text3-{n}.png"),
@@ -321,8 +319,7 @@ def linux_deb(ver, arch, dist, notices):
             f"Installed-Size: {size_kb}\n"
             f"Depends: {depends}\n"
             "Section: editors\n"
-            # Rename from Sanain: installing text3 replaces the sanain package.
-            "Provides: sanain\n"
+            # Installing text3 replaces the earlier versions' package.
             "Conflicts: sanain\n"
             "Replaces: sanain\n"
             "Priority: optional\n"
@@ -363,9 +360,6 @@ def main():
         # Bundled editor fonts with their licences (#176); macOS has them in
         # the bundle (scripts/macos-bundle.sh).
         shutil.copytree(os.path.join(ROOT, "assets", "fonts"), os.path.join(stage, "fonts"))
-        if system == "linux":
-            # Compatibility: the command's name before the rename.
-            os.symlink("text3", os.path.join(stage, "sanain"))
 
     for doc in DOCS:
         shutil.copy2(os.path.join(ROOT, doc), os.path.join(stage, doc))

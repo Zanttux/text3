@@ -583,7 +583,7 @@ status-indent-choose = Indentation settings
 a11y-settings-sections = Settings sections
 a11y-tab-strip = Open files
 a11y-tab-unsaved = { $name }, unsaved changes
-migration-copied = Settings and data from Sanain were copied to Text³. The Sanain folders were left unchanged.
+migration-copied = Settings and data from an earlier version were copied to Text³. The old folders were left unchanged.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

@@ -22,7 +22,7 @@ T = {
         "desc": "Text³ is a free, open-source text editor for text, code, Markdown and data. It runs natively and works offline.",
         "nav": ["Philosophy", "Features", "Download", "Privacy", "About"],
         "hero_h": "A native, open-source text editor",
-        "hero_sub": "For everyday text, code, configuration files, Markdown and data. Formerly called Sanain.",
+        "hero_sub": "For everyday text, code, configuration files, Markdown and data.",
         "cta": "Download the nightly build", "src": "Source on GitHub",
         "cta_note": f"Pre-alpha, version {VERSION}. Free for everyone, every feature included.",
         "phil_h": "Philosophy",

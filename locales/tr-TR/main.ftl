@@ -581,7 +581,7 @@ status-indent-choose = Girinti ayarları
 a11y-settings-sections = Ayar bölümleri
 a11y-tab-strip = Açık dosyalar
 a11y-tab-unsaved = { $name }, kaydedilmemiş değişiklikler
-migration-copied = Sanain ayarları ve verileri Text³ uygulamasına kopyalandı. Sanain klasörleri değiştirilmedi.
+migration-copied = Önceki bir sürümün ayarları ve verileri Text³ uygulamasına kopyalandı. Eski klasörler değiştirilmedi.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

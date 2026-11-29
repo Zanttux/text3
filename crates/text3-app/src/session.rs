@@ -1,7 +1,7 @@
 //! The list of open files, restored on the next launch.
 //!
-//! Format (UTF-8 text): first line `text3-session 1` (or `sanain-session
-//! 1`, written before the rename), then `active=N` and
+//! Format (UTF-8 text): first line `text3-session 1` (or the
+//! earlier versions' header, [`LEGACY_HEADER`]), then `active=N` and
 //! one line per tab in order: `path=...` for a file, `untitled=ID` for an
 //! untitled tab kept by hot exit (its text is recovery snapshot `ID`).
 //! A tab line may be followed by `recovery=ID` (a file tab's unsaved edits
@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use crate::panes::{Direction, GroupLayout, Layout};
 
 const HEADER: &str = "text3-session 1";
-/// The header before the rename to Text³ (docs/REBRAND.md).
+/// The header written by earlier versions (docs/COMPATIBILITY.md).
 const LEGACY_HEADER: &str = "sanain-session 1";
 
 /// One tab of a session.
@@ -277,7 +277,7 @@ impl Session {
 mod tests {
     use super::*;
 
-    /// Written as Text³; files from Sanain are still read (docs/REBRAND.md).
+    /// Written as Text³; files from earlier versions are still read (docs/COMPATIBILITY.md).
     #[test]
     fn header_new_and_legacy() {
         let s = Session::of_paths(["/a.txt".into()]);

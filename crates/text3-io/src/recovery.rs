@@ -6,7 +6,7 @@
 //! user text in plain form; they are not encrypted.
 //!
 //! File layout (all integers little-endian):
-//! `magic "SANAINRC"` · `u32 version` · `u32 header_len` · header ·
+//! `magic "TEXT3RCV"` · `u32 version` · `u32 header_len` · header ·
 //! `u64 text_len` · text (UTF-8) · `u64 FNV-1a of everything before`.
 //! The header is UTF-8 `key=value` lines: `encoding`, optional `path`,
 //! `saved` (Unix seconds) and, for a file-backed buffer, the disk state its
@@ -28,9 +28,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::encoding::TextEncoding;
 use crate::file::{Fingerprint, fnv1a, write_atomic};
 
-const MAGIC: &[u8; 8] = b"SANAINRC";
+const MAGIC: &[u8; 8] = b"TEXT3RCV";
 const VERSION: u32 = 1;
-const EXTENSION: &str = "sanain-recovery";
+const EXTENSION: &str = "text3-recovery";
+/// Magic and file extension written by earlier versions (same layout).
+/// Their snapshots are read; the next write or removal of the same buffer
+/// deletes the old file (docs/COMPATIBILITY.md).
+const LEGACY_MAGIC: &[u8; 8] = b"SANAINRC";
+const LEGACY_EXTENSION: &str = "sanain-recovery";
 /// Refuse to read absurdly large or hostile files.
 const MAX_FILE: u64 = 1 << 32;
 /// Largest text a snapshot holds (bytes of UTF-8), leaving room for the
@@ -189,7 +194,7 @@ impl RecoveryStore {
         Self::platform_dir("text3")
     }
 
-    /// Where Sanain kept crash recovery before the rename to Text³ (its
+    /// Where earlier versions kept crash recovery (its
     /// parent folder also holds the session and local history).
     pub fn legacy_default_dir() -> Option<PathBuf> {
         Self::platform_dir(if cfg!(any(target_os = "macos", windows)) {
@@ -242,6 +247,17 @@ impl RecoveryStore {
         self.dir.join(format!("{id}.{EXTENSION}"))
     }
 
+    fn legacy_file_for(&self, id: &str) -> PathBuf {
+        self.dir.join(format!("{id}.{LEGACY_EXTENSION}"))
+    }
+
+    fn remove_legacy(&self, id: &str) -> io::Result<()> {
+        match fs::remove_file(self.legacy_file_for(id)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     /// Write a snapshot atomically: a crash mid-write leaves the previous
     /// snapshot (or none) in place, never a partial one. Text over
     /// [`MAX_TEXT`] is refused with `InvalidInput`.
@@ -260,14 +276,15 @@ impl RecoveryStore {
         };
         #[cfg(not(unix))]
         let perms = None;
-        write_atomic(&self.file_for(id), &bytes, perms).map(|_| ())
+        write_atomic(&self.file_for(id), &bytes, perms)?;
+        self.remove_legacy(id)
     }
 
     /// Remove a snapshot. Missing snapshots are not an error.
     pub fn remove(&self, id: &str) -> io::Result<()> {
         match fs::remove_file(self.file_for(id)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
-            _ => Ok(()),
+            _ => self.remove_legacy(id),
         }
     }
 
@@ -275,7 +292,10 @@ impl RecoveryStore {
     /// time, owner and content): a newer write by anyone is kept. Returns
     /// whether it was removed (a missing file counts as removed).
     pub fn remove_if_unchanged(&self, expected: &Entry) -> io::Result<bool> {
-        let file = self.file_for(&expected.id);
+        let mut file = self.file_for(&expected.id);
+        if !file.exists() {
+            file = self.legacy_file_for(&expected.id);
+        }
         match read_file(&file) {
             Ok((saved, owner, snapshot))
                 if saved == expected.saved
@@ -296,12 +316,18 @@ impl RecoveryStore {
         let mut out = Vec::new();
         for item in fs::read_dir(&self.dir)? {
             let path = item?.path();
-            if path.extension().and_then(|e| e.to_str()) != Some(EXTENSION) {
-                continue;
-            }
+            let legacy = match path.extension().and_then(|e| e.to_str()) {
+                Some(EXTENSION) => false,
+                Some(LEGACY_EXTENSION) => true,
+                _ => continue,
+            };
             let Some(id) = path.file_stem().and_then(|s| s.to_str()).map(str::to_owned) else {
                 continue;
             };
+            // A newer snapshot of the same buffer wins over an old file.
+            if legacy && self.file_for(&id).exists() {
+                continue;
+            }
             out.push(read_file(&path).map(|(saved, owner, snapshot)| Entry {
                 id,
                 saved,
@@ -394,7 +420,10 @@ fn decode_owned(bytes: &[u8]) -> Result<Decoded, &'static str> {
     if fnv1a(body) != u64::from_le_bytes(*sum) {
         return Err("checksum mismatch");
     }
-    let rest = body.strip_prefix(MAGIC).ok_or("not a recovery file")?;
+    let rest = body
+        .strip_prefix(MAGIC)
+        .or_else(|| body.strip_prefix(LEGACY_MAGIC))
+        .ok_or("not a recovery file")?;
     let (ver, rest) = rest.split_first_chunk::<4>().ok_or("truncated")?;
     if u32::from_le_bytes(*ver) != VERSION {
         return Err("unsupported version");
@@ -533,8 +562,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = RecoveryStore::open(dir.path()).unwrap();
         store.write("ok", &sample()).unwrap();
-        let bad = dir.path().join("bad.sanain-recovery");
-        fs::write(&bad, b"SANAINRC garbage").unwrap();
+        let bad = dir.path().join(format!("bad.{EXTENSION}"));
+        fs::write(&bad, [MAGIC.as_slice(), b" garbage"].concat()).unwrap();
         fs::write(dir.path().join("ignored.txt"), b"x").unwrap();
         let list = store.list().unwrap();
         assert_eq!(list.len(), 2);
@@ -654,6 +683,42 @@ mod tests {
         store.write("x", &sample()).unwrap();
         let mode = |p: &Path| fs::metadata(p).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode(store.dir()), 0o700);
-        assert_eq!(mode(&store.dir().join("x.sanain-recovery")), 0o600);
+        assert_eq!(mode(&store.dir().join(format!("x.{EXTENSION}"))), 0o600);
+    }
+
+    /// Snapshots from earlier versions are listed and restored; writing or
+    /// removing that buffer deletes the old file.
+    #[test]
+    fn earlier_snapshots_are_read_and_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path()).unwrap();
+        let mut old = encode_owned(&sample(), SystemTime::now(), None);
+        old[..8].copy_from_slice(LEGACY_MAGIC);
+        let sum = fnv1a(&old[..old.len() - 8]);
+        let n = old.len();
+        old[n - 8..].copy_from_slice(&sum.to_le_bytes());
+        let old_file = dir.path().join(format!("a.{LEGACY_EXTENSION}"));
+        fs::write(&old_file, &old).unwrap();
+        fs::write(dir.path().join(format!("b.{LEGACY_EXTENSION}")), &old).unwrap();
+
+        let list = store.list().unwrap();
+        assert_eq!(list.len(), 2);
+        assert!(
+            list.iter()
+                .all(|e| e.as_ref().unwrap().snapshot == sample())
+        );
+
+        store.write("a", &sample()).unwrap();
+        assert!(!old_file.exists());
+        assert!(dir.path().join(format!("a.{EXTENSION}")).exists());
+        let b = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .map(Result::unwrap)
+            .find(|e| e.id == "b")
+            .unwrap();
+        assert!(store.remove_if_unchanged(&b).unwrap());
+        assert_eq!(store.list().unwrap().len(), 1);
     }
 }

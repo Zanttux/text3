@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use crate::shellreg;
 
-/// `CFBundleIdentifier` in packaging/macos/Info.plist (kept from Sanain).
+/// `CFBundleIdentifier` in packaging/macos/Info.plist (kept from earlier versions, docs/COMPATIBILITY.md).
 pub const MAC_BUNDLE_ID: &str = "io.github.zanttux.sanain";
 
 /// Windows ProgID for documents Text³ opens.

@@ -629,7 +629,7 @@ status-indent-choose = Настройки отступов
 a11y-settings-sections = Разделы настроек
 a11y-tab-strip = Открытые файлы
 a11y-tab-unsaved = { $name }, есть несохранённые изменения
-migration-copied = Настройки и данные Sanain скопированы в Text³. Папки Sanain остались без изменений.
+migration-copied = Настройки и данные из предыдущей версии скопированы в Text³. Старые папки остались без изменений.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

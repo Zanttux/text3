@@ -581,7 +581,7 @@ status-indent-choose = Innrykksinnstillinger
 a11y-settings-sections = Innstillingsdeler
 a11y-tab-strip = Åpne filer
 a11y-tab-unsaved = { $name }, ulagrede endringer
-migration-copied = Innstillinger og data fra Sanain ble kopiert til Text³. Sanain-mappene ble ikke endret.
+migration-copied = Innstillinger og data fra en tidligere versjon ble kopiert til Text³. De gamle mappene ble ikke endret.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between

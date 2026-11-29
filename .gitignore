@@ -22,3 +22,4 @@ AuthKey_*
 /store/mas/*/screenshots/
 !/store/mas/en-US/screenshots/
 !/store/mas/fi/screenshots/
+__pycache__/

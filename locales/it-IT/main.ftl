@@ -581,7 +581,7 @@ status-indent-choose = Impostazioni di rientro
 a11y-settings-sections = Sezioni delle impostazioni
 a11y-tab-strip = File aperti
 a11y-tab-unsaved = { $name }, modifiche non salvate
-migration-copied = Impostazioni e dati di Sanain sono stati copiati in Text³. Le cartelle di Sanain non sono state modificate.
+migration-copied = Impostazioni e dati di una versione precedente sono stati copiati in Text³. Le vecchie cartelle non sono state modificate.
 
 # Character and word count (status bar)
 # How one thousand is written with digit grouping: the characters between
