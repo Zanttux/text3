@@ -76,6 +76,7 @@ window-next-tab = Próxima aba
 window-prev-tab = Aba anterior
 tab-close = Fechar aba
 tab-missing-on-disk = Não encontrado no disco
+tab-read-only = Somente leitura
 edit-find = Localizar…
 edit-find-next = Localizar próxima
 edit-find-prev = Localizar anterior
@@ -197,7 +198,6 @@ compare-count = { $count ->
     [many] { $count } alterações
    *[other] { $count } alterações
     }
-compare-close = Fechar comparação
 compare-to-left = Copiar esta alteração para a esquerda
 compare-to-right = Copiar esta alteração para a direita
 compare-stale = Um documento foi alterado durante a comparação. A comparação foi atualizada; tente novamente.
@@ -359,7 +359,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrar linhas
 log-bad-pattern = Padrão inválido
 log-follow = Acompanhar
-log-close = Fechar visualizador
 log-opened-large = { $name } é grande, então foi aberto como somente leitura no visualizador de logs.
 tab-pin = Fixar aba
 tab-unpin = Desafixar aba
@@ -637,6 +636,8 @@ status-position-choose = Ir para a linha
 a11y-settings-sections = Seções das configurações
 a11y-tab-strip = Arquivos abertos
 a11y-tab-unsaved = { $name }, alterações não salvas
+a11y-tab-log = { $name }, visualizador de log, somente leitura
+a11y-tab-compare = { $left } comparado com { $right }
 migration-copied = As configurações e os dados de uma versão anterior foram copiados para o Text³. As pastas antigas não foram alteradas.
 
 # Character and word count (status bar)

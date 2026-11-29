@@ -4,6 +4,18 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Log viewer and comparison
+- The log viewer and file comparison open in tabs of their own instead of
+  covering the current document (#187). The tab is named after the log
+  (with a padlock: read-only) or the two compared files ("a.txt ↔
+  b.txt"); several can be open, and opening the same log or pair again
+  switches to its tab. Close them like any tab (×, Close Tab); the Close
+  Viewer and Close Comparison buttons are gone, and Escape no longer
+  closes a comparison. A comparison opens next to its file and closes
+  with it. The status bar shows the log's encoding and line count or the
+  number of changes. Find in a log tab goes to the filter field; commands
+  that edit a document are disabled there.
+
 ### Status bar
 - Click Ln/Col to go to a line (#194). The indentation item opens a menu
   for the current file: indent using spaces or tabs, tab width 2, 4 or 8,

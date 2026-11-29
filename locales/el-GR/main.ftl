@@ -74,6 +74,7 @@ window-next-tab = Επόμενη καρτέλα
 window-prev-tab = Προηγούμενη καρτέλα
 tab-close = Κλείσιμο καρτέλας
 tab-missing-on-disk = Δεν βρέθηκε στον δίσκο
+tab-read-only = Μόνο για ανάγνωση
 edit-find = Εύρεση…
 edit-find-next = Εύρεση επόμενου
 edit-find-prev = Εύρεση προηγούμενου
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 αλλαγή
    *[other] { $count } αλλαγές
     }
-compare-close = Κλείσιμο σύγκρισης
 compare-to-left = Αντιγραφή αυτής της αλλαγής αριστερά
 compare-to-right = Αντιγραφή αυτής της αλλαγής δεξιά
 compare-stale = Ένα έγγραφο άλλαξε κατά τη σύγκριση. Η σύγκριση ανανεώθηκε· δοκιμάστε ξανά.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Φιλτράρισμα γραμμών
 log-bad-pattern = Μη έγκυρο μοτίβο
 log-follow = Παρακολούθηση
-log-close = Κλείσιμο προβολής
 log-opened-large = Το { $name } είναι μεγάλο, οπότε άνοιξε μόνο για ανάγνωση στην προβολή αρχείων καταγραφής.
 tab-pin = Καρφίτσωμα καρτέλας
 tab-unpin = Ξεκαρφίτσωμα καρτέλας
@@ -613,6 +612,8 @@ status-position-choose = Μετάβαση σε γραμμή
 a11y-settings-sections = Ενότητες ρυθμίσεων
 a11y-tab-strip = Ανοιχτά αρχεία
 a11y-tab-unsaved = { $name }, μη αποθηκευμένες αλλαγές
+a11y-tab-log = { $name }, προβολή αρχείου καταγραφής, μόνο για ανάγνωση
+a11y-tab-compare = { $left } σε σύγκριση με { $right }
 migration-copied = Οι ρυθμίσεις και τα δεδομένα από προηγούμενη έκδοση αντιγράφηκαν στο Text³. Οι παλιοί φάκελοι έμειναν αμετάβλητοι.
 
 # Character and word count (status bar)

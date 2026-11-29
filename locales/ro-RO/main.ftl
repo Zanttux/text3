@@ -76,6 +76,7 @@ window-next-tab = Fila următoare
 window-prev-tab = Fila anterioară
 tab-close = Închide fila
 tab-missing-on-disk = Nu a fost găsit pe disc
+tab-read-only = Doar citire
 edit-find = Caută…
 edit-find-next = Caută următorul
 edit-find-prev = Caută anteriorul
@@ -197,7 +198,6 @@ compare-count = { $count ->
     [few] { $count } modificări
    *[other] { $count } de modificări
     }
-compare-close = Închide compararea
 compare-to-left = Copiază această modificare în stânga
 compare-to-right = Copiază această modificare în dreapta
 compare-stale = Un document s-a modificat în timpul comparării. Compararea a fost reîmprospătată; încercați din nou.
@@ -359,7 +359,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrează liniile
 log-bad-pattern = Model nevalid
 log-follow = Urmărește
-log-close = Închide vizualizatorul
 log-opened-large = { $name } este mare, așa că a fost deschis doar în citire în vizualizatorul de jurnale.
 tab-pin = Fixează fila
 tab-unpin = Anulează fixarea filei
@@ -638,6 +637,8 @@ status-position-choose = Salt la linie
 a11y-settings-sections = Secțiuni de setări
 a11y-tab-strip = Fișiere deschise
 a11y-tab-unsaved = { $name }, modificări nesalvate
+a11y-tab-log = { $name }, vizualizator de jurnal, doar citire
+a11y-tab-compare = { $left } comparat cu { $right }
 migration-copied = Setările și datele dintr-o versiune anterioară au fost copiate în Text³. Folderele vechi au rămas neschimbate.
 
 # Character and word count (status bar)

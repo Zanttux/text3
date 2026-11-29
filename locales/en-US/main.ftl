@@ -73,6 +73,7 @@ window-next-tab = Next Tab
 window-prev-tab = Previous Tab
 tab-close = Close tab
 tab-missing-on-disk = Not found on disk
+tab-read-only = Read-only
 edit-find = Find…
 edit-find-next = Find Next
 edit-find-prev = Find Previous
@@ -191,7 +192,6 @@ compare-count = { $count ->
     [one] 1 change
    *[other] { $count } changes
     }
-compare-close = Close Comparison
 compare-to-left = Copy this change to the left
 compare-to-right = Copy this change to the right
 compare-stale = A document changed during the comparison. The comparison was refreshed; try again.
@@ -345,7 +345,6 @@ log-matches = { $count ->
 log-filter-hint = Filter lines
 log-bad-pattern = Invalid pattern
 log-follow = Follow
-log-close = Close Viewer
 log-opened-large = { $name } is large, so it opened read-only in the log viewer.
 tab-pin = Pin Tab
 tab-unpin = Unpin Tab
@@ -615,6 +614,8 @@ status-position-choose = Go to line
 a11y-settings-sections = Settings sections
 a11y-tab-strip = Open files
 a11y-tab-unsaved = { $name }, unsaved changes
+a11y-tab-log = { $name }, log viewer, read-only
+a11y-tab-compare = { $left } compared with { $right }
 migration-copied = Settings and data from an earlier version were copied to Text³. The old folders were left unchanged.
 
 # Character and word count (status bar)

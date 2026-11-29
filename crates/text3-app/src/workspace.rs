@@ -24,6 +24,9 @@ pub struct Tab {
     pub editor: Editor,
     /// Pinned tabs stay together at the front of the tab bar.
     pub pinned: bool,
+    /// A log viewer or comparison (#187): the shell draws it; its editor
+    /// stays empty and it is never saved, kept or recovered.
+    pub viewer: bool,
     recovery: Option<Recovery>,
     /// The snapshot this tab was restored from, now copied under its own
     /// id; a session written before the restart still names it.
@@ -159,10 +162,40 @@ impl Workspace {
             id,
             editor,
             pinned: false,
+            viewer: false,
             recovery,
             adopted: None,
         });
         self.tabs.len() - 1
+    }
+
+    /// Add a viewer tab (see [`Tab::viewer`]) right after tab `after`, or
+    /// at the end, and make it active. Returns its id. An untouched
+    /// untitled tab alone in the window gives way, as for a file.
+    pub fn add_viewer(&mut self, after: Option<usize>) -> TabId {
+        let mut after = after;
+        if self.tabs.len() == 1 && self.is_blank(0) && after != Some(0) {
+            self.tabs.clear();
+            after = None;
+        }
+        let id = self.next_id;
+        self.next_id += 1;
+        let at = after.map_or(self.tabs.len(), |i| (i + 1).min(self.tabs.len()));
+        // After the pinned group, which only pinned tabs join.
+        let at = at.max(self.pinned_count());
+        self.tabs.insert(
+            at,
+            Tab {
+                id,
+                editor: Editor::new(),
+                pinned: false,
+                viewer: true,
+                recovery: None,
+                adopted: None,
+            },
+        );
+        self.active = at;
+        id
     }
 
     /// Add a tab and make it active. An untouched untitled tab in front is
@@ -177,7 +210,10 @@ impl Workspace {
 
     fn is_blank(&self, i: usize) -> bool {
         let ed = &self.tabs[i].editor;
-        ed.file().is_none() && ed.document().len_chars() == 0 && !ed.document().can_undo()
+        !self.tabs[i].viewer
+            && ed.file().is_none()
+            && ed.document().len_chars() == 0
+            && !ed.document().can_undo()
     }
 
     pub fn new_tab(&mut self) -> usize {

@@ -348,7 +348,8 @@ pub struct Shell {
     /// Display state of split panes in slots 1 and up, per tab (slot 0
     /// uses `views`, like the single area).
     pane_views: HashMap<(usize, TabId), EditorView>,
-    log: Option<crate::logview::LogView>,
+    /// Log viewer tabs (#187), by their tab.
+    logs: HashMap<TabId, crate::logview::LogView>,
     /// For work started outside a frame (e.g. opening a file).
     ctx: egui::Context,
     /// While a split pane is drawn: its editor's accessible name, which
@@ -369,7 +370,8 @@ pub struct Shell {
     /// Result of the last Notepad++ shortcut import (text, is error).
     shortcut_import: Option<(String, bool)>,
     palette: Palette,
-    compare: Option<Compare>,
+    /// Comparison tabs (#187), by their tab.
+    compares: HashMap<TabId, Compare>,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -641,7 +643,7 @@ impl Shell {
             tab_indent: HashMap::new(),
             split: None,
             pane_views: HashMap::new(),
-            log: None,
+            logs: HashMap::new(),
             ctx: egui::Context::default(),
             pane_ax: None,
             refocus: false,
@@ -650,7 +652,7 @@ impl Shell {
             shortcut_moved: Vec::new(),
             shortcut_import: None,
             palette: Palette::default(),
-            compare: None,
+            compares: HashMap::new(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -778,7 +780,44 @@ impl Shell {
     }
 
     fn display_name(&self) -> String {
-        self.name_of(self.editor())
+        self.tab_title(self.ws.active())
+    }
+
+    /// A tab's title: the file name, or for a viewer tab (#187) the log's
+    /// file name or "left ↔ right".
+    fn tab_title(&self, tab: &text3_app::workspace::Tab) -> String {
+        if let Some(log) = self.logs.get(&tab.id) {
+            return file_label(&log.path);
+        }
+        if let Some(c) = self.compares.get(&tab.id) {
+            let (l, r) = self.compare_names(c);
+            return format!("{l} ↔ {r}");
+        }
+        self.name_of(&tab.editor)
+    }
+
+    /// The names of a comparison's two sides.
+    fn compare_names(&self, c: &Compare) -> (String, String) {
+        let name = |id: TabId| {
+            self.ws
+                .position(id)
+                .map(|i| self.name_of(&self.ws.tabs()[i].editor))
+                .unwrap_or_default()
+        };
+        let right = match &c.right {
+            Side::Tab(id) => name(*id),
+            Side::Text { label, .. } => label.clone(),
+        };
+        (name(c.left), right)
+    }
+
+    /// The log viewer in the active tab, if it is one.
+    fn active_log(&self) -> Option<&crate::logview::LogView> {
+        self.logs.get(&self.ws.active().id)
+    }
+
+    fn active_log_mut(&mut self) -> Option<&mut crate::logview::LogView> {
+        self.logs.get_mut(&self.ws.active().id)
     }
 
     fn focus_active(&mut self) {
@@ -928,12 +967,56 @@ impl Shell {
     }
 
     /// Put a tab's file path on the clipboard.
-    fn copy_path(&mut self, id: TabId) {
-        let Some(path) = self
-            .ws
+    /// The file a tab shows: its document's, or a log tab's log.
+    fn tab_path(&self, id: TabId) -> Option<std::path::PathBuf> {
+        if let Some(log) = self.logs.get(&id) {
+            return Some(log.path.clone());
+        }
+        self.ws
             .position(id)
             .and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()))
-        else {
+    }
+
+    /// Whether `action` works in a viewer tab (#187): file, window and app
+    /// commands; for a log also Find (its filter), Go to Line and the
+    /// path commands. Commands on the document are disabled.
+    fn viewer_allows(&self, action: MenuAction) -> bool {
+        use MenuAction as A;
+        let log = self.active_log().is_some();
+        match action {
+            A::New
+            | A::Open
+            | A::OpenRecent
+            | A::OpenLog
+            | A::SaveAll
+            | A::Quit
+            | A::CloseTab
+            | A::CloseOthers
+            | A::CloseAll
+            | A::ReopenTab
+            | A::NextTab
+            | A::PrevTab
+            | A::MoveTabLeft
+            | A::MoveTabRight
+            | A::Settings
+            | A::ZoomIn
+            | A::ZoomOut
+            | A::ZoomReset
+            | A::CommandPalette
+            | A::GotoAnything
+            | A::FindInFolder
+            | A::CheckUpdates
+            | A::ClearHistory
+            | A::FocusNextRegion
+            | A::FocusPrevRegion
+            | A::About => true,
+            A::Find | A::GoToLine | A::CopyPath | A::Reveal => log,
+            _ => false,
+        }
+    }
+
+    fn copy_path(&mut self, id: TabId) {
+        let Some(path) = self.tab_path(id) else {
             return;
         };
         let text = path.to_string_lossy().into_owned();
@@ -947,11 +1030,7 @@ impl Shell {
 
     /// Show a tab's file in the system file manager.
     fn reveal(&mut self, id: TabId) {
-        let Some(path) = self
-            .ws
-            .position(id)
-            .and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()))
-        else {
+        let Some(path) = self.tab_path(id) else {
             return;
         };
         // System programs by full path: a bare name is looked up in the
@@ -1158,6 +1237,19 @@ impl Shell {
                     self.csv_delimiter.remove(&id);
                     self.csv_grids.remove(&id);
                     self.trees.remove(&id);
+                    self.logs.remove(&id);
+                    self.compares.remove(&id);
+                    self.indent_override.remove(&id);
+                    // Comparisons of this tab close with it (#187).
+                    let gone: Vec<TabId> = self
+                        .compares
+                        .iter()
+                        .filter(|(_, c)| c.left == id || matches!(c.right, Side::Tab(r) if r == id))
+                        .map(|(&t, _)| t)
+                        .collect();
+                    for t in gone {
+                        self.proceed(Then::CloseTab(t), ctx);
+                    }
                 }
             }
             Then::Quit => {
@@ -1187,9 +1279,21 @@ impl Shell {
     const LARGE_FILE: u64 = 256 * 1024 * 1024;
 
     fn open_log(&mut self, path: &Path, ctx: &egui::Context) {
+        // Already open: switch to its tab, where it is.
+        let same = |a: &Path| {
+            a == path || matches!((a.canonicalize(), path.canonicalize()), (Ok(x), Ok(y)) if x == y)
+        };
+        if let Some((&id, _)) = self.logs.iter().find(|(_, l)| same(&l.path))
+            && let Some(i) = self.ws.position(id)
+        {
+            self.ws.activate(i);
+            self.status = None;
+            return;
+        }
         match crate::logview::LogView::open(path, ctx) {
             Ok(v) => {
-                self.log = Some(v);
+                let id = self.ws.add_viewer(None);
+                self.logs.insert(id, v);
                 self.status = None;
             }
             Err(e) => {
@@ -1213,7 +1317,7 @@ impl Shell {
     /// Open a large file in the log viewer and say why.
     pub fn open_large(&mut self, path: &Path, ctx: &egui::Context) {
         self.open_log(path, ctx);
-        if self.log.is_some() {
+        if self.active_log().is_some() {
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
@@ -2420,7 +2524,7 @@ impl Shell {
         use crate::palette::Mode;
         let target = match self.palette.mode {
             Mode::GoToLine => {
-                let lines = match &self.log {
+                let lines = match self.active_log() {
                     Some(log) => log.line_count() as i64,
                     None => self.editor().document().rope().len_lines() as i64,
                 };
@@ -2572,7 +2676,8 @@ impl Shell {
             }
             Mode::Commands => None,
         };
-        if let (Some((line, _)), Some(log)) = (target, &mut self.log)
+        let log_id = self.ws.active().id;
+        if let (Some((line, _)), Some(log)) = (target, self.logs.get_mut(&log_id))
             && self.palette.mode == Mode::GoToLine
         {
             log.jump = Some(line);
@@ -2722,7 +2827,7 @@ impl Shell {
 
     /// The Markdown outline side panel (View › Outline).
     fn outline_panel(&mut self, ui: &mut egui::Ui) {
-        if !self.outline_open || !Self::is_markdown(self.editor()) || self.log.is_some() {
+        if !self.outline_open || !Self::is_markdown(self.editor()) || self.ws.active().viewer {
             return;
         }
         let outline = self.outline();
@@ -3121,29 +3226,13 @@ impl Shell {
     /// Draw the structured view if enabled for the active tab.
     /// The log viewer, when open, replaces the editor area.
     fn log_area(&mut self, ui: &mut egui::Ui) -> bool {
-        let Some(log) = &mut self.log else {
+        let tab = self.ws.active().id;
+        let Some(log) = self.logs.get_mut(&tab) else {
             return false;
         };
         log.tick();
         let p = theme::palette(ui.ctx());
-        let name = log
-            .path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let lines = log.line_count() as i64;
         let tr_ = |id: &str, args: &[(&str, FluentValue<'static>)]| tr(&self.l10n, id, args);
-        let count = tr_("log-lines", &[("count", lines.into())]);
-        let enc_label = if log.encoding == text3_io::logfile::UTF_8 {
-            "UTF-8".to_owned()
-        } else if log.encoding == text3_io::logfile::UTF_16LE {
-            "UTF-16 LE".to_owned()
-        } else if log.encoding == text3_io::logfile::UTF_16BE {
-            "UTF-16 BE".to_owned()
-        } else {
-            let id = format!("enc-{}", log.encoding.name().to_ascii_lowercase());
-            format!("{} ({})", tr_(&id, &[]), log.encoding.name())
-        };
         let progress = log
             .progress()
             .map(|pc| tr_("log-indexing", &[("percent", i64::from(pc).into())]));
@@ -3151,14 +3240,12 @@ impl Shell {
             let t = tr_("log-matches", &[("count", (n as i64).into())]);
             if running { format!("{t} …") } else { t }
         });
-        let (hint, regex_l, follow_l, close_l, bad_l) = (
+        let (hint, regex_l, follow_l, bad_l) = (
             tr_("log-filter-hint", &[]),
             tr_("find-regex", &[]),
             tr_("log-follow", &[]),
-            tr_("log-close", &[]),
             tr_("log-bad-pattern", &[]),
         );
-        let mut close = false;
         let mut changed = false;
         // Page keys (#216). With the rows focused all reading keys work;
         // from the filter field (or with nothing focused) only Page
@@ -3189,13 +3276,8 @@ impl Shell {
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(&name);
-                    ui.colored_label(p.muted, &count);
-                    ui.colored_label(p.muted, &enc_label);
-                    if let Some(pr) = &progress {
-                        ui.colored_label(p.muted, pr);
-                    }
-                    ui.separator();
+                    // The name, line count and encoding are in the tab and
+                    // the status bar (#187).
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut log.query)
                             .id(log_filter_id())
@@ -3210,10 +3292,10 @@ impl Shell {
                         ui.colored_label(p.muted, m);
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(close_l).clicked() {
-                            close = true;
-                        }
                         ui.checkbox(&mut log.follow, follow_l);
+                        if let Some(pr) = &progress {
+                            ui.colored_label(p.muted, pr);
+                        }
                     });
                 });
             });
@@ -3291,11 +3373,21 @@ impl Shell {
                 });
             }
         });
-        if close {
-            self.log = None;
-            self.focus_active();
-        }
         true
+    }
+
+    /// A log's encoding as the status bar shows it.
+    fn log_encoding_label(&self, log: &crate::logview::LogView) -> String {
+        if log.encoding == text3_io::logfile::UTF_8 {
+            "UTF-8".to_owned()
+        } else if log.encoding == text3_io::logfile::UTF_16LE {
+            "UTF-16 LE".to_owned()
+        } else if log.encoding == text3_io::logfile::UTF_16BE {
+            "UTF-16 BE".to_owned()
+        } else {
+            let id = format!("enc-{}", log.encoding.name().to_ascii_lowercase());
+            format!("{} ({})", self.t(&id, &[]), log.encoding.name())
+        }
     }
 
     /// The tree or grid view of a data tab.
@@ -3898,15 +3990,32 @@ impl Shell {
         self.start_compare(Side::Tab(r));
     }
 
+    /// Compare the active tab with `right` in a comparison tab right after
+    /// it (#187); the same pair already compared switches to its tab.
     fn start_compare(&mut self, right: Side) {
-        self.compare = Some(Compare {
-            left: self.ws.active().id,
-            right,
-            revs: (Revision(u64::MAX), Revision(u64::MAX)),
-            diff: Default::default(),
-            texts: Default::default(),
-            ignore_whitespace: false,
-        });
+        let left = self.ws.active().id;
+        if let Side::Tab(r) = right
+            && let Some((&id, _)) = self
+                .compares
+                .iter()
+                .find(|(_, c)| c.left == left && matches!(c.right, Side::Tab(x) if x == r))
+            && let Some(i) = self.ws.position(id)
+        {
+            self.ws.activate(i);
+            return;
+        }
+        let id = self.ws.add_viewer(Some(self.ws.active_index()));
+        self.compares.insert(
+            id,
+            Compare {
+                left,
+                right,
+                revs: (Revision(u64::MAX), Revision(u64::MAX)),
+                diff: Default::default(),
+                texts: Default::default(),
+                ignore_whitespace: false,
+            },
+        );
     }
 
     fn tab_text(&self, id: TabId) -> Option<(Revision, String)> {
@@ -3924,7 +4033,7 @@ impl Shell {
             .ws
             .tabs()
             .iter()
-            .filter(|t| t.id != active)
+            .filter(|t| t.id != active && !t.viewer)
             .map(|t| (t.id, self.name_of(&t.editor)))
             .collect();
         let mut open = true;
@@ -3955,10 +4064,10 @@ impl Shell {
     /// Draw the comparison if the active tab is its left side. Returns
     /// whether it was drawn.
     fn compare_area(&mut self, ui: &mut egui::Ui) -> bool {
-        let Some(c) = &self.compare else { return false };
-        if c.left != self.ws.active().id {
+        let tab = self.ws.active().id;
+        let Some(c) = self.compares.get(&tab) else {
             return false;
-        }
+        };
         let left = c.left;
         let rev_of = |id: TabId| {
             self.ws
@@ -3970,8 +4079,8 @@ impl Shell {
             Side::Text { .. } => Some(Revision(0)),
         };
         let (Some(lrev), Some(rrev)) = (rev_of(left), right_rev) else {
-            self.compare = None;
-            return false;
+            // A side is closing; its comparison tab closes with it.
+            return true;
         };
         // Copy the texts only when a side changed.
         if c.revs != (lrev, rrev) {
@@ -3980,42 +4089,27 @@ impl Shell {
                 Side::Tab(id) => self.tab_text(*id).map(|t| t.1).unwrap_or_default(),
                 Side::Text { text, .. } => text.clone(),
             };
-            if let Some(c) = &mut self.compare {
+            if let Some(c) = self.compares.get_mut(&tab) {
                 c.diff = text3_tools::diff::diff_lines_with(&ltext, &rtext, c.ignore_whitespace);
                 c.revs = (lrev, rrev);
                 c.texts = (std::sync::Arc::new(ltext), std::sync::Arc::new(rtext));
             }
         }
-        let Some(c) = &self.compare else { return false };
+        let Some(c) = self.compares.get(&tab) else {
+            return false;
+        };
         let (ltext, rtext) = (c.texts.0.clone(), c.texts.1.clone());
         let p = theme::palette(ui.ctx());
-        let lname = self.name_of(&self.ws.tabs()[self.ws.position(left).unwrap_or(0)].editor);
-        let rname = match &c.right {
-            Side::Tab(id) => {
-                self.name_of(&self.ws.tabs()[self.ws.position(*id).unwrap_or(0)].editor)
-            }
-            Side::Text { label, .. } => label.clone(),
-        };
         let right_editable = matches!(c.right, Side::Tab(_));
-        let changes = c.diff.hunks.len() as i64;
-        let mut close = false;
         let mut ignore_ws = c.ignore_whitespace;
+        // The names are in the tab and the change count in the status bar
+        // (#187); closing is the tab's.
         egui::Frame::NONE
             .fill(p.surface)
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(format!("{lname}  ↔  {rname}"));
-                    ui.colored_label(
-                        p.muted,
-                        self.t("compare-count", &[("count", changes.into())]),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.button(self.t("compare-close", &[])).clicked() {
-                            close = true;
-                        }
-                        ui.checkbox(&mut ignore_ws, self.t("compare-ignore-whitespace", &[]));
-                    });
+                    ui.checkbox(&mut ignore_ws, self.t("compare-ignore-whitespace", &[]));
                 });
             });
         let labels = crate::diffview::Labels {
@@ -4031,11 +4125,7 @@ impl Shell {
             self.settings.font_size,
             &labels,
         );
-        if close || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.compare = None;
-            return true;
-        }
-        if let Some(c) = &mut self.compare
+        if let Some(c) = self.compares.get_mut(&tab)
             && c.ignore_whitespace != ignore_ws
         {
             // Recompute on the next frame with the new option.
@@ -4045,16 +4135,18 @@ impl Shell {
             return true;
         }
         if let Some(a) = action {
-            self.apply_hunk(a, &ltext, &rtext);
+            self.apply_hunk(tab, a, &ltext, &rtext);
         }
         true
     }
 
     /// Copy one hunk across, unless either side changed since the diff was
     /// computed (then the comparison refreshes instead).
-    fn apply_hunk(&mut self, a: crate::diffview::ApplyDir, ltext: &str, rtext: &str) {
+    fn apply_hunk(&mut self, tab: TabId, a: crate::diffview::ApplyDir, ltext: &str, rtext: &str) {
         use crate::diffview::ApplyDir;
-        let Some(c) = &self.compare else { return };
+        let Some(c) = self.compares.get(&tab) else {
+            return;
+        };
         let left = c.left;
         let right = match &c.right {
             Side::Tab(id) => Some(*id),
@@ -4219,6 +4311,10 @@ impl Shell {
     /// Keep the split consistent with the tabs: the focused pane shows the
     /// active tab; a pane whose tab closed takes the active tab.
     fn sync_split(&mut self) {
+        // A viewer tab is never placed in a pane (#187).
+        if self.ws.active().viewer {
+            return;
+        }
         let active = self.ws.active().id;
         let Some(split) = &mut self.split else {
             return;
@@ -4905,6 +5001,9 @@ impl Shell {
 
     fn enabled(&self, action: MenuAction) -> bool {
         let doc = self.editor().document();
+        if self.ws.active().viewer && !self.viewer_allows(action) {
+            return false;
+        }
         self.dialog.is_none()
             && match action {
                 MenuAction::Undo => doc.can_undo(),
@@ -4934,7 +5033,7 @@ impl Shell {
                 MenuAction::CompareSaved
                 | MenuAction::Revert
                 | MenuAction::CopyPath
-                | MenuAction::Reveal => self.editor().file().is_some(),
+                | MenuAction::Reveal => self.tab_path(self.ws.active().id).is_some(),
                 MenuAction::PlayMacro | MenuAction::PlayMacroTimes => {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
@@ -4961,6 +5060,16 @@ impl Shell {
         }
         if self.dialog.is_some() {
             return;
+        }
+        if self.ws.active().viewer {
+            if !self.viewer_allows(action) {
+                return;
+            }
+            // Find in a log tab is its filter field.
+            if action == MenuAction::Find {
+                ctx.memory_mut(|m| m.request_focus(log_filter_id()));
+                return;
+            }
         }
         // Menu shortcuts reach us even when a field like the find bar has
         // focus: hand clipboard and undo there instead of to the document.
@@ -5160,15 +5269,19 @@ impl Shell {
                 None
             }
             MenuAction::CompareTabs => {
-                if self.compare.take().is_none() {
-                    match self.ws.len() {
-                        0 | 1 => self.status = Some((self.t("compare-need-two", &[]), false)),
-                        2 => {
-                            let other = self.ws.tabs()[1 - self.ws.active_index()].id;
-                            self.start_compare(Side::Tab(other));
-                        }
-                        _ => self.compare_pick = true,
-                    }
+                // Other document tabs (not viewers).
+                let active = self.ws.active().id;
+                let others: Vec<TabId> = self
+                    .ws
+                    .tabs()
+                    .iter()
+                    .filter(|t| !t.viewer && t.id != active)
+                    .map(|t| t.id)
+                    .collect();
+                match others.as_slice() {
+                    [] => self.status = Some((self.t("compare-need-two", &[]), false)),
+                    [other] => self.start_compare(Side::Tab(*other)),
+                    _ => self.compare_pick = true,
                 }
                 None
             }
@@ -5599,6 +5712,7 @@ impl Shell {
         );
         let (strip_l, close_tab_l) = (self.t("a11y-tab-strip", &[]), self.t("tab-close", &[]));
         let missing_l = self.t("tab-missing-on-disk", &[]);
+        let read_only_l = self.t("tab-read-only", &[]);
         let new_tab_l = self.t(MenuAction::New.label_id(), &[]);
         // The tooltip's shortcut symbols (⌘, ⌥) are formatted only when it
         // shows: `format_shortcut` checks the font has them, and ⌥ is not
@@ -5639,9 +5753,18 @@ impl Shell {
                         for (i, tab) in self.ws.tabs().iter().enumerate() {
                             let is_active = i == active;
                             let dirty = tab.editor.document().is_dirty();
-                            let name = self.name_of(&tab.editor);
+                            let name = self.tab_title(tab);
                             let missing = tab.editor.is_missing();
-                            let mut ax_name = if dirty {
+                            let is_log = self.logs.contains_key(&tab.id);
+                            let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
+                                let (l, r) = self.compare_names(c);
+                                self.t(
+                                    "a11y-tab-compare",
+                                    &[("left", l.into()), ("right", r.into())],
+                                )
+                            } else if is_log {
+                                self.t("a11y-tab-log", &[("name", name.as_str().into())])
+                            } else if dirty {
                                 self.t("a11y-tab-unsaved", &[("name", name.as_str().into())])
                             } else {
                                 name.clone()
@@ -5666,6 +5789,30 @@ impl Shell {
                                 ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = 6.0;
                                     let color = if is_active { p.text } else { p.muted };
+                                    if is_log {
+                                        // Read-only: a padlock (a pin marks
+                                        // pinned tabs).
+                                        let (r, painter) = ui.allocate_painter(
+                                            egui::vec2(12.0, 16.0),
+                                            egui::Sense::hover(),
+                                        );
+                                        let c = r.rect.center() + egui::vec2(0.0, 2.0);
+                                        let body =
+                                            egui::Rect::from_center_size(c, egui::vec2(9.0, 7.0));
+                                        painter.rect_filled(body, 1.5, p.muted);
+                                        let stroke = egui::Stroke::new(1.5, p.muted);
+                                        let top = body.top();
+                                        let arch = [
+                                            egui::pos2(c.x - 2.5, top),
+                                            egui::pos2(c.x - 2.5, top - 3.0),
+                                            egui::pos2(c.x - 1.0, top - 4.5),
+                                            egui::pos2(c.x + 1.0, top - 4.5),
+                                            egui::pos2(c.x + 2.5, top - 3.0),
+                                            egui::pos2(c.x + 2.5, top),
+                                        ];
+                                        painter.add(egui::Shape::line(arch.to_vec(), stroke));
+                                        r.on_hover_text(read_only_l.as_str());
+                                    }
                                     // Clicks go to the whole tab (below). A file
                                     // that is gone is struck through.
                                     let mut text = egui::RichText::new(&name).color(color);
@@ -5783,7 +5930,11 @@ impl Shell {
                                 } else {
                                     (&pin_l, true)
                                 };
-                                if ui.button(label).clicked() {
+                                // Viewer tabs are not pinned (#187).
+                                if ui
+                                    .add_enabled(!tab.viewer, egui::Button::new(label))
+                                    .clicked()
+                                {
                                     pin = Some((i, on));
                                     ui.close();
                                 }
@@ -5799,7 +5950,7 @@ impl Shell {
                                     tab_cmd = Some((tab.id, MenuAction::CloseAll));
                                     ui.close();
                                 }
-                                if tab.editor.file().is_some() {
+                                if tab.editor.file().is_some() || is_log {
                                     ui.separator();
                                     if ui.button(&copy_path_l).clicked() {
                                         tab_cmd = Some((tab.id, MenuAction::CopyPath));
@@ -6022,6 +6173,10 @@ impl Shell {
     }
 
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        if self.ws.active().viewer {
+            self.viewer_status_bar(ui);
+            return;
+        }
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
         let mut choice: Option<Option<Option<Lang>>> = None;
@@ -6042,7 +6197,7 @@ impl Shell {
         let current_choice = self.lang_override.get(&id).copied();
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
         // Character and word count; not for the log viewer.
-        let count_view = (self.settings.show_counts && self.log.is_none()).then(|| {
+        let count_view = (self.settings.show_counts && !self.ws.active().viewer).then(|| {
             let tab = self.ws.active();
             let ed = &tab.editor;
             let doc = ed.document();
@@ -6266,6 +6421,38 @@ impl Shell {
         if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
             t.editor.clear_syntax_folds();
         }
+    }
+
+    /// The status bar of a viewer tab (#187): the log's encoding and line
+    /// count, or the comparison's number of changes.
+    fn viewer_status_bar(&mut self, ui: &mut egui::Ui) {
+        let p = theme::palette(ui.ctx());
+        let id = self.ws.active().id;
+        let items: Vec<String> = if let Some(log) = self.logs.get(&id) {
+            vec![
+                self.log_encoding_label(log),
+                self.t("log-lines", &[("count", (log.line_count() as i64).into())]),
+            ]
+        } else if let Some(c) = self.compares.get(&id) {
+            vec![self.t(
+                "compare-count",
+                &[("count", (c.diff.hunks.len() as i64).into())],
+            )]
+        } else {
+            Vec::new()
+        };
+        ui.horizontal(|ui| {
+            if let Some((msg, is_error)) = &self.status {
+                let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
+                crate::structured::announce(ui, r.id);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                for item in &items {
+                    ui.colored_label(p.muted, item);
+                }
+            });
+        });
+        self.focus.now.status = Vec::new();
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -6764,9 +6951,9 @@ impl eframe::App for Shell {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas))
             .show(ui, |ui| {
-                let active = self.ws.active().id;
-                let comparing = self.compare.as_ref().is_some_and(|c| c.left == active);
-                if self.log.is_none() && !comparing && self.split_area(ui) {
+                // A viewer tab (#187) fills the area; the split returns
+                // with a document tab.
+                if !self.ws.active().viewer && self.split_area(ui) {
                     return;
                 }
                 // One area: the log, a comparison or the active tab.
@@ -6873,7 +7060,8 @@ impl eframe::App for Shell {
             self.title = title;
         }
         if text3_app::startprobe::active() {
-            let text_shown = self.log.is_some() || self.editor().document().len_chars() > 0;
+            let text_shown =
+                self.active_log().is_some() || self.editor().document().len_chars() > 0;
             if text3_app::startprobe::frame_end(text_shown) {
                 ctx.request_repaint();
             }
@@ -7578,14 +7766,14 @@ mod page_key_tests {
             let ctx = h.ctx.clone();
             h.shell.open_log(&path, &ctx);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            while h.shell.log.as_ref().unwrap().line_count() < 1000
-                || h.shell.log.as_ref().unwrap().progress().is_some()
+            while h.shell.active_log().unwrap().line_count() < 1000
+                || h.shell.active_log().unwrap().progress().is_some()
             {
                 assert!(std::time::Instant::now() < deadline, "log not indexed");
                 h.frame(Vec::new());
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            h.shell.log.as_mut().unwrap().follow = false;
+            h.shell.active_log_mut().unwrap().follow = false;
             h.settle();
             h
         }
@@ -7614,6 +7802,37 @@ mod page_key_tests {
         fn settle(&mut self) -> egui::accesskit::TreeUpdate {
             self.frame(Vec::new());
             self.frame(Vec::new())
+        }
+
+        /// One frame of the tab strip; returns the AccessKit update.
+        fn tabs_frame(&mut self) -> egui::accesskit::TreeUpdate {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let shell = &mut self.shell;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                egui::Panel::top("tabs").show(ui, |ui| shell.tab_bar(ui, &ctx));
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        /// The labels of the tab strip's tabs.
+        fn tab_labels(&mut self) -> Vec<String> {
+            self.tabs_frame();
+            self.tabs_frame()
+                .nodes
+                .into_iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .filter_map(|(_, n)| n.label().map(str::to_owned))
+                .collect()
         }
 
         /// The first log line on screen (rows are labelled "line NNNN").
@@ -7651,9 +7870,9 @@ mod page_key_tests {
         assert!(after_one > 5, "Page Down moved to {after_one}");
         let after_two = h.press(Key::PageDown, Modifiers::NONE);
         assert_eq!(after_two - after_one, after_one - 1, "pages are equal");
-        h.shell.log.as_mut().unwrap().follow = true;
+        h.shell.active_log_mut().unwrap().follow = true;
         assert_eq!(h.press(Key::PageUp, Modifiers::NONE), after_one);
-        assert!(!h.shell.log.as_ref().unwrap().follow);
+        assert!(!h.shell.active_log().unwrap().follow);
 
         // From the filter field: Page keys scroll, the edge keys stay
         // with the field.
@@ -7783,6 +8002,71 @@ mod page_key_tests {
         assert_eq!(node.role(), egui::accesskit::Role::Log);
         assert_eq!(node.label(), Some("Log lines"));
         assert_eq!(update.focus, log_rows_id().accesskit_id());
+    }
+
+    #[test]
+    fn a_log_is_a_read_only_tab_of_its_own() {
+        let mut h = Harness::log();
+        // The untouched untitled tab gave way.
+        assert_eq!(h.shell.ws.len(), 1);
+        assert!(h.shell.ws.active().viewer);
+        assert_eq!(h.shell.display_name(), "app.log");
+        assert_eq!(h.tab_labels(), ["app.log, log viewer, read-only"]);
+        // Opening it again switches to it.
+        let path = h.shell.active_log().unwrap().path.clone();
+        let ctx = h.ctx.clone();
+        h.shell.ws.new_tab();
+        h.shell.open_log(&path, &ctx);
+        assert_eq!(h.shell.ws.len(), 2);
+        assert_eq!(h.shell.ws.active_index(), 0);
+        // Document commands are off; the window's and Find stay.
+        for a in [
+            MenuAction::Undo,
+            MenuAction::Paste,
+            MenuAction::PinTab,
+            MenuAction::Save,
+        ] {
+            assert!(!h.shell.enabled(a), "{a:?}");
+        }
+        for a in [MenuAction::CloseTab, MenuAction::Find, MenuAction::CopyPath] {
+            assert!(h.shell.enabled(a), "{a:?}");
+        }
+        h.shell.dispatch(MenuAction::Find, &ctx);
+        h.frame(Vec::new());
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(log_filter_id()));
+    }
+
+    #[test]
+    fn a_comparison_is_a_tab_after_its_left_side() {
+        let mut h = Harness::log();
+        let ctx = h.ctx.clone();
+        // Two documents after the log: a, b (empty, nothing to save).
+        h.shell.ws.new_tab();
+        h.shell.ws.new_tab();
+        let a = h.shell.ws.tabs()[1].id;
+        h.shell.ws.activate(1);
+        // Two other documents would ask which; the log is not one.
+        h.shell.dispatch(MenuAction::CompareTabs, &ctx);
+        assert_eq!(h.shell.ws.active_index(), 2, "right after its left side");
+        assert!(h.shell.ws.active().viewer);
+        assert_eq!(h.shell.display_name(), "Untitled ↔ Untitled");
+        let labels = h.tab_labels();
+        assert!(
+            labels
+                .iter()
+                .any(|l| l == "Untitled compared with Untitled"),
+            "{labels:?}"
+        );
+        assert!(!h.shell.enabled(MenuAction::Find));
+        // Again: back to the same tab, wherever it is.
+        h.shell.ws.activate(1);
+        h.shell.dispatch(MenuAction::CompareTabs, &ctx);
+        assert_eq!(h.shell.ws.active_index(), 2);
+        assert_eq!(h.shell.ws.len(), 4);
+        // Closing a side closes its comparison.
+        h.shell.request_close_tab(a, &ctx);
+        assert_eq!(h.shell.ws.len(), 2);
+        assert!(h.shell.compares.is_empty());
     }
 }
 
@@ -7918,4 +8202,11 @@ mod dialog_tests {
         h.frame(Vec::new());
         assert!(h.shell.dialog.is_some());
     }
+}
+
+/// The file name of `path`, for titles.
+fn file_label(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }

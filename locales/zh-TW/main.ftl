@@ -72,6 +72,7 @@ window-next-tab = 下一個標籤頁
 window-prev-tab = 上一個標籤頁
 tab-close = 關閉標籤頁
 tab-missing-on-disk = 磁碟上找不到
+tab-read-only = 唯讀
 edit-find = 尋找…
 edit-find-next = 尋找下一個
 edit-find-prev = 尋找上一個
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] 沒有差異
    *[other] { $count } 處變更
     }
-compare-close = 關閉比較
 compare-to-left = 將此變更拷貝到左側
 compare-to-right = 將此變更拷貝到右側
 compare-stale = 比較期間文件已變更。比較已重新整理；請再試一次。
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = 篩選行
 log-bad-pattern = 無效的模式
 log-follow = 跟隨
-log-close = 關閉檢視器
 log-opened-large = 「{ $name }」較大，因此已在記錄檢視器中以唯讀方式開啟。
 tab-pin = 釘選標籤頁
 tab-unpin = 取消釘選標籤頁
@@ -589,6 +588,8 @@ status-position-choose = 前往行
 a11y-settings-sections = 設定區段
 a11y-tab-strip = 已開啟的檔案
 a11y-tab-unsaved = { $name }，有未儲存的變更
+a11y-tab-log = { $name }，記錄檢視器，唯讀
+a11y-tab-compare = { $left } 與 { $right } 的比較
 migration-copied = 已將早期版本的設定和資料複製到 Text³。舊資料夾未作變更。
 
 # Character and word count (status bar)

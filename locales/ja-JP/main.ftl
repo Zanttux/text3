@@ -72,6 +72,7 @@ window-next-tab = 次のタブ
 window-prev-tab = 前のタブ
 tab-close = タブを閉じる
 tab-missing-on-disk = ディスク上に見つかりません
+tab-read-only = 読み取り専用
 edit-find = 検索…
 edit-find-next = 次を検索
 edit-find-prev = 前を検索
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] 差分なし
    *[other] { $count } 件の変更
     }
-compare-close = 比較を閉じる
 compare-to-left = この変更を左側にコピー
 compare-to-right = この変更を右側にコピー
 compare-stale = 比較中に書類が変更されました。比較を更新しました。もう一度実行してください。
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = 行を絞り込む
 log-bad-pattern = 無効なパターン
 log-follow = 追従
-log-close = ビューアを閉じる
 log-opened-large = { $name } は大きいため、ログビューアで読み出し専用で開きました。
 tab-pin = タブを固定
 tab-unpin = タブの固定を解除
@@ -589,6 +588,8 @@ status-position-choose = 行へ移動
 a11y-settings-sections = 設定のセクション
 a11y-tab-strip = 開いているファイル
 a11y-tab-unsaved = { $name }、未保存の変更あり
+a11y-tab-log = { $name }、ログビューア、読み取り専用
+a11y-tab-compare = { $left } と { $right } の比較
 migration-copied = 以前のバージョンの設定とデータを Text³ にコピーしました。古いフォルダーは変更されていません。
 
 # Character and word count (status bar)

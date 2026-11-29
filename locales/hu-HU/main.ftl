@@ -74,6 +74,7 @@ window-next-tab = Következő lap
 window-prev-tab = Előző lap
 tab-close = Lap bezárása
 tab-missing-on-disk = Nem található a lemezen
+tab-read-only = Csak olvasható
 edit-find = Keresés…
 edit-find-next = Következő keresése
 edit-find-prev = Előző keresése
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 módosítás
    *[other] { $count } módosítás
     }
-compare-close = Összehasonlítás bezárása
 compare-to-left = Módosítás másolása balra
 compare-to-right = Módosítás másolása jobbra
 compare-stale = Egy dokumentum megváltozott az összehasonlítás közben. Az összehasonlítás frissült; próbálja újra.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Sorok szűrése
 log-bad-pattern = Érvénytelen minta
 log-follow = Követés
-log-close = Megjelenítő bezárása
 log-opened-large = A(z) { $name } nagy, ezért csak olvasható módon nyílt meg a naplómegjelenítőben.
 tab-pin = Lap rögzítése
 tab-unpin = Lap rögzítésének feloldása
@@ -613,6 +612,8 @@ status-position-choose = Ugrás sorra
 a11y-settings-sections = Beállítások szakaszai
 a11y-tab-strip = Megnyitott fájlok
 a11y-tab-unsaved = { $name }, nem mentett módosítások
+a11y-tab-log = { $name }, naplómegjelenítő, csak olvasható
+a11y-tab-compare = { $left } összevetve: { $right }
 migration-copied = Egy korábbi verzió beállításai és adatai átmásolódtak a Text³ programba. A régi mappák változatlanok maradtak.
 
 # Character and word count (status bar)

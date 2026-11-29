@@ -74,6 +74,7 @@ window-next-tab = Næste fane
 window-prev-tab = Forrige fane
 tab-close = Luk fane
 tab-missing-on-disk = Ikke fundet på disken
+tab-read-only = Skrivebeskyttet
 edit-find = Søg…
 edit-find-next = Søg efter næste
 edit-find-prev = Søg efter forrige
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 ændring
    *[other] { $count } ændringer
     }
-compare-close = Luk sammenligning
 compare-to-left = Kopier denne ændring til venstre
 compare-to-right = Kopier denne ændring til højre
 compare-stale = Et dokument blev ændret under sammenligningen. Sammenligningen er opdateret; prøv igen.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrer linjer
 log-bad-pattern = Ugyldigt mønster
 log-follow = Følg
-log-close = Luk fremviser
 log-opened-large = { $name } er stor, så den blev åbnet skrivebeskyttet i logfremviseren.
 tab-pin = Fastgør fane
 tab-unpin = Frigør fane
@@ -613,6 +612,8 @@ status-position-choose = Gå til linje
 a11y-settings-sections = Indstillingsafsnit
 a11y-tab-strip = Åbne filer
 a11y-tab-unsaved = { $name }, ikke-gemte ændringer
+a11y-tab-log = { $name }, logfremviser, skrivebeskyttet
+a11y-tab-compare = { $left } sammenlignet med { $right }
 migration-copied = Indstillinger og data fra en tidligere version blev kopieret til Text³. De gamle mapper blev ikke ændret.
 
 # Character and word count (status bar)

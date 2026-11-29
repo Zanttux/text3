@@ -74,6 +74,7 @@ window-next-tab = Scheda successiva
 window-prev-tab = Scheda precedente
 tab-close = Chiudi scheda
 tab-missing-on-disk = Non trovato sul disco
+tab-read-only = Sola lettura
 edit-find = Trova…
 edit-find-next = Trova successivo
 edit-find-prev = Trova precedente
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 modifica
    *[other] { $count } modifiche
     }
-compare-close = Chiudi confronto
 compare-to-left = Copia questa modifica a sinistra
 compare-to-right = Copia questa modifica a destra
 compare-stale = Un documento è cambiato durante il confronto. Il confronto è stato aggiornato; riprova.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Filtra righe
 log-bad-pattern = Schema non valido
 log-follow = Segui
-log-close = Chiudi visualizzatore
 log-opened-large = { $name } è grande, quindi è stato aperto in sola lettura nel visualizzatore di log.
 tab-pin = Blocca scheda
 tab-unpin = Sblocca scheda
@@ -613,6 +612,8 @@ status-position-choose = Vai alla riga
 a11y-settings-sections = Sezioni delle impostazioni
 a11y-tab-strip = File aperti
 a11y-tab-unsaved = { $name }, modifiche non salvate
+a11y-tab-log = { $name }, visualizzatore log, sola lettura
+a11y-tab-compare = { $left } confrontato con { $right }
 migration-copied = Impostazioni e dati di una versione precedente sono stati copiati in Text³. Le vecchie cartelle non sono state modificate.
 
 # Character and word count (status bar)

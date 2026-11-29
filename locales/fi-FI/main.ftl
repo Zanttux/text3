@@ -74,6 +74,7 @@ window-next-tab = Seuraava välilehti
 window-prev-tab = Edellinen välilehti
 tab-close = Sulje välilehti
 tab-missing-on-disk = Ei löydy levyltä
+tab-read-only = Vain luku
 edit-find = Etsi…
 edit-find-next = Etsi seuraava
 edit-find-prev = Etsi edellinen
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 muutos
    *[other] { $count } muutosta
     }
-compare-close = Sulje vertailu
 compare-to-left = Kopioi tämä muutos vasemmalle
 compare-to-right = Kopioi tämä muutos oikealle
 compare-stale = Asiakirja muuttui vertailun aikana. Vertailu päivitettiin; yritä uudelleen.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Suodata rivejä
 log-bad-pattern = Virheellinen haku
 log-follow = Seuraa
-log-close = Sulje katselu
 log-opened-large = { $name } on suuri, joten se avattiin vain luettavaksi lokikatseluun.
 tab-pin = Kiinnitä välilehti
 tab-unpin = Irrota välilehti
@@ -616,6 +615,8 @@ status-position-choose = Siirry riville
 a11y-settings-sections = Asetusten osiot
 a11y-tab-strip = Avoimet tiedostot
 a11y-tab-unsaved = { $name }, tallentamattomia muutoksia
+a11y-tab-log = { $name }, lokinäkymä, vain luku
+a11y-tab-compare = { $left } verrattuna tiedostoon { $right }
 migration-copied = Aiemman version asetukset ja tiedot kopioitiin Text³:een. Vanhat kansiot jätettiin ennalleen.
 
 # Character and word count (status bar)

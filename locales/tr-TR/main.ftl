@@ -74,6 +74,7 @@ window-next-tab = Sonraki Sekme
 window-prev-tab = Önceki Sekme
 tab-close = Sekmeyi kapat
 tab-missing-on-disk = Diskte bulunamadı
+tab-read-only = Salt okunur
 edit-find = Bul…
 edit-find-next = Sonrakini Bul
 edit-find-prev = Öncekini Bul
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 değişiklik
    *[other] { $count } değişiklik
     }
-compare-close = Karşılaştırmayı Kapat
 compare-to-left = Bu değişikliği sola kopyala
 compare-to-right = Bu değişikliği sağa kopyala
 compare-stale = Karşılaştırma sırasında bir belge değişti. Karşılaştırma yenilendi; yeniden deneyin.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Satırları filtrele
 log-bad-pattern = Geçersiz desen
 log-follow = Takip Et
-log-close = Görüntüleyiciyi Kapat
 log-opened-large = { $name } büyük olduğu için günlük görüntüleyicide salt okunur olarak açıldı.
 tab-pin = Sekmeyi Sabitle
 tab-unpin = Sekmenin Sabitlemesini Kaldır
@@ -613,6 +612,8 @@ status-position-choose = Satıra git
 a11y-settings-sections = Ayar bölümleri
 a11y-tab-strip = Açık dosyalar
 a11y-tab-unsaved = { $name }, kaydedilmemiş değişiklikler
+a11y-tab-log = { $name }, günlük görüntüleyici, salt okunur
+a11y-tab-compare = { $left } ile { $right } karşılaştırması
 migration-copied = Önceki bir sürümün ayarları ve verileri Text³ uygulamasına kopyalandı. Eski klasörler değiştirilmedi.
 
 # Character and word count (status bar)

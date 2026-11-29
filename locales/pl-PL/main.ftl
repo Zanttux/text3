@@ -78,6 +78,7 @@ window-next-tab = Następna karta
 window-prev-tab = Poprzednia karta
 tab-close = Zamknij kartę
 tab-missing-on-disk = Nie znaleziono na dysku
+tab-read-only = Tylko do odczytu
 edit-find = Znajdź…
 edit-find-next = Znajdź następny
 edit-find-prev = Znajdź poprzedni
@@ -202,7 +203,6 @@ compare-count = { $count ->
     [many] { $count } zmian
    *[other] { $count } zmiany
     }
-compare-close = Zamknij porównanie
 compare-to-left = Skopiuj tę zmianę na lewą stronę
 compare-to-right = Skopiuj tę zmianę na prawą stronę
 compare-stale = Dokument zmienił się podczas porównywania. Porównanie zostało odświeżone; spróbuj ponownie.
@@ -372,7 +372,6 @@ log-matches = { $count ->
 log-filter-hint = Filtruj wiersze
 log-bad-pattern = Nieprawidłowy wzorzec
 log-follow = Śledź
-log-close = Zamknij przeglądarkę
 log-opened-large = Plik { $name } jest duży, więc otwarto go tylko do odczytu w przeglądarce logów.
 tab-pin = Przypnij kartę
 tab-unpin = Odepnij kartę
@@ -663,6 +662,8 @@ status-position-choose = Przejdź do wiersza
 a11y-settings-sections = Sekcje ustawień
 a11y-tab-strip = Otwarte pliki
 a11y-tab-unsaved = { $name }, niezapisane zmiany
+a11y-tab-log = { $name }, przeglądarka dziennika, tylko do odczytu
+a11y-tab-compare = { $left } w porównaniu z { $right }
 migration-copied = Ustawienia i dane z wcześniejszej wersji zostały skopiowane do Text³. Stare foldery pozostały bez zmian.
 
 # Character and word count (status bar)
