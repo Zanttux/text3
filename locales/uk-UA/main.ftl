@@ -512,6 +512,20 @@ cli-diff-needs-two = Для --diff потрібні два файли: text3 --d
 window-move-tab-left = Перемістити вкладку ліворуч
 window-move-tab-right = Перемістити вкладку праворуч
 edit-skip-occurrence = Перейти до наступного входження
+edit-insert-at-cursors = Вставити текст або числа…
+insert-at-cursors-hint = Текст або числа, як-от 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Введіть текст або початкове число з необовʼязковим +кроком чи -кроком. Почніть з апострофа, щоб вставити число як текст.
+insert-at-cursors-numbers = Вставить { $values } у { $count ->
+        [one] 1 курсор
+       *[other] курсорів: { $count }
+    }
+insert-at-cursors-text = Вставить «{ $text }» у { $count ->
+        [one] 1 курсор
+       *[other] курсорів: { $count }
+    }
+insert-at-cursors-below-zero = Послідовність опускається нижче 0 у курсорі { $n }. Зменште крок.
+insert-at-cursors-too-large = Послідовність завелика у курсорі { $n }. Зменште початок або крок.
+insert-at-cursors-nothing = Нічого не вставлено.
 tools-play-macro-times = Відтворити макрос кілька разів…
 macro-times-hint = Кількість повторів
 macro-times-note = Від 1 до { $max }

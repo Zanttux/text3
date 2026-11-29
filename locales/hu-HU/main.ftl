@@ -474,6 +474,20 @@ cli-diff-needs-two = A --diff két fájlt igényel: text3 --diff BAL JOBB
 window-move-tab-left = Lap mozgatása balra
 window-move-tab-right = Lap mozgatása jobbra
 edit-skip-occurrence = Ugrás a következő előfordulásra
+edit-insert-at-cursors = Szöveg vagy számok beszúrása…
+insert-at-cursors-hint = Szöveg, vagy számok, mint 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Írj szöveget, vagy egy kezdőszámot opcionális +lépéssel vagy -lépéssel. Kezdd aposztróffal, ha számot szövegként szúrnál be.
+insert-at-cursors-numbers = Beszúrja: { $values }, helye: { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzor
+    }
+insert-at-cursors-text = Beszúrja: „{ $text }”, helye: { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzor
+    }
+insert-at-cursors-below-zero = A sorozat 0 alá megy a(z) { $n }. kurzornál. Használj kisebb lépést.
+insert-at-cursors-too-large = A sorozat túl nagy a(z) { $n }. kurzornál. Használj kisebb kezdőértéket vagy lépést.
+insert-at-cursors-nothing = Semmi sem lett beszúrva.
 tools-play-macro-times = Makró lejátszása többször…
 macro-times-hint = Ismétlések száma
 macro-times-note = 1 és { $max } között

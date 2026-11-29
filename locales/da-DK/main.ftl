@@ -474,6 +474,20 @@ cli-diff-needs-two = --diff kræver to filer: text3 --diff VENSTRE HØJRE
 window-move-tab-left = Flyt fane til venstre
 window-move-tab-right = Flyt fane til højre
 edit-skip-occurrence = Spring til næste forekomst
+edit-insert-at-cursors = Indsæt tekst eller tal…
+insert-at-cursors-hint = Tekst, eller tal som 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Skriv tekst, eller et starttal med valgfrit +trin eller -trin. Start med en apostrof for at indsætte et tal som tekst.
+insert-at-cursors-numbers = Indsætter { $values } ved { $count ->
+        [one] 1 markør
+       *[other] { $count } markører
+    }
+insert-at-cursors-text = Indsætter “{ $text }” ved { $count ->
+        [one] 1 markør
+       *[other] { $count } markører
+    }
+insert-at-cursors-below-zero = Rækken går under 0 ved markør { $n }. Brug et mindre trin.
+insert-at-cursors-too-large = Rækken bliver for stor ved markør { $n }. Brug en mindre start eller et mindre trin.
+insert-at-cursors-nothing = Intet blev indsat.
 tools-play-macro-times = Afspil makro flere gange…
 macro-times-hint = Antal gange
 macro-times-note = Fra 1 til { $max }

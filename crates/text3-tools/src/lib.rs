@@ -6,6 +6,7 @@ pub mod csv;
 pub mod diff;
 pub mod json;
 pub mod markup;
+pub mod sequence;
 pub mod xml;
 pub mod yaml;
 

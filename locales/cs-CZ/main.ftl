@@ -512,6 +512,20 @@ cli-diff-needs-two = --diff vyžaduje dva soubory: text3 --diff LEVÝ PRAVÝ
 window-move-tab-left = Přesunout kartu doleva
 window-move-tab-right = Přesunout kartu doprava
 edit-skip-occurrence = Přeskočit na další výskyt
+edit-insert-at-cursors = Vložit text nebo čísla…
+insert-at-cursors-hint = Text nebo čísla jako 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Napište text nebo počáteční číslo s volitelným +krokem nebo -krokem. Začněte apostrofem, chcete-li vložit číslo jako text.
+insert-at-cursors-numbers = Vloží { $values } na { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzorů
+    }
+insert-at-cursors-text = Vloží „{ $text }“ na { $count ->
+        [one] 1 kurzor
+       *[other] { $count } kurzorů
+    }
+insert-at-cursors-below-zero = Řada klesne pod 0 u kurzoru { $n }. Použijte menší krok.
+insert-at-cursors-too-large = Řada je u kurzoru { $n } příliš velká. Použijte menší začátek nebo krok.
+insert-at-cursors-nothing = Nic nebylo vloženo.
 tools-play-macro-times = Přehrát makro vícekrát…
 macro-times-hint = Počet opakování
 macro-times-note = Od 1 do { $max }

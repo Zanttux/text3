@@ -455,6 +455,20 @@ cli-diff-needs-two = --diff에는 두 파일이 필요합니다: text3 --diff �
 window-move-tab-left = 탭을 왼쪽으로 이동
 window-move-tab-right = 탭을 오른쪽으로 이동
 edit-skip-occurrence = 다음 항목으로 건너뛰기
+edit-insert-at-cursors = 텍스트 또는 숫자 삽입…
+insert-at-cursors-hint = 텍스트, 또는 1, 10+5, 001, 0x0A 같은 숫자
+insert-at-cursors-empty = 텍스트를 입력하거나 시작 숫자와 선택적인 +간격 또는 -간격을 입력하세요. 숫자를 텍스트로 넣으려면 아포스트로피로 시작하세요.
+insert-at-cursors-numbers = { $count ->
+        [one] 커서 1개
+       *[other] 커서 { $count }개
+    }에 { $values } 삽입
+insert-at-cursors-text = { $count ->
+        [one] 커서 1개
+       *[other] 커서 { $count }개
+    }에 “{ $text }” 삽입
+insert-at-cursors-below-zero = 커서 { $n }에서 수열이 0 아래로 내려갑니다. 간격을 줄이세요.
+insert-at-cursors-too-large = 커서 { $n }에서 수열이 너무 커집니다. 시작값이나 간격을 줄이세요.
+insert-at-cursors-nothing = 아무것도 삽입되지 않았습니다.
 tools-play-macro-times = 매크로 여러 번 재생…
 macro-times-hint = 반복 횟수
 macro-times-note = 1~{ $max }

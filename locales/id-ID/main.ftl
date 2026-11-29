@@ -455,6 +455,20 @@ cli-diff-needs-two = --diff memerlukan dua berkas: text3 --diff KIRI KANAN
 window-move-tab-left = Pindahkan Tab ke Kiri
 window-move-tab-right = Pindahkan Tab ke Kanan
 edit-skip-occurrence = Lewati ke Kemunculan Berikutnya
+edit-insert-at-cursors = Sisipkan Teks atau Angka…
+insert-at-cursors-hint = Teks, atau angka seperti 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Ketik teks, atau angka awal dengan +langkah atau -langkah opsional. Mulai dengan apostrof untuk menyisipkan angka sebagai teks.
+insert-at-cursors-numbers = Menyisipkan { $values } di { $count ->
+        [one] 1 kursor
+       *[other] { $count } kursor
+    }
+insert-at-cursors-text = Menyisipkan “{ $text }” di { $count ->
+        [one] 1 kursor
+       *[other] { $count } kursor
+    }
+insert-at-cursors-below-zero = Urutan turun di bawah 0 pada kursor { $n }. Gunakan langkah lebih kecil.
+insert-at-cursors-too-large = Urutan terlalu besar pada kursor { $n }. Gunakan awal atau langkah lebih kecil.
+insert-at-cursors-nothing = Tidak ada yang disisipkan.
 tools-play-macro-times = Putar Makro Beberapa Kali…
 macro-times-hint = Jumlah kali
 macro-times-note = Dari 1 hingga { $max }

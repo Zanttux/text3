@@ -455,6 +455,20 @@ cli-diff-needs-two = --diff 需要兩個檔案：text3 --diff 左 右
 window-move-tab-left = 向左移動標籤頁
 window-move-tab-right = 向右移動標籤頁
 edit-skip-occurrence = 跳至下一個符合項目
+edit-insert-at-cursors = 插入文字或數字…
+insert-at-cursors-hint = 文字，或像 1、10+5、001、0x0A 這樣的數字
+insert-at-cursors-empty = 輸入文字，或起始數字加選用的 +間隔 或 -間隔。以撇號開頭可將數字當作文字插入。
+insert-at-cursors-numbers = 在{ $count ->
+        [one] 1 個游標處
+       *[other] { $count } 個游標處
+    }插入 { $values }
+insert-at-cursors-text = 在{ $count ->
+        [one] 1 個游標處
+       *[other] { $count } 個游標處
+    }插入「{ $text }」
+insert-at-cursors-below-zero = 序列在第 { $n } 個游標處小於 0。請使用較小的間隔。
+insert-at-cursors-too-large = 序列在第 { $n } 個游標處過大。請使用較小的起始值或間隔。
+insert-at-cursors-nothing = 未插入任何內容。
 tools-play-macro-times = 多次播放巨集…
 macro-times-hint = 次數
 macro-times-note = 1 到 { $max }

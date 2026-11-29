@@ -474,6 +474,20 @@ cli-diff-needs-two = --diff heeft twee bestanden nodig: text3 --diff LINKS RECHT
 window-move-tab-left = Tabblad naar links verplaatsen
 window-move-tab-right = Tabblad naar rechts verplaatsen
 edit-skip-occurrence = Spring naar volgende overeenkomst
+edit-insert-at-cursors = Tekst of getallen invoegen…
+insert-at-cursors-hint = Tekst, of getallen zoals 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Typ tekst, of een startgetal met een optionele +stap of -stap. Begin met een apostrof om een getal als tekst in te voegen.
+insert-at-cursors-numbers = Voegt { $values } in bij { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-text = Voegt ‘{ $text }’ in bij { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursors
+    }
+insert-at-cursors-below-zero = De reeks komt onder 0 bij cursor { $n }. Gebruik een kleinere stap.
+insert-at-cursors-too-large = De reeks wordt te groot bij cursor { $n }. Gebruik een kleinere start of stap.
+insert-at-cursors-nothing = Er is niets ingevoegd.
 tools-play-macro-times = Macro meerdere keren afspelen…
 macro-times-hint = Aantal keren
 macro-times-note = Van 1 tot en met { $max }

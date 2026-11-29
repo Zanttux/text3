@@ -474,6 +474,20 @@ cli-diff-needs-two = --diff benötigt zwei Dateien: text3 --diff LINKS RECHTS
 window-move-tab-left = Tab nach links verschieben
 window-move-tab-right = Tab nach rechts verschieben
 edit-skip-occurrence = Zum nächsten Vorkommen springen
+edit-insert-at-cursors = Text oder Zahlen einfügen…
+insert-at-cursors-hint = Text oder Zahlen wie 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Text eingeben oder eine Startzahl mit optionalem +Schritt oder -Schritt. Mit einem Apostroph beginnen, um eine Zahl als Text einzufügen.
+insert-at-cursors-numbers = Fügt { $values } an { $count ->
+        [one] 1 Cursor
+       *[other] { $count } Cursorn
+    } ein
+insert-at-cursors-text = Fügt „{ $text }“ an { $count ->
+        [one] 1 Cursor
+       *[other] { $count } Cursorn
+    } ein
+insert-at-cursors-below-zero = Die Folge wird bei Cursor { $n } kleiner als 0. Kleineren Schritt verwenden.
+insert-at-cursors-too-large = Die Folge wird bei Cursor { $n } zu groß. Kleineren Start oder Schritt verwenden.
+insert-at-cursors-nothing = Es wurde nichts eingefügt.
 tools-play-macro-times = Makro mehrfach abspielen…
 macro-times-hint = Anzahl der Wiederholungen
 macro-times-note = Von 1 bis { $max }

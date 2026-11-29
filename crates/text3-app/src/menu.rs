@@ -85,6 +85,7 @@ pub enum MenuAction {
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
+    InsertAtCursors,
     RecordMacro,
     PlayMacro,
     PlayMacroTimes,
@@ -118,7 +119,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 108] = [
+    pub const ALL: [MenuAction; 109] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -197,6 +198,7 @@ impl MenuAction {
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
+        Self::InsertAtCursors,
         Self::RecordMacro,
         Self::PlayMacro,
         Self::PlayMacroTimes,
@@ -310,6 +312,7 @@ impl MenuAction {
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
+            Self::InsertAtCursors => "edit.insert-at-cursors",
             Self::RecordMacro => "tools.record-macro",
             Self::PlayMacro => "tools.play-macro",
             Self::PlayMacroTimes => "tools.play-macro-times",
@@ -430,6 +433,7 @@ impl MenuAction {
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
+            Self::InsertAtCursors => "edit-insert-at-cursors",
             Self::RecordMacro => "tools-record-macro",
             Self::PlayMacro => "tools-play-macro",
             Self::PlayMacroTimes => "tools-play-macro-times",
@@ -552,6 +556,7 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::InsertAtCursors
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
@@ -849,6 +854,8 @@ const CURSOR_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::SelectNextOccurrence),
     A(MenuAction::SkipOccurrence),
+    Sep,
+    A(MenuAction::InsertAtCursors),
 ];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
@@ -1233,6 +1240,7 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::InsertAtCursors
             | MenuAction::LogFollow
             | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault

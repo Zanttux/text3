@@ -729,6 +729,14 @@ impl Editor {
         self.execute(Command::Insert(text.to_owned()));
     }
 
+    /// Insert `texts[k]` at the k-th selection in document order, replacing
+    /// what it selects, as one undoable edit.
+    pub fn insert_at_cursors(&mut self, texts: &[String]) {
+        self.goal = None;
+        let (tx, next) = sel::insert_each(&self.sels, texts);
+        self.commit(tx, next);
+    }
+
     /// Put the caret at 0-based `line`, `col` (clamped to the document
     /// and the line's length).
     pub fn go_to(&mut self, line: usize, col: usize) {

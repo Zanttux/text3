@@ -474,6 +474,20 @@ cli-diff-needs-two = Το --diff χρειάζεται δύο αρχεία: text3
 window-move-tab-left = Μετακίνηση καρτέλας αριστερά
 window-move-tab-right = Μετακίνηση καρτέλας δεξιά
 edit-skip-occurrence = Μετάβαση στην επόμενη εμφάνιση
+edit-insert-at-cursors = Εισαγωγή κειμένου ή αριθμών…
+insert-at-cursors-hint = Κείμενο, ή αριθμοί όπως 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Πληκτρολογήστε κείμενο, ή έναν αρχικό αριθμό με προαιρετικό +βήμα ή -βήμα. Ξεκινήστε με απόστροφο για να εισαγάγετε αριθμό ως κείμενο.
+insert-at-cursors-numbers = Εισάγει { $values } σε { $count ->
+        [one] 1 δρομέα
+       *[other] { $count } δρομείς
+    }
+insert-at-cursors-text = Εισάγει «{ $text }» σε { $count ->
+        [one] 1 δρομέα
+       *[other] { $count } δρομείς
+    }
+insert-at-cursors-below-zero = Η ακολουθία πέφτει κάτω από 0 στον δρομέα { $n }. Χρησιμοποιήστε μικρότερο βήμα.
+insert-at-cursors-too-large = Η ακολουθία γίνεται πολύ μεγάλη στον δρομέα { $n }. Χρησιμοποιήστε μικρότερη αρχή ή βήμα.
+insert-at-cursors-nothing = Δεν εισήχθη τίποτα.
 tools-play-macro-times = Αναπαραγωγή μακροεντολής πολλές φορές…
 macro-times-hint = Αριθμός επαναλήψεων
 macro-times-note = Από 1 έως { $max }
