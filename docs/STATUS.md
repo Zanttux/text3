@@ -31,6 +31,14 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- One ToolBar (#193): `barwidgets::toolbar`, `field_width`,
+  `close_button` used by find, folder search, outline, log, compare and
+  CSV bars; 8×3 margins so a row is 30 px like a tab (test; G1 said 6 px,
+  which gives 36 and breaks UX rule 9's one row height); folder search
+  and outline Esc → editor (`PanelEvent::Leave`, test); log regex as
+  ".*" toggle; View › Follow Log and Ignore Whitespace in Comparison
+  checkmarks. G1 designer review: approve with changes, all done except
+  the tab strip × still its own code (nit).
 - Theme colours (#191): LIGHT canvas #FFFFFF / surface #F4F4F4 / border
   #D4D4D4 / accent #5E7040; DARK #1A1A1A / #242424 / #3D3D3D / #A3B77A;
   new `Palette::control` (#8C8C8C / #727272) for inactive widget strokes;

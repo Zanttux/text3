@@ -11,7 +11,11 @@ against these before it is built.
    colour, spacing or margin literals in feature code.
 2. **Reuse components.** ToolBar, QuickPick, Modal with `dialog_buttons`,
    `setting_row`, status-bar menu items. A new pattern needs a reason and
-   an update to this file.
+   an update to this file. ToolBar (`barwidgets::toolbar`, #193): field
+   (`field_width`), glyph toggles, status (elided), spacer, actions, ×
+   (`close_button`, 24 px, named "Close …"); 30 px rows, a border line
+   under the last. Transient bars (Find) close on Esc; panels (folder
+   search, outline) return focus to the editor on Esc and stay open.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

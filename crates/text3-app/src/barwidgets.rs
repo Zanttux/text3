@@ -43,6 +43,69 @@ pub fn glyph_button(
     r
 }
 
+/// One tool bar (#193): the find bar, folder search and outline headers,
+/// and the log, comparison and CSV bars. Surface fill, 8 × 3 px margins
+/// (a row with a 24 px target is 30 px, as tall as a tab), the full width, rows `item_spacing.y` apart with items centred, and a
+/// 1 px border line under the last row.
+pub fn toolbar<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> egui::InnerResponse<R> {
+    let p = crate::theme::palette(ui.ctx());
+    let r = egui::Frame::NONE
+        .fill(p.surface)
+        .inner_margin(egui::Margin::symmetric(8, 3))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            add(ui)
+        });
+    let rect = r.response.rect;
+    ui.painter().hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        egui::Stroke::new(1.0, p.border),
+    );
+    r
+}
+
+/// The width of a bar's text field: 40 % of the bar, 160 to 420 px, so
+/// Find and Replace line up (#193).
+pub fn field_width(ui: &Ui) -> f32 {
+    (ui.available_width() * 0.4).clamp(160.0, 420.0)
+}
+
+/// A bar's × (#193): a 24 × 24 frameless target with a hover fill, named
+/// `name` for screen readers and in its tooltip (with `shortcut`).
+pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>) -> Response {
+    let p = crate::theme::palette(ui.ctx());
+    let keys = shortcut.map(|s| ui.ctx().format_shortcut(&s));
+    let tip = match &keys {
+        Some(k) => format!("{name} ({k})"),
+        None => name.to_owned(),
+    };
+    let r = ui
+        .add(
+            egui::Button::new(egui::RichText::new("×").color(p.muted))
+                .frame(false)
+                .min_size(egui::vec2(24.0, 24.0)),
+        )
+        .on_hover_text(tip);
+    if r.hovered() {
+        ui.painter()
+            .rect_filled(r.rect.shrink(2.0), 4.0, p.border.gamma_multiply(0.6));
+        ui.painter().text(
+            r.rect.center(),
+            egui::Align2::CENTER_CENTER,
+            "×",
+            egui::TextStyle::Button.resolve(ui.style()),
+            p.text,
+        );
+    }
+    r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    if let Some(k) = keys {
+        ui.ctx()
+            .accesskit_node_builder(r.id, |n| n.set_keyboard_shortcut(k));
+    }
+    r
+}
+
 /// Give a text field a name of its own, so it is announced even when its
 /// placeholder is hidden by typed text.
 pub fn name_field(ui: &Ui, field: &Response, name: &str) {
@@ -161,5 +224,28 @@ mod tests {
         // Typing afterwards waits again.
         frame(&ctx, 9.0, &mut a, "4 results");
         assert_eq!(a.spoken(), "2 of 3");
+    }
+}
+
+#[cfg(test)]
+mod toolbar_tests {
+    use super::*;
+
+    /// One tool bar row is as tall as the tab strip (30 px, #193, #195).
+    #[test]
+    fn a_toolbar_row_is_as_tall_as_a_tab() {
+        let ctx = egui::Context::default();
+        let mut height = 0.0;
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let r = toolbar(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.text_edit_singleline(&mut String::new());
+                    close_button(ui, "Close", None);
+                });
+            });
+            height = r.response.rect.height();
+        });
+        out.textures_delta.clear();
+        assert_eq!(height, 30.0);
     }
 }
