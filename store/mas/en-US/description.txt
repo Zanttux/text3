@@ -28,7 +28,7 @@ MARKDOWN
 • Nothing in a document runs or loads from the network
 
 DATA AND LOGS
-• Syntax highlighting for 22 languages
+• Syntax highlighting for 39 languages
 • JSON validate, format and minify, keeping numbers and keys as written
 • Editable JSON, XML and YAML trees and an editable CSV grid
 • Side-by-side comparison with another tab, a file, the saved version or the clipboard

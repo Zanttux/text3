@@ -28,7 +28,7 @@ MARKDOWN
 • Nichts in einem Dokument wird ausgeführt oder aus dem Netz geladen
 
 DATEN UND PROTOKOLLE
-• Syntaxhervorhebung für 22 Sprachen
+• Syntaxhervorhebung für 39 Sprachen
 • JSON prüfen, formatieren und minimieren, wobei Zahlen und Schlüssel wie geschrieben bleiben
 • Bearbeitbare JSON-, XML- und YAML-Bäume und ein bearbeitbares CSV-Raster
 • Vergleich nebeneinander mit einem anderen Tab, einer Datei, der gespeicherten Version oder der Zwischenablage

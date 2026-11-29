@@ -28,7 +28,7 @@ MARKDOWN
 • Nada de un documento se ejecuta ni se carga desde la red
 
 DATOS Y REGISTROS
-• Resaltado de sintaxis para 22 lenguajes
+• Resaltado de sintaxis para 39 lenguajes
 • Validar, formatear y minimizar JSON, conservando números y claves tal como están escritos
 • Árboles JSON, XML y YAML editables y una cuadrícula CSV editable
 • Comparación lado a lado con otra pestaña, un archivo, la versión guardada o el portapapeles

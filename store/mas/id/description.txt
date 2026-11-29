@@ -28,7 +28,7 @@ MARKDOWN
 • Tidak ada isi dokumen yang dijalankan atau dimuat dari jaringan
 
 DATA DAN LOG
-• Penyorotan sintaks untuk 22 bahasa
+• Penyorotan sintaks untuk 39 bahasa
 • Validasi, format, dan perkecil JSON, dengan angka dan kunci tetap seperti yang ditulis
 • Pohon JSON, XML, dan YAML yang dapat diedit serta kisi CSV yang dapat diedit
 • Perbandingan berdampingan dengan tab lain, berkas, versi tersimpan, atau papan klip

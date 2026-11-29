@@ -39,7 +39,7 @@ T = {
             ("Find and replace", "Search with regular expressions in one file or across a folder, with a preview before Replace All."),
             ("Markdown", "Source and preview side by side, with tables, task lists, local images and an outline. Nothing in a document runs or loads from the network."),
             ("Data and logs", "Tree views and validation for structured formats such as JSON and YAML, a CSV grid, side-by-side comparison, and a log viewer that opens files of any size."),
-            ("Languages", "Highlighting for 22 languages, including languages inside others, such as JavaScript in HTML or code blocks in Markdown. The interface is in 26 languages."),
+            ("Languages", "Highlighting for 39 languages, including languages inside others, such as JavaScript in HTML or code blocks in Markdown. The interface is in 26 languages."),
             ("Comfort", "Light, dark, high-contrast and bundled terminal themes and your own font. Sessions are restored, and a portable mode runs from a USB stick."),
         ],
         "perf_h": "Fast and light",

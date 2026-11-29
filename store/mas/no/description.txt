@@ -28,7 +28,7 @@ MARKDOWN
 • Ingenting i et dokument kjøres eller lastes inn fra nettverket
 
 DATA OG LOGGER
-• Syntaksutheving for 22 språk
+• Syntaksutheving for 39 språk
 • Valider, formater og minimer JSON, med tall og nøkler beholdt slik de er skrevet
 • Redigerbare JSON-, XML- og YAML-trær og et redigerbart CSV-rutenett
 • Sammenligning side om side med en annen fane, en fil, den lagrede versjonen eller utklippstavlen
