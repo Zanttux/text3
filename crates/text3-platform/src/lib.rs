@@ -598,6 +598,140 @@ mod macos {
     }
 }
 
+/// The languages macOS's spell checker offers ("en", "en_GB", "fi" …);
+/// empty elsewhere or before AppKit is loaded. Main thread only.
+pub fn spell_languages() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    return spelling::languages();
+    #[cfg(not(target_os = "macos"))]
+    Vec::new()
+}
+
+/// Whether macOS's spell checker accepts `word` in `language`; true
+/// elsewhere. Main thread only.
+pub fn spell_check(word: &str, language: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    return spelling::check(word, language);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (word, language);
+        true
+    }
+}
+
+/// macOS's spelling suggestions for `word`. Main thread only.
+pub fn spell_guesses(word: &str, language: &str) -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    return spelling::guesses(word, language);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (word, language);
+        Vec::new()
+    }
+}
+
+/// Add `word` to the user's macOS dictionary. Main thread only.
+pub fn spell_learn(word: &str) {
+    #[cfg(target_os = "macos")]
+    spelling::learn(word);
+    #[cfg(not(target_os = "macos"))]
+    let _ = word;
+}
+
+#[cfg(target_os = "macos")]
+mod spelling {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2_foundation::{NSArray, NSRange, NSString};
+
+    fn checker() -> Option<Retained<AnyObject>> {
+        // AppKit is loaded by the window library; without it (unit tests)
+        // there is no spell checker.
+        let cls = AnyClass::get(c"NSSpellChecker")?;
+        // SAFETY: `sharedSpellChecker` returns the shared NSSpellChecker
+        // (or nil); the callers run on the main thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            msg_send![cls, sharedSpellChecker]
+        }
+    }
+
+    pub(super) fn languages() -> Vec<String> {
+        let Some(c) = checker() else {
+            return Vec::new();
+        };
+        // SAFETY: `availableLanguages` returns an NSArray<NSString>.
+        #[allow(unsafe_code)]
+        let list: Option<Retained<NSArray<NSString>>> =
+            unsafe { msg_send![&*c, availableLanguages] };
+        list.map(|l| l.iter().map(|s| s.to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn check(word: &str, language: &str) -> bool {
+        let Some(c) = checker() else {
+            return true;
+        };
+        let w = NSString::from_str(word);
+        let lang = NSString::from_str(language);
+        // SAFETY: checkSpellingOfString:startingAt:language:wrap:
+        // inSpellDocumentWithTag:wordCount: takes an NSString, an NSInteger,
+        // an NSString, a BOOL, an NSInteger and a nullable NSInteger
+        // pointer, and returns the NSRange of the first misspelling (empty
+        // when there is none).
+        #[allow(unsafe_code)]
+        let r: NSRange = unsafe {
+            msg_send![
+                &*c,
+                checkSpellingOfString: &*w,
+                startingAt: 0isize,
+                language: &*lang,
+                wrap: Bool::NO,
+                inSpellDocumentWithTag: 0isize,
+                wordCount: std::ptr::null_mut::<isize>()
+            ]
+        };
+        r.length == 0
+    }
+
+    pub(super) fn guesses(word: &str, language: &str) -> Vec<String> {
+        let Some(c) = checker() else {
+            return Vec::new();
+        };
+        let w = NSString::from_str(word);
+        let lang = NSString::from_str(language);
+        let range = NSRange::new(0, w.length());
+        // SAFETY: guessesForWordRange:inString:language:
+        // inSpellDocumentWithTag: takes an NSRange within the string, the
+        // string, a language and a tag, and returns NSArray<NSString> or nil.
+        #[allow(unsafe_code)]
+        let list: Option<Retained<NSArray<NSString>>> = unsafe {
+            msg_send![
+                &*c,
+                guessesForWordRange: range,
+                inString: &*w,
+                language: &*lang,
+                inSpellDocumentWithTag: 0isize
+            ]
+        };
+        list.map(|l| l.iter().map(|s| s.to_string()).collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn learn(word: &str) {
+        let Some(c) = checker() else {
+            return;
+        };
+        let w = NSString::from_str(word);
+        // SAFETY: learnWord: takes an NSString and returns nothing.
+        #[allow(unsafe_code)]
+        unsafe {
+            let _: () = msg_send![&*c, learnWord: &*w];
+        }
+    }
+}
+
 /// Memory-map a file read-only (system font files for the interface font,
 /// #185): only the pages used count toward memory, unlike reading the
 /// whole file (a CJK collection is 20–60 MB).

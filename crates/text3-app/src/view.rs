@@ -28,6 +28,32 @@ pub struct ViewOptions {
     pub marks: Vec<usize>,
     /// Line numbers and fold markers (hidden in distraction-free mode).
     pub gutter: bool,
+    /// The minimap strip at the right edge (View › Minimap).
+    pub minimap: bool,
+    /// Misspelled words (absolute char ranges, ascending), underlined.
+    pub spelling: Vec<std::ops::Range<usize>>,
+    /// The misspelled word at the caret with its suggestions, for the
+    /// right-click menu.
+    pub spell_menu: Option<SpellMenu>,
+}
+
+/// The spelling part of the right-click menu.
+#[derive(Debug, Clone, Default)]
+pub struct SpellMenu {
+    pub range: std::ops::Range<usize>,
+    pub word: String,
+    pub suggestions: Vec<String>,
+    pub no_suggestions: String,
+    pub add: String,
+    pub ignore: String,
+}
+
+/// A spelling choice made in the right-click menu (the shell acts on it;
+/// a suggestion is applied by the view itself).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpellAction {
+    Add(String),
+    Ignore(String),
 }
 
 /// Localized labels of the editor's right-click menu.
@@ -206,6 +232,99 @@ pub struct EditorView {
     wrap_cache: Option<(WrapKey, Arc<text3_core::wrap::RowMap>)>,
     /// The editor widget's id, to tell it apart from other focused fields.
     pub widget_id: Option<egui::Id>,
+    /// Document lines drawn in the last frame (for spell checking).
+    pub visible_lines: std::ops::Range<usize>,
+    /// Add to Dictionary / Ignore chosen in the right-click menu.
+    pub spell_action: Option<SpellAction>,
+    /// The minimap's blocks in strip coordinates, kept until the text, the
+    /// first row shown, the strip height, the theme or the highlighting
+    /// change.
+    minimap_cache: Option<(MiniKey, Arc<egui::Mesh>)>,
+}
+
+/// What the cached minimap mesh depends on.
+type MiniKey = (text3_core::Revision, usize, u32, usize, usize, usize);
+
+/// Minimap strip width (points), its row pitch and block height.
+const MINI_W: f32 = 80.0;
+const MINI_PITCH: f32 = 3.0;
+const MINI_BLOCK: f32 = 2.0;
+/// Panes narrower than this show no minimap.
+const MINI_MIN_PANE: f32 = 400.0;
+
+/// The minimap's blocks for display rows `first..first + count`: per row,
+/// runs of non-blank characters with one colour, as (row offset, first
+/// column, columns, colour). At most 80 columns per row; a tab advances to
+/// the next multiple of `tab`. Colours come from `syntax` (char ranges,
+/// ascending), else `plain`.
+#[allow(clippy::too_many_arguments)]
+fn minimap_blocks(
+    rope: &ropey::Rope,
+    rows: &Rows,
+    first: usize,
+    count: usize,
+    tab: usize,
+    syntax: &[CharSpan],
+    palette: &theme::Palette,
+    plain: egui::Color32,
+) -> Vec<(usize, u16, u16, egui::Color32)> {
+    let tab = tab.max(1);
+    let total = rows.count();
+    let mut out = Vec::new();
+    for k in 0..count {
+        let r = first + k;
+        if r >= total {
+            break;
+        }
+        let seg = rows.at(r);
+        let line_start = rope.line_to_char(seg.line);
+        let content_end = line_content_end(rope, seg.line);
+        let start = (line_start + seg.start).min(content_end);
+        let end = seg
+            .end
+            .map_or(content_end, |e| (line_start + e).min(content_end));
+        let mut span_at = syntax.partition_point(|s| s.range.end <= start);
+        let mut col = 0usize;
+        let mut run: Option<(u16, u16, egui::Color32)> = None;
+        for (i, c) in rope.slice(start..end).chars().enumerate() {
+            if col >= MINI_W as usize {
+                break;
+            }
+            let at = start + i;
+            if c.is_whitespace() {
+                if let Some(b) = run.take() {
+                    out.push((k, b.0, b.1, b.2));
+                }
+                col = if c == '\t' {
+                    (col / tab + 1) * tab
+                } else {
+                    col + 1
+                };
+                continue;
+            }
+            while span_at < syntax.len() && syntax[span_at].range.end <= at {
+                span_at += 1;
+            }
+            let colour = syntax
+                .get(span_at)
+                .filter(|s| s.range.start <= at)
+                .map_or(plain, |s| theme::syntax(palette, s.style));
+            match &mut run {
+                Some((_, len, c0)) if *c0 == colour => *len += 1,
+                _ => {
+                    if let Some(b) = run.take() {
+                        out.push((k, b.0, b.1, b.2));
+                    }
+                    run = Some((col as u16, 1, colour));
+                }
+            }
+            col += 1;
+        }
+        if let Some(b) = run.take() {
+            out.push((k, b.0, b.1, b.2));
+        }
+    }
+    out
 }
 
 impl EditorView {
@@ -256,6 +375,127 @@ impl EditorView {
         self.focus_requested = true;
     }
 
+    /// Paint the minimap in `strip` and let a click or drag there move the
+    /// view (centred on the pointer). Never touches the caret, selection or
+    /// keyboard focus; hidden from screen readers.
+    #[allow(clippy::too_many_arguments)]
+    fn minimap(
+        &mut self,
+        ui: &mut Ui,
+        id: egui::Id,
+        strip: Rect,
+        rows: &Rows,
+        editor: &Editor,
+        syntax: &[CharSpan],
+        palette: &theme::Palette,
+        tab: usize,
+        row_h: f32,
+        viewport: Rect,
+    ) {
+        let total = rows.count();
+        let shown = (strip.height() / MINI_PITCH).floor().max(1.0) as usize;
+        let top = viewport.min.y / row_h;
+        let on_screen = viewport.height() / row_h;
+        // Long documents: the strip's window moves with the view, in
+        // proportion, so the rows on screen are always in it.
+        let first = if total <= shown {
+            0
+        } else {
+            let max_top = (total as f32 - on_screen).max(1.0);
+            ((top / max_top).clamp(0.0, 1.0) * (total - shown) as f32).round() as usize
+        };
+        let key: MiniKey = (
+            editor.document().revision(),
+            first,
+            strip.height() as u32,
+            std::ptr::from_ref(palette) as usize,
+            syntax.len(),
+            total,
+        );
+        let mesh = match &self.minimap_cache {
+            Some((k, m)) if *k == key => m.clone(),
+            _ => {
+                let alpha = if palette.high_contrast { 1.0 } else { 0.6 };
+                let blocks = minimap_blocks(
+                    editor.document().rope(),
+                    rows,
+                    first,
+                    shown,
+                    tab,
+                    syntax,
+                    palette,
+                    palette.text,
+                );
+                let mut mesh = egui::Mesh::default();
+                for (row, col, len, c) in blocks {
+                    let r = Rect::from_min_size(
+                        pos2(f32::from(col), row as f32 * MINI_PITCH),
+                        vec2(f32::from(len), MINI_BLOCK),
+                    );
+                    mesh.add_colored_rect(r, c.gamma_multiply(alpha));
+                }
+                let m = Arc::new(mesh);
+                self.minimap_cache = Some((key, m.clone()));
+                m
+            }
+        };
+        let painter = ui.painter_at(strip.expand2(vec2(1.0, 0.0)));
+        painter.rect_filled(strip, 0.0, palette.surface);
+        painter.vline(
+            strip.left() - 0.5,
+            strip.y_range(),
+            Stroke::new(1.0, palette.border),
+        );
+        let mut m = (*mesh).clone();
+        m.translate(strip.min.to_vec2());
+        painter.add(egui::Shape::mesh(m));
+        // The rows on screen.
+        let view = Rect::from_min_size(
+            pos2(
+                strip.left(),
+                strip.top() + (top - first as f32) * MINI_PITCH,
+            ),
+            vec2(MINI_W, (on_screen * MINI_PITCH).max(2.0)),
+        );
+        if palette.high_contrast {
+            painter.rect_stroke(
+                view,
+                0.0,
+                Stroke::new(2.0, palette.text),
+                egui::StrokeKind::Inside,
+            );
+        } else {
+            painter.rect(
+                view,
+                0.0,
+                palette.text.gamma_multiply(0.08),
+                Stroke::new(1.0, palette.text.gamma_multiply(0.2)),
+                egui::StrokeKind::Inside,
+            );
+        }
+        // Clicks and drags only: no keyboard focus, so the caret and the
+        // editor's focus stay as they are.
+        let resp = ui.interact(strip, id.with("minimap"), Sense::CLICK | Sense::DRAG);
+        crate::structured::hide_from_accessibility(ui, resp.id);
+        if resp.dragged() {
+            ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+        } else if resp.hover_pos().is_some_and(|p| view.contains(p)) {
+            ui.ctx().set_cursor_icon(CursorIcon::Grab);
+        }
+        if (resp.clicked() || resp.dragged())
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            let row = first as f32 + (p.y - strip.top()) / MINI_PITCH;
+            let target = ((row - on_screen / 2.0).max(0.0) * row_h)
+                .min((total as f32 * row_h + row_h * 4.0 - viewport.height()).max(0.0));
+            // egui's scroll delta is inverted: positive moves content down.
+            ui.scroll_with_delta_animation(
+                vec2(0.0, viewport.min.y - target),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
+    }
+
     /// Scroll the primary caret into view on the next frame.
     pub fn reveal(&mut self) {
         self.reveal_requested = true;
@@ -302,9 +542,12 @@ impl EditorView {
         } else {
             char_w
         };
+        // The minimap takes its strip and a border line from the text.
+        let mini = opts.minimap && ui.available_width() >= MINI_MIN_PANE;
+        let mini_w = if mini { MINI_W + 1.0 } else { 0.0 };
         let wrap_cols =
             (opts.wrap && editor.document().len_chars() <= WRAP_LIMIT_CHARS).then(|| {
-                (((ui.available_width() - gutter_w - 3.0 * char_w - 14.0) / char_w).floor()
+                (((ui.available_width() - gutter_w - 3.0 * char_w - 14.0 - mini_w) / char_w).floor()
                     as usize)
                     .max(10)
             });
@@ -321,7 +564,7 @@ impl EditorView {
                 if wrap_cols.is_some() {
                     ui.available_width()
                 } else {
-                    (gutter_w + self.max_width + 4.0 * char_w).max(ui.available_width())
+                    (gutter_w + self.max_width + 4.0 * char_w + mini_w).max(ui.available_width())
                 },
                 (rows.count() as f32 * row_h + row_h * 4.0).max(ui.available_height()),
             );
@@ -532,9 +775,41 @@ impl EditorView {
                 }
             }
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
+            let caret = editor.selections().primary().head;
+            let mut spell_action = None;
             response.context_menu(|ui| {
                 let labels = &opts.menu;
                 let mut done = false;
+                // A misspelled word under the caret: suggestions first.
+                if let Some(m) = opts
+                    .spell_menu
+                    .as_ref()
+                    .filter(|m| m.range.start <= caret && caret <= m.range.end)
+                {
+                    if m.suggestions.is_empty() {
+                        ui.add_enabled(false, egui::Button::new(&m.no_suggestions));
+                    }
+                    for sug in m.suggestions.iter().take(5) {
+                        if ui.button(egui::RichText::new(sug).strong()).clicked() {
+                            editor.execute(Command::SetSelections(vec![(
+                                m.range.start,
+                                m.range.end,
+                            )]));
+                            editor.execute(Command::Insert(sug.clone()));
+                            done = true;
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(&m.add).clicked() {
+                        spell_action = Some(SpellAction::Add(m.word.clone()));
+                        done = true;
+                    }
+                    if ui.button(&m.ignore).clicked() {
+                        spell_action = Some(SpellAction::Ignore(m.word.clone()));
+                        done = true;
+                    }
+                    ui.separator();
+                }
                 if ui
                     .add_enabled(has_selection, egui::Button::new(&labels.cut))
                     .clicked()
@@ -575,6 +850,9 @@ impl EditorView {
                 }
             });
 
+            if spell_action.is_some() {
+                self.spell_action = spell_action;
+            }
             if !response.dragged() {
                 self.block_from = None;
             }
@@ -805,10 +1083,35 @@ impl EditorView {
 
             // Paint visible rows. Text and folds may have changed.
             let rows = self.rows(editor, tab, wrap_cols);
-            let painter = ui.painter_at(viewport.translate(origin.to_vec2()).intersect(rect));
+            let visible = viewport.translate(origin.to_vec2()).intersect(rect);
+            // The strip sits at the visible area's right edge, left of the
+            // scroll bar (which floats over the content's edge).
+            let bar = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_outer_margin;
+            let strip = mini.then(|| {
+                Rect::from_min_max(
+                    pos2(visible.right() - bar - MINI_W, visible.top()),
+                    pos2(visible.right() - bar, visible.bottom()),
+                )
+            });
+            let text_clip = match strip {
+                Some(s) => Rect::from_min_max(visible.min, pos2(s.left() - 1.0, visible.bottom())),
+                None => visible,
+            };
+            let painter = ui.painter_at(text_clip);
             let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
             let last = ((viewport.max.y / row_h).ceil() as usize + 1).min(rows.count());
             let rope = editor.document().rope();
+            self.visible_lines = if last > first {
+                rows.at(first).line..rows.at(last - 1).line + 1
+            } else {
+                0..0
+            };
+            // High-contrast palettes draw the spelling underline thicker.
+            let spell_stroke = if palette.border == palette.text {
+                2.0
+            } else {
+                1.0
+            };
             let sels: Vec<_> = editor.selections().iter().copied().collect();
             let primary_head = editor.selections().primary().head;
             // Lines holding a caret: their numbers stand out (#195).
@@ -930,6 +1233,33 @@ impl EditorView {
                     );
                 }
                 painter.galley(pos2(gx, y), galley.clone(), palette.text);
+                // Misspelled words: a wavy line under the text, after the
+                // selection so it shows on selected text too.
+                let first_sp = opts.spelling.partition_point(|r| r.end <= start);
+                for r in opts.spelling[first_sp..]
+                    .iter()
+                    .take_while(|r| r.start < seg_end)
+                {
+                    let x0 = x_of(r.start.max(start));
+                    let x1 = x_of(r.end.min(seg_end));
+                    if x1 <= x0 {
+                        continue;
+                    }
+                    let base = y + font.size * 1.05 + 2.0;
+                    let step = 2.0;
+                    let mut pts = Vec::new();
+                    let mut x = x0;
+                    let mut up = true;
+                    while x <= x1 {
+                        pts.push(pos2(x, if up { base - 1.5 } else { base + 0.5 }));
+                        x += step;
+                        up = !up;
+                    }
+                    painter.add(egui::Shape::line(
+                        pts,
+                        Stroke::new(spell_stroke, palette.error),
+                    ));
+                }
                 if folded && seg.last {
                     let x = gx + galley.size().x + char_w;
                     let r = Rect::from_min_size(pos2(x, y + 2.0), vec2(char_w * 3.0, row_h - 4.0));
@@ -991,6 +1321,12 @@ impl EditorView {
                     }
                     painter.rect_filled(caret, 0.0, palette.text);
                 }
+            }
+
+            if let Some(strip) = strip {
+                self.minimap(
+                    ui, id, strip, &rows, editor, syntax, palette, tab, row_h, viewport,
+                );
             }
 
             // Caret rect for IME placement and scrolling, even off-screen.
@@ -1313,6 +1649,57 @@ fn line_job(
 mod tests {
     use super::*;
 
+    /// Minimap blocks: runs of non-blank characters per display row, tabs
+    /// to the next stop, folded lines skipped.
+    #[test]
+    fn minimap_blocks_follow_tabs_and_folds() {
+        let rope = ropey::Rope::from_str("\tab cd\nhidden\nx\n");
+        let folds = text3_core::folding::FoldMap::new(std::iter::once(1..2).collect());
+        let rows = Rows::Folds(folds, rope.len_lines());
+        let p = &crate::theme::LIGHT;
+        let b = minimap_blocks(&rope, &rows, 0, 10, 4, &[], p, p.text);
+        let cols: Vec<(usize, u16, u16)> = b.iter().map(|x| (x.0, x.1, x.2)).collect();
+        assert_eq!(cols, [(0, 4, 2), (0, 7, 2), (1, 0, 1)]);
+        // A long line stops at 80 columns.
+        let long = ropey::Rope::from_str(&"a".repeat(200));
+        let rows = Rows::Folds(Default::default(), 1);
+        let b = minimap_blocks(&long, &rows, 0, 1, 4, &[], p, p.text);
+        assert_eq!(b, [(0, 0, 80, p.text)]);
+    }
+
+    /// The minimap adds no visible accessibility node, and clicking it
+    /// scrolls without moving the caret.
+    #[test]
+    fn minimap_is_silent_and_keeps_the_caret() {
+        let text: String = (0..300).map(|n| format!("line {n}\n")).collect();
+        let visible = |p: &mut Probe| {
+            let out = p.frame(Vec::new());
+            out.platform_output
+                .accesskit_update
+                .map(|u| u.nodes.iter().filter(|(_, n)| !n.is_hidden()).count())
+                .unwrap_or(0)
+        };
+        let mut off = Probe::new(&text, true, vec2(800.0, 400.0));
+        let without = visible(&mut off);
+        let mut on = Probe::new(&text, true, vec2(800.0, 400.0));
+        on.opts.minimap = true;
+        on.frame(Vec::new());
+        assert_eq!(visible(&mut on), without, "no visible minimap node");
+        // Click near the bottom of the strip (right edge, left of the bar).
+        let at = pos2(800.0 - 20.0 - 30.0, 380.0);
+        let press = |pressed| Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        on.frame(vec![Event::PointerMoved(at)]);
+        on.frame(vec![press(true)]);
+        on.frame(vec![press(false)]);
+        on.settle();
+        assert_eq!(on.editor.selections().primary().head, 0, "the caret stays");
+    }
+
     fn column_event(key: Key) -> Event {
         Event::Key {
             key,
@@ -1342,6 +1729,9 @@ mod tests {
                 menu: ContextLabels::default(),
                 marks: Vec::new(),
                 gutter: true,
+                spelling: Vec::new(),
+                spell_menu: None,
+                minimap: false,
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -1542,6 +1932,9 @@ mod tests {
                     menu: ContextLabels::default(),
                     marks: Vec::new(),
                     gutter: true,
+                    spelling: Vec::new(),
+                    spell_menu: None,
+                    minimap: false,
                 },
                 size,
                 time: 0.0,

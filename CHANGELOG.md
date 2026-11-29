@@ -17,6 +17,19 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   History and Clear Local History are now in a Local History submenu.
 
 ### Markdown
+- Mermaid user journeys are drawn in the Markdown preview: the 1–5
+  scores as a line over a scale, task cards with their score and actors,
+  grouped under section headers with a coloured band.
+- Mermaid Gantt charts are drawn in the Markdown preview (dates as
+  YYYY-MM-DD): a date axis, tasks grouped by section, bars that show
+  progress (tinted, solid when active, hatched when done), a dashed red
+  border for critical tasks, and diamonds for milestones. Tasks can start
+  after others and last days or weeks. Excluded days are noted, not
+  applied.
+- Mermaid entity relationship diagrams are drawn in the Markdown preview:
+  entities with a type, name and key table, relationships in crow's-foot
+  notation (solid for identifying, dashed for non-identifying) and their
+  labels.
 - Mermaid pie charts are drawn in the Markdown preview: slices clockwise
   from the top in theme colours with thin separators, a legend with
   percentages (and values with `showData`) beside the chart or below it
@@ -31,6 +44,17 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   cursors. In other files the shortcuts do nothing.
 
 ### Editing
+- Spell check for prose (macOS and Linux): misspelled words in Markdown,
+  plain text and untitled tabs get a wavy underline; code and data files
+  are not checked, nor code, links and front matter inside Markdown.
+  Right-click a word for suggestions, Add to Dictionary or Ignore in This
+  Document (for this session). View › Check Spelling turns it on or off
+  per tab; Edit › Spelling › Next and Previous Spelling Error (F7 and
+  Shift+F7; Cmd+; and Cmd+Shift+; on macOS) move through the mistakes and
+  read them out with suggestions. Settings › Editor › Spelling language.
+  macOS uses its own spell checker; Linux uses installed Hunspell
+  dictionaries (for example the hunspell-en-us package). Nothing is
+  downloaded or bundled. Windows follows later.
 - Distraction-free mode (View › Distraction-Free Mode; F11, on macOS
   Ctrl+Cmd+Shift+F): full screen with only the text, in a centred column
   about 80 characters wide; tabs, status bar, side panels, menus in the
@@ -114,6 +138,12 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   for button and field edges.
 
 ### Editor
+- Minimap (View › Minimap, or Settings › Editor › Show minimap; off by
+  default): an 80-point strip at the right edge of each editor pane
+  shows the document's shape in its syntax colours, with the part on
+  screen outlined. Click or drag it to move through the file; the caret
+  stays where it is. It is hidden in narrow panes, previews, data views,
+  the log viewer, comparisons and distraction-free mode.
 - The line number of each caret's line is drawn brighter; open-fold
   markers appear while the pointer is over the line numbers (folded
   lines keep theirs) (#195). The tab close button is a 24 × 24 target in
@@ -143,6 +173,9 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   CSV or TSV as their language instead of Plain Text.
 
 ### Menus
+- Zoom In, Zoom Out and Actual Size moved into View › Zoom, so the View
+  menu stays short with the new Minimap and Check Spelling items.
+  Shortcuts are unchanged.
 - Menus are shorter and show state (#188). Word Wrap, Outline,
   Structured View and Pin Tab have a checkmark; the Markdown modes and
   the line endings are a choice of one, with the current one checked

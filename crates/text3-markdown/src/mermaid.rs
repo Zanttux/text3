@@ -27,6 +27,9 @@
 //! text and the same label sizes always give the same picture.
 
 pub mod class;
+pub mod er;
+pub mod gantt;
+pub mod journey;
 pub mod pie;
 pub mod sequence;
 pub mod state;
@@ -151,6 +154,9 @@ pub enum Diagram {
     State(state::StateDiagram),
     Class(class::ClassDiagram),
     Pie(pie::Pie),
+    Journey(journey::Journey),
+    Er(er::ErDiagram),
+    Gantt(gantt::Gantt),
 }
 
 /// Why a block is shown as source instead of a diagram.
@@ -178,6 +184,9 @@ pub fn parse_diagram(src: &str) -> Result<Diagram, Error> {
         Some("stateDiagram" | "stateDiagram-v2") => return state::parse(src).map(Diagram::State),
         Some("classDiagram" | "classDiagram-v2") => return class::parse(src).map(Diagram::Class),
         Some("pie") => return pie::parse(src).map(Diagram::Pie),
+        Some("journey") => return journey::parse(src).map(Diagram::Journey),
+        Some("erDiagram") => return er::parse(src).map(Diagram::Er),
+        Some("gantt") => return gantt::parse(src).map(Diagram::Gantt),
         _ => {}
     }
     parse(src).map(Diagram::Flowchart)
@@ -1777,7 +1786,7 @@ mod tests {
 
     #[test]
     fn other_diagram_types_are_unsupported() {
-        for src in ["journey", "gantt", "", "%% only a comment"] {
+        for src in ["timeline", "", "%% only a comment"] {
             assert_eq!(parse(src), Err(Error::UnsupportedType), "{src:?}");
             assert_eq!(parse_diagram(src), Err(Error::UnsupportedType), "{src:?}");
         }

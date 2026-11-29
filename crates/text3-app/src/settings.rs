@@ -110,6 +110,8 @@ pub struct Settings {
     pub local_history: bool,
     /// Soft-wrap long lines to the window width.
     pub word_wrap: bool,
+    /// A minimap at the right edge of each editor pane.
+    pub minimap: bool,
     /// Editor font family; `None` uses the built-in monospace font.
     pub editor_font: Option<String>,
     /// A bundled or user colour theme (its id) replacing `theme`.
@@ -124,6 +126,9 @@ pub struct Settings {
     pub project_folder: Option<PathBuf>,
     /// The folder sidebar is shown.
     pub sidebar_open: bool,
+    /// Spell check language as the engine names it ("en_US", "fi");
+    /// `None` matches the interface language.
+    pub spelling_language: Option<String>,
 }
 
 impl Default for Settings {
@@ -141,12 +146,14 @@ impl Default for Settings {
             last_update_check: 0,
             local_history: true,
             word_wrap: true,
+            minimap: false,
             editor_font: None,
             color_theme: None,
             show_counts: true,
             default_apps_asked: false,
             project_folder: None,
             sidebar_open: false,
+            spelling_language: None,
         }
     }
 }
@@ -200,6 +207,9 @@ impl Settings {
             self.show_counts,
             self.default_apps_asked
         ));
+        if self.minimap {
+            out.push_str("minimap=true\n");
+        }
         if let Some(f) = &self.editor_font {
             out.push_str(&format!("editor_font={f}\n"));
         }
@@ -213,6 +223,9 @@ impl Settings {
         }
         if self.sidebar_open {
             out.push_str("sidebar_open=true\n");
+        }
+        if let Some(l) = &self.spelling_language {
+            out.push_str(&format!("spelling_language={l}\n"));
         }
         out.push_str(&self.keymap.encode());
         out
@@ -260,6 +273,7 @@ impl Settings {
                 "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
+                "minimap" => s.minimap = v.parse().unwrap_or(false),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
@@ -273,6 +287,9 @@ impl Settings {
                     s.project_folder = Some(PathBuf::from(v))
                 }
                 "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
+                "spelling_language" if !v.is_empty() && v.len() <= 35 => {
+                    s.spelling_language = Some(v.to_owned())
+                }
                 other => {
                     s.keymap.read_line(other, v);
                 }
@@ -416,12 +433,14 @@ mod tests {
             last_update_check: 1_764_000_000,
             local_history: false,
             word_wrap: false,
+            minimap: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),
             show_counts: false,
             default_apps_asked: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
+            spelling_language: Some("en_GB".into()),
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {

@@ -103,6 +103,7 @@ const MACRO_TIMES_MAX: usize = 10_000;
 mod bench;
 mod default_apps;
 mod goto_anything;
+mod spelling;
 
 /// Markdown outline (level, title, line) for a tab at a revision.
 type HeadingCache = ((TabId, Revision), Vec<(u8, String, usize)>);
@@ -418,6 +419,8 @@ pub struct Shell {
     /// Result of the last Notepad++ shortcut import (text, is error).
     shortcut_import: Option<(String, bool)>,
     palette: Palette,
+    /// Spell check (roadmap): per-tab switch, engine, caches.
+    spell: spelling::SpellState,
     /// Comparison tabs (#187), by their tab.
     compares: HashMap<TabId, Compare>,
     /// Distraction-free mode, and whether the window was full screen
@@ -731,6 +734,7 @@ impl Shell {
             focus_mode: None,
             status_chip: None,
             sidebar: crate::sidebar::Sidebar::default(),
+            spell: Default::default(),
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
@@ -1633,6 +1637,13 @@ impl Shell {
         if self.settings_tab == SettingsTab::Appearance && self.themes.0.is_empty() {
             self.reload_themes();
         }
+        // Spelling languages, asked of the system once Settings › Editor
+        // is shown.
+        let spell_langs: Vec<String> = if self.settings_tab == SettingsTab::Editor {
+            self.spell_languages().to_vec()
+        } else {
+            Vec::new()
+        };
         let theme_list = self.themes.0.clone();
         let theme_errors = self.themes.1.clone();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
@@ -1922,7 +1933,33 @@ impl Shell {
                                         ui.checkbox(&mut s.word_wrap, l("settings-word-wrap"));
                                         ui.end_row();
                                         ui.label("");
+                                        ui.checkbox(&mut s.minimap, l("settings-minimap"));
+                                        ui.end_row();
+                                        ui.label("");
                                         ui.checkbox(&mut s.show_counts, l("settings-show-counts"));
+                                        ui.end_row();
+                                        ui.label(l("settings-spelling-language"));
+                                        let match_l = l("settings-spelling-match");
+                                        egui::ComboBox::from_id_salt("settings-spelling")
+                                            .selected_text(
+                                                s.spelling_language
+                                                    .clone()
+                                                    .unwrap_or_else(|| match_l.clone()),
+                                            )
+                                            .show_ui(ui, |ui| {
+                                                ui.selectable_value(
+                                                    &mut s.spelling_language,
+                                                    None,
+                                                    match_l,
+                                                );
+                                                for lang in &spell_langs {
+                                                    ui.selectable_value(
+                                                        &mut s.spelling_language,
+                                                        Some(lang.clone()),
+                                                        lang,
+                                                    );
+                                                }
+                                            });
                                         ui.end_row();
                                     });
                             }
@@ -5401,6 +5438,14 @@ impl Shell {
         let interactive = self.dialog.is_none();
         let (indent, tab_width) = self.tab_indent(id);
         let active = id == self.ws.active().id;
+        // Spelling of the lines drawn last frame (checked in batches).
+        let shown = if pane == 0 {
+            self.views.get(&id)
+        } else {
+            self.pane_views.get(&(pane, id))
+        }
+        .map_or(0..60, |v| v.visible_lines.clone());
+        let (spelling, spell_menu) = self.spell_view(ui.ctx(), id, shown);
         let Some(i) = self.ws.position(id) else {
             return false;
         };
@@ -5426,6 +5471,9 @@ impl Shell {
             menu,
             marks,
             gutter: self.focus_mode.is_none(),
+            spelling,
+            spell_menu,
+            minimap: self.settings.minimap && self.focus_mode.is_none(),
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -5438,8 +5486,12 @@ impl Shell {
                 touched = view.show(ui, editor, &name, highlights, syntax, &opts);
             });
         });
+        let spell_action = view.spell_action.take();
         if touched {
             self.status = None;
+        }
+        if let Some(a) = spell_action {
+            self.spell_action(id, a);
         }
         touched
     }
@@ -5677,6 +5729,8 @@ impl Shell {
         let (indent_tabs, indent_width) = self.indent_of(id);
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
+            MenuAction::CheckSpelling => self.spell_enabled(id),
+            MenuAction::Minimap => self.settings.minimap,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
@@ -5780,6 +5834,9 @@ impl Shell {
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
                 MenuAction::UnpinTab => self.ws.active().pinned,
+                MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
+                    self.spell_enabled(self.ws.active().id)
+                }
                 MenuAction::LogFollow => self.active_log().is_some(),
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
@@ -6363,6 +6420,14 @@ impl Shell {
                 self.focus_active();
                 return;
             }
+            MenuAction::CheckSpelling => {
+                self.toggle_spelling(ctx);
+                return;
+            }
+            MenuAction::NextSpellingError | MenuAction::PrevSpellingError => {
+                self.next_spelling_error(ctx, action == MenuAction::NextSpellingError);
+                return;
+            }
             MenuAction::GoToLine => {
                 self.palette.open(crate::palette::Mode::GoToLine);
                 return;
@@ -6450,6 +6515,11 @@ impl Shell {
             MenuAction::Outline => {
                 self.outline_open = !self.outline_open;
                 self.outline_follow = true;
+                return;
+            }
+            MenuAction::Minimap => {
+                self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
                 return;
             }
             MenuAction::WordWrap => {

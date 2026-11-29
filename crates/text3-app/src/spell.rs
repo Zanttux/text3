@@ -1,0 +1,585 @@
+//! Spell check for prose (roadmap "Should"). Which words are checked, the
+//! parts of Markdown that are not prose, the personal dictionary, and the
+//! engines: macOS's own spell checker (NSSpellChecker, through
+//! text3-platform) and, on Linux, Hunspell dictionaries installed by the
+//! system, read with the `spellbook` crate. Nothing is bundled.
+//!
+//! The engines are used from the UI thread only (NSSpellChecker is a
+//! main-thread object): the shell checks the visible lines in batches with
+//! a time limit per frame and caches the answers.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+/// Char ranges (in `line`) of the words worth checking. Skipped: words of
+/// one letter, words with digits, all-caps words of up to four letters
+/// (acronyms), camelCase and other inner capitals, and tokens that look
+/// like paths, URLs or e-mail addresses.
+pub fn words(line: &str) -> Vec<Range<usize>> {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < chars.len() {
+        // A whitespace-separated token first: paths, URLs and addresses
+        // are skipped whole.
+        if chars[i].is_whitespace() {
+            i += 1;
+            continue;
+        }
+        let tok_start = i;
+        while i < chars.len() && !chars[i].is_whitespace() {
+            i += 1;
+        }
+        let token: String = chars[tok_start..i].iter().collect();
+        if looks_technical(&token) {
+            continue;
+        }
+        // Words inside the token: letters with inner apostrophes.
+        let mut j = tok_start;
+        while j < i {
+            if !chars[j].is_alphanumeric() {
+                j += 1;
+                continue;
+            }
+            let start = j;
+            while j < i
+                && (chars[j].is_alphanumeric()
+                    || (is_apostrophe(chars[j])
+                        && j + 1 < i
+                        && chars[j + 1].is_alphabetic()
+                        && j > start))
+            {
+                j += 1;
+            }
+            let word: String = chars[start..j].iter().collect();
+            if worth_checking(&word) {
+                out.push(start..j);
+            }
+        }
+    }
+    out
+}
+
+fn is_apostrophe(c: char) -> bool {
+    c == '\'' || c == '\u{2019}'
+}
+
+fn looks_technical(token: &str) -> bool {
+    let t = token.trim_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '\\');
+    t.contains("://")
+        || t.starts_with("www.")
+        || t.contains('@')
+        || t.contains('/')
+        || t.contains('\\')
+        || t.contains('_')
+        || (t.contains('.') && !t.ends_with('.') && t.chars().any(|c| c.is_alphabetic()) && {
+            // "file.txt", "example.com": a dot inside the token.
+            let inner = t.trim_end_matches('.');
+            inner.contains('.')
+        })
+}
+
+fn worth_checking(word: &str) -> bool {
+    let n = word.chars().count();
+    if n <= 1 || word.chars().any(|c| c.is_ascii_digit() || c.is_numeric()) {
+        return false;
+    }
+    let letters: Vec<char> = word.chars().filter(|c| c.is_alphabetic()).collect();
+    let upper = letters.iter().filter(|c| c.is_uppercase()).count();
+    if upper == letters.len() && letters.len() <= 4 {
+        return false; // an acronym
+    }
+    // Inner capitals: camelCase, PascalCase with more humps.
+    let inner_upper = word.chars().skip(1).any(char::is_uppercase);
+    !(inner_upper && upper != letters.len())
+}
+
+/// Char ranges of a Markdown document that are not prose: front matter,
+/// fenced and indented code blocks, inline code, HTML tags and comments,
+/// link and image addresses, autolinks. Line by line from the start, so the
+/// result is right for any line; `upto` limits the scan to the first lines.
+pub fn markdown_skips(rope: &ropey::Rope, upto_line: usize) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let lines = rope.len_lines().min(upto_line.saturating_add(1));
+    let mut fence: Option<String> = None;
+    let mut front = false;
+    for l in 0..lines {
+        let start = rope.line_to_char(l);
+        let line: String = rope
+            .line(l)
+            .chars()
+            .filter(|c| *c != '\n' && *c != '\r')
+            .collect();
+        let len = line.chars().count();
+        let trimmed = line.trim_start();
+        if l == 0 && line == "---" {
+            front = true;
+            out.push(start..start + len);
+            continue;
+        }
+        if front {
+            out.push(start..start + len);
+            if line == "---" || line == "..." {
+                front = false;
+            }
+            continue;
+        }
+        if let Some(f) = &fence {
+            out.push(start..start + len);
+            if trimmed.starts_with(f.as_str()) {
+                fence = None;
+            }
+            continue;
+        }
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            fence = Some(trimmed[..3].to_owned());
+            out.push(start..start + len);
+            continue;
+        }
+        if line.starts_with("    ") || line.starts_with('\t') {
+            out.push(start..start + len);
+            continue;
+        }
+        for r in inline_skips(&line) {
+            out.push(start + r.start..start + r.end);
+        }
+    }
+    out
+}
+
+/// Inline code, HTML tags and link addresses in one line (char ranges).
+fn inline_skips(line: &str) -> Vec<Range<usize>> {
+    let c: Vec<char> = line.chars().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        match c[i] {
+            '`' => {
+                let ticks = c[i..].iter().take_while(|x| **x == '`').count();
+                let open = i;
+                let mut j = i + ticks;
+                let mut closed = None;
+                while j < c.len() {
+                    if c[j] == '`' {
+                        let n = c[j..].iter().take_while(|x| **x == '`').count();
+                        if n == ticks {
+                            closed = Some(j + n);
+                            break;
+                        }
+                        j += n;
+                    } else {
+                        j += 1;
+                    }
+                }
+                let end = closed.unwrap_or(c.len());
+                out.push(open..end);
+                i = end;
+            }
+            '<' => {
+                let end = c[i..]
+                    .iter()
+                    .position(|x| *x == '>')
+                    .map_or(c.len(), |p| i + p + 1);
+                out.push(i..end);
+                i = end;
+            }
+            ']' if c.get(i + 1) == Some(&'(') => {
+                let open = i + 1;
+                let end = c[open..]
+                    .iter()
+                    .position(|x| *x == ')')
+                    .map_or(c.len(), |p| open + p + 1);
+                out.push(open..end);
+                i = end;
+            }
+            _ => i += 1,
+        }
+    }
+    out
+}
+
+/// Whether `r` overlaps any of the sorted, non-overlapping `skips`.
+pub fn skipped(skips: &[Range<usize>], r: &Range<usize>) -> bool {
+    let i = skips.partition_point(|s| s.end <= r.start);
+    skips.get(i).is_some_and(|s| s.start < r.end)
+}
+
+/// The user's own words, one per line in `<config>/dictionary.txt`.
+#[derive(Debug, Default)]
+pub struct Personal {
+    path: Option<PathBuf>,
+    words: HashSet<String>,
+}
+
+impl Personal {
+    pub fn load(config_dir: Option<&Path>) -> Self {
+        let path = config_dir.map(|d| d.join("dictionary.txt"));
+        let words = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| {
+                t.lines()
+                    .map(str::trim)
+                    .filter(|w| !w.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self { path, words }
+    }
+
+    pub fn contains(&self, word: &str) -> bool {
+        self.words.contains(word)
+    }
+
+    /// Add `word` and write the file (sorted, one word per line).
+    pub fn add(&mut self, word: &str) -> std::io::Result<()> {
+        self.words.insert(word.to_owned());
+        let Some(path) = &self.path else {
+            return Ok(());
+        };
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let mut list: Vec<&String> = self.words.iter().collect();
+        list.sort();
+        let text: String = list.into_iter().map(|w| format!("{w}\n")).collect();
+        std::fs::write(path, text)
+    }
+}
+
+/// A language code as the engines name it ("en_US", "fi"), matched to an
+/// interface or settings tag ("en-US", "fi-FI"): the exact code first,
+/// then the language alone, then any variant of the language.
+pub fn match_language(wanted: &str, available: &[String]) -> Option<String> {
+    let norm = |s: &str| s.replace('-', "_").to_ascii_lowercase();
+    let w = norm(wanted);
+    let lang = w.split('_').next().unwrap_or(&w).to_owned();
+    available
+        .iter()
+        .find(|a| norm(a) == w)
+        .or_else(|| available.iter().find(|a| norm(a) == lang))
+        .or_else(|| {
+            available
+                .iter()
+                .find(|a| norm(a).split('_').next() == Some(lang.as_str()))
+        })
+        .cloned()
+}
+
+/// A spelling engine for one language.
+pub trait Engine {
+    fn check(&mut self, word: &str) -> bool;
+    fn suggest(&mut self, word: &str) -> Vec<String>;
+    /// Tell the system dictionary about a word the user added (macOS).
+    fn learn(&mut self, _word: &str) {}
+}
+
+/// Where Linux keeps Hunspell dictionaries.
+pub const HUNSPELL_DIRS: &[&str] = &[
+    "/usr/share/hunspell",
+    "/usr/share/myspell",
+    "/usr/share/myspell/dicts",
+];
+
+/// The installed Hunspell dictionaries (language code → .dic path).
+pub fn hunspell_languages() -> Vec<(String, PathBuf)> {
+    let mut out: Vec<(String, PathBuf)> = Vec::new();
+    for dir in HUNSPELL_DIRS {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.extension().is_some_and(|x| x == "dic")
+                && p.with_extension("aff").is_file()
+                && let Some(name) = p.file_stem().and_then(|s| s.to_str())
+                && !out.iter().any(|(n, _)| n == name)
+            {
+                out.push((name.to_owned(), p));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// Read a Hunspell file in the encoding its .aff names (`SET`).
+fn read_dict_text(path: &Path, set: Option<&str>) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    let enc = set
+        .and_then(|s| encoding_rs::Encoding::for_label(s.as_bytes()))
+        .unwrap_or(encoding_rs::UTF_8);
+    Ok(enc.decode(&bytes).0.into_owned())
+}
+
+/// A Hunspell dictionary (Linux; also usable elsewhere for tests).
+pub struct Hunspell {
+    dict: spellbook_shim::Dict,
+}
+
+impl std::fmt::Debug for Hunspell {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Hunspell")
+    }
+}
+
+impl Hunspell {
+    /// Load the dictionary at `dic` (its .aff beside it).
+    pub fn load(dic: &Path) -> Result<Self, String> {
+        let aff_path = dic.with_extension("aff");
+        let aff_raw = std::fs::read(&aff_path).map_err(|e| e.to_string())?;
+        let head = String::from_utf8_lossy(&aff_raw[..aff_raw.len().min(4096)]).into_owned();
+        let set = head
+            .lines()
+            .find_map(|l| l.strip_prefix("SET "))
+            .map(|s| s.trim().to_owned());
+        let aff = read_dict_text(&aff_path, set.as_deref()).map_err(|e| e.to_string())?;
+        let dic = read_dict_text(dic, set.as_deref()).map_err(|e| e.to_string())?;
+        spellbook_shim::Dict::new(&aff, &dic).map(|dict| Self { dict })
+    }
+}
+
+impl Engine for Hunspell {
+    fn check(&mut self, word: &str) -> bool {
+        self.dict.check(word)
+    }
+
+    fn suggest(&mut self, word: &str) -> Vec<String> {
+        self.dict.suggest(word)
+    }
+}
+
+/// `spellbook` where it is a dependency (not macOS or Windows); a stub
+/// elsewhere so the code above still compiles and tests run.
+#[cfg(all(unix, not(target_os = "macos")))]
+mod spellbook_shim {
+    pub struct Dict(spellbook::Dictionary);
+    impl Dict {
+        pub fn new(aff: &str, dic: &str) -> Result<Self, String> {
+            spellbook::Dictionary::new(aff, dic)
+                .map(Dict)
+                .map_err(|e| e.to_string())
+        }
+        pub fn check(&self, w: &str) -> bool {
+            self.0.check(w)
+        }
+        pub fn suggest(&self, w: &str) -> Vec<String> {
+            let mut out = Vec::new();
+            self.0.suggest(w, &mut out);
+            out
+        }
+    }
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+mod spellbook_shim {
+    pub struct Dict;
+    impl Dict {
+        pub fn new(_aff: &str, _dic: &str) -> Result<Self, String> {
+            Err("Hunspell dictionaries are used on Linux only".into())
+        }
+        pub fn check(&self, _w: &str) -> bool {
+            true
+        }
+        pub fn suggest(&self, _w: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+}
+
+/// macOS's spell checker for one language (main thread only).
+#[cfg(target_os = "macos")]
+#[derive(Debug)]
+pub struct MacSpell {
+    language: String,
+}
+
+#[cfg(target_os = "macos")]
+impl MacSpell {
+    pub fn new(language: String) -> Self {
+        Self { language }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Engine for MacSpell {
+    fn check(&mut self, word: &str) -> bool {
+        text3_platform::spell_check(word, &self.language)
+    }
+
+    fn suggest(&mut self, word: &str) -> Vec<String> {
+        text3_platform::spell_guesses(word, &self.language)
+    }
+
+    fn learn(&mut self, word: &str) {
+        text3_platform::spell_learn(word);
+    }
+}
+
+/// The languages this platform can check, as the engine names them.
+pub fn available_languages() -> Vec<String> {
+    #[cfg(target_os = "macos")]
+    return text3_platform::spell_languages();
+    #[cfg(not(target_os = "macos"))]
+    hunspell_languages().into_iter().map(|(n, _)| n).collect()
+}
+
+/// An engine for `language` (an engine code from [`available_languages`]),
+/// or why there is none.
+pub fn engine_for(language: &str) -> Result<Box<dyn Engine + Send>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        Ok(Box::new(MacSpell::new(language.to_owned())))
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        let (_, dic) = hunspell_languages()
+            .into_iter()
+            .find(|(n, _)| n == language)
+            .ok_or_else(|| format!("no Hunspell dictionary for {language}"))?;
+        Hunspell::load(&dic).map(|h| Box::new(h) as Box<dyn Engine + Send>)
+    }
+    #[cfg(windows)]
+    {
+        let _ = language;
+        Err("not yet on Windows".into())
+    }
+}
+
+/// Answers per word, so a word is asked of the engine once. Kept small:
+/// it is cleared when it grows past [`Cache::LIMIT`].
+#[derive(Debug, Default)]
+pub struct Cache {
+    known: HashMap<String, bool>,
+}
+
+impl Cache {
+    const LIMIT: usize = 20_000;
+
+    pub fn get(&self, word: &str) -> Option<bool> {
+        self.known.get(word).copied()
+    }
+
+    pub fn put(&mut self, word: &str, ok: bool) {
+        if self.known.len() >= Self::LIMIT {
+            self.known.clear();
+        }
+        self.known.insert(word.to_owned(), ok);
+    }
+
+    pub fn clear(&mut self) {
+        self.known.clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn w(line: &str) -> Vec<String> {
+        let c: Vec<char> = line.chars().collect();
+        words(line)
+            .into_iter()
+            .map(|r| c[r].iter().collect())
+            .collect()
+    }
+
+    #[test]
+    fn which_words_are_checked() {
+        assert_eq!(w("The quick brwn fox."), ["The", "quick", "brwn", "fox"]);
+        assert_eq!(w("don't it’s"), ["don't", "it’s"], "inner apostrophes");
+        assert_eq!(w("a I x"), Vec::<String>::new(), "one letter");
+        assert_eq!(w("v2 abc123 2024"), Vec::<String>::new(), "digits");
+        assert_eq!(
+            w("NASA HTML JSONL"),
+            ["JSONL"],
+            "acronyms up to four letters"
+        );
+        assert_eq!(
+            w("camelCase PascalCase iPhone"),
+            Vec::<String>::new(),
+            "inner capitals"
+        );
+        assert_eq!(w("SHOUTING is fine"), ["SHOUTING", "is", "fine"]);
+        assert_eq!(
+            w("see https://exmple.com/x and src/main.rs or me@host.org now"),
+            ["see", "and", "or", "now"],
+            "URLs, paths, addresses"
+        );
+        assert_eq!(w("snake_case word"), ["word"]);
+        assert_eq!(w("ääkköset toimivat"), ["ääkköset", "toimivat"]);
+    }
+
+    #[test]
+    fn markdown_parts_that_are_not_prose() {
+        let text = "---\ntitle: Tset\n---\nProse `cdoe` and <b>tag</b>.\n```\nfn mian() {}\n```\n[lnik](http://x/y) end\n    indented cdoe\n";
+        let rope = ropey::Rope::from_str(text);
+        let skips = markdown_skips(&rope, usize::MAX);
+        let char_of = |s: &str| {
+            rope.to_string()
+                .find(s)
+                .map(|b| rope.byte_to_char(b))
+                .unwrap()
+        };
+        let at = |s: &str| {
+            let a = char_of(s);
+            a..a + s.chars().count()
+        };
+        assert!(skipped(&skips, &at("Tset")), "front matter");
+        assert!(skipped(&skips, &at("cdoe`")), "inline code");
+        assert!(skipped(&skips, &at("mian")), "fenced code");
+        assert!(skipped(&skips, &at("http")), "link address");
+        assert!(skipped(&skips, &at("indented")), "indented code");
+        assert!(!skipped(&skips, &at("Prose")));
+        assert!(!skipped(&skips, &at("lnik")), "link text is prose");
+        assert!(!skipped(&skips, &at("end")));
+    }
+
+    #[test]
+    fn personal_dictionary_round_trip() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut p = Personal::load(Some(dir.path()));
+        assert!(!p.contains("Texteditori"));
+        p.add("Texteditori").unwrap();
+        p.add("abc").unwrap();
+        let again = Personal::load(Some(dir.path()));
+        assert!(again.contains("Texteditori") && again.contains("abc"));
+        let text = std::fs::read_to_string(dir.path().join("dictionary.txt")).unwrap();
+        assert_eq!(text, "Texteditori\nabc\n");
+    }
+
+    #[test]
+    fn languages_match_by_code_then_language() {
+        let avail: Vec<String> = ["en_GB", "en_US", "fi", "de_DE"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(match_language("en-US", &avail).as_deref(), Some("en_US"));
+        assert_eq!(match_language("fi-FI", &avail).as_deref(), Some("fi"));
+        assert_eq!(match_language("de-AT", &avail).as_deref(), Some("de_DE"));
+        assert_eq!(match_language("sv-SE", &avail), None);
+    }
+
+    /// The Linux engine with an installed English dictionary; skipped, and
+    /// said so, where none is installed (or not on Linux).
+    #[test]
+    fn hunspell_engine_when_installed() {
+        let langs = hunspell_languages();
+        let Some((name, dic)) = langs.iter().find(|(n, _)| n.starts_with("en")) else {
+            eprintln!("skipped: no English Hunspell dictionary installed");
+            return;
+        };
+        let mut h = match Hunspell::load(dic) {
+            Ok(h) => h,
+            Err(e) => {
+                eprintln!("skipped: {name}: {e}");
+                return;
+            }
+        };
+        assert!(h.check("house"));
+        assert!(!h.check("hosue"));
+        assert!(h.suggest("hosue").iter().any(|s| s == "house"));
+    }
+}

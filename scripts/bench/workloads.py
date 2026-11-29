@@ -125,6 +125,11 @@ def dataset(data, size):
     return path
 
 
+# Extra settings lines for every run (--setting key=value), e.g.
+# minimap=true to measure with the minimap on.
+EXTRA_SETTINGS: list = []
+
+
 def fresh_profile(path):
     shutil.rmtree(path, ignore_errors=True)
     (path / "config").mkdir(parents=True)
@@ -133,6 +138,7 @@ def fresh_profile(path):
     # offer and no update check over the network.
     (path / "config" / "settings").write_text(
         "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\n"
+        + "".join(f"{kv}\n" for kv in EXTRA_SETTINGS)
     )
 
 
@@ -314,11 +320,18 @@ def main():
     ap.add_argument("--timeout", type=float, default=900, help="seconds per run")
     ap.add_argument("--json", type=Path, help="write the results here")
     ap.add_argument("--check", type=Path, help="fail when over these budgets")
+    ap.add_argument(
+        "--setting",
+        action="append",
+        default=[],
+        help="extra settings line for the scratch profile, e.g. minimap=true",
+    )
     args = ap.parse_args()
 
     if not args.no_build and not args.binary:
         subprocess.run(["cargo", "build", "--release", "--locked", "-p", "text3-app"],
                        cwd=REPO, check=True)
+    EXTRA_SETTINGS.extend(args.setting)
     binary = (args.binary or REPO / "target" / "release" / EXE).resolve()
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
