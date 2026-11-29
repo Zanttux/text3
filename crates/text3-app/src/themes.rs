@@ -57,6 +57,7 @@ const fn theme(
         accent: hex(accent),
         border: hex(border),
         control: hex(border),
+        high_contrast: false,
         error: hex(error),
         warning: hex(warning),
         syntax: Syntax {

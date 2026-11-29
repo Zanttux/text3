@@ -442,7 +442,7 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>, bool)>,
+    applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -1441,13 +1441,20 @@ impl Shell {
         }
     }
 
-    /// Whether "Match system" shows the high-contrast palette: always for
-    /// Windows high contrast; for macOS "Increase contrast" and GTK only
-    /// in dark mode (the palette is dark).
-    fn system_high_contrast(&self, ctx: &egui::Context) -> bool {
-        self.settings.theme == ThemeChoice::System
-            && self.os_high_contrast
-            && (cfg!(windows) || ctx.system_theme() == Some(egui::Theme::Dark))
+    /// Which high-contrast palette "Match system" shows, if any (#246):
+    /// Windows high contrast by its scheme's window colour; macOS
+    /// "Increase contrast" and GTK by the light or dark appearance.
+    fn system_high_contrast(&self, ctx: &egui::Context) -> Option<egui::Theme> {
+        if self.settings.theme != ThemeChoice::System || !self.os_high_contrast {
+            return None;
+        }
+        let light = text3_platform::high_contrast_is_light()
+            .unwrap_or(ctx.system_theme() != Some(egui::Theme::Dark));
+        Some(if light {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        })
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -1476,13 +1483,19 @@ impl Shell {
             theme::set_override(ctx, None);
             theme::set_high_contrast(
                 ctx,
-                self.settings.theme == ThemeChoice::HighContrast || os_hc,
+                matches!(
+                    self.settings.theme,
+                    ThemeChoice::HighContrast | ThemeChoice::HighContrastLight
+                ) || os_hc.is_some(),
             );
-            ctx.set_theme(match self.settings.theme {
-                ThemeChoice::System if os_hc => egui::ThemePreference::Dark,
-                ThemeChoice::System => egui::ThemePreference::System,
-                ThemeChoice::Light => egui::ThemePreference::Light,
-                ThemeChoice::Dark | ThemeChoice::HighContrast => egui::ThemePreference::Dark,
+            ctx.set_theme(match (self.settings.theme, os_hc) {
+                (ThemeChoice::System, Some(egui::Theme::Dark)) => egui::ThemePreference::Dark,
+                (ThemeChoice::System, Some(egui::Theme::Light)) => egui::ThemePreference::Light,
+                (ThemeChoice::System, None) => egui::ThemePreference::System,
+                (ThemeChoice::Light | ThemeChoice::HighContrastLight, _) => {
+                    egui::ThemePreference::Light
+                }
+                (ThemeChoice::Dark | ThemeChoice::HighContrast, _) => egui::ThemePreference::Dark,
             });
         }
         self.applied_theme = Some(key);
@@ -1900,6 +1913,10 @@ impl Shell {
                                             (ThemeChoice::System, "settings-theme-system"),
                                             (ThemeChoice::Light, "settings-theme-light"),
                                             (ThemeChoice::Dark, "settings-theme-dark"),
+                                            (
+                                                ThemeChoice::HighContrastLight,
+                                                "settings-theme-high-contrast-light",
+                                            ),
                                             (
                                                 ThemeChoice::HighContrast,
                                                 "settings-theme-high-contrast",
@@ -8952,21 +8969,28 @@ mod settings_tests {
         assert!(shown, "the detail is drawn as text");
     }
 
-    /// "Match system" follows the system's contrast setting: Windows high
-    /// contrast always, macOS and GTK only in dark mode (#190).
+    /// "Match system" follows the system's contrast setting (#190, #246).
     #[test]
     fn match_system_follows_system_contrast() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut shell = shell();
         shell.os_high_contrast = true;
-        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
-        assert!(shell.system_high_contrast(&ctx));
-        frame(&ctx, &mut shell, Some(egui::Theme::Light));
-        assert_eq!(shell.system_high_contrast(&ctx), cfg!(windows));
+        // Off Windows the appearance picks the variant (#246); on Windows
+        // the high-contrast scheme does.
+        if !cfg!(windows) {
+            frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+            assert_eq!(shell.system_high_contrast(&ctx), Some(egui::Theme::Dark));
+            frame(&ctx, &mut shell, Some(egui::Theme::Light));
+            assert_eq!(shell.system_high_contrast(&ctx), Some(egui::Theme::Light));
+        }
         shell.settings.theme = ThemeChoice::Light;
         frame(&ctx, &mut shell, Some(egui::Theme::Dark));
-        assert!(!shell.system_high_contrast(&ctx), "an explicit choice wins");
+        assert_eq!(
+            shell.system_high_contrast(&ctx),
+            None,
+            "an explicit choice wins"
+        );
     }
 }
 

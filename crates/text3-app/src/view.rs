@@ -877,7 +877,7 @@ impl EditorView {
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
                         0.0,
-                        palette.accent.gamma_multiply(0.3),
+                        palette.selection(),
                     );
                 }
 

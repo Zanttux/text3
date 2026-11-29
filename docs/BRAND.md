@@ -65,7 +65,9 @@ The application's own colour themes (`crates/text3-app/src/theme.rs`,
 chrome #242424, borders #3D3D3D, control edges #727272. The accent is the
 brand green made readable as text: #5E7040 on light (5.4:1 on white),
 #A3B77A on dark (7.1:1 on the chrome), tokens `green-text-light` and
-`green-text-dark`. High contrast keeps black, white and yellow. Every
+`green-text-dark`. High contrast dark keeps black, white and yellow;
+high contrast light (#246) is black on white with black edges and the
+green darkened to #3B4A1F (9.6:1), selection #D6DFBF. Every
 syntax foreground meets 4.5:1 on the editor canvas (tested). Never force
 brand colours into syntax themes.
 
