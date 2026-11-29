@@ -42,6 +42,10 @@ T = {
             ("Languages", "Highlighting for 22 languages, including languages inside others, such as JavaScript in HTML or code blocks in Markdown. The interface is in 26 languages."),
             ("Comfort", "Light, dark, high-contrast and bundled terminal themes and your own font. Sessions are restored, and a portable mode runs from a USB stick."),
         ],
+        "perf_h": "Fast and light",
+        "perf_p": "Measured, not claimed: on a Mac, Text³ shows its window sooner than TextEdit, CotEditor and VS Code, with a fraction of VS Code's memory. Every CI run also measures large files on Linux, Windows and macOS, so a slowdown is noticed.",
+        "perf_alt": "Time to first window: Text³ compared with other editors",
+        "perf_more": "Method, machine, versions and all numbers",
         "shots_h": "Screenshots",
         "shots": [("editor.png", "Editor with tabs and syntax highlighting"), ("markdown.png", "Markdown source and preview"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
         "dl_h": "Download",
@@ -123,6 +127,13 @@ def page(t):
 <section id="features">
   <h2>{e(t['feat_h'])}</h2>
   <div class="grid">{feats}</div>
+</section>
+
+<section id="speed">
+  <h2>{e(t['perf_h'])}</h2>
+  <p>{e(t['perf_p'])}</p>
+  <figure class="chart"><img src="performance/compare-window.svg" alt="{e(t['perf_alt'])}" loading="lazy" width="640"></figure>
+  <p><a href="{REPO}/blob/main/docs/PERFORMANCE.md">{e(t['perf_more'])}</a></p>
 </section>
 
 <section id="screens">

@@ -1,0 +1,704 @@
+{
+ "2453e3c2d570": {
+  "date": "2026-11-28T13:56:29Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 428.692,
+    "log_200mb_indexed_ms": 214.784,
+    "find_50mb_ms": 58.724,
+    "type_50mb_ui_p95_ms": 1.072,
+    "open_100mb_rss_mib": 351.324,
+    "binary_bytes": 58480176
+   },
+   "windows-latest": {
+    "open_100mb_ms": 490.443,
+    "log_200mb_indexed_ms": 380.725,
+    "find_50mb_ms": 323.278,
+    "type_50mb_ui_p95_ms": 13.93,
+    "open_100mb_rss_mib": 265.035,
+    "binary_bytes": 48941568
+   },
+   "macos-latest": {
+    "open_100mb_ms": 393.384,
+    "log_200mb_indexed_ms": 327.254,
+    "find_50mb_ms": 165.648,
+    "type_50mb_ui_p95_ms": 8.982,
+    "open_100mb_rss_mib": 406.906,
+    "binary_bytes": 46808496
+   }
+  }
+ },
+ "30b17b418266": {
+  "date": "2026-11-28T14:07:38Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 367.417,
+    "log_200mb_indexed_ms": 147.285,
+    "find_50mb_ms": 63.136,
+    "type_50mb_ui_p95_ms": 1.017,
+    "open_100mb_rss_mib": 350.867,
+    "binary_bytes": 58480176
+   },
+   "windows-latest": {
+    "open_100mb_ms": 510.151,
+    "log_200mb_indexed_ms": 538.671,
+    "find_50mb_ms": 396.267,
+    "type_50mb_ui_p95_ms": 16.945,
+    "open_100mb_rss_mib": 265.066,
+    "binary_bytes": 48941568
+   },
+   "macos-latest": {
+    "open_100mb_ms": 609.777,
+    "log_200mb_indexed_ms": 489.964,
+    "find_50mb_ms": 241.907,
+    "type_50mb_ui_p95_ms": 13.108,
+    "open_100mb_rss_mib": 407.531,
+    "binary_bytes": 46808496
+   }
+  }
+ },
+ "465f7301ff69": {
+  "date": "2026-11-28T14:41:59Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 422.987,
+    "log_200mb_indexed_ms": 208.428,
+    "find_50mb_ms": 43.077,
+    "type_50mb_ui_p95_ms": 1.045,
+    "open_100mb_rss_mib": 350.805,
+    "binary_bytes": 58500216
+   },
+   "windows-latest": {
+    "open_100mb_ms": 416.236,
+    "log_200mb_indexed_ms": 354.877,
+    "find_50mb_ms": 307.04,
+    "type_50mb_ui_p95_ms": 14.502,
+    "open_100mb_rss_mib": 265.168,
+    "binary_bytes": 48966656
+   },
+   "macos-latest": {
+    "open_100mb_ms": 475.48,
+    "log_200mb_indexed_ms": 343.026,
+    "find_50mb_ms": 68.516,
+    "type_50mb_ui_p95_ms": 19.796,
+    "open_100mb_rss_mib": 407.094,
+    "binary_bytes": 46829328
+   }
+  }
+ },
+ "303212bbf075": {
+  "date": "2026-11-28T14:52:24Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 334.826,
+    "log_200mb_indexed_ms": 147.346,
+    "find_50mb_ms": 39.326,
+    "type_50mb_ui_p95_ms": 0.767,
+    "open_100mb_rss_mib": 349.301,
+    "binary_bytes": 58511576
+   },
+   "windows-latest": {
+    "open_100mb_ms": 587.219,
+    "log_200mb_indexed_ms": 479.183,
+    "find_50mb_ms": 275.988,
+    "type_50mb_ui_p95_ms": 16.408,
+    "open_100mb_rss_mib": 264.977,
+    "binary_bytes": 48982016
+   },
+   "macos-latest": {
+    "open_100mb_ms": 295.139,
+    "log_200mb_indexed_ms": 200.512,
+    "find_50mb_ms": 175.591,
+    "type_50mb_ui_p95_ms": 8.167,
+    "open_100mb_rss_mib": 407.156,
+    "binary_bytes": 46830656
+   }
+  }
+ },
+ "c55f1ca0184b": {
+  "date": "2026-11-28T17:18:45Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 443.273,
+    "log_200mb_indexed_ms": 246.646,
+    "find_50mb_ms": 47.233,
+    "type_50mb_ui_p95_ms": 1.229,
+    "open_100mb_rss_mib": 351.219,
+    "binary_bytes": 58511576
+   },
+   "windows-latest": {
+    "open_100mb_ms": 495.59,
+    "log_200mb_indexed_ms": 495.676,
+    "find_50mb_ms": 227.073,
+    "type_50mb_ui_p95_ms": 17.361,
+    "open_100mb_rss_mib": 265.055,
+    "binary_bytes": 48982016
+   },
+   "macos-latest": {
+    "open_100mb_ms": 292.216,
+    "log_200mb_indexed_ms": 257.462,
+    "find_50mb_ms": 102.486,
+    "type_50mb_ui_p95_ms": 9.002,
+    "open_100mb_rss_mib": 407.797,
+    "binary_bytes": 46830656
+   }
+  }
+ },
+ "21dd44e3436f": {
+  "date": "2026-11-28T19:49:19Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 443.844,
+    "log_200mb_indexed_ms": 247.577,
+    "find_50mb_ms": 46.529,
+    "type_50mb_ui_p95_ms": 1.068,
+    "open_100mb_rss_mib": 351.25,
+    "binary_bytes": 58511576
+   },
+   "windows-latest": {
+    "open_100mb_ms": 497.842,
+    "log_200mb_indexed_ms": 532.027,
+    "find_50mb_ms": 401.357,
+    "type_50mb_ui_p95_ms": 18.978,
+    "open_100mb_rss_mib": 264.992,
+    "binary_bytes": 48982016
+   },
+   "macos-latest": {
+    "open_100mb_ms": 483.888,
+    "log_200mb_indexed_ms": 374.836,
+    "find_50mb_ms": 295.98,
+    "type_50mb_ui_p95_ms": 14.447,
+    "open_100mb_rss_mib": 407.234,
+    "binary_bytes": 46830656
+   }
+  }
+ },
+ "cf5f445a0b2c": {
+  "date": "2026-11-28T19:59:34Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 363.398,
+    "log_200mb_indexed_ms": 134.335,
+    "find_50mb_ms": 41.418,
+    "type_50mb_ui_p95_ms": 0.88,
+    "open_100mb_rss_mib": 351.461,
+    "binary_bytes": 58511576
+   },
+   "windows-latest": {
+    "open_100mb_ms": 485.395,
+    "log_200mb_indexed_ms": 402.294,
+    "find_50mb_ms": 360.052,
+    "type_50mb_ui_p95_ms": 15.384,
+    "open_100mb_rss_mib": 265.07,
+    "binary_bytes": 48982016
+   },
+   "macos-latest": {
+    "open_100mb_ms": 244.064,
+    "log_200mb_indexed_ms": 117.245,
+    "find_50mb_ms": 30.549,
+    "type_50mb_ui_p95_ms": 7.127,
+    "open_100mb_rss_mib": 407.594,
+    "binary_bytes": 46830656
+   }
+  }
+ },
+ "9fdafa65d0f2": {
+  "date": "2026-11-28T20:57:33Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 372.157,
+    "log_200mb_indexed_ms": 157.309,
+    "find_50mb_ms": 41.764,
+    "type_50mb_ui_p95_ms": 0.95,
+    "open_100mb_rss_mib": 351.164,
+    "binary_bytes": 58511576
+   },
+   "windows-latest": {
+    "open_100mb_ms": 503.478,
+    "log_200mb_indexed_ms": 477.127,
+    "find_50mb_ms": 315.322,
+    "type_50mb_ui_p95_ms": 18.107,
+    "open_100mb_rss_mib": 264.945,
+    "binary_bytes": 48982016
+   },
+   "macos-latest": {
+    "open_100mb_ms": 418.787,
+    "log_200mb_indexed_ms": 339.893,
+    "find_50mb_ms": 117.612,
+    "type_50mb_ui_p95_ms": 11.761,
+    "open_100mb_rss_mib": 407.094,
+    "binary_bytes": 46830656
+   }
+  }
+ },
+ "4a87098cd9f8": {
+  "date": "2026-11-28T21:11:12Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 375.855,
+    "log_200mb_indexed_ms": 210.275,
+    "find_50mb_ms": 42.699,
+    "type_50mb_ui_p95_ms": 0.936,
+    "open_100mb_rss_mib": 350.996,
+    "binary_bytes": 58512592
+   },
+   "windows-latest": {
+    "open_100mb_ms": 471.235,
+    "log_200mb_indexed_ms": 511.646,
+    "find_50mb_ms": 311.197,
+    "type_50mb_ui_p95_ms": 15.86,
+    "open_100mb_rss_mib": 265.23,
+    "binary_bytes": 48983552
+   },
+   "macos-latest": {
+    "open_100mb_ms": 330.297,
+    "log_200mb_indexed_ms": 226.496,
+    "find_50mb_ms": 146.997,
+    "type_50mb_ui_p95_ms": 18.053,
+    "open_100mb_rss_mib": 406.797,
+    "binary_bytes": 46847168
+   }
+  }
+ },
+ "750e4bd5de57": {
+  "date": "2026-11-28T21:38:25Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 388.737,
+    "log_200mb_indexed_ms": 218.915,
+    "find_50mb_ms": 48.649,
+    "type_50mb_ui_p95_ms": 1.247,
+    "open_100mb_rss_mib": 351.035,
+    "binary_bytes": 58525816
+   },
+   "windows-latest": {
+    "open_100mb_ms": 491.612,
+    "log_200mb_indexed_ms": 510.574,
+    "find_50mb_ms": 217.032,
+    "type_50mb_ui_p95_ms": 16.855,
+    "open_100mb_rss_mib": 265.168,
+    "binary_bytes": 48998400
+   },
+   "macos-latest": {
+    "open_100mb_ms": 432.903,
+    "log_200mb_indexed_ms": 249.751,
+    "find_50mb_ms": 150.78,
+    "type_50mb_ui_p95_ms": 11.212,
+    "open_100mb_rss_mib": 407.094,
+    "binary_bytes": 46847808
+   }
+  }
+ },
+ "7ad703b1fe5c": {
+  "date": "2026-11-29T05:40:27Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 279.925,
+    "log_200mb_indexed_ms": 263.207,
+    "find_50mb_ms": 46.734,
+    "type_50mb_ui_p95_ms": 1.175,
+    "open_100mb_rss_mib": 257.535,
+    "binary_bytes": 58542272
+   },
+   "windows-latest": {
+    "open_100mb_ms": 359.087,
+    "log_200mb_indexed_ms": 356.887,
+    "find_50mb_ms": 106.657,
+    "type_50mb_ui_p95_ms": 25.678,
+    "open_100mb_rss_mib": 169.852,
+    "binary_bytes": 49012736
+   },
+   "macos-latest": {
+    "open_100mb_ms": 288.106,
+    "log_200mb_indexed_ms": 158.317,
+    "find_50mb_ms": 109.124,
+    "type_50mb_ui_p95_ms": 8.141,
+    "open_100mb_rss_mib": 207.125,
+    "binary_bytes": 46866496
+   }
+  }
+ },
+ "e92774438119": {
+  "date": "2026-11-29T07:56:22Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 210.831,
+    "log_200mb_indexed_ms": 105.369,
+    "find_50mb_ms": 38.691,
+    "type_50mb_ui_p95_ms": 0.797,
+    "open_100mb_rss_mib": 257.992,
+    "binary_bytes": 58545080
+   },
+   "windows-latest": {
+    "open_100mb_ms": 411.734,
+    "log_200mb_indexed_ms": 531.197,
+    "find_50mb_ms": 304.616,
+    "type_50mb_ui_p95_ms": 16.644,
+    "open_100mb_rss_mib": 170.91,
+    "binary_bytes": 49018368
+   },
+   "macos-latest": {
+    "open_100mb_ms": 403.028,
+    "log_200mb_indexed_ms": 194.185,
+    "find_50mb_ms": 91.674,
+    "type_50mb_ui_p95_ms": 9.006,
+    "open_100mb_rss_mib": 207.062,
+    "binary_bytes": 46866592
+   }
+  }
+ },
+ "d5f1e6bdbf84": {
+  "date": "2026-11-29T08:10:25Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 231.898,
+    "log_200mb_indexed_ms": 150.077,
+    "find_50mb_ms": 40.365,
+    "type_50mb_ui_p95_ms": 0.747,
+    "open_100mb_rss_mib": 258.0,
+    "binary_bytes": 58545080
+   },
+   "windows-latest": {
+    "open_100mb_ms": 403.934,
+    "log_200mb_indexed_ms": 511.96,
+    "find_50mb_ms": 323.701,
+    "type_50mb_ui_p95_ms": 16.135,
+    "open_100mb_rss_mib": 170.895,
+    "binary_bytes": 49018368
+   },
+   "macos-latest": {
+    "open_100mb_ms": 516.708,
+    "log_200mb_indexed_ms": 526.288,
+    "find_50mb_ms": 180.097,
+    "type_50mb_ui_p95_ms": 12.73,
+    "open_100mb_rss_mib": 208.203,
+    "binary_bytes": 46866592
+   }
+  }
+ },
+ "4c94b03c3ea5": {
+  "date": "2026-11-29T08:19:27Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 226.274,
+    "log_200mb_indexed_ms": 151.04,
+    "find_50mb_ms": 41.404,
+    "type_50mb_ui_p95_ms": 0.768,
+    "open_100mb_rss_mib": 256.031,
+    "binary_bytes": 58558880
+   },
+   "windows-latest": {
+    "open_100mb_ms": 409.784,
+    "log_200mb_indexed_ms": 480.741,
+    "find_50mb_ms": 282.17,
+    "type_50mb_ui_p95_ms": 15.618,
+    "open_100mb_rss_mib": 170.969,
+    "binary_bytes": 49034240
+   },
+   "macos-latest": {
+    "open_100mb_ms": 575.071,
+    "log_200mb_indexed_ms": 360.151,
+    "find_50mb_ms": 169.234,
+    "type_50mb_ui_p95_ms": 13.066,
+    "open_100mb_rss_mib": 206.812,
+    "binary_bytes": 46883872
+   }
+  }
+ },
+ "e7e2c277becc": {
+  "date": "2026-11-29T12:42:16Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 231.93,
+    "log_200mb_indexed_ms": 152.77,
+    "find_50mb_ms": 39.408,
+    "type_50mb_ui_p95_ms": 0.906,
+    "open_100mb_rss_mib": 256.059,
+    "binary_bytes": 58558880
+   },
+   "windows-latest": {
+    "open_100mb_ms": 430.054,
+    "log_200mb_indexed_ms": 361.867,
+    "find_50mb_ms": 428.589,
+    "type_50mb_ui_p95_ms": 17.069,
+    "open_100mb_rss_mib": 170.703,
+    "binary_bytes": 49034240
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 362.661,
+    "log_200mb_indexed_ms": 508.556,
+    "find_50mb_ms": 335.031,
+    "type_50mb_ui_p95_ms": 0.471,
+    "open_100mb_rss_mib": 176.77,
+    "binary_bytes": 45728768
+   },
+   "macos-latest": {
+    "open_100mb_ms": 407.758,
+    "log_200mb_indexed_ms": 286.168,
+    "find_50mb_ms": 156.671,
+    "type_50mb_ui_p95_ms": 11.137,
+    "open_100mb_rss_mib": 207.25,
+    "binary_bytes": 46883872
+   }
+  }
+ },
+ "a927c1d0ba41": {
+  "date": "2026-11-29T12:53:52Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 214.419,
+    "log_200mb_indexed_ms": 101.16,
+    "find_50mb_ms": 36.989,
+    "type_50mb_ui_p95_ms": 0.686,
+    "open_100mb_rss_mib": 257.684,
+    "binary_bytes": 58564920
+   },
+   "windows-latest": {
+    "open_100mb_ms": 431.911,
+    "log_200mb_indexed_ms": 547.682,
+    "find_50mb_ms": 247.915,
+    "type_50mb_ui_p95_ms": 17.332,
+    "open_100mb_rss_mib": 170.957,
+    "binary_bytes": 49042432
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 379.367,
+    "log_200mb_indexed_ms": 477.454,
+    "find_50mb_ms": 335.079,
+    "type_50mb_ui_p95_ms": 0.501,
+    "open_100mb_rss_mib": 176.691,
+    "binary_bytes": 45736960
+   },
+   "macos-latest": {
+    "open_100mb_ms": 471.532,
+    "log_200mb_indexed_ms": 235.538,
+    "find_50mb_ms": 159.195,
+    "type_50mb_ui_p95_ms": 11.544,
+    "open_100mb_rss_mib": 207.578,
+    "binary_bytes": 46884032
+   }
+  }
+ },
+ "2d23b4ae88bb": {
+  "date": "2026-11-29T17:19:48Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 249.987,
+    "log_200mb_indexed_ms": 128.715,
+    "find_50mb_ms": 42.405,
+    "type_50mb_ui_p95_ms": 0.85,
+    "open_100mb_rss_mib": 258.004,
+    "binary_bytes": 58578528
+   },
+   "windows-latest": {
+    "open_100mb_ms": 427.077,
+    "log_200mb_indexed_ms": 465.206,
+    "find_50mb_ms": 192.876,
+    "type_50mb_ui_p95_ms": 14.384,
+    "open_100mb_rss_mib": 170.844,
+    "binary_bytes": 49056256
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 369.51,
+    "log_200mb_indexed_ms": 491.623,
+    "find_50mb_ms": 327.916,
+    "type_50mb_ui_p95_ms": 0.472,
+    "open_100mb_rss_mib": 176.574,
+    "binary_bytes": 45749248
+   },
+   "macos-latest": {
+    "open_100mb_ms": 474.762,
+    "log_200mb_indexed_ms": 360.558,
+    "find_50mb_ms": 179.353,
+    "type_50mb_ui_p95_ms": 11.332,
+    "open_100mb_rss_mib": 208.172,
+    "binary_bytes": 46902688
+   }
+  }
+ },
+ "34952616c9fc": {
+  "date": "2026-11-29T17:41:20Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 276.74,
+    "log_200mb_indexed_ms": 265.14,
+    "find_50mb_ms": 47.259,
+    "type_50mb_ui_p95_ms": 1.108,
+    "open_100mb_rss_mib": 258.004,
+    "binary_bytes": 58636704
+   },
+   "windows-latest": {
+    "open_100mb_ms": 312.6,
+    "log_200mb_indexed_ms": 284.217,
+    "find_50mb_ms": 115.477,
+    "type_50mb_ui_p95_ms": 19.417,
+    "open_100mb_rss_mib": 170.875,
+    "binary_bytes": 49138176
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 377.082,
+    "log_200mb_indexed_ms": 483.344,
+    "find_50mb_ms": 318.228,
+    "type_50mb_ui_p95_ms": 0.476,
+    "open_100mb_rss_mib": 176.812,
+    "binary_bytes": 45819392
+   },
+   "macos-latest": {
+    "open_100mb_ms": 361.251,
+    "log_200mb_indexed_ms": 284.094,
+    "find_50mb_ms": 149.234,
+    "type_50mb_ui_p95_ms": 14.267,
+    "open_100mb_rss_mib": 207.906,
+    "binary_bytes": 46971872
+   }
+  }
+ },
+ "b00c4d191d5c": {
+  "date": "2026-11-29T19:36:03Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 280.387,
+    "log_200mb_indexed_ms": 374.232,
+    "find_50mb_ms": 46.433,
+    "type_50mb_ui_p95_ms": 1.131,
+    "open_100mb_rss_mib": 258.105,
+    "binary_bytes": 58702800
+   },
+   "windows-latest": {
+    "open_100mb_ms": 401.185,
+    "log_200mb_indexed_ms": 572.2,
+    "find_50mb_ms": 238.637,
+    "type_50mb_ui_p95_ms": 15.314,
+    "open_100mb_rss_mib": 170.664,
+    "binary_bytes": 49231872
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 398.611,
+    "log_200mb_indexed_ms": 483.533,
+    "find_50mb_ms": 345.339,
+    "type_50mb_ui_p95_ms": 0.497,
+    "open_100mb_rss_mib": 176.703,
+    "binary_bytes": 45897728
+   },
+   "macos-latest": {
+    "open_100mb_ms": 348.591,
+    "log_200mb_indexed_ms": 320.591,
+    "find_50mb_ms": 60.046,
+    "type_50mb_ui_p95_ms": 10.724,
+    "open_100mb_rss_mib": 207.656,
+    "binary_bytes": 47023328
+   }
+  }
+ },
+ "6f89547e4d8c": {
+  "date": "2026-11-29T19:52:18Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 254.547,
+    "log_200mb_indexed_ms": 137.654,
+    "find_50mb_ms": 42.079,
+    "type_50mb_ui_p95_ms": 0.925,
+    "open_100mb_rss_mib": 258.629,
+    "binary_bytes": 58721808
+   },
+   "windows-latest": {
+    "open_100mb_ms": 413.366,
+    "log_200mb_indexed_ms": 516.706,
+    "find_50mb_ms": 182.72,
+    "type_50mb_ui_p95_ms": 15.464,
+    "open_100mb_rss_mib": 170.984,
+    "binary_bytes": 49242112
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 386.009,
+    "log_200mb_indexed_ms": 476.916,
+    "find_50mb_ms": 351.829,
+    "type_50mb_ui_p95_ms": 0.505,
+    "open_100mb_rss_mib": 176.898,
+    "binary_bytes": 45908992
+   },
+   "macos-latest": {
+    "open_100mb_ms": 383.399,
+    "log_200mb_indexed_ms": 449.094,
+    "find_50mb_ms": 82.07,
+    "type_50mb_ui_p95_ms": 12.846,
+    "open_100mb_rss_mib": 207.578,
+    "binary_bytes": 47041520
+   }
+  }
+ },
+ "f94a49bf8eb3": {
+  "date": "2026-11-29T20:03:37Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 251.989,
+    "log_200mb_indexed_ms": 215.563,
+    "find_50mb_ms": 42.287,
+    "type_50mb_ui_p95_ms": 1.032,
+    "open_100mb_rss_mib": 258.441,
+    "binary_bytes": 58732672
+   },
+   "windows-latest": {
+    "open_100mb_ms": 427.565,
+    "log_200mb_indexed_ms": 513.521,
+    "find_50mb_ms": 387.999,
+    "type_50mb_ui_p95_ms": 16.923,
+    "open_100mb_rss_mib": 170.895,
+    "binary_bytes": 49262080
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 368.756,
+    "log_200mb_indexed_ms": 475.832,
+    "find_50mb_ms": 323.1,
+    "type_50mb_ui_p95_ms": 0.449,
+    "open_100mb_rss_mib": 176.766,
+    "binary_bytes": 45921280
+   },
+   "macos-latest": {
+    "open_100mb_ms": 399.842,
+    "log_200mb_indexed_ms": 292.112,
+    "find_50mb_ms": 173.927,
+    "type_50mb_ui_p95_ms": 10.201,
+    "open_100mb_rss_mib": 208.188,
+    "binary_bytes": 47058768
+   }
+  }
+ },
+ "6cebc439b4bd": {
+  "date": "2026-11-29T20:19:55Z",
+  "systems": {
+   "ubuntu-latest": {
+    "open_100mb_ms": 275.298,
+    "log_200mb_indexed_ms": 222.989,
+    "find_50mb_ms": 47.403,
+    "type_50mb_ui_p95_ms": 1.115,
+    "open_100mb_rss_mib": 258.125,
+    "binary_bytes": 58733568
+   },
+   "windows-latest": {
+    "open_100mb_ms": 434.044,
+    "log_200mb_indexed_ms": 490.804,
+    "find_50mb_ms": 312.257,
+    "type_50mb_ui_p95_ms": 16.753,
+    "open_100mb_rss_mib": 171.184,
+    "binary_bytes": 49263104
+   },
+   "windows-11-arm": {
+    "open_100mb_ms": 376.646,
+    "log_200mb_indexed_ms": 455.535,
+    "find_50mb_ms": 357.995,
+    "type_50mb_ui_p95_ms": 0.453,
+    "open_100mb_rss_mib": 176.609,
+    "binary_bytes": 45922816
+   },
+   "macos-latest": {
+    "open_100mb_ms": 316.311,
+    "log_200mb_indexed_ms": 293.996,
+    "find_50mb_ms": 150.956,
+    "type_50mb_ui_p95_ms": 11.055,
+    "open_100mb_rss_mib": 207.625,
+    "binary_bytes": 47058768
+   }
+  }
+ }
+}
