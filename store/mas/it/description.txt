@@ -28,7 +28,7 @@ MARKDOWN
 • Nulla in un documento viene eseguito o caricato dalla rete
 
 DATI E LOG
-• Evidenziazione della sintassi per 22 linguaggi
+• Evidenziazione della sintassi per 39 linguaggi
 • Convalida, formatta e minimizza JSON, mantenendo numeri e chiavi come sono scritti
 • Alberi JSON, XML e YAML modificabili e una griglia CSV modificabile
 • Confronto affiancato con un’altra scheda, un file, la versione salvata o gli appunti

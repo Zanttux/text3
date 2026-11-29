@@ -28,7 +28,7 @@ MARKDOWN
 • Niets in een document wordt uitgevoerd of van het netwerk geladen
 
 DATA EN LOGS
-• Syntaxiskleuring voor 22 talen
+• Syntaxiskleuring voor 39 talen
 • JSON valideren, formatteren en minimaliseren, met getallen en sleutels zoals ze geschreven zijn
 • Bewerkbare JSON-, XML- en YAML-bomen en een bewerkbaar CSV-raster
 • Vergelijking naast elkaar met een ander tabblad, een bestand, de opgeslagen versie of het klembord

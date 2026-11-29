@@ -63,6 +63,19 @@ fn foldable(lang: Lang, kind: &str) -> bool {
                 | "comment"
         );
     }
+    // Kinds the shared list misses: INI sections, diff hunks, Makefile
+    // rules and conditionals, CMake loops and conditions, R braces.
+    let own: &[&str] = match lang {
+        Lang::Ini => &["section"],
+        Lang::Diff => &["hunk"],
+        Lang::Makefile => &["rule", "conditional", "define_directive"],
+        Lang::CMake => &["if_condition", "foreach_loop", "while_loop", "macro_def"],
+        Lang::R => &["braced_expression"],
+        _ => &[],
+    };
+    if own.contains(&kind) {
+        return true;
+    }
     // Markdown folds whole heading sections.
     if lang == Lang::Markdown && kind == "section" {
         return true;

@@ -28,7 +28,7 @@ MARKDOWN
 • Nada num documento é executado ou carregado a partir da rede
 
 DADOS E REGISTOS
-• Realce de sintaxe para 22 linguagens
+• Realce de sintaxe para 39 linguagens
 • Validar, formatar e minificar JSON, mantendo os números e as chaves tal como foram escritos
 • Árvores JSON, XML e YAML editáveis e uma grelha CSV editável
 • Comparação lado a lado com outro separador, um ficheiro, a versão guardada ou a área de transferência

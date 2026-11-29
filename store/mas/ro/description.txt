@@ -28,7 +28,7 @@ MARKDOWN
 • Nimic dintr-un document nu rulează și nu se încarcă din rețea
 
 DATE ȘI JURNALE
-• Evidențierea sintaxei pentru 22 de limbaje
+• Evidențierea sintaxei pentru 39 de limbaje
 • Validare, formatare și minimizare JSON, păstrând numerele și cheile așa cum au fost scrise
 • Arbori JSON, XML și YAML editabili și o grilă CSV editabilă
 • Comparare alăturată cu altă filă, un fișier, versiunea salvată sau clipboardul

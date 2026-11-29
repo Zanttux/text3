@@ -28,7 +28,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-29): line bookmarks (toggle, next/previous, list, clear; follow edits; kept in the session).
   - Done (2026-11-29): minimap (View › Minimap: the document's shape in syntax colours, click or drag to move; off by default).
   - Done (2026-11-29): distraction-free mode (View › Distraction-Free Mode: full screen, chrome hidden, centred column; Esc leaves last).
-  - Could: more highlighted languages (Notepad++ ships about 90; Text³ 22).
+  - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
 

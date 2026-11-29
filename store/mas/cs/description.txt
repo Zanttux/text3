@@ -28,7 +28,7 @@ MARKDOWN
 • Nic v dokumentu se nespouští ani nenačítá ze sítě
 
 DATA A PROTOKOLY
-• Zvýrazňování syntaxe pro 22 jazyků
+• Zvýrazňování syntaxe pro 39 jazyků
 • Ověření, formátování a minifikace JSON se zachováním čísel a klíčů tak, jak jsou zapsány
 • Upravitelné stromy JSON, XML a YAML a upravitelná mřížka CSV
 • Porovnání vedle sebe s jinou kartou, souborem, uloženou verzí nebo schránkou

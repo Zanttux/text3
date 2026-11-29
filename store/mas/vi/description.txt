@@ -28,7 +28,7 @@ MARKDOWN
 • Không có gì trong tài liệu được chạy hoặc tải từ mạng
 
 DỮ LIỆU VÀ NHẬT KÝ
-• Tô sáng cú pháp cho 22 ngôn ngữ
+• Tô sáng cú pháp cho 39 ngôn ngữ
 • Kiểm tra, định dạng và rút gọn JSON, giữ nguyên số và khóa như khi viết
 • Cây JSON, XML và YAML có thể chỉnh sửa và lưới CSV có thể chỉnh sửa
 • So sánh song song với thẻ khác, một tệp, phiên bản đã lưu hoặc bảng nhớ tạm

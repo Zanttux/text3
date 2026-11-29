@@ -87,7 +87,7 @@ impl LangConfig {
         let (language, name, highlights, injections): (_, _, Cow<'static, str>, &str) =
             match grammar {
                 Grammar::Lang(lang) => {
-                    let (language, query) = lang.grammar();
+                    let (language, query) = lang.grammar()?;
                     (language, lang.name(), query, lang.injections_query())
                 }
                 Grammar::MdInline => (
@@ -1311,7 +1311,11 @@ mod tests {
     #[test]
     fn every_injection_pattern_is_understood() {
         let mut h = Highlighter::new();
-        let mut grammars: Vec<Grammar> = Lang::ALL.into_iter().map(Grammar::Lang).collect();
+        let mut grammars: Vec<Grammar> = Lang::ALL
+            .into_iter()
+            .filter(|l| l.lexer().is_none())
+            .map(Grammar::Lang)
+            .collect();
         grammars.push(Grammar::MdInline);
         for g in grammars {
             let c = h.config(g).unwrap();

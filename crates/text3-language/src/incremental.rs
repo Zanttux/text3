@@ -44,7 +44,8 @@ const FULL_FRACTION: usize = 2;
 pub struct Syntax {
     lang: Lang,
     text: String,
-    top: Layer,
+    /// The syntax trees; `None` for a language coloured by a lexer.
+    top: Option<Layer>,
     spans: Vec<Span>,
     folds: Vec<Range<usize>>,
     rehighlighted: Range<usize>,
@@ -309,20 +310,33 @@ impl Highlighter {
             None => None,
         };
         let source = text.as_bytes();
-        let Some((p, edit)) = change else {
+        // Lexed languages have no tree to update: lex the whole text.
+        if let Some(spec) = lang.lexer() {
+            let (spans, folds) = crate::lexer::lex(spec, source, cancel)?;
+            return Ok(Syntax {
+                lang,
+                rehighlighted: 0..text.len(),
+                text,
+                top: None,
+                spans,
+                folds,
+                incremental: false,
+            });
+        }
+        let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
+        else {
             let (top, spans) = self.analyze_fresh(lang, source, cancel)?;
             let folds = folds::collect(lang, top.tree.root_node(), source);
             return Ok(Syntax {
                 lang,
                 rehighlighted: 0..text.len(),
                 text,
-                top,
+                top: Some(top),
                 spans,
                 folds,
                 incremental: false,
             });
         };
-        let mut top = p.top.clone();
         let mut ctx = Ctx {
             hl: self,
             source,
@@ -362,7 +376,7 @@ impl Highlighter {
         Ok(Syntax {
             lang,
             text,
-            top,
+            top: Some(top),
             spans,
             folds,
             rehighlighted,
@@ -585,7 +599,7 @@ mod tests {
 
     /// Full highlights of the layers `syn` has.
     fn full_highlight(syn: &Syntax) -> Vec<Span> {
-        let mut top = syn.top.clone();
+        let mut top = syn.top.clone().unwrap();
         let source = syn.text.as_bytes();
         layers::highlight(
             &mut top,
@@ -638,7 +652,7 @@ mod tests {
                     mutate(&mut rng, lang, &mut text);
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
-                    let errors = syn.top.has_error();
+                    let errors = syn.top.as_ref().unwrap().has_error();
                     if !errors {
                         let full = full_highlight(&syn);
                         assert!(
@@ -654,7 +668,9 @@ mod tests {
                         if rng.below(2) == 0 {
                             syn = new;
                         }
-                    } else if new.top.fingerprint() == syn.top.fingerprint() {
+                    } else if new.top.as_ref().unwrap().fingerprint()
+                        == syn.top.as_ref().unwrap().fingerprint()
+                    {
                         let reference = fresh.reference(lang, text.as_bytes());
                         assert!(
                             new.spans() == reference.as_slice(),
@@ -734,7 +750,8 @@ mod tests {
     #[test]
     fn fresh_analysis_matches_tree_sitter_highlight_for_every_language() {
         let mut h = Highlighter::new();
-        for lang in Lang::ALL {
+        // Lexed languages have no Tree-sitter reference (lexer tests).
+        for lang in Lang::ALL.into_iter().filter(|l| l.lexer().is_none()) {
             let text = sample(lang);
             let syn = h.analyze(lang, text.clone(), None, None).unwrap();
             let spans = Highlighter::new().reference(lang, text.as_bytes());

@@ -64,7 +64,7 @@ Method, machine, versions and all numbers: [docs/PERFORMANCE.md](docs/PERFORMANC
 - **Markdown:** source, split and preview, with tables, task lists,
   coloured code blocks, local images, safe links and Mermaid
   flowcharts (with subgraphs), sequence, state, class and entity relationship diagrams, Gantt and pie charts and user journeys drawn natively, plus an Outline panel. Nothing in a document runs or loads from the network.
-- **Data files:** syntax highlighting for 22 languages, JSON
+- **Data files:** syntax highlighting for 39 languages, JSON
   validate/format/minify that keeps your numbers and keys as written,
   XML and YAML validation, editable JSON, XML and YAML trees that keep
   comments and formatting (entities and aliases are never expanded), an

@@ -28,7 +28,7 @@ MARKDOWN
 • Intet i et dokument køres eller indlæses fra netværket
 
 DATA OG LOGFILER
-• Syntaksfremhævning for 22 sprog
+• Syntaksfremhævning for 39 sprog
 • Valider, formatér og minimer JSON, så tal og nøgler bevares som skrevet
 • Redigerbare JSON-, XML- og YAML-træer og et redigerbart CSV-gitter
 • Sammenligning side om side med en anden fane, en fil, den gemte version eller udklipsholderen
