@@ -553,6 +553,12 @@ settings-tab-appearance = Εμφάνιση
 settings-shortcut-search = Αναζήτηση εντολών ή πλήκτρων
 settings-font = Γραμματοσειρά
 settings-font-default = Ενσωματωμένη σταθερού πλάτους
+settings-font-filter = Φιλτράρισμα γραμματοσειρών
+settings-font-none = Καμία γραμματοσειρά δεν ταιριάζει
+settings-font-count = { $count ->
+    [one] 1 γραμματοσειρά
+   *[other] { $count } γραμματοσειρές
+    }
 settings-font-loading = Αναζήτηση εγκατεστημένων γραμματοσειρών…
 settings-font-missing = Η γραμματοσειρά { $font } δεν βρέθηκε· χρησιμοποιείται η ενσωματωμένη γραμματοσειρά.
 language-auto = Αυτόματη ανίχνευση

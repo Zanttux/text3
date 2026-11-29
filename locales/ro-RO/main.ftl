@@ -578,6 +578,12 @@ settings-tab-appearance = Aspect
 settings-shortcut-search = Caută comenzi sau taste
 settings-font = Font
 settings-font-default = Monospațiat integrat
+settings-font-filter = Filtrează fonturile
+settings-font-none = Niciun font potrivit
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } fonturi
+    }
 settings-font-loading = Se caută fonturile instalate…
 settings-font-missing = Fontul { $font } nu a fost găsit; se folosește fontul integrat.
 language-auto = Detectează automat

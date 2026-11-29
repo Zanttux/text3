@@ -577,6 +577,12 @@ settings-tab-appearance = Aparência
 settings-shortcut-search = Pesquisar comandos ou teclas
 settings-font = Fonte
 settings-font-default = Monoespaçada integrada
+settings-font-filter = Filtrar fontes
+settings-font-none = Nenhuma fonte correspondente
+settings-font-count = { $count ->
+    [one] 1 fonte
+   *[other] { $count } fontes
+    }
 settings-font-loading = Procurando fontes instaladas…
 settings-font-missing = A fonte { $font } não foi encontrada; usando a fonte integrada.
 language-auto = Detectar automaticamente

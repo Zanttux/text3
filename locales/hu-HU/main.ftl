@@ -553,6 +553,12 @@ settings-tab-appearance = Megjelenés
 settings-shortcut-search = Parancsok vagy billentyűk keresése
 settings-font = Betűtípus
 settings-font-default = Beépített fix szélességű
+settings-font-filter = Betűtípusok szűrése
+settings-font-none = Nincs egyező betűtípus
+settings-font-count = { $count ->
+    [one] 1 betűtípus
+   *[other] { $count } betűtípus
+    }
 settings-font-loading = Telepített betűtípusok keresése…
 settings-font-missing = A(z) { $font } betűtípus nem található; a beépített betűtípus van használatban.
 language-auto = Automatikus felismerés

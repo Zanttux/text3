@@ -603,6 +603,14 @@ settings-tab-appearance = Оформлення
 settings-shortcut-search = Пошук команд або клавіш
 settings-font = Шрифт
 settings-font-default = Вбудований моноширинний
+settings-font-filter = Фільтр шрифтів
+settings-font-none = Немає відповідних шрифтів
+settings-font-count = { $count ->
+    [one] { $count } шрифт
+    [few] { $count } шрифти
+    [many] { $count } шрифтів
+   *[other] { $count } шрифту
+    }
 settings-font-loading = Пошук встановлених шрифтів…
 settings-font-missing = Шрифт { $font } не знайдено; використовується вбудований шрифт.
 language-auto = Визначати автоматично

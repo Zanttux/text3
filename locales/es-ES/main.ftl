@@ -553,6 +553,12 @@ settings-tab-appearance = Apariencia
 settings-shortcut-search = Buscar comandos o teclas
 settings-font = Tipo de letra
 settings-font-default = Monoespaciada integrada
+settings-font-filter = Filtrar fuentes
+settings-font-none = No hay fuentes coincidentes
+settings-font-count = { $count ->
+    [one] 1 fuente
+   *[other] { $count } fuentes
+    }
 settings-font-loading = Buscando tipos de letra instalados…
 settings-font-missing = No se encontró el tipo de letra { $font }; se usa el tipo de letra integrado.
 language-auto = Detectar automáticamente

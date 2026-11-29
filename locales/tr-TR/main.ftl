@@ -553,6 +553,12 @@ settings-tab-appearance = Görünüm
 settings-shortcut-search = Komut veya tuş ara
 settings-font = Yazı tipi
 settings-font-default = Yerleşik eş aralıklı
+settings-font-filter = Yazı tiplerini süz
+settings-font-none = Eşleşen yazı tipi yok
+settings-font-count = { $count ->
+    [one] 1 yazı tipi
+   *[other] { $count } yazı tipi
+    }
 settings-font-loading = Yüklü yazı tipleri aranıyor…
 settings-font-missing = { $font } yazı tipi bulunamadı; yerleşik yazı tipi kullanılıyor.
 language-auto = Otomatik Algıla

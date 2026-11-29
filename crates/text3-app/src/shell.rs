@@ -427,6 +427,8 @@ pub struct Shell {
     /// The floating windows open last frame (one at a time).
     floating_open: Vec<Floating>,
     ui_fonts: UiFonts,
+    /// The font list's filter (#198).
+    font_pick: FontPick,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -716,6 +718,7 @@ impl Shell {
             floating_last: None,
             floating_open: Vec::new(),
             ui_fonts: UiFonts::default(),
+            font_pick: FontPick::default(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -1605,6 +1608,7 @@ impl Shell {
         let l10n = &self.l10n;
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
+        let font_pick = &mut self.font_pick;
         let families = self.font_families.clone();
         let scanning = self.font_rx.is_some();
         let mut scan_fonts = false;
@@ -1822,34 +1826,26 @@ impl Shell {
                                                 });
                                             }
                                             Some(list) => {
-                                                egui::ComboBox::from_id_salt("settings-font")
-                                                    .selected_text(current)
-                                                    .width(240.0)
-                                                    .height(320.0)
-                                                    .show_ui(ui, |ui| {
-                                                        ui.selectable_value(
-                                                            &mut s.editor_font,
-                                                            None,
-                                                            default_name,
-                                                        );
-                                                        // Popular fonts first (#176).
-                                                        for (i, group) in
-                                                            [&list.recommended, &list.others]
-                                                                .into_iter()
-                                                                .enumerate()
-                                                        {
-                                                            if i > 0 && !group.is_empty() {
-                                                                ui.separator();
-                                                            }
-                                                            for f in group {
-                                                                ui.selectable_value(
-                                                                    &mut s.editor_font,
-                                                                    Some(f.clone()),
-                                                                    f,
-                                                                );
-                                                            }
-                                                        }
-                                                    });
+                                                let labels = FontPickLabels {
+                                                    default: default_name,
+                                                    filter: l("settings-font-filter"),
+                                                    none: l("settings-font-none"),
+                                                    count: &|n| {
+                                                        tr(
+                                                            l10n,
+                                                            "settings-font-count",
+                                                            &[("count", (n as i64).into())],
+                                                        )
+                                                    },
+                                                };
+                                                let _ = font_picker(
+                                                    ui,
+                                                    current,
+                                                    list,
+                                                    &mut s.editor_font,
+                                                    font_pick,
+                                                    &labels,
+                                                );
                                             }
                                         }
                                         ui.end_row();
@@ -8897,5 +8893,246 @@ mod ui_font_tests {
             }
             assert!(missing.is_empty(), "{tag}: no glyph for {missing:?}");
         }
+    }
+}
+
+/// The editor font list's filter and highlighted row (#198).
+#[derive(Debug, Default)]
+struct FontPick {
+    query: String,
+    highlight: usize,
+    /// The list was open last frame (a new opening resets the filter).
+    open: bool,
+}
+
+struct FontPickLabels<'a> {
+    default: String,
+    filter: String,
+    none: String,
+    count: &'a dyn Fn(usize) -> String,
+}
+
+/// Whether `name` matches `query`: case and spaces ignored, so
+/// "jetbrainsmono" finds "JetBrains Mono".
+fn font_matches(name: &str, query: &str) -> bool {
+    let norm = |t: &str| -> String {
+        t.chars()
+            .filter(|c| !c.is_whitespace())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    norm(name).contains(&norm(query))
+}
+
+/// Settings › Editor › Font (#198): a drop-down whose list starts with a
+/// filter field. Typing keeps the matching fonts in list order (Default,
+/// recommended, others); Up/Down move the highlight, Return picks it,
+/// Escape closes the list only.
+fn font_picker(
+    ui: &mut egui::Ui,
+    current: String,
+    list: &text3_app::fonts::FontList,
+    chosen: &mut Option<String>,
+    pick: &mut FontPick,
+    labels: &FontPickLabels<'_>,
+) -> egui::Response {
+    // Rows: (value, label, group); group 0 Default, 1 recommended, 2 others.
+    let mut rows: Vec<(Option<String>, String, u8)> = vec![(None, labels.default.clone(), 0)];
+    rows.extend(
+        list.recommended
+            .iter()
+            .map(|f| (Some(f.clone()), f.clone(), 1)),
+    );
+    rows.extend(list.others.iter().map(|f| (Some(f.clone()), f.clone(), 2)));
+    let r = egui::ComboBox::from_id_salt("settings-font")
+        .selected_text(current)
+        .width(240.0)
+        .height(320.0)
+        .show_ui(ui, |ui| {
+            let opened = !pick.open;
+            if opened {
+                pick.query.clear();
+                pick.highlight = rows.iter().position(|r| r.0 == *chosen).unwrap_or(0);
+            }
+            // Escape closes the list and goes no further (not Settings).
+            if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+                ui.close();
+                return;
+            }
+            let field = ui.add(
+                egui::TextEdit::singleline(&mut pick.query)
+                    .hint_text(labels.filter.as_str())
+                    .desired_width(f32::INFINITY),
+            );
+            if opened {
+                field.request_focus();
+            }
+            let shown: Vec<usize> = (0..rows.len())
+                .filter(|&i| font_matches(&rows[i].1, &pick.query))
+                .collect();
+            // Named, with the number of matches as its description.
+            let count = (labels.count)(shown.len());
+            let name = labels.filter.clone();
+            ui.ctx().accesskit_node_builder(field.id, |n| {
+                n.set_label(name);
+                n.set_description(count);
+            });
+            // The highlight is a position in `shown`.
+            let mut at = shown.iter().position(|&i| i == pick.highlight);
+            if field.changed() || at.is_none() {
+                at = (!shown.is_empty()).then_some(0);
+            }
+            let (down, up, enter) = ui.input_mut(|i| {
+                use egui::{Key, Modifiers as M};
+                (
+                    i.consume_key(M::NONE, Key::ArrowDown),
+                    i.consume_key(M::NONE, Key::ArrowUp),
+                    i.consume_key(M::NONE, Key::Enter),
+                )
+            });
+            let mut scroll = opened;
+            if let Some(a) = at.as_mut() {
+                if down && *a + 1 < shown.len() {
+                    *a += 1;
+                    scroll = true;
+                }
+                if up && *a > 0 {
+                    *a -= 1;
+                    scroll = true;
+                }
+            }
+            if down || up || enter {
+                field.request_focus();
+            }
+            pick.highlight = at.map_or(usize::MAX, |a| shown[a]);
+            if enter && let Some(a) = at {
+                *chosen = rows[shown[a]].0.clone();
+                ui.close();
+                return;
+            }
+            if shown.is_empty() {
+                let p = theme::palette(ui.ctx());
+                ui.colored_label(p.muted, &labels.none);
+            }
+            let mut last_group = None;
+            for (k, &i) in shown.iter().enumerate() {
+                let (value, label, group) = &rows[i];
+                if last_group.is_some_and(|g| g != *group && *group == 2) {
+                    ui.separator();
+                }
+                last_group = Some(*group);
+                let r = ui.selectable_label(at == Some(k), label);
+                if scroll && at == Some(k) {
+                    r.scroll_to_me(Some(egui::Align::Center));
+                }
+                if r.clicked() {
+                    *chosen = value.clone();
+                    ui.close();
+                }
+            }
+        });
+    pick.open = r.inner.is_some();
+    r.response
+}
+
+#[cfg(test)]
+mod font_pick_tests {
+    use super::*;
+
+    #[test]
+    fn matching_ignores_case_and_spaces() {
+        assert!(font_matches("JetBrains Mono", "jetbrainsmono"));
+        assert!(font_matches("JetBrains Mono", "Brains m"));
+        assert!(!font_matches("Fira Code", "mono"));
+        assert!(font_matches("Anything", ""));
+    }
+
+    /// Open the list, type "fira", press Return: Fira Code is chosen, and
+    /// the filter field is named with the match count (#198).
+    #[test]
+    fn type_and_return_picks_the_first_match() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let list = text3_app::fonts::FontList {
+            recommended: vec!["JetBrains Mono".into(), "Fira Code".into()],
+            others: vec!["Menlo".into()],
+        };
+        let mut chosen: Option<String> = None;
+        let mut pick = FontPick::default();
+        let count = |n: usize| format!("{n} fonts");
+        let labels = FontPickLabels {
+            default: "Built-in monospace".into(),
+            filter: "Filter fonts".into(),
+            none: "No matching fonts".into(),
+            count: &count,
+        };
+        let mut rect = egui::Rect::NOTHING;
+        let mut last = None;
+        let step = |events: Vec<egui::Event>,
+                    chosen: &mut Option<String>,
+                    pick: &mut FontPick,
+                    rect: &mut egui::Rect| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                *rect = font_picker(
+                    ui,
+                    "Built-in monospace".into(),
+                    &list,
+                    chosen,
+                    pick,
+                    &labels,
+                )
+                .rect;
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        let at = rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        step(
+            vec![egui::Event::PointerMoved(at)],
+            &mut chosen,
+            &mut pick,
+            &mut rect,
+        );
+        step(vec![button(true)], &mut chosen, &mut pick, &mut rect);
+        step(vec![button(false)], &mut chosen, &mut pick, &mut rect);
+        step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        assert!(pick.open, "the list is open");
+        step(
+            vec![egui::Event::Text("fira".into())],
+            &mut chosen,
+            &mut pick,
+            &mut rect,
+        );
+        for _ in 0..2 {
+            last = step(Vec::new(), &mut chosen, &mut pick, &mut rect);
+        }
+        let update = last.expect("accesskit");
+        let field = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Filter fonts"))
+            .map(|(_, n)| n)
+            .expect("the named filter field");
+        assert_eq!(field.description(), Some("1 fonts"));
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        step(vec![enter], &mut chosen, &mut pick, &mut rect);
+        assert_eq!(chosen.as_deref(), Some("Fira Code"));
     }
 }
