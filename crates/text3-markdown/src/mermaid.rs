@@ -28,6 +28,7 @@
 
 pub mod class;
 pub mod er;
+pub mod gantt;
 pub mod journey;
 pub mod pie;
 pub mod sequence;
@@ -155,6 +156,7 @@ pub enum Diagram {
     Pie(pie::Pie),
     Journey(journey::Journey),
     Er(er::ErDiagram),
+    Gantt(gantt::Gantt),
 }
 
 /// Why a block is shown as source instead of a diagram.
@@ -184,6 +186,7 @@ pub fn parse_diagram(src: &str) -> Result<Diagram, Error> {
         Some("pie") => return pie::parse(src).map(Diagram::Pie),
         Some("journey") => return journey::parse(src).map(Diagram::Journey),
         Some("erDiagram") => return er::parse(src).map(Diagram::Er),
+        Some("gantt") => return gantt::parse(src).map(Diagram::Gantt),
         _ => {}
     }
     parse(src).map(Diagram::Flowchart)
@@ -1783,7 +1786,7 @@ mod tests {
 
     #[test]
     fn other_diagram_types_are_unsupported() {
-        for src in ["gantt", "", "%% only a comment"] {
+        for src in ["timeline", "", "%% only a comment"] {
             assert_eq!(parse(src), Err(Error::UnsupportedType), "{src:?}");
             assert_eq!(parse_diagram(src), Err(Error::UnsupportedType), "{src:?}");
         }
