@@ -4,7 +4,24 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Folder sidebar
+- View › Folder Sidebar (Cmd/Ctrl+Shift+B) shows the files of the project
+  folder as a tree at the far left; File › Open Folder… chooses the folder.
+  Hidden until you open it. Click a file to open it, a folder to expand it;
+  the arrow keys, Return, Escape and typing a name work from the keyboard,
+  and the right-click menu has Open in Other Pane, Copy File Path and Show
+  in Finder/Explorer. View › Reveal Active File in Sidebar finds the current
+  file. The sidebar, Find in Folder and Go to Anything share one project
+  folder, remembered for the next start. Hidden files and build folders
+  (node_modules, target …) are left out, as in Find in Folder. File › Local
+  History and Clear Local History are now in a Local History submenu.
+
 ### Markdown
+- Mermaid pie charts are drawn in the Markdown preview: slices clockwise
+  from the top in theme colours with thin separators, a legend with
+  percentages (and values with `showData`) beside the chart or below it
+  in a narrow preview, and a title. Screen readers hear a summary such
+  as "Pie chart, Pets. Dogs 79% (386), Cats 17% (85), …".
 - Edit › Markdown formats Markdown source: Bold (Cmd/Ctrl+B), Italic
   (Cmd/Ctrl+I), Inline Code (Cmd/Ctrl+E), Link (Cmd/Ctrl+K: `[text]()`
   with the caret ready for the address), Heading (cycles # → ## → ### →
@@ -14,6 +31,19 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   cursors. In other files the shortcuts do nothing.
 
 ### Editing
+- Distraction-free mode (View › Distraction-Free Mode; F11, on macOS
+  Ctrl+Cmd+Shift+F): full screen with only the text, in a centred column
+  about 80 characters wide; tabs, status bar, side panels, menus in the
+  window and line numbers are hidden. The find bar, the palette and
+  dialogs still appear, status messages show briefly at the bottom, and
+  Escape leaves once nothing else needs it. The Notepad++ preset's
+  full-screen key does the same.
+- Line bookmarks (Edit › Bookmarks): Toggle Bookmark (Cmd/Ctrl+F2), Next
+  (F2) and Previous Bookmark (Shift+F2) with wrap-around, Go to
+  Bookmark… (a filterable list of the marked lines) and Clear Bookmarks,
+  with Notepad++'s keys. A dot beside the line number shows a bookmark.
+  Bookmarks move with the text as you edit, disappear with a deleted
+  line, and come back with the session.
 - Insert Text or Numbers… (Edit › Multiple Cursors), like Notepad++'s
   Column Editor: puts the same text, or a number sequence, at every
   cursor in one step. `1` counts 1, 2, 3; `10+5` and `10-1` set the step;
@@ -71,6 +101,12 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   also in the View menu.
 
 ### Themes
+- A light high-contrast theme (#246): black on white with black edges,
+  every text and syntax colour at least 7:1, and a selection colour that
+  keeps them readable. Settings › Appearance lists High contrast light and
+  High contrast dark. Match system picks the light one when the system's
+  high-contrast setting is on in light mode (macOS Increase contrast,
+  GTK, or a light Windows high-contrast scheme).
 - The light and dark themes use neutral grays: a white document in light
   gray chrome, or near-black in dark gray, with the Text³ green as the
   accent (#191). Buttons and fields have a visible edge. High contrast

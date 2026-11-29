@@ -35,6 +35,22 @@ pub struct Palette {
     pub error: Color32,
     pub warning: Color32,
     pub syntax: Syntax,
+    /// A high-contrast palette: thicker strokes and focus ring, no
+    /// shadows, opaque selection.
+    pub high_contrast: bool,
+}
+
+impl Palette {
+    /// The selection fill behind text: the accent, faint; an opaque light
+    /// tint in the light high-contrast palette, where any accent tint
+    /// would take syntax colours below 7:1 (#246).
+    pub fn selection(&self) -> Color32 {
+        if self.high_contrast && !self.dark {
+            hex(0xD6DFBF)
+        } else {
+            self.accent.gamma_multiply(0.3)
+        }
+    }
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -81,6 +97,7 @@ pub const LIGHT: Palette = Palette {
     error: Color32::from_rgb(0xB4, 0x23, 0x18),
     warning: Color32::from_rgb(0x8A, 0x52, 0x00),
     syntax: TEXT3_LIGHT_SYNTAX,
+    high_contrast: false,
 };
 
 /// Neutral dark grays with a light brand green (#191).
@@ -96,6 +113,7 @@ pub const DARK: Palette = Palette {
     error: Color32::from_rgb(0xFF, 0x91, 0x8A),
     warning: Color32::from_rgb(0xF6, 0xC6, 0x6D),
     syntax: TEXT3_DARK_SYNTAX,
+    high_contrast: false,
 };
 
 /// High-contrast palette: pure black/white with a yellow accent.
@@ -110,7 +128,43 @@ pub const HIGH_CONTRAST: Palette = Palette {
     control: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     error: Color32::from_rgb(0xFF, 0x8A, 0x8A),
     warning: Color32::from_rgb(0xFF, 0xD6, 0x0A),
-    syntax: TEXT3_DARK_SYNTAX,
+    syntax: HC_DARK_SYNTAX,
+    high_contrast: true,
+};
+
+/// The dark syntax colours with a lighter comment, so every colour is
+/// 7:1 on the high-contrast black (#246).
+const HC_DARK_SYNTAX: Syntax = Syntax {
+    comment: hex(0x9AA6AF),
+    ..TEXT3_DARK_SYNTAX
+};
+
+/// Light high-contrast palette (#246): black on white, black edges, the
+/// brand green darkened to 9.6:1, every text and syntax colour at least
+/// 7:1 on white.
+pub const LIGHT_HIGH_CONTRAST: Palette = Palette {
+    dark: false,
+    canvas: hex(0xFFFFFF),
+    surface: hex(0xFFFFFF),
+    text: hex(0x000000),
+    muted: hex(0x3D3D3D),
+    accent: hex(0x3B4A1F),
+    border: hex(0x000000),
+    control: hex(0x000000),
+    error: hex(0x9B0000),
+    warning: hex(0x6B4400),
+    syntax: Syntax {
+        keyword: hex(0x7A3200),
+        string: hex(0x1F5C1A),
+        escape: hex(0x5C4300),
+        comment: hex(0x3F4A52),
+        number: hex(0x6E2A60),
+        function: hex(0x0F4A75),
+        type_: hex(0x5C4300),
+        tag: hex(0x7A3200),
+        attribute: hex(0x2D3940),
+    },
+    high_contrast: true,
 };
 
 const fn shadow(y: i8, blur: u8, alpha: u8) -> egui::epaint::Shadow {
@@ -143,23 +197,33 @@ pub fn palette(ctx: &egui::Context) -> &'static Palette {
             &HIGH_CONTRAST
         }
         Theme::Dark => &DARK,
+        Theme::Light if HIGH_CONTRAST_ON.load(std::sync::atomic::Ordering::Relaxed) => {
+            &LIGHT_HIGH_CONTRAST
+        }
         Theme::Light => &LIGHT,
     }
 }
 
-/// Switch the dark theme between the normal and high-contrast palette.
+/// Switch both themes between their normal and high-contrast palettes.
 pub fn set_high_contrast(ctx: &egui::Context, on: bool) {
     HIGH_CONTRAST_ON.store(on, std::sync::atomic::Ordering::Relaxed);
     apply(ctx, Theme::Dark, if on { &HIGH_CONTRAST } else { &DARK });
-    ctx.style_mut_of(Theme::Dark, |s| {
-        let w = &mut s.visuals.widgets;
-        let stroke = if on { 1.5 } else { 1.0 };
-        for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
-            v.bg_stroke.width = stroke;
-        }
-        // A clearly visible keyboard focus ring.
-        s.visuals.selection.stroke.width = if on { 2.0 } else { 1.0 };
-    });
+    apply(
+        ctx,
+        Theme::Light,
+        if on { &LIGHT_HIGH_CONTRAST } else { &LIGHT },
+    );
+    for theme in [Theme::Dark, Theme::Light] {
+        ctx.style_mut_of(theme, |s| {
+            let w = &mut s.visuals.widgets;
+            let stroke = if on { 1.5 } else { 1.0 };
+            for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
+                v.bg_stroke.width = stroke;
+            }
+            // A clearly visible keyboard focus ring.
+            s.visuals.selection.stroke.width = if on { 2.0 } else { 1.0 };
+        });
+    }
 }
 
 /// Use `p` (a bundled or user theme) instead of the Text³ themes, or go
@@ -196,7 +260,11 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             v.window_fill = p.surface;
             v.extreme_bg_color = p.canvas;
             v.override_text_color = Some(p.text);
-            v.selection.bg_fill = p.accent.gamma_multiply(0.35);
+            v.selection.bg_fill = if p.high_contrast {
+                p.selection()
+            } else {
+                p.accent.gamma_multiply(0.35)
+            };
             v.selection.stroke.color = p.text;
             v.hyperlink_color = p.accent;
             v.error_fg_color = p.error;
@@ -207,14 +275,13 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             v.window_stroke.color = p.border;
             // Subtle shadows lift windows and pop-ups off the chrome
             // (#192); none in high contrast, where the white edge does it.
-            let (window, popup) =
-                if p.border == HIGH_CONTRAST.border && p.canvas == HIGH_CONTRAST.canvas {
-                    (egui::epaint::Shadow::NONE, egui::epaint::Shadow::NONE)
-                } else if p.dark {
-                    (WINDOW_SHADOW_DARK, POPUP_SHADOW_DARK)
-                } else {
-                    (WINDOW_SHADOW_LIGHT, POPUP_SHADOW_LIGHT)
-                };
+            let (window, popup) = if p.high_contrast {
+                (egui::epaint::Shadow::NONE, egui::epaint::Shadow::NONE)
+            } else if p.dark {
+                (WINDOW_SHADOW_DARK, POPUP_SHADOW_DARK)
+            } else {
+                (WINDOW_SHADOW_LIGHT, POPUP_SHADOW_LIGHT)
+            };
             v.window_shadow = window;
             v.popup_shadow = popup;
             style.spacing.item_spacing = egui::vec2(8.0, 4.0);
@@ -249,6 +316,46 @@ mod tests {
     use super::*;
     use crate::dialogbuttons::contrast;
 
+    /// The high-contrast palettes (#246): text, muted, error, warning and
+    /// syntax 7:1 on canvas and surface; edges and accent 3:1; on the
+    /// selection, text 7:1 and syntax 4.5:1.
+    #[test]
+    fn high_contrast_palettes_meet_seven_to_one() {
+        for (name, p) in [("dark", &HIGH_CONTRAST), ("light", &LIGHT_HIGH_CONTRAST)] {
+            assert!(p.high_contrast);
+            let s = &p.syntax;
+            let syntax = [
+                s.keyword,
+                s.string,
+                s.escape,
+                s.comment,
+                s.number,
+                s.function,
+                s.type_,
+                s.tag,
+                s.attribute,
+            ];
+            for bg in [p.canvas, p.surface] {
+                for c in [p.text, p.muted, p.error, p.warning]
+                    .into_iter()
+                    .chain(syntax)
+                {
+                    assert!(contrast(c, bg) >= 7.0, "{name}: {c:?} on {bg:?}");
+                }
+                for c in [p.control, p.border, p.accent] {
+                    assert!(contrast(c, bg) >= 3.0, "{name}: edge {c:?}");
+                }
+            }
+            if !p.dark {
+                let sel = p.selection();
+                assert!(contrast(p.text, sel) >= 7.0, "{name}: text on selection");
+                for c in syntax {
+                    assert!(contrast(c, sel) >= 4.5, "{name}: {c:?} on selection");
+                }
+            }
+        }
+    }
+
     /// WCAG contrast of the Text³ themes (#191): text 4.5:1, control edges
     /// and the accent 3:1, on both the document and the chrome.
     #[test]
@@ -257,6 +364,7 @@ mod tests {
             ("light", &LIGHT),
             ("dark", &DARK),
             ("high contrast", &HIGH_CONTRAST),
+            ("high contrast light", &LIGHT_HIGH_CONTRAST),
         ] {
             for (bg_name, bg) in [("canvas", p.canvas), ("surface", p.surface)] {
                 let at = |what: &str| format!("{name}: {what} on {bg_name}");

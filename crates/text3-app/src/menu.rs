@@ -51,6 +51,9 @@ pub enum MenuAction {
     LowerCase,
     ToLf,
     ToCrLf,
+    FolderSidebar,
+    OpenFolder,
+    RevealInSidebar,
     LogFollow,
     CompareIgnoreWhitespace,
     IndentDefault,
@@ -80,8 +83,14 @@ pub enum MenuAction {
     AddCursorBelow,
     WordWrap,
     Outline,
+    DistractionFree,
     GoToLine,
     GoToHeading,
+    ToggleBookmark,
+    NextBookmark,
+    PrevBookmark,
+    GoToBookmark,
+    ClearBookmarks,
     GotoAnything,
     SelectNextOccurrence,
     SkipOccurrence,
@@ -128,7 +137,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 118] = [
+    pub const ALL: [MenuAction; 127] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -173,6 +182,9 @@ impl MenuAction {
         Self::LowerCase,
         Self::ToLf,
         Self::ToCrLf,
+        Self::FolderSidebar,
+        Self::OpenFolder,
+        Self::RevealInSidebar,
         Self::LogFollow,
         Self::CompareIgnoreWhitespace,
         Self::IndentDefault,
@@ -202,8 +214,14 @@ impl MenuAction {
         Self::AddCursorBelow,
         Self::WordWrap,
         Self::Outline,
+        Self::DistractionFree,
         Self::GoToLine,
         Self::GoToHeading,
+        Self::ToggleBookmark,
+        Self::NextBookmark,
+        Self::PrevBookmark,
+        Self::GoToBookmark,
+        Self::ClearBookmarks,
         Self::GotoAnything,
         Self::SelectNextOccurrence,
         Self::SkipOccurrence,
@@ -296,6 +314,9 @@ impl MenuAction {
             Self::LowerCase => "tools.lower-case",
             Self::ToLf => "tools.to-lf",
             Self::ToCrLf => "tools.to-crlf",
+            Self::FolderSidebar => "view.folder-sidebar",
+            Self::OpenFolder => "file.open-folder",
+            Self::RevealInSidebar => "view.reveal-in-sidebar",
             Self::LogFollow => "view.log-follow",
             Self::CompareIgnoreWhitespace => "view.compare-ignore-whitespace",
             Self::IndentDefault => "tools.indent-default",
@@ -325,8 +346,14 @@ impl MenuAction {
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
             Self::Outline => "view.outline",
+            Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
+            Self::ToggleBookmark => "edit.toggle-bookmark",
+            Self::NextBookmark => "edit.next-bookmark",
+            Self::PrevBookmark => "edit.prev-bookmark",
+            Self::GoToBookmark => "edit.go-to-bookmark",
+            Self::ClearBookmarks => "edit.clear-bookmarks",
             Self::GotoAnything => "edit.goto-anything",
             Self::SelectNextOccurrence => "edit.select-next-occurrence",
             Self::SkipOccurrence => "edit.skip-occurrence",
@@ -426,6 +453,9 @@ impl MenuAction {
             Self::LowerCase => "tools-lower-case",
             Self::ToLf => "tools-to-lf",
             Self::ToCrLf => "tools-to-crlf",
+            Self::FolderSidebar => "view-folder-sidebar",
+            Self::OpenFolder => "file-open-folder",
+            Self::RevealInSidebar => "view-reveal-in-sidebar",
             Self::LogFollow => "view-log-follow",
             Self::CompareIgnoreWhitespace => "view-compare-ignore-whitespace",
             Self::IndentDefault => "tools-indent-default",
@@ -455,8 +485,14 @@ impl MenuAction {
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
             Self::Outline => "view-outline",
+            Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
+            Self::ToggleBookmark => "edit-toggle-bookmark",
+            Self::NextBookmark => "edit-next-bookmark",
+            Self::PrevBookmark => "edit-prev-bookmark",
+            Self::GoToBookmark => "edit-go-to-bookmark",
+            Self::ClearBookmarks => "edit-clear-bookmarks",
             Self::GotoAnything => "edit-goto-anything",
             Self::SelectNextOccurrence => "edit-select-next-occurrence",
             Self::SkipOccurrence => "edit-skip-occurrence",
@@ -568,6 +604,15 @@ impl MenuAction {
             Self::ReopenTab => (cmd_shift, Key::T),
             Self::NextTab => (Modifiers::CTRL, Key::Tab),
             Self::FocusNextRegion => (Modifiers::NONE, Key::F6),
+            Self::ToggleBookmark => (cmd, Key::F2),
+            Self::NextBookmark => (Modifiers::NONE, Key::F2),
+            Self::PrevBookmark => (Modifiers::SHIFT, Key::F2),
+            // macOS: Ctrl+Cmd+F is the system's full screen and F11 shows
+            // the desktop.
+            Self::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd.plus(Modifiers::CTRL).plus(Modifiers::SHIFT), Key::F)
+            }
+            Self::DistractionFree => (Modifiers::NONE, Key::F11),
             Self::FocusPrevRegion => (Modifiers::SHIFT, Key::F6),
             Self::PrevTab => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab),
             Self::MoveTabLeft => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::PageUp),
@@ -583,6 +628,7 @@ impl MenuAction {
             Self::ZoomReset => (cmd, Key::Num0),
             Self::CommandPalette => (cmd_shift, Key::P),
             Self::FindInFolder => (cmd_shift, Key::F),
+            Self::FolderSidebar => (cmd_shift, Key::B),
             Self::MarkdownSplit => (cmd_shift, Key::V),
             Self::MarkdownSource | Self::MarkdownPreview => return None,
             Self::JsonValidate
@@ -596,12 +642,16 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::GoToBookmark
+            | Self::ClearBookmarks
             | Self::InsertAtCursors
             | Self::MdHeading
             | Self::MdBullet
             | Self::MdNumbered
             | Self::MdTask
             | Self::MdQuote
+            | Self::OpenFolder
+            | Self::RevealInSidebar
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
@@ -757,9 +807,11 @@ const ENCODING_ITEMS: &[Item] = &[
     A(MenuAction::SaveWithEncoding),
     A(MenuAction::ReopenWithEncoding),
 ];
+const HISTORY_ITEMS: &[Item] = &[A(MenuAction::LocalHistory), A(MenuAction::ClearHistory)];
 const FILE_ITEMS: &[Item] = &[
     A(MenuAction::New),
     A(MenuAction::Open),
+    A(MenuAction::OpenFolder),
     A(MenuAction::OpenRecent),
     A(MenuAction::OpenLog),
     Sep,
@@ -769,9 +821,9 @@ const FILE_ITEMS: &[Item] = &[
     A(MenuAction::Revert),
     Sub("menu-encoding", ENCODING_ITEMS),
     Sep,
-    A(MenuAction::LocalHistory),
-    // Flat, not a submenu: the history panel has no clear button.
-    A(MenuAction::ClearHistory),
+    // One submenu, so Open Folder… fits the File menu's 20 entries; Clear
+    // stays in a menu (the history panel has no clear button).
+    Sub("menu-local-history", HISTORY_ITEMS),
     Sep,
     A(MenuAction::CloseTab),
     A(MenuAction::CloseOthers),
@@ -871,6 +923,9 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::Outline),
+    A(MenuAction::DistractionFree),
+    A(MenuAction::FolderSidebar),
+    A(MenuAction::RevealInSidebar),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
@@ -914,6 +969,14 @@ const MARKDOWN_ITEMS: &[Item] = &[
     A(MenuAction::MdTask),
     A(MenuAction::MdQuote),
 ];
+const BOOKMARK_ITEMS: &[Item] = &[
+    A(MenuAction::ToggleBookmark),
+    A(MenuAction::NextBookmark),
+    A(MenuAction::PrevBookmark),
+    A(MenuAction::GoToBookmark),
+    Sep,
+    A(MenuAction::ClearBookmarks),
+];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -933,6 +996,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::GotoAnything),
     A(MenuAction::GoToLine),
     A(MenuAction::GoToHeading),
+    Sub("menu-bookmarks", BOOKMARK_ITEMS),
     Sep,
     A(MenuAction::ToggleComment),
     Sub("menu-markdown", MARKDOWN_ITEMS),
@@ -955,8 +1019,10 @@ impl MenuAction {
         match self {
             Self::WordWrap
             | Self::Outline
+            | Self::FolderSidebar
             | Self::StructuredView
             | Self::PinTab
+            | Self::DistractionFree
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace => Some(Check::Toggle),
             Self::MarkdownSource
@@ -1266,6 +1332,13 @@ mod native {
             MenuAction::ReopenTab => (cmd_shift, ch("t")),
             MenuAction::NextTab => (Modifiers::CONTROL, Key::Named(NamedKey::Tab)),
             MenuAction::FocusNextRegion => (Modifiers::empty(), Key::Named(NamedKey::F6)),
+            MenuAction::ToggleBookmark => (cmd, Key::Named(NamedKey::F2)),
+            MenuAction::NextBookmark => (Modifiers::empty(), Key::Named(NamedKey::F2)),
+            MenuAction::PrevBookmark => (Modifiers::SHIFT, Key::Named(NamedKey::F2)),
+            MenuAction::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd | Modifiers::CONTROL | Modifiers::SHIFT, ch("f"))
+            }
+            MenuAction::DistractionFree => (Modifiers::empty(), Key::Named(NamedKey::F11)),
             MenuAction::FocusPrevRegion => (Modifiers::SHIFT, Key::Named(NamedKey::F6)),
             MenuAction::PrevTab => (
                 Modifiers::CONTROL | Modifiers::SHIFT,
@@ -1289,6 +1362,7 @@ mod native {
             MenuAction::ZoomReset => (cmd, ch("0")),
             MenuAction::CommandPalette => (cmd_shift, ch("p")),
             MenuAction::FindInFolder => (cmd_shift, ch("f")),
+            MenuAction::FolderSidebar => (cmd_shift, ch("b")),
             MenuAction::MarkdownSplit => (cmd_shift, ch("v")),
             MenuAction::MarkdownSource | MenuAction::MarkdownPreview => return None,
             MenuAction::JsonValidate
@@ -1302,12 +1376,16 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::GoToBookmark
+            | MenuAction::ClearBookmarks
             | MenuAction::InsertAtCursors
             | MenuAction::MdHeading
             | MenuAction::MdBullet
             | MenuAction::MdNumbered
             | MenuAction::MdTask
             | MenuAction::MdQuote
+            | MenuAction::OpenFolder
+            | MenuAction::RevealInSidebar
             | MenuAction::LogFollow
             | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault

@@ -156,7 +156,7 @@ fn tab_leaves(at: (usize, usize), rows: usize, cols: usize, back: bool) -> bool 
 }
 
 /// Whether the context menu key was pressed: Shift+F10 or the Menu key.
-fn menu_key_pressed(ui: &egui::Ui) -> bool {
+pub(crate) fn menu_key_pressed(ui: &egui::Ui) -> bool {
     ui.input_mut(|i| {
         i.consume_key(egui::Modifiers::SHIFT, egui::Key::F10)
             || i.consume_key(egui::Modifiers::NONE, egui::Key::Menu)
@@ -167,7 +167,7 @@ fn menu_key_pressed(ui: &egui::Ui) -> bool {
 /// then it opens next to the item instead of at the pointer and `add` gets
 /// `true` to focus its first entry. When the menu closes and nothing else
 /// took keyboard focus, focus returns to `return_to`.
-fn item_menu(
+pub(crate) fn item_menu(
     resp: &egui::Response,
     by_key: bool,
     return_to: egui::Id,
@@ -199,7 +199,7 @@ fn item_menu(
 
 /// A menu entry; the first one takes keyboard focus when the menu was
 /// opened from the keyboard.
-fn menu_entry(ui: &mut egui::Ui, text: &str, focus_first: &mut bool) -> bool {
+pub(crate) fn menu_entry(ui: &mut egui::Ui, text: &str, focus_first: &mut bool) -> bool {
     let r = ui.button(text);
     if std::mem::take(focus_first) {
         r.request_focus();
@@ -209,7 +209,7 @@ fn menu_entry(ui: &mut egui::Ui, text: &str, focus_first: &mut bool) -> bool {
 
 /// Keep a widget's own accessibility node out of the tree when an
 /// enclosing node already says the same (a cell's text, a row's labels).
-fn hide_from_accessibility(ui: &egui::Ui, id: egui::Id) {
+pub(crate) fn hide_from_accessibility(ui: &egui::Ui, id: egui::Id) {
     ui.ctx().accesskit_node_builder(id, |n| n.set_hidden());
 }
 

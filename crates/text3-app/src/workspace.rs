@@ -27,6 +27,8 @@ pub struct Tab {
     /// A log viewer or comparison (#187): the shell draws it; its editor
     /// stays empty and it is never saved, kept or recovered.
     pub viewer: bool,
+    /// Bookmarked lines, following edits.
+    pub marks: crate::linemarks::LineMarks,
     recovery: Option<Recovery>,
     /// The snapshot this tab was restored from, now copied under its own
     /// id; a session written before the restart still names it.
@@ -163,6 +165,7 @@ impl Workspace {
             editor,
             pinned: false,
             viewer: false,
+            marks: Default::default(),
             recovery,
             adopted: None,
         });
@@ -190,6 +193,7 @@ impl Workspace {
                 editor: Editor::new(),
                 pinned: false,
                 viewer: true,
+                marks: Default::default(),
                 recovery: None,
                 adopted: None,
             },
@@ -480,6 +484,7 @@ impl Workspace {
                 path,
                 recovery,
                 caret: Some((sel.anchor, sel.head)).filter(|c| *c != (0, 0)),
+                bookmarks: t.marks.current(t.editor.document()),
             });
         }
         let layout = split
@@ -524,6 +529,8 @@ impl Workspace {
             if let Some((a, h)) = entry.caret {
                 self.tabs[idx].editor.set_selection(a, h);
             }
+            let tab = &mut self.tabs[idx];
+            tab.marks.set_lines(tab.editor.document(), &entry.bookmarks);
             order.push(id);
             ids[i] = Some(id);
             if i == s.active {

@@ -420,6 +420,14 @@ pub struct Shell {
     palette: Palette,
     /// Comparison tabs (#187), by their tab.
     compares: HashMap<TabId, Compare>,
+    /// Distraction-free mode, and whether the window was full screen
+    /// before it (then it stays so on leaving).
+    focus_mode: Option<bool>,
+    /// The status message shown as a chip in distraction-free mode, and
+    /// when it appeared (shown for a few seconds).
+    status_chip: Option<(String, f64)>,
+    /// The folder sidebar (roadmap); listed only while shown.
+    sidebar: crate::sidebar::Sidebar,
     /// The floating window with keyboard focus, this frame and the last
     /// (Close Tab is dispatched before the windows are drawn).
     floating_now: Option<Floating>,
@@ -442,7 +450,7 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>, bool)>,
+    applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -668,7 +676,13 @@ impl Shell {
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
-            folder: Default::default(),
+            // The project folder from the last run (its store-build access
+            // comes back with the remembered bookmarks).
+            folder: {
+                let mut f = crate::folderpanel::FolderPanel::default();
+                f.root = settings.project_folder.clone().filter(|p| p.is_dir());
+                f
+            },
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
             spans: HashMap::new(),
@@ -714,6 +728,9 @@ impl Shell {
             shortcut_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
+            focus_mode: None,
+            status_chip: None,
+            sidebar: crate::sidebar::Sidebar::default(),
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
@@ -1072,6 +1089,8 @@ impl Shell {
             | A::CommandPalette
             | A::GotoAnything
             | A::FindInFolder
+            | A::FolderSidebar
+            | A::OpenFolder
             | A::CheckUpdates
             | A::ClearHistory
             | A::FocusNextRegion
@@ -1084,9 +1103,12 @@ impl Shell {
     }
 
     fn copy_path(&mut self, id: TabId) {
-        let Some(path) = self.tab_path(id) else {
-            return;
-        };
+        if let Some(path) = self.tab_path(id) {
+            self.copy_path_of(&path);
+        }
+    }
+
+    fn copy_path_of(&mut self, path: &Path) {
         let text = path.to_string_lossy().into_owned();
         if arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(text))
@@ -1098,9 +1120,13 @@ impl Shell {
 
     /// Show a tab's file in the system file manager.
     fn reveal(&mut self, id: TabId) {
-        let Some(path) = self.tab_path(id) else {
-            return;
-        };
+        if let Some(path) = self.tab_path(id) {
+            self.reveal_path(&path);
+        }
+    }
+
+    fn reveal_path(&mut self, path: &Path) {
+        let path = path.to_owned();
         // System programs by full path: a bare name is looked up in the
         // folder of text3.exe first on Windows (planted explorer.exe).
         use text3_platform::{SystemDir, system_program};
@@ -1441,13 +1467,20 @@ impl Shell {
         }
     }
 
-    /// Whether "Match system" shows the high-contrast palette: always for
-    /// Windows high contrast; for macOS "Increase contrast" and GTK only
-    /// in dark mode (the palette is dark).
-    fn system_high_contrast(&self, ctx: &egui::Context) -> bool {
-        self.settings.theme == ThemeChoice::System
-            && self.os_high_contrast
-            && (cfg!(windows) || ctx.system_theme() == Some(egui::Theme::Dark))
+    /// Which high-contrast palette "Match system" shows, if any (#246):
+    /// Windows high contrast by its scheme's window colour; macOS
+    /// "Increase contrast" and GTK by the light or dark appearance.
+    fn system_high_contrast(&self, ctx: &egui::Context) -> Option<egui::Theme> {
+        if self.settings.theme != ThemeChoice::System || !self.os_high_contrast {
+            return None;
+        }
+        let light = text3_platform::high_contrast_is_light()
+            .unwrap_or(ctx.system_theme() != Some(egui::Theme::Dark));
+        Some(if light {
+            egui::Theme::Light
+        } else {
+            egui::Theme::Dark
+        })
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
@@ -1476,13 +1509,19 @@ impl Shell {
             theme::set_override(ctx, None);
             theme::set_high_contrast(
                 ctx,
-                self.settings.theme == ThemeChoice::HighContrast || os_hc,
+                matches!(
+                    self.settings.theme,
+                    ThemeChoice::HighContrast | ThemeChoice::HighContrastLight
+                ) || os_hc.is_some(),
             );
-            ctx.set_theme(match self.settings.theme {
-                ThemeChoice::System if os_hc => egui::ThemePreference::Dark,
-                ThemeChoice::System => egui::ThemePreference::System,
-                ThemeChoice::Light => egui::ThemePreference::Light,
-                ThemeChoice::Dark | ThemeChoice::HighContrast => egui::ThemePreference::Dark,
+            ctx.set_theme(match (self.settings.theme, os_hc) {
+                (ThemeChoice::System, Some(egui::Theme::Dark)) => egui::ThemePreference::Dark,
+                (ThemeChoice::System, Some(egui::Theme::Light)) => egui::ThemePreference::Light,
+                (ThemeChoice::System, None) => egui::ThemePreference::System,
+                (ThemeChoice::Light | ThemeChoice::HighContrastLight, _) => {
+                    egui::ThemePreference::Light
+                }
+                (ThemeChoice::Dark | ThemeChoice::HighContrast, _) => egui::ThemePreference::Dark,
             });
         }
         self.applied_theme = Some(key);
@@ -1900,6 +1939,10 @@ impl Shell {
                                             (ThemeChoice::System, "settings-theme-system"),
                                             (ThemeChoice::Light, "settings-theme-light"),
                                             (ThemeChoice::Dark, "settings-theme-dark"),
+                                            (
+                                                ThemeChoice::HighContrastLight,
+                                                "settings-theme-high-contrast-light",
+                                            ),
                                             (
                                                 ThemeChoice::HighContrast,
                                                 "settings-theme-high-contrast",
@@ -2899,6 +2942,45 @@ impl Shell {
                 }
                 None
             }
+            Mode::Bookmarks => {
+                let tab = self.ws.active_mut();
+                let lines = tab.marks.lines(tab.editor.document());
+                let rope = self.editor().document().rope();
+                let entries: Vec<Entry<usize>> = lines
+                    .iter()
+                    .map(|&l| {
+                        let text: String = rope
+                            .line(l)
+                            .chars()
+                            .take(60)
+                            .collect::<String>()
+                            .trim_end()
+                            .to_owned();
+                        Entry {
+                            action: l,
+                            label: format!(
+                                "{}  {text}",
+                                self.t("bookmark-line", &[("line", (l as i64 + 1).into())])
+                            ),
+                            shortcut: String::new(),
+                            enabled: true,
+                        }
+                    })
+                    .collect();
+                let hint = self.t(
+                    if entries.is_empty() {
+                        "bookmark-none"
+                    } else {
+                        "bookmark-hint"
+                    },
+                    &[],
+                );
+                if let Some(l) = self.palette.show(ctx, &entries, &hint) {
+                    self.palette.open = false;
+                    self.go_to_bookmark(l);
+                }
+                None
+            }
             Mode::InsertAtCursors => {
                 let hint = self.t("insert-at-cursors-hint", &[]);
                 let n = self.editor().selections().len();
@@ -3148,6 +3230,97 @@ impl Shell {
         }
     }
 
+    /// Put the caret at the start of bookmarked `line` (a caret moved into
+    /// a fold opens it).
+    fn go_to_bookmark(&mut self, line: usize) {
+        let id = self.ws.active().id;
+        self.editor_mut().go_to(line, 0);
+        self.active_view(id).reveal();
+    }
+
+    /// Enter or leave distraction-free mode: full screen, only the text.
+    fn toggle_focus_mode(&mut self, ctx: &egui::Context) {
+        match self.focus_mode.take() {
+            None => {
+                let was = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                self.focus_mode = Some(was);
+                if !was {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                }
+                self.status = Some((self.t("focus-mode-on", &[]), false));
+            }
+            Some(was) => {
+                if !was {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                }
+                self.status = Some((self.t("focus-mode-off", &[]), false));
+            }
+        }
+        self.focus_active();
+    }
+
+    /// Escape leaves distraction-free mode only when nothing else wants it:
+    /// a dialog, menu, palette, floating window, the find bar, a text field
+    /// (an IME composition), several cursors or a selection come first.
+    fn focus_mode_escape(&mut self, ctx: &egui::Context) {
+        if self.focus_mode.is_none() || !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        let busy = self.dialog.is_some()
+            || self.palette.open
+            || self.find.open
+            || !self.open_floating().is_empty()
+            || egui::Popup::is_any_open(ctx)
+            || self.text_field_focused(ctx)
+            || self.editor().selections().len() > 1;
+        if busy {
+            return;
+        }
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if !self.editor().selections().primary().range().is_empty() {
+            let head = self.editor().selections().primary().head;
+            self.editor_mut().select(head..head);
+            return;
+        }
+        self.toggle_focus_mode(ctx);
+    }
+
+    /// The status message as a chip at the bottom centre for three seconds,
+    /// while the status bar is hidden; announced politely.
+    fn status_chip(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let Some((msg, is_error)) = self.status.clone() else {
+            self.status_chip = None;
+            return;
+        };
+        let since = match &self.status_chip {
+            Some((m, t)) if *m == msg => *t,
+            _ => {
+                self.status_chip = Some((msg.clone(), now));
+                now
+            }
+        };
+        if now - since > 3.0 {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(3.0 - (now - since)));
+        let p = theme::palette(ctx);
+        egui::Area::new(egui::Id::unique("text3-status-chip"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        let r = ui.colored_label(if is_error { p.error } else { p.text }, &msg);
+                        crate::structured::announce(ui, r.id);
+                    });
+            });
+    }
+
     /// The live note under Insert Text or Numbers: how `input` will be
     /// read at `n` cursors, or why it cannot be.
     fn insert_at_cursors_note(&self, input: &str, n: usize) -> String {
@@ -3205,6 +3378,149 @@ impl Shell {
     }
 
     /// The Markdown outline side panel (View › Outline).
+    /// Keep the project folder in the settings (sidebar, Find in Folder and
+    /// Go to Anything share it); saved when it changes.
+    fn sync_project_folder(&mut self) {
+        if self.folder.root.is_some() && self.folder.root != self.settings.project_folder {
+            self.settings.project_folder = self.folder.root.clone();
+            self.save_settings();
+        }
+    }
+
+    fn set_sidebar_open(&mut self, open: bool) {
+        if self.settings.sidebar_open != open {
+            self.settings.sidebar_open = open;
+            self.save_settings();
+        }
+        if open {
+            self.sidebar.focus = true;
+        } else {
+            self.focus_active();
+        }
+    }
+
+    /// File › Open Folder…: choose the project folder and show it.
+    fn open_folder(&mut self) {
+        if let Some(dir) = self.choose_folder(None, "") {
+            self.folder.root = Some(dir);
+            self.sync_project_folder();
+            self.set_sidebar_open(true);
+        }
+    }
+
+    /// The folder sidebar at the far left (roadmap: folder sidebar); nothing
+    /// is listed while it is hidden.
+    fn sidebar_panel(&mut self, ui: &mut egui::Ui) {
+        self.sync_project_folder();
+        if !self.settings.sidebar_open {
+            return;
+        }
+        let root = self.folder.root.clone().filter(|r| r.is_dir());
+        self.sidebar.tree.set_root(root.clone());
+        let no_access = root
+            .as_ref()
+            .filter(|r| (self.folder_access.denied)(r))
+            .map(|r| {
+                self.t(
+                    "goto-anything-no-access",
+                    &[("folder", folder_name(r).into())],
+                )
+            });
+        let folder = root.as_ref().map(|r| folder_name(r)).unwrap_or_default();
+        let l10n = &self.l10n;
+        let more = move |n: usize| tr(l10n, "sidebar-more", &[("count", (n as i64).into())]);
+        let failed = move |e: &str| tr(l10n, "sidebar-failed", &[("reason", e.to_owned().into())]);
+        let labels = crate::sidebar::Labels {
+            name: if root.is_some() {
+                self.t("sidebar-name", &[("folder", folder.into())])
+            } else {
+                self.t("sidebar-name-empty", &[])
+            },
+            open_folder: self.t("file-open-folder", &[]),
+            refresh: self.t("sidebar-refresh", &[]),
+            close: self.t("sidebar-close", &[]),
+            empty_title: self.t("sidebar-empty-title", &[]),
+            empty_body: self.t("sidebar-empty-body", &[]),
+            loading: self.t("sidebar-loading", &[]),
+            more: &more,
+            failed: &failed,
+            open: self.t("sidebar-open", &[]),
+            open_other_pane: self.t("sidebar-open-other-pane", &[]),
+            copy_path: self.t("file-copy-path", &[]),
+            reveal: self.t(crate::menu::REVEAL_LABEL, &[]),
+            no_access,
+        };
+        let active = self.editor().file().map(|f| f.path.clone());
+        let p = theme::palette(ui.ctx());
+        let mut event = None;
+        let focus = &mut self.focus;
+        let sidebar = &mut self.sidebar;
+        let r = egui::Panel::left("folder-sidebar")
+            .resizable(true)
+            .default_size(240.0)
+            .frame(egui::Frame::NONE.fill(p.surface))
+            .show(ui, |ui| {
+                focus.edge(ui, Region::Sidebar, Edge::Head);
+                event = sidebar.show(ui, &labels, active.as_deref());
+                focus.edge(ui, Region::Sidebar, Edge::Tail);
+            });
+        self.focus.now.layout.sidebar = true;
+        self.focus
+            .now
+            .rects
+            .push((Region::Sidebar, r.response.rect));
+        use crate::sidebar::SidebarEvent as E;
+        match event {
+            Some(E::Open(path)) => {
+                self.open(&path);
+                self.focus_active();
+            }
+            Some(E::OpenInOtherPane(path)) => {
+                if self.split.is_none() {
+                    self.split_pane(Direction::Right);
+                }
+                if let Some(split) = &mut self.split {
+                    split.focus_next();
+                }
+                self.activate_focused_pane();
+                self.open(&path);
+                self.focus_active();
+            }
+            Some(E::CopyPath(path)) => self.copy_path_of(&path),
+            Some(E::Reveal(path)) => self.reveal_path(&path),
+            Some(E::OpenFolder) => self.open_folder(),
+            Some(E::Close) => self.set_sidebar_open(false),
+            Some(E::Leave) => {
+                ui.ctx()
+                    .memory_mut(|m| m.surrender_focus(crate::sidebar::tree_id()));
+                self.focus_active();
+            }
+            None => {}
+        }
+    }
+
+    /// View › Reveal Active File in Sidebar: show the sidebar with the
+    /// active file selected (the project folder becomes the file's folder
+    /// when the file is outside it).
+    fn reveal_in_sidebar(&mut self) {
+        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
+            return;
+        };
+        let inside = self
+            .folder
+            .root
+            .as_ref()
+            .is_some_and(|r| path.starts_with(r));
+        if !inside {
+            self.folder.root = path.parent().map(Path::to_path_buf);
+            self.sync_project_folder();
+        }
+        self.set_sidebar_open(true);
+        self.sidebar.tree.set_root(self.folder.root.clone());
+        self.sidebar.tree.reveal(&path);
+        self.sidebar.scroll = true;
+    }
+
     fn outline_panel(&mut self, ui: &mut egui::Ui) {
         if !self.outline_open || !Self::is_markdown(self.editor()) || self.ws.active().viewer {
             return;
@@ -4796,6 +5112,13 @@ impl Shell {
                 // view.
                 pane.entry.filter(|_| entry != FocusEntry::First)
             }
+            Region::Sidebar => {
+                self.sidebar.focus = true;
+                self.folder
+                    .root
+                    .is_some()
+                    .then_some(crate::sidebar::tree_id())
+            }
             Region::Find | Region::Outline | Region::Folder => None,
         };
         match target {
@@ -5090,6 +5413,7 @@ impl Shell {
         let Some(tab) = self.ws.tab_mut(i) else {
             return false;
         };
+        let marks = tab.marks.lines(tab.editor.document());
         let editor = &mut tab.editor;
         // Spans from an older revision are kept until fresh ones arrive;
         // a frame of slightly shifted colour beats flicker.
@@ -5100,6 +5424,8 @@ impl Shell {
             tab_width,
             wrap: self.settings.word_wrap,
             menu,
+            marks,
+            gutter: self.focus_mode.is_none(),
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -5352,10 +5678,12 @@ impl Shell {
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::Outline => self.outline_open,
+            MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
                 Self::data_kind(ed).is_some() && self.structured.contains(&id)
             }
             MenuAction::PinTab => self.ws.active().pinned,
+            MenuAction::DistractionFree => self.focus_mode.is_some(),
             MenuAction::LogFollow => self.logs.get(&id).is_some_and(|l| l.follow),
             MenuAction::CompareIgnoreWhitespace => {
                 self.compares.get(&id).is_some_and(|c| c.ignore_whitespace)
@@ -5420,6 +5748,16 @@ impl Shell {
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                // Not in the grid or tree (F2 edits a cell there) nor in a
+                // preview on its own.
+                MenuAction::ToggleBookmark
+                | MenuAction::NextBookmark
+                | MenuAction::PrevBookmark
+                | MenuAction::GoToBookmark
+                | MenuAction::ClearBookmarks => matches!(
+                    self.pane_mode(self.ws.active().id),
+                    PaneContent::Editor | PaneContent::EditorAndPreview
+                ),
                 // Markdown source only, not the preview on its own.
                 MenuAction::MdBold
                 | MenuAction::MdItalic
@@ -5625,6 +5963,19 @@ impl Shell {
                 if !text3_app::STORE {
                     self.start_update_check(ctx, true);
                 }
+                return;
+            }
+            MenuAction::FolderSidebar => {
+                let open = !self.settings.sidebar_open;
+                self.set_sidebar_open(open);
+                return;
+            }
+            MenuAction::OpenFolder => {
+                self.open_folder();
+                return;
+            }
+            MenuAction::RevealInSidebar => {
+                self.reveal_in_sidebar();
                 return;
             }
             MenuAction::FindInFolder => {
@@ -6018,6 +6369,54 @@ impl Shell {
             }
             MenuAction::InsertAtCursors => {
                 self.palette.open(crate::palette::Mode::InsertAtCursors);
+                return;
+            }
+            MenuAction::ToggleBookmark => {
+                let rope = self.editor().document().rope();
+                let line = rope.char_to_line(self.editor().selections().primary().head);
+                let tab = self.ws.active_mut();
+                let added = tab.marks.toggle(tab.editor.document(), line);
+                let n = ("line", (line as i64 + 1).into());
+                let msg = if added {
+                    self.t("bookmark-added", &[n])
+                } else {
+                    self.t("bookmark-removed", &[n])
+                };
+                self.status = Some((msg, false));
+                return;
+            }
+            MenuAction::NextBookmark | MenuAction::PrevBookmark => {
+                let forward = action == MenuAction::NextBookmark;
+                let rope = self.editor().document().rope();
+                let from = rope.char_to_line(self.editor().selections().primary().head);
+                let tab = self.ws.active_mut();
+                match tab.marks.step(tab.editor.document(), from, forward) {
+                    Some((line, wrapped)) => {
+                        self.go_to_bookmark(line);
+                        self.status = wrapped.then(|| {
+                            let id = if forward {
+                                "bookmark-wrapped-first"
+                            } else {
+                                "bookmark-wrapped-last"
+                            };
+                            (self.t(id, &[]), false)
+                        });
+                    }
+                    None => self.status = Some((self.t("bookmark-none", &[]), false)),
+                }
+                return;
+            }
+            MenuAction::GoToBookmark => {
+                self.palette.open(crate::palette::Mode::Bookmarks);
+                return;
+            }
+            MenuAction::ClearBookmarks => {
+                self.ws.active_mut().marks.clear();
+                self.status = Some((self.t("bookmark-cleared", &[]), false));
+                return;
+            }
+            MenuAction::DistractionFree => {
+                self.toggle_focus_mode(ctx);
                 return;
             }
             MenuAction::PlayMacroTimes => {
@@ -7314,7 +7713,7 @@ impl eframe::App for Shell {
             }
         }
 
-        if !self.has_native_menu() {
+        if !self.has_native_menu() && self.focus_mode.is_none() {
             let p = theme::palette(&ctx);
             let frame = egui::Frame::NONE
                 .fill(p.surface)
@@ -7344,10 +7743,15 @@ impl eframe::App for Shell {
             });
         }
 
+        self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
-        egui::Panel::top("tabs")
-            .frame(egui::Frame::NONE.fill(p.surface))
-            .show(ui, |ui| self.tab_bar(ui, &ctx));
+        let focus_mode = self.focus_mode.is_some();
+        if !focus_mode {
+            self.sidebar_panel(ui);
+            egui::Panel::top("tabs")
+                .frame(egui::Frame::NONE.fill(p.surface))
+                .show(ui, |ui| self.tab_bar(ui, &ctx));
+        }
         if self.find.open {
             let tab = self.ws.active().id;
             self.find.refresh(tab, &self.ws.active().editor, &ctx);
@@ -7382,9 +7786,13 @@ impl eframe::App for Shell {
             }
         }
         self.update_syntax(&ctx);
-        let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        self.focus.now.rects.push((Region::Status, r.response.rect));
-        if self.folder.open {
+        if focus_mode {
+            self.status_chip(&ctx);
+        } else {
+            let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+            self.focus.now.rects.push((Region::Status, r.response.rect));
+        }
+        if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
             let t = |id: &str, a: Option<(&str, i64)>, b: Option<(&str, i64)>| {
                 let args: Vec<(&str, FluentValue<'_>)> = [a, b]
@@ -7436,13 +7844,30 @@ impl eframe::App for Shell {
                 None => {}
             }
         }
-        self.outline_panel(ui);
+        if !focus_mode {
+            self.outline_panel(ui);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas))
             .show(ui, |ui| {
                 // A viewer tab (#187) fills the area; the split returns
-                // with a document tab.
-                if !self.ws.active().viewer && self.split_area(ui) {
+                // with a document tab. Distraction-free mode shows the
+                // active pane only, as a centred column.
+                if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
+                    return;
+                }
+                if focus_mode {
+                    let char_w = ui.fonts_mut(|f| {
+                        f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
+                    });
+                    let full = ui.max_rect();
+                    let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
+                    let col =
+                        egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
+                        let id = self.ws.active().id;
+                        self.pane_area(ui, id, 0);
+                    });
                     return;
                 }
                 // One area: the log, a comparison or the active tab.
@@ -8952,21 +9377,28 @@ mod settings_tests {
         assert!(shown, "the detail is drawn as text");
     }
 
-    /// "Match system" follows the system's contrast setting: Windows high
-    /// contrast always, macOS and GTK only in dark mode (#190).
+    /// "Match system" follows the system's contrast setting (#190, #246).
     #[test]
     fn match_system_follows_system_contrast() {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut shell = shell();
         shell.os_high_contrast = true;
-        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
-        assert!(shell.system_high_contrast(&ctx));
-        frame(&ctx, &mut shell, Some(egui::Theme::Light));
-        assert_eq!(shell.system_high_contrast(&ctx), cfg!(windows));
+        // Off Windows the appearance picks the variant (#246); on Windows
+        // the high-contrast scheme does.
+        if !cfg!(windows) {
+            frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+            assert_eq!(shell.system_high_contrast(&ctx), Some(egui::Theme::Dark));
+            frame(&ctx, &mut shell, Some(egui::Theme::Light));
+            assert_eq!(shell.system_high_contrast(&ctx), Some(egui::Theme::Light));
+        }
         shell.settings.theme = ThemeChoice::Light;
         frame(&ctx, &mut shell, Some(egui::Theme::Dark));
-        assert!(!shell.system_high_contrast(&ctx), "an explicit choice wins");
+        assert_eq!(
+            shell.system_high_contrast(&ctx),
+            None,
+            "an explicit choice wins"
+        );
     }
 }
 
@@ -9368,5 +9800,294 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+}
+
+#[cfg(test)]
+mod bookmark_tests {
+    use super::*;
+
+    /// Toggle, Next with wrap-around, and a mark gone with its line.
+    #[test]
+    fn toggle_next_and_follow_edits() {
+        let ctx = egui::Context::default();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "a\nb\nc\nd\n");
+        s.editor_mut().go_to(1, 0);
+        s.dispatch(MenuAction::ToggleBookmark, &ctx);
+        assert_eq!(s.status.as_ref().unwrap().0, "Bookmark added on line 2.");
+        s.editor_mut().go_to(3, 0);
+        s.dispatch(MenuAction::ToggleBookmark, &ctx);
+        s.dispatch(MenuAction::NextBookmark, &ctx);
+        let line = |s: &Shell| {
+            let ed = s.editor();
+            ed.document()
+                .rope()
+                .char_to_line(ed.selections().primary().head)
+        };
+        assert_eq!(line(&s), 1, "wrapped to the first");
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "Wrapped to the first bookmark."
+        );
+        // Delete line "b": its bookmark goes with it.
+        s.editor_mut().replace_range(2..4, "");
+        let tab = s.ws.active_mut();
+        assert_eq!(tab.marks.lines(tab.editor.document()), [2]);
+        s.dispatch(MenuAction::ClearBookmarks, &ctx);
+        s.dispatch(MenuAction::NextBookmark, &ctx);
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "This document has no bookmarks."
+        );
+    }
+}
+
+#[cfg(test)]
+mod focus_mode_tests {
+    use super::*;
+
+    fn esc_frame(ctx: &egui::Context, s: &mut Shell) {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            s.focus_mode_escape(&ctx);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Escape leaves distraction-free mode last: after the find bar and a
+    /// selection; the menu item shows the state.
+    #[test]
+    fn escape_leaves_last() {
+        let ctx = egui::Context::default();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "some text");
+        s.dispatch(MenuAction::DistractionFree, &ctx);
+        assert!(s.focus_mode.is_some());
+        assert!(s.item_state(MenuAction::DistractionFree).checked);
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "Distraction-free mode. Press Esc to leave."
+        );
+        s.find.open = true;
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_some(), "the find bar takes Escape first");
+        s.find.open = false;
+        s.editor_mut().select(0..4);
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_some(), "then the selection");
+        assert!(s.editor().selections().primary().range().is_empty());
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_none(), "then the mode");
+        assert_eq!(s.status.as_ref().unwrap().0, "Distraction-free mode off");
+    }
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::*;
+    use egui::accesskit::Role;
+
+    fn key(k: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    struct H {
+        s: Shell,
+        ctx: egui::Context,
+        t: f64,
+    }
+
+    impl H {
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::accesskit::TreeUpdate {
+            self.t += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 600.0),
+                )),
+                time: Some(self.t),
+                events,
+                ..Default::default()
+            };
+            let s = &mut self.s;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                s.sidebar_panel(ui);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        /// Frames until the listings are in.
+        fn settle(&mut self) -> egui::accesskit::TreeUpdate {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                self.frame(Vec::new());
+                let busy = self
+                    .s
+                    .sidebar
+                    .tree
+                    .dirs
+                    .values()
+                    .any(|d| matches!(d, text3_app::foldertree::Dir::Loading { .. }));
+                if !busy {
+                    return self.frame(Vec::new());
+                }
+                assert!(std::time::Instant::now() < deadline, "listing");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+
+    fn item<'a>(
+        u: &'a egui::accesskit::TreeUpdate,
+        name: &str,
+    ) -> Option<&'a egui::accesskit::Node> {
+        u.nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(name))
+            .map(|(_, n)| n)
+    }
+
+    /// The sidebar is a tree with named items (level, expanded, selected),
+    /// driven from the keyboard; Enter opens a file, Escape leaves.
+    #[test]
+    fn keyboard_and_accessibility() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("src")).unwrap();
+        std::fs::write(d.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(d.path().join("README.md"), "# hi\n").unwrap();
+        let settings = Settings {
+            sidebar_open: true,
+            project_folder: Some(d.path().to_path_buf()),
+            ..Settings::default()
+        };
+        let s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            settings,
+            None,
+        );
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut h = H { s, ctx, t: 0.0 };
+        let u = h.settle();
+        let tree = u
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Tree)
+            .map(|(_, n)| n)
+            .expect("a tree");
+        let folder = d.path().file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            tree.label(),
+            Some(format!("Folder sidebar: {folder}").as_str())
+        );
+        let src = item(&u, "src").expect("src row");
+        assert_eq!(src.level(), Some(1));
+        assert_eq!(src.is_expanded(), Some(false));
+        assert!(item(&u, "README.md").is_some());
+        // Focus the tree: the first row (src) is selected.
+        h.s.sidebar.focus = true;
+        h.frame(Vec::new());
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "src").unwrap().is_selected(), Some(true));
+        // Right expands src; then its child is one level deeper.
+        h.frame(vec![key(egui::Key::ArrowRight)]);
+        let u = h.settle();
+        assert_eq!(item(&u, "src").unwrap().is_expanded(), Some(true));
+        assert_eq!(item(&u, "main.rs").unwrap().level(), Some(2));
+        // Right again goes to the first child, Left back to the parent.
+        h.frame(vec![key(egui::Key::ArrowRight)]);
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "main.rs").unwrap().is_selected(), Some(true));
+        h.frame(vec![key(egui::Key::ArrowLeft)]);
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "src").unwrap().is_selected(), Some(true));
+        // Down twice: README.md (after main.rs); Enter opens it.
+        h.frame(vec![key(egui::Key::ArrowDown)]);
+        h.frame(vec![key(egui::Key::ArrowDown)]);
+        h.frame(vec![key(egui::Key::Enter)]);
+        assert!(
+            h.s.editor()
+                .file()
+                .is_some_and(|f| f.path.ends_with("README.md")),
+            "Enter opens the file"
+        );
+        // Escape from the tree goes back to the editor, the sidebar stays.
+        h.s.sidebar.focus = true;
+        h.frame(Vec::new());
+        h.frame(vec![key(egui::Key::Escape)]);
+        assert!(h.s.settings.sidebar_open);
+        assert_ne!(
+            h.ctx.memory(|m| m.focused()),
+            Some(crate::sidebar::tree_id())
+        );
+    }
+
+    /// Without a folder: the empty state with Open Folder… (no listing).
+    #[test]
+    fn empty_state() {
+        let settings = Settings {
+            sidebar_open: true,
+            ..Settings::default()
+        };
+        let s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            settings,
+            None,
+        );
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut h = H { s, ctx, t: 0.0 };
+        h.frame(Vec::new());
+        let u = h.frame(Vec::new());
+        let has = |text: &str| {
+            u.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some(text) || n.value() == Some(text))
+        };
+        assert!(has("No folder open"));
+        assert!(has("Open Folder…"));
+        assert!(h.s.sidebar.tree.dirs.is_empty());
     }
 }

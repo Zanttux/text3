@@ -24,6 +24,10 @@ pub struct ViewOptions {
     pub wrap: bool,
     /// Localized labels for the right-click menu.
     pub menu: ContextLabels,
+    /// Bookmarked lines (0-based, ascending), marked in the gutter.
+    pub marks: Vec<usize>,
+    /// Line numbers and fold markers (hidden in distraction-free mode).
+    pub gutter: bool,
 }
 
 /// Localized labels of the editor's right-click menu.
@@ -293,7 +297,11 @@ impl EditorView {
         let line_count0 = editor.document().rope().len_lines();
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
-        let gutter_w = (digits + 3.5) * char_w;
+        let gutter_w = if opts.gutter {
+            (digits + 3.5) * char_w
+        } else {
+            char_w
+        };
         let wrap_cols =
             (opts.wrap && editor.document().len_chars() <= WRAP_LIMIT_CHARS).then(|| {
                 (((ui.available_width() - gutter_w - 3.0 * char_w - 14.0) / char_w).floor()
@@ -428,6 +436,7 @@ impl EditorView {
             let mut toggled = false;
             if response.clicked()
                 && let Some(pos) = response.interact_pointer_pos()
+                && opts.gutter
                 && marker_x.contains(&pos.x)
             {
                 toggled = editor.toggle_fold(rows.at(row_at(pos, &rows)).line, tab);
@@ -877,12 +886,24 @@ impl EditorView {
                     painter.rect_filled(
                         Rect::from_min_max(pos2(x0, y), pos2(x1, y + row_h)),
                         0.0,
-                        palette.accent.gamma_multiply(0.3),
+                        palette.selection(),
                     );
                 }
 
                 let caret_line = caret_lines.contains(&line);
-                if seg.start == 0 {
+                // Bookmark: a small accent dot in the margin left of the
+                // number, first row of the line only; the gutter keeps its
+                // width.
+                if seg.start == 0 && opts.gutter && opts.marks.binary_search(&line).is_ok() {
+                    let digits_w = (line_count0.to_string().len().max(3)) as f32 * char_w;
+                    let x = text_x - 2.0 * char_w - digits_w - 0.6 * char_w;
+                    painter.circle_filled(
+                        pos2(x.max(origin.x + 4.0), y + row_h / 2.0),
+                        3.0,
+                        palette.accent,
+                    );
+                }
+                if seg.start == 0 && opts.gutter {
                     painter.text(
                         pos2(text_x - 2.0 * char_w, y),
                         Align2::RIGHT_TOP,
@@ -897,6 +918,7 @@ impl EditorView {
                 }
                 let folded = editor.is_folded(line);
                 if seg.start == 0
+                    && opts.gutter
                     && (folded || ((gutter_hover || caret_line) && editor.is_fold_start(line, tab)))
                 {
                     painter.text(
@@ -1318,6 +1340,8 @@ mod tests {
                 tab_width: 4,
                 wrap,
                 menu: ContextLabels::default(),
+                marks: Vec::new(),
+                gutter: true,
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -1516,6 +1540,8 @@ mod tests {
                     tab_width: 4,
                     wrap,
                     menu: ContextLabels::default(),
+                    marks: Vec::new(),
+                    gutter: true,
                 },
                 size,
                 time: 0.0,

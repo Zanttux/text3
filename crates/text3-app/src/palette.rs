@@ -26,6 +26,8 @@ pub enum Mode {
     InsertAtCursors,
     /// Pick the tab to compare the active one with (#192).
     CompareWith,
+    /// Pick a bookmarked line of the active tab.
+    Bookmarks,
     /// Pick a saved macro to delete.
     MacroDeleteSaved,
     /// Goto Anything: files, `:line`, `@symbol`, `#text`.

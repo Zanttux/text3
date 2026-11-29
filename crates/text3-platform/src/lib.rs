@@ -242,6 +242,23 @@ pub fn high_contrast() -> bool {
     std::env::var("GTK_THEME").is_ok_and(|t| t.to_ascii_lowercase().contains("highcontrast"))
 }
 
+/// Whether the system's high-contrast scheme is light (Windows: the
+/// window colour's luminance is above one half). `None` elsewhere.
+pub fn high_contrast_is_light() -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Gdi::{COLOR_WINDOW, GetSysColor};
+        // SAFETY: GetSysColor only reads a system colour.
+        #[allow(unsafe_code)]
+        let c = unsafe { GetSysColor(COLOR_WINDOW) };
+        let ch = |shift: u32| f64::from((c >> shift) & 0xFF) / 255.0;
+        let lum = 0.2126 * ch(0) + 0.7152 * ch(8) + 0.0722 * ch(16);
+        Some(lum > 0.5)
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 #[cfg(windows)]
 fn windows_high_contrast() -> bool {
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};

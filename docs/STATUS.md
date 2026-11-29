@@ -31,6 +31,61 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Folder sidebar (roadmap Should): `text3_app::foldertree` (one folder
+  listed per expansion on a background thread, hidden and SKIP_DIRS left
+  out, natural sort, 5,000 entries per folder with "… and N more", reveal,
+  refresh keeping expansion and selection; tests) and `sidebar.rs` (shared
+  ToolBar header with Open Folder…, Refresh, close; empty and no-access
+  states; one focus stop with Up/Down/Left/Right/Home/End/Enter/Escape,
+  type-ahead resetting after 1 s, Shift+F10 menu; AccessKit Tree/TreeItem
+  with level, expanded, selected; Loading row after 300 ms, announced).
+  `Region::Sidebar` first in the F6 order; settings `project_folder` and
+  `sidebar_open`; the project folder is Find in Folder's root restored at
+  start, so Go to Anything uses it too; nothing is listed while the sidebar
+  is hidden. File › Local History and Clear Local History moved into a
+  one-level submenu to keep File at 20 entries. G1 designer review: approve
+  with changes, all done (Cmd/Ctrl+Shift+B, single click opens files and
+  toggles folders, arrows never open, one term "Open Folder…", empty-state
+  and no-access wording, existing Copy File Path / Show in labels, F6 order,
+  plural "… and N more", AccessKit test, unified project folder, reworded
+  goto-anything-no-folder). Not done: startup/idle RSS measurement with
+  the sidebar hidden (no code runs then: only two settings fields are
+  read); store-build access relies on the existing remembered bookmarks.
+- Distraction-free mode (roadmap Could): `MenuAction::DistractionFree`
+  (Check::Toggle, F11 / Ctrl+Cmd+Shift+F, Notepad++ id 44032),
+  `focus_mode` (remembers whether the window was already full screen),
+  hidden tab strip, status bar, in-window menu, outline, folder search
+  and split; `ViewOptions::gutter`; centred 86-column area; status chip
+  (3 s, announced); `focus_mode_escape` gives Escape to dialogs,
+  palette, windows, find bar, text fields, cursors and selection first
+  (test). Screenshot-checked on macOS. G1 designer review: approve with
+  changes, all done except window size restore beyond full screen
+  (egui restores it).
+- Mermaid `pie` (roadmap, more diagram types): `mermaid::pie` parser
+  (title, showData, quoted rows, 50-slice cap, non-positive rows left out
+  with a note; tests), `draw_pie` in preview.rs (fan meshes, colours from
+  syntax colours at ≥3:1 tested on every bundled theme, legend beside or
+  below, digit grouping from `number-thousand`), accessible summary
+  messages. Screenshot-checked (dark). G1 designer review: approve with
+  changes, all done.
+- Line bookmarks (roadmap Could): `Document::map_since` (bounded log of
+  recent edits, also through undo/redo; test) — the foundation for
+  positions that follow edits (incremental wrap later); `linemarks.rs`
+  (line start + next line start mapped through it; a collapsed pair = a
+  deleted line; merges; tests); `Tab::marks`, session `bookmarks=`
+  (tests); Edit › Bookmarks submenu, Mod+F2 / F2 / Shift+F2, Notepad++
+  importer ids 43005–43008; gutter dot without changing the gutter
+  width; disabled in grid/tree and preview-only. G1 designer review:
+  approve with changes, all done.
+- Light high contrast (#246): `LIGHT_HIGH_CONTRAST`, `Palette::high_contrast`
+  (shadows off, 1.5/2 px strokes in both themes, opaque selection via
+  `Palette::selection`), dark HC gets its own syntax set (comment #9AA6AF,
+  7.96:1); `ThemeChoice::HighContrastLight` ("high-contrast-light"; the old
+  value stays dark); Match system chooses by appearance or, on Windows,
+  by `GetSysColor(COLOR_WINDOW)` luminance. Tests: 7:1 for both HC
+  palettes incl. selection, settings round trip. G1 designer review:
+  approve with changes, all done except always-underlined links (nit).
+  Not checked on screen.
 - Batch merge (process, 2026-11-29): the main ruleset requires branches
   to be up to date, so each merge restarted CI on every other open pull
   request (about 25 minutes each). Reviewed, green slices are now merged
@@ -498,4 +553,4 @@ because nobody independent exists; no fake approvals.
 - Release preparation for 0.1.0: unsigned archives exist (`Package`
   workflow); still SBOM, Linux desktop entry and icon, release notes;
   publishing waits for the owner (signing).
-- Smaller: incremental word wrap (lift the 1 M-character limit), more Mermaid diagram types (class, state) in Markdown preview.
+- Smaller: incremental word wrap (lift the 1 M-character limit; `Document::map_since` now exists), more Mermaid diagram types (gantt, ER, journey) in Markdown preview.
