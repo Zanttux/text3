@@ -18,6 +18,8 @@ const RECENT_SECS: f64 = 0.5;
 /// A part of the window that keyboard focus moves between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Region {
+    /// The folder sidebar, at the far left (first in the cycle).
+    Sidebar,
     Tabs,
     Find,
     Outline,
@@ -30,6 +32,7 @@ pub enum Region {
 /// Which optional regions are shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Layout {
+    pub sidebar: bool,
     pub find: bool,
     pub outline: bool,
     /// Panes drawn; at least one when a document is shown.
@@ -40,7 +43,11 @@ pub struct Layout {
 /// The cycle order: tab strip, find bar, outline, panes in pane order,
 /// folder search, status bar. Hidden regions are left out.
 pub fn order(l: Layout) -> Vec<Region> {
-    let mut out = vec![Region::Tabs];
+    let mut out = Vec::new();
+    if l.sidebar {
+        out.push(Region::Sidebar);
+    }
+    out.push(Region::Tabs);
     if l.find {
         out.push(Region::Find);
     }
@@ -343,6 +350,7 @@ mod tests {
 
     fn all() -> Layout {
         Layout {
+            sidebar: false,
             find: true,
             outline: true,
             panes: 2,
@@ -361,11 +369,30 @@ mod tests {
             ..Layout::default()
         };
         assert_eq!(order(single), [Tabs, Pane(0), Status]);
+        // The folder sidebar is at the far left: first.
+        let with_sidebar = Layout {
+            sidebar: true,
+            ..all()
+        };
+        assert_eq!(
+            order(with_sidebar),
+            [
+                Sidebar,
+                Tabs,
+                Find,
+                Outline,
+                Pane(0),
+                Pane(1),
+                Folder,
+                Status
+            ]
+        );
     }
 
     #[test]
     fn hidden_regions_and_panes_are_skipped() {
         let l = Layout {
+            sidebar: false,
             find: false,
             outline: true,
             panes: 3,

@@ -317,6 +317,7 @@ update-later = Később
 settings-check-updates = Frissítések keresése naponta egyszer
 settings-check-updates-detail = A legújabb kiadást kérdezi le a github.com-tól. Semmi mást nem küld.
 file-local-history = Helyi előzmények…
+menu-local-history = Helyi előzmények
 file-clear-history = Helyi előzmények törlése…
 history-title = { $name } helyi előzményei
 history-open = Megnyitás
@@ -381,7 +382,6 @@ goto-anything-open = megnyitva
 goto-anything-scanning = Fájlok listázása: { $folder }…
 goto-anything-scanned = Fájlok itt: { $folder }: { $count }
 goto-anything-limit = Csak az első { $max } fájl látható innen: { $folder }.
-goto-anything-no-folder = Mentse a fájlt, vagy használja a Keresés mappában funkciót egy mappa fájljainak listázásához.
 folder-search-no-access = Nincs hozzáférés ehhez: { $folder }. Válassza ki a mappát, hogy keresni lehessen benne.
 folder-access-message = Válassza ki ezt: { $folder }, hogy a Text³ hozzáférjen a fájljaihoz.
 goto-anything-no-access = Nincs hozzáférés ehhez: { $folder }. Válassza ki a mappát a fájljai listázásához.
@@ -696,3 +696,21 @@ count-bytes = Bájtok ({ $encoding })
 count-unencodable = Néhány karakter nem menthető { $encoding } kódolással.
 count-counting = Számolás…
 settings-show-counts = Karakter- és szószám megjelenítése az állapotsorban
+view-folder-sidebar = Mappa oldalsáv
+file-open-folder = Mappa megnyitása…
+view-reveal-in-sidebar = Aktív fájl megjelenítése az oldalsávban
+sidebar-refresh = Frissítés
+sidebar-close = Mappa oldalsáv bezárása
+sidebar-name = Mappa oldalsáv: { $folder }
+sidebar-name-empty = Mappa oldalsáv
+sidebar-empty-title = Nincs megnyitott mappa
+sidebar-empty-body = Nyiss meg egy mappát, hogy itt lásd a fájljait.
+sidebar-loading = Betöltés…
+sidebar-more = { $count ->
+    [one] … és még 1
+   *[other] … és még { $count }
+    }
+sidebar-failed = A mappa nem olvasható: { $reason }
+sidebar-open = Megnyitás
+sidebar-open-other-pane = Megnyitás a másik panelen
+goto-anything-no-folder = Mentsd a fájlt, vagy nyiss meg egy mappát a fájljai listázásához.

@@ -317,6 +317,7 @@ update-later = Myöhemmin
 settings-check-updates = Tarkista päivitykset kerran päivässä
 settings-check-updates-detail = Kysyy github.comista uusinta julkaisua. Mitään muuta ei lähetetä.
 file-local-history = Paikallinen historia…
+menu-local-history = Paikallinen historia
 file-clear-history = Tyhjennä paikallinen historia…
 history-title = Tiedoston { $name } paikallinen historia
 history-open = Avaa
@@ -381,7 +382,6 @@ goto-anything-open = auki
 goto-anything-scanning = Haetaan tiedostoja kansiosta { $folder }…
 goto-anything-scanned = Tiedostoja kansiossa { $folder }: { $count }
 goto-anything-limit = Kansiosta { $folder } näytetään vain ensimmäiset { $max } tiedostoa.
-goto-anything-no-folder = Tallenna tiedosto tai käytä Etsi kansiosta -toimintoa, niin kansion tiedostot näkyvät tässä.
 folder-search-no-access = Ei käyttöoikeutta kansioon { $folder }. Valitse kansio, jotta siitä voi hakea.
 folder-access-message = Valitse { $folder }, jotta Text³ saa käyttää sen tiedostoja.
 goto-anything-no-access = Ei käyttöoikeutta kansioon { $folder }. Valitse kansio, jotta sen tiedostot näkyvät.
@@ -699,3 +699,21 @@ count-bytes = Tavut ({ $encoding })
 count-unencodable = Kaikkia merkkejä ei voi tallentaa koodauksella { $encoding }.
 count-counting = Lasketaan…
 settings-show-counts = Näytä merkki- ja sanamäärä tilarivillä
+view-folder-sidebar = Kansiosivupalkki
+file-open-folder = Avaa kansio…
+view-reveal-in-sidebar = Näytä aktiivinen tiedosto sivupalkissa
+sidebar-refresh = Päivitä
+sidebar-close = Sulje kansiosivupalkki
+sidebar-name = Kansiosivupalkki: { $folder }
+sidebar-name-empty = Kansiosivupalkki
+sidebar-empty-title = Kansiota ei ole avattu
+sidebar-empty-body = Avaa kansio nähdäksesi sen tiedostot tässä.
+sidebar-loading = Ladataan…
+sidebar-more = { $count ->
+    [one] … ja 1 muu
+   *[other] … ja { $count } muuta
+    }
+sidebar-failed = Kansiota ei voitu lukea: { $reason }
+sidebar-open = Avaa
+sidebar-open-other-pane = Avaa toisessa ruudussa
+goto-anything-no-folder = Tallenna tiedosto tai avaa kansio, niin sen tiedostot listataan.

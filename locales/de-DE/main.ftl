@@ -317,6 +317,7 @@ update-later = Später
 settings-check-updates = Einmal täglich nach Updates suchen
 settings-check-updates-detail = Fragt github.com nach der neuesten Version. Sonst wird nichts gesendet.
 file-local-history = Lokaler Verlauf…
+menu-local-history = Lokaler Verlauf
 file-clear-history = Lokalen Verlauf löschen…
 history-title = Lokaler Verlauf von { $name }
 history-open = Öffnen
@@ -381,7 +382,6 @@ goto-anything-open = offen
 goto-anything-scanning = Dateien in { $folder } werden aufgelistet…
 goto-anything-scanned = Dateien in { $folder }: { $count }
 goto-anything-limit = Nur die ersten { $max } Dateien in { $folder } werden aufgelistet.
-goto-anything-no-folder = Speichern Sie die Datei oder verwenden Sie „In Ordner suchen“, um die Dateien eines Ordners aufzulisten.
 folder-search-no-access = Kein Zugriff auf { $folder }. Wählen Sie den Ordner aus, um darin zu suchen.
 folder-access-message = Wählen Sie { $folder } aus, um Text³ Zugriff auf die Dateien zu geben.
 goto-anything-no-access = Kein Zugriff auf { $folder }. Wählen Sie den Ordner aus, um seine Dateien aufzulisten.
@@ -696,3 +696,21 @@ count-bytes = Bytes ({ $encoding })
 count-unencodable = Einige Zeichen können nicht als { $encoding } gespeichert werden.
 count-counting = Wird gezählt…
 settings-show-counts = Zeichen- und Wortanzahl in der Statusleiste anzeigen
+view-folder-sidebar = Ordner-Seitenleiste
+file-open-folder = Ordner öffnen…
+view-reveal-in-sidebar = Aktive Datei in der Seitenleiste zeigen
+sidebar-refresh = Aktualisieren
+sidebar-close = Ordner-Seitenleiste schließen
+sidebar-name = Ordner-Seitenleiste: { $folder }
+sidebar-name-empty = Ordner-Seitenleiste
+sidebar-empty-title = Kein Ordner geöffnet
+sidebar-empty-body = Öffne einen Ordner, um seine Dateien hier zu sehen.
+sidebar-loading = Wird geladen…
+sidebar-more = { $count ->
+    [one] … und 1 weitere
+   *[other] … und { $count } weitere
+    }
+sidebar-failed = Der Ordner konnte nicht gelesen werden: { $reason }
+sidebar-open = Öffnen
+sidebar-open-other-pane = Im anderen Bereich öffnen
+goto-anything-no-folder = Speichere die Datei oder öffne einen Ordner, um seine Dateien aufzulisten.

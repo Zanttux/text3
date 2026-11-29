@@ -12,6 +12,7 @@ pub mod defaults;
 pub mod editor;
 pub mod editorconfig;
 pub mod filesearch;
+pub mod foldertree;
 pub mod fonts;
 pub mod fuzzy;
 pub mod goto;

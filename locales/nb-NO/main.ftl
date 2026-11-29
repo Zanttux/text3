@@ -317,6 +317,7 @@ update-later = Senere
 settings-check-updates = Se etter oppdateringer én gang om dagen
 settings-check-updates-detail = Spør github.com om den nyeste utgivelsen. Ingenting annet sendes.
 file-local-history = Lokal historikk…
+menu-local-history = Lokal historikk
 file-clear-history = Tøm lokal historikk…
 history-title = Lokal historikk for { $name }
 history-open = Åpne
@@ -381,7 +382,6 @@ goto-anything-open = åpen
 goto-anything-scanning = Lister filer i { $folder }…
 goto-anything-scanned = Filer i { $folder }: { $count }
 goto-anything-limit = Bare de første { $max } filene i { $folder } vises.
-goto-anything-no-folder = Lagre filen eller bruk Søk i mappe for å liste filene i en mappe.
 folder-search-no-access = Ingen tilgang til { $folder }. Velg mappen for å kunne søke i den.
 folder-access-message = Velg { $folder } for å gi Text³ tilgang til filene i den.
 goto-anything-no-access = Ingen tilgang til { $folder }. Velg mappen for å vise filene i den.
@@ -696,3 +696,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Noen tegn kan ikke lagres som { $encoding }.
 count-counting = Teller…
 settings-show-counts = Vis antall tegn og ord på statuslinjen
+view-folder-sidebar = Mappesidepanel
+file-open-folder = Åpne mappe…
+view-reveal-in-sidebar = Vis aktiv fil i sidepanelet
+sidebar-refresh = Oppdater
+sidebar-close = Lukk mappesidepanelet
+sidebar-name = Mappesidepanel: { $folder }
+sidebar-name-empty = Mappesidepanel
+sidebar-empty-title = Ingen mappe åpen
+sidebar-empty-body = Åpne en mappe for å se filene her.
+sidebar-loading = Laster inn…
+sidebar-more = { $count ->
+    [one] … og 1 til
+   *[other] … og { $count } til
+    }
+sidebar-failed = Mappen kunne ikke leses: { $reason }
+sidebar-open = Åpne
+sidebar-open-other-pane = Åpne i den andre ruten
+goto-anything-no-folder = Lagre filen eller åpne en mappe for å vise filene.

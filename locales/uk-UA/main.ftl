@@ -333,6 +333,7 @@ update-later = Пізніше
 settings-check-updates = Перевіряти оновлення раз на день
 settings-check-updates-detail = Запитує в github.com останній випуск. Більше нічого не надсилається.
 file-local-history = Локальна історія…
+menu-local-history = Локальна історія
 file-clear-history = Очистити локальну історію…
 history-title = Локальна історія файлу { $name }
 history-open = Відкрити
@@ -409,7 +410,6 @@ goto-anything-open = відкрито
 goto-anything-scanning = Пошук файлів у { $folder }…
 goto-anything-scanned = Файлів у { $folder }: { $count }
 goto-anything-limit = Показано лише перші файли з { $folder } (не більше { $max }).
-goto-anything-no-folder = Збережіть файл або скористайтеся командою «Знайти в теці», щоб побачити файли теки.
 folder-search-no-access = Немає доступу до { $folder }. Виберіть папку, щоб шукати в ній.
 folder-access-message = Виберіть { $folder }, щоб надати Text³ доступ до її файлів.
 goto-anything-no-access = Немає доступу до { $folder }. Виберіть папку, щоб показати її файли.
@@ -748,3 +748,21 @@ count-bytes = Байти ({ $encoding })
 count-unencodable = Деякі символи не можна зберегти в кодуванні { $encoding }.
 count-counting = Підрахунок…
 settings-show-counts = Показувати кількість символів і слів у рядку стану
+view-folder-sidebar = Бічна панель теки
+file-open-folder = Відкрити теку…
+view-reveal-in-sidebar = Показати активний файл на бічній панелі
+sidebar-refresh = Оновити
+sidebar-close = Закрити бічну панель теки
+sidebar-name = Бічна панель теки: { $folder }
+sidebar-name-empty = Бічна панель теки
+sidebar-empty-title = Теку не відкрито
+sidebar-empty-body = Відкрийте теку, щоб побачити тут її файли.
+sidebar-loading = Завантаження…
+sidebar-more = { $count ->
+    [one] … і ще 1
+   *[other] … і ще { $count }
+    }
+sidebar-failed = Не вдалося прочитати теку: { $reason }
+sidebar-open = Відкрити
+sidebar-open-other-pane = Відкрити в іншій панелі
+goto-anything-no-folder = Збережіть файл або відкрийте теку, щоб побачити її файли.

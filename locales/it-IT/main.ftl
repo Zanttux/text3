@@ -317,6 +317,7 @@ update-later = Più tardi
 settings-check-updates = Verifica aggiornamenti una volta al giorno
 settings-check-updates-detail = Chiede a github.com l’ultima versione pubblicata. Non viene inviato nient’altro.
 file-local-history = Cronologia locale…
+menu-local-history = Cronologia locale
 file-clear-history = Cancella cronologia locale…
 history-title = Cronologia locale di { $name }
 history-open = Apri
@@ -381,7 +382,6 @@ goto-anything-open = aperto
 goto-anything-scanning = Elenco dei file in { $folder }…
 goto-anything-scanned = File in { $folder }: { $count }
 goto-anything-limit = Sono elencati solo i primi { $max } file in { $folder }.
-goto-anything-no-folder = Salva il file o usa Trova nella cartella per elencare i file di una cartella.
 folder-search-no-access = Nessun accesso a { $folder }. Scegli la cartella per poterci cercare.
 folder-access-message = Scegli { $folder } per dare a Text³ l’accesso ai suoi file.
 goto-anything-no-access = Nessun accesso a { $folder }. Scegli la cartella per elencarne i file.
@@ -696,3 +696,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Alcuni caratteri non possono essere salvati come { $encoding }.
 count-counting = Conteggio in corso…
 settings-show-counts = Mostra il conteggio di caratteri e parole nella barra di stato
+view-folder-sidebar = Barra laterale della cartella
+file-open-folder = Apri cartella…
+view-reveal-in-sidebar = Mostra il file attivo nella barra laterale
+sidebar-refresh = Aggiorna
+sidebar-close = Chiudi la barra laterale della cartella
+sidebar-name = Barra laterale della cartella: { $folder }
+sidebar-name-empty = Barra laterale della cartella
+sidebar-empty-title = Nessuna cartella aperta
+sidebar-empty-body = Apri una cartella per vederne i file qui.
+sidebar-loading = Caricamento…
+sidebar-more = { $count ->
+    [one] … e 1 altro
+   *[other] … e altri { $count }
+    }
+sidebar-failed = Impossibile leggere questa cartella: { $reason }
+sidebar-open = Apri
+sidebar-open-other-pane = Apri nell’altro riquadro
+goto-anything-no-folder = Salva il file o apri una cartella per elencarne i file.

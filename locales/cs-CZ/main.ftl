@@ -333,6 +333,7 @@ update-later = Později
 settings-check-updates = Kontrolovat aktualizace jednou denně
 settings-check-updates-detail = Zjišťuje na github.com nejnovější vydání. Nic dalšího se neodesílá.
 file-local-history = Místní historie…
+menu-local-history = Místní historie
 file-clear-history = Vymazat místní historii…
 history-title = Místní historie souboru { $name }
 history-open = Otevřít
@@ -409,7 +410,6 @@ goto-anything-open = otevřeno
 goto-anything-scanning = Načítají se soubory ve složce { $folder }…
 goto-anything-scanned = Soubory ve složce { $folder }: { $count }
 goto-anything-limit = Zobrazuje se jen prvních { $max } souborů ve složce { $folder }.
-goto-anything-no-folder = Uložte soubor nebo použijte Najít ve složce, aby se zobrazily soubory složky.
 folder-search-no-access = Žádný přístup ke složce { $folder }. Vyberte ji, aby v ní šlo hledat.
 folder-access-message = Vyberte { $folder }, aby měl Text³ přístup k jejím souborům.
 goto-anything-no-access = Žádný přístup ke složce { $folder }. Vyberte ji, aby se zobrazily její soubory.
@@ -748,3 +748,21 @@ count-bytes = Bajty ({ $encoding })
 count-unencodable = Některé znaky nelze uložit v kódování { $encoding }.
 count-counting = Počítání…
 settings-show-counts = Zobrazovat počet znaků a slov ve stavovém řádku
+view-folder-sidebar = Postranní panel složky
+file-open-folder = Otevřít složku…
+view-reveal-in-sidebar = Ukázat aktivní soubor v postranním panelu
+sidebar-refresh = Obnovit
+sidebar-close = Zavřít postranní panel složky
+sidebar-name = Postranní panel složky: { $folder }
+sidebar-name-empty = Postranní panel složky
+sidebar-empty-title = Žádná složka není otevřena
+sidebar-empty-body = Otevřete složku a uvidíte zde její soubory.
+sidebar-loading = Načítání…
+sidebar-more = { $count ->
+    [one] … a 1 další
+   *[other] … a { $count } dalších
+    }
+sidebar-failed = Složku nelze přečíst: { $reason }
+sidebar-open = Otevřít
+sidebar-open-other-pane = Otevřít v druhém podokně
+goto-anything-no-folder = Uložte soubor nebo otevřete složku, abyste viděli její soubory.

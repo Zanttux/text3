@@ -325,6 +325,7 @@ update-later = Plus tard
 settings-check-updates = Rechercher des mises à jour une fois par jour
 settings-check-updates-detail = Demande à github.com la dernière version publiée. Rien d’autre n’est envoyé.
 file-local-history = Historique local…
+menu-local-history = Historique local
 file-clear-history = Effacer l’historique local…
 history-title = Historique local de { $name }
 history-open = Ouvrir
@@ -395,7 +396,6 @@ goto-anything-open = ouvert
 goto-anything-scanning = Liste des fichiers de { $folder }…
 goto-anything-scanned = Fichiers dans { $folder } : { $count }
 goto-anything-limit = Seuls les { $max } premiers fichiers de { $folder } sont listés.
-goto-anything-no-folder = Enregistrez le fichier ou utilisez Rechercher dans le dossier pour lister les fichiers d’un dossier.
 folder-search-no-access = Pas d’accès à { $folder }. Choisissez le dossier pour pouvoir y rechercher.
 folder-access-message = Choisissez { $folder } pour donner à Text³ l’accès à ses fichiers.
 goto-anything-no-access = Pas d’accès à { $folder }. Choisissez le dossier pour afficher ses fichiers.
@@ -720,3 +720,21 @@ count-bytes = Octets ({ $encoding })
 count-unencodable = Certains caractères ne peuvent pas être enregistrés en { $encoding }.
 count-counting = Comptage…
 settings-show-counts = Afficher le nombre de caractères et de mots dans la barre d’état
+view-folder-sidebar = Barre latérale de dossier
+file-open-folder = Ouvrir un dossier…
+view-reveal-in-sidebar = Afficher le fichier actif dans la barre latérale
+sidebar-refresh = Actualiser
+sidebar-close = Fermer la barre latérale de dossier
+sidebar-name = Barre latérale de dossier : { $folder }
+sidebar-name-empty = Barre latérale de dossier
+sidebar-empty-title = Aucun dossier ouvert
+sidebar-empty-body = Ouvrez un dossier pour voir ses fichiers ici.
+sidebar-loading = Chargement…
+sidebar-more = { $count ->
+    [one] … et 1 autre
+   *[other] … et { $count } autres
+    }
+sidebar-failed = Impossible de lire ce dossier : { $reason }
+sidebar-open = Ouvrir
+sidebar-open-other-pane = Ouvrir dans l’autre volet
+goto-anything-no-folder = Enregistrez le fichier ou ouvrez un dossier pour lister ses fichiers.

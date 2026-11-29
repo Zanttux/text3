@@ -119,6 +119,11 @@ pub struct Settings {
     /// The first-start offer to become the default app was answered
     /// (or `--default-apps` was run), so it is not shown again (#164).
     pub default_apps_asked: bool,
+    /// The project folder: the folder sidebar's, Find in Folder's and
+    /// Go to Anything's (roadmap: folder sidebar).
+    pub project_folder: Option<PathBuf>,
+    /// The folder sidebar is shown.
+    pub sidebar_open: bool,
 }
 
 impl Default for Settings {
@@ -140,6 +145,8 @@ impl Default for Settings {
             color_theme: None,
             show_counts: true,
             default_apps_asked: false,
+            project_folder: None,
+            sidebar_open: false,
         }
     }
 }
@@ -199,6 +206,14 @@ impl Settings {
         if let Some(t) = &self.color_theme {
             out.push_str(&format!("color_theme={t}\n"));
         }
+        if let Some(p) = self.project_folder.as_ref().and_then(|p| p.to_str())
+            && !p.contains('\n')
+        {
+            out.push_str(&format!("project_folder={p}\n"));
+        }
+        if self.sidebar_open {
+            out.push_str("sidebar_open=true\n");
+        }
         out.push_str(&self.keymap.encode());
         out
     }
@@ -254,6 +269,10 @@ impl Settings {
                 "color_theme" if !v.is_empty() && v.len() <= 200 => {
                     s.color_theme = Some(v.to_owned())
                 }
+                "project_folder" if !v.is_empty() && v.len() <= 4096 => {
+                    s.project_folder = Some(PathBuf::from(v))
+                }
+                "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
                 other => {
                     s.keymap.read_line(other, v);
                 }
@@ -401,6 +420,8 @@ mod tests {
             color_theme: Some("nord".into()),
             show_counts: false,
             default_apps_asked: true,
+            project_folder: Some(PathBuf::from("/home/me/project")),
+            sidebar_open: true,
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {

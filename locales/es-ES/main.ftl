@@ -317,6 +317,7 @@ update-later = Más tarde
 settings-check-updates = Buscar actualizaciones una vez al día
 settings-check-updates-detail = Consulta a github.com la última versión publicada. No se envía nada más.
 file-local-history = Historial local…
+menu-local-history = Historial local
 file-clear-history = Borrar historial local…
 history-title = Historial local de { $name }
 history-open = Abrir
@@ -381,7 +382,6 @@ goto-anything-open = abierto
 goto-anything-scanning = Listando archivos de { $folder }…
 goto-anything-scanned = Archivos en { $folder }: { $count }
 goto-anything-limit = Solo se muestran los primeros { $max } archivos de { $folder }.
-goto-anything-no-folder = Guarda el archivo o usa Buscar en carpeta para ver los archivos de una carpeta.
 folder-search-no-access = Sin acceso a { $folder }. Elige la carpeta para poder buscar en ella.
 folder-access-message = Elige { $folder } para dar a Text³ acceso a sus archivos.
 goto-anything-no-access = Sin acceso a { $folder }. Elige la carpeta para ver sus archivos.
@@ -696,3 +696,21 @@ count-bytes = Bytes ({ $encoding })
 count-unencodable = Algunos caracteres no se pueden guardar como { $encoding }.
 count-counting = Contando…
 settings-show-counts = Mostrar el recuento de caracteres y palabras en la barra de estado
+view-folder-sidebar = Barra lateral de carpeta
+file-open-folder = Abrir carpeta…
+view-reveal-in-sidebar = Mostrar el archivo activo en la barra lateral
+sidebar-refresh = Actualizar
+sidebar-close = Cerrar la barra lateral de carpeta
+sidebar-name = Barra lateral de carpeta: { $folder }
+sidebar-name-empty = Barra lateral de carpeta
+sidebar-empty-title = Ninguna carpeta abierta
+sidebar-empty-body = Abre una carpeta para ver sus archivos aquí.
+sidebar-loading = Cargando…
+sidebar-more = { $count ->
+    [one] … y 1 más
+   *[other] … y { $count } más
+    }
+sidebar-failed = No se pudo leer esta carpeta: { $reason }
+sidebar-open = Abrir
+sidebar-open-other-pane = Abrir en el otro panel
+goto-anything-no-folder = Guarda el archivo o abre una carpeta para listar sus archivos.

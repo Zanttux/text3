@@ -309,6 +309,7 @@ update-later = Để sau
 settings-check-updates = Kiểm tra bản cập nhật mỗi ngày một lần
 settings-check-updates-detail = Hỏi github.com về bản phát hành mới nhất. Không gửi gì khác.
 file-local-history = Lịch sử cục bộ…
+menu-local-history = Lịch sử cục bộ
 file-clear-history = Xóa lịch sử cục bộ…
 history-title = Lịch sử cục bộ của { $name }
 history-open = Mở
@@ -367,7 +368,6 @@ goto-anything-open = đang mở
 goto-anything-scanning = Đang liệt kê tệp trong { $folder }…
 goto-anything-scanned = Tệp trong { $folder }: { $count }
 goto-anything-limit = Chỉ liệt kê { $max } tệp đầu tiên trong { $folder }.
-goto-anything-no-folder = Hãy lưu tệp hoặc dùng Tìm trong thư mục để liệt kê các tệp của một thư mục.
 folder-search-no-access = Không có quyền truy cập { $folder }. Chọn thư mục để có thể tìm kiếm trong đó.
 folder-access-message = Chọn { $folder } để cho Text³ truy cập các tệp trong đó.
 goto-anything-no-access = Không có quyền truy cập { $folder }. Chọn thư mục để liệt kê các tệp.
@@ -669,3 +669,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Một số ký tự không thể lưu dưới dạng { $encoding }.
 count-counting = Đang đếm…
 settings-show-counts = Hiện số ký tự và số từ trên thanh trạng thái
+view-folder-sidebar = Thanh bên thư mục
+file-open-folder = Mở thư mục…
+view-reveal-in-sidebar = Hiện tệp đang mở trong thanh bên
+sidebar-refresh = Làm mới
+sidebar-close = Đóng thanh bên thư mục
+sidebar-name = Thanh bên thư mục: { $folder }
+sidebar-name-empty = Thanh bên thư mục
+sidebar-empty-title = Chưa mở thư mục nào
+sidebar-empty-body = Mở một thư mục để xem các tệp của nó ở đây.
+sidebar-loading = Đang tải…
+sidebar-more = { $count ->
+    [one] … và 1 mục khác
+   *[other] … và { $count } mục khác
+    }
+sidebar-failed = Không đọc được thư mục này: { $reason }
+sidebar-open = Mở
+sidebar-open-other-pane = Mở trong khung còn lại
+goto-anything-no-folder = Lưu tệp hoặc mở một thư mục để liệt kê các tệp.

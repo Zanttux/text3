@@ -309,6 +309,7 @@ update-later = 稍后
 settings-check-updates = 每天检查一次更新
 settings-check-updates-detail = 向 github.com 查询最新版本。不会发送其他任何信息。
 file-local-history = 本地历史记录…
+menu-local-history = 本地历史记录
 file-clear-history = 清除本地历史记录…
 history-title = { $name } 的本地历史记录
 history-open = 打开
@@ -367,7 +368,6 @@ goto-anything-open = 已打开
 goto-anything-scanning = 正在列出 { $folder } 中的文件…
 goto-anything-scanned = { $folder } 中的文件：{ $count }
 goto-anything-limit = 仅列出 { $folder } 中的前 { $max } 个文件。
-goto-anything-no-folder = 保存文件或使用“在文件夹中查找”以列出文件夹中的文件。
 folder-search-no-access = 无法访问 { $folder }。选择该文件夹以便在其中搜索。
 folder-access-message = 选择 { $folder }，让 Text³ 可以访问其中的文件。
 goto-anything-no-access = 无法访问 { $folder }。选择该文件夹以列出其中的文件。
@@ -669,3 +669,21 @@ count-bytes = 字节 ({ $encoding })
 count-unencodable = 部分字符无法以 { $encoding } 保存。
 count-counting = 正在统计…
 settings-show-counts = 在状态栏中显示字符数和字词数
+view-folder-sidebar = 文件夹侧边栏
+file-open-folder = 打开文件夹…
+view-reveal-in-sidebar = 在侧边栏中显示当前文件
+sidebar-refresh = 刷新
+sidebar-close = 关闭文件夹侧边栏
+sidebar-name = 文件夹侧边栏：{ $folder }
+sidebar-name-empty = 文件夹侧边栏
+sidebar-empty-title = 未打开文件夹
+sidebar-empty-body = 打开文件夹即可在此查看其中的文件。
+sidebar-loading = 正在加载…
+sidebar-more = { $count ->
+    [one] … 还有 1 项
+   *[other] … 还有 { $count } 项
+    }
+sidebar-failed = 无法读取此文件夹：{ $reason }
+sidebar-open = 打开
+sidebar-open-other-pane = 在另一窗格中打开
+goto-anything-no-folder = 保存文件或打开文件夹以列出其中的文件。

@@ -325,6 +325,7 @@ update-later = Mai târziu
 settings-check-updates = Caută actualizări o dată pe zi
 settings-check-updates-detail = Interoghează github.com pentru cea mai recentă versiune. Nu se trimite nimic altceva.
 file-local-history = Istoric local…
+menu-local-history = Istoric local
 file-clear-history = Golește istoricul local…
 history-title = Istoricul local al { $name }
 history-open = Deschide
@@ -395,7 +396,6 @@ goto-anything-open = deschis
 goto-anything-scanning = Se listează fișierele din { $folder }…
 goto-anything-scanned = Fișiere în { $folder }: { $count }
 goto-anything-limit = Sunt listate doar primele { $max } fișiere din { $folder }.
-goto-anything-no-folder = Salvează fișierul sau folosește Caută în dosar pentru a lista fișierele unui dosar.
 folder-search-no-access = Nu există acces la { $folder }. Alegeți dosarul pentru a putea căuta în el.
 folder-access-message = Alegeți { $folder } pentru a da Text³ acces la fișierele sale.
 goto-anything-no-access = Nu există acces la { $folder }. Alegeți dosarul pentru a-i lista fișierele.
@@ -721,3 +721,21 @@ count-bytes = Octeți ({ $encoding })
 count-unencodable = Unele caractere nu pot fi salvate ca { $encoding }.
 count-counting = Se numără…
 settings-show-counts = Afișează numărul de caractere și cuvinte în bara de stare
+view-folder-sidebar = Bară laterală de dosar
+file-open-folder = Deschide dosarul…
+view-reveal-in-sidebar = Arată fișierul activ în bara laterală
+sidebar-refresh = Reîmprospătează
+sidebar-close = Închide bara laterală de dosar
+sidebar-name = Bară laterală de dosar: { $folder }
+sidebar-name-empty = Bară laterală de dosar
+sidebar-empty-title = Niciun dosar deschis
+sidebar-empty-body = Deschide un dosar pentru a-i vedea fișierele aici.
+sidebar-loading = Se încarcă…
+sidebar-more = { $count ->
+    [one] … și încă 1
+   *[other] … și încă { $count }
+    }
+sidebar-failed = Dosarul nu a putut fi citit: { $reason }
+sidebar-open = Deschide
+sidebar-open-other-pane = Deschide în celălalt panou
+goto-anything-no-folder = Salvează fișierul sau deschide un dosar pentru a-i lista fișierele.

@@ -317,6 +317,7 @@ update-later = Αργότερα
 settings-check-updates = Έλεγχος για ενημερώσεις μία φορά την ημέρα
 settings-check-updates-detail = Ζητά από το github.com την τελευταία έκδοση. Δεν αποστέλλεται τίποτε άλλο.
 file-local-history = Τοπικό ιστορικό…
+menu-local-history = Τοπικό ιστορικό
 file-clear-history = Εκκαθάριση τοπικού ιστορικού…
 history-title = Τοπικό ιστορικό του { $name }
 history-open = Άνοιγμα
@@ -381,7 +382,6 @@ goto-anything-open = ανοιχτό
 goto-anything-scanning = Καταγραφή αρχείων στο { $folder }…
 goto-anything-scanned = Αρχεία στο { $folder }: { $count }
 goto-anything-limit = Εμφανίζονται μόνο τα πρώτα { $max } αρχεία στο { $folder }.
-goto-anything-no-folder = Αποθηκεύστε το αρχείο ή χρησιμοποιήστε την Εύρεση σε φάκελο για να εμφανιστούν τα αρχεία ενός φακέλου.
 folder-search-no-access = Δεν υπάρχει πρόσβαση στο { $folder }. Επιλέξτε τον φάκελο για να γίνει αναζήτηση σε αυτόν.
 folder-access-message = Επιλέξτε το { $folder } για να δώσετε στο Text³ πρόσβαση στα αρχεία του.
 goto-anything-no-access = Δεν υπάρχει πρόσβαση στο { $folder }. Επιλέξτε τον φάκελο για να εμφανιστούν τα αρχεία του.
@@ -696,3 +696,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Ορισμένοι χαρακτήρες δεν μπορούν να αποθηκευτούν ως { $encoding }.
 count-counting = Μέτρηση…
 settings-show-counts = Εμφάνιση πλήθους χαρακτήρων και λέξεων στη γραμμή κατάστασης
+view-folder-sidebar = Πλευρική στήλη φακέλου
+file-open-folder = Άνοιγμα φακέλου…
+view-reveal-in-sidebar = Εμφάνιση ενεργού αρχείου στην πλευρική στήλη
+sidebar-refresh = Ανανέωση
+sidebar-close = Κλείσιμο πλευρικής στήλης φακέλου
+sidebar-name = Πλευρική στήλη φακέλου: { $folder }
+sidebar-name-empty = Πλευρική στήλη φακέλου
+sidebar-empty-title = Δεν υπάρχει ανοιχτός φάκελος
+sidebar-empty-body = Ανοίξτε έναν φάκελο για να δείτε εδώ τα αρχεία του.
+sidebar-loading = Φόρτωση…
+sidebar-more = { $count ->
+    [one] … και 1 ακόμη
+   *[other] … και { $count } ακόμη
+    }
+sidebar-failed = Δεν ήταν δυνατή η ανάγνωση του φακέλου: { $reason }
+sidebar-open = Άνοιγμα
+sidebar-open-other-pane = Άνοιγμα στο άλλο τμήμα
+goto-anything-no-folder = Αποθηκεύστε το αρχείο ή ανοίξτε έναν φάκελο για να εμφανιστούν τα αρχεία του.

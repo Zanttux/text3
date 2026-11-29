@@ -309,6 +309,7 @@ update-later = 後で
 settings-check-updates = 1日に1回アップデートを確認
 settings-check-updates-detail = github.com に最新リリースを問い合わせます。それ以外の情報は送信されません。
 file-local-history = ローカル履歴…
+menu-local-history = ローカル履歴
 file-clear-history = ローカル履歴を消去…
 history-title = { $name } のローカル履歴
 history-open = 開く
@@ -367,7 +368,6 @@ goto-anything-open = 開いています
 goto-anything-scanning = { $folder } のファイルを一覧表示しています…
 goto-anything-scanned = { $folder } のファイル: { $count }
 goto-anything-limit = { $folder } の最初の { $max } 個のファイルのみ表示しています。
-goto-anything-no-folder = ファイルを保存するか、「フォルダ内を検索」を使うと、フォルダのファイルが一覧表示されます。
 folder-search-no-access = { $folder } にアクセスできません。検索するにはフォルダを選択してください。
 folder-access-message = { $folder } を選択すると、Text³ がそのファイルにアクセスできます。
 goto-anything-no-access = { $folder } にアクセスできません。ファイルを一覧表示するにはフォルダを選択してください。
@@ -669,3 +669,21 @@ count-bytes = バイト数 ({ $encoding })
 count-unencodable = 一部の文字は { $encoding } で保存できません。
 count-counting = カウント中…
 settings-show-counts = ステータスバーに文字数と単語数を表示する
+view-folder-sidebar = フォルダサイドバー
+file-open-folder = フォルダを開く…
+view-reveal-in-sidebar = アクティブなファイルをサイドバーで表示
+sidebar-refresh = 更新
+sidebar-close = フォルダサイドバーを閉じる
+sidebar-name = フォルダサイドバー: { $folder }
+sidebar-name-empty = フォルダサイドバー
+sidebar-empty-title = フォルダが開かれていません
+sidebar-empty-body = フォルダを開くと、ここにファイルが表示されます。
+sidebar-loading = 読み込み中…
+sidebar-more = { $count ->
+    [one] … ほか 1 件
+   *[other] … ほか { $count } 件
+    }
+sidebar-failed = このフォルダを読み込めませんでした: { $reason }
+sidebar-open = 開く
+sidebar-open-other-pane = もう一方のペインで開く
+goto-anything-no-folder = ファイルを保存するか、フォルダを開くとファイルが一覧表示されます。

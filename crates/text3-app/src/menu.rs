@@ -51,6 +51,9 @@ pub enum MenuAction {
     LowerCase,
     ToLf,
     ToCrLf,
+    FolderSidebar,
+    OpenFolder,
+    RevealInSidebar,
     LogFollow,
     CompareIgnoreWhitespace,
     IndentDefault,
@@ -134,7 +137,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 124] = [
+    pub const ALL: [MenuAction; 127] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -179,6 +182,9 @@ impl MenuAction {
         Self::LowerCase,
         Self::ToLf,
         Self::ToCrLf,
+        Self::FolderSidebar,
+        Self::OpenFolder,
+        Self::RevealInSidebar,
         Self::LogFollow,
         Self::CompareIgnoreWhitespace,
         Self::IndentDefault,
@@ -308,6 +314,9 @@ impl MenuAction {
             Self::LowerCase => "tools.lower-case",
             Self::ToLf => "tools.to-lf",
             Self::ToCrLf => "tools.to-crlf",
+            Self::FolderSidebar => "view.folder-sidebar",
+            Self::OpenFolder => "file.open-folder",
+            Self::RevealInSidebar => "view.reveal-in-sidebar",
             Self::LogFollow => "view.log-follow",
             Self::CompareIgnoreWhitespace => "view.compare-ignore-whitespace",
             Self::IndentDefault => "tools.indent-default",
@@ -444,6 +453,9 @@ impl MenuAction {
             Self::LowerCase => "tools-lower-case",
             Self::ToLf => "tools-to-lf",
             Self::ToCrLf => "tools-to-crlf",
+            Self::FolderSidebar => "view-folder-sidebar",
+            Self::OpenFolder => "file-open-folder",
+            Self::RevealInSidebar => "view-reveal-in-sidebar",
             Self::LogFollow => "view-log-follow",
             Self::CompareIgnoreWhitespace => "view-compare-ignore-whitespace",
             Self::IndentDefault => "tools-indent-default",
@@ -616,6 +628,7 @@ impl MenuAction {
             Self::ZoomReset => (cmd, Key::Num0),
             Self::CommandPalette => (cmd_shift, Key::P),
             Self::FindInFolder => (cmd_shift, Key::F),
+            Self::FolderSidebar => (cmd_shift, Key::B),
             Self::MarkdownSplit => (cmd_shift, Key::V),
             Self::MarkdownSource | Self::MarkdownPreview => return None,
             Self::JsonValidate
@@ -637,6 +650,8 @@ impl MenuAction {
             | Self::MdNumbered
             | Self::MdTask
             | Self::MdQuote
+            | Self::OpenFolder
+            | Self::RevealInSidebar
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
@@ -792,9 +807,11 @@ const ENCODING_ITEMS: &[Item] = &[
     A(MenuAction::SaveWithEncoding),
     A(MenuAction::ReopenWithEncoding),
 ];
+const HISTORY_ITEMS: &[Item] = &[A(MenuAction::LocalHistory), A(MenuAction::ClearHistory)];
 const FILE_ITEMS: &[Item] = &[
     A(MenuAction::New),
     A(MenuAction::Open),
+    A(MenuAction::OpenFolder),
     A(MenuAction::OpenRecent),
     A(MenuAction::OpenLog),
     Sep,
@@ -804,9 +821,9 @@ const FILE_ITEMS: &[Item] = &[
     A(MenuAction::Revert),
     Sub("menu-encoding", ENCODING_ITEMS),
     Sep,
-    A(MenuAction::LocalHistory),
-    // Flat, not a submenu: the history panel has no clear button.
-    A(MenuAction::ClearHistory),
+    // One submenu, so Open Folder… fits the File menu's 20 entries; Clear
+    // stays in a menu (the history panel has no clear button).
+    Sub("menu-local-history", HISTORY_ITEMS),
     Sep,
     A(MenuAction::CloseTab),
     A(MenuAction::CloseOthers),
@@ -907,6 +924,8 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::WordWrap),
     A(MenuAction::Outline),
     A(MenuAction::DistractionFree),
+    A(MenuAction::FolderSidebar),
+    A(MenuAction::RevealInSidebar),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
@@ -1000,6 +1019,7 @@ impl MenuAction {
         match self {
             Self::WordWrap
             | Self::Outline
+            | Self::FolderSidebar
             | Self::StructuredView
             | Self::PinTab
             | Self::DistractionFree
@@ -1342,6 +1362,7 @@ mod native {
             MenuAction::ZoomReset => (cmd, ch("0")),
             MenuAction::CommandPalette => (cmd_shift, ch("p")),
             MenuAction::FindInFolder => (cmd_shift, ch("f")),
+            MenuAction::FolderSidebar => (cmd_shift, ch("b")),
             MenuAction::MarkdownSplit => (cmd_shift, ch("v")),
             MenuAction::MarkdownSource | MenuAction::MarkdownPreview => return None,
             MenuAction::JsonValidate
@@ -1363,6 +1384,8 @@ mod native {
             | MenuAction::MdNumbered
             | MenuAction::MdTask
             | MenuAction::MdQuote
+            | MenuAction::OpenFolder
+            | MenuAction::RevealInSidebar
             | MenuAction::LogFollow
             | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault
