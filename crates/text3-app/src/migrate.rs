@@ -1,15 +1,16 @@
-//! Compatibility with Sanain, the product's name before Text³ (D27).
+//! Compatibility with earlier versions, released under the previous name
+//! (D27, D32, docs/COMPATIBILITY.md).
 //!
-//! - Environment variables: `TEXT3_X` is read first, then the old
-//!   `SANAIN_X`, so existing scripts and shortcuts keep working.
+//! - Environment variables: `TEXT3_X` is read first, then the earlier
+//!   name's variable, so existing scripts and shortcuts keep working.
 //! - Data folders: on the first start, the old per-user folders
 //!   (settings, macros, themes, recent files, crash recovery, session,
 //!   local history) are copied to the new `text3` folders. Copy, never
 //!   move: the old folder stays as it was and doubles as the backup, so
-//!   Sanain still works and going back loses nothing. A file that already
+//!   the earlier version still works and going back loses nothing. A file that already
 //!   exists in the new folder is never overwritten. A marker file in the
 //!   new folder records the copy, so it happens (and is announced) once.
-//!   Folders chosen with `TEXT3_*`/`SANAIN_*` variables or portable mode
+//!   Folders chosen with environment variables or portable mode
 //!   are not moved by the rename and are left alone.
 
 use std::ffi::OsString;
@@ -18,9 +19,12 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 /// Marker written into a new folder after its contents were copied.
-pub const MARKER: &str = "migrated-from-sanain";
+pub const MARKER: &str = "migrated-to-text3";
+/// The marker's name in releases before D32; renamed to [`MARKER`] when
+/// found.
+const LEGACY_MARKER: &str = "migrated-from-sanain";
 
-/// `TEXT3_<name>`, or the legacy `SANAIN_<name>` when that is unset.
+/// `TEXT3_<name>`, or the earlier name's variable when that is unset.
 /// Empty values count as unset.
 pub fn var_os(name: &str) -> Option<OsString> {
     first_set([
@@ -69,13 +73,16 @@ pub fn copy_legacy_dir(old: &Path, new: &Path) -> io::Result<Outcome> {
     if !old.is_dir() || same_dir(old, new) {
         return Ok(Outcome::NothingToDo);
     }
+    if new.join(LEGACY_MARKER).exists() && !new.join(MARKER).exists() {
+        fs::rename(new.join(LEGACY_MARKER), new.join(MARKER))?;
+    }
     if new.join(MARKER).exists() {
         return Ok(Outcome::AlreadyDone);
     }
     let mut report = Report::default();
     copy_tree(old, new, &mut report)?;
     let note = format!(
-        "Copied from {} by Text³ {} (first start after the rename from Sanain).\n\
+        "Copied from {} by Text³ {} (first start after the update from an earlier version).\n\
          The old folder was left unchanged. Delete this file to copy again.\n\
          copied={}\nkept={}\nskipped={}\n",
         old.display(),
@@ -218,9 +225,9 @@ mod tests {
         fs::read_to_string(p).unwrap()
     }
 
-    /// A Sanain folder like a real one: settings, macros, a theme, the
+    /// An earlier version's folder like a real one: settings, macros, a theme, the
     /// session, a recovery snapshot and local history.
-    fn sanain_folder(root: &Path) -> PathBuf {
+    fn old_folder(root: &Path) -> PathBuf {
         let old = root.join("Sanain");
         write(&old.join("settings"), "sanain-settings 1\nfont_size=18\n");
         write(&old.join("macros"), "sanain-macros 1\n");
@@ -246,7 +253,7 @@ mod tests {
     #[test]
     fn upgrade_copies_everything_and_keeps_the_old_folder() {
         let d = tempfile::tempdir().unwrap();
-        let old = sanain_folder(d.path());
+        let old = old_folder(d.path());
         let new = d.path().join("text3");
         let out = copy_legacy_dir(&old, &new).unwrap();
         assert_eq!(
@@ -284,13 +291,13 @@ mod tests {
     #[test]
     fn repeated_start_does_not_copy_again() {
         let d = tempfile::tempdir().unwrap();
-        let old = sanain_folder(d.path());
+        let old = old_folder(d.path());
         let new = d.path().join("text3");
         assert!(matches!(
             copy_legacy_dir(&old, &new).unwrap(),
             Outcome::Copied(_)
         ));
-        // The user changes settings in Text³, and Sanain writes its own.
+        // The user changes settings in Text³, and the earlier version writes its own.
         write(&new.join("settings"), "sanain-settings 1\nfont_size=12\n");
         write(&old.join("settings"), "sanain-settings 1\nfont_size=30\n");
         write(&old.join("macros-new"), "x");
@@ -306,7 +313,7 @@ mod tests {
     #[test]
     fn both_present_never_overwrites_new_files() {
         let d = tempfile::tempdir().unwrap();
-        let old = sanain_folder(d.path());
+        let old = old_folder(d.path());
         let new = d.path().join("text3");
         write(&new.join("settings"), "sanain-settings 1\nfont_size=11\n");
         write(&new.join("History/ab/cd"), "newer version");
@@ -331,7 +338,7 @@ mod tests {
     #[test]
     fn same_folder_is_left_alone() {
         let d = tempfile::tempdir().unwrap();
-        let old = sanain_folder(d.path());
+        let old = old_folder(d.path());
         assert_eq!(copy_legacy_dir(&old, &old).unwrap(), Outcome::NothingToDo);
         assert!(!old.join(MARKER).exists());
     }
@@ -341,7 +348,7 @@ mod tests {
     fn keeps_owner_only_permissions_and_skips_symlinks() {
         use std::os::unix::fs::PermissionsExt;
         let d = tempfile::tempdir().unwrap();
-        let old = sanain_folder(d.path());
+        let old = old_folder(d.path());
         fs::set_permissions(old.join("Recovery"), fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(
             old.join("Recovery/1.sanain-recovery"),
@@ -364,10 +371,21 @@ mod tests {
     }
 
     #[test]
-    fn text3_variables_win_over_sanain_ones() {
+    fn old_marker_is_renamed_and_counts_as_done() {
+        let d = tempfile::tempdir().unwrap();
+        let old = old_folder(d.path());
+        let new = d.path().join("text3");
+        write(&new.join(LEGACY_MARKER), "copied=1\n");
+        assert_eq!(copy_legacy_dir(&old, &new).unwrap(), Outcome::AlreadyDone);
+        assert!(new.join(MARKER).exists());
+        assert!(!new.join(LEGACY_MARKER).exists());
+    }
+
+    #[test]
+    fn text3_variables_win_over_old_ones() {
         let v = |s: &str| Some(OsString::from(s));
         assert_eq!(first_set([v("/new"), v("/old")]), v("/new"));
-        assert_eq!(first_set([None, v("/old")]), v("/old"), "SANAIN_ alias");
+        assert_eq!(first_set([None, v("/old")]), v("/old"), "old alias");
         assert_eq!(first_set([v(""), v("/old")]), v("/old"), "empty is unset");
         assert_eq!(first_set([None, None]), None);
         assert_eq!(var_os("SURELY_UNSET_7F3A_VARIABLE"), None);

@@ -88,7 +88,7 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [0.2.2] — 2026-11-28
 
-First release under the name Text³ (formerly Sanain).
+First release under the name Text³.
 
 ### Performance
 - Speed and lightness are measured against other editors and shown on
@@ -132,8 +132,9 @@ First release under the name Text³ (formerly Sanain).
 
 ### Changed
 - Settings, session and macro files are now written with `text3-` headers
-  instead of `sanain-` (#171); files from Sanain are still read. A Sanain
-  or Text³ 0.2.1 build started afterwards ignores these files.
+  instead of the earlier headers (#171); files from earlier versions are
+  still read. A 0.2.1 or earlier build started afterwards ignores these
+  files.
 
 ### Fixed
 - Website: deploys no longer fail now and then with "No artifacts named
@@ -154,7 +155,7 @@ First release under the name Text³ (formerly Sanain).
   scattered below the window.
 
 ### Changed
-- Sanain is now **Text³** ("Text Cubed"; owner decision D27). The window
+- The editor is now named **Text³** ("Text Cubed"; owner decision D27). The window
   title, About, menus (including the macOS app menu), installer, Linux
   desktop entry, website and all 26 interface languages use the new name
   and the approved lynx artwork; the About window shows the lockup on a
@@ -162,7 +163,7 @@ First release under the name Text³ (formerly Sanain).
   sentence instead of a slogan. The command is `text3`, the crates are
   `text3-*`, release files are named `text3-<version>-…`, the Linux
   desktop id is `io.github.zanttux.text3` and the project lives at
-  github.com/Zanttux/text3. Older entries below keep the name Sanain.
+  github.com/Zanttux/text3.
 
 ### Added
 - Goto Anything (Edit › Go to Anything…, Cmd/Ctrl+P in both shortcut
@@ -313,7 +314,7 @@ First release under the name Text³ (formerly Sanain).
   when it shows), and the menu bar is built right after the first frame.
   Inside Text³.app the Dock keeps the bundle's sharper icon.
 - Character-level highlighting in Compare no longer depends on machine load for short lines (a 20 ms time limit sometimes produced no highlight).
-- Check for Updates works again: it asked GitHub for the "latest release", which leaves out pre-releases, and every Sanain release is one, so it always said there were no releases. It now reads the release list and takes the newest versioned release (skipping drafts and `nightly`).
+- Check for Updates works again: it asked GitHub for the "latest release", which leaves out pre-releases, and every release is one, so it always said there were no releases. It now reads the release list and takes the newest versioned release (skipping drafts and `nightly`).
 - With the in-window menu (Windows, Linux), Shift+F6, Shift+F3
   (Notepad++ preset) and Ctrl+Shift+Tab ran the command of the same key
   without Shift; Tab and function-key shortcuts now match their
@@ -479,7 +480,7 @@ plus the features merged since 0.2.0. Unsigned pre-release builds.
   highlighted as a whole; before, their punctuation and brackets were
   left out of the embedded language (`()` and `{}` in a Rust fence were
   uncoloured).
-- Automated disk-full drill (`SANAIN_FULL_DIR`) for saves, recovery
+- Automated disk-full drill (`TEXT3_FULL_DIR`) for saves, recovery
   snapshots, settings, session and macros, run in CI on a tiny
   filesystem on Linux, macOS and Windows.
 
@@ -524,7 +525,7 @@ translations accepted for now (D24). Changes since 0.1.0:
   Editor keep working.
 - Settings › Keyboard shortcuts › Import from Notepad++… reads a Notepad++
   `shortcuts.xml` (on Windows `%AppData%\Notepad++\shortcuts.xml`) and
-  applies its changed shortcuts for the commands Sanain has (file, edit,
+  applies its changed shortcuts for the commands Text³ has (file, edit,
   search, case, comment, zoom and fold commands) as your own overrides.
   Removed shortcuts are removed; macros, run and plugin commands, unknown
   commands and keys are skipped and counted. A command that held an
@@ -572,10 +573,10 @@ translations accepted for now (D24). Changes since 0.1.0:
 - Right-clicking the right half of the last selected glyph preserves the
   selection. Double-clicking punctuation or whitespace between words
   selects that run instead of a neighbouring word (#113, #114).
-- Windows: "Open with Sanain" from Explorer failed for every file
+- Windows: "Open with Text³" from Explorer failed for every file
   ("Windows cannot access the specified device, path or file"): the
   registered command used a `\\?\` path. Run the installer again (or
-  `sanain --register`) to replace the old entries (#115).
+  `text3 --register`) to replace the old entries (#115).
 - Clicking × on a tab only activated it instead of closing the document
   (since drag-to-reorder was added) (#110).
 - Selecting text with the mouse started one character after the pointer:
@@ -597,10 +598,10 @@ translations accepted for now (D24). Changes since 0.1.0:
 - Keyboard rectangular selection with Ctrl+Alt+Shift+Arrow (Control+Option+Shift
   on macOS): tab-expanded logical columns, whole graphemes and clamped short
   lines; typing replaces every selected row. Shift+Alt+Arrow keeps line duplication.
-- macOS: Sanain appears in Finder's Open With for text, code and data
+- macOS: Text³ appears in Finder's Open With for text, code and data
   files, and files opened from Finder or the Dock open in a tab, at launch
   and while running (#78, ADR 0003).
-- Windows: the icon is embedded in sanain.exe, so Explorer, shortcuts and
+- Windows: the icon is embedded in text3.exe, so Explorer, shortcuts and
   pinned taskbar items show it.
 
 ## [0.1.0] — 2026-11-26
@@ -612,7 +613,7 @@ accepted for now (D24). Changes since the start of the project:
 
 ### Added
 - Project website (English) on GitHub Pages:
-  https://zanttux.github.io/Sanain/ (#86).
+  https://zanttux.github.io/text3/ (#86).
 - Embedded languages are highlighted: JavaScript and CSS inside HTML
   `<script>`/`<style>`, and CSS/HTML in tagged JavaScript templates (#101).
 - Language detection from the first line when the file name says nothing
@@ -628,10 +629,10 @@ accepted for now (D24). Changes since the start of the project:
 - Settings › Editor › Font: choose any installed monospaced font, with a
   preview; built-in fonts remain the fallback for missing characters
   (#83).
-- Application icon: Sanain.app (macOS), window and taskbar icon on all
+- Application icon: Text³.app (macOS), window and taskbar icon on all
   platforms, and the Linux desktop entry installed by `--register` (#90).
-- `sanain --register` / `--unregister`: add Sanain to "Open With" for the
-  current user — a desktop entry on Linux, Explorer "Edit with Sanain"
+- `text3 --register` / `--unregister`: add Text³ to "Open With" for the
+  current user — a desktop entry on Linux, Explorer "Edit with Text³"
   and Open With on Windows (no administrator rights, fully reversible).
   macOS Finder integration is not available yet (#78).
 - Automatic unsigned pre-releases: every change on main is published as
@@ -657,7 +658,7 @@ accepted for now (D24). Changes since the start of the project:
   occurrence selection with the next one.
 - Window › Move Tab Left/Right (Ctrl+Shift+Page Up/Down): reorder tabs
   from the keyboard.
-- Command line: `sanain --diff LEFT RIGHT` opens two files side by side;
+- Command line: `text3 --diff LEFT RIGHT` opens two files side by side;
   `--version` and `--help`; unknown options are reported instead of being
   opened as files (`--` ends options).
 - Tools › Compare with File…: compare the current document with any file.
@@ -666,7 +667,7 @@ accepted for now (D24). Changes since the start of the project:
 - Markdown preview: fenced code blocks are coloured by language
   (` ```rust `, ` ```py `, …) using the same highlighting as the editor.
 - Packaging script and workflow: unsigned archives for Linux, Windows and
-  macOS (Sanain.app) with license, notices and checksums. Nothing is
+  macOS (Text³.app) with license, notices and checksums. Nothing is
   published automatically.
 - `.editorconfig` files set indentation (indent_style, indent_size,
   tab_width) per file; the status bar shows the indentation in use. Other
@@ -687,8 +688,8 @@ accepted for now (D24). Changes since the start of the project:
   Go to Line (Cmd/Ctrl+L) jumps to a line, also when filtering.
 - Tools > Validate XML and Validate YAML report whether the document is
   well-formed and put the cursor on the first error.
-- About Sanain (app menu on macOS, Help menu elsewhere): version,
-  license, how Sanain is made and where the source is.
+- About Text³ (app menu on macOS, Help menu elsewhere): version,
+  license, how Text³ is made and where the source is.
 - Release tooling: cargo-deny policy (deny.toml) and a third-party notices
   generator (scripts/third-party-notices.py), both run in CI.
 - UTF-16 files without a byte order mark are recognised and opened
@@ -746,9 +747,9 @@ accepted for now (D24). Changes since the start of the project:
   History lists them; open a version in a new tab or restore it as one
   undoable edit. It can be turned off in Settings and cleared with File >
   Clear Local History.
-- Update check: Sanain > Check for Updates (File menu on Windows/Linux)
+- Update check: Text³ > Check for Updates (File menu on Windows/Linux)
   asks GitHub for the latest release and links to its download page.
-  Settings can turn on a daily check; it is off by default. Sanain never
+  Settings can turn on a daily check; it is off by default. Text³ never
   downloads or installs updates by itself.
 - 24 more UI languages: Czech, Danish, Dutch, French, German, Greek,
   Hungarian, Indonesian, Italian, Japanese, Korean, Norwegian Bokmål,
@@ -759,15 +760,15 @@ accepted for now (D24). Changes since the start of the project:
   Settings lists every language by its own name.
 - Cargo workspace at 0.0.1 with pinned toolchain and CI for Linux, Windows
   and macOS.
-- `sanain-core`: rope document, grouped transactions, undo/redo, revision
+- `text3-core`: rope document, grouped transactions, undo/redo, revision
   counter, save-point tracking, line-ending detection.
-- `sanain-io`: strict UTF-8 / UTF-8 BOM / UTF-16 BOM decoding with
+- `text3-io`: strict UTF-8 / UTF-8 BOM / UTF-16 BOM decoding with
   byte-exact re-encoding; atomic save that preserves permissions and
   symlinks and refuses to overwrite files changed on disk.
 - Multi-cursor selections and grapheme-aware insert, Backspace, Delete
   and arrow movement (combining marks, emoji sequences, flags, CRLF move
   and delete as one unit).
-- `sanain-i18n`: Fluent localization with en-US and draft fi-FI, locale
+- `text3-i18n`: Fluent localization with en-US and draft fi-FI, locale
   negotiation and resource consistency tests.
 
 - MPL-2.0 license, security policy with private reporting, CODEOWNERS,
@@ -780,7 +781,7 @@ accepted for now (D24). Changes since the start of the project:
   confirmations, status bar with position, line ending and encoding,
   light and dark themes from the brand tokens.
 
-- Native macOS menu bar (Sanain, File, Edit, Window) with standard
+- Native macOS menu bar (Text³, File, Edit, Window) with standard
   shortcuts; restyled in-window menus on Windows and Linux.
 - Cut, Copy and Paste work (system clipboard was not enabled before).
 - macOS app bundle script (`scripts/macos-bundle.sh`).
@@ -789,7 +790,7 @@ accepted for now (D24). Changes since the start of the project:
   file, and a click opens the file with the match selected. Hidden and
   build folders, binary and non-UTF-8 files and files over 10 MB are
   skipped; folder links are not followed. Stop cancels at once.
-- Keyboard shortcuts are configurable in Settings: pick a preset (Sanain
+- Keyboard shortcuts are configurable in Settings: pick a preset (the default
   or Notepad++) and change or reset any command's shortcut by pressing
   the new keys. A shortcut taken from another command is reported.
   Menus, the command palette and the native macOS menu follow the keymap.
@@ -854,7 +855,7 @@ accepted for now (D24). Changes since the start of the project:
   is skipped for files over 8 MB. All syntax colours meet WCAG AA
   contrast on the editor background.
 - Session restore: open files and the active tab return on the next
-  launch when Sanain starts without file arguments (`SANAIN_NO_SESSION=1`
+  launch when Text³ starts without file arguments (`TEXT3_NO_SESSION=1`
   disables it until a setting exists).
 - Find and replace: Cmd/Ctrl+F, Find Next/Previous (Cmd/Ctrl+G,
   Shift+Cmd/Ctrl+G, Enter/Shift+Enter), Replace (Cmd+Option+F on macOS,
@@ -878,21 +879,21 @@ accepted for now (D24). Changes since the start of the project:
   or when changes are discarded.
 
 ### Fixed
-- Windows: the window flickered and lagged while being moved; Sanain now
-  draws with OpenGL on Windows (`SANAIN_RENDERER=wgpu` restores the
+- Windows: the window flickered and lagged while being moved; Text³ now
+  draws with OpenGL on Windows (`TEXT3_RENDERER=wgpu` restores the
   previous renderer) (#95).
-- Windows: starting Sanain no longer opens an extra console window
+- Windows: starting Text³ no longer opens an extra console window
   (release builds use the GUI subsystem).
-- macOS: the menu bar showed "sanain" (the file name) when the program
-  was started outside Sanain.app, e.g. with `cargo run`. The executable
-  now carries an embedded Info.plist with the name "Sanain".
+- macOS: the menu bar showed the executable's file name when the program
+  was started outside the app bundle, e.g. with `cargo run`. The
+  executable now carries an embedded Info.plist with the app's name.
 - Regular-expression find and replace split CRLF line endings: `.` and
   `$` treated the CR as part of the line, so e.g. replacing `.*$` or
   trailing spaces left a bare LF. Line breaks are now `\r\n`-aware.
 - Replace in Files used the pattern as edited after the search, not the
   one that produced the shown results; it now uses the search's own.
 - Saving a hard-linked file could overwrite an existing
-  `.NAME.sanain-backup` (possibly the only good copy after an earlier
+  `.NAME.text3-backup` (possibly the only good copy after an earlier
   failed save); a free backup name is chosen now.
 - Replace in Files reads each file once (history gets exactly the
   replaced version) and leaves non-UTF-8 files alone.
@@ -921,7 +922,7 @@ accepted for now (D24). Changes since the start of the project:
   show its line ending; large files used several times more memory and
   CPU than needed (147 MB file: 1.43 GB → 571 MB).
 - Opening a file with a very long line (such as a multi-megabyte minified
-  JSON file) crashed Sanain when word wrap was off or the file was too
+  JSON file) crashed Text³ when word wrap was off or the file was too
   large to wrap: the GPU vertex buffer exceeded its limit. Long lines are
   now laid out only around the visible columns.
 - With the native macOS menu, Cmd+A, Cmd+Z and clipboard shortcuts in
@@ -935,5 +936,5 @@ accepted for now (D24). Changes since the start of the project:
   grouped by menu, with a search field (#84).
 - README describes what works today and shows screenshots from a real
   build.
-- Repository renamed to github.com/Zanttux/Sanain.
+- Repository renamed (now github.com/Zanttux/text3).
 - Wordmark set in a single colour.

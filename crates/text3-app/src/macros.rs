@@ -30,7 +30,7 @@ use std::path::Path;
 use crate::editor::Command;
 
 const HEADER: &str = "text3-macros 1";
-/// The header before the rename to Text³ (docs/REBRAND.md).
+/// The header written by earlier versions (docs/COMPATIBILITY.md).
 const LEGACY_HEADER: &str = "sanain-macros 1";
 
 fn known_header(line: Option<&str>) -> bool {

@@ -1,7 +1,7 @@
 //! User settings, stored as a small versioned text file.
 //!
-//! Format: first line `text3-settings 1` (`sanain-settings 1`, written
-//! before the rename, is read the same way), then `key=value` lines. Unknown
+//! Format: first line `text3-settings 1` (the earlier versions'
+//! header, [`LEGACY_HEADER`], is read the same way), then `key=value` lines. Unknown
 //! keys and invalid values are ignored (the default is kept), so files from
 //! newer versions or hand edits never prevent startup.
 
@@ -10,7 +10,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 const HEADER: &str = "text3-settings 1";
-/// The header before the rename to Text³ (docs/REBRAND.md).
+/// The header written by earlier versions (docs/COMPATIBILITY.md).
 const LEGACY_HEADER: &str = "sanain-settings 1";
 
 pub const FONT_SIZE_MIN: f32 = 8.0;
@@ -27,11 +27,11 @@ pub enum ThemeChoice {
 
 /// Name of the marker file that turns on portable mode.
 pub const PORTABLE_MARKER: &str = "text3-portable";
-/// The marker's name before the rename; still honoured, so a portable
-/// Sanain folder updated with Text³ keeps its data folder.
+/// The marker's name in earlier versions; still honoured, so a portable
+/// folder from an earlier version keeps its data folder.
 pub const LEGACY_PORTABLE_MARKER: &str = "sanain-portable";
 
-/// Portable mode: with a `text3-portable` (or `sanain-portable`) file next
+/// Portable mode: with a `text3-portable` (or [`LEGACY_PORTABLE_MARKER`]) file next
 /// to the executable (or next to Text³.app on macOS), settings, recovery
 /// and history live in a `data` folder beside it instead of the user
 /// profile.
@@ -145,7 +145,7 @@ impl Default for Settings {
 impl Settings {
     /// Per-user configuration directory, e.g.
     /// `~/Library/Application Support/text3` on macOS. `TEXT3_CONFIG_DIR`
-    /// (or the old `SANAIN_CONFIG_DIR`) and portable mode override it.
+    /// (or its earlier name) and portable mode override it.
     pub fn default_dir() -> Option<PathBuf> {
         if let Some(d) = crate::migrate::var_os("CONFIG_DIR") {
             return Some(PathBuf::from(d));
@@ -156,7 +156,7 @@ impl Settings {
         platform_config_dir("text3")
     }
 
-    /// Where Sanain kept its settings before the rename (copied once by
+    /// Where earlier versions kept their settings (copied once by
     /// [`crate::migrate`]).
     pub fn legacy_default_dir() -> Option<PathBuf> {
         platform_config_dir(if cfg!(any(target_os = "macos", windows)) {
@@ -321,7 +321,7 @@ mod tests {
         }
     }
 
-    /// A portable Sanain folder updated with Text³ keeps using its data.
+    /// A portable folder from an earlier version keeps using its data.
     #[test]
     fn legacy_portable_marker() {
         let d = tempfile::tempdir().unwrap();
@@ -342,7 +342,7 @@ mod tests {
     }
     use super::*;
 
-    /// Written as Text³; files from Sanain are still read (docs/REBRAND.md).
+    /// Written as Text³; files from earlier versions are still read (docs/COMPATIBILITY.md).
     #[test]
     fn header_new_and_legacy() {
         let s = Settings {

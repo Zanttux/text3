@@ -400,7 +400,7 @@ pub struct Shell {
 
 impl Shell {
     /// Install the native menu bar where supported. Set
-    /// `TEXT3_IN_WINDOW_MENU=1` (or `SANAIN_IN_WINDOW_MENU=1`) to force the
+    /// `TEXT3_IN_WINDOW_MENU=1` to force the
     /// in-window menu.
     /// macOS: use the native menu bar. It is built at the start of the
     /// second frame ([`Self::build_pending_menu`]), so the first frame is

@@ -67,7 +67,7 @@ fn main() -> eframe::Result {
         paths.push(l.clone());
     }
 
-    // First start after the rename: copy the Sanain folders (once, never
+    // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
     // the editor starts: --help, --register and usage errors leave the
     // user's folders alone.
@@ -84,7 +84,7 @@ fn main() -> eframe::Result {
         .unwrap_or_default();
     text3_app::startprobe::mark("settings");
 
-    // Language: TEXT3_LOCALE (or SANAIN_LOCALE), then the user's choice,
+    // Language: TEXT3_LOCALE (or its earlier name), then the user's choice,
     // then the system.
     let requested: Vec<String> = text3_app::migrate::var("LOCALE")
         .into_iter()
@@ -155,7 +155,7 @@ fn main() -> eframe::Result {
         _ => {}
     }
 
-    // Crash recovery. TEXT3_RECOVERY_DIR (or SANAIN_RECOVERY_DIR) overrides
+    // Crash recovery. TEXT3_RECOVERY_DIR (or its earlier name) overrides
     // the location.
     let recovery_dir = text3_app::migrate::var_os("RECOVERY_DIR")
         .map(PathBuf::from)
@@ -402,8 +402,7 @@ fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
 }
 
 /// Windows uses OpenGL (glow): wgpu flickers and lags while the window is
-/// moved on some drivers (#95). `TEXT3_RENDERER=wgpu` or `glow` (also as
-/// `SANAIN_RENDERER`) overrides
+/// moved on some drivers (#95). `TEXT3_RENDERER=wgpu` or `glow` overrides
 /// it where both are built in.
 fn renderer() -> eframe::Renderer {
     #[cfg(windows)]

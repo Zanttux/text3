@@ -26,7 +26,7 @@ cp -R "$app" "$work/"
 app="$work/Text³.app"
 cp "$TEXT3_MAS_PROFILE" "$app/Contents/embedded.provisionprofile"
 # The store app has its own identity (io.github.zanttux.text3, docs/APP_STORE.md);
-# the Developer ID download keeps Sanain's id so upgrades keep their settings.
+# the Developer ID download keeps the earlier versions' id so upgrades keep their settings.
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string io.github.zanttux.text3 "$plist"
 # Every upload needs a new build number: TEXT3_MAS_BUILD (CI: run number).
