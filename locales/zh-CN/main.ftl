@@ -458,6 +458,20 @@ cli-diff-needs-two = --diff 需要两个文件：text3 --diff 左 右
 window-move-tab-left = 向左移动标签页
 window-move-tab-right = 向右移动标签页
 edit-skip-occurrence = 跳到下一个匹配项
+edit-insert-at-cursors = 插入文本或数字…
+insert-at-cursors-hint = 文本，或像 1、10+5、001、0x0A 这样的数字
+insert-at-cursors-empty = 输入文本，或起始数字加可选的 +步长 或 -步长。以撇号开头可将数字作为文本插入。
+insert-at-cursors-numbers = 在{ $count ->
+        [one] 1 个光标处
+       *[other] { $count } 个光标处
+    }插入 { $values }
+insert-at-cursors-text = 在{ $count ->
+        [one] 1 个光标处
+       *[other] { $count } 个光标处
+    }插入“{ $text }”
+insert-at-cursors-below-zero = 序列在第 { $n } 个光标处小于 0。请使用更小的步长。
+insert-at-cursors-too-large = 序列在第 { $n } 个光标处过大。请使用更小的起始值或步长。
+insert-at-cursors-nothing = 未插入任何内容。
 tools-play-macro-times = 多次回放宏…
 macro-times-hint = 次数
 macro-times-note = 1 到 { $max }

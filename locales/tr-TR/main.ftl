@@ -477,6 +477,20 @@ cli-diff-needs-two = --diff iki dosya gerektirir: text3 --diff SOL SAĞ
 window-move-tab-left = Sekmeyi Sola Taşı
 window-move-tab-right = Sekmeyi Sağa Taşı
 edit-skip-occurrence = Sonraki Eşleşmeye Atla
+edit-insert-at-cursors = Metin veya Sayı Ekle…
+insert-at-cursors-hint = Metin ya da 1, 10+5, 001, 0x0A gibi sayılar
+insert-at-cursors-empty = Metin yazın ya da isteğe bağlı +adım veya -adım ile bir başlangıç sayısı. Bir sayıyı metin olarak eklemek için kesme işaretiyle başlayın.
+insert-at-cursors-numbers = { $count ->
+        [one] 1 imleç
+       *[other] { $count } imleç
+    } konumuna { $values } ekler
+insert-at-cursors-text = { $count ->
+        [one] 1 imleç
+       *[other] { $count } imleç
+    } konumuna “{ $text }” ekler
+insert-at-cursors-below-zero = Dizi { $n }. imleçte 0’ın altına iniyor. Daha küçük bir adım kullanın.
+insert-at-cursors-too-large = Dizi { $n }. imleçte çok büyüyor. Daha küçük bir başlangıç veya adım kullanın.
+insert-at-cursors-nothing = Hiçbir şey eklenmedi.
 tools-play-macro-times = Makroyu Birden Çok Kez Oynat…
 macro-times-hint = Tekrar sayısı
 macro-times-note = 1 ile { $max } arası

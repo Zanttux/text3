@@ -458,6 +458,20 @@ cli-diff-needs-two = --diff cần hai tệp: text3 --diff TRÁI PHẢI
 window-move-tab-left = Di chuyển thẻ sang trái
 window-move-tab-right = Di chuyển thẻ sang phải
 edit-skip-occurrence = Bỏ qua đến lần xuất hiện tiếp theo
+edit-insert-at-cursors = Chèn văn bản hoặc số…
+insert-at-cursors-hint = Văn bản, hoặc số như 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Nhập văn bản, hoặc số bắt đầu với +bước hoặc -bước tùy chọn. Bắt đầu bằng dấu nháy đơn để chèn số dưới dạng văn bản.
+insert-at-cursors-numbers = Chèn { $values } tại { $count ->
+        [one] 1 con trỏ
+       *[other] { $count } con trỏ
+    }
+insert-at-cursors-text = Chèn “{ $text }” tại { $count ->
+        [one] 1 con trỏ
+       *[other] { $count } con trỏ
+    }
+insert-at-cursors-below-zero = Dãy xuống dưới 0 ở con trỏ { $n }. Dùng bước nhỏ hơn.
+insert-at-cursors-too-large = Dãy quá lớn ở con trỏ { $n }. Dùng giá trị đầu hoặc bước nhỏ hơn.
+insert-at-cursors-nothing = Không có gì được chèn.
 tools-play-macro-times = Phát macro nhiều lần…
 macro-times-hint = Số lần
 macro-times-note = Từ 1 đến { $max }

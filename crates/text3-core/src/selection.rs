@@ -181,6 +181,17 @@ pub fn insert(sels: &Selections, text: &str) -> (Transaction, Selections) {
     replace_each(sels, |s| (s.range(), text.to_owned()))
 }
 
+/// Replace selection `k` (in document order) with `texts[k]`; selections
+/// beyond the texts get the last one (Insert Text or Numbers).
+pub fn insert_each(sels: &Selections, texts: &[String]) -> (Transaction, Selections) {
+    let mut k = 0;
+    replace_each(sels, |s| {
+        let text = texts.get(k).or(texts.last()).cloned().unwrap_or_default();
+        k += 1;
+        (s.range(), text)
+    })
+}
+
 /// Enter: replace each selection with `newline` followed by the leading
 /// whitespace of its line (up to the selection start), so the new line keeps
 /// the indentation.

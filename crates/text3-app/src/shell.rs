@@ -2899,6 +2899,27 @@ impl Shell {
                 }
                 None
             }
+            Mode::InsertAtCursors => {
+                let hint = self.t("insert-at-cursors-hint", &[]);
+                let n = self.editor().selections().len();
+                let input = self.palette.query().to_owned();
+                let note = self.insert_at_cursors_note(&input, n);
+                if let Some(text) = self.palette.show_input(ctx, &hint, &note) {
+                    match text3_tools::sequence::expand(&text, n) {
+                        Ok(values) => {
+                            self.editor_mut().insert_at_cursors(&values);
+                            let id = self.ws.active().id;
+                            self.active_view(id).reveal();
+                        }
+                        Err(_) => {
+                            let msg =
+                                format!("{note} {}", self.t("insert-at-cursors-nothing", &[]));
+                            self.status = Some((msg, true));
+                        }
+                    }
+                }
+                None
+            }
             Mode::MacroSave => {
                 let hint = self.t("macro-save-hint", &[]);
                 let note = self.t("macro-save-note", &[]);
@@ -3123,6 +3144,47 @@ impl Shell {
                     self.status = Some((msg, true));
                 }
                 apply_editor_font(ctx, face, &self.ui_fonts);
+            }
+        }
+    }
+
+    /// The live note under Insert Text or Numbers: how `input` will be
+    /// read at `n` cursors, or why it cannot be.
+    fn insert_at_cursors_note(&self, input: &str, n: usize) -> String {
+        use text3_tools::sequence;
+        if input.is_empty() {
+            return self.t("insert-at-cursors-empty", &[]);
+        }
+        let cursors = ("count", (n as i64).into());
+        match sequence::expand(input, n) {
+            Err((_, k)) => {
+                let id = if sequence::goes_below_zero(input) {
+                    "insert-at-cursors-below-zero"
+                } else {
+                    "insert-at-cursors-too-large"
+                };
+                self.t(id, &[("n", (k as i64).into())])
+            }
+            Ok(values) if sequence::is_sequence(input) && !input.starts_with('\'') => {
+                let shown = if values.len() <= 3 {
+                    values.join(", ")
+                } else {
+                    format!(
+                        "{}, {}, {} … {}",
+                        values[0],
+                        values[1],
+                        values[2],
+                        values[values.len() - 1]
+                    )
+                };
+                self.t(
+                    "insert-at-cursors-numbers",
+                    &[("values", shown.into()), cursors],
+                )
+            }
+            Ok(_) => {
+                let text = input.strip_prefix('\'').unwrap_or(input).to_owned();
+                self.t("insert-at-cursors-text", &[("text", text.into()), cursors])
             }
         }
     }
@@ -5939,6 +6001,10 @@ impl Shell {
             }
             MenuAction::GoToLine => {
                 self.palette.open(crate::palette::Mode::GoToLine);
+                return;
+            }
+            MenuAction::InsertAtCursors => {
+                self.palette.open(crate::palette::Mode::InsertAtCursors);
                 return;
             }
             MenuAction::PlayMacroTimes => {
@@ -9134,5 +9200,78 @@ mod font_pick_tests {
         };
         step(vec![enter], &mut chosen, &mut pick, &mut rect);
         assert_eq!(chosen.as_deref(), Some("Fira Code"));
+    }
+}
+
+#[cfg(test)]
+mod insert_at_cursors_tests {
+    use super::*;
+
+    /// Insert Text or Numbers puts a sequence at three cursors in one step,
+    /// and its note says how the input is read (Column Editor, roadmap).
+    #[test]
+    fn numbers_at_three_cursors() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "a\nb\nc");
+        s.editor_mut().select(0..0);
+        s.dispatch(MenuAction::AddCursorBelow, &ctx);
+        s.dispatch(MenuAction::AddCursorBelow, &ctx);
+        assert_eq!(s.editor().selections().len(), 3);
+        assert_eq!(
+            s.insert_at_cursors_note("001", 3),
+            "Inserts 001, 002, 003 at 3 cursors"
+        );
+        assert_eq!(s.insert_at_cursors_note("'7", 1), "Inserts “7” at 1 cursor");
+        assert!(
+            s.insert_at_cursors_note("2-1", 4)
+                .starts_with("The sequence goes below 0 at cursor 4.")
+        );
+        s.dispatch(MenuAction::InsertAtCursors, &ctx);
+        let frame = |s: &mut Shell, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                s.goto_palette(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update
+        };
+        frame(&mut s, Vec::new());
+        frame(&mut s, vec![egui::Event::Text("001".into())]);
+        let update = frame(&mut s, Vec::new()).expect("accesskit");
+        let hint = s.t("insert-at-cursors-hint", &[]);
+        let field = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(hint.as_str()))
+            .map(|(_, n)| n)
+            .expect("the field is named by its hint");
+        assert_eq!(
+            field.description(),
+            Some("Inserts 001, 002, 003 at 3 cursors")
+        );
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut s, vec![enter]);
+        assert_eq!(s.editor().document().rope().to_string(), "001a\n002b\n003c");
+        assert!(s.editor_mut().document().can_undo());
     }
 }

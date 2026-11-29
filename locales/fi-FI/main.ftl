@@ -477,6 +477,20 @@ cli-diff-needs-two = --diff tarvitsee kaksi tiedostoa: text3 --diff VASEN OIKEA
 window-move-tab-left = Siirrä välilehti vasemmalle
 window-move-tab-right = Siirrä välilehti oikealle
 edit-skip-occurrence = Ohita ja valitse seuraava esiintymä
+edit-insert-at-cursors = Lisää tekstiä tai numeroita…
+insert-at-cursors-hint = Tekstiä tai numeroita, kuten 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Kirjoita tekstiä tai aloitusnumero ja halutessasi +askel tai -askel. Aloita heittomerkillä, jos haluat lisätä numeron tekstinä.
+insert-at-cursors-numbers = Lisää { $values } kohtaan { $count ->
+        [one] 1 kohdistin
+       *[other] { $count } kohdistinta
+    }
+insert-at-cursors-text = Lisää ”{ $text }” kohtaan { $count ->
+        [one] 1 kohdistin
+       *[other] { $count } kohdistinta
+    }
+insert-at-cursors-below-zero = Sarja menee alle nollan kohdistimessa { $n }. Käytä pienempää askelta.
+insert-at-cursors-too-large = Sarja on liian suuri kohdistimessa { $n }. Käytä pienempää alkua tai askelta.
+insert-at-cursors-nothing = Mitään ei lisätty.
 tools-play-macro-times = Toista makro useita kertoja…
 macro-times-hint = Toistokerrat
 macro-times-note = 1–{ $max }

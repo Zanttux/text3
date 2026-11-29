@@ -496,6 +496,20 @@ cli-diff-needs-two = --diff necesită două fișiere: text3 --diff STÂNGA DREAP
 window-move-tab-left = Mută fila la stânga
 window-move-tab-right = Mută fila la dreapta
 edit-skip-occurrence = Sari la următoarea apariție
+edit-insert-at-cursors = Inserează text sau numere…
+insert-at-cursors-hint = Text, sau numere ca 1, 10+5, 001, 0x0A
+insert-at-cursors-empty = Scrie text, sau un număr de început cu un +pas sau -pas opțional. Începe cu un apostrof pentru a insera un număr ca text.
+insert-at-cursors-numbers = Inserează { $values } la { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursoare
+    }
+insert-at-cursors-text = Inserează „{ $text }” la { $count ->
+        [one] 1 cursor
+       *[other] { $count } cursoare
+    }
+insert-at-cursors-below-zero = Secvența scade sub 0 la cursorul { $n }. Folosește un pas mai mic.
+insert-at-cursors-too-large = Secvența devine prea mare la cursorul { $n }. Folosește un început sau un pas mai mic.
+insert-at-cursors-nothing = Nu s-a inserat nimic.
 tools-play-macro-times = Redă macro de mai multe ori…
 macro-times-hint = Număr de repetări
 macro-times-note = De la 1 la { $max }
