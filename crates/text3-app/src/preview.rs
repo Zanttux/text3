@@ -435,6 +435,7 @@ enum Laid {
         text3_markdown::mermaid::class::ClassDiagram,
         text3_markdown::mermaid::class::ClassLayout,
     ),
+    Pie(text3_markdown::mermaid::pie::Pie),
 }
 
 /// A laid-out diagram, or why the source is shown instead.
@@ -484,6 +485,7 @@ fn diagram_for(ui: &egui::Ui, code: &str, size: f32) -> std::rc::Rc<Diagram> {
             let l = mermaid::class::layout(&cd, sp, &mut measure)?;
             Ok(Laid::Class(cd, l))
         }
+        D::Pie(pie) => Ok(Laid::Pie(pie)),
     }));
     DIAGRAMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -511,14 +513,19 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
                         draw_diagram(ui, &sd.graph, l, Some((&sd.kinds, &sd.regions)), size, st);
                     }
                     Laid::Class(cd, l) => draw_class(ui, cd, l, size, st),
+                    Laid::Pie(pie) => draw_pie(ui, pie, size, st),
                 }
                 ui.unique_id()
             });
             // The drawing is paint only: screen readers get an image named
             // by a short summary, with the source as its description.
-            let (id, counts) = diagram_summary(laid);
-            let args = counts.map(|(k, n)| (k, FluentValue::from(n as i64)));
-            let summary = (st.format)(id, &args);
+            let summary = if let Laid::Pie(pie) = laid {
+                pie_summary(pie, st)
+            } else {
+                let (id, counts) = diagram_summary(laid);
+                let args = counts.map(|(k, n)| (k, FluentValue::from(n as i64)));
+                (st.format)(id, &args)
+            };
             let rect = drawn.response.rect;
             ui.ctx().accesskit_node_builder(drawn.inner, |n| {
                 n.set_role(egui::accesskit::Role::Image);
@@ -590,6 +597,7 @@ fn diagram_summary(d: &Laid) -> (&'static str, [(&'static str, usize); 2]) {
                 [("states", simple + composite), ("transitions", transitions)],
             )
         }
+        Laid::Pie(_) => ("a11y-mermaid-pie", [("", 0), ("", 0)]),
         Laid::Class(cd, _) => (
             "a11y-mermaid-class",
             [
@@ -967,6 +975,222 @@ fn class_end(
                 stroke,
             ));
         }
+    }
+}
+
+/// The legend text of each slice: "Label 42%" or with `showData`
+/// "Label 42% (1,234)"; integer values get the locale's digit grouping.
+fn pie_rows(pie: &text3_markdown::mermaid::pie::Pie, st: &Style<'_>) -> Vec<String> {
+    let thousand = (st.untranslated)("number-thousand");
+    let sep = thousand
+        .strip_prefix('1')
+        .and_then(|t| t.strip_suffix("000"))
+        .unwrap_or(",")
+        .to_owned();
+    let value = |written: &str| match written.parse::<u64>() {
+        Ok(n) => text3_i18n::group_digits(n, &sep),
+        Err(_) => written.to_owned(),
+    };
+    text3_markdown::mermaid::pie::percents(pie)
+        .into_iter()
+        .zip(&pie.slices)
+        .map(|(p, (label, _, written))| {
+            let pct = p.map_or_else(|| "<1%".to_owned(), |p| format!("{p}%"));
+            if pie.show_data {
+                format!("{label} {pct} ({})", value(written))
+            } else {
+                format!("{label} {pct}")
+            }
+        })
+        .collect()
+}
+
+fn pie_summary(pie: &text3_markdown::mermaid::pie::Pie, st: &Style<'_>) -> String {
+    let list = pie_rows(pie, st).join(", ");
+    match &pie.title {
+        Some(t) => (st.format)(
+            "a11y-mermaid-pie",
+            &[("title", t.clone().into()), ("list", list.into())],
+        ),
+        None => (st.format)("a11y-mermaid-pie-untitled", &[("list", list.into())]),
+    }
+}
+
+/// Slice colours: the theme's syntax colours that reach 3:1 on the canvas,
+/// each once, in a fixed order (colour is never the only cue: the legend
+/// follows the slices clockwise from 12 o'clock).
+fn pie_colours(p: &Palette) -> Vec<Color32> {
+    let s = &p.syntax;
+    let mut out: Vec<Color32> = Vec::new();
+    for c in [
+        s.keyword,
+        s.string,
+        s.function,
+        s.number,
+        s.type_,
+        s.attribute,
+        s.escape,
+        s.comment,
+        s.tag,
+    ] {
+        if crate::dialogbuttons::contrast(c, p.canvas) >= 3.0 && !out.contains(&c) {
+            out.push(c);
+        }
+    }
+    if out.is_empty() {
+        out.push(p.text);
+    }
+    out.truncate(8);
+    out
+}
+
+/// A Mermaid pie chart: title, pie and legend (beside it, or below when
+/// the preview is narrow), and a note when slices were left out.
+fn draw_pie(ui: &mut egui::Ui, pie: &text3_markdown::mermaid::pie::Pie, size: f32, st: &Style<'_>) {
+    use egui::{Align2, pos2, vec2};
+    let p = st.p;
+    let font = FontId::proportional(size);
+    let rows = pie_rows(pie, st);
+    let colours = pie_colours(p);
+    let margin = 12.0;
+    let swatch = 12.0;
+    let row_h = size * 1.5;
+    let legend_w = rows
+        .iter()
+        .map(|r| {
+            ui.fonts_mut(|f| {
+                f.layout_no_wrap(r.clone(), font.clone(), p.text)
+                    .rect
+                    .width()
+            })
+        })
+        .fold(0.0_f32, f32::max)
+        + swatch
+        + 8.0;
+    let legend_h = rows.len() as f32 * row_h;
+    let title_h = if pie.title.is_some() { size * 1.8 } else { 0.0 };
+    let note = pie
+        .ignored
+        .then(|| (st.untranslated)("preview-mermaid-pie-ignored"));
+    let note_h = if note.is_some() { size * 1.6 } else { 0.0 };
+    let avail = ui.available_width().max(1.0);
+    let beside = avail - legend_w - 3.0 * margin >= 160.0;
+    let diameter = if beside {
+        (avail - legend_w - 3.0 * margin).min(360.0)
+    } else {
+        (avail - 2.0 * margin).clamp(40.0, 360.0)
+    };
+    let body_h = if beside {
+        diameter.max(legend_h)
+    } else {
+        diameter + margin + legend_h
+    };
+    let h = title_h + body_h + note_h + 2.0 * margin;
+    let (rect, _) = ui.allocate_exact_size(vec2(avail, h), Sense::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        4.0,
+        p.canvas,
+        Stroke::new(1.0, p.border),
+        egui::StrokeKind::Inside,
+    );
+    let mut y = rect.top() + margin;
+    if let Some(t) = &pie.title {
+        let strong = FontId::new(size * 1.05, egui::FontFamily::Proportional);
+        diagram_text(
+            &painter,
+            t,
+            &strong,
+            pos2(rect.center().x, y),
+            Align2::CENTER_TOP,
+            p.text,
+            None,
+        );
+        y += title_h;
+    }
+    let total: f64 = pie.total();
+    let content_w = if beside {
+        diameter + margin + legend_w
+    } else {
+        diameter
+    };
+    let left = rect.left() + (rect.width() - content_w).max(0.0) / 2.0;
+    let r = diameter / 2.0;
+    let centre = pos2(left + r, y + r);
+    let n = pie.slices.len();
+    let mut angle = -std::f32::consts::FRAC_PI_2;
+    let mut edges = Vec::with_capacity(n);
+    for (k, (_, v, _)) in pie.slices.iter().enumerate() {
+        let sweep = (*v / total) as f32 * std::f32::consts::TAU;
+        let steps = ((sweep / std::f32::consts::TAU) * 96.0).ceil().max(2.0) as usize;
+        let mut pts = vec![centre];
+        for i in 0..=steps {
+            let a = angle + sweep * i as f32 / steps as f32;
+            pts.push(centre + vec2(a.cos(), a.sin()) * r);
+        }
+        let c = colours[k % colours.len()];
+        // A fan of triangles: convex for any slice up to half the pie,
+        // drawn as a mesh so larger slices fill correctly too.
+        let mut mesh = egui::Mesh::default();
+        for pt in &pts {
+            mesh.colored_vertex(*pt, c);
+        }
+        for i in 1..pts.len() - 1 {
+            mesh.add_triangle(0, i as u32, i as u32 + 1);
+        }
+        painter.add(egui::Shape::mesh(mesh));
+        edges.push(angle);
+        angle += sweep;
+    }
+    if n > 1 {
+        let w = if n > colours.len() { 2.0 } else { 1.0 };
+        for a in edges {
+            painter.line_segment(
+                [centre, centre + vec2(a.cos(), a.sin()) * r],
+                Stroke::new(w, p.canvas),
+            );
+        }
+    }
+    let (lx, ly) = if beside {
+        (
+            left + diameter + margin,
+            y + (diameter - legend_h).max(0.0) / 2.0,
+        )
+    } else {
+        (
+            rect.left() + (rect.width() - legend_w).max(0.0) / 2.0,
+            y + diameter + margin,
+        )
+    };
+    for (k, row) in rows.iter().enumerate() {
+        let ry = ly + k as f32 * row_h;
+        let sw =
+            egui::Rect::from_min_size(pos2(lx, ry + (row_h - swatch) / 2.0), vec2(swatch, swatch));
+        painter.rect_filled(sw, 2.0, colours[k % colours.len()]);
+        diagram_text(
+            &painter,
+            row,
+            &font,
+            pos2(lx + swatch + 8.0, ry + row_h / 2.0),
+            Align2::LEFT_CENTER,
+            p.text,
+            None,
+        );
+    }
+    if let Some(note) = note {
+        diagram_text(
+            &painter,
+            &note,
+            &font,
+            pos2(rect.center().x, rect.bottom() - margin),
+            Align2::CENTER_BOTTOM,
+            p.muted,
+            None,
+        );
     }
 }
 
@@ -1445,6 +1669,29 @@ fn body(p: &Palette) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    /// Pie slice colours reach 3:1 on the canvas in every theme, and
+    /// neighbours differ (Mermaid pie, roadmap).
+    #[test]
+    fn pie_colours_are_readable_in_every_theme() {
+        use crate::theme::Palette;
+        let mut palettes: Vec<&Palette> = vec![
+            &crate::theme::LIGHT,
+            &crate::theme::DARK,
+            &crate::theme::HIGH_CONTRAST,
+        ];
+        let (bundled, _) = crate::themes::all(None);
+        palettes.extend(bundled.iter().map(|t| t.palette));
+        for p in palettes {
+            let cs = super::pie_colours(p);
+            assert!(!cs.is_empty());
+            for c in &cs {
+                assert!(crate::dialogbuttons::contrast(*c, p.canvas) >= 3.0);
+            }
+            for w in cs.windows(2) {
+                assert_ne!(w[0], w[1]);
+            }
+        }
+    }
 
     fn laid(code: &str) -> super::Laid {
         use text3_markdown::mermaid::{self, Diagram as D};
@@ -1467,6 +1714,7 @@ mod tests {
                 let l = mermaid::class::layout(&cd, sp, &mut measure).expect("layout");
                 super::Laid::Class(cd, l)
             }
+            D::Pie(pie) => super::Laid::Pie(pie),
         }
     }
 

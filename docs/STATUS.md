@@ -498,4 +498,4 @@ because nobody independent exists; no fake approvals.
 - Release preparation for 0.1.0: unsigned archives exist (`Package`
   workflow); still SBOM, Linux desktop entry and icon, release notes;
   publishing waits for the owner (signing).
-- Smaller: incremental word wrap (lift the 1 M-character limit), more Mermaid diagram types (class, state) in Markdown preview.
+- Smaller: incremental word wrap (lift the 1 M-character limit; `Document::map_since` now exists), more Mermaid diagram types (gantt, ER, journey) in Markdown preview.
