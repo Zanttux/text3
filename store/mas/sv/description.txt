@@ -28,7 +28,7 @@ MARKDOWN
 • Inget i ett dokument körs eller läses in från nätverket
 
 DATA OCH LOGGAR
-• Syntaxmarkering för 22 språk
+• Syntaxmarkering för 39 språk
 • Validera, formatera och minimera JSON, med tal och nycklar kvar som de skrevs
 • Redigerbara JSON-, XML- och YAML-träd och ett redigerbart CSV-rutnät
 • Jämförelse sida vid sida med en annan flik, en fil, den sparade versionen eller urklipp

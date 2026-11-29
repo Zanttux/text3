@@ -28,7 +28,7 @@ MARKDOWN
 • Bir belgedeki hiçbir şey çalıştırılmaz veya ağdan yüklenmez
 
 VERİLER VE GÜNLÜKLER
-• 22 dil için sözdizimi vurgulama
+• 39 dil için sözdizimi vurgulama
 • JSON doğrulama, biçimlendirme ve küçültme; sayılar ve anahtarlar yazıldığı gibi korunur
 • Düzenlenebilir JSON, XML ve YAML ağaçları ile düzenlenebilir bir CSV tablosu
 • Başka bir sekme, bir dosya, kaydedilmiş sürüm veya panoyla yan yana karşılaştırma

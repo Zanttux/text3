@@ -28,7 +28,7 @@ MARKDOWN
 • Mikään dokumentissa ei suoritu eikä lataudu verkosta
 
 DATA JA LOKIT
-• Syntaksikorostus 22 kielelle
+• Syntaksikorostus 39 kielelle
 • JSONin tarkistus, muotoilu ja tiivistys niin, että luvut ja avaimet säilyvät kirjoitetussa muodossa
 • Muokattavat JSON-, XML- ja YAML-puut sekä muokattava CSV-taulukko
 • Rinnakkainen vertailu toiseen välilehteen, tiedostoon, tallennettuun versioon tai leikepöytään

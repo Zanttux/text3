@@ -28,7 +28,7 @@ MARKDOWN
 • Rien dans un document ne s’exécute ni ne se charge depuis le réseau
 
 DONNÉES ET JOURNAUX
-• Coloration syntaxique pour 22 langages
+• Coloration syntaxique pour 39 langages
 • Valider, formater et minifier le JSON, en gardant les nombres et les clés tels qu’écrits
 • Arbres JSON, XML et YAML modifiables et une grille CSV modifiable
 • Comparaison côte à côte avec un autre onglet, un fichier, la version enregistrée ou le presse-papiers

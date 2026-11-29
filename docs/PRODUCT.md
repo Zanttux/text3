@@ -36,7 +36,7 @@ Checked 2026-11-27. Text³ status verified against STATUS.md, `locales/en-US/mai
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
 | 1 | Lightweight, fast, free and open source [S4][S5] | Partial — free/FOSS; macOS warm start 135 ms median, idle RSS 108 MiB (budget 100), Windows/Linux unmeasured (BENCHMARKS) |
-| 2 | Syntax highlighting and folding for ~90 languages [S4] | Partial — 22 languages, folding |
+| 2 | Syntax highlighting and folding for ~90 languages [S4] | Partial — 39 languages, folding |
 | 3 | Regex find/replace, Find in Files, Mark All [S4] | Has (no line bookmarks) |
 | 4 | Tabs [S5] | Has |
 | 5 | Unsaved tabs survive a restart without prompting (session snapshot, periodic backup) [S6] | Partial — crash recovery and file session restore; quit still asks per unsaved tab, untitled tabs not kept |

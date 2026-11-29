@@ -14,6 +14,7 @@ use std::sync::atomic::AtomicUsize;
 mod folds;
 mod incremental;
 mod layers;
+mod lexer;
 mod symbols;
 
 pub use incremental::Syntax;
@@ -64,53 +65,87 @@ static MARKDOWN_INLINE_INJECTIONS: std::sync::LazyLock<String> = std::sync::Lazy
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Lang {
     Bash,
+    Batch,
     C,
+    CMake,
     CSharp,
     Cpp,
     Css,
+    Dart,
+    Diff,
+    Dockerfile,
+    Elixir,
     Go,
+    Haskell,
     Html,
+    Ini,
     Java,
     JavaScript,
     Json,
+    Kotlin,
     Lua,
+    Makefile,
     Markdown,
+    ObjectiveC,
+    Perl,
     Php,
     PowerShell,
     Python,
+    R,
     Ruby,
     Rust,
+    Scala,
+    Sql,
+    Swift,
     Toml,
     Tsx,
     TypeScript,
     Xml,
     Yaml,
+    Zig,
 }
 
 impl Lang {
-    pub const ALL: [Lang; 22] = [
+    pub const ALL: [Lang; 39] = [
         Lang::Bash,
+        Lang::Batch,
         Lang::C,
+        Lang::CMake,
         Lang::CSharp,
         Lang::Cpp,
         Lang::Css,
+        Lang::Dart,
+        Lang::Diff,
+        Lang::Dockerfile,
+        Lang::Elixir,
         Lang::Go,
+        Lang::Haskell,
         Lang::Html,
+        Lang::Ini,
         Lang::Java,
         Lang::JavaScript,
         Lang::Json,
+        Lang::Kotlin,
         Lang::Lua,
+        Lang::Makefile,
         Lang::Markdown,
+        Lang::ObjectiveC,
+        Lang::Perl,
         Lang::Php,
         Lang::PowerShell,
         Lang::Python,
+        Lang::R,
         Lang::Ruby,
         Lang::Rust,
+        Lang::Scala,
+        Lang::Sql,
+        Lang::Swift,
         Lang::Toml,
         Lang::Tsx,
         Lang::TypeScript,
         Lang::Xml,
         Lang::Yaml,
+        Lang::Zig,
     ];
 
     /// Detect from the file name. Unknown files are plain text.
@@ -121,7 +156,15 @@ impl Lang {
             "cargo.lock" => return Some(Lang::Toml),
             "gemfile" | "rakefile" | "podfile" | "vagrantfile" => return Some(Lang::Ruby),
             ".luacheckrc" => return Some(Lang::Lua),
+            "makefile" | "gnumakefile" | "bsdmakefile" => return Some(Lang::Makefile),
+            "cmakelists.txt" => return Some(Lang::CMake),
+            "dockerfile" | "containerfile" => return Some(Lang::Dockerfile),
+            ".editorconfig" | ".gitconfig" | ".npmrc" => return Some(Lang::Ini),
+            ".rprofile" => return Some(Lang::R),
             _ => {}
+        }
+        if name.starts_with("dockerfile.") || name.starts_with("containerfile.") {
+            return Some(Lang::Dockerfile);
         }
         let ext = name.rsplit_once('.')?.1;
         Some(match ext {
@@ -148,6 +191,23 @@ impl Lang {
             "rs" => Lang::Rust,
             "toml" => Lang::Toml,
             "yaml" | "yml" => Lang::Yaml,
+            "bat" | "cmd" => Lang::Batch,
+            "cmake" => Lang::CMake,
+            "dart" => Lang::Dart,
+            "diff" | "patch" | "rej" => Lang::Diff,
+            "dockerfile" | "containerfile" => Lang::Dockerfile,
+            "ex" | "exs" => Lang::Elixir,
+            "hs" => Lang::Haskell,
+            "ini" | "cfg" | "inf" | "desktop" | "url" | "reg" => Lang::Ini,
+            "kt" | "kts" => Lang::Kotlin,
+            "mk" | "mak" | "make" => Lang::Makefile,
+            "m" | "mm" => Lang::ObjectiveC,
+            "pl" | "pm" | "pod" => Lang::Perl,
+            "r" => Lang::R,
+            "scala" | "sc" | "sbt" => Lang::Scala,
+            "sql" => Lang::Sql,
+            "swift" => Lang::Swift,
+            "zig" | "zon" => Lang::Zig,
             _ => return None,
         })
     }
@@ -184,6 +244,12 @@ impl Lang {
                 "php" => Lang::Php,
                 "lua" | "luajit" => Lang::Lua,
                 "pwsh" | "powershell" => Lang::PowerShell,
+                "perl" => Lang::Perl,
+                "rscript" | "Rscript" => Lang::R,
+                "elixir" => Lang::Elixir,
+                "swift" => Lang::Swift,
+                "dart" => Lang::Dart,
+                "make" => Lang::Makefile,
                 _ => return None,
             });
         }
@@ -231,6 +297,23 @@ impl Lang {
             "ts" | "typescript" => Lang::TypeScript,
             "xml" | "svg" | "plist" | "xsl" | "xslt" => Lang::Xml,
             "yaml" | "yml" => Lang::Yaml,
+            "bat" | "batch" | "cmd" => Lang::Batch,
+            "cmake" => Lang::CMake,
+            "dart" => Lang::Dart,
+            "diff" | "patch" => Lang::Diff,
+            "dockerfile" | "docker" | "containerfile" => Lang::Dockerfile,
+            "ex" | "exs" | "elixir" => Lang::Elixir,
+            "hs" | "haskell" => Lang::Haskell,
+            "ini" | "cfg" | "dosini" | "editorconfig" => Lang::Ini,
+            "kt" | "kts" | "kotlin" => Lang::Kotlin,
+            "make" | "makefile" | "mk" => Lang::Makefile,
+            "objc" | "objective-c" | "objectivec" | "obj-c" | "m" => Lang::ObjectiveC,
+            "pl" | "perl" | "pm" => Lang::Perl,
+            "r" => Lang::R,
+            "scala" | "sbt" => Lang::Scala,
+            "sql" | "mysql" | "postgresql" | "postgres" | "sqlite" | "plsql" | "tsql" => Lang::Sql,
+            "swift" => Lang::Swift,
+            "zig" => Lang::Zig,
             _ => return None,
         })
     }
@@ -241,18 +324,35 @@ impl Lang {
             Lang::C
             | Lang::CSharp
             | Lang::Cpp
+            | Lang::Dart
             | Lang::Go
             | Lang::Java
             | Lang::JavaScript
+            | Lang::Kotlin
+            | Lang::ObjectiveC
             | Lang::Php
             | Lang::Rust
+            | Lang::Scala
+            | Lang::Swift
             | Lang::Tsx
-            | Lang::TypeScript => Some("//"),
-            Lang::Bash | Lang::PowerShell | Lang::Python | Lang::Ruby | Lang::Toml | Lang::Yaml => {
-                Some("#")
-            }
-            Lang::Lua => Some("--"),
-            Lang::Css | Lang::Html | Lang::Json | Lang::Markdown | Lang::Xml => None,
+            | Lang::TypeScript
+            | Lang::Zig => Some("//"),
+            Lang::Bash
+            | Lang::CMake
+            | Lang::Dockerfile
+            | Lang::Elixir
+            | Lang::Makefile
+            | Lang::Perl
+            | Lang::PowerShell
+            | Lang::Python
+            | Lang::R
+            | Lang::Ruby
+            | Lang::Toml
+            | Lang::Yaml => Some("#"),
+            Lang::Haskell | Lang::Lua | Lang::Sql => Some("--"),
+            Lang::Ini => Some(";"),
+            Lang::Batch => Some("REM"),
+            Lang::Css | Lang::Diff | Lang::Html | Lang::Json | Lang::Markdown | Lang::Xml => None,
         }
     }
 
@@ -281,12 +381,49 @@ impl Lang {
             Lang::Rust => "Rust",
             Lang::Toml => "TOML",
             Lang::Yaml => "YAML",
+            Lang::Batch => "Batch",
+            Lang::CMake => "CMake",
+            Lang::Dart => "Dart",
+            Lang::Diff => "Diff",
+            Lang::Dockerfile => "Dockerfile",
+            Lang::Elixir => "Elixir",
+            Lang::Haskell => "Haskell",
+            Lang::Ini => "INI",
+            Lang::Kotlin => "Kotlin",
+            Lang::Makefile => "Makefile",
+            Lang::ObjectiveC => "Objective-C",
+            Lang::Perl => "Perl",
+            Lang::R => "R",
+            Lang::Scala => "Scala",
+            Lang::Sql => "SQL",
+            Lang::Swift => "Swift",
+            Lang::Zig => "Zig",
         }
     }
 
-    /// The grammar and its highlight query. Some queries build on another
-    /// language's (C++ on C, TypeScript on JavaScript).
-    fn grammar(self) -> (tree_sitter::Language, std::borrow::Cow<'static, str>) {
+    /// The lightweight lexer of a language whose Tree-sitter grammar is
+    /// too large to bundle: no syntax tree, so no symbols and no languages
+    /// injected into it.
+    fn lexer(self) -> Option<&'static lexer::Spec> {
+        Some(match self {
+            Lang::Dart => &lexer::DART,
+            Lang::Dockerfile => &lexer::DOCKERFILE,
+            Lang::Elixir => &lexer::ELIXIR,
+            Lang::Haskell => &lexer::HASKELL,
+            Lang::Kotlin => &lexer::KOTLIN,
+            Lang::ObjectiveC => &lexer::OBJECTIVE_C,
+            Lang::Perl => &lexer::PERL,
+            Lang::Scala => &lexer::SCALA,
+            Lang::Sql => &lexer::SQL,
+            Lang::Swift => &lexer::SWIFT,
+            _ => return None,
+        })
+    }
+
+    /// The grammar and its highlight query (`None` for the languages a
+    /// [`Self::lexer`] colours). Some queries build on another language's
+    /// (C++ on C, TypeScript on JavaScript).
+    fn grammar(self) -> Option<(tree_sitter::Language, std::borrow::Cow<'static, str>)> {
         let (l, q): (tree_sitter::Language, &'static str) = match self {
             Lang::C => (
                 tree_sitter_c::LANGUAGE.into(),
@@ -298,7 +435,7 @@ impl Lang {
                     tree_sitter_cpp::HIGHLIGHT_QUERY,
                     tree_sitter_c::HIGHLIGHT_QUERY
                 );
-                return (tree_sitter_cpp::LANGUAGE.into(), q.into());
+                return Some((tree_sitter_cpp::LANGUAGE.into(), q.into()));
             }
             Lang::CSharp => (
                 tree_sitter_c_sharp::LANGUAGE.into(),
@@ -347,7 +484,7 @@ impl Lang {
                 } else {
                     tree_sitter_typescript::LANGUAGE_TYPESCRIPT
                 };
-                return (l.into(), q.into());
+                return Some((l.into(), q.into()));
             }
             Lang::Xml => (
                 tree_sitter_xml::LANGUAGE_XML.into(),
@@ -385,8 +522,46 @@ impl Lang {
                 tree_sitter_yaml::LANGUAGE.into(),
                 tree_sitter_yaml::HIGHLIGHTS_QUERY,
             ),
+            Lang::Batch => (
+                tree_sitter_batch::LANGUAGE.into(),
+                tree_sitter_batch::HIGHLIGHTS_QUERY,
+            ),
+            Lang::CMake => (
+                tree_sitter_cmake::LANGUAGE.into(),
+                tree_sitter_cmake::HIGHLIGHTS_QUERY,
+            ),
+            Lang::Diff => (
+                tree_sitter_diff::LANGUAGE.into(),
+                tree_sitter_diff::HIGHLIGHTS_QUERY,
+            ),
+            Lang::Ini => (
+                tree_sitter_ini::LANGUAGE.into(),
+                tree_sitter_ini::HIGHLIGHTS_QUERY,
+            ),
+            Lang::Makefile => (
+                tree_sitter_make::LANGUAGE.into(),
+                tree_sitter_make::HIGHLIGHTS_QUERY,
+            ),
+            Lang::R => (
+                tree_sitter_r::LANGUAGE.into(),
+                tree_sitter_r::HIGHLIGHTS_QUERY,
+            ),
+            Lang::Zig => (
+                tree_sitter_zig::LANGUAGE.into(),
+                tree_sitter_zig::HIGHLIGHTS_QUERY,
+            ),
+            Lang::Dart
+            | Lang::Dockerfile
+            | Lang::Elixir
+            | Lang::Haskell
+            | Lang::Kotlin
+            | Lang::ObjectiveC
+            | Lang::Perl
+            | Lang::Scala
+            | Lang::Sql
+            | Lang::Swift => return None,
         };
-        (l, q.into())
+        Some((l, q.into()))
     }
 }
 
@@ -564,6 +739,9 @@ impl Highlighter {
         source: &[u8],
         cancel: Option<&AtomicUsize>,
     ) -> Result<Vec<Span>, HighlightError> {
+        if let Some(spec) = lang.lexer() {
+            return lexer::lex(spec, source, cancel).map(|(spans, _)| spans);
+        }
         self.analyze_fresh(lang, source, cancel)
             .map(|(_, spans)| spans)
     }
@@ -580,6 +758,9 @@ impl Highlighter {
         source: &[u8],
         cancel: Option<&AtomicUsize>,
     ) -> Result<Vec<Range<usize>>, HighlightError> {
+        if let Some(spec) = lang.lexer() {
+            return lexer::lex(spec, source, cancel).map(|(_, folds)| folds);
+        }
         let Some(config) = self.config(Grammar::Lang(lang)) else {
             return Err(HighlightError::Failed(format!(
                 "{} query did not compile",
@@ -599,6 +780,9 @@ impl Highlighter {
         source: &[u8],
         cancel: Option<&AtomicUsize>,
     ) -> Result<Vec<Symbol>, HighlightError> {
+        if lang.lexer().is_some() {
+            return Ok(Vec::new());
+        }
         let Some(config) = self.config(Grammar::Lang(lang)) else {
             return Err(HighlightError::Failed(format!(
                 "{} query did not compile",
@@ -613,7 +797,7 @@ impl Highlighter {
     pub fn check_all(&mut self) -> Vec<Lang> {
         let mut failed: Vec<Lang> = Lang::ALL
             .into_iter()
-            .filter(|&l| self.config(Grammar::Lang(l)).is_none())
+            .filter(|&l| l.lexer().is_none() && self.config(Grammar::Lang(l)).is_none())
             .collect();
         if self.config(Grammar::MdInline).is_none() {
             failed.push(Lang::Markdown);
@@ -738,7 +922,9 @@ mod tests {
             Lang::from_content("#!/usr/local/bin/ruby2.7"),
             Some(Lang::Ruby)
         );
-        assert_eq!(Lang::from_content("#!/usr/bin/perl"), None);
+        assert_eq!(Lang::from_content("#!/usr/bin/perl"), Some(Lang::Perl));
+        assert_eq!(Lang::from_content("#!/usr/bin/env Rscript"), Some(Lang::R));
+        assert_eq!(Lang::from_content("#!/usr/bin/awk -f"), None);
         assert_eq!(Lang::from_content("#!/usr/bin/env php\n"), Some(Lang::Php));
         assert_eq!(Lang::from_content("#!/usr/bin/env lua5.4"), Some(Lang::Lua));
         assert_eq!(
@@ -828,7 +1014,34 @@ mod tests {
         assert_eq!(Lang::from_path(Path::new(".bashrc")), Some(Lang::Bash));
         assert_eq!(Lang::from_path(Path::new("Cargo.lock")), Some(Lang::Toml));
         assert_eq!(Lang::from_path(Path::new("notes.txt")), None);
-        assert_eq!(Lang::from_path(Path::new("Makefile")), None);
+        assert_eq!(Lang::from_path(Path::new("Makefile")), Some(Lang::Makefile));
+        for (name, lang) in [
+            ("run.BAT", Lang::Batch),
+            ("CMakeLists.txt", Lang::CMake),
+            ("deps.cmake", Lang::CMake),
+            ("main.dart", Lang::Dart),
+            ("fix.patch", Lang::Diff),
+            ("Dockerfile", Lang::Dockerfile),
+            ("Dockerfile.dev", Lang::Dockerfile),
+            ("mix.exs", Lang::Elixir),
+            ("Main.hs", Lang::Haskell),
+            ("setup.cfg", Lang::Ini),
+            (".editorconfig", Lang::Ini),
+            ("build.gradle.kts", Lang::Kotlin),
+            ("rules.mk", Lang::Makefile),
+            ("AppDelegate.m", Lang::ObjectiveC),
+            ("Tool.pm", Lang::Perl),
+            ("plot.R", Lang::R),
+            ("build.sbt", Lang::Scala),
+            ("schema.sql", Lang::Sql),
+            ("View.swift", Lang::Swift),
+            ("build.zig", Lang::Zig),
+        ] {
+            assert_eq!(Lang::from_path(Path::new(name)), Some(lang), "{name}");
+        }
+        assert_eq!(Lang::from_fence("sql"), Some(Lang::Sql));
+        assert_eq!(Lang::from_fence("objective-c"), Some(Lang::ObjectiveC));
+        assert_eq!(Lang::from_fence("Dockerfile"), Some(Lang::Dockerfile));
         assert_eq!(Lang::from_path(Path::new("x.hpp")), Some(Lang::Cpp));
         assert_eq!(Lang::from_path(Path::new("App.tsx")), Some(Lang::Tsx));
         assert_eq!(Lang::from_path(Path::new("Gemfile")), Some(Lang::Ruby));
@@ -890,6 +1103,26 @@ mod tests {
                 "function Get-X { param($a) Write-Host \"hi\" } # c",
             ),
             (Lang::Markdown, "# Title\n\nSome *text* and `code`.\n"),
+            (Lang::Batch, "@echo off\nREM c\nset X=1\ngoto :end\n"),
+            (Lang::CMake, "cmake_minimum_required(VERSION 3.20)\n# c\n"),
+            (Lang::Dart, "void main() { print('x'); }"),
+            (Lang::Diff, "--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n"),
+            (Lang::Dockerfile, "FROM alpine\nRUN echo \"x\"\n"),
+            (Lang::Elixir, "defmodule A do\n  def f, do: :ok\nend\n"),
+            (Lang::Haskell, "main :: IO ()\nmain = putStrLn \"x\" -- c\n"),
+            (Lang::Ini, "; c\n[section]\nkey = value\n"),
+            (Lang::Kotlin, "fun main() { val s = \"x\" }"),
+            (Lang::Makefile, "all: main.o\n\tcc -o app main.o # c\n"),
+            (Lang::ObjectiveC, "@interface A : NSObject\n@end\n"),
+            (Lang::Perl, "my $x = 'y'; # c\n"),
+            (Lang::R, "f <- function(x) { x + 1 } # c\n"),
+            (Lang::Scala, "object A { val s = \"x\" }"),
+            (Lang::Sql, "SELECT 1 FROM t; -- c\n"),
+            (Lang::Swift, "let s: String = \"x\""),
+            (
+                Lang::Zig,
+                "const std = @import(\"std\");\npub fn main() void {}\n",
+            ),
         ];
         assert_eq!(samples.len(), Lang::ALL.len(), "a sample per language");
         for (lang, src) in samples {

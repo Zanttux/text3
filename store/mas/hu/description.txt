@@ -28,7 +28,7 @@ MARKDOWN
 • Egy dokumentumban semmi sem fut, és semmi sem töltődik be a hálózatról
 
 ADATOK ÉS NAPLÓK
-• Szintaxiskiemelés 22 nyelvhez
+• Szintaxiskiemelés 39 nyelvhez
 • JSON ellenőrzése, formázása és tömörítése, a számok és kulcsok leírt formájának megtartásával
 • Szerkeszthető JSON-, XML- és YAML-fák és szerkeszthető CSV-rács
 • Egymás melletti összehasonlítás egy másik lappal, egy fájllal, a mentett verzióval vagy a vágólappal

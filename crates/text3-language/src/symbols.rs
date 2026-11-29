@@ -124,9 +124,28 @@ fn kind_of(lang: Lang, node: Node<'_>) -> Option<SymbolKind> {
             "class_statement" => Some(Type),
             _ => None,
         },
+        Lang::Zig => (k == "function_declaration").then_some(Function),
+        Lang::CMake => matches!(k, "function_def" | "macro_def").then_some(Function),
+        // Lexed languages have no tree (never reach here); Batch, Make and
+        // R define functions in ways the grammars don't name.
+        Lang::Batch
+        | Lang::Dart
+        | Lang::Dockerfile
+        | Lang::Elixir
+        | Lang::Haskell
+        | Lang::Kotlin
+        | Lang::Makefile
+        | Lang::ObjectiveC
+        | Lang::Perl
+        | Lang::R
+        | Lang::Scala
+        | Lang::Sql
+        | Lang::Swift => None,
         // Data and markup: no symbols (Markdown headings come from the
         // Markdown outline).
         Lang::Css
+        | Lang::Diff
+        | Lang::Ini
         | Lang::Html
         | Lang::Json
         | Lang::Markdown

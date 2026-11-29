@@ -118,7 +118,36 @@ rasteriser (libLLVM) and the ten Vulkan drivers the loader opens when it
 looks for a device. With a GPU driver those pages are not llvmpipe's, and
 other apps on the desktop share them; the GTK editors' RSS likewise
 counts the GTK and GL libraries they map. A VM under Xvfb is not a desktop with a GPU; compare these numbers
-with each other, not with the Mac table. Windows comparison: not run.
+with each other, not with the Mac table. Windows comparison: below.
+
+## Windows: Text³, Notepad++ and Notepad (2026-11-30)
+Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` in the
+Windows test VM: Windows 11 Pro ARM64, 4 vCPU, UTM on an Apple M5, no GPU
+driver (OpenGL 1.1, Direct3D through the WARP software adapter), run as an
+interactive scheduled task in the desktop session. Text³ 0.2.2, release
+build of main 0b29acf for aarch64-pc-windows-gnullvm; Notepad++ 8.9.9.1
+portable ARM64 (SHA-256 checked against the release's checksum file),
+`-multiInst -nosession`; Windows Notepad 11.2609.11.0. The same 2000-line
+CRLF text file, one discarded warm-up per app, rounds alternate the order.
+Window = start to the first visible window naming the file (EnumWindows
+every 1 ms). Memory = the window's process after 5 s idle: working set and
+private bytes. Size: Text³ executable, Notepad++ portable folder, Notepad
+package folder. Raw data: bench/results/2026-11-30-compare-windows-vm.json.
+
+| Editor | Version | First window, median / p95 | Working set | Private bytes | Size |
+|---|---|---|---|---|---|
+| Notepad++ | 8.9.9.1 | 211 / 287 ms | 49 MiB | 16 MiB | 27.4 MiB |
+| Text³ | 0.2.2 | 225 / 278 ms | 63 MiB | 276 MiB | 48.8 MiB |
+| Notepad | 11.2609.11.0 | 246 / 443 ms | 112 MiB | 41 MiB | 23.9 MiB |
+
+Reading: Notepad++ shows its window 14 ms sooner at the median; Text³ has
+the lowest p95. Text³'s time includes a failed OpenGL start and a second
+process with wgpu (the fallback added in #268), which a machine with a
+graphics driver does not pay. Its working set is between the two, but its
+private bytes (276 MiB) are far the highest: committed memory, most of it
+not touched (working set 63 MiB). Likely Direct3D's WARP rasteriser and
+wgpu's buffers; not investigated yet. As on Linux, a GPU-less VM is not a
+typical desktop; compare these numbers with each other only.
 
 ## Earlier informal observations
 Single runs, not baselines:
