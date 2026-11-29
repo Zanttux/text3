@@ -24,7 +24,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-27): status-bar character and word count for the document and the selection (grapheme characters, UAX #29 words, summary popover with lines and bytes; counted in the background, files over 8 MB on demand; Settings › Editor to hide).
   - Should: folder sidebar (file tree of the opened folder, hidden by default per UX).
   - Done (2026-11-29): Column Editor — Edit › Multiple Cursors › Insert Text or Numbers… puts text or a number sequence (step, leading zeros, hex, binary; ' for literal text) at every cursor, with a live preview.
-  - Should: spell check for prose (offline system or bundled dictionaries, off for code).
+  - Partly done (2026-11-29): spell check for prose with the system's engines — macOS spell checker and Linux Hunspell dictionaries; off for code. Pending: Windows (ISpellChecker).
   - Could: line bookmarks (toggle, next/previous, list).
   - Could: minimap / document map.
   - Could: distraction-free (full-screen, chrome hidden) mode.

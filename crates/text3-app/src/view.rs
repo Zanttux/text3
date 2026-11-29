@@ -24,6 +24,30 @@ pub struct ViewOptions {
     pub wrap: bool,
     /// Localized labels for the right-click menu.
     pub menu: ContextLabels,
+    /// Misspelled words (absolute char ranges, ascending), underlined.
+    pub spelling: Vec<std::ops::Range<usize>>,
+    /// The misspelled word at the caret with its suggestions, for the
+    /// right-click menu.
+    pub spell_menu: Option<SpellMenu>,
+}
+
+/// The spelling part of the right-click menu.
+#[derive(Debug, Clone, Default)]
+pub struct SpellMenu {
+    pub range: std::ops::Range<usize>,
+    pub word: String,
+    pub suggestions: Vec<String>,
+    pub no_suggestions: String,
+    pub add: String,
+    pub ignore: String,
+}
+
+/// A spelling choice made in the right-click menu (the shell acts on it;
+/// a suggestion is applied by the view itself).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpellAction {
+    Add(String),
+    Ignore(String),
 }
 
 /// Localized labels of the editor's right-click menu.
@@ -202,6 +226,10 @@ pub struct EditorView {
     wrap_cache: Option<(WrapKey, Arc<text3_core::wrap::RowMap>)>,
     /// The editor widget's id, to tell it apart from other focused fields.
     pub widget_id: Option<egui::Id>,
+    /// Document lines drawn in the last frame (for spell checking).
+    pub visible_lines: std::ops::Range<usize>,
+    /// Add to Dictionary / Ignore chosen in the right-click menu.
+    pub spell_action: Option<SpellAction>,
 }
 
 impl EditorView {
@@ -523,9 +551,41 @@ impl EditorView {
                 }
             }
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
+            let caret = editor.selections().primary().head;
+            let mut spell_action = None;
             response.context_menu(|ui| {
                 let labels = &opts.menu;
                 let mut done = false;
+                // A misspelled word under the caret: suggestions first.
+                if let Some(m) = opts
+                    .spell_menu
+                    .as_ref()
+                    .filter(|m| m.range.start <= caret && caret <= m.range.end)
+                {
+                    if m.suggestions.is_empty() {
+                        ui.add_enabled(false, egui::Button::new(&m.no_suggestions));
+                    }
+                    for sug in m.suggestions.iter().take(5) {
+                        if ui.button(egui::RichText::new(sug).strong()).clicked() {
+                            editor.execute(Command::SetSelections(vec![(
+                                m.range.start,
+                                m.range.end,
+                            )]));
+                            editor.execute(Command::Insert(sug.clone()));
+                            done = true;
+                        }
+                    }
+                    ui.separator();
+                    if ui.button(&m.add).clicked() {
+                        spell_action = Some(SpellAction::Add(m.word.clone()));
+                        done = true;
+                    }
+                    if ui.button(&m.ignore).clicked() {
+                        spell_action = Some(SpellAction::Ignore(m.word.clone()));
+                        done = true;
+                    }
+                    ui.separator();
+                }
                 if ui
                     .add_enabled(has_selection, egui::Button::new(&labels.cut))
                     .clicked()
@@ -566,6 +626,9 @@ impl EditorView {
                 }
             });
 
+            if spell_action.is_some() {
+                self.spell_action = spell_action;
+            }
             if !response.dragged() {
                 self.block_from = None;
             }
@@ -800,6 +863,17 @@ impl EditorView {
             let first = (viewport.min.y / row_h).floor().max(0.0) as usize;
             let last = ((viewport.max.y / row_h).ceil() as usize + 1).min(rows.count());
             let rope = editor.document().rope();
+            self.visible_lines = if last > first {
+                rows.at(first).line..rows.at(last - 1).line + 1
+            } else {
+                0..0
+            };
+            // High-contrast palettes draw the spelling underline thicker.
+            let spell_stroke = if palette.border == palette.text {
+                2.0
+            } else {
+                1.0
+            };
             let sels: Vec<_> = editor.selections().iter().copied().collect();
             let primary_head = editor.selections().primary().head;
             // Lines holding a caret: their numbers stand out (#195).
@@ -908,6 +982,33 @@ impl EditorView {
                     );
                 }
                 painter.galley(pos2(gx, y), galley.clone(), palette.text);
+                // Misspelled words: a wavy line under the text, after the
+                // selection so it shows on selected text too.
+                let first_sp = opts.spelling.partition_point(|r| r.end <= start);
+                for r in opts.spelling[first_sp..]
+                    .iter()
+                    .take_while(|r| r.start < seg_end)
+                {
+                    let x0 = x_of(r.start.max(start));
+                    let x1 = x_of(r.end.min(seg_end));
+                    if x1 <= x0 {
+                        continue;
+                    }
+                    let base = y + font.size * 1.05 + 2.0;
+                    let step = 2.0;
+                    let mut pts = Vec::new();
+                    let mut x = x0;
+                    let mut up = true;
+                    while x <= x1 {
+                        pts.push(pos2(x, if up { base - 1.5 } else { base + 0.5 }));
+                        x += step;
+                        up = !up;
+                    }
+                    painter.add(egui::Shape::line(
+                        pts,
+                        Stroke::new(spell_stroke, palette.error),
+                    ));
+                }
                 if folded && seg.last {
                     let x = gx + galley.size().x + char_w;
                     let r = Rect::from_min_size(pos2(x, y + 2.0), vec2(char_w * 3.0, row_h - 4.0));
@@ -1318,6 +1419,8 @@ mod tests {
                 tab_width: 4,
                 wrap,
                 menu: ContextLabels::default(),
+                spelling: Vec::new(),
+                spell_menu: None,
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -1516,6 +1619,8 @@ mod tests {
                     tab_width: 4,
                     wrap,
                     menu: ContextLabels::default(),
+                    spelling: Vec::new(),
+                    spell_menu: None,
                 },
                 size,
                 time: 0.0,

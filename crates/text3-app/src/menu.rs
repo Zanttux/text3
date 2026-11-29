@@ -79,6 +79,9 @@ pub enum MenuAction {
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
+    CheckSpelling,
+    NextSpellingError,
+    PrevSpellingError,
     Outline,
     GoToLine,
     GoToHeading,
@@ -128,7 +131,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 118] = [
+    pub const ALL: [MenuAction; 121] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -201,6 +204,9 @@ impl MenuAction {
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
+        Self::CheckSpelling,
+        Self::NextSpellingError,
+        Self::PrevSpellingError,
         Self::Outline,
         Self::GoToLine,
         Self::GoToHeading,
@@ -324,6 +330,9 @@ impl MenuAction {
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
+            Self::CheckSpelling => "view.check-spelling",
+            Self::NextSpellingError => "edit.next-spelling-error",
+            Self::PrevSpellingError => "edit.prev-spelling-error",
             Self::Outline => "view.outline",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
@@ -454,6 +463,9 @@ impl MenuAction {
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
+            Self::CheckSpelling => "view-check-spelling",
+            Self::NextSpellingError => "edit-next-spelling-error",
+            Self::PrevSpellingError => "edit-prev-spelling-error",
             Self::Outline => "view-outline",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
@@ -568,6 +580,11 @@ impl MenuAction {
             Self::ReopenTab => (cmd_shift, Key::T),
             Self::NextTab => (Modifiers::CTRL, Key::Tab),
             Self::FocusNextRegion => (Modifiers::NONE, Key::F6),
+            // F7 is a media key on Apple keyboards: Cmd+; there (HIG).
+            Self::NextSpellingError if cfg!(target_os = "macos") => (cmd, Key::Semicolon),
+            Self::PrevSpellingError if cfg!(target_os = "macos") => (cmd_shift, Key::Semicolon),
+            Self::NextSpellingError => (Modifiers::NONE, Key::F7),
+            Self::PrevSpellingError => (Modifiers::SHIFT, Key::F7),
             Self::FocusPrevRegion => (Modifiers::SHIFT, Key::F6),
             Self::PrevTab => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab),
             Self::MoveTabLeft => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::PageUp),
@@ -596,6 +613,7 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::CheckSpelling
             | Self::InsertAtCursors
             | Self::MdHeading
             | Self::MdBullet
@@ -870,6 +888,7 @@ const VIEW_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
+    A(MenuAction::CheckSpelling),
     A(MenuAction::Outline),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
@@ -914,6 +933,10 @@ const MARKDOWN_ITEMS: &[Item] = &[
     A(MenuAction::MdTask),
     A(MenuAction::MdQuote),
 ];
+const SPELLING_ITEMS: &[Item] = &[
+    A(MenuAction::NextSpellingError),
+    A(MenuAction::PrevSpellingError),
+];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -938,6 +961,7 @@ const EDIT_ITEMS: &[Item] = &[
     Sub("menu-markdown", MARKDOWN_ITEMS),
     Sub("menu-lines", LINE_ITEMS),
     Sub("menu-cursors", CURSOR_ITEMS),
+    Sub("menu-spelling", SPELLING_ITEMS),
 ];
 
 /// How a check item shows its state.
@@ -957,6 +981,7 @@ impl MenuAction {
             | Self::Outline
             | Self::StructuredView
             | Self::PinTab
+            | Self::CheckSpelling
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace => Some(Check::Toggle),
             Self::MarkdownSource
@@ -1266,6 +1291,8 @@ mod native {
             MenuAction::ReopenTab => (cmd_shift, ch("t")),
             MenuAction::NextTab => (Modifiers::CONTROL, Key::Named(NamedKey::Tab)),
             MenuAction::FocusNextRegion => (Modifiers::empty(), Key::Named(NamedKey::F6)),
+            MenuAction::NextSpellingError => (cmd, ch(";")),
+            MenuAction::PrevSpellingError => (cmd_shift, ch(";")),
             MenuAction::FocusPrevRegion => (Modifiers::SHIFT, Key::Named(NamedKey::F6)),
             MenuAction::PrevTab => (
                 Modifiers::CONTROL | Modifiers::SHIFT,
@@ -1302,6 +1329,7 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::CheckSpelling
             | MenuAction::InsertAtCursors
             | MenuAction::MdHeading
             | MenuAction::MdBullet
@@ -1820,6 +1848,12 @@ mod in_window_tests {
         let wrap = find(&nodes, "view-word-wrap");
         assert_eq!(wrap.role(), Role::MenuItemCheckBox);
         assert_eq!(wrap.toggled(), Some(Toggled::True));
+        let spelling = find(&nodes, "view-check-spelling");
+        assert_eq!(
+            spelling.role(),
+            Role::MenuItemCheckBox,
+            "spell check is a toggle"
+        );
         let outline = find(&nodes, "view-outline");
         assert_eq!(outline.toggled(), Some(Toggled::False));
         let split = find(&nodes, "view-markdown-split");

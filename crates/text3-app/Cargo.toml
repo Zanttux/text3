@@ -37,6 +37,9 @@ ureq = { version = "3.5", default-features = false, features = ["rustls"] }
 egui_extras = { version = "0.37", default-features = false }
 arboard = { version = "3.7", default-features = false }
 sys-locale = "0.3"
+# Hunspell dictionaries in legacy encodings (spell check; also used by
+# text3-io).
+encoding_rs = "0.8.44"
 # System font list for the editor font setting. Memory-mapped while each
 # file's names are read: reading whole files instead pulled every system
 # font (about 600 MB on macOS, Apple Color Emoji alone 192 MB) through
@@ -44,6 +47,11 @@ sys-locale = "0.3"
 # by egui's system font fallback (fontique), so no new crate.
 fontdb = { version = "0.24", default-features = false, features = ["std", "fs", "memmap", "fontconfig"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+
+# Linux spell check (roadmap): Hunspell dictionaries installed by the
+# system, read by a pure-Rust Hunspell-compatible checker (MPL-2.0, Helix).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+spellbook = "0.4"
 
 # Windows: OpenGL renderer as well (wgpu flickers while the window is
 # moved or resized on some drivers, #95); chosen at startup in main.rs.
@@ -58,7 +66,6 @@ muda = { version = "0.22", default-features = false }
 embed-resource = "3"
 
 [dev-dependencies]
-encoding_rs = "0.8.44"
 tempfile.workspace = true
 
 [lints]

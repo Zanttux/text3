@@ -117,6 +117,9 @@ pub struct Settings {
     /// The first-start offer to become the default app was answered
     /// (or `--default-apps` was run), so it is not shown again (#164).
     pub default_apps_asked: bool,
+    /// Spell check language as the engine names it ("en_US", "fi");
+    /// `None` matches the interface language.
+    pub spelling_language: Option<String>,
 }
 
 impl Default for Settings {
@@ -138,6 +141,7 @@ impl Default for Settings {
             color_theme: None,
             show_counts: true,
             default_apps_asked: false,
+            spelling_language: None,
         }
     }
 }
@@ -196,6 +200,9 @@ impl Settings {
         if let Some(t) = &self.color_theme {
             out.push_str(&format!("color_theme={t}\n"));
         }
+        if let Some(l) = &self.spelling_language {
+            out.push_str(&format!("spelling_language={l}\n"));
+        }
         out.push_str(&self.keymap.encode());
         out
     }
@@ -249,6 +256,9 @@ impl Settings {
                 }
                 "color_theme" if !v.is_empty() && v.len() <= 200 => {
                     s.color_theme = Some(v.to_owned())
+                }
+                "spelling_language" if !v.is_empty() && v.len() <= 35 => {
+                    s.spelling_language = Some(v.to_owned())
                 }
                 other => {
                     s.keymap.read_line(other, v);
@@ -379,6 +389,7 @@ mod tests {
             color_theme: Some("nord".into()),
             show_counts: false,
             default_apps_asked: true,
+            spelling_language: Some("en_GB".into()),
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {
