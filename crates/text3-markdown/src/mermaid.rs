@@ -27,6 +27,7 @@
 //! text and the same label sizes always give the same picture.
 
 pub mod class;
+pub mod pie;
 pub mod sequence;
 pub mod state;
 
@@ -149,12 +150,13 @@ pub enum Diagram {
     Sequence(sequence::Sequence),
     State(state::StateDiagram),
     Class(class::ClassDiagram),
+    Pie(pie::Pie),
 }
 
 /// Why a block is shown as source instead of a diagram.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// Another diagram type (class, gantt, pie, ...).
+    /// Another diagram type (gantt, journey, ...).
     UnsupportedType,
     /// A feature outside the subset, or text that does not parse. `line`
     /// is 1-based within the block.
@@ -175,6 +177,7 @@ pub fn parse_diagram(src: &str) -> Result<Diagram, Error> {
         Some("sequenceDiagram") => return sequence::parse(src).map(Diagram::Sequence),
         Some("stateDiagram" | "stateDiagram-v2") => return state::parse(src).map(Diagram::State),
         Some("classDiagram" | "classDiagram-v2") => return class::parse(src).map(Diagram::Class),
+        Some("pie") => return pie::parse(src).map(Diagram::Pie),
         _ => {}
     }
     parse(src).map(Diagram::Flowchart)
@@ -1774,10 +1777,16 @@ mod tests {
 
     #[test]
     fn other_diagram_types_are_unsupported() {
-        for src in ["pie\n\"a\": 1", "gantt", "", "%% only a comment"] {
+        for src in ["journey", "gantt", "", "%% only a comment"] {
             assert_eq!(parse(src), Err(Error::UnsupportedType), "{src:?}");
             assert_eq!(parse_diagram(src), Err(Error::UnsupportedType), "{src:?}");
         }
+        // Pie charts are drawn (flowchart-only `parse` still refuses them).
+        assert_eq!(parse("pie\n\"a\": 1"), Err(Error::UnsupportedType));
+        assert!(matches!(
+            parse_diagram("pie\n\"a\": 1"),
+            Ok(Diagram::Pie(_))
+        ));
         // `parse` is flowchart-only; `parse_diagram` dispatches.
         assert_eq!(
             parse("sequenceDiagram\nA->>B: hi"),
