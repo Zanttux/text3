@@ -49,8 +49,13 @@ key), stapled tickets, and a Gatekeeper check; its files replace the
 unsigned macOS ones in the release. Locally: `TEXT3_SIGN_IDENTITY`
 (certificate SHA-1 or name), `TEXT3_NOTARY_KEY`, `TEXT3_NOTARY_KEY_ID`,
 `TEXT3_NOTARY_ISSUER` for scripts/package.py; secrets policy in
-docs/SECURITY_SECRETS.md. Still missing for a stable release: Windows
-signing (SignPath, pending), an SBOM. A `v*` tag also uploads the Mac
+docs/SECURITY_SECRETS.md. Each package build also writes a CycloneDX
+1.5 SBOM per platform (`scripts/sbom.py`: linked crates for that target
+with version, license, Package URL and Cargo.lock checksum), and the
+release notes are the matching CHANGELOG.md section
+(`scripts/release-notes.py`: `## [x.y.z]` for a `v*` tag, Unreleased for
+nightly; a tag without its section fails the release). Still missing for
+a stable release: Windows signing (SignPath, pending). A `v*` tag also uploads the Mac
 App Store package to App Store Connect (`package (Mac App Store)` job,
 docs/APP_STORE.md); a manual run of the workflow only validates it.
 
