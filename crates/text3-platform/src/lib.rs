@@ -509,6 +509,23 @@ mod macos {
     }
 }
 
+/// Memory-map a file read-only (system font files for the interface font,
+/// #185): only the pages used count toward memory, unlike reading the
+/// whole file (a CJK collection is 20–60 MB).
+pub fn map_file(
+    path: &std::path::Path,
+) -> std::io::Result<std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: the mapping is read-only and kept alive by the returned Arc.
+    // Changing or truncating the file while mapped is undefined behaviour;
+    // the callers map only operating-system font files, which do not change
+    // while the system runs (egui's own font fallback maps them the same
+    // way).
+    #[allow(unsafe_code)]
+    let map = unsafe { memmap2::Mmap::map(&file)? };
+    Ok(std::sync::Arc::new(map))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

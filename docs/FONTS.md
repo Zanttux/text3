@@ -51,3 +51,21 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
 | SourceCodePro-Regular.ttf | github.com/adobe-fonts/source-code-pro branch `release`, `TTF/` | 74bd80d3e42a08517cd7e1108ba3d86f2da29ac0f3065be95e0357956ab9db37 |
 | IBMPlexMono-Regular.ttf | github.com/google/fonts `ofl/ibmplexmono` | 6a3412f058c7d8dfd9170c41e85ade48e5156ecb89356110ca57a0a27734af46 |
 | Inconsolata-Regular.ttf | github.com/google/fonts `ofl/inconsolata/Inconsolata[wdth,wght].ttf` (variable; default instance is Regular) | 23ded25b447074d00659392bf9b1123d89df55cb07b0ad9bfef3366d199b5fcb |
+
+# Interface font (#185)
+- The interface uses the system's own font: SF Pro on macOS
+  (`/System/Library/Fonts/SFNS.ttf`), Segoe UI on Windows, Noto Sans or
+  Cantarell on Linux (fixed paths, no font scan), else egui's built-in
+  font. Files are memory-mapped (`text3_platform::map_file`), never read
+  whole.
+- Japanese, Korean and Simplified Chinese interfaces get their language's
+  system CJK font before the first frame (Hiragino Sans, Apple SD Gothic
+  Neo, Hiragino Sans GB; Yu Gothic/Meiryo, Malgun Gothic, Microsoft
+  YaHei; Noto Sans CJK faces JP/KR/SC/TC), lowered by 0.2 of the font
+  size onto the Latin baseline. Traditional Chinese and every other
+  missing character come from egui's system font provider, which Text³
+  installs with the interface language (not the system locale), so a
+  Japanese interface on an English system gets Japanese glyph forms.
+- Test: every character of every interface language has a glyph in that
+  language's fonts (skipped, with a message, where the CJK font is
+  missing).
