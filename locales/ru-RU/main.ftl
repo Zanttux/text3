@@ -329,6 +329,7 @@ update-later = Позже
 settings-check-updates = Проверять обновления раз в день
 settings-check-updates-detail = Запрашивает у github.com последний выпуск. Больше ничего не отправляется.
 file-local-history = Локальная история…
+menu-local-history = Локальная история
 file-clear-history = Очистить локальную историю…
 history-title = Локальная история файла { $name }
 history-open = Открыть
@@ -405,7 +406,6 @@ goto-anything-open = открыт
 goto-anything-scanning = Поиск файлов в { $folder }…
 goto-anything-scanned = Файлов в { $folder }: { $count }
 goto-anything-limit = Показаны только первые файлы из { $folder } (не более { $max }).
-goto-anything-no-folder = Сохраните файл или воспользуйтесь командой «Найти в папке», чтобы увидеть файлы папки.
 folder-search-no-access = Нет доступа к { $folder }. Выберите папку, чтобы искать в ней.
 folder-access-message = Выберите { $folder }, чтобы дать Text³ доступ к её файлам.
 goto-anything-no-access = Нет доступа к { $folder }. Выберите папку, чтобы показать её файлы.
@@ -692,3 +692,21 @@ count-bytes = Байты ({ $encoding })
 count-unencodable = Некоторые символы нельзя сохранить в кодировке { $encoding }.
 count-counting = Подсчёт…
 settings-show-counts = Показывать число символов и слов в строке состояния
+view-folder-sidebar = Боковая панель папки
+file-open-folder = Открыть папку…
+view-reveal-in-sidebar = Показать активный файл на боковой панели
+sidebar-refresh = Обновить
+sidebar-close = Закрыть боковую панель папки
+sidebar-name = Боковая панель папки: { $folder }
+sidebar-name-empty = Боковая панель папки
+sidebar-empty-title = Папка не открыта
+sidebar-empty-body = Откройте папку, чтобы увидеть здесь её файлы.
+sidebar-loading = Загрузка…
+sidebar-more = { $count ->
+    [one] … и ещё 1
+   *[other] … и ещё { $count }
+    }
+sidebar-failed = Не удалось прочитать папку: { $reason }
+sidebar-open = Открыть
+sidebar-open-other-pane = Открыть в другой панели
+goto-anything-no-folder = Сохраните файл или откройте папку, чтобы увидеть её файлы.

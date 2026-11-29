@@ -305,6 +305,7 @@ update-later = Nanti
 settings-check-updates = Periksa pembaruan sekali sehari
 settings-check-updates-detail = Menanyakan rilis terbaru ke github.com. Tidak ada data lain yang dikirim.
 file-local-history = Riwayat Lokal…
+menu-local-history = Riwayat Lokal
 file-clear-history = Hapus Riwayat Lokal…
 history-title = Riwayat lokal { $name }
 history-open = Buka
@@ -363,7 +364,6 @@ goto-anything-open = terbuka
 goto-anything-scanning = Mendaftar berkas di { $folder }…
 goto-anything-scanned = Berkas di { $folder }: { $count }
 goto-anything-limit = Hanya { $max } berkas pertama di { $folder } yang ditampilkan.
-goto-anything-no-folder = Simpan berkas atau gunakan Cari di Folder untuk menampilkan berkas suatu folder.
 folder-search-no-access = Tidak ada akses ke { $folder }. Pilih folder agar dapat dicari.
 folder-access-message = Pilih { $folder } untuk memberi Text³ akses ke berkasnya.
 goto-anything-no-access = Tidak ada akses ke { $folder }. Pilih folder untuk menampilkan berkasnya.
@@ -618,3 +618,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Beberapa karakter tidak dapat disimpan sebagai { $encoding }.
 count-counting = Menghitung…
 settings-show-counts = Tampilkan jumlah karakter dan kata di bilah status
+view-folder-sidebar = Bilah Sisi Folder
+file-open-folder = Buka Folder…
+view-reveal-in-sidebar = Tampilkan File Aktif di Bilah Sisi
+sidebar-refresh = Segarkan
+sidebar-close = Tutup bilah sisi folder
+sidebar-name = Bilah sisi folder: { $folder }
+sidebar-name-empty = Bilah sisi folder
+sidebar-empty-title = Tidak ada folder yang dibuka
+sidebar-empty-body = Buka folder untuk melihat filenya di sini.
+sidebar-loading = Memuat…
+sidebar-more = { $count ->
+    [one] … dan 1 lagi
+   *[other] … dan { $count } lagi
+    }
+sidebar-failed = Folder ini tidak dapat dibaca: { $reason }
+sidebar-open = Buka
+sidebar-open-other-pane = Buka di Panel Lain
+goto-anything-no-folder = Simpan file atau buka folder untuk menampilkan filenya.

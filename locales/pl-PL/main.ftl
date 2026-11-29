@@ -329,6 +329,7 @@ update-later = Później
 settings-check-updates = Sprawdzaj aktualizacje raz dziennie
 settings-check-updates-detail = Pyta github.com o najnowsze wydanie. Nic więcej nie jest wysyłane.
 file-local-history = Historia lokalna…
+menu-local-history = Historia lokalna
 file-clear-history = Wyczyść historię lokalną…
 history-title = Historia lokalna pliku { $name }
 history-open = Otwórz
@@ -405,7 +406,6 @@ goto-anything-open = otwarty
 goto-anything-scanning = Wyszukiwanie plików w { $folder }…
 goto-anything-scanned = Pliki w { $folder }: { $count }
 goto-anything-limit = Wyświetlono tylko pierwsze pliki z { $folder } (limit: { $max }).
-goto-anything-no-folder = Zapisz plik lub użyj Znajdź w folderze, aby wyświetlić pliki folderu.
 folder-search-no-access = Brak dostępu do { $folder }. Wybierz folder, aby móc w nim wyszukiwać.
 folder-access-message = Wybierz { $folder }, aby dać Text³ dostęp do jego plików.
 goto-anything-no-access = Brak dostępu do { $folder }. Wybierz folder, aby wyświetlić jego pliki.
@@ -692,3 +692,21 @@ count-bytes = Bajty ({ $encoding })
 count-unencodable = Niektórych znaków nie można zapisać w kodowaniu { $encoding }.
 count-counting = Liczenie…
 settings-show-counts = Pokazuj liczbę znaków i słów na pasku stanu
+view-folder-sidebar = Pasek boczny folderu
+file-open-folder = Otwórz folder…
+view-reveal-in-sidebar = Pokaż aktywny plik na pasku bocznym
+sidebar-refresh = Odśwież
+sidebar-close = Zamknij pasek boczny folderu
+sidebar-name = Pasek boczny folderu: { $folder }
+sidebar-name-empty = Pasek boczny folderu
+sidebar-empty-title = Nie otwarto folderu
+sidebar-empty-body = Otwórz folder, aby zobaczyć tu jego pliki.
+sidebar-loading = Wczytywanie…
+sidebar-more = { $count ->
+    [one] … i 1 więcej
+   *[other] … i { $count } więcej
+    }
+sidebar-failed = Nie można odczytać folderu: { $reason }
+sidebar-open = Otwórz
+sidebar-open-other-pane = Otwórz w drugim panelu
+goto-anything-no-folder = Zapisz plik lub otwórz folder, aby wyświetlić jego pliki.

@@ -312,6 +312,7 @@ update-later = Later
 settings-check-updates = Check for updates once a day
 settings-check-updates-detail = Asks github.com for the latest release. Nothing else is sent.
 file-local-history = Local History…
+menu-local-history = Local History
 file-clear-history = Clear Local History…
 history-title = Local history of { $name }
 history-open = Open
@@ -376,7 +377,6 @@ goto-anything-open = open
 goto-anything-scanning = Listing files in { $folder }…
 goto-anything-scanned = Files in { $folder }: { $count }
 goto-anything-limit = Only the first { $max } files in { $folder } are listed.
-goto-anything-no-folder = Save the file or use Find in Folder to list a folder’s files.
 folder-search-no-access = No access to { $folder }. Choose the folder to allow searching it.
 folder-access-message = Choose { $folder } to give Text³ access to its files.
 goto-anything-no-access = No access to { $folder }. Choose the folder to list its files.
@@ -644,3 +644,21 @@ count-bytes = Bytes ({ $encoding })
 count-unencodable = Some characters cannot be saved as { $encoding }.
 count-counting = Counting…
 settings-show-counts = Show the character and word count in the status bar
+view-folder-sidebar = Folder Sidebar
+file-open-folder = Open Folder…
+view-reveal-in-sidebar = Reveal Active File in Sidebar
+sidebar-refresh = Refresh
+sidebar-close = Close folder sidebar
+sidebar-name = Folder sidebar: { $folder }
+sidebar-name-empty = Folder sidebar
+sidebar-empty-title = No folder open
+sidebar-empty-body = Open a folder to see its files here.
+sidebar-loading = Loading…
+sidebar-more = { $count ->
+    [one] … and 1 more
+   *[other] … and { $count } more
+    }
+sidebar-failed = This folder could not be read: { $reason }
+sidebar-open = Open
+sidebar-open-other-pane = Open in Other Pane
+goto-anything-no-folder = Save the file or open a folder to list its files.

@@ -321,6 +321,7 @@ update-later = Mais tarde
 settings-check-updates = Verificar atualizações uma vez por dia
 settings-check-updates-detail = Consulta o github.com sobre a versão mais recente. Nada mais é enviado.
 file-local-history = Histórico local…
+menu-local-history = Histórico local
 file-clear-history = Limpar histórico local…
 history-title = Histórico local de { $name }
 history-open = Abrir
@@ -391,7 +392,6 @@ goto-anything-open = aberto
 goto-anything-scanning = Listando arquivos em { $folder }…
 goto-anything-scanned = Arquivos em { $folder }: { $count }
 goto-anything-limit = Somente os primeiros { $max } arquivos em { $folder } são listados.
-goto-anything-no-folder = Salve o arquivo ou use Localizar na pasta para listar os arquivos de uma pasta.
 folder-search-no-access = Sem acesso a { $folder }. Escolha a pasta para poder pesquisar nela.
 folder-access-message = Escolha { $folder } para dar ao Text³ acesso aos arquivos dela.
 goto-anything-no-access = Sem acesso a { $folder }. Escolha a pasta para listar os arquivos dela.
@@ -666,3 +666,21 @@ count-bytes = Bytes ({ $encoding })
 count-unencodable = Alguns caracteres não podem ser salvos como { $encoding }.
 count-counting = Contando…
 settings-show-counts = Mostrar a contagem de caracteres e palavras na barra de status
+view-folder-sidebar = Barra lateral de pasta
+file-open-folder = Abrir pasta…
+view-reveal-in-sidebar = Mostrar o arquivo ativo na barra lateral
+sidebar-refresh = Atualizar
+sidebar-close = Fechar a barra lateral de pasta
+sidebar-name = Barra lateral de pasta: { $folder }
+sidebar-name-empty = Barra lateral de pasta
+sidebar-empty-title = Nenhuma pasta aberta
+sidebar-empty-body = Abra uma pasta para ver os arquivos aqui.
+sidebar-loading = Carregando…
+sidebar-more = { $count ->
+    [one] … e mais 1
+   *[other] … e mais { $count }
+    }
+sidebar-failed = Não foi possível ler esta pasta: { $reason }
+sidebar-open = Abrir
+sidebar-open-other-pane = Abrir no outro painel
+goto-anything-no-folder = Salve o arquivo ou abra uma pasta para listar os arquivos.

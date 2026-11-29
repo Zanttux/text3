@@ -313,6 +313,7 @@ update-later = Later
 settings-check-updates = Eén keer per dag zoeken naar updates
 settings-check-updates-detail = Vraagt github.com naar de nieuwste release. Er wordt niets anders verzonden.
 file-local-history = Lokale geschiedenis…
+menu-local-history = Lokale geschiedenis
 file-clear-history = Wis lokale geschiedenis…
 history-title = Lokale geschiedenis van { $name }
 history-open = Open
@@ -377,7 +378,6 @@ goto-anything-open = open
 goto-anything-scanning = Bestanden in { $folder } worden opgesomd…
 goto-anything-scanned = Bestanden in { $folder }: { $count }
 goto-anything-limit = Alleen de eerste { $max } bestanden in { $folder } worden getoond.
-goto-anything-no-folder = Sla het bestand op of gebruik Zoek in map om de bestanden van een map te tonen.
 folder-search-no-access = Geen toegang tot { $folder }. Kies de map om erin te kunnen zoeken.
 folder-access-message = Kies { $folder } om Text³ toegang tot de bestanden te geven.
 goto-anything-no-access = Geen toegang tot { $folder }. Kies de map om de bestanden te tonen.
@@ -642,3 +642,21 @@ count-bytes = Bytes ({ $encoding })
 count-unencodable = Sommige tekens kunnen niet als { $encoding } worden opgeslagen.
 count-counting = Tellen…
 settings-show-counts = Aantal tekens en woorden tonen in de statusbalk
+view-folder-sidebar = Mapzijbalk
+file-open-folder = Map openen…
+view-reveal-in-sidebar = Actief bestand tonen in zijbalk
+sidebar-refresh = Vernieuwen
+sidebar-close = Mapzijbalk sluiten
+sidebar-name = Mapzijbalk: { $folder }
+sidebar-name-empty = Mapzijbalk
+sidebar-empty-title = Geen map geopend
+sidebar-empty-body = Open een map om de bestanden hier te zien.
+sidebar-loading = Laden…
+sidebar-more = { $count ->
+    [one] … en nog 1
+   *[other] … en nog { $count }
+    }
+sidebar-failed = De map kon niet worden gelezen: { $reason }
+sidebar-open = Openen
+sidebar-open-other-pane = Openen in het andere paneel
+goto-anything-no-folder = Sla het bestand op of open een map om de bestanden te tonen.

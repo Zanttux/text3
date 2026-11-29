@@ -313,6 +313,7 @@ update-later = Senare
 settings-check-updates = Sök efter uppdateringar en gång om dagen
 settings-check-updates-detail = Frågar github.com efter den senaste versionen. Inget annat skickas.
 file-local-history = Lokal historik…
+menu-local-history = Lokal historik
 file-clear-history = Rensa lokal historik…
 history-title = Lokal historik för { $name }
 history-open = Öppna
@@ -377,7 +378,6 @@ goto-anything-open = öppen
 goto-anything-scanning = Listar filer i { $folder }…
 goto-anything-scanned = Filer i { $folder }: { $count }
 goto-anything-limit = Bara de första { $max } filerna i { $folder } listas.
-goto-anything-no-folder = Spara filen eller använd Sök i mapp för att lista en mapps filer.
 folder-search-no-access = Ingen åtkomst till { $folder }. Välj mappen för att kunna söka i den.
 folder-access-message = Välj { $folder } för att ge Text³ åtkomst till dess filer.
 goto-anything-no-access = Ingen åtkomst till { $folder }. Välj mappen för att visa dess filer.
@@ -642,3 +642,21 @@ count-bytes = Byte ({ $encoding })
 count-unencodable = Vissa tecken kan inte sparas som { $encoding }.
 count-counting = Räknar…
 settings-show-counts = Visa antal tecken och ord i statusfältet
+view-folder-sidebar = Mappsidofält
+file-open-folder = Öppna mapp…
+view-reveal-in-sidebar = Visa aktiv fil i sidofältet
+sidebar-refresh = Uppdatera
+sidebar-close = Stäng mappsidofältet
+sidebar-name = Mappsidofält: { $folder }
+sidebar-name-empty = Mappsidofält
+sidebar-empty-title = Ingen mapp öppen
+sidebar-empty-body = Öppna en mapp för att se dess filer här.
+sidebar-loading = Läser in…
+sidebar-more = { $count ->
+    [one] … och 1 till
+   *[other] … och { $count } till
+    }
+sidebar-failed = Mappen kunde inte läsas: { $reason }
+sidebar-open = Öppna
+sidebar-open-other-pane = Öppna i den andra rutan
+goto-anything-no-folder = Spara filen eller öppna en mapp för att lista dess filer.

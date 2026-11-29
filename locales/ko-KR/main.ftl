@@ -305,6 +305,7 @@ update-later = 나중에
 settings-check-updates = 하루에 한 번 업데이트 확인
 settings-check-updates-detail = github.com에 최신 릴리스를 요청합니다. 그 외에는 아무것도 전송하지 않습니다.
 file-local-history = 로컬 기록…
+menu-local-history = 로컬 기록
 file-clear-history = 로컬 기록 지우기…
 history-title = { $name }의 로컬 기록
 history-open = 열기
@@ -363,7 +364,6 @@ goto-anything-open = 열림
 goto-anything-scanning = { $folder }의 파일을 나열하는 중…
 goto-anything-scanned = { $folder }의 파일: { $count }개
 goto-anything-limit = { $folder }의 처음 { $max }개 파일만 표시됩니다.
-goto-anything-no-folder = 파일을 저장하거나 폴더에서 찾기를 사용하면 폴더의 파일이 표시됩니다.
 folder-search-no-access = { $folder }에 접근할 수 없습니다. 검색하려면 폴더를 선택하세요.
 folder-access-message = { $folder }을(를) 선택하면 Text³가 해당 파일에 접근할 수 있습니다.
 goto-anything-no-access = { $folder }에 접근할 수 없습니다. 파일 목록을 보려면 폴더를 선택하세요.
@@ -618,3 +618,21 @@ count-bytes = 바이트 ({ $encoding })
 count-unencodable = 일부 문자는 { $encoding }(으)로 저장할 수 없습니다.
 count-counting = 세는 중…
 settings-show-counts = 상태 표시줄에 문자 및 단어 수 표시
+view-folder-sidebar = 폴더 사이드바
+file-open-folder = 폴더 열기…
+view-reveal-in-sidebar = 사이드바에서 활성 파일 표시
+sidebar-refresh = 새로 고침
+sidebar-close = 폴더 사이드바 닫기
+sidebar-name = 폴더 사이드바: { $folder }
+sidebar-name-empty = 폴더 사이드바
+sidebar-empty-title = 열린 폴더 없음
+sidebar-empty-body = 폴더를 열면 여기에 파일이 표시됩니다.
+sidebar-loading = 불러오는 중…
+sidebar-more = { $count ->
+    [one] … 외 1개
+   *[other] … 외 { $count }개
+    }
+sidebar-failed = 이 폴더를 읽을 수 없습니다: { $reason }
+sidebar-open = 열기
+sidebar-open-other-pane = 다른 창에서 열기
+goto-anything-no-folder = 파일을 저장하거나 폴더를 열면 파일 목록이 표시됩니다.

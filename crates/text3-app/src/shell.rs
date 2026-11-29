@@ -383,6 +383,8 @@ pub struct Shell {
     palette: Palette,
     /// Comparison tabs (#187), by their tab.
     compares: HashMap<TabId, Compare>,
+    /// The folder sidebar (roadmap); listed only while shown.
+    sidebar: crate::sidebar::Sidebar,
     /// The floating window with keyboard focus, this frame and the last
     /// (Close Tab is dispatched before the windows are drawn).
     floating_now: Option<Floating>,
@@ -623,7 +625,13 @@ impl Shell {
             title: String::new(),
             allow_close: false,
             find: FindBar::default(),
-            folder: Default::default(),
+            // The project folder from the last run (its store-build access
+            // comes back with the remembered bookmarks).
+            folder: {
+                let mut f = crate::folderpanel::FolderPanel::default();
+                f.root = settings.project_folder.clone().filter(|p| p.is_dir());
+                f
+            },
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
             spans: HashMap::new(),
@@ -669,6 +677,7 @@ impl Shell {
             shortcut_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
+            sidebar: crate::sidebar::Sidebar::default(),
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
@@ -1023,6 +1032,8 @@ impl Shell {
             | A::CommandPalette
             | A::GotoAnything
             | A::FindInFolder
+            | A::FolderSidebar
+            | A::OpenFolder
             | A::CheckUpdates
             | A::ClearHistory
             | A::FocusNextRegion
@@ -1035,9 +1046,12 @@ impl Shell {
     }
 
     fn copy_path(&mut self, id: TabId) {
-        let Some(path) = self.tab_path(id) else {
-            return;
-        };
+        if let Some(path) = self.tab_path(id) {
+            self.copy_path_of(&path);
+        }
+    }
+
+    fn copy_path_of(&mut self, path: &Path) {
         let text = path.to_string_lossy().into_owned();
         if arboard::Clipboard::new()
             .and_then(|mut c| c.set_text(text))
@@ -1049,9 +1063,13 @@ impl Shell {
 
     /// Show a tab's file in the system file manager.
     fn reveal(&mut self, id: TabId) {
-        let Some(path) = self.tab_path(id) else {
-            return;
-        };
+        if let Some(path) = self.tab_path(id) {
+            self.reveal_path(&path);
+        }
+    }
+
+    fn reveal_path(&mut self, path: &Path) {
+        let path = path.to_owned();
         // System programs by full path: a bare name is looked up in the
         // folder of text3.exe first on Windows (planted explorer.exe).
         use text3_platform::{SystemDir, system_program};
@@ -3001,6 +3019,149 @@ impl Shell {
     }
 
     /// The Markdown outline side panel (View › Outline).
+    /// Keep the project folder in the settings (sidebar, Find in Folder and
+    /// Go to Anything share it); saved when it changes.
+    fn sync_project_folder(&mut self) {
+        if self.folder.root.is_some() && self.folder.root != self.settings.project_folder {
+            self.settings.project_folder = self.folder.root.clone();
+            self.save_settings();
+        }
+    }
+
+    fn set_sidebar_open(&mut self, open: bool) {
+        if self.settings.sidebar_open != open {
+            self.settings.sidebar_open = open;
+            self.save_settings();
+        }
+        if open {
+            self.sidebar.focus = true;
+        } else {
+            self.focus_active();
+        }
+    }
+
+    /// File › Open Folder…: choose the project folder and show it.
+    fn open_folder(&mut self) {
+        if let Some(dir) = self.choose_folder(None, "") {
+            self.folder.root = Some(dir);
+            self.sync_project_folder();
+            self.set_sidebar_open(true);
+        }
+    }
+
+    /// The folder sidebar at the far left (roadmap: folder sidebar); nothing
+    /// is listed while it is hidden.
+    fn sidebar_panel(&mut self, ui: &mut egui::Ui) {
+        self.sync_project_folder();
+        if !self.settings.sidebar_open {
+            return;
+        }
+        let root = self.folder.root.clone().filter(|r| r.is_dir());
+        self.sidebar.tree.set_root(root.clone());
+        let no_access = root
+            .as_ref()
+            .filter(|r| (self.folder_access.denied)(r))
+            .map(|r| {
+                self.t(
+                    "goto-anything-no-access",
+                    &[("folder", folder_name(r).into())],
+                )
+            });
+        let folder = root.as_ref().map(|r| folder_name(r)).unwrap_or_default();
+        let l10n = &self.l10n;
+        let more = move |n: usize| tr(l10n, "sidebar-more", &[("count", (n as i64).into())]);
+        let failed = move |e: &str| tr(l10n, "sidebar-failed", &[("reason", e.to_owned().into())]);
+        let labels = crate::sidebar::Labels {
+            name: if root.is_some() {
+                self.t("sidebar-name", &[("folder", folder.into())])
+            } else {
+                self.t("sidebar-name-empty", &[])
+            },
+            open_folder: self.t("file-open-folder", &[]),
+            refresh: self.t("sidebar-refresh", &[]),
+            close: self.t("sidebar-close", &[]),
+            empty_title: self.t("sidebar-empty-title", &[]),
+            empty_body: self.t("sidebar-empty-body", &[]),
+            loading: self.t("sidebar-loading", &[]),
+            more: &more,
+            failed: &failed,
+            open: self.t("sidebar-open", &[]),
+            open_other_pane: self.t("sidebar-open-other-pane", &[]),
+            copy_path: self.t("file-copy-path", &[]),
+            reveal: self.t(crate::menu::REVEAL_LABEL, &[]),
+            no_access,
+        };
+        let active = self.editor().file().map(|f| f.path.clone());
+        let p = theme::palette(ui.ctx());
+        let mut event = None;
+        let focus = &mut self.focus;
+        let sidebar = &mut self.sidebar;
+        let r = egui::Panel::left("folder-sidebar")
+            .resizable(true)
+            .default_size(240.0)
+            .frame(egui::Frame::NONE.fill(p.surface))
+            .show(ui, |ui| {
+                focus.edge(ui, Region::Sidebar, Edge::Head);
+                event = sidebar.show(ui, &labels, active.as_deref());
+                focus.edge(ui, Region::Sidebar, Edge::Tail);
+            });
+        self.focus.now.layout.sidebar = true;
+        self.focus
+            .now
+            .rects
+            .push((Region::Sidebar, r.response.rect));
+        use crate::sidebar::SidebarEvent as E;
+        match event {
+            Some(E::Open(path)) => {
+                self.open(&path);
+                self.focus_active();
+            }
+            Some(E::OpenInOtherPane(path)) => {
+                if self.split.is_none() {
+                    self.split_pane(Direction::Right);
+                }
+                if let Some(split) = &mut self.split {
+                    split.focus_next();
+                }
+                self.activate_focused_pane();
+                self.open(&path);
+                self.focus_active();
+            }
+            Some(E::CopyPath(path)) => self.copy_path_of(&path),
+            Some(E::Reveal(path)) => self.reveal_path(&path),
+            Some(E::OpenFolder) => self.open_folder(),
+            Some(E::Close) => self.set_sidebar_open(false),
+            Some(E::Leave) => {
+                ui.ctx()
+                    .memory_mut(|m| m.surrender_focus(crate::sidebar::tree_id()));
+                self.focus_active();
+            }
+            None => {}
+        }
+    }
+
+    /// View › Reveal Active File in Sidebar: show the sidebar with the
+    /// active file selected (the project folder becomes the file's folder
+    /// when the file is outside it).
+    fn reveal_in_sidebar(&mut self) {
+        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
+            return;
+        };
+        let inside = self
+            .folder
+            .root
+            .as_ref()
+            .is_some_and(|r| path.starts_with(r));
+        if !inside {
+            self.folder.root = path.parent().map(Path::to_path_buf);
+            self.sync_project_folder();
+        }
+        self.set_sidebar_open(true);
+        self.sidebar.tree.set_root(self.folder.root.clone());
+        self.sidebar.tree.reveal(&path);
+        self.sidebar.scroll = true;
+    }
+
     fn outline_panel(&mut self, ui: &mut egui::Ui) {
         if !self.outline_open || !Self::is_markdown(self.editor()) || self.ws.active().viewer {
             return;
@@ -4592,6 +4753,13 @@ impl Shell {
                 // view.
                 pane.entry.filter(|_| entry != FocusEntry::First)
             }
+            Region::Sidebar => {
+                self.sidebar.focus = true;
+                self.folder
+                    .root
+                    .is_some()
+                    .then_some(crate::sidebar::tree_id())
+            }
             Region::Find | Region::Outline | Region::Folder => None,
         };
         match target {
@@ -5148,6 +5316,7 @@ impl Shell {
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::Outline => self.outline_open,
+            MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
                 Self::data_kind(ed).is_some() && self.structured.contains(&id)
             }
@@ -5408,6 +5577,19 @@ impl Shell {
                 if !text3_app::STORE {
                     self.start_update_check(ctx, true);
                 }
+                return;
+            }
+            MenuAction::FolderSidebar => {
+                let open = !self.settings.sidebar_open;
+                self.set_sidebar_open(open);
+                return;
+            }
+            MenuAction::OpenFolder => {
+                self.open_folder();
+                return;
+            }
+            MenuAction::RevealInSidebar => {
+                self.reveal_in_sidebar();
                 return;
             }
             MenuAction::FindInFolder => {
@@ -7082,6 +7264,7 @@ impl eframe::App for Shell {
         }
 
         let p = theme::palette(&ctx);
+        self.sidebar_panel(ui);
         egui::Panel::top("tabs")
             .frame(egui::Frame::NONE.fill(p.surface))
             .show(ui, |ui| self.tab_bar(ui, &ctx));
@@ -8604,5 +8787,188 @@ mod floating_tests {
         s.dispatch(MenuAction::CompareTabs, &ctx);
         assert!(s.palette.open);
         assert_eq!(s.palette.mode, crate::palette::Mode::CompareWith);
+    }
+}
+
+#[cfg(test)]
+mod sidebar_tests {
+    use super::*;
+    use egui::accesskit::Role;
+
+    fn key(k: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    struct H {
+        s: Shell,
+        ctx: egui::Context,
+        t: f64,
+    }
+
+    impl H {
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::accesskit::TreeUpdate {
+            self.t += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 600.0),
+                )),
+                time: Some(self.t),
+                events,
+                ..Default::default()
+            };
+            let s = &mut self.s;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                s.sidebar_panel(ui);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        /// Frames until the listings are in.
+        fn settle(&mut self) -> egui::accesskit::TreeUpdate {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                self.frame(Vec::new());
+                let busy = self
+                    .s
+                    .sidebar
+                    .tree
+                    .dirs
+                    .values()
+                    .any(|d| matches!(d, text3_app::foldertree::Dir::Loading { .. }));
+                if !busy {
+                    return self.frame(Vec::new());
+                }
+                assert!(std::time::Instant::now() < deadline, "listing");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }
+    }
+
+    fn item<'a>(
+        u: &'a egui::accesskit::TreeUpdate,
+        name: &str,
+    ) -> Option<&'a egui::accesskit::Node> {
+        u.nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(name))
+            .map(|(_, n)| n)
+    }
+
+    /// The sidebar is a tree with named items (level, expanded, selected),
+    /// driven from the keyboard; Enter opens a file, Escape leaves.
+    #[test]
+    fn keyboard_and_accessibility() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("src")).unwrap();
+        std::fs::write(d.path().join("src/main.rs"), "fn main() {}\n").unwrap();
+        std::fs::write(d.path().join("README.md"), "# hi\n").unwrap();
+        let settings = Settings {
+            sidebar_open: true,
+            project_folder: Some(d.path().to_path_buf()),
+            ..Settings::default()
+        };
+        let s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            settings,
+            None,
+        );
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut h = H { s, ctx, t: 0.0 };
+        let u = h.settle();
+        let tree = u
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Tree)
+            .map(|(_, n)| n)
+            .expect("a tree");
+        let folder = d.path().file_name().unwrap().to_string_lossy().into_owned();
+        assert_eq!(
+            tree.label(),
+            Some(format!("Folder sidebar: {folder}").as_str())
+        );
+        let src = item(&u, "src").expect("src row");
+        assert_eq!(src.level(), Some(1));
+        assert_eq!(src.is_expanded(), Some(false));
+        assert!(item(&u, "README.md").is_some());
+        // Focus the tree: the first row (src) is selected.
+        h.s.sidebar.focus = true;
+        h.frame(Vec::new());
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "src").unwrap().is_selected(), Some(true));
+        // Right expands src; then its child is one level deeper.
+        h.frame(vec![key(egui::Key::ArrowRight)]);
+        let u = h.settle();
+        assert_eq!(item(&u, "src").unwrap().is_expanded(), Some(true));
+        assert_eq!(item(&u, "main.rs").unwrap().level(), Some(2));
+        // Right again goes to the first child, Left back to the parent.
+        h.frame(vec![key(egui::Key::ArrowRight)]);
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "main.rs").unwrap().is_selected(), Some(true));
+        h.frame(vec![key(egui::Key::ArrowLeft)]);
+        let u = h.frame(Vec::new());
+        assert_eq!(item(&u, "src").unwrap().is_selected(), Some(true));
+        // Down twice: README.md (after main.rs); Enter opens it.
+        h.frame(vec![key(egui::Key::ArrowDown)]);
+        h.frame(vec![key(egui::Key::ArrowDown)]);
+        h.frame(vec![key(egui::Key::Enter)]);
+        assert!(
+            h.s.editor()
+                .file()
+                .is_some_and(|f| f.path.ends_with("README.md")),
+            "Enter opens the file"
+        );
+        // Escape from the tree goes back to the editor, the sidebar stays.
+        h.s.sidebar.focus = true;
+        h.frame(Vec::new());
+        h.frame(vec![key(egui::Key::Escape)]);
+        assert!(h.s.settings.sidebar_open);
+        assert_ne!(
+            h.ctx.memory(|m| m.focused()),
+            Some(crate::sidebar::tree_id())
+        );
+    }
+
+    /// Without a folder: the empty state with Open Folder… (no listing).
+    #[test]
+    fn empty_state() {
+        let settings = Settings {
+            sidebar_open: true,
+            ..Settings::default()
+        };
+        let s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            settings,
+            None,
+        );
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut h = H { s, ctx, t: 0.0 };
+        h.frame(Vec::new());
+        let u = h.frame(Vec::new());
+        let has = |text: &str| {
+            u.nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some(text) || n.value() == Some(text))
+        };
+        assert!(has("No folder open"));
+        assert!(has("Open Folder…"));
+        assert!(h.s.sidebar.tree.dirs.is_empty());
     }
 }

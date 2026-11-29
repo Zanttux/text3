@@ -305,6 +305,7 @@ update-later = 稍後
 settings-check-updates = 每天檢查一次更新項目
 settings-check-updates-detail = 向 github.com 查詢最新版本。不會傳送其他任何資訊。
 file-local-history = 本機歷史記錄…
+menu-local-history = 本機歷史記錄
 file-clear-history = 清除本機歷史記錄…
 history-title = { $name } 的本機歷史記錄
 history-open = 打開
@@ -363,7 +364,6 @@ goto-anything-open = 已開啟
 goto-anything-scanning = 正在列出 { $folder } 中的檔案…
 goto-anything-scanned = { $folder } 中的檔案：{ $count }
 goto-anything-limit = 僅列出 { $folder } 中的前 { $max } 個檔案。
-goto-anything-no-folder = 儲存檔案或使用「在檔案夾中尋找」以列出檔案夾中的檔案。
 folder-search-no-access = 無法存取 { $folder }。選擇該資料夾以便在其中搜尋。
 folder-access-message = 選擇 { $folder }，讓 Text³ 可以存取其中的檔案。
 goto-anything-no-access = 無法存取 { $folder }。選擇該資料夾以列出其中的檔案。
@@ -618,3 +618,21 @@ count-bytes = 位元組 ({ $encoding })
 count-unencodable = 部分字元無法以 { $encoding } 儲存。
 count-counting = 正在計算…
 settings-show-counts = 在狀態列顯示字元數與字詞數
+view-folder-sidebar = 資料夾側邊欄
+file-open-folder = 開啟資料夾…
+view-reveal-in-sidebar = 在側邊欄中顯示目前檔案
+sidebar-refresh = 重新整理
+sidebar-close = 關閉資料夾側邊欄
+sidebar-name = 資料夾側邊欄：{ $folder }
+sidebar-name-empty = 資料夾側邊欄
+sidebar-empty-title = 未開啟資料夾
+sidebar-empty-body = 開啟資料夾即可在此檢視其中的檔案。
+sidebar-loading = 正在載入…
+sidebar-more = { $count ->
+    [one] … 還有 1 項
+   *[other] … 還有 { $count } 項
+    }
+sidebar-failed = 無法讀取此資料夾：{ $reason }
+sidebar-open = 開啟
+sidebar-open-other-pane = 在另一窗格中開啟
+goto-anything-no-folder = 儲存檔案或開啟資料夾以列出其中的檔案。

@@ -22,6 +22,7 @@ mod pagekeys;
 mod palette;
 mod preview;
 mod shell;
+mod sidebar;
 mod structured;
 mod theme;
 mod themes;

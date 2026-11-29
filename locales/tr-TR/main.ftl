@@ -313,6 +313,7 @@ update-later = Daha Sonra
 settings-check-updates = Güncellemeleri günde bir kez denetle
 settings-check-updates-detail = En son sürümü github.com'a sorar. Başka hiçbir şey gönderilmez.
 file-local-history = Yerel Geçmiş…
+menu-local-history = Yerel Geçmiş
 file-clear-history = Yerel Geçmişi Temizle…
 history-title = { $name } dosyasının yerel geçmişi
 history-open = Aç
@@ -377,7 +378,6 @@ goto-anything-open = açık
 goto-anything-scanning = { $folder } içindeki dosyalar listeleniyor…
 goto-anything-scanned = { $folder } içindeki dosyalar: { $count }
 goto-anything-limit = { $folder } içindeki yalnızca ilk { $max } dosya listelenir.
-goto-anything-no-folder = Bir klasörün dosyalarını listelemek için dosyayı kaydedin veya Klasörde Bul’u kullanın.
 folder-search-no-access = { $folder } klasörüne erişim yok. Arama yapmak için klasörü seçin.
 folder-access-message = Text³’ün dosyalarına erişebilmesi için { $folder } klasörünü seçin.
 goto-anything-no-access = { $folder } klasörüne erişim yok. Dosyalarını listelemek için klasörü seçin.
@@ -642,3 +642,21 @@ count-bytes = Bayt ({ $encoding })
 count-unencodable = Bazı karakterler { $encoding } olarak kaydedilemez.
 count-counting = Sayılıyor…
 settings-show-counts = Durum çubuğunda karakter ve sözcük sayısını göster
+view-folder-sidebar = Klasör Kenar Çubuğu
+file-open-folder = Klasör Aç…
+view-reveal-in-sidebar = Etkin Dosyayı Kenar Çubuğunda Göster
+sidebar-refresh = Yenile
+sidebar-close = Klasör kenar çubuğunu kapat
+sidebar-name = Klasör kenar çubuğu: { $folder }
+sidebar-name-empty = Klasör kenar çubuğu
+sidebar-empty-title = Açık klasör yok
+sidebar-empty-body = Dosyalarını burada görmek için bir klasör açın.
+sidebar-loading = Yükleniyor…
+sidebar-more = { $count ->
+    [one] … ve 1 tane daha
+   *[other] … ve { $count } tane daha
+    }
+sidebar-failed = Bu klasör okunamadı: { $reason }
+sidebar-open = Aç
+sidebar-open-other-pane = Diğer Bölmede Aç
+goto-anything-no-folder = Dosyalarını listelemek için dosyayı kaydedin veya bir klasör açın.
