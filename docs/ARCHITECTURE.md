@@ -21,6 +21,17 @@ added when a slice needs them.
 - text3-ui: rendering, accessibility, platform adapters.
 - text3-cli: open paths, diff, new instance; later tail.
 
+## Spell check
+Engines from the system, nothing bundled (`text3_app::spell`):
+macOS NSSpellChecker through audited shims in text3-platform (main thread
+only: the shell checks visible lines in batches with a 4 ms budget per
+frame); Linux Hunspell `.aff`/`.dic` files in /usr/share/hunspell or
+/usr/share/myspell, read by the pure-Rust `spellbook` crate (MPL-2.0) on a
+background thread; Windows ISpellChecker (COM) is planned. A Linux
+Flatpak would not see /usr/share/hunspell and would need the dictionaries
+as an extension. The engine is loaded only once a checked tab is shown,
+after start-up; answers are cached per word.
+
 ## Invariants
 Document revision increases on edits. Every mutation is a transaction with inverse or undo snapshot. Background tasks receive immutable snapshots and revision IDs; stale results discarded. UI thread never performs unbounded disk I/O or parsing. Use bounded queues and cancellation. Explicit byte/char/grapheme coordinate types; no unchecked indexing. Source text remains authoritative for every Smart View.
 

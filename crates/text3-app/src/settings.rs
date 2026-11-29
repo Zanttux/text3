@@ -124,6 +124,9 @@ pub struct Settings {
     pub project_folder: Option<PathBuf>,
     /// The folder sidebar is shown.
     pub sidebar_open: bool,
+    /// Spell check language as the engine names it ("en_US", "fi");
+    /// `None` matches the interface language.
+    pub spelling_language: Option<String>,
 }
 
 impl Default for Settings {
@@ -147,6 +150,7 @@ impl Default for Settings {
             default_apps_asked: false,
             project_folder: None,
             sidebar_open: false,
+            spelling_language: None,
         }
     }
 }
@@ -214,6 +218,9 @@ impl Settings {
         if self.sidebar_open {
             out.push_str("sidebar_open=true\n");
         }
+        if let Some(l) = &self.spelling_language {
+            out.push_str(&format!("spelling_language={l}\n"));
+        }
         out.push_str(&self.keymap.encode());
         out
     }
@@ -273,6 +280,9 @@ impl Settings {
                     s.project_folder = Some(PathBuf::from(v))
                 }
                 "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
+                "spelling_language" if !v.is_empty() && v.len() <= 35 => {
+                    s.spelling_language = Some(v.to_owned())
+                }
                 other => {
                     s.keymap.read_line(other, v);
                 }
@@ -422,6 +432,7 @@ mod tests {
             default_apps_asked: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
+            spelling_language: Some("en_GB".into()),
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {

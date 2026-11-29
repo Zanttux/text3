@@ -1,0 +1,529 @@
+//! Spell check in the shell (roadmap "Should"): which tabs are checked,
+//! the engine (loaded only once a checked tab is shown), the visible lines'
+//! misspellings with a time limit per frame, the right-click suggestions,
+//! Next/Previous Spelling Error and the Check Spelling toggle.
+
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+use std::sync::mpsc::Receiver;
+use std::time::{Duration, Instant};
+
+use eframe::egui;
+use text3_app::Editor;
+use text3_app::spell::{self, Cache, Engine, Personal};
+use text3_app::workspace::TabId;
+use text3_core::Revision;
+
+use super::Shell;
+use crate::view::{SpellAction, SpellMenu};
+
+/// Engine time per frame for the visible lines.
+const BUDGET: Duration = Duration::from_millis(4);
+/// Lines checked above and below the visible ones.
+const MARGIN: usize = 20;
+/// Seconds after start before the engine is first loaded (keeps the
+/// first frames free of it).
+const WARM_UP: f64 = 0.5;
+
+type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
+
+#[derive(Default)]
+pub(super) struct SpellState {
+    /// Check Spelling turned on or off for a tab (else the default by
+    /// file type).
+    pub on: HashMap<TabId, bool>,
+    engine: Option<(String, Box<dyn Engine + Send>)>,
+    loading: Option<(String, Receiver<Loaded>)>,
+    /// The language whose engine could not be made, and why.
+    failed: Option<(String, String)>,
+    cache: Cache,
+    personal: Option<Personal>,
+    /// Ignore in This Document (this session only).
+    pub ignored: HashMap<TabId, HashSet<String>>,
+    md_skips: HashMap<TabId, (Revision, usize, Vec<Range<usize>>)>,
+    /// Per tab: (revision, caret) last frame and the revision when the
+    /// caret last moved without an edit; while they differ the user is
+    /// typing, and the word at the caret is not underlined yet.
+    nav: HashMap<TabId, (Revision, usize, Revision)>,
+    suggest: Option<(String, Vec<String>)>,
+    /// The languages the engine offers, listed in Settings.
+    pub langs: Option<Vec<String>>,
+}
+
+impl std::fmt::Debug for SpellState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SpellState")
+    }
+}
+
+impl Shell {
+    /// Markdown and plain text are checked by default; code and data not.
+    fn spell_default(ed: &Editor) -> bool {
+        let Some(file) = ed.file() else {
+            return true; // untitled
+        };
+        let ext = file
+            .path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase);
+        matches!(
+            ext.as_deref(),
+            Some("md" | "markdown" | "mdown" | "mkd" | "txt" | "text")
+        )
+    }
+
+    pub(super) fn spell_enabled(&self, id: TabId) -> bool {
+        if let Some(on) = self.spell.on.get(&id) {
+            return *on;
+        }
+        self.ws
+            .position(id)
+            .map(|i| &self.ws.tabs()[i])
+            .is_some_and(|t| !t.viewer && Self::spell_default(&t.editor))
+    }
+
+    /// The engine language: the setting, else the interface language.
+    pub(super) fn spell_languages(&mut self) -> &[String] {
+        self.spell
+            .langs
+            .get_or_insert_with(spell::available_languages)
+    }
+
+    fn spell_language(&mut self) -> Option<String> {
+        if let Some(l) = self.settings.spelling_language.clone() {
+            return Some(l);
+        }
+        let locale = self.l10n.locale();
+        let avail = self.spell_languages().to_vec();
+        spell::match_language(&locale, &avail)
+    }
+
+    /// Whether the engine for the current language is ready; starts
+    /// loading it otherwise. `wait` blocks for a dictionary being loaded
+    /// (an explicit command).
+    fn spell_ready(&mut self, ctx: &egui::Context, wait: bool) -> bool {
+        let Some(lang) = self.spell_language() else {
+            return false;
+        };
+        if self.spell.engine.as_ref().is_some_and(|(l, _)| *l == lang) {
+            return true;
+        }
+        if self.spell.failed.as_ref().is_some_and(|(l, _)| *l == lang) {
+            return false;
+        }
+        if let Some((l, rx)) = &self.spell.loading {
+            if *l == lang {
+                let got = if wait {
+                    rx.recv().ok()
+                } else {
+                    rx.try_recv().ok()
+                };
+                if let Some((l, result)) = got {
+                    self.spell.loading = None;
+                    self.spell.cache.clear();
+                    match result {
+                        Ok(e) => {
+                            self.spell.engine = Some((l, e));
+                            return true;
+                        }
+                        Err(why) => self.spell.failed = Some((l, why)),
+                    }
+                }
+                return false;
+            }
+            self.spell.loading = None;
+        }
+        if !wait && ctx.input(|i| i.time) < WARM_UP {
+            ctx.request_repaint_after(Duration::from_secs_f64(WARM_UP));
+            return false;
+        }
+        if cfg!(target_os = "macos") {
+            // NSSpellChecker: made here, used on this (the main) thread.
+            match spell::engine_for(&lang) {
+                Ok(e) => {
+                    self.spell.cache.clear();
+                    self.spell.engine = Some((lang, e));
+                    return true;
+                }
+                Err(why) => {
+                    self.spell.failed = Some((lang, why));
+                    return false;
+                }
+            }
+        }
+        // A Hunspell dictionary takes a moment to read: in the background.
+        let (tx, rx) = std::sync::mpsc::channel();
+        let wake = ctx.clone();
+        let l = lang.clone();
+        let spawned = std::thread::Builder::new()
+            .name("text3-spell".into())
+            .spawn(move || {
+                let r = spell::engine_for(&l);
+                let _ = tx.send((l, r));
+                wake.request_repaint();
+            });
+        if spawned.is_ok() {
+            self.spell.loading = Some((lang, rx));
+        }
+        if wait {
+            self.spell_ready(ctx, true)
+        } else {
+            false
+        }
+    }
+
+    fn personal(&mut self) -> &mut Personal {
+        let dir = self.settings_dir.clone();
+        self.spell
+            .personal
+            .get_or_insert_with(|| Personal::load(dir.as_deref()))
+    }
+
+    /// Whether `word` is spelled right, from the cache, the user's words
+    /// or the engine (when `budget` allows; `None` when it does not).
+    fn spell_ok(&mut self, id: TabId, word: &str, budget: Option<Instant>) -> Option<bool> {
+        if self
+            .spell
+            .ignored
+            .get(&id)
+            .is_some_and(|s| s.contains(word))
+            || self.personal().contains(word)
+        {
+            return Some(true);
+        }
+        if let Some(ok) = self.spell.cache.get(word) {
+            return Some(ok);
+        }
+        if budget.is_some_and(|deadline| Instant::now() > deadline) {
+            return None;
+        }
+        let (_, engine) = self.spell.engine.as_mut()?;
+        let ok = engine.check(word);
+        self.spell.cache.put(word, ok);
+        Some(ok)
+    }
+
+    /// Non-prose ranges of a Markdown tab up to `line` (cached).
+    fn md_skips(&mut self, id: TabId, line: usize) -> Vec<Range<usize>> {
+        let Some(i) = self.ws.position(id) else {
+            return Vec::new();
+        };
+        let ed = &self.ws.tabs()[i].editor;
+        if !Self::is_markdown(ed) {
+            return Vec::new();
+        }
+        let rev = ed.document().revision();
+        if let Some((r, upto, skips)) = self.spell.md_skips.get(&id)
+            && *r == rev
+            && *upto >= line
+        {
+            return skips.clone();
+        }
+        let skips = spell::markdown_skips(ed.document().rope(), line);
+        self.spell.md_skips.insert(id, (rev, line, skips.clone()));
+        skips
+    }
+
+    /// The misspelled words of `lines` (± a margin) of tab `id`, and the
+    /// right-click menu for one at the caret.
+    pub(super) fn spell_view(
+        &mut self,
+        ctx: &egui::Context,
+        id: TabId,
+        lines: Range<usize>,
+    ) -> (Vec<Range<usize>>, Option<SpellMenu>) {
+        if !self.spell_enabled(id) || !self.spell_ready(ctx, false) {
+            return (Vec::new(), None);
+        }
+        let Some(i) = self.ws.position(id) else {
+            return (Vec::new(), None);
+        };
+        let (rev, caret, n_lines) = {
+            let ed = &self.ws.tabs()[i].editor;
+            (
+                ed.document().revision(),
+                ed.selections().primary().head,
+                ed.document().rope().len_lines(),
+            )
+        };
+        // Typing: the caret moved together with an edit.
+        let typing = {
+            let e = self.spell.nav.entry(id).or_insert((rev, caret, rev));
+            if e.0 == rev && e.1 != caret {
+                e.2 = rev; // moved without editing
+            }
+            e.0 = rev;
+            e.1 = caret;
+            e.2 != rev
+        };
+        let from = lines.start.saturating_sub(MARGIN);
+        let to = (lines.end + MARGIN).min(n_lines);
+        let skips = self.md_skips(id, to);
+        let deadline = Instant::now() + BUDGET;
+        let mut out = Vec::new();
+        let mut pending = false;
+        for l in from..to {
+            let (start, text) = {
+                let rope = self.ws.tabs()[i].editor.document().rope();
+                let start = rope.line_to_char(l);
+                let text: String = rope
+                    .line(l)
+                    .chars()
+                    .filter(|c| *c != '\n' && *c != '\r')
+                    .collect();
+                (start, text)
+            };
+            let chars: Vec<char> = text.chars().collect();
+            for r in spell::words(&text) {
+                let abs = start + r.start..start + r.end;
+                if spell::skipped(&skips, &abs) {
+                    continue;
+                }
+                let word: String = chars[r].iter().collect();
+                match self.spell_ok(id, &word, Some(deadline)) {
+                    Some(true) => {}
+                    Some(false) => out.push(abs),
+                    None => pending = true,
+                }
+            }
+        }
+        if pending {
+            ctx.request_repaint();
+        }
+        let at_caret = out
+            .iter()
+            .find(|r| r.start <= caret && caret <= r.end)
+            .cloned();
+        // The menu's suggestions, only while a menu is open.
+        let menu = at_caret.clone().and_then(|r| {
+            if !egui::Popup::is_any_open(ctx) {
+                return None;
+            }
+            let word: String = self.ws.tabs()[i]
+                .editor
+                .document()
+                .rope()
+                .slice(r.clone())
+                .into();
+            let suggestions = match &self.spell.suggest {
+                Some((w, s)) if *w == word => s.clone(),
+                _ => {
+                    let mut s = self
+                        .spell
+                        .engine
+                        .as_mut()
+                        .map(|(_, e)| e.suggest(&word))
+                        .unwrap_or_default();
+                    s.truncate(5);
+                    self.spell.suggest = Some((word.clone(), s.clone()));
+                    s
+                }
+            };
+            Some(SpellMenu {
+                range: r,
+                word,
+                suggestions,
+                no_suggestions: self.t("spell-no-suggestions", &[]),
+                add: self.t("spell-add", &[]),
+                ignore: self.t("spell-ignore", &[]),
+            })
+        });
+        if typing && let Some(r) = &at_caret {
+            out.retain(|x| x != r);
+        }
+        (out, menu)
+    }
+
+    /// Act on Add to Dictionary / Ignore in This Document.
+    pub(super) fn spell_action(&mut self, id: TabId, action: SpellAction) {
+        match action {
+            SpellAction::Add(word) => {
+                if let Some((_, e)) = self.spell.engine.as_mut() {
+                    e.learn(&word);
+                }
+                if let Err(e) = self.personal().add(&word) {
+                    self.status = Some((e.to_string(), true));
+                }
+            }
+            SpellAction::Ignore(word) => {
+                self.spell.ignored.entry(id).or_default().insert(word);
+            }
+        }
+    }
+
+    /// Check Spelling for the active tab, on or off; say so when there is
+    /// no engine.
+    pub(super) fn toggle_spelling(&mut self, ctx: &egui::Context) {
+        let id = self.ws.active().id;
+        let on = !self.spell_enabled(id);
+        self.spell.on.insert(id, on);
+        if on && !self.spell_ready(ctx, true) {
+            self.toggle_spelling_message();
+        }
+    }
+
+    /// Move to the next (or previous) misspelled word, wrapping around, and
+    /// read it out with its suggestions.
+    pub(super) fn next_spelling_error(&mut self, ctx: &egui::Context, forward: bool) {
+        let id = self.ws.active().id;
+        if !self.spell_ready(ctx, true) {
+            self.toggle_spelling_message();
+            return;
+        }
+        let (caret, n_lines) = {
+            let ed = self.editor();
+            (
+                ed.selections().primary().range(),
+                ed.document().rope().len_lines(),
+            )
+        };
+        let skips = self.md_skips(id, n_lines);
+        let caret_line = self.editor().document().rope().char_to_line(caret.start);
+        let deadline = Instant::now() + Duration::from_millis(300);
+        // Lines in search order, starting with the caret's line.
+        let order: Vec<usize> = if forward {
+            (caret_line..n_lines).chain(0..=caret_line).collect()
+        } else {
+            (0..=caret_line)
+                .rev()
+                .chain((caret_line..n_lines).rev())
+                .collect()
+        };
+        for (k, l) in order.into_iter().enumerate() {
+            if Instant::now() > deadline {
+                break;
+            }
+            let (start, text) = {
+                let rope = self.editor().document().rope();
+                let text: String = rope
+                    .line(l)
+                    .chars()
+                    .filter(|c| *c != '\n' && *c != '\r')
+                    .collect();
+                (rope.line_to_char(l), text)
+            };
+            let chars: Vec<char> = text.chars().collect();
+            let mut words: Vec<Range<usize>> = spell::words(&text);
+            if !forward {
+                words.reverse();
+            }
+            for r in words {
+                let abs = start + r.start..start + r.end;
+                // On the caret's own line (first visit) only words after
+                // (before) the selection; the wrapped second visit takes all.
+                let first_visit = k == 0;
+                if first_visit
+                    && ((forward && abs.start < caret.end) || (!forward && abs.end > caret.start))
+                {
+                    continue;
+                }
+                if spell::skipped(&skips, &abs) {
+                    continue;
+                }
+                let word: String = chars[r].iter().collect();
+                if self.spell_ok(id, &word, None) == Some(false) {
+                    self.editor_mut().select(abs.clone());
+                    self.active_view(id).reveal();
+                    let mut sugg = self
+                        .spell
+                        .engine
+                        .as_mut()
+                        .map(|(_, e)| e.suggest(&word))
+                        .unwrap_or_default();
+                    sugg.truncate(3);
+                    let msg = if sugg.is_empty() {
+                        self.t("spell-misspelled-no-suggestions", &[("word", word.into())])
+                    } else {
+                        self.t(
+                            "spell-misspelled",
+                            &[
+                                ("word", word.into()),
+                                ("suggestions", sugg.join(", ").into()),
+                            ],
+                        )
+                    };
+                    self.status = Some((msg, false));
+                    return;
+                }
+            }
+        }
+        self.status = Some((self.t("spell-no-errors", &[]), false));
+    }
+
+    fn toggle_spelling_message(&mut self) {
+        let msg = if cfg!(any(windows, target_os = "macos")) {
+            self.t("spell-unavailable", &[])
+        } else {
+            self.t("spell-needs-dictionary", &[])
+        };
+        self.status = Some((msg, true));
+    }
+}
+
+#[cfg(test)]
+impl Shell {
+    /// Use `engine` for `lang` (tests).
+    pub(super) fn set_spell_engine(&mut self, lang: &str, engine: Box<dyn Engine + Send>) {
+        self.settings.spelling_language = Some(lang.to_owned());
+        self.spell.engine = Some((lang.to_owned(), engine));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use text3_app::settings::Settings;
+    use text3_app::workspace::Workspace;
+    use text3_i18n::Localizer;
+
+    /// Knows a fixed word list.
+    struct Words(Vec<&'static str>);
+    impl Engine for Words {
+        fn check(&mut self, w: &str) -> bool {
+            self.0.iter().any(|x| x.eq_ignore_ascii_case(w))
+        }
+        fn suggest(&mut self, _w: &str) -> Vec<String> {
+            vec!["wrong".into()]
+        }
+    }
+
+    fn shell(text: &str) -> Shell {
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, text);
+        s.editor_mut().select(0..0);
+        s.set_spell_engine("en_US", Box::new(Words(vec!["this", "is", "text", "more"])));
+        s
+    }
+
+    #[test]
+    fn misspellings_next_error_and_ignore() {
+        let ctx = egui::Context::default();
+        let mut s = shell("This is wrnog text\nmore `cdoe`\n");
+        let id = s.ws.active().id;
+        assert!(s.spell_enabled(id), "untitled tabs are checked");
+        let (bad, _) = s.spell_view(&ctx, id, 0..2);
+        // An untitled tab is not Markdown, so "cdoe" in backticks counts.
+        assert_eq!(bad, [8..13, 25..29]);
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), 8..13);
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "Misspelled: wrnog. Suggestions: wrong."
+        );
+        s.spell_action(id, SpellAction::Ignore("wrnog".into()));
+        let (bad, _) = s.spell_view(&ctx, id, 0..2);
+        assert_eq!(bad, vec![25..29]);
+        s.toggle_spelling(&ctx);
+        assert!(!s.spell_enabled(id));
+        assert!(s.spell_view(&ctx, id, 0..2).0.is_empty());
+    }
+}
