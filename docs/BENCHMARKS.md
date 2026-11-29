@@ -81,8 +81,44 @@ Budgets missed, and why:
   Getting RSS under 100 MiB would mean dropping a swapchain buffer or the
   GPU renderer; not done.
 
-Not measured locally: Windows and Linux (no machines in this session);
-typing latency; 10 GB log mode.
+Not measured locally at the time: Windows and Linux (Linux comparison
+below, 2026-11-30); typing latency; 10 GB log mode.
+
+## Linux: Text³ and other editors (2026-11-30)
+Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` in the Linux
+test VM (docs/TESTING.md "Virtual machines"): Ubuntu 24.04 ARM64, kernel
+6.8, 4 vCPU, 8 GB, UTM on an Apple M5, under Xvfb (1280×900, software
+rendering, no GPU) with openbox. Text³ 0.2.2 release build of main after
+batch 3 (#267). Every app is started the same way with a 2000-line text
+file, a fresh scratch HOME/XDG profile and its own D-Bus session; one
+discarded warm-up launch, rounds alternate the order. Window = spawn to
+the first viewable window naming the file (X server polled every 1 ms).
+Idle RSS = the editor's processes summed after 5 s idle. Size: Text³ is
+its single binary; the others are the package's own Installed-Size
+without the GTK/Qt/KDE libraries they load from the system, so sizes are
+not like for like. Raw data: bench/results/2026-11-30-compare-linux-vm.json.
+
+| Editor | Version | First window, median / p95 | Idle RSS | Size |
+|---|---|---|---|---|
+| Text³ | 0.2.2 | 183 / 315 ms | 189 MiB | 55.3 MiB (binary) |
+| Geany | 2.0 | 268 / 300 ms | 75 MiB | 3.9 MiB (+ GTK) |
+| Mousepad | 0.6.1 | 296 / 344 ms | 118 MiB | 2.0 MiB (+ GTK) |
+| gedit | 46.2 | 317 / 586 ms | 154 MiB | 1.7 MiB (+ GTK) |
+| Kate | 23.08.5 | 420 / 584 ms | 117 MiB | 8.9 MiB (+ Qt/KDE) |
+| GNOME Text Editor | 46.3 | 556 / 804 ms | 349 MiB | 1.5 MiB (+ GTK) |
+
+Reading: Text³ shows its window first (median), with a wider spread than
+Geany and Mousepad (p95 315 ms). Its memory is the second highest:
+189 MiB under software rendering, against 108 MiB idle RSS on macOS with
+Metal. A breakdown of one Text³ process with a small file
+(`/proc/<pid>/smaps_rollup`, 6 s after start): RSS 171 MB, of which
+anonymous (Text³'s own heap, font atlas and the rasteriser's buffers)
+52 MB and file-backed 83 MB PSS: shared libraries, mostly Mesa's software
+rasteriser (libLLVM) and the ten Vulkan drivers the loader opens when it
+looks for a device. With a GPU driver those pages are not llvmpipe's, and
+other apps on the desktop share them; the GTK editors' RSS likewise
+counts the GTK and GL libraries they map. A VM under Xvfb is not a desktop with a GPU; compare these numbers
+with each other, not with the Mac table. Windows comparison: not run.
 
 ## Earlier informal observations
 Single runs, not baselines:
