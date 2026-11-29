@@ -549,6 +549,7 @@ view-focus-next-region = Gå til neste område
 view-focus-prev-region = Gå til forrige område
 status-pane-limit = Grensen for ruter er nådd (høyst { $max }).
 a11y-csv-grid = CSV-tabell
+a11y-log-lines = Logglinjer
 a11y-grid-cell = Rad { $row }, kolonne { $column }: { $name }
 a11y-grid-cell-plain = Rad { $row }, kolonne { $column }
 a11y-grid-column-header = Overskrift for kolonne { $column }

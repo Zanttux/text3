@@ -525,6 +525,7 @@ view-focus-next-region = 다음 영역으로 포커스
 view-focus-prev-region = 이전 영역으로 포커스
 status-pane-limit = 창 개수 한도에 도달했습니다(최대 { $max }개).
 a11y-csv-grid = CSV 표
+a11y-log-lines = 로그 줄
 a11y-grid-cell = { $row }행, { $column }열: { $name }
 a11y-grid-cell-plain = { $row }행, { $column }열
 a11y-grid-column-header = { $column }열 머리글

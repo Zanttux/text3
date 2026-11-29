@@ -597,6 +597,7 @@ view-focus-next-region = Přejít na další oblast
 view-focus-prev-region = Přejít na předchozí oblast
 status-pane-limit = Bylo dosaženo limitu podoken (nejvýše { $max }).
 a11y-csv-grid = Tabulka CSV
+a11y-log-lines = Řádky protokolu
 a11y-grid-cell = Řádek { $row }, sloupec { $column }: { $name }
 a11y-grid-cell-plain = Řádek { $row }, sloupec { $column }
 a11y-grid-column-header = Záhlaví sloupce { $column }

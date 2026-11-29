@@ -549,6 +549,7 @@ view-focus-next-region = Επόμενη περιοχή
 view-focus-prev-region = Προηγούμενη περιοχή
 status-pane-limit = Έχει επιτευχθεί το όριο τμημάτων (έως { $max }).
 a11y-csv-grid = Πίνακας CSV
+a11y-log-lines = Γραμμές αρχείου καταγραφής
 a11y-grid-cell = Γραμμή { $row }, στήλη { $column }: { $name }
 a11y-grid-cell-plain = Γραμμή { $row }, στήλη { $column }
 a11y-grid-column-header = Κεφαλίδα στήλης { $column }

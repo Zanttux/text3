@@ -31,6 +31,16 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Page keys in the views without a caret (#216): log viewer, CSV grid,
+  data tree, Markdown preview (`pagekeys.rs`; document edges use the
+  editor's platform split). G1 designer review: approve with changes,
+  all six required changes done: the log line area is a Tab/F6 stop
+  ("Log lines", 26 locales, machine translations D24) and the filter
+  field keeps its own edge keys; grid edge keys follow the grid
+  convention; the tree is included; paging the preview survives the
+  caret sync (regression test); one key predicate; AccessKit test for the
+  new stop. Tests: headless log and preview paging, grid and tree key
+  logic. macOS only; Windows/Linux Ctrl mapping via the shared predicate.
 - Previous name removed from everything users read (#232, D32): README,
   website, privacy note, changelog and docs no longer name it;
   docs/REBRAND.md became docs/COMPATIBILITY.md (only the identifiers
@@ -44,9 +54,6 @@ are cross-platform verification and release readiness.
   choices (2026-11-29): the old GitHub releases v0.1.0–v0.2.1 were
   deleted (their tags stay, so they can be rebuilt); issue/PR texts and
   commit messages stay as they are, and new ones never use the old name.
-- #216 (Page keys in read-only views) paused on branch
-  feat/page-keys-readonly-216: helper written, G1 review done (approve
-  with changes), not wired yet.
 - Opening a file needs about its own size in memory (#220): the editor
   builds its rope while the file is read (`text3_io::load_into`, strict
   streaming UTF-8 decoder; UTF-16 files still decode whole). macOS, 5

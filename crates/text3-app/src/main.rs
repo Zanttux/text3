@@ -15,6 +15,7 @@ mod folderpanel;
 mod imagecache;
 mod logview;
 mod menu;
+mod pagekeys;
 mod palette;
 mod preview;
 mod shell;

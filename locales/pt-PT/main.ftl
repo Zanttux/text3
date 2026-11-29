@@ -573,6 +573,7 @@ view-focus-next-region = Ir para a região seguinte
 view-focus-prev-region = Ir para a região anterior
 status-pane-limit = Limite de painéis atingido (no máximo { $max }).
 a11y-csv-grid = Tabela CSV
+a11y-log-lines = Linhas do registo
 a11y-grid-cell = Linha { $row }, coluna { $column }: { $name }
 a11y-grid-cell-plain = Linha { $row }, coluna { $column }
 a11y-grid-column-header = Cabeçalho da coluna { $column }

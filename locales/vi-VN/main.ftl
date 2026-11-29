@@ -525,6 +525,7 @@ view-focus-next-region = Chuyển đến vùng tiếp theo
 view-focus-prev-region = Chuyển đến vùng trước
 status-pane-limit = Đã đạt giới hạn số ngăn (tối đa { $max }).
 a11y-csv-grid = Bảng CSV
+a11y-log-lines = Các dòng nhật ký
 a11y-grid-cell = Hàng { $row }, cột { $column }: { $name }
 a11y-grid-cell-plain = Hàng { $row }, cột { $column }
 a11y-grid-column-header = Tiêu đề cột { $column }

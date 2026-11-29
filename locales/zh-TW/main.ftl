@@ -525,6 +525,7 @@ view-focus-next-region = 聚焦下一個區域
 view-focus-prev-region = 聚焦上一個區域
 status-pane-limit = 已達窗格上限（最多 { $max } 個）。
 a11y-csv-grid = CSV 表格
+a11y-log-lines = 記錄行
 a11y-grid-cell = 第 { $row } 列，第 { $column } 欄：{ $name }
 a11y-grid-cell-plain = 第 { $row } 列，第 { $column } 欄
 a11y-grid-column-header = 第 { $column } 欄標題

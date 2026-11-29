@@ -161,7 +161,7 @@ pub(crate) fn column_key(event: &Event) -> Option<Key> {
 
 /// Modifiers that turn Home/End into document start/end: Cmd on macOS,
 /// Ctrl elsewhere (Cmd+Up/Down on macOS are handled separately).
-fn document_edge_mods(m: &egui::Modifiers) -> bool {
+pub(crate) fn document_edge_mods(m: &egui::Modifiers) -> bool {
     m.command || (m.ctrl && !cfg!(target_os = "macos"))
 }
 

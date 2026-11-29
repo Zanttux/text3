@@ -573,6 +573,7 @@ view-focus-next-region = Zona următoare
 view-focus-prev-region = Zona anterioară
 status-pane-limit = S-a atins limita de panouri (cel mult { $max }).
 a11y-csv-grid = Tabel CSV
+a11y-log-lines = Liniile jurnalului
 a11y-grid-cell = Rândul { $row }, coloana { $column }: { $name }
 a11y-grid-cell-plain = Rândul { $row }, coloana { $column }
 a11y-grid-column-header = Antetul coloanei { $column }

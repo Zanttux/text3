@@ -52,3 +52,41 @@ active tab); the keyboard model (F6 regions, arrow keys in lists, shortcut
 editor with presets); safety in the interface (preview before Replace
 All, confirmation before links, read-only large logs, local history).
 
+
+## Keyboard in views without a caret (#216)
+
+"Ctrl" is Cmd on macOS. On Mac laptops, Fn+Up/Down send Page Up/Down and
+Fn+Left/Right send Home/End. Shift adds nothing here: these views have no
+range selection. The editor's own keys are listed in the README.
+
+Log viewer (the line area is a Tab/F6 stop named "Log lines"):
+
+| Keys | Line area focused | Filter field focused |
+|---|---|---|
+| Page Up / Page Down | a screen less one line | the same |
+| Up / Down | one line | (the field's) |
+| Ctrl+Home / Ctrl+End (macOS also Cmd+Up/Down) | first / last line | (the field's caret) |
+
+Paging up or going to the start turns Follow off; going to the end does
+not turn it on.
+
+CSV grid (selected cell; screen readers hear its row and column):
+
+| Keys | Moves to |
+|---|---|
+| Page Up / Page Down | a screen of rows less one, same column |
+| Home / End | first / last cell of the row |
+| Ctrl+Up / Ctrl+Down | first / last row, same column |
+| Ctrl+Home / Ctrl+End | first / last cell of the table |
+
+Data tree (JSON, XML, YAML):
+
+| Keys | Moves to |
+|---|---|
+| Page Up / Page Down | a screen of rows less one |
+| Home / End (also with Ctrl) | first / last shown node |
+
+Markdown preview (the preview or a link in it focused): Page Up/Down
+scroll a screen less one line; Ctrl+Home/End (macOS also Cmd+Up/Down) go
+to the top or bottom. The editor's caret does not move, and the preview
+stays where it was until the caret moves.
