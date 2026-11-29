@@ -105,7 +105,18 @@ pub struct Document {
     /// History position (top undo id, `None` = empty history) of the last
     /// clean state: the loaded file, the last save, or a fresh empty buffer.
     saved: Option<u64>,
+    /// The edits that produced each recent revision (the revision after
+    /// them, the transactions in order), for positions that follow the
+    /// text: [`Document::map_since`]. Bounded by [`LOG_ENTRIES`] and
+    /// [`LOG_BYTES`].
+    log: std::collections::VecDeque<(Revision, Vec<Transaction>)>,
+    log_bytes: usize,
 }
+
+/// At most this many recent edits are kept for [`Document::map_since`].
+const LOG_ENTRIES: usize = 512;
+/// … holding at most this much inserted text.
+const LOG_BYTES: usize = 4 << 20;
 
 impl Default for Document {
     fn default() -> Self {
@@ -123,6 +134,8 @@ impl Document {
             redo: Vec::new(),
             next_id: 0,
             saved: None,
+            log: std::collections::VecDeque::new(),
+            log_bytes: 0,
         }
     }
 
@@ -189,6 +202,7 @@ impl Document {
         self.undo.push((id, vec![inverse]));
         self.redo.clear();
         self.bump();
+        self.record(vec![tx.clone()]);
         Ok(())
     }
 
@@ -259,7 +273,39 @@ impl Document {
         inverses.reverse();
         to.push((id, inverses));
         self.bump();
+        self.record(txs);
         Some(carets)
+    }
+
+    fn record(&mut self, txs: Vec<Transaction>) {
+        self.log_bytes += txs.iter().map(Transaction::text_len).sum::<usize>();
+        self.log.push_back((self.revision, txs));
+        while self.log.len() > LOG_ENTRIES || (self.log_bytes > LOG_BYTES && self.log.len() > 1) {
+            if let Some((_, old)) = self.log.pop_front() {
+                self.log_bytes -= old.iter().map(Transaction::text_len).sum::<usize>();
+            }
+        }
+    }
+
+    /// Where `positions` (char indices at revision `since`) are now, after
+    /// the edits made since, in order. Returns false, leaving them alone,
+    /// when those edits are no longer known (too many or too large since,
+    /// or another document).
+    pub fn map_since(&self, since: Revision, positions: &mut [usize]) -> bool {
+        if since == self.revision {
+            return true;
+        }
+        let Some(first) = self.log.iter().position(|(r, _)| r.0 == since.0 + 1) else {
+            return false;
+        };
+        for (_, txs) in self.log.iter().skip(first) {
+            for tx in txs {
+                for p in positions.iter_mut() {
+                    *p = tx.map_pos(*p);
+                }
+            }
+        }
+        true
     }
 
     fn bump(&mut self) {
@@ -271,6 +317,32 @@ impl Document {
 mod tests {
     use super::*;
     use crate::Change;
+
+    #[test]
+    fn positions_follow_edits_undo_and_redo() {
+        let mut doc = Document::from_saved_text("one\ntwo\nthree\n");
+        let start = doc.revision();
+        // "two" starts at 4, "three" at 8.
+        doc.apply(&Transaction::single(Change::insert(0, "zero\n")))
+            .unwrap();
+        let mut p = [4, 8];
+        assert!(doc.map_since(start, &mut p));
+        assert_eq!(p, [9, 13]);
+        let mid = doc.revision();
+        assert!(doc.undo());
+        let mut q = [9, 13];
+        assert!(doc.map_since(mid, &mut q));
+        assert_eq!(q, [4, 8], "undo moves them back");
+        assert!(doc.redo());
+        let mut r = [4, 8];
+        assert!(doc.map_since(start, &mut r));
+        assert_eq!(r, [9, 13], "edit, undo and redo in a row");
+        let other = Document::from_saved_text("x");
+        assert!(
+            !other.map_since(start, &mut [0]),
+            "another document's revision"
+        );
+    }
 
     #[test]
     fn line_ending_detection_is_chunk_independent() {

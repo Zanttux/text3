@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] Se han guardado { $count } archivos.
     }
 edit-toggle-comment = Alternar comentario de línea
+menu-bookmarks = Marcadores
+edit-toggle-bookmark = Alternar marcador
+edit-next-bookmark = Marcador siguiente
+edit-prev-bookmark = Marcador anterior
+edit-go-to-bookmark = Ir a marcador…
+edit-clear-bookmarks = Borrar marcadores
+bookmark-added = Marcador añadido en la línea { $line }.
+bookmark-removed = Marcador quitado de la línea { $line }.
+bookmark-wrapped-first = Se volvió al primer marcador.
+bookmark-wrapped-last = Se volvió al último marcador.
+bookmark-none = Este documento no tiene marcadores.
+bookmark-cleared = Marcadores borrados.
+bookmark-hint = Escribe para filtrar marcadores
+bookmark-line = Línea { $line }
 menu-markdown = Markdown
 edit-md-bold = Negrita
 edit-md-italic = Cursiva

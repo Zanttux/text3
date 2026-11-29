@@ -463,6 +463,20 @@ status-saved-all = { $count ->
    *[other] { $count } fichiers enregistrés.
     }
 edit-toggle-comment = Basculer le commentaire de ligne
+menu-bookmarks = Signets
+edit-toggle-bookmark = Basculer le signet
+edit-next-bookmark = Signet suivant
+edit-prev-bookmark = Signet précédent
+edit-go-to-bookmark = Aller au signet…
+edit-clear-bookmarks = Effacer les signets
+bookmark-added = Signet ajouté à la ligne { $line }.
+bookmark-removed = Signet retiré de la ligne { $line }.
+bookmark-wrapped-first = Retour au premier signet.
+bookmark-wrapped-last = Retour au dernier signet.
+bookmark-none = Ce document n’a pas de signets.
+bookmark-cleared = Signets effacés.
+bookmark-hint = Saisissez pour filtrer les signets
+bookmark-line = Ligne { $line }
 menu-markdown = Markdown
 edit-md-bold = Gras
 edit-md-italic = Italique

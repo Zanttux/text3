@@ -427,6 +427,20 @@ status-saved-all = { $count ->
    *[other] 已存储 { $count } 个文件。
     }
 edit-toggle-comment = 切换行注释
+menu-bookmarks = 书签
+edit-toggle-bookmark = 切换书签
+edit-next-bookmark = 下一个书签
+edit-prev-bookmark = 上一个书签
+edit-go-to-bookmark = 转到书签…
+edit-clear-bookmarks = 清除书签
+bookmark-added = 已在第 { $line } 行添加书签。
+bookmark-removed = 已移除第 { $line } 行的书签。
+bookmark-wrapped-first = 已回到第一个书签。
+bookmark-wrapped-last = 已回到最后一个书签。
+bookmark-none = 此文档没有书签。
+bookmark-cleared = 已清除书签。
+bookmark-hint = 输入以筛选书签
+bookmark-line = 第 { $line } 行
 menu-markdown = Markdown
 edit-md-bold = 粗体
 edit-md-italic = 斜体

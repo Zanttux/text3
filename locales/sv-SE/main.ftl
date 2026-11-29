@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } filer har sparats.
     }
 edit-toggle-comment = Växla radkommentar
+menu-bookmarks = Bokmärken
+edit-toggle-bookmark = Växla bokmärke
+edit-next-bookmark = Nästa bokmärke
+edit-prev-bookmark = Föregående bokmärke
+edit-go-to-bookmark = Gå till bokmärke…
+edit-clear-bookmarks = Rensa bokmärken
+bookmark-added = Bokmärke tillagt på rad { $line }.
+bookmark-removed = Bokmärke borttaget från rad { $line }.
+bookmark-wrapped-first = Fortsatte till första bokmärket.
+bookmark-wrapped-last = Fortsatte till sista bokmärket.
+bookmark-none = Det här dokumentet har inga bokmärken.
+bookmark-cleared = Bokmärkena rensades.
+bookmark-hint = Skriv för att filtrera bokmärken
+bookmark-line = Rad { $line }
 menu-markdown = Markdown
 edit-md-bold = Fetstil
 edit-md-italic = Kursiv

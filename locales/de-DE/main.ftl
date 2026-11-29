@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } Dateien gesichert.
     }
 edit-toggle-comment = Zeilenkommentar umschalten
+menu-bookmarks = Lesezeichen
+edit-toggle-bookmark = Lesezeichen umschalten
+edit-next-bookmark = Nächstes Lesezeichen
+edit-prev-bookmark = Vorheriges Lesezeichen
+edit-go-to-bookmark = Gehe zu Lesezeichen…
+edit-clear-bookmarks = Lesezeichen löschen
+bookmark-added = Lesezeichen in Zeile { $line } gesetzt.
+bookmark-removed = Lesezeichen in Zeile { $line } entfernt.
+bookmark-wrapped-first = Weiter beim ersten Lesezeichen.
+bookmark-wrapped-last = Weiter beim letzten Lesezeichen.
+bookmark-none = Dieses Dokument hat keine Lesezeichen.
+bookmark-cleared = Lesezeichen gelöscht.
+bookmark-hint = Tippen, um Lesezeichen zu filtern
+bookmark-line = Zeile { $line }
 menu-markdown = Markdown
 edit-md-bold = Fett
 edit-md-italic = Kursiv

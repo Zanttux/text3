@@ -481,6 +481,20 @@ status-saved-all = { $count ->
    *[other] Zapisano { $count } pliku.
     }
 edit-toggle-comment = Przełącz komentarz wiersza
+menu-bookmarks = Zakładki
+edit-toggle-bookmark = Przełącz zakładkę
+edit-next-bookmark = Następna zakładka
+edit-prev-bookmark = Poprzednia zakładka
+edit-go-to-bookmark = Przejdź do zakładki…
+edit-clear-bookmarks = Usuń zakładki
+bookmark-added = Dodano zakładkę w wierszu { $line }.
+bookmark-removed = Usunięto zakładkę z wiersza { $line }.
+bookmark-wrapped-first = Powrót do pierwszej zakładki.
+bookmark-wrapped-last = Powrót do ostatniej zakładki.
+bookmark-none = Ten dokument nie ma zakładek.
+bookmark-cleared = Zakładki usunięte.
+bookmark-hint = Pisz, aby filtrować zakładki
+bookmark-line = Wiersz { $line }
 menu-markdown = Markdown
 edit-md-bold = Pogrubienie
 edit-md-italic = Kursywa

@@ -444,6 +444,20 @@ status-saved-all = { $count ->
    *[other] Saved { $count } files.
     }
 edit-toggle-comment = Toggle Line Comment
+menu-bookmarks = Bookmarks
+edit-toggle-bookmark = Toggle Bookmark
+edit-next-bookmark = Next Bookmark
+edit-prev-bookmark = Previous Bookmark
+edit-go-to-bookmark = Go to Bookmark…
+edit-clear-bookmarks = Clear Bookmarks
+bookmark-added = Bookmark added on line { $line }.
+bookmark-removed = Bookmark removed from line { $line }.
+bookmark-wrapped-first = Wrapped to the first bookmark.
+bookmark-wrapped-last = Wrapped to the last bookmark.
+bookmark-none = This document has no bookmarks.
+bookmark-cleared = Bookmarks cleared.
+bookmark-hint = Type to filter bookmarks
+bookmark-line = Ln { $line }
 menu-markdown = Markdown
 edit-md-bold = Bold
 edit-md-italic = Italic

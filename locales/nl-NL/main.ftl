@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } bestanden bewaard.
     }
 edit-toggle-comment = Schakel regelcommentaar in/uit
+menu-bookmarks = Bladwijzers
+edit-toggle-bookmark = Bladwijzer aan/uit
+edit-next-bookmark = Volgende bladwijzer
+edit-prev-bookmark = Vorige bladwijzer
+edit-go-to-bookmark = Ga naar bladwijzer…
+edit-clear-bookmarks = Bladwijzers wissen
+bookmark-added = Bladwijzer toegevoegd op regel { $line }.
+bookmark-removed = Bladwijzer verwijderd van regel { $line }.
+bookmark-wrapped-first = Verder bij de eerste bladwijzer.
+bookmark-wrapped-last = Verder bij de laatste bladwijzer.
+bookmark-none = Dit document heeft geen bladwijzers.
+bookmark-cleared = Bladwijzers gewist.
+bookmark-hint = Typ om bladwijzers te filteren
+bookmark-line = Regel { $line }
 menu-markdown = Markdown
 edit-md-bold = Vet
 edit-md-italic = Cursief

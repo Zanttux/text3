@@ -463,6 +463,20 @@ status-saved-all = { $count ->
    *[other] Au fost salvate { $count } de fișiere.
     }
 edit-toggle-comment = Comută comentariul de linie
+menu-bookmarks = Semne de carte
+edit-toggle-bookmark = Comută semnul de carte
+edit-next-bookmark = Semnul de carte următor
+edit-prev-bookmark = Semnul de carte anterior
+edit-go-to-bookmark = Salt la semnul de carte…
+edit-clear-bookmarks = Șterge semnele de carte
+bookmark-added = Semn de carte adăugat pe linia { $line }.
+bookmark-removed = Semn de carte eliminat de pe linia { $line }.
+bookmark-wrapped-first = S-a revenit la primul semn de carte.
+bookmark-wrapped-last = S-a revenit la ultimul semn de carte.
+bookmark-none = Acest document nu are semne de carte.
+bookmark-cleared = Semnele de carte au fost șterse.
+bookmark-hint = Tastează pentru a filtra semnele de carte
+bookmark-line = Linia { $line }
 menu-markdown = Markdown
 edit-md-bold = Aldin
 edit-md-italic = Cursiv

@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } dosya kaydedildi.
     }
 edit-toggle-comment = Satır Yorumunu Aç/Kapat
+menu-bookmarks = Yer İmleri
+edit-toggle-bookmark = Yer İmini Aç/Kapat
+edit-next-bookmark = Sonraki Yer İmi
+edit-prev-bookmark = Önceki Yer İmi
+edit-go-to-bookmark = Yer İmine Git…
+edit-clear-bookmarks = Yer İmlerini Temizle
+bookmark-added = { $line }. satıra yer imi eklendi.
+bookmark-removed = { $line }. satırdaki yer imi kaldırıldı.
+bookmark-wrapped-first = İlk yer imine dönüldü.
+bookmark-wrapped-last = Son yer imine dönüldü.
+bookmark-none = Bu belgede yer imi yok.
+bookmark-cleared = Yer imleri temizlendi.
+bookmark-hint = Yer imlerini süzmek için yazın
+bookmark-line = Satır { $line }
 menu-markdown = Markdown
 edit-md-bold = Kalın
 edit-md-italic = İtalik

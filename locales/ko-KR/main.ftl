@@ -427,6 +427,20 @@ status-saved-all = { $count ->
    *[other] 파일 { $count }개를 저장했습니다.
     }
 edit-toggle-comment = 줄 주석 전환
+menu-bookmarks = 책갈피
+edit-toggle-bookmark = 책갈피 전환
+edit-next-bookmark = 다음 책갈피
+edit-prev-bookmark = 이전 책갈피
+edit-go-to-bookmark = 책갈피로 이동…
+edit-clear-bookmarks = 책갈피 지우기
+bookmark-added = { $line }번째 줄에 책갈피를 추가했습니다.
+bookmark-removed = { $line }번째 줄의 책갈피를 없앴습니다.
+bookmark-wrapped-first = 첫 책갈피로 돌아갔습니다.
+bookmark-wrapped-last = 마지막 책갈피로 돌아갔습니다.
+bookmark-none = 이 문서에는 책갈피가 없습니다.
+bookmark-cleared = 책갈피를 지웠습니다.
+bookmark-hint = 입력하여 책갈피 필터
+bookmark-line = { $line }번째 줄
 menu-markdown = Markdown
 edit-md-bold = 굵게
 edit-md-italic = 기울임꼴

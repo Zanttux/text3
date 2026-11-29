@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] { $count } tiedostoa tallennettiin.
     }
 edit-toggle-comment = Kommentoi rivit / poista kommentointi
+menu-bookmarks = Kirjanmerkit
+edit-toggle-bookmark = Vaihda kirjanmerkki
+edit-next-bookmark = Seuraava kirjanmerkki
+edit-prev-bookmark = Edellinen kirjanmerkki
+edit-go-to-bookmark = Siirry kirjanmerkkiin…
+edit-clear-bookmarks = Poista kirjanmerkit
+bookmark-added = Kirjanmerkki lisätty riville { $line }.
+bookmark-removed = Kirjanmerkki poistettu riviltä { $line }.
+bookmark-wrapped-first = Jatkettiin ensimmäiseen kirjanmerkkiin.
+bookmark-wrapped-last = Jatkettiin viimeiseen kirjanmerkkiin.
+bookmark-none = Tässä asiakirjassa ei ole kirjanmerkkejä.
+bookmark-cleared = Kirjanmerkit poistettu.
+bookmark-hint = Suodata kirjanmerkkejä kirjoittamalla
+bookmark-line = Rivi { $line }
 menu-markdown = Markdown
 edit-md-bold = Lihavointi
 edit-md-italic = Kursivointi

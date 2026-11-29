@@ -2899,6 +2899,45 @@ impl Shell {
                 }
                 None
             }
+            Mode::Bookmarks => {
+                let tab = self.ws.active_mut();
+                let lines = tab.marks.lines(tab.editor.document());
+                let rope = self.editor().document().rope();
+                let entries: Vec<Entry<usize>> = lines
+                    .iter()
+                    .map(|&l| {
+                        let text: String = rope
+                            .line(l)
+                            .chars()
+                            .take(60)
+                            .collect::<String>()
+                            .trim_end()
+                            .to_owned();
+                        Entry {
+                            action: l,
+                            label: format!(
+                                "{}  {text}",
+                                self.t("bookmark-line", &[("line", (l as i64 + 1).into())])
+                            ),
+                            shortcut: String::new(),
+                            enabled: true,
+                        }
+                    })
+                    .collect();
+                let hint = self.t(
+                    if entries.is_empty() {
+                        "bookmark-none"
+                    } else {
+                        "bookmark-hint"
+                    },
+                    &[],
+                );
+                if let Some(l) = self.palette.show(ctx, &entries, &hint) {
+                    self.palette.open = false;
+                    self.go_to_bookmark(l);
+                }
+                None
+            }
             Mode::InsertAtCursors => {
                 let hint = self.t("insert-at-cursors-hint", &[]);
                 let n = self.editor().selections().len();
@@ -3146,6 +3185,14 @@ impl Shell {
                 apply_editor_font(ctx, face, &self.ui_fonts);
             }
         }
+    }
+
+    /// Put the caret at the start of bookmarked `line` (a caret moved into
+    /// a fold opens it).
+    fn go_to_bookmark(&mut self, line: usize) {
+        let id = self.ws.active().id;
+        self.editor_mut().go_to(line, 0);
+        self.active_view(id).reveal();
     }
 
     /// The live note under Insert Text or Numbers: how `input` will be
@@ -5090,6 +5137,7 @@ impl Shell {
         let Some(tab) = self.ws.tab_mut(i) else {
             return false;
         };
+        let marks = tab.marks.lines(tab.editor.document());
         let editor = &mut tab.editor;
         // Spans from an older revision are kept until fresh ones arrive;
         // a frame of slightly shifted colour beats flicker.
@@ -5100,6 +5148,7 @@ impl Shell {
             tab_width,
             wrap: self.settings.word_wrap,
             menu,
+            marks,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -5420,6 +5469,16 @@ impl Shell {
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                // Not in the grid or tree (F2 edits a cell there) nor in a
+                // preview on its own.
+                MenuAction::ToggleBookmark
+                | MenuAction::NextBookmark
+                | MenuAction::PrevBookmark
+                | MenuAction::GoToBookmark
+                | MenuAction::ClearBookmarks => matches!(
+                    self.pane_mode(self.ws.active().id),
+                    PaneContent::Editor | PaneContent::EditorAndPreview
+                ),
                 // Markdown source only, not the preview on its own.
                 MenuAction::MdBold
                 | MenuAction::MdItalic
@@ -6018,6 +6077,50 @@ impl Shell {
             }
             MenuAction::InsertAtCursors => {
                 self.palette.open(crate::palette::Mode::InsertAtCursors);
+                return;
+            }
+            MenuAction::ToggleBookmark => {
+                let rope = self.editor().document().rope();
+                let line = rope.char_to_line(self.editor().selections().primary().head);
+                let tab = self.ws.active_mut();
+                let added = tab.marks.toggle(tab.editor.document(), line);
+                let n = ("line", (line as i64 + 1).into());
+                let msg = if added {
+                    self.t("bookmark-added", &[n])
+                } else {
+                    self.t("bookmark-removed", &[n])
+                };
+                self.status = Some((msg, false));
+                return;
+            }
+            MenuAction::NextBookmark | MenuAction::PrevBookmark => {
+                let forward = action == MenuAction::NextBookmark;
+                let rope = self.editor().document().rope();
+                let from = rope.char_to_line(self.editor().selections().primary().head);
+                let tab = self.ws.active_mut();
+                match tab.marks.step(tab.editor.document(), from, forward) {
+                    Some((line, wrapped)) => {
+                        self.go_to_bookmark(line);
+                        self.status = wrapped.then(|| {
+                            let id = if forward {
+                                "bookmark-wrapped-first"
+                            } else {
+                                "bookmark-wrapped-last"
+                            };
+                            (self.t(id, &[]), false)
+                        });
+                    }
+                    None => self.status = Some((self.t("bookmark-none", &[]), false)),
+                }
+                return;
+            }
+            MenuAction::GoToBookmark => {
+                self.palette.open(crate::palette::Mode::Bookmarks);
+                return;
+            }
+            MenuAction::ClearBookmarks => {
+                self.ws.active_mut().marks.clear();
+                self.status = Some((self.t("bookmark-cleared", &[]), false));
                 return;
             }
             MenuAction::PlayMacroTimes => {
@@ -9368,5 +9471,53 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+}
+
+#[cfg(test)]
+mod bookmark_tests {
+    use super::*;
+
+    /// Toggle, Next with wrap-around, and a mark gone with its line.
+    #[test]
+    fn toggle_next_and_follow_edits() {
+        let ctx = egui::Context::default();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "a\nb\nc\nd\n");
+        s.editor_mut().go_to(1, 0);
+        s.dispatch(MenuAction::ToggleBookmark, &ctx);
+        assert_eq!(s.status.as_ref().unwrap().0, "Bookmark added on line 2.");
+        s.editor_mut().go_to(3, 0);
+        s.dispatch(MenuAction::ToggleBookmark, &ctx);
+        s.dispatch(MenuAction::NextBookmark, &ctx);
+        let line = |s: &Shell| {
+            let ed = s.editor();
+            ed.document()
+                .rope()
+                .char_to_line(ed.selections().primary().head)
+        };
+        assert_eq!(line(&s), 1, "wrapped to the first");
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "Wrapped to the first bookmark."
+        );
+        // Delete line "b": its bookmark goes with it.
+        s.editor_mut().replace_range(2..4, "");
+        let tab = s.ws.active_mut();
+        assert_eq!(tab.marks.lines(tab.editor.document()), [2]);
+        s.dispatch(MenuAction::ClearBookmarks, &ctx);
+        s.dispatch(MenuAction::NextBookmark, &ctx);
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "This document has no bookmarks."
+        );
     }
 }

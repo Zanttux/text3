@@ -427,6 +427,20 @@ status-saved-all = { $count ->
    *[other] { $count } berkas disimpan.
     }
 edit-toggle-comment = Alihkan Komentar Baris
+menu-bookmarks = Penanda
+edit-toggle-bookmark = Alihkan Penanda
+edit-next-bookmark = Penanda Berikutnya
+edit-prev-bookmark = Penanda Sebelumnya
+edit-go-to-bookmark = Ke Penanda…
+edit-clear-bookmarks = Hapus Penanda
+bookmark-added = Penanda ditambahkan di baris { $line }.
+bookmark-removed = Penanda dihapus dari baris { $line }.
+bookmark-wrapped-first = Kembali ke penanda pertama.
+bookmark-wrapped-last = Kembali ke penanda terakhir.
+bookmark-none = Dokumen ini tidak memiliki penanda.
+bookmark-cleared = Penanda dihapus.
+bookmark-hint = Ketik untuk menyaring penanda
+bookmark-line = Baris { $line }
 menu-markdown = Markdown
 edit-md-bold = Tebal
 edit-md-italic = Miring

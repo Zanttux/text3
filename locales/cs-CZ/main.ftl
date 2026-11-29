@@ -481,6 +481,20 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+menu-bookmarks = Záložky
+edit-toggle-bookmark = Přepnout záložku
+edit-next-bookmark = Další záložka
+edit-prev-bookmark = Předchozí záložka
+edit-go-to-bookmark = Přejít na záložku…
+edit-clear-bookmarks = Vymazat záložky
+bookmark-added = Záložka přidána na řádek { $line }.
+bookmark-removed = Záložka odebrána z řádku { $line }.
+bookmark-wrapped-first = Pokračuje se od první záložky.
+bookmark-wrapped-last = Pokračuje se od poslední záložky.
+bookmark-none = Tento dokument nemá žádné záložky.
+bookmark-cleared = Záložky vymazány.
+bookmark-hint = Pište pro filtrování záložek
+bookmark-line = Řádek { $line }
 menu-markdown = Markdown
 edit-md-bold = Tučné
 edit-md-italic = Kurzíva

@@ -445,6 +445,20 @@ status-saved-all = { $count ->
    *[other] Αποθηκεύτηκαν { $count } αρχεία.
     }
 edit-toggle-comment = Εναλλαγή σχολίου γραμμής
+menu-bookmarks = Σελιδοδείκτες
+edit-toggle-bookmark = Εναλλαγή σελιδοδείκτη
+edit-next-bookmark = Επόμενος σελιδοδείκτης
+edit-prev-bookmark = Προηγούμενος σελιδοδείκτης
+edit-go-to-bookmark = Μετάβαση σε σελιδοδείκτη…
+edit-clear-bookmarks = Διαγραφή σελιδοδεικτών
+bookmark-added = Προστέθηκε σελιδοδείκτης στη γραμμή { $line }.
+bookmark-removed = Αφαιρέθηκε σελιδοδείκτης από τη γραμμή { $line }.
+bookmark-wrapped-first = Επιστροφή στον πρώτο σελιδοδείκτη.
+bookmark-wrapped-last = Επιστροφή στον τελευταίο σελιδοδείκτη.
+bookmark-none = Αυτό το έγγραφο δεν έχει σελιδοδείκτες.
+bookmark-cleared = Οι σελιδοδείκτες διαγράφηκαν.
+bookmark-hint = Πληκτρολογήστε για φιλτράρισμα σελιδοδεικτών
+bookmark-line = Γραμμή { $line }
 menu-markdown = Markdown
 edit-md-bold = Έντονα
 edit-md-italic = Πλάγια
