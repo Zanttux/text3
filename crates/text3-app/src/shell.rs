@@ -402,7 +402,12 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>)>,
+    applied_theme: Option<(ThemeChoice, Option<String>, bool)>,
+    /// The system asks for more contrast (#190), read at start, when the
+    /// window regains focus and when the system theme changes.
+    os_high_contrast: bool,
+    /// Window focus and system theme last frame, to notice those changes.
+    seen_system: (bool, Option<egui::Theme>),
     /// Bundled and user colour themes, and user theme files that failed.
     themes: (Vec<crate::themes::ThemeEntry>, Vec<(String, String)>),
     /// Set once the session was recorded for the current quit attempt.
@@ -684,6 +689,8 @@ impl Shell {
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
+            os_high_contrast: text3_platform::high_contrast(),
+            seen_system: (true, None),
             themes: (Vec::new(), Vec::new()),
             quit_recorded: false,
             hot_exited: Vec::new(),
@@ -1373,8 +1380,41 @@ impl Shell {
         }
     }
 
+    /// Read the system's contrast setting again when the window regains
+    /// focus or the system theme changes (no polling), and the user's
+    /// theme files while Settings › Appearance is open.
+    fn check_system_appearance(&mut self, ctx: &egui::Context) {
+        let now = (ctx.input(|i| i.focused), ctx.system_theme());
+        if now == self.seen_system {
+            return;
+        }
+        let regained = now.0 && !self.seen_system.0;
+        let theme_changed = now.1 != self.seen_system.1;
+        self.seen_system = now;
+        if regained || theme_changed {
+            self.os_high_contrast = text3_platform::high_contrast();
+            if self.settings_open && self.settings_tab == SettingsTab::Appearance {
+                self.reload_themes();
+            }
+        }
+    }
+
+    /// Whether "Match system" shows the high-contrast palette: always for
+    /// Windows high contrast; for macOS "Increase contrast" and GTK only
+    /// in dark mode (the palette is dark).
+    fn system_high_contrast(&self, ctx: &egui::Context) -> bool {
+        self.settings.theme == ThemeChoice::System
+            && self.os_high_contrast
+            && (cfg!(windows) || ctx.system_theme() == Some(egui::Theme::Dark))
+    }
+
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let key = (self.settings.theme, self.settings.color_theme.clone());
+        let os_hc = self.system_high_contrast(ctx);
+        let key = (
+            self.settings.theme,
+            self.settings.color_theme.clone(),
+            os_hc,
+        );
         if self.applied_theme.as_ref() == Some(&key) {
             return;
         }
@@ -1392,8 +1432,12 @@ impl Shell {
             theme::set_override(ctx, Some(p));
         } else {
             theme::set_override(ctx, None);
-            theme::set_high_contrast(ctx, self.settings.theme == ThemeChoice::HighContrast);
+            theme::set_high_contrast(
+                ctx,
+                self.settings.theme == ThemeChoice::HighContrast || os_hc,
+            );
             ctx.set_theme(match self.settings.theme {
+                ThemeChoice::System if os_hc => egui::ThemePreference::Dark,
                 ThemeChoice::System => egui::ThemePreference::System,
                 ThemeChoice::Light => egui::ThemePreference::Light,
                 ThemeChoice::Dark | ThemeChoice::HighContrast => egui::ThemePreference::Dark,
@@ -1465,6 +1509,36 @@ impl Shell {
         }
     }
 
+    /// Create the user's themes folder if needed and show it in the file
+    /// manager; a failure is reported in the status bar.
+    fn open_themes_folder(&mut self, dir: &Path) {
+        let result = std::fs::create_dir_all(dir).and_then(|()| {
+            if text3_platform::open_in_finder(dir) {
+                return Ok(());
+            }
+            use text3_platform::{SystemDir, system_program};
+            let missing = || std::io::Error::other("the system folder was not found");
+            let program = if cfg!(target_os = "macos") {
+                system_program("open", SystemDir::System).ok_or_else(missing)?
+            } else if cfg!(windows) {
+                system_program("explorer.exe", SystemDir::Windows).ok_or_else(missing)?
+            } else {
+                "xdg-open".into()
+            };
+            std::process::Command::new(program)
+                .arg(dir)
+                .spawn()
+                .map(drop)
+        });
+        if let Err(e) = result {
+            let msg = self.t(
+                "settings-theme-folder-failed",
+                &[("reason", e.to_string().into())],
+            );
+            self.status = Some((msg, true));
+        }
+    }
+
     /// Read the bundled themes and the user's `.theme` files again.
     fn reload_themes(&mut self) {
         self.themes = crate::themes::all(self.settings_dir.as_deref());
@@ -1480,17 +1554,8 @@ impl Shell {
         }
         let theme_list = self.themes.0.clone();
         let theme_errors = self.themes.1.clone();
-        let user_theme_note = self.t(
-            "settings-theme-user-note",
-            &[(
-                "folder",
-                self.settings_dir
-                    .as_ref()
-                    .map(|d| d.join("themes").display().to_string())
-                    .unwrap_or_default()
-                    .into(),
-            )],
-        );
+        let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
+        let mut open_themes = false;
         let mut open = true;
         let title = self.t("settings-title", &[]);
         let l = |id: &str| tr(&self.l10n, id, &[]);
@@ -1652,7 +1717,8 @@ impl Shell {
                                             });
                                         ui.end_row();
                                         ui.label("");
-                                        ui.weak(l("settings-language-note"));
+                                        let p = theme::palette(ui.ctx());
+                                        ui.colored_label(p.muted, l("settings-language-note"));
                                         ui.end_row();
                                         ui.label("");
                                         ui.checkbox(
@@ -1661,26 +1727,31 @@ impl Shell {
                                         );
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(&mut s.hot_exit, l("settings-hot-exit"))
-                                            .on_hover_text(l("settings-hot-exit-detail"));
+                                        let r =
+                                            ui.checkbox(&mut s.hot_exit, l("settings-hot-exit"));
                                         ui.end_row();
+                                        setting_detail(ui, &r, &l("settings-hot-exit-detail"));
                                         ui.label("");
-                                        ui.checkbox(
+                                        let r = ui.checkbox(
                                             &mut s.local_history,
                                             l("settings-local-history"),
-                                        )
-                                        .on_hover_text(l("settings-local-history-detail"));
+                                        );
                                         ui.end_row();
+                                        setting_detail(ui, &r, &l("settings-local-history-detail"));
                                         // The App Store build: updates come from the
                                         // store; the sandbox cannot change defaults.
                                         if !text3_app::STORE {
                                             ui.label("");
-                                            ui.checkbox(
+                                            let r = ui.checkbox(
                                                 &mut s.check_updates,
                                                 l("settings-check-updates"),
-                                            )
-                                            .on_hover_text(l("settings-check-updates-detail"));
+                                            );
                                             ui.end_row();
+                                            setting_detail(
+                                                ui,
+                                                &r,
+                                                &l("settings-check-updates-detail"),
+                                            );
                                             ui.label(l("settings-default-apps"));
                                             if ui
                                                 .button(l("settings-default-apps-button"))
@@ -1782,31 +1853,54 @@ impl Shell {
                                     });
                             }
                             SettingsTab::Appearance => {
-                                ui.label(l("settings-theme"));
-                                ui.add_space(4.0);
-                                for (v, id) in [
-                                    (ThemeChoice::System, "settings-theme-system"),
-                                    (ThemeChoice::Light, "settings-theme-light"),
-                                    (ThemeChoice::Dark, "settings-theme-dark"),
-                                    (ThemeChoice::HighContrast, "settings-theme-high-contrast"),
-                                ] {
-                                    if ui
-                                        .radio(s.color_theme.is_none() && s.theme == v, l(id))
-                                        .clicked()
-                                    {
-                                        s.theme = v;
-                                        s.color_theme = None;
-                                    }
-                                }
-                                ui.add_space(10.0);
-                                ui.strong(l("settings-theme-more"));
+                                // One Theme choice (#190): the Text³ themes,
+                                // then the bundled and the user's own. The
+                                // pane scrolls, not the list.
                                 egui::ScrollArea::vertical()
-                                    .id_salt("settings-themes")
-                                    .max_height(240.0)
+                                    .id_salt("settings-appearance")
                                     .show(ui, |ui| {
+                                        ui.strong(l("settings-theme"));
+                                        ui.add_space(4.0);
+                                        for (v, id) in [
+                                            (ThemeChoice::System, "settings-theme-system"),
+                                            (ThemeChoice::Light, "settings-theme-light"),
+                                            (ThemeChoice::Dark, "settings-theme-dark"),
+                                            (
+                                                ThemeChoice::HighContrast,
+                                                "settings-theme-high-contrast",
+                                            ),
+                                        ] {
+                                            let r = ui.radio(
+                                                s.color_theme.is_none() && s.theme == v,
+                                                l(id),
+                                            );
+                                            if r.clicked() {
+                                                s.theme = v;
+                                                s.color_theme = None;
+                                            }
+                                            if v == ThemeChoice::System {
+                                                let detail = l("settings-theme-system-detail");
+                                                let indent = ui.spacing().icon_width
+                                                    + ui.spacing().icon_spacing;
+                                                ui.horizontal(|ui| {
+                                                    ui.add_space(indent);
+                                                    ui.colored_label(
+                                                        theme::palette(ui.ctx()).muted,
+                                                        &detail,
+                                                    );
+                                                });
+                                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                    n.set_description(detail);
+                                                });
+                                            }
+                                        }
+                                        ui.separator();
                                         for t in &theme_list {
                                             ui.horizontal(|ui| {
                                                 let sel = s.color_theme.as_deref() == Some(&t.id);
+                                                if ui.radio(sel, &t.name).clicked() {
+                                                    s.color_theme = Some(t.id.clone());
+                                                }
                                                 let (rect, _) = ui.allocate_exact_size(
                                                     egui::vec2(54.0, 16.0),
                                                     egui::Sense::hover(),
@@ -1830,20 +1924,24 @@ impl Shell {
                                                         c,
                                                     );
                                                 }
-                                                if ui.radio(sel, &t.name).clicked() {
-                                                    s.color_theme = Some(t.id.clone());
-                                                }
                                             });
                                         }
+                                        ui.add_space(8.0);
+                                        let r = ui.button(l("settings-theme-open-folder"));
+                                        let r = match &themes_dir {
+                                            Some(d) => r.on_hover_text(d.display().to_string()),
+                                            None => r,
+                                        };
+                                        if r.clicked() {
+                                            open_themes = true;
+                                        }
+                                        for (file, err) in &theme_errors {
+                                            ui.colored_label(
+                                                theme::palette(ui.ctx()).warning,
+                                                format!("{file}: {err}"),
+                                            );
+                                        }
                                     });
-                                ui.add_space(6.0);
-                                ui.weak(user_theme_note.clone());
-                                for (file, err) in &theme_errors {
-                                    ui.colored_label(
-                                        theme::palette(ui.ctx()).warning,
-                                        format!("{file}: {err}"),
-                                    );
-                                }
                             }
                             SettingsTab::Shortcuts => {
                                 ui.horizontal(|ui| {
@@ -2067,6 +2165,9 @@ impl Shell {
         );
         if open_default_apps {
             self.open_default_apps();
+        }
+        if open_themes && let Some(dir) = themes_dir {
+            self.open_themes_folder(&dir);
         }
         if scan_fonts {
             self.font_job(|| FontMsg::Families(text3_app::fonts::monospace_families()));
@@ -7258,6 +7359,7 @@ impl eframe::App for Shell {
                 self.focus_active();
             }
         }
+        self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);
         self.focus.end_frame(&ctx);
 
@@ -8604,5 +8706,104 @@ mod floating_tests {
         s.dispatch(MenuAction::CompareTabs, &ctx);
         assert!(s.palette.open);
         assert_eq!(s.palette.mode, crate::palette::Mode::CompareWith);
+    }
+}
+
+/// The explanation under a setting (#190), in a row of its own in the
+/// settings grid's second column: muted, wrapped, indented to the check
+/// box's text, and the control's accessible description.
+fn setting_detail(ui: &mut egui::Ui, control: &egui::Response, text: &str) {
+    let p = theme::palette(ui.ctx());
+    ui.label("");
+    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    ui.horizontal(|ui| {
+        ui.add_space(indent);
+        ui.set_max_width(440.0);
+        ui.add(egui::Label::new(egui::RichText::new(text).color(p.muted)).wrap());
+    });
+    ui.end_row();
+    let text = text.to_owned();
+    ui.ctx()
+        .accesskit_node_builder(control.id, |n| n.set_description(text));
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    fn shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    fn frame(
+        ctx: &egui::Context,
+        shell: &mut Shell,
+        system_theme: Option<egui::Theme>,
+    ) -> egui::accesskit::TreeUpdate {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            system_theme,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    }
+
+    /// The explanation under a setting is visible and is the check box's
+    /// accessible description (#190).
+    #[test]
+    fn setting_details_are_shown_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let detail = shell.t("settings-hot-exit-detail", &[]);
+        let hot_exit = shell.t("settings-hot-exit", &[]);
+        let node = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(hot_exit.as_str()))
+            .map(|(_, n)| n)
+            .expect("the hot exit check box");
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let shown = update.nodes.iter().any(|(_, n)| {
+            n.role() == egui::accesskit::Role::Label && n.value() == Some(detail.as_str())
+                || n.label() == Some(detail.as_str())
+        });
+        assert!(shown, "the detail is drawn as text");
+    }
+
+    /// "Match system" follows the system's contrast setting: Windows high
+    /// contrast always, macOS and GTK only in dark mode (#190).
+    #[test]
+    fn match_system_follows_system_contrast() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.os_high_contrast = true;
+        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+        assert!(shell.system_high_contrast(&ctx));
+        frame(&ctx, &mut shell, Some(egui::Theme::Light));
+        assert_eq!(shell.system_high_contrast(&ctx), cfg!(windows));
+        shell.settings.theme = ThemeChoice::Light;
+        frame(&ctx, &mut shell, Some(egui::Theme::Dark));
+        assert!(!shell.system_high_contrast(&ctx), "an explicit choice wins");
     }
 }
