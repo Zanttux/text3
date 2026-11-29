@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-28. Version 0.2.2 (pre-alpha, M2 done; tagged v0.2.2, first release named Text³). Unsigned `nightly`
+Updated 2026-11-29. Version 0.2.2 (pre-alpha, M2 done; tagged v0.2.2, first release named Text³). Unsigned `nightly`
 pre-release published automatically from main (D23).
 M0 complete except trademark search. M1 and M2 done; next
 are cross-platform verification and release readiness.
@@ -31,6 +31,16 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Opening a file needs about its own size in memory (#220): the editor
+  builds its rope while the file is read (`text3_io::load_into`, strict
+  streaming UTF-8 decoder; UTF-16 files still decode whole). macOS, 5
+  runs: open 100 MB peak 420 → 221 MiB (start-up ~100 MiB), open call
+  152 → 137 ms; find in 100 MB 627 → 227 MiB; typing in 50 MB 371 → 271
+  MiB. Same text, encoding, errors and fingerprint as before, checked by
+  equivalence and property tests at piece sizes 1 B–1 MiB. Memory
+  budgets in bench/budgets.json tightened to ~3× the new medians.
+  Linux/Windows rows in docs/PERFORMANCE.md predate this; CI checks
+  their budgets.
 - Privacy-policy link in About (#226, App Review 5.1.1(i)): a second
   link "Privacy policy" below the source-code link opens PRIVACY.md on
   GitHub after the usual confirmation, on every build; localized in all
@@ -75,8 +85,7 @@ are cross-platform verification and release readiness.
   Full results for macOS in bench/results and docs/PERFORMANCE.md; CI
   job `workloads` checks bench/budgets.json on all three platforms.
   Found and fixed: line-ending detection scanned the whole document per
-  keystroke (29 → 4 ms per keystroke at 50 MB). Seen, not fixed: find in a large file copies the whole
-  text (100 MB file: 627 MiB peak vs 420 MiB just open); log filtering
+  keystroke (29 → 4 ms per keystroke at 50 MB). Seen, not fixed: log filtering
   costs the same for plain text and regex (per-line decoding dominates).
 - Mac App Store preparation (#79, docs/APP_STORE.md): `store` feature,
   entitlements, `scripts/package-mas.sh`; Apple App ID

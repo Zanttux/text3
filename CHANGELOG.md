@@ -4,6 +4,12 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Performance
+- Opening a file takes about half the memory it did: a 100 MB file
+  peaked at 420 MiB and now at 221 MiB on macOS, and opens slightly
+  faster. The text is decoded into the editor's buffer while the file
+  is read instead of being held in memory twice (#220).
+
 ### Mac App Store
 - About links to the privacy policy (PRIVACY.md) below the source-code
   link, on every build, in all 26 languages; it asks before leaving the

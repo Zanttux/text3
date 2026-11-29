@@ -61,7 +61,14 @@ impl Fingerprint {
 
 /// 64-bit FNV-1a.
 pub(crate) fn fnv1a(bytes: &[u8]) -> u64 {
-    bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+    fnv1a_from(FNV_OFFSET, bytes)
+}
+
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// Continue an FNV-1a hash over more bytes.
+fn fnv1a_from(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |h, b| {
         (h ^ u64::from(*b)).wrapping_mul(0x0100_0000_01b3)
     })
 }
@@ -129,8 +136,119 @@ pub fn load_as(path: &Path, encoding: TextEncoding) -> Result<Loaded, LoadError>
 }
 
 pub fn load(path: &Path) -> Result<Loaded, LoadError> {
-    load_with_bytes(path).map(|(l, _)| l)
+    let mut text = String::with_capacity(
+        fs::metadata(path)
+            .map(|m| usize::try_from(m.len()).unwrap_or(0))
+            .unwrap_or(0),
+    );
+    let info = load_into(path, &mut |s| text.push_str(s))?;
+    Ok(Loaded {
+        text,
+        encoding: info.encoding,
+        fingerprint: info.fingerprint,
+    })
 }
+
+/// What [`load_into`] found besides the text.
+#[derive(Debug)]
+pub struct LoadInfo {
+    pub encoding: TextEncoding,
+    pub fingerprint: Fingerprint,
+}
+
+/// Bytes read per piece by [`load_into`].
+const LOAD_CHUNK: usize = 1 << 20;
+
+/// [`load`] without holding the file twice in memory (#220): the text is
+/// passed to `sink` in pieces while the file is read, so a caller can
+/// build its own buffer (a rope) directly. Same encoding, fingerprint and
+/// errors as [`load`]. On an error `sink` may already have received the
+/// start of the text; discard it. UTF-16 files are decoded whole and
+/// passed on in one piece.
+pub fn load_into(path: &Path, sink: &mut dyn FnMut(&str)) -> Result<LoadInfo, LoadError> {
+    load_into_chunked(path, sink, LOAD_CHUNK)
+}
+
+fn load_into_chunked(
+    path: &Path,
+    sink: &mut dyn FnMut(&str),
+    chunk: usize,
+) -> Result<LoadInfo, LoadError> {
+    use crate::encoding::{STREAM_HEAD, Utf8Stream, streamable};
+    use std::io::Read;
+
+    let io_err = |source| LoadError::Io {
+        path: path.to_owned(),
+        source,
+    };
+    let decode_err = |source| LoadError::Decode {
+        path: path.to_owned(),
+        source,
+    };
+    let mut file = fs::File::open(path).map_err(io_err)?;
+    let mut head = Vec::with_capacity(STREAM_HEAD);
+    (&mut file)
+        .take(STREAM_HEAD as u64)
+        .read_to_end(&mut head)
+        .map_err(io_err)?;
+
+    let Some(encoding) = streamable(&head) else {
+        let mut bytes = head;
+        file.read_to_end(&mut bytes).map_err(io_err)?;
+        let meta = file.metadata().map_err(io_err)?;
+        let (text, encoding) = decode(&bytes).map_err(decode_err)?;
+        let fingerprint = Fingerprint::of(&bytes, &meta);
+        drop(bytes);
+        sink(&text);
+        return Ok(LoadInfo {
+            encoding,
+            fingerprint,
+        });
+    };
+
+    let base = if encoding == TextEncoding::Utf8Bom {
+        BOM_LEN
+    } else {
+        0
+    };
+    // The BOM is part of the hash, not of the text.
+    let (bom, text_head) = head.split_at(base.min(head.len()));
+    let mut hash = fnv1a_from(FNV_OFFSET, bom);
+    let mut len = bom.len() as u64;
+    let mut stream = Utf8Stream::new(base);
+    let mut piece = |bytes: &[u8], stream: &mut Utf8Stream| {
+        hash = fnv1a_from(hash, bytes);
+        len += bytes.len() as u64;
+        stream.feed(bytes, sink)
+    };
+    for part in text_head.chunks(chunk.max(1)) {
+        piece(part, &mut stream).map_err(decode_err)?;
+    }
+    drop(head);
+    let mut buf = vec![0u8; chunk.max(1)];
+    loop {
+        let n = match file.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(io_err(e)),
+        };
+        piece(&buf[..n], &mut stream).map_err(decode_err)?;
+    }
+    drop(piece);
+    stream.finish().map_err(decode_err)?;
+    let meta = file.metadata().map_err(io_err)?;
+    Ok(LoadInfo {
+        encoding,
+        fingerprint: Fingerprint {
+            len,
+            modified: meta.modified().ok(),
+            hash,
+        },
+    })
+}
+
+const BOM_LEN: usize = 3;
 
 /// [`load`], also returning the bytes that were read (one read, so the
 /// bytes and the fingerprint describe the same file contents).
@@ -417,4 +535,107 @@ fn sync_dir(dir: &Path) {
     }
     #[cfg(not(unix))]
     let _ = dir;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::encoding::STREAM_HEAD;
+    use proptest::prelude::*;
+
+    /// The pre-#220 whole-file path: read everything, then decode.
+    fn reference(path: &Path) -> Result<(String, TextEncoding, Fingerprint), String> {
+        let bytes = fs::read(path).map_err(|e| e.to_string())?;
+        let meta = fs::metadata(path).map_err(|e| e.to_string())?;
+        let (text, enc) = decode(&bytes).map_err(|e| e.to_string())?;
+        Ok((text, enc, Fingerprint::of(&bytes, &meta)))
+    }
+
+    fn streamed(path: &Path, chunk: usize) -> Result<(String, TextEncoding, Fingerprint), String> {
+        let mut text = String::new();
+        let info =
+            load_into_chunked(path, &mut |s| text.push_str(s), chunk).map_err(|e| match e {
+                LoadError::Decode { source, .. } => source.to_string(),
+                e => e.to_string(),
+            })?;
+        Ok((text, info.encoding, info.fingerprint))
+    }
+
+    fn check(bytes: &[u8]) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f");
+        fs::write(&path, bytes).unwrap();
+        let want = reference(&path);
+        for chunk in [1, 2, 3, 5, 4096, LOAD_CHUNK] {
+            assert_eq!(
+                streamed(&path, chunk),
+                want,
+                "chunk {chunk}, bytes {bytes:?}"
+            );
+        }
+        let loaded = load(&path).map(|l| (l.text, l.encoding, l.fingerprint));
+        assert_eq!(loaded.ok(), want.ok());
+    }
+
+    #[test]
+    fn streamed_load_matches_whole_file_decode() {
+        let mut big = "é".repeat(STREAM_HEAD / 2 - 1).into_bytes();
+        big.insert(0, b'a'); // a two-byte char straddles the 64 KiB head
+        big.extend_from_slice("🙂 tail\n".as_bytes());
+        let utf16le: Vec<u8> = "hello world, plain text"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        let cases: Vec<Vec<u8>> = vec![
+            b"".to_vec(),
+            b"plain\r\nascii\n".to_vec(),
+            "a🙂b\u{301}c".into(),
+            [b"\xEF\xBB\xBF".as_slice(), "bom é".as_bytes()].concat(),
+            b"\xEF\xBB\xBF".to_vec(),
+            b"\xEF\xBB".to_vec(),
+            b"ok \xFF bad".to_vec(),
+            b"cut \xE2\x82".to_vec(),
+            b"bad cont \xE2A".to_vec(),
+            b"nul\0inside utf8".to_vec(),
+            [b"\xFF\xFE".as_slice(), &utf16le].concat(),
+            utf16le.clone(),
+            b"\xFF\xFE\0\0utf32".to_vec(),
+            big.clone(),
+            [big.as_slice(), b"\xC3"].concat(),
+            // Past the 64 KiB head: NULs in UTF-8, UTF-16-like heads with an
+            // odd length or a bad surrogate later on.
+            [big.as_slice(), b"late\0nul"].concat(),
+            [
+                utf16le.repeat(STREAM_HEAD / utf16le.len() + 2).as_slice(),
+                b"x",
+            ]
+            .concat(),
+            [
+                utf16le.repeat(STREAM_HEAD / utf16le.len() + 2).as_slice(),
+                b"\x00\xD8",
+            ]
+            .concat(),
+            utf16le.repeat(STREAM_HEAD / utf16le.len() + 2),
+        ];
+        for c in &cases {
+            check(c);
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn streamed_load_matches_on_any_bytes(
+            bytes in prop::collection::vec(
+                prop_oneof![any::<u8>(), Just(0xC3u8), Just(0xA9u8), Just(b'a')],
+                0..64,
+            )
+        ) {
+            check(&bytes);
+        }
+
+        #[test]
+        fn streamed_load_matches_on_text(s in "\\PC{0,40}") {
+            check(s.as_bytes());
+        }
+    }
 }

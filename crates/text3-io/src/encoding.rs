@@ -118,7 +118,7 @@ pub fn decode(bytes: &[u8]) -> Result<(String, TextEncoding), DecodeError> {
 /// 64 KiB (most bytes of one parity are zero, as in mostly ASCII text).
 /// `complete`: `bytes` is the whole file, so its length must be even.
 fn utf16_pattern(bytes: &[u8], complete: bool) -> Option<TextEncoding> {
-    let sample = &bytes[..bytes.len().min(64 * 1024)];
+    let sample = &bytes[..bytes.len().min(STREAM_HEAD)];
     let pairs = sample.len() / 2;
     if pairs < 4 || (complete && !bytes.len().is_multiple_of(2)) {
         return None;
@@ -313,6 +313,112 @@ impl EncodedLen {
             self.feed_legacy("", true);
         }
         (!self.unmappable).then_some(self.len)
+    }
+}
+
+/// How [`decode`] would start on a file whose first bytes are `head`
+/// (the first 64 KiB, or the whole file if shorter): `Some(encoding)`
+/// when the file can be decoded piece by piece with [`Utf8Stream`]
+/// (UTF-8 with or without a BOM, and not looking like UTF-16), `None`
+/// when only the whole-file [`decode`] gives the right answer.
+pub(crate) fn streamable(head: &[u8]) -> Option<TextEncoding> {
+    if head.starts_with(&[0xFF, 0xFE, 0, 0]) || head.starts_with(&[0, 0, 0xFE, 0xFF]) {
+        None
+    } else if head.starts_with(BOM_UTF8) {
+        Some(TextEncoding::Utf8Bom)
+    } else if head.starts_with(BOM_UTF16LE)
+        || head.starts_with(BOM_UTF16BE)
+        || utf16_pattern(head, false).is_some()
+    {
+        None
+    } else {
+        // `decode` takes UTF-16 only when the pattern matches; it does
+        // not here, so the answer is UTF-8 even if the text holds NULs.
+        Some(TextEncoding::Utf8)
+    }
+}
+
+pub(crate) const STREAM_HEAD: usize = 64 * 1024;
+
+/// Strict UTF-8 decoding of bytes that arrive in pieces. A character
+/// split between pieces is carried over; errors report the same offsets
+/// as [`decode`].
+pub(crate) struct Utf8Stream {
+    carry: [u8; 4],
+    carry_len: usize,
+    /// File offset of the first byte not yet passed on as text.
+    offset: usize,
+}
+
+impl Utf8Stream {
+    /// `base`: bytes before the text (the BOM).
+    pub(crate) fn new(base: usize) -> Self {
+        Self {
+            carry: [0; 4],
+            carry_len: 0,
+            offset: base,
+        }
+    }
+
+    pub(crate) fn feed(
+        &mut self,
+        mut bytes: &[u8],
+        sink: &mut dyn FnMut(&str),
+    ) -> Result<(), DecodeError> {
+        let invalid = |offset| DecodeError::InvalidUtf8 { offset };
+        // Complete a character split by the previous piece.
+        while self.carry_len > 0 {
+            let Some((&b, rest)) = bytes.split_first() else {
+                return Ok(());
+            };
+            bytes = rest;
+            self.carry[self.carry_len] = b;
+            self.carry_len += 1;
+            match std::str::from_utf8(&self.carry[..self.carry_len]) {
+                Ok(s) => {
+                    sink(s);
+                    self.offset += self.carry_len;
+                    self.carry_len = 0;
+                }
+                Err(e) if e.error_len().is_none() => {}
+                Err(_) => return Err(invalid(self.offset)),
+            }
+        }
+        match std::str::from_utf8(bytes) {
+            Ok(s) => {
+                if !s.is_empty() {
+                    sink(s);
+                }
+                self.offset += bytes.len();
+                Ok(())
+            }
+            Err(e) => {
+                let ok = e.valid_up_to();
+                if ok > 0 {
+                    // Valid by the check above.
+                    sink(std::str::from_utf8(&bytes[..ok]).unwrap_or_default());
+                }
+                self.offset += ok;
+                if e.error_len().is_some() {
+                    return Err(invalid(self.offset));
+                }
+                let tail = &bytes[ok..];
+                self.carry[..tail.len()].copy_from_slice(tail);
+                self.carry_len = tail.len();
+                Ok(())
+            }
+        }
+    }
+
+    /// End of input: a character left incomplete is an error.
+    pub(crate) fn finish(&self) -> Result<(), DecodeError> {
+        if self.carry_len > 0 {
+            Err(DecodeError::InvalidUtf8 {
+                offset: self.offset,
+            })
+        } else {
+            Ok(())
+        }
     }
 }
 

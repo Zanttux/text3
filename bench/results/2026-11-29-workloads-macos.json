@@ -1,0 +1,1082 @@
+{
+  "kind": "workloads",
+  "date": "2026-11-29",
+  "set": "full",
+  "runs": 5,
+  "method": "scripts/bench/workloads.py",
+  "machine": {
+    "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.15.2",
+    "cpus": 10,
+    "cpu": "Apple M5",
+    "ram_bytes": "25769803776",
+    "commit": "750e4bd",
+    "load_average_start": [
+      5.4,
+      3.2,
+      2.1
+    ],
+    "load_average_end": [
+      3.5,
+      3.1,
+      2.2
+    ]
+  },
+  "binary_bytes": 46882992,
+  "workloads": {
+    "open-10mb": {
+      "scenario": "open",
+      "file_bytes": 10485703,
+      "env": {},
+      "summary": {
+        "bytes": {
+          "median": 10485703,
+          "p95": 10485703,
+          "min": 10485703,
+          "max": 10485703
+        },
+        "chars": {
+          "median": 10485703,
+          "p95": 10485703,
+          "min": 10485703,
+          "max": 10485703
+        },
+        "lines": {
+          "median": 133009,
+          "p95": 133009,
+          "min": 133009,
+          "max": 133009
+        },
+        "open_call_ms": {
+          "median": 22.374,
+          "p95": 23.159,
+          "min": 21.694,
+          "max": 23.159
+        },
+        "peak_rss_mib": {
+          "median": 119.109375,
+          "p95": 119.21875,
+          "min": 113.359375,
+          "max": 119.21875
+        },
+        "shown_ms": {
+          "median": 60.955,
+          "p95": 67.082,
+          "min": 34.035,
+          "max": 67.082
+        },
+        "total_ms": {
+          "median": 89.999,
+          "p95": 90.735,
+          "min": 59.634,
+          "max": 90.735
+        },
+        "scenario": "open",
+        "viewer": "editor"
+      },
+      "runs": [
+        {
+          "scenario": "open",
+          "bytes": 10485703,
+          "viewer": "editor",
+          "open_call_ms": 22.374,
+          "shown_ms": 60.955,
+          "chars": 10485703,
+          "lines": 133009,
+          "total_ms": 89.999,
+          "peak_rss_mib": 119.140625
+        },
+        {
+          "scenario": "open",
+          "bytes": 10485703,
+          "viewer": "editor",
+          "open_call_ms": 21.694,
+          "shown_ms": 34.035,
+          "chars": 10485703,
+          "lines": 133009,
+          "total_ms": 59.634,
+          "peak_rss_mib": 113.359375
+        },
+        {
+          "scenario": "open",
+          "bytes": 10485703,
+          "viewer": "editor",
+          "open_call_ms": 21.873,
+          "shown_ms": 58.707,
+          "chars": 10485703,
+          "lines": 133009,
+          "total_ms": 86.352,
+          "peak_rss_mib": 119.109375
+        },
+        {
+          "scenario": "open",
+          "bytes": 10485703,
+          "viewer": "editor",
+          "open_call_ms": 23.159,
+          "shown_ms": 67.082,
+          "chars": 10485703,
+          "lines": 133009,
+          "total_ms": 90.162,
+          "peak_rss_mib": 118.984375
+        },
+        {
+          "scenario": "open",
+          "bytes": 10485703,
+          "viewer": "editor",
+          "open_call_ms": 22.506,
+          "shown_ms": 66.132,
+          "chars": 10485703,
+          "lines": 133009,
+          "total_ms": 90.735,
+          "peak_rss_mib": 119.21875
+        }
+      ]
+    },
+    "open-100mb": {
+      "scenario": "open",
+      "file_bytes": 104857598,
+      "env": {},
+      "summary": {
+        "bytes": {
+          "median": 104857598,
+          "p95": 104857598,
+          "min": 104857598,
+          "max": 104857598
+        },
+        "chars": {
+          "median": 104857598,
+          "p95": 104857598,
+          "min": 104857598,
+          "max": 104857598
+        },
+        "lines": {
+          "median": 1330075,
+          "p95": 1330075,
+          "min": 1330075,
+          "max": 1330075
+        },
+        "open_call_ms": {
+          "median": 136.85,
+          "p95": 141.22,
+          "min": 135.821,
+          "max": 141.22
+        },
+        "peak_rss_mib": {
+          "median": 220.71875,
+          "p95": 220.9375,
+          "min": 214.71875,
+          "max": 220.9375
+        },
+        "shown_ms": {
+          "median": 177.6,
+          "p95": 186.324,
+          "min": 157.29,
+          "max": 186.324
+        },
+        "total_ms": {
+          "median": 202.512,
+          "p95": 212.057,
+          "min": 184.132,
+          "max": 212.057
+        },
+        "scenario": "open",
+        "viewer": "editor"
+      },
+      "runs": [
+        {
+          "scenario": "open",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 141.22,
+          "shown_ms": 186.324,
+          "chars": 104857598,
+          "lines": 1330075,
+          "total_ms": 212.057,
+          "peak_rss_mib": 220.796875
+        },
+        {
+          "scenario": "open",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 135.821,
+          "shown_ms": 177.6,
+          "chars": 104857598,
+          "lines": 1330075,
+          "total_ms": 202.512,
+          "peak_rss_mib": 220.71875
+        },
+        {
+          "scenario": "open",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 136.85,
+          "shown_ms": 176.193,
+          "chars": 104857598,
+          "lines": 1330075,
+          "total_ms": 200.716,
+          "peak_rss_mib": 220.9375
+        },
+        {
+          "scenario": "open",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 135.922,
+          "shown_ms": 184.473,
+          "chars": 104857598,
+          "lines": 1330075,
+          "total_ms": 207.678,
+          "peak_rss_mib": 220.671875
+        },
+        {
+          "scenario": "open",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 137.085,
+          "shown_ms": 157.29,
+          "chars": 104857598,
+          "lines": 1330075,
+          "total_ms": 184.132,
+          "peak_rss_mib": 214.71875
+        }
+      ]
+    },
+    "open-300mb": {
+      "scenario": "open",
+      "file_bytes": 314572735,
+      "env": {},
+      "summary": {
+        "bytes": {
+          "median": 314572735,
+          "p95": 314572735,
+          "min": 314572735,
+          "max": 314572735
+        },
+        "indexed_ms": {
+          "median": 131.707,
+          "p95": 132.234,
+          "min": 131.183,
+          "max": 132.234
+        },
+        "lines": {
+          "median": 3990220,
+          "p95": 3990220,
+          "min": 3990220,
+          "max": 3990220
+        },
+        "open_call_ms": {
+          "median": 0.065,
+          "p95": 0.435,
+          "min": 0.063,
+          "max": 0.435
+        },
+        "peak_rss_mib": {
+          "median": 176.265625,
+          "p95": 176.671875,
+          "min": 175.203125,
+          "max": 176.671875
+        },
+        "shown_ms": {
+          "median": 39.316,
+          "p95": 39.597,
+          "min": 38.567,
+          "max": 39.597
+        },
+        "total_ms": {
+          "median": 157.681,
+          "p95": 157.957,
+          "min": 155.683,
+          "max": 157.957
+        },
+        "scenario": "open",
+        "viewer": "log"
+      },
+      "runs": [
+        {
+          "scenario": "open",
+          "bytes": 314572735,
+          "viewer": "log",
+          "open_call_ms": 0.435,
+          "shown_ms": 39.316,
+          "indexed_ms": 131.603,
+          "lines": 3990220,
+          "total_ms": 157.859,
+          "peak_rss_mib": 175.203125
+        },
+        {
+          "scenario": "open",
+          "bytes": 314572735,
+          "viewer": "log",
+          "open_call_ms": 0.065,
+          "shown_ms": 39.597,
+          "indexed_ms": 131.887,
+          "lines": 3990220,
+          "total_ms": 157.681,
+          "peak_rss_mib": 176.5
+        },
+        {
+          "scenario": "open",
+          "bytes": 314572735,
+          "viewer": "log",
+          "open_call_ms": 0.063,
+          "shown_ms": 39.577,
+          "indexed_ms": 131.183,
+          "lines": 3990220,
+          "total_ms": 157.218,
+          "peak_rss_mib": 176.265625
+        },
+        {
+          "scenario": "open",
+          "bytes": 314572735,
+          "viewer": "log",
+          "open_call_ms": 0.063,
+          "shown_ms": 38.567,
+          "indexed_ms": 131.707,
+          "lines": 3990220,
+          "total_ms": 155.683,
+          "peak_rss_mib": 176.671875
+        },
+        {
+          "scenario": "open",
+          "bytes": 314572735,
+          "viewer": "log",
+          "open_call_ms": 0.074,
+          "shown_ms": 39.208,
+          "indexed_ms": 132.234,
+          "lines": 3990220,
+          "total_ms": 157.957,
+          "peak_rss_mib": 175.6875
+        }
+      ]
+    },
+    "log-1gb": {
+      "scenario": "log",
+      "file_bytes": 1073741806,
+      "env": {
+        "QUERY": "ERROR",
+        "REGEX": "ERROR .*id=\\d*7\\b"
+      },
+      "summary": {
+        "bytes": {
+          "median": 1073741806,
+          "p95": 1073741806,
+          "min": 1073741806,
+          "max": 1073741806
+        },
+        "filter_matches": {
+          "median": 256981,
+          "p95": 256981,
+          "min": 256981,
+          "max": 256981
+        },
+        "filter_ms": {
+          "median": 966.667,
+          "p95": 999.605,
+          "min": 966.361,
+          "max": 999.605
+        },
+        "indexed_ms": {
+          "median": 362.679,
+          "p95": 379.245,
+          "min": 362.315,
+          "max": 379.245
+        },
+        "lines": {
+          "median": 13619950,
+          "p95": 13619950,
+          "min": 13619950,
+          "max": 13619950
+        },
+        "open_call_ms": {
+          "median": 0.062,
+          "p95": 0.065,
+          "min": 0.061,
+          "max": 0.065
+        },
+        "peak_rss_mib": {
+          "median": 266.984375,
+          "p95": 267.796875,
+          "min": 266.328125,
+          "max": 267.796875
+        },
+        "regex_matches": {
+          "median": 25070,
+          "p95": 25070,
+          "min": 25070,
+          "max": 25070
+        },
+        "regex_ms": {
+          "median": 983.358,
+          "p95": 1000.028,
+          "min": 966.637,
+          "max": 1000.028
+        },
+        "shown_ms": {
+          "median": 39.607,
+          "p95": 40.048,
+          "min": 38.338,
+          "max": 40.048
+        },
+        "total_ms": {
+          "median": 2336.323,
+          "p95": 2402.383,
+          "min": 2321.272,
+          "max": 2402.383
+        },
+        "scenario": "log",
+        "viewer": "log"
+      },
+      "runs": [
+        {
+          "scenario": "log",
+          "bytes": 1073741806,
+          "viewer": "log",
+          "open_call_ms": 0.061,
+          "shown_ms": 40.048,
+          "indexed_ms": 379.245,
+          "lines": 13619950,
+          "filter_ms": 999.605,
+          "filter_matches": 256981,
+          "regex_ms": 1000.028,
+          "regex_matches": 25070,
+          "total_ms": 2402.383,
+          "peak_rss_mib": 267.796875
+        },
+        {
+          "scenario": "log",
+          "bytes": 1073741806,
+          "viewer": "log",
+          "open_call_ms": 0.065,
+          "shown_ms": 39.607,
+          "indexed_ms": 362.679,
+          "lines": 13619950,
+          "filter_ms": 966.569,
+          "filter_matches": 256981,
+          "regex_ms": 966.637,
+          "regex_matches": 25070,
+          "total_ms": 2321.272,
+          "peak_rss_mib": 266.984375
+        },
+        {
+          "scenario": "log",
+          "bytes": 1073741806,
+          "viewer": "log",
+          "open_call_ms": 0.062,
+          "shown_ms": 39.538,
+          "indexed_ms": 362.565,
+          "lines": 13619950,
+          "filter_ms": 982.964,
+          "filter_matches": 256981,
+          "regex_ms": 983.718,
+          "regex_matches": 25070,
+          "total_ms": 2352.529,
+          "peak_rss_mib": 266.328125
+        },
+        {
+          "scenario": "log",
+          "bytes": 1073741806,
+          "viewer": "log",
+          "open_call_ms": 0.062,
+          "shown_ms": 39.666,
+          "indexed_ms": 362.315,
+          "lines": 13619950,
+          "filter_ms": 966.361,
+          "filter_matches": 256981,
+          "regex_ms": 983.358,
+          "regex_matches": 25070,
+          "total_ms": 2336.323,
+          "peak_rss_mib": 266.984375
+        },
+        {
+          "scenario": "log",
+          "bytes": 1073741806,
+          "viewer": "log",
+          "open_call_ms": 0.064,
+          "shown_ms": 38.338,
+          "indexed_ms": 378.433,
+          "lines": 13619950,
+          "filter_ms": 966.667,
+          "filter_matches": 256981,
+          "regex_ms": 966.709,
+          "regex_matches": 25070,
+          "total_ms": 2335.717,
+          "peak_rss_mib": 267.34375
+        }
+      ]
+    },
+    "find-100mb": {
+      "scenario": "find",
+      "file_bytes": 104857598,
+      "env": {
+        "QUERY": "timeout",
+        "REGEX": "time\\w*out after \\d+ ms"
+      },
+      "summary": {
+        "bytes": {
+          "median": 104857598,
+          "p95": 104857598,
+          "min": 104857598,
+          "max": 104857598
+        },
+        "chars": {
+          "median": 104857598,
+          "p95": 104857598,
+          "min": 104857598,
+          "max": 104857598
+        },
+        "find_matches": {
+          "median": 32441,
+          "p95": 32441,
+          "min": 32441,
+          "max": 32441
+        },
+        "find_ms": {
+          "median": 53.879,
+          "p95": 55.749,
+          "min": 23.441,
+          "max": 55.749
+        },
+        "find_regex_matches": {
+          "median": 32441,
+          "p95": 32441,
+          "min": 32441,
+          "max": 32441
+        },
+        "find_regex_ms": {
+          "median": 52.599,
+          "p95": 52.863,
+          "min": 45.416,
+          "max": 52.863
+        },
+        "lines": {
+          "median": 1330075,
+          "p95": 1330075,
+          "min": 1330075,
+          "max": 1330075
+        },
+        "open_call_ms": {
+          "median": 137.986,
+          "p95": 138.735,
+          "min": 136.007,
+          "max": 138.735
+        },
+        "peak_rss_mib": {
+          "median": 226.75,
+          "p95": 226.84375,
+          "min": 226.609375,
+          "max": 226.84375
+        },
+        "shown_ms": {
+          "median": 176.933,
+          "p95": 183.72,
+          "min": 175.874,
+          "max": 183.72
+        },
+        "total_ms": {
+          "median": 307.879,
+          "p95": 313.659,
+          "min": 271.835,
+          "max": 313.659
+        },
+        "find_regex_truncated": false,
+        "find_truncated": false,
+        "scenario": "find",
+        "viewer": "editor"
+      },
+      "runs": [
+        {
+          "scenario": "find",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 136.007,
+          "shown_ms": 175.874,
+          "chars": 104857598,
+          "lines": 1330075,
+          "find_ms": 53.879,
+          "find_matches": 32441,
+          "find_truncated": false,
+          "find_regex_ms": 52.599,
+          "find_regex_matches": 32441,
+          "find_regex_truncated": false,
+          "total_ms": 307.879,
+          "peak_rss_mib": 226.75
+        },
+        {
+          "scenario": "find",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 137.986,
+          "shown_ms": 175.972,
+          "chars": 104857598,
+          "lines": 1330075,
+          "find_ms": 53.894,
+          "find_matches": 32441,
+          "find_truncated": false,
+          "find_regex_ms": 52.718,
+          "find_regex_matches": 32441,
+          "find_regex_truncated": false,
+          "total_ms": 308.156,
+          "peak_rss_mib": 226.84375
+        },
+        {
+          "scenario": "find",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 137.21,
+          "shown_ms": 176.933,
+          "chars": 104857598,
+          "lines": 1330075,
+          "find_ms": 23.441,
+          "find_matches": 32441,
+          "find_truncated": false,
+          "find_regex_ms": 45.416,
+          "find_regex_matches": 32441,
+          "find_regex_truncated": false,
+          "total_ms": 271.835,
+          "peak_rss_mib": 226.6875
+        },
+        {
+          "scenario": "find",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 138.016,
+          "shown_ms": 179.449,
+          "chars": 104857598,
+          "lines": 1330075,
+          "find_ms": 55.749,
+          "find_matches": 32441,
+          "find_truncated": false,
+          "find_regex_ms": 52.863,
+          "find_regex_matches": 32441,
+          "find_regex_truncated": false,
+          "total_ms": 313.659,
+          "peak_rss_mib": 226.8125
+        },
+        {
+          "scenario": "find",
+          "bytes": 104857598,
+          "viewer": "editor",
+          "open_call_ms": 138.735,
+          "shown_ms": 183.72,
+          "chars": 104857598,
+          "lines": 1330075,
+          "find_ms": 46.442,
+          "find_matches": 32441,
+          "find_truncated": false,
+          "find_regex_ms": 49.351,
+          "find_regex_matches": 32441,
+          "find_regex_truncated": false,
+          "total_ms": 304.853,
+          "peak_rss_mib": 226.609375
+        }
+      ]
+    },
+    "type-50mb": {
+      "scenario": "type",
+      "file_bytes": 52428788,
+      "env": {
+        "STEPS": "200"
+      },
+      "summary": {
+        "bytes": {
+          "median": 52428788,
+          "p95": 52428788,
+          "min": 52428788,
+          "max": 52428788
+        },
+        "chars": {
+          "median": 52428788,
+          "p95": 52428788,
+          "min": 52428788,
+          "max": 52428788
+        },
+        "frame_ms_max": {
+          "median": 20.022,
+          "p95": 33.188,
+          "min": 19.483,
+          "max": 33.188
+        },
+        "frame_ms_p50": {
+          "median": 16.661,
+          "p95": 16.669,
+          "min": 16.651,
+          "max": 16.669
+        },
+        "frame_ms_p95": {
+          "median": 16.979,
+          "p95": 17.034,
+          "min": 16.864,
+          "max": 17.034
+        },
+        "inserted": {
+          "median": 200,
+          "p95": 200,
+          "min": 200,
+          "max": 200
+        },
+        "lines": {
+          "median": 665038,
+          "p95": 665038,
+          "min": 665038,
+          "max": 665038
+        },
+        "open_call_ms": {
+          "median": 74.003,
+          "p95": 75.375,
+          "min": 71.386,
+          "max": 75.375
+        },
+        "peak_rss_mib": {
+          "median": 271.171875,
+          "p95": 271.3125,
+          "min": 270.984375,
+          "max": 271.3125
+        },
+        "shown_ms": {
+          "median": 114.785,
+          "p95": 118.163,
+          "min": 106.949,
+          "max": 118.163
+        },
+        "steps": {
+          "median": 200,
+          "p95": 200,
+          "min": 200,
+          "max": 200
+        },
+        "total_ms": {
+          "median": 3556.992,
+          "p95": 3569.411,
+          "min": 3552.061,
+          "max": 3569.411
+        },
+        "ui_ms_max": {
+          "median": 5.409,
+          "p95": 5.798,
+          "min": 4.936,
+          "max": 5.798
+        },
+        "ui_ms_p50": {
+          "median": 4.06,
+          "p95": 4.133,
+          "min": 3.963,
+          "max": 4.133
+        },
+        "ui_ms_p95": {
+          "median": 4.635,
+          "p95": 4.912,
+          "min": 4.523,
+          "max": 4.912
+        },
+        "scenario": "type",
+        "viewer": "editor"
+      },
+      "runs": [
+        {
+          "scenario": "type",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 75.375,
+          "shown_ms": 113.165,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 4.06,
+          "ui_ms_p95": 4.737,
+          "ui_ms_max": 5.685,
+          "frame_ms_p50": 16.651,
+          "frame_ms_p95": 16.977,
+          "frame_ms_max": 33.188,
+          "inserted": 200,
+          "total_ms": 3569.411,
+          "peak_rss_mib": 271.296875
+        },
+        {
+          "scenario": "type",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 74.027,
+          "shown_ms": 114.785,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 4.081,
+          "ui_ms_p95": 4.635,
+          "ui_ms_max": 5.409,
+          "frame_ms_p50": 16.664,
+          "frame_ms_p95": 17.02,
+          "frame_ms_max": 22.593,
+          "inserted": 200,
+          "total_ms": 3552.061,
+          "peak_rss_mib": 271.3125
+        },
+        {
+          "scenario": "type",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 74.003,
+          "shown_ms": 116.429,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 3.986,
+          "ui_ms_p95": 4.523,
+          "ui_ms_max": 5.165,
+          "frame_ms_p50": 16.669,
+          "frame_ms_p95": 16.864,
+          "frame_ms_max": 20.022,
+          "inserted": 200,
+          "total_ms": 3556.58,
+          "peak_rss_mib": 271.171875
+        },
+        {
+          "scenario": "type",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 71.386,
+          "shown_ms": 106.949,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 4.133,
+          "ui_ms_p95": 4.912,
+          "ui_ms_max": 5.798,
+          "frame_ms_p50": 16.659,
+          "frame_ms_p95": 16.979,
+          "frame_ms_max": 19.664,
+          "inserted": 200,
+          "total_ms": 3556.992,
+          "peak_rss_mib": 271.125
+        },
+        {
+          "scenario": "type",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 73.597,
+          "shown_ms": 118.163,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 3.963,
+          "ui_ms_p95": 4.537,
+          "ui_ms_max": 4.936,
+          "frame_ms_p50": 16.661,
+          "frame_ms_p95": 17.034,
+          "frame_ms_max": 19.483,
+          "inserted": 200,
+          "total_ms": 3564.73,
+          "peak_rss_mib": 270.984375
+        }
+      ]
+    },
+    "scroll-50mb": {
+      "scenario": "scroll",
+      "file_bytes": 52428788,
+      "env": {
+        "STEPS": "200"
+      },
+      "summary": {
+        "bytes": {
+          "median": 52428788,
+          "p95": 52428788,
+          "min": 52428788,
+          "max": 52428788
+        },
+        "chars": {
+          "median": 52428788,
+          "p95": 52428788,
+          "min": 52428788,
+          "max": 52428788
+        },
+        "frame_ms_max": {
+          "median": 20.505,
+          "p95": 23.091,
+          "min": 19.295,
+          "max": 23.091
+        },
+        "frame_ms_p50": {
+          "median": 16.664,
+          "p95": 16.677,
+          "min": 16.661,
+          "max": 16.677
+        },
+        "frame_ms_p95": {
+          "median": 17.093,
+          "p95": 17.138,
+          "min": 17.051,
+          "max": 17.138
+        },
+        "lines": {
+          "median": 665038,
+          "p95": 665038,
+          "min": 665038,
+          "max": 665038
+        },
+        "lines_moved": {
+          "median": 8000,
+          "p95": 8000,
+          "min": 8000,
+          "max": 8000
+        },
+        "lines_per_step": {
+          "median": 40,
+          "p95": 40,
+          "min": 40,
+          "max": 40
+        },
+        "open_call_ms": {
+          "median": 72.222,
+          "p95": 72.94,
+          "min": 70.437,
+          "max": 72.94
+        },
+        "peak_rss_mib": {
+          "median": 169.5625,
+          "p95": 169.71875,
+          "min": 169.453125,
+          "max": 169.71875
+        },
+        "shown_ms": {
+          "median": 108.791,
+          "p95": 120.002,
+          "min": 85.799,
+          "max": 120.002
+        },
+        "steps": {
+          "median": 200,
+          "p95": 200,
+          "min": 200,
+          "max": 200
+        },
+        "total_ms": {
+          "median": 3556.227,
+          "p95": 3568.551,
+          "min": 3529.884,
+          "max": 3568.551
+        },
+        "ui_ms_max": {
+          "median": 2.703,
+          "p95": 2.752,
+          "min": 2.683,
+          "max": 2.752
+        },
+        "ui_ms_p50": {
+          "median": 1.533,
+          "p95": 1.605,
+          "min": 1.315,
+          "max": 1.605
+        },
+        "ui_ms_p95": {
+          "median": 2.596,
+          "p95": 2.605,
+          "min": 2.403,
+          "max": 2.605
+        },
+        "scenario": "scroll",
+        "viewer": "editor"
+      },
+      "runs": [
+        {
+          "scenario": "scroll",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 72.222,
+          "shown_ms": 108.791,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 1.605,
+          "ui_ms_p95": 2.598,
+          "ui_ms_max": 2.706,
+          "frame_ms_p50": 16.677,
+          "frame_ms_p95": 17.1,
+          "frame_ms_max": 23.091,
+          "lines_per_step": 40,
+          "lines_moved": 8000,
+          "total_ms": 3556.227,
+          "peak_rss_mib": 169.453125
+        },
+        {
+          "scenario": "scroll",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 71.469,
+          "shown_ms": 106.967,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 1.315,
+          "ui_ms_p95": 2.605,
+          "ui_ms_max": 2.703,
+          "frame_ms_p50": 16.67,
+          "frame_ms_p95": 17.081,
+          "frame_ms_max": 19.295,
+          "lines_per_step": 40,
+          "lines_moved": 8000,
+          "total_ms": 3553.545,
+          "peak_rss_mib": 169.5625
+        },
+        {
+          "scenario": "scroll",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 72.94,
+          "shown_ms": 85.799,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 1.533,
+          "ui_ms_p95": 2.596,
+          "ui_ms_max": 2.752,
+          "frame_ms_p50": 16.664,
+          "frame_ms_p95": 17.093,
+          "frame_ms_max": 19.803,
+          "lines_per_step": 40,
+          "lines_moved": 8000,
+          "total_ms": 3529.884,
+          "peak_rss_mib": 169.65625
+        },
+        {
+          "scenario": "scroll",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 70.437,
+          "shown_ms": 114.181,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 1.571,
+          "ui_ms_p95": 2.542,
+          "ui_ms_max": 2.696,
+          "frame_ms_p50": 16.664,
+          "frame_ms_p95": 17.051,
+          "frame_ms_max": 21.807,
+          "lines_per_step": 40,
+          "lines_moved": 8000,
+          "total_ms": 3557.851,
+          "peak_rss_mib": 169.71875
+        },
+        {
+          "scenario": "scroll",
+          "bytes": 52428788,
+          "viewer": "editor",
+          "open_call_ms": 72.936,
+          "shown_ms": 120.002,
+          "chars": 52428788,
+          "lines": 665038,
+          "steps": 200,
+          "ui_ms_p50": 1.417,
+          "ui_ms_p95": 2.403,
+          "ui_ms_max": 2.683,
+          "frame_ms_p50": 16.661,
+          "frame_ms_p95": 17.138,
+          "frame_ms_max": 20.505,
+          "lines_per_step": 40,
+          "lines_moved": 8000,
+          "total_ms": 3568.551,
+          "peak_rss_mib": 169.515625
+        }
+      ]
+    }
+  }
+}

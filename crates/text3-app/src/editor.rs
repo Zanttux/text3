@@ -268,18 +268,40 @@ impl Editor {
         self.sels = Selections::single(Selection::new(anchor.min(len), head.min(len)));
     }
 
+    /// Open a file. The rope is built while the file is read, so the text
+    /// is never held twice (#220).
     pub fn open(path: &Path) -> Result<Self, LoadError> {
-        Self::from_loaded(path, text3_io::load(path)?)
+        let mut builder = ropey::RopeBuilder::new();
+        let info = text3_io::load_into(path, &mut |s| builder.append(s))?;
+        Ok(Self::from_rope(
+            path,
+            builder.finish(),
+            info.encoding,
+            info.fingerprint,
+        ))
     }
 
     /// Open with an encoding the user chose.
     pub fn open_as(path: &Path, encoding: TextEncoding) -> Result<Self, LoadError> {
-        Self::from_loaded(path, text3_io::load_as(path, encoding)?)
+        let loaded = text3_io::load_as(path, encoding)?;
+        let rope = ropey::Rope::from_str(&loaded.text);
+        drop(loaded.text);
+        Ok(Self::from_rope(
+            path,
+            rope,
+            loaded.encoding,
+            loaded.fingerprint,
+        ))
     }
 
-    fn from_loaded(path: &Path, loaded: text3_io::Loaded) -> Result<Self, LoadError> {
-        Ok(Self {
-            newline: preferred_newline(&loaded.text),
+    fn from_rope(
+        path: &Path,
+        rope: ropey::Rope,
+        encoding: TextEncoding,
+        fingerprint: Fingerprint,
+    ) -> Self {
+        Self {
+            newline: preferred_newline_rope(&rope),
             goal: None,
             macro_rec: None,
             line_ending_cache: std::cell::Cell::new(None),
@@ -288,15 +310,15 @@ impl Editor {
             fold_cache: None,
             syntax_folds: None,
             missing: false,
-            doc: Document::from_saved_text(&loaded.text),
+            doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
-            untitled_encoding: loaded.encoding,
+            untitled_encoding: encoding,
             file: Some(FileBinding {
                 path: path.to_owned(),
-                encoding: loaded.encoding,
-                fingerprint: loaded.fingerprint,
+                encoding,
+                fingerprint,
             }),
-        })
+        }
     }
 
     pub fn document(&self) -> &Document {
@@ -1105,6 +1127,26 @@ fn platform_newline() -> &'static str {
     if cfg!(windows) { "\r\n" } else { "\n" }
 }
 
+/// [`preferred_newline`] without copying the rope: the first line break
+/// decides, and a `\r` at the end of a chunk looks at the next byte.
+fn preferred_newline_rope(rope: &ropey::Rope) -> &'static str {
+    let mut at = 0;
+    for chunk in rope.chunks() {
+        if let Some(i) = chunk.find(['\n', '\r']) {
+            let b = chunk.as_bytes();
+            return match b[i] {
+                b'\n' => "\n",
+                _ if b.get(i + 1).copied().or_else(|| rope.get_byte(at + i + 1)) == Some(b'\n') => {
+                    "\r\n"
+                }
+                _ => "\r",
+            };
+        }
+        at += chunk.len();
+    }
+    platform_newline()
+}
+
 /// New lines follow the file's first line break; files without one use the
 /// platform convention.
 fn preferred_newline(text: &str) -> &'static str {
@@ -1321,6 +1363,28 @@ mod tests {
         assert!(ed.save().is_saved());
         assert_eq!(fs::read(&path).unwrap(), b"a\r\nx\r\nb");
         assert!(!ed.document().is_dirty());
+    }
+
+    #[test]
+    fn streamed_open_matches_load_and_saves_byte_exact() {
+        // Over several 1 MiB load pieces, with a BOM and multi-byte text.
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("big.txt");
+        let body = "åäö 🙂 line\r\n".repeat(200_000);
+        let bytes = [b"\xEF\xBB\xBF".as_slice(), body.as_bytes()].concat();
+        fs::write(&path, &bytes).unwrap();
+        let loaded = text3_io::load(&path).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        assert_eq!(ed.document().text(), loaded.text);
+        assert_eq!(ed.encoding(), loaded.encoding);
+        assert_eq!(ed.file().unwrap().fingerprint, loaded.fingerprint);
+        ed.execute(Command::DocumentEnd { extend: false });
+        ed.execute(Command::NewLine);
+        assert!(ed.save().is_saved());
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            [bytes.as_slice(), b"\r\n"].concat()
+        );
     }
 
     #[test]
@@ -1629,6 +1693,21 @@ mod tests {
 
     #[test]
     fn preferred_newline_detection() {
+        for t in ["a\nb\r\n", "a\r\nb\n", "a\rb", "a", "", "\r", "\r\n"] {
+            assert_eq!(
+                preferred_newline_rope(&ropey::Rope::from_str(t)),
+                preferred_newline(t),
+                "{t:?}"
+            );
+        }
+        // A line break after many chunks.
+        let mut b = ropey::RopeBuilder::new();
+        b.append(&"x".repeat(5000));
+        b.append("\r");
+        b.append("\nrest");
+        let rope = b.finish();
+        assert!(rope.chunks().count() > 1);
+        assert_eq!(preferred_newline_rope(&rope), "\r\n");
         assert_eq!(preferred_newline("a\nb\r\n"), "\n");
         assert_eq!(preferred_newline("a\r\nb\n"), "\r\n");
         assert_eq!(preferred_newline("a\rb"), "\r");
