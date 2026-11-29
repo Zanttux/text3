@@ -40,10 +40,10 @@ are cross-platform verification and release readiness.
   files and the migration marker is `migrated-to-text3` (older files
   are still read and replaced). Packages no longer install the old
   command alias. Kept (no UI shows them): macOS bundle id, old file
-  headers, folder names, registry keys, environment aliases. Still
-  open: old GitHub releases v0.1.0–v0.2.1 (titles and files carry the
-  old name), issue/PR texts and commit messages — owner choice, since
-  deleting releases or rewriting history cannot be undone.
+  headers, folder names, registry keys, environment aliases. Owner
+  choices (2026-11-29): the old GitHub releases v0.1.0–v0.2.1 were
+  deleted (their tags stay, so they can be rebuilt); issue/PR texts and
+  commit messages stay as they are, and new ones never use the old name.
 - #216 (Page keys in read-only views) paused on branch
   feat/page-keys-readonly-216: helper written, G1 review done (approve
   with changes), not wired yet.
