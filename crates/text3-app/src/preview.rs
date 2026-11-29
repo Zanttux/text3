@@ -436,6 +436,7 @@ enum Laid {
         text3_markdown::mermaid::class::ClassLayout,
     ),
     Pie(text3_markdown::mermaid::pie::Pie),
+    Journey(text3_markdown::mermaid::journey::Journey),
 }
 
 /// A laid-out diagram, or why the source is shown instead.
@@ -486,6 +487,7 @@ fn diagram_for(ui: &egui::Ui, code: &str, size: f32) -> std::rc::Rc<Diagram> {
             Ok(Laid::Class(cd, l))
         }
         D::Pie(pie) => Ok(Laid::Pie(pie)),
+        D::Journey(j) => Ok(Laid::Journey(j)),
     }));
     DIAGRAMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -514,6 +516,7 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
                     }
                     Laid::Class(cd, l) => draw_class(ui, cd, l, size, st),
                     Laid::Pie(pie) => draw_pie(ui, pie, size, st),
+                    Laid::Journey(j) => draw_journey(ui, j, size, st),
                 }
                 ui.unique_id()
             });
@@ -521,6 +524,19 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
             // by a short summary, with the source as its description.
             let summary = if let Laid::Pie(pie) = laid {
                 pie_summary(pie, st)
+            } else if let Laid::Journey(j) = laid {
+                let counts = [
+                    ("sections", FluentValue::from(j.sections.len() as i64)),
+                    ("tasks", FluentValue::from(j.tasks() as i64)),
+                ];
+                match &j.title {
+                    Some(t) => {
+                        let mut args = counts.to_vec();
+                        args.push(("title", t.clone().into()));
+                        (st.format)("a11y-mermaid-journey", &args)
+                    }
+                    None => (st.format)("a11y-mermaid-journey-untitled", &counts),
+                }
             } else {
                 let (id, counts) = diagram_summary(laid);
                 let args = counts.map(|(k, n)| (k, FluentValue::from(n as i64)));
@@ -598,6 +614,7 @@ fn diagram_summary(d: &Laid) -> (&'static str, [(&'static str, usize); 2]) {
             )
         }
         Laid::Pie(_) => ("a11y-mermaid-pie", [("", 0), ("", 0)]),
+        Laid::Journey(_) => ("a11y-mermaid-journey", [("", 0), ("", 0)]),
         Laid::Class(cd, _) => (
             "a11y-mermaid-class",
             [
@@ -1194,6 +1211,153 @@ fn draw_pie(ui: &mut egui::Ui, pie: &text3_markdown::mermaid::pie::Pie, size: f3
     }
 }
 
+/// A Mermaid user journey: a 1–5 score scale with the journey line above
+/// task cards grouped by section (a thin coloured band per section).
+fn draw_journey(
+    ui: &mut egui::Ui,
+    j: &text3_markdown::mermaid::journey::Journey,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, vec2};
+    let p = st.p;
+    let colours = pie_colours(p);
+    let font = FontId::proportional(size);
+    let small = FontId::proportional((size * 0.85).round());
+    // Layout units (scaled down to fit, never up).
+    let card_w = size * 6.5;
+    let card_h = size * 5.2;
+    let gap = size * 0.8;
+    let label_w = size * 2.0;
+    let title_h = if j.title.is_some() { size * 2.0 } else { 0.0 };
+    let scale_h = size * 6.0;
+    let band_h = size * 2.2;
+    let n = j.tasks().max(1) as f32;
+    let w = label_w + n * (card_w + gap);
+    let h = title_h + scale_h + band_h + card_h + size;
+    let margin = 12.0;
+    let Some((painter, origin, scale)) = diagram_canvas(ui, w, h, margin, p) else {
+        return;
+    };
+    let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let fs = |f: &FontId| FontId::new((f.size * scale).max(6.0), f.family.clone());
+    let mut y = 0.0;
+    if let Some(t) = &j.title {
+        diagram_text(
+            &painter,
+            t,
+            &fs(&font),
+            at(w / 2.0, 0.0),
+            Align2::CENTER_TOP,
+            p.text,
+            None,
+        );
+        y += title_h;
+    }
+    // Scale: five gridlines, 5 at the top.
+    let level_y = |score: u8| y + scale_h * (5 - score) as f32 / 4.0 * 0.85 + size * 0.4;
+    for s in 1..=5u8 {
+        let gy = level_y(s);
+        painter.line_segment(
+            [at(label_w, gy), at(w, gy)],
+            Stroke::new(1.0, p.muted.gamma_multiply(0.4)),
+        );
+        diagram_text(
+            &painter,
+            &s.to_string(),
+            &fs(&small),
+            at(label_w - size * 0.4, gy),
+            Align2::RIGHT_CENTER,
+            p.muted,
+            None,
+        );
+    }
+    let cards_y = y + scale_h + band_h;
+    let mut points = Vec::new();
+    let mut k = 0usize;
+    for (si, sec) in j.sections.iter().enumerate() {
+        let x0 = label_w + k as f32 * (card_w + gap);
+        let x1 = x0 + sec.tasks.len() as f32 * (card_w + gap) - gap;
+        let band = egui::Rect::from_min_max(
+            at(x0, y + scale_h),
+            at(x1, y + scale_h + 4.0 / scale.max(0.01)),
+        );
+        painter.rect_filled(band, 0.0, colours[si % colours.len()]);
+        if !sec.name.is_empty() {
+            diagram_text(
+                &painter,
+                &sec.name,
+                &fs(&font),
+                at(x0, y + scale_h + size * 0.5),
+                Align2::LEFT_TOP,
+                p.text,
+                None,
+            );
+        }
+        for t in &sec.tasks {
+            let cx = label_w + k as f32 * (card_w + gap);
+            let r = egui::Rect::from_min_size(at(cx, cards_y), vec2(card_w, card_h) * scale);
+            painter.rect(
+                r,
+                4.0 * scale,
+                p.surface,
+                Stroke::new(1.0, p.border),
+                egui::StrokeKind::Inside,
+            );
+            let mut job =
+                LayoutJob::simple(t.name.clone(), fs(&font), p.text, (card_w - size) * scale);
+            job.wrap.max_rows = 2;
+            let g = painter.layout_job(job);
+            let text_at = at(cx + size * 0.5, cards_y + size * 0.4);
+            painter.galley(text_at, g, p.text);
+            let score = (st.format)(
+                "preview-mermaid-journey-score",
+                &[("score", i64::from(t.score).into())],
+            );
+            diagram_text(
+                &painter,
+                &score,
+                &fs(&small),
+                at(cx + size * 0.5, cards_y + size * 3.0),
+                Align2::LEFT_TOP,
+                p.text,
+                None,
+            );
+            if !t.actors.is_empty() {
+                let mut actors = t.actors.join(", ");
+                if actors.chars().count() > 24 {
+                    actors = format!("{}…", actors.chars().take(23).collect::<String>());
+                }
+                diagram_text(
+                    &painter,
+                    &actors,
+                    &fs(&small),
+                    at(cx + size * 0.5, cards_y + size * 4.1),
+                    Align2::LEFT_TOP,
+                    p.muted,
+                    None,
+                );
+            }
+            points.push(at(cx + card_w / 2.0, level_y(t.score)));
+            k += 1;
+        }
+    }
+    if points.len() > 1 {
+        painter.add(egui::Shape::line(
+            points.clone(),
+            Stroke::new(1.3 * scale.max(0.6) * 1.5, p.accent),
+        ));
+    }
+    for pt in points {
+        painter.circle(
+            pt,
+            4.5 * scale.max(0.6),
+            p.accent,
+            Stroke::new(1.5, p.canvas),
+        );
+    }
+}
+
 fn draw_class(
     ui: &mut egui::Ui,
     cd: &text3_markdown::mermaid::class::ClassDiagram,
@@ -1715,6 +1879,7 @@ mod tests {
                 super::Laid::Class(cd, l)
             }
             D::Pie(pie) => super::Laid::Pie(pie),
+            D::Journey(j) => super::Laid::Journey(j),
         }
     }
 
