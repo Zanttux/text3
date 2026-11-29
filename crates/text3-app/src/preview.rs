@@ -2891,9 +2891,7 @@ mod tests {
             assert!(contrast(dot, p.canvas) >= 3.0, "{dot:?} on canvas");
             assert!(contrast(dot, p.surface) >= 3.0, "{dot:?} on surface");
             // Labels and node text: text and muted on canvas and surface.
-            // Solarized Light's own text on its surface is 4.39:1, shared
-            // by every diagram card (follow-up for the theme, STATUS).
-            for (bg, min) in [(p.canvas, 4.5), (p.surface, 4.0)] {
+            for (bg, min) in [(p.canvas, 4.5), (p.surface, 4.5)] {
                 assert!(
                     contrast(p.text, bg) >= min,
                     "text {:?} on {bg:?}: {:.2}",
