@@ -4,6 +4,16 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Dialogs
+- Dialogs answer the keyboard: Escape cancels, Return picks the
+  highlighted button, and the buttons are in your platform's order
+  (Save on the right on macOS and Linux, on the left on Windows) (#186).
+  Buttons that discard or overwrite are shown in red and are never the
+  Return choice: confirming a revert, deleting history, replacing in
+  files or opening a link from a document needs a click or Tab. A click
+  outside a dialog no longer risks anything. Replace in files names the
+  number of files and warns when local history is off.
+
 ### Accessibility
 - Screen readers name the find bar's and folder search's controls:
   "Match case", "Whole word" and "Regular expression" are toggle buttons

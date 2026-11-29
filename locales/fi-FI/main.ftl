@@ -466,7 +466,11 @@ replace-files-title = { $count ->
     }?
 }
 replace-files-body = Välilehdellä auki olevat tiedostot muutetaan siellä, ja muutoksen voi kumota; tallenna ne itse. Muut tiedostot tallennetaan heti, ja niiden aiempi sisältö säilyy paikallisessa historiassa, jos se on käytössä. Jos tiedosto on sillä välin muuttunut levyllä, se ohitetaan.
-replace-files-confirm = Korvaa
+replace-files-confirm = { $files ->
+    [one] Korvaa { $files } tiedostossa
+   *[other] Korvaa { $files } tiedostossa
+}
+replace-files-no-history = Paikallinen historia on pois päältä, joten nyt tallennettavia tiedostoja ei voi palauttaa.
 replace-files-done = { $count ->
     [one] Korvattiin 1 osuma
    *[other] Korvattiin { $count } osumaa

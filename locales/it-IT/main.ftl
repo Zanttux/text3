@@ -463,7 +463,11 @@ replace-files-title = Sostituire { $count ->
    *[other] { $files } file
     }?
 replace-files-body = I file aperti in una scheda vengono modificati lì e la modifica può essere annullata; salvali tu. Gli altri file vengono salvati subito e il loro contenuto precedente viene conservato nella cronologia locale, se è attiva. Un file modificato sul disco nel frattempo viene saltato.
-replace-files-confirm = Sostituisci
+replace-files-confirm = { $files ->
+    [one] Sostituisci in { $files } file
+   *[other] Sostituisci in { $files } file
+}
+replace-files-no-history = La cronologia locale è disattivata: i file salvati ora non potranno essere ripristinati.
 replace-files-done = { $count ->
     [one] Sostituita 1 corrispondenza
    *[other] Sostituite { $count } corrispondenze

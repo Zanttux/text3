@@ -484,7 +484,11 @@ replace-files-title = Remplacer { $count ->
    *[other] { $files } fichiers
     } ?
 replace-files-body = Les fichiers ouverts dans un onglet y sont modifiés et la modification peut être annulée ; enregistrez-les vous-même. Les autres fichiers sont enregistrés maintenant et leur contenu précédent est conservé dans l’historique local s’il est activé. Un fichier modifié sur le disque entre-temps est ignoré.
-replace-files-confirm = Remplacer
+replace-files-confirm = { $files ->
+    [one] Remplacer dans { $files } fichier
+   *[other] Remplacer dans { $files } fichiers
+}
+replace-files-no-history = L’historique local est désactivé : les fichiers enregistrés maintenant ne pourront pas être restaurés.
 replace-files-done = { $count ->
     [one] { $count } occurrence remplacée
     [many] { $count } occurrences remplacées

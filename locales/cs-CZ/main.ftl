@@ -505,7 +505,13 @@ replace-files-title = Nahradit { $count ->
    *[other] { $files } souborech
     }?
 replace-files-body = Soubory otevřené na kartě se změní přímo tam a změnu lze vrátit zpět; uložte je sami. Ostatní soubory se uloží hned a jejich předchozí obsah se uchová v místní historii, pokud je zapnutá. Soubor, který se mezitím změnil na disku, se přeskočí.
-replace-files-confirm = Nahradit
+replace-files-confirm = { $files ->
+    [one] Nahradit v { $files } souboru
+    [few] Nahradit ve { $files } souborech
+    [many] Nahradit v { $files } souborech
+   *[other] Nahradit v { $files } souborech
+}
+replace-files-no-history = Místní historie je vypnutá, nyní uložené soubory nelze obnovit.
 replace-files-done = { $count ->
     [one] Nahrazena 1 shoda
     [few] Nahrazeny { $count } shody

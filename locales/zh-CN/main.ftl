@@ -442,7 +442,11 @@ replace-files-title = 要替换 { $files ->
    *[other] { $count } 个匹配项
     }吗？
 replace-files-body = 在标签页中打开的文件会在标签页中更改，并且可以撤销；请自行保存这些文件。其他文件会立即保存，如果已启用本地历史记录，其先前内容会保留在本地历史记录中。在此期间已在磁盘上更改的文件将被跳过。
-replace-files-confirm = 替换
+replace-files-confirm = { $files ->
+    [one] 在 { $files } 个文件中替换
+   *[other] 在 { $files } 个文件中替换
+}
+replace-files-no-history = 本地历史记录已关闭，现在保存的文件将无法恢复。
 replace-files-done = 已替换 { $files ->
    *[other] { $files } 个文件中
     }的 { $count ->

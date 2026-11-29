@@ -465,7 +465,11 @@ replace-files-title = { $count ->
     }?
 }
 replace-files-body = Files open in a tab are changed there and can be undone; save them yourself. Other files are saved now, and their previous contents are kept in local history when it is turned on. A file that changed on disk in the meantime is skipped.
-replace-files-confirm = Replace
+replace-files-confirm = { $files ->
+    [one] Replace in { $files } file
+   *[other] Replace in { $files } files
+}
+replace-files-no-history = Local history is off, so files saved now cannot be restored.
 replace-files-done = { $count ->
     [one] Replaced 1 match
    *[other] Replaced { $count } matches

@@ -6120,13 +6120,21 @@ impl Shell {
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
+        let focus_key = egui::Id::unique("text3-dialog-focused");
         let Some(dialog) = self.dialog.clone() else {
+            // The next dialog's default button takes focus again.
+            ctx.data_mut(|d| d.remove::<bool>(focus_key));
             return;
         };
         let name = self.display_name();
         let mut close = false;
         let mut after: Option<Action> = None;
-        egui::Modal::new(egui::Id::unique("text3-dialog")).show(ctx, |ui| {
+        let history_on = self.history.is_some() && self.settings.local_history;
+        // `focus_key` is set once the default button has taken focus.
+        // The backdrop does not close the dialog (a choice is never lost
+        // to a stray click); Escape picks Cancel in the button row.
+        let modal_id = egui::Id::unique("text3-dialog");
+        egui::Modal::new(modal_id).show(ctx, |ui| {
             ui.set_max_width(420.0);
             let (title, body) = match &dialog {
                 Dialog::Unsaved(_) => (
@@ -6169,101 +6177,138 @@ impl Shell {
                     self.t("update-available-body", &[]),
                 ),
             };
+            let body = match &dialog {
+                Dialog::ConfirmReplaceFiles(..) if !history_on => {
+                    format!("{body} {}", self.t("replace-files-no-history", &[]))
+                }
+                _ => body,
+            };
+            // For screen readers: a dialog named by its title.
+            let (name_a11y, desc) = (title.clone(), body.clone());
+            ui.ctx().accesskit_node_builder(modal_id, |n| {
+                n.set_role(egui::accesskit::Role::Dialog);
+                n.set_label(name_a11y);
+                if !desc.is_empty() {
+                    n.set_description(desc);
+                }
+            });
             ui.strong(title);
             if !body.is_empty() {
-                ui.label(body);
+                if matches!(dialog, Dialog::OpenLink(_)) {
+                    // The whole address, selectable, scheme and host first.
+                    ui.add(
+                        egui::Label::new(egui::RichText::new(&body).monospace())
+                            .selectable(true)
+                            .wrap(),
+                    );
+                } else {
+                    ui.label(body);
+                }
             }
             ui.add_space(8.0);
-            ui.with_layout(
-                egui::Layout::right_to_left(egui::Align::Center),
-                |ui| match &dialog {
-                    Dialog::Unsaved(then) => {
-                        if ui.button(self.t("button-save", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::SaveThen(*then));
-                        }
-                        if ui.button(self.t("button-dont-save", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::Proceed(*then));
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::Conflict => {
-                        if ui.button(self.t("button-save-as", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::SaveAs);
-                        }
-                        if ui.button(self.t("button-overwrite", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::Overwrite);
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::ReadOnly => {
-                        if ui.button(self.t("button-save-as", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::SaveAs);
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::ConfirmRevert => {
-                        if ui.button(self.t("revert-confirm", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::Revert);
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::ConfirmReplaceFiles(..) => {
-                        if ui.button(self.t("replace-files-confirm", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::ReplaceInFiles);
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::ConfirmPurge => {
-                        if ui.button(self.t("history-purge-confirm", &[])).clicked() {
-                            close = true;
-                            after = Some(Action::PurgeHistory);
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::Update(_, page) => {
-                        if ui.button(self.t("update-open-page", &[])).clicked() {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(page));
-                            close = true;
-                        }
-                        if ui.button(self.t("update-later", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::OpenLink(url) => {
-                        if ui.button(self.t("button-open", &[])).clicked() {
-                            ui.ctx().open_url(egui::OpenUrl::new_tab(url));
-                            close = true;
-                        }
-                        if ui.button(self.t("button-cancel", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                    Dialog::Error(_) => {
-                        if ui.button(self.t("button-ok", &[])).clicked() {
-                            close = true;
-                        }
-                    }
-                },
-            );
+            use crate::dialogbuttons::{Button, Role};
+            enum Then {
+                Close(Option<Action>),
+                Open(String),
+            }
+            let b = |label: String, role: Role| Button { label, role };
+            let cancel = || b(self.t("button-cancel", &[]), Role::Cancel);
+            // (buttons, what each does, the default button)
+            let (buttons, thens, default): (Vec<Button>, Vec<Then>, usize) = match &dialog {
+                Dialog::Unsaved(then) => (
+                    vec![
+                        b(self.t("button-save", &[]), Role::Primary),
+                        b(self.t("button-dont-save", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::SaveThen(*then))),
+                        Then::Close(Some(Action::Proceed(*then))),
+                        Then::Close(None),
+                    ],
+                    0,
+                ),
+                Dialog::Conflict => (
+                    vec![
+                        b(self.t("button-save-as", &[]), Role::Primary),
+                        b(self.t("button-overwrite", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![
+                        Then::Close(Some(Action::SaveAs)),
+                        Then::Close(Some(Action::Overwrite)),
+                        Then::Close(None),
+                    ],
+                    0,
+                ),
+                Dialog::ReadOnly => (
+                    vec![b(self.t("button-save-as", &[]), Role::Primary), cancel()],
+                    vec![Then::Close(Some(Action::SaveAs)), Then::Close(None)],
+                    0,
+                ),
+                Dialog::ConfirmRevert => (
+                    vec![
+                        b(self.t("revert-confirm", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![Then::Close(Some(Action::Revert)), Then::Close(None)],
+                    1,
+                ),
+                Dialog::ConfirmReplaceFiles(_, files) => (
+                    vec![
+                        b(
+                            self.t(
+                                "replace-files-confirm",
+                                &[("files", (*files as i64).into())],
+                            ),
+                            Role::Destructive,
+                        ),
+                        cancel(),
+                    ],
+                    vec![Then::Close(Some(Action::ReplaceInFiles)), Then::Close(None)],
+                    1,
+                ),
+                Dialog::ConfirmPurge => (
+                    vec![
+                        b(self.t("history-purge-confirm", &[]), Role::Destructive),
+                        cancel(),
+                    ],
+                    vec![Then::Close(Some(Action::PurgeHistory)), Then::Close(None)],
+                    1,
+                ),
+                Dialog::Update(_, page) => (
+                    vec![
+                        b(self.t("update-open-page", &[]), Role::Primary),
+                        b(self.t("update-later", &[]), Role::Cancel),
+                    ],
+                    vec![Then::Open(page.clone()), Then::Close(None)],
+                    0,
+                ),
+                // The address comes from a document: a stray Return must
+                // not open it, so Cancel is the default.
+                Dialog::OpenLink(url) => (
+                    vec![b(self.t("button-open", &[]), Role::Primary), cancel()],
+                    vec![Then::Open(url.clone()), Then::Close(None)],
+                    1,
+                ),
+                Dialog::Error(_) => (
+                    vec![b(self.t("button-ok", &[]), Role::Cancel)],
+                    vec![Then::Close(None)],
+                    0,
+                ),
+            };
+            let p = crate::theme::palette(ui.ctx());
+            let first = !ui
+                .ctx()
+                .data(|d| d.get_temp::<bool>(focus_key).unwrap_or(false));
+            ui.ctx().data_mut(|d| d.insert_temp(focus_key, true));
+            if let Some(i) = crate::dialogbuttons::row(ui, p, &buttons, default, first) {
+                close = true;
+                match &thens[i] {
+                    Then::Close(a) => after = *a,
+                    Then::Open(url) => ui.ctx().open_url(egui::OpenUrl::new_tab(url)),
+                }
+            }
         });
         if close {
             self.dialog = None;
@@ -7535,5 +7580,139 @@ mod page_key_tests {
         assert_eq!(node.role(), egui::accesskit::Role::Log);
         assert_eq!(node.label(), Some("Log lines"));
         assert_eq!(update.focus, log_rows_id().accesskit_id());
+    }
+}
+
+#[cfg(test)]
+mod dialog_tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers};
+
+    struct Harness {
+        shell: Shell,
+        ctx: egui::Context,
+        time: f64,
+    }
+
+    impl Harness {
+        fn new(dialog: Dialog) -> Self {
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            shell.dialog = Some(dialog);
+            // Cancelling clears this; the confirmed action keeps it.
+            shell.quit_recorded = true;
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            Self {
+                shell,
+                ctx,
+                time: 0.0,
+            }
+        }
+
+        fn frame(&mut self, events: Vec<Event>) -> egui::accesskit::TreeUpdate {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let shell = &mut self.shell;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                shell.dialogs(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        fn press(&mut self, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+
+        fn cancelled(&self) -> bool {
+            self.shell.dialog.is_none() && !self.shell.quit_recorded
+        }
+    }
+
+    /// The default button has focus when the dialog opens, and the dialog
+    /// is announced by its title (#186).
+    #[test]
+    fn opens_with_the_default_button_focused() {
+        let mut h = Harness::new(Dialog::ConfirmRevert);
+        h.frame(Vec::new());
+        let update = h.frame(Vec::new());
+        let label = |id| {
+            update
+                .nodes
+                .iter()
+                .find(|(n, _)| *n == id)
+                .and_then(|(_, n)| n.label().map(str::to_owned))
+        };
+        // Revert discards edits: Cancel is the default, not Revert.
+        assert_eq!(label(update.focus).as_deref(), Some("Cancel"));
+        assert!(update.nodes.iter().any(|(_, n)| {
+            n.role() == egui::accesskit::Role::Dialog
+                && n.label().is_some_and(|l| l.starts_with("Discard changes"))
+        }));
+    }
+
+    #[test]
+    fn escape_cancels() {
+        let mut h = Harness::new(Dialog::ConfirmPurge);
+        h.frame(Vec::new());
+        h.press(Key::Escape);
+        assert!(h.cancelled());
+    }
+
+    #[test]
+    fn return_never_confirms_a_destructive_dialog() {
+        for d in [
+            Dialog::ConfirmRevert,
+            Dialog::ConfirmPurge,
+            Dialog::ConfirmReplaceFiles(3, 2),
+            Dialog::OpenLink("https://example.invalid/".into()),
+        ] {
+            let mut h = Harness::new(d);
+            h.frame(Vec::new());
+            h.frame(Vec::new());
+            h.press(Key::Enter);
+            assert!(h.cancelled());
+        }
+    }
+
+    #[test]
+    fn clicking_outside_keeps_the_dialog() {
+        let mut h = Harness::new(Dialog::ConfirmRevert);
+        h.frame(Vec::new());
+        let at = egui::pos2(5.0, 5.0);
+        h.frame(vec![Event::PointerMoved(at)]);
+        for pressed in [true, false] {
+            h.frame(vec![Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            }]);
+        }
+        h.frame(Vec::new());
+        assert!(h.shell.dialog.is_some());
     }
 }

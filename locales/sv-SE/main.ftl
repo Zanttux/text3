@@ -463,7 +463,11 @@ replace-files-title = Ersätta { $count ->
    *[other] { $files } filer
     }?
 replace-files-body = Filer som är öppna i en flik ändras där och kan ångras; spara dem själv. Övriga filer sparas nu, och deras tidigare innehåll behålls i den lokala historiken om den är aktiverad. En fil som har ändrats på disken under tiden hoppas över.
-replace-files-confirm = Ersätt
+replace-files-confirm = { $files ->
+    [one] Ersätt i { $files } fil
+   *[other] Ersätt i { $files } filer
+}
+replace-files-no-history = Lokal historik är avstängd, så filer som sparas nu kan inte återställas.
 replace-files-done = Ersatte { $count ->
     [one] 1 träff
    *[other] { $count } träffar

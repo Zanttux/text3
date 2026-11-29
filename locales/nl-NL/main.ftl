@@ -463,7 +463,11 @@ replace-files-title = { $count ->
    *[other] { $files } bestanden
     } vervangen?
 replace-files-body = Bestanden die in een tabblad open zijn, worden daar gewijzigd en dat kan ongedaan worden gemaakt; sla ze zelf op. Andere bestanden worden nu opgeslagen en hun vorige inhoud blijft bewaard in de lokale geschiedenis als die is ingeschakeld. Een bestand dat intussen op schijf is gewijzigd, wordt overgeslagen.
-replace-files-confirm = Vervang
+replace-files-confirm = { $files ->
+    [one] Vervang in { $files } bestand
+   *[other] Vervang in { $files } bestanden
+}
+replace-files-no-history = Lokale geschiedenis staat uit, dus nu opgeslagen bestanden kunnen niet worden hersteld.
 replace-files-done = { $count ->
     [one] 1 overeenkomst
    *[other] { $count } overeenkomsten

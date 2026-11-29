@@ -31,6 +31,19 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Dialog buttons (#186, D33, `dialogbuttons.rs`). G1 designer review:
+  approve with changes, all required ones done: backdrop click ignored
+  (no `should_close`), Escape consumed, explicit default per dialog,
+  Open link defaults to Cancel and shows the full address selectable,
+  Return on macOS always the default and elsewhere only when no button
+  has focus (no double press, tested), Replace in files names the file
+  count and warns without local history (2 strings, 26 locales, machine
+  translations D24), contrast >= 4.5:1 tested for light, dark and high
+  contrast, dialog node named by its title. Skipped (optional): Cmd+D
+  for Don't Save. Tests: order, contrast, single press, focus on the
+  default, Escape, Return never confirms destructive dialogs, outside
+  click. Not looked at on screen yet (no screenshot run: it needs the
+  desktop); Windows/Linux order only in unit tests.
 - Workloads also run on GitHub's Windows 11 Arm runner (#221, PR #237;
   native aarch64, 4 CPUs, Windows budgets). First run, medians: open
   100 MB 221 ms (peak 177 MiB), log 200 MB indexed 470 ms / filter

@@ -484,7 +484,11 @@ replace-files-title = Substituir { $count ->
    *[other] { $files } ficheiros
     }?
 replace-files-body = Os ficheiros abertos num separador são alterados aí e a alteração pode ser anulada; guarde-os manualmente. Os restantes ficheiros são guardados agora e o conteúdo anterior é mantido no histórico local, se estiver ativado. Um ficheiro que tenha sido alterado no disco entretanto é ignorado.
-replace-files-confirm = Substituir
+replace-files-confirm = { $files ->
+    [one] Substituir em { $files } ficheiro
+   *[other] Substituir em { $files } ficheiros
+}
+replace-files-no-history = O histórico local está desligado, por isso os ficheiros guardados agora não podem ser restaurados.
 replace-files-done = { $count ->
     [one] { $count } correspondência substituída
     [many] { $count } correspondências substituídas

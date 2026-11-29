@@ -463,7 +463,11 @@ replace-files-title = ¿Reemplazar { $count ->
    *[other] { $files } archivos
     }?
 replace-files-body = Los archivos abiertos en una pestaña se cambian allí y el cambio se puede deshacer; guárdelos usted. Los demás archivos se guardan ahora y su contenido anterior se conserva en el historial local si está activado. Si un archivo ha cambiado en el disco mientras tanto, se omite.
-replace-files-confirm = Reemplazar
+replace-files-confirm = { $files ->
+    [one] Reemplazar en { $files } archivo
+   *[other] Reemplazar en { $files } archivos
+}
+replace-files-no-history = El historial local está desactivado, así que los archivos guardados ahora no se podrán restaurar.
 replace-files-done = { $count ->
     [one] Se ha reemplazado 1 coincidencia
    *[other] Se han reemplazado { $count } coincidencias

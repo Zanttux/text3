@@ -463,7 +463,11 @@ replace-files-title = { $count ->
    *[other] { $files } Dateien
     } ersetzen?
 replace-files-body = Dateien, die in einem Tab geöffnet sind, werden dort geändert und können rückgängig gemacht werden; speichern Sie sie selbst. Andere Dateien werden sofort gespeichert, und ihr vorheriger Inhalt bleibt im lokalen Verlauf erhalten, wenn dieser aktiviert ist. Eine Datei, die sich inzwischen auf dem Datenträger geändert hat, wird übersprungen.
-replace-files-confirm = Ersetzen
+replace-files-confirm = { $files ->
+    [one] In { $files } Datei ersetzen
+   *[other] In { $files } Dateien ersetzen
+}
+replace-files-no-history = Der lokale Verlauf ist aus; jetzt gespeicherte Dateien lassen sich nicht wiederherstellen.
 replace-files-done = { $count ->
     [one] 1 Treffer
    *[other] { $count } Treffer
