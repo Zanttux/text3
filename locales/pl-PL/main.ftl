@@ -95,9 +95,9 @@ find-count = { $total ->
    *[other] { $total } dopasowania
     }
 find-count-current = { $current } z { $total }
-find-prev = Poprzednie dopasowanie (Shift+Enter)
-find-next = Następne dopasowanie (Enter)
-find-close = Zamknij (Esc)
+find-prev = Poprzednie dopasowanie
+find-next = Następne dopasowanie
+find-close = Zamknij
 replace-one = Zamień
 replace-all = Zamień wszystko
 status-replaced = { $count ->
@@ -491,6 +491,7 @@ view-outline = Konspekt
 outline-empty = Brak nagłówków w tym dokumencie.
 outline-close = Zamknij konspekt
 folder-replace-placeholder = Zamień na
+folder-replace-name = Zamień w folderze na
 folder-replace-run = Zamień w plikach…
 replace-files-title = Zamienić { $count ->
     [one] 1 dopasowanie

@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } Treffer
     }
 find-count-current = { $current } von { $total }
-find-prev = Vorheriger Treffer (Shift+Enter)
-find-next = Nächster Treffer (Enter)
-find-close = Schließen (Esc)
+find-prev = Vorheriger Treffer
+find-next = Nächster Treffer
+find-close = Schließen
 replace-one = Ersetzen
 replace-all = Alle ersetzen
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Gliederung
 outline-empty = Keine Überschriften in diesem Dokument.
 outline-close = Gliederung schließen
 folder-replace-placeholder = Ersetzen durch
+folder-replace-name = Im Ordner ersetzen durch
 folder-replace-run = In Dateien ersetzen…
 replace-files-title = { $count ->
     [one] 1 Treffer

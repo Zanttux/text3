@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } corrispondenze
     }
 find-count-current = { $current } di { $total }
-find-prev = Corrispondenza precedente (Shift+Enter)
-find-next = Corrispondenza successiva (Enter)
-find-close = Chiudi (Esc)
+find-prev = Corrispondenza precedente
+find-next = Corrispondenza successiva
+find-close = Chiudi
 replace-one = Sostituisci
 replace-all = Sostituisci tutto
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Struttura
 outline-empty = Nessuna intestazione in questo documento.
 outline-close = Chiudi struttura
 folder-replace-placeholder = Sostituisci con
+folder-replace-name = Sostituisci nella cartella con
 folder-replace-run = Sostituisci nei file…
 replace-files-title = Sostituire { $count ->
     [one] 1 corrispondenza

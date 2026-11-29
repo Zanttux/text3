@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } találat
     }
 find-count-current = { $current } / { $total }
-find-prev = Előző találat (Shift+Enter)
-find-next = Következő találat (Enter)
-find-close = Bezárás (Esc)
+find-prev = Előző találat
+find-next = Következő találat
+find-close = Bezárás
 replace-one = Csere
 replace-all = Összes cseréje
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Vázlat
 outline-empty = Ebben a dokumentumban nincsenek címsorok.
 outline-close = Vázlat bezárása
 folder-replace-placeholder = Csere erre
+folder-replace-name = Csere a mappában erre
 folder-replace-run = Csere a fájlokban…
 replace-files-title = { $count ->
     [one] 1 találat

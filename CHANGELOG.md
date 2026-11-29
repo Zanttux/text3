@@ -4,6 +4,15 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Accessibility
+- Screen readers name the find bar's and folder search's controls:
+  "Match case", "Whole word" and "Regular expression" are toggle buttons
+  that say whether they are on, the arrows and the close button say what
+  they do and their shortcut, and the fields keep their name after you
+  type (#189). The result count is read out once you stop typing, and
+  at once when you move between matches. Tooltips show shortcuts in your
+  platform's notation.
+
 ### Keyboard
 - Page Up/Down and the document start/end keys work in the log viewer,
   the CSV grid, the data tree and the Markdown preview (#216). The log's

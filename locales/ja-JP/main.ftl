@@ -86,9 +86,9 @@ find-count = { $total ->
    *[other] { $total } 件一致
     }
 find-count-current = { $current } / { $total }
-find-prev = 前の一致 (Shift+Enter)
-find-next = 次の一致 (Enter)
-find-close = 閉じる (Esc)
+find-prev = 前の一致
+find-next = 次の一致
+find-close = 閉じる
 replace-one = 置換
 replace-all = すべてを置換
 status-replaced = { $count ->
@@ -434,6 +434,7 @@ view-outline = アウトライン
 outline-empty = このドキュメントには見出しがありません。
 outline-close = アウトラインを閉じる
 folder-replace-placeholder = 置換後の文字列
+folder-replace-name = フォルダ内の置換後の文字列
 folder-replace-run = ファイル内で置換…
 replace-files-title = { $files ->
    *[other] { $files } 個のファイル

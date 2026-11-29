@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } treff
     }
 find-count-current = { $current } av { $total }
-find-prev = Forrige treff (Shift+Enter)
-find-next = Neste treff (Enter)
-find-close = Lukk (Esc)
+find-prev = Forrige treff
+find-next = Neste treff
+find-close = Lukk
 replace-one = Erstatt
 replace-all = Erstatt alle
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Disposisjon
 outline-empty = Ingen overskrifter i dette dokumentet.
 outline-close = Lukk disposisjon
 folder-replace-placeholder = Erstatt med
+folder-replace-name = Erstatt i mappe med
 folder-replace-run = Erstatt i filer…
 replace-files-title = Erstatte { $count ->
     [one] 1 treff

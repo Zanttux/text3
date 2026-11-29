@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } coincidencias
     }
 find-count-current = { $current } de { $total }
-find-prev = Coincidencia anterior (Shift+Enter)
-find-next = Coincidencia siguiente (Enter)
-find-close = Cerrar (Esc)
+find-prev = Coincidencia anterior
+find-next = Coincidencia siguiente
+find-close = Cerrar
 replace-one = Reemplazar
 replace-all = Reemplazar todo
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Esquema
 outline-empty = No hay encabezados en este documento.
 outline-close = Cerrar esquema
 folder-replace-placeholder = Reemplazar por
+folder-replace-name = Reemplazar en la carpeta por
 folder-replace-run = Reemplazar en archivos…
 replace-files-title = ¿Reemplazar { $count ->
     [one] 1 coincidencia

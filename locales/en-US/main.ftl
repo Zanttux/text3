@@ -88,9 +88,9 @@ find-count = { $total ->
    *[other] { $total } matches
     }
 find-count-current = { $current } of { $total }
-find-prev = Previous match (Shift+Enter)
-find-next = Next match (Enter)
-find-close = Close (Esc)
+find-prev = Previous match
+find-next = Next match
+find-close = Close
 replace-one = Replace
 replace-all = Replace All
 status-replaced = { $count ->
@@ -452,6 +452,7 @@ view-outline = Outline
 outline-empty = No headings in this document.
 outline-close = Close Outline
 folder-replace-placeholder = Replace with
+folder-replace-name = Replace in folder with
 folder-replace-run = Replace in Files…
 replace-files-title = { $count ->
     [one] Replace 1 match in { $files ->

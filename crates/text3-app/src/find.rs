@@ -1,11 +1,12 @@
 //! Find and replace bar.
 
-use eframe::egui::{self, Key};
+use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::Editor;
 use text3_app::workspace::TabId;
 use text3_core::Revision;
 use text3_core::search::{Matcher, Matches, Query};
 
+use crate::barwidgets as bw;
 use crate::theme;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,6 +43,8 @@ pub struct FindBar {
     /// result channel.
     pending: Option<(Arc<AtomicBool>, Receiver<Option<Matches>>)>,
     focus_query: bool,
+    /// Reads the result count out to screen readers (#189).
+    announcer: crate::barwidgets::Announcer,
 }
 
 impl FindBar {
@@ -145,6 +148,7 @@ impl FindBar {
                 .hint_text(t("find-placeholder", None, None))
                 .desired_width(260.0);
             let r = ui.add(field);
+            bw::name_field(ui, &r, &t("find-placeholder", None, None));
             if std::mem::take(&mut self.focus_query) {
                 r.request_focus();
             }
@@ -167,15 +171,7 @@ impl FindBar {
                 (&mut self.query.whole_word, "W", "find-whole-word"),
                 (&mut self.query.regex, ".*", "find-regex"),
             ] {
-                let b = ui
-                    .add(egui::Button::selectable(
-                        *on,
-                        egui::RichText::new(label).monospace(),
-                    ))
-                    .on_hover_text(t(tip, None, None));
-                if b.clicked() {
-                    *on = !*on;
-                }
+                bw::toggle(ui, on, label, &t(tip, None, None));
             }
             let status = if let Some(err) = &self.error {
                 egui::RichText::new(err.lines().last().unwrap_or(err)).color(p.error)
@@ -202,30 +198,32 @@ impl FindBar {
                 };
                 egui::RichText::new(text).color(p.muted)
             };
-            if ui
-                .button("↑")
-                .on_hover_text(t("find-prev", None, None))
-                .clicked()
-            {
+            let prev = KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter);
+            let next = KeyboardShortcut::new(Modifiers::NONE, Key::Enter);
+            let esc = KeyboardShortcut::new(Modifiers::NONE, Key::Escape);
+            if bw::glyph_button(ui, "↑", &t("find-prev", None, None), Some(prev)).clicked() {
                 event = Some(FindEvent::Prev);
             }
-            if ui
-                .button("↓")
-                .on_hover_text(t("find-next", None, None))
-                .clicked()
-            {
+            if bw::glyph_button(ui, "↓", &t("find-next", None, None), Some(next)).clicked() {
                 event = Some(FindEvent::Next);
             }
+            // Read out only settled results, never "Searching…".
+            let spoken = if self.searching() {
+                String::new()
+            } else {
+                status.text().to_owned()
+            };
             ui.label(status);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("×")
-                    .on_hover_text(t("find-close", None, None))
-                    .clicked()
-                {
+                if bw::glyph_button(ui, "×", &t("find-close", None, None), Some(esc)).clicked() {
                     event = Some(FindEvent::Close);
                 }
             });
+            if matches!(event, Some(FindEvent::Prev | FindEvent::Next)) {
+                self.announcer.now();
+            }
+            self.announcer
+                .show(ui, egui::Id::unique("text3-find-status"), &spoken);
         });
         if self.replace_open {
             ui.horizontal(|ui| {
@@ -234,6 +232,7 @@ impl FindBar {
                     .hint_text(t("replace-placeholder", None, None))
                     .desired_width(260.0);
                 let r = ui.add(field);
+                bw::name_field(ui, &r, &t("replace-placeholder", None, None));
                 if enter(&r, ui) {
                     event = Some(FindEvent::Replace);
                     r.request_focus();
@@ -254,5 +253,90 @@ impl FindBar {
             });
         }
         event
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::accesskit::{Node, Role, Toggled};
+
+    fn tr(key: &str, _: Option<(&str, i64)>, _: Option<(&str, i64)>) -> String {
+        match key {
+            "find-placeholder" => "Find",
+            "replace-placeholder" => "Replace with",
+            "find-match-case" => "Match case",
+            "find-whole-word" => "Whole word",
+            "find-regex" => "Regular expression",
+            "find-prev" => "Previous match",
+            "find-next" => "Next match",
+            "find-close" => "Close",
+            other => other,
+        }
+        .to_owned()
+    }
+
+    fn nodes(bar: &mut FindBar) -> Vec<Node> {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut last = Vec::new();
+        for _ in 0..2 {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                bar.show(ui, &tr, None);
+            });
+            out.textures_delta.clear();
+            last = out
+                .platform_output
+                .accesskit_update
+                .unwrap()
+                .nodes
+                .into_iter()
+                .map(|(_, n)| n)
+                .collect();
+        }
+        last
+    }
+
+    fn named<'a>(nodes: &'a [Node], name: &str) -> &'a Node {
+        nodes
+            .iter()
+            .find(|n| n.label() == Some(name))
+            .unwrap_or_else(|| panic!("no node named {name:?}"))
+    }
+
+    /// Screen readers hear names, not glyphs, and the toggles' state
+    /// (#189).
+    #[test]
+    fn controls_have_names_states_and_shortcuts() {
+        let mut bar = FindBar {
+            replace_open: true,
+            ..Default::default()
+        };
+        bar.query.whole_word = true;
+        bar.query.pattern = "typed".into();
+        let n = nodes(&mut bar);
+        for (name, on) in [
+            ("Match case", false),
+            ("Whole word", true),
+            ("Regular expression", false),
+        ] {
+            let node = named(&n, name);
+            assert_eq!(node.role(), Role::Button, "{name}");
+            assert_eq!(node.toggled(), Some(Toggled::from(on)), "{name}");
+        }
+        for name in ["Previous match", "Next match", "Close"] {
+            let node = named(&n, name);
+            assert_eq!(node.role(), Role::Button);
+            assert!(node.keyboard_shortcut().is_some(), "{name} shortcut");
+        }
+        for name in ["Find", "Replace with"] {
+            assert_eq!(named(&n, name).role(), Role::TextInput, "{name}");
+        }
+        for glyph in ["Aa", "W", ".*", "↑", "↓", "×"] {
+            assert!(
+                n.iter().all(|x| x.label() != Some(glyph)),
+                "{glyph} announced as a glyph"
+            );
+        }
     }
 }

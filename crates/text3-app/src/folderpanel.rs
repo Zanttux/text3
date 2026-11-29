@@ -6,6 +6,7 @@ use eframe::egui::{self, RichText, text::LayoutJob, text::TextFormat};
 use text3_app::filesearch::{Event, Hit, Search, Stats};
 use text3_core::search::{Matcher, Query};
 
+use crate::barwidgets as bw;
 use crate::find::Tr;
 use crate::theme;
 
@@ -24,6 +25,8 @@ pub struct FolderPanel {
     stats: Option<Stats>,
     error: Option<String>,
     focus: bool,
+    /// Reads the summary out to screen readers (#189).
+    announcer: crate::barwidgets::Announcer,
 }
 
 /// What the panel asks the shell to do.
@@ -132,6 +135,7 @@ impl FolderPanel {
                     .hint_text(t("folder-search-placeholder", None, None))
                     .desired_width(260.0),
             );
+            bw::name_field(ui, &r, &t("folder-search-placeholder", None, None));
             if std::mem::take(&mut self.focus) {
                 r.request_focus();
             }
@@ -141,16 +145,7 @@ impl FolderPanel {
                 (&mut self.query.whole_word, "W", "find-whole-word"),
                 (&mut self.query.regex, ".*", "find-regex"),
             ] {
-                if ui
-                    .add(egui::Button::selectable(
-                        *on,
-                        RichText::new(label).monospace(),
-                    ))
-                    .on_hover_text(t(tip, None, None))
-                    .clicked()
-                {
-                    *on = !*on;
-                }
+                bw::toggle(ui, on, label, &t(tip, None, None));
             }
             if self.running() {
                 if ui.button(t("folder-search-stop", None, None)).clicked()
@@ -181,11 +176,7 @@ impl FolderPanel {
                 event = Some(PanelEvent::ChooseFolder);
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui
-                    .button("×")
-                    .on_hover_text(t("find-close", None, None))
-                    .clicked()
-                {
+                if bw::glyph_button(ui, "×", &t("find-close", None, None), None).clicked() {
                     event = Some(PanelEvent::Close);
                 }
                 let files = {
@@ -214,22 +205,26 @@ impl FolderPanel {
                     .color(p.muted),
                     _ => RichText::new(""),
                 };
-                let r = ui.add(egui::Label::new(status).truncate());
-                if self.error.is_some() {
-                    // Read out when it appears (the search did not run).
-                    ui.ctx().accesskit_node_builder(r.id, |n| {
-                        n.set_live(egui::accesskit::Live::Polite);
-                    });
-                }
+                // Read out the summary once the search is done, and errors;
+                // never the running count.
+                let spoken = if self.running() {
+                    String::new()
+                } else {
+                    status.text().to_owned()
+                };
+                ui.add(egui::Label::new(status).truncate());
+                self.announcer
+                    .show(ui, egui::Id::unique("text3-folder-status"), &spoken);
             });
         });
         ui.horizontal(|ui| {
-            ui.add(
+            let r = ui.add(
                 egui::TextEdit::singleline(&mut self.replace)
                     .id_salt("text3-folder-replace")
                     .hint_text(t("folder-replace-placeholder", None, None))
                     .desired_width(260.0),
             );
+            bw::name_field(ui, &r, &t("folder-replace-name", None, None));
             // Incomplete results (a limit was hit) would leave matches behind.
             let ready = !self.running()
                 && !self.hits.is_empty()

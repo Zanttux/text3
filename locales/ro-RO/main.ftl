@@ -92,9 +92,9 @@ find-count = { $total ->
    *[other] { $total } de potriviri
     }
 find-count-current = { $current } din { $total }
-find-prev = Potrivirea anterioară (Shift+Enter)
-find-next = Potrivirea următoare (Enter)
-find-close = Închide (Esc)
+find-prev = Potrivirea anterioară
+find-next = Potrivirea următoare
+find-close = Închide
 replace-one = Înlocuiește
 replace-all = Înlocuiește tot
 status-replaced = { $count ->
@@ -472,6 +472,7 @@ view-outline = Schiță
 outline-empty = Nu există titluri în acest document.
 outline-close = Închide schița
 folder-replace-placeholder = Înlocuiește cu
+folder-replace-name = Înlocuiește în dosar cu
 folder-replace-run = Înlocuiește în fișiere…
 replace-files-title = Înlocuiți { $count ->
     [one] 1 potrivire

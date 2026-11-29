@@ -86,9 +86,9 @@ find-count = { $total ->
    *[other] { $total } kecocokan
     }
 find-count-current = { $current } dari { $total }
-find-prev = Kecocokan sebelumnya (Shift+Enter)
-find-next = Kecocokan berikutnya (Enter)
-find-close = Tutup (Esc)
+find-prev = Kecocokan sebelumnya
+find-next = Kecocokan berikutnya
+find-close = Tutup
 replace-one = Ganti
 replace-all = Ganti Semua
 status-replaced = { $count ->
@@ -434,6 +434,7 @@ view-outline = Kerangka
 outline-empty = Tidak ada judul dalam dokumen ini.
 outline-close = Tutup Kerangka
 folder-replace-placeholder = Ganti dengan
+folder-replace-name = Ganti di folder dengan
 folder-replace-run = Ganti di Berkas…
 replace-files-title = Ganti { $count ->
    *[other] { $count } kecocokan
