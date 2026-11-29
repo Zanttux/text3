@@ -59,10 +59,15 @@ use a darker green that meets WCAG AA). System UI typography (Segoe UI,
 system-ui, sans-serif); no bundled font files; the wordmark is artwork,
 not live text. The editor font stays user-configurable.
 
-The application's own colour themes (`crates/text3-app/src/theme.rs`)
-are unchanged by the rebrand: every syntax foreground meets 4.5:1 on the
-editor canvas in both themes. Never force brand colours into syntax
-themes.
+The application's own colour themes (`crates/text3-app/src/theme.rs`,
+#191) use the same neutral surfaces: light canvas #FFFFFF, chrome
+#F4F4F4, borders #D4D4D4, control edges #8C8C8C; dark canvas #1A1A1A,
+chrome #242424, borders #3D3D3D, control edges #727272. The accent is the
+brand green made readable as text: #5E7040 on light (5.4:1 on white),
+#A3B77A on dark (7.1:1 on the chrome), tokens `green-text-light` and
+`green-text-dark`. High contrast keeps black, white and yellow. Every
+syntax foreground meets 4.5:1 on the editor canvas (tested). Never force
+brand colours into syntax themes.
 
 ## Principles
 - Every element has a job. No decorative gradients, glows or glossy

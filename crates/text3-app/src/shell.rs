@@ -6038,7 +6038,8 @@ impl Shell {
                 if r.is_pointer_button_down_on() {
                     painter.rect_filled(rect, 0.0, p.border);
                 } else if r.hovered() {
-                    painter.rect_filled(rect, 0.0, p.canvas);
+                    // Visible on the neutral surface (#191).
+                    painter.rect_filled(rect, 0.0, p.border.gamma_multiply(0.6));
                 }
                 painter.hline(
                     rect.x_range(),
