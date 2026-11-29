@@ -361,6 +361,7 @@ spell-no-errors = Tidak ada kesalahan ejaan.
 spell-misspelled = Salah eja: { $word }. Saran: { $suggestions }.
 spell-misspelled-no-suggestions = Salah eja: { $word }. Tidak ada saran.
 spell-needs-dictionary = Pemeriksa ejaan memerlukan kamus Hunspell. Pasang satu untuk bahasa Anda (misalnya hunspell-id).
+spell-needs-windows-language = Pemeriksaan ejaan memerlukan bahasa Windows dengan ejaan. Tambahkan di Pengaturan › Waktu & bahasa › Bahasa & wilayah.
 spell-unavailable = Pemeriksa ejaan belum tersedia di sistem ini.
 settings-spelling-language = Bahasa ejaan
 settings-spelling-match = Sama dengan antarmuka

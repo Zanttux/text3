@@ -374,6 +374,7 @@ spell-no-errors = Inga stavfel.
 spell-misspelled = Felstavat: { $word }. Förslag: { $suggestions }.
 spell-misspelled-no-suggestions = Felstavat: { $word }. Inga förslag.
 spell-needs-dictionary = Stavningskontrollen behöver en Hunspell-ordlista. Installera en för ditt språk (till exempel hunspell-sv).
+spell-needs-windows-language = Stavningskontroll kräver ett Windows-språk med stavning. Lägg till ett i Inställningar › Tid och språk › Språk och region.
 spell-unavailable = Stavningskontroll finns inte i det här systemet ännu.
 settings-spelling-language = Stavningsspråk
 settings-spelling-match = Samma som gränssnittet

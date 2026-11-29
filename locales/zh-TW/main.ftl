@@ -361,6 +361,7 @@ spell-no-errors = 沒有拼字錯誤。
 spell-misspelled = 拼字錯誤：{ $word }。建議：{ $suggestions }。
 spell-misspelled-no-suggestions = 拼字錯誤：{ $word }。沒有建議。
 spell-needs-dictionary = 拼字檢查需要 Hunspell 字典。請為你的語言安裝一個（例如 hunspell-en-us）。
+spell-needs-windows-language = 拼字檢查需要支援拼字的 Windows 語言。請在「設定 › 時間與語言 › 語言與地區」中新增。
 spell-unavailable = 此系統尚不支援拼字檢查。
 settings-spelling-language = 拼字語言
 settings-spelling-match = 與介面語言相同

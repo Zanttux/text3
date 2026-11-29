@@ -374,6 +374,7 @@ spell-no-errors = Κανένα ορθογραφικό λάθος.
 spell-misspelled = Λάθος: { $word }. Προτάσεις: { $suggestions }.
 spell-misspelled-no-suggestions = Λάθος: { $word }. Καμία πρόταση.
 spell-needs-dictionary = Ο έλεγχος ορθογραφίας χρειάζεται λεξικό Hunspell. Εγκαταστήστε ένα για τη γλώσσα σας (για παράδειγμα hunspell-el).
+spell-needs-windows-language = Ο ορθογραφικός έλεγχος χρειάζεται μια γλώσσα των Windows με ορθογραφία. Προσθέστε μία στις Ρυθμίσεις › Ώρα και γλώσσα › Γλώσσα και περιοχή.
 spell-unavailable = Ο έλεγχος ορθογραφίας δεν είναι ακόμη διαθέσιμος σε αυτό το σύστημα.
 settings-spelling-language = Γλώσσα ορθογραφίας
 settings-spelling-match = Όπως η διεπαφή

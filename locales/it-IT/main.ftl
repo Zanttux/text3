@@ -374,6 +374,7 @@ spell-no-errors = Nessun errore ortografico.
 spell-misspelled = Errore: { $word }. Suggerimenti: { $suggestions }.
 spell-misspelled-no-suggestions = Errore: { $word }. Nessun suggerimento.
 spell-needs-dictionary = Il controllo ortografico richiede un dizionario Hunspell. Installane uno per la tua lingua (per esempio hunspell-it).
+spell-needs-windows-language = Il controllo ortografico richiede una lingua di Windows con ortografia. Aggiungine una in Impostazioni › Data/ora e lingua › Lingua e area geografica.
 spell-unavailable = Il controllo ortografico non è ancora disponibile su questo sistema.
 settings-spelling-language = Lingua dell’ortografia
 settings-spelling-match = Come l’interfaccia

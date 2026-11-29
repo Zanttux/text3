@@ -119,34 +119,26 @@ impl Shell {
                     }
                     ui.add_space(4.0);
                 }
-                // One row tall: a right-to-left layout on its own would take
-                // all the height the window could grow to.
-                let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-                ui.allocate_ui_with_layout(
-                    row,
-                    egui::Layout::right_to_left(egui::Align::Center),
-                    |ui| {
-                        if state.support != Support::Unavailable {
-                            let any =
-                                state.support != Support::Direct || state.chosen.contains(&true);
-                            if ui
-                                .add_enabled(any, egui::Button::new(&apply_label))
-                                .clicked()
-                            {
-                                apply = true;
-                            }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if state.support != Support::Unavailable {
+                        let any = state.support != Support::Direct || state.chosen.contains(&true);
+                        if ui
+                            .add_enabled(any, egui::Button::new(&apply_label))
+                            .clicked()
+                        {
+                            apply = true;
                         }
-                        let done = state.outcome.as_ref().is_some_and(|(_, err)| !err);
-                        let label = if done || state.support == Support::Unavailable {
-                            &close_label
-                        } else {
-                            &not_now
-                        };
-                        if ui.button(label).clicked() {
-                            dismiss = true;
-                        }
-                    },
-                );
+                    }
+                    let done = state.outcome.as_ref().is_some_and(|(_, err)| !err);
+                    let label = if done || state.support == Support::Unavailable {
+                        &close_label
+                    } else {
+                        &not_now
+                    };
+                    if ui.button(label).clicked() {
+                        dismiss = true;
+                    }
+                });
             },
         );
         if apply {

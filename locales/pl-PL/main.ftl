@@ -400,6 +400,7 @@ spell-no-errors = Brak błędów pisowni.
 spell-misspelled = Błąd pisowni: { $word }. Propozycje: { $suggestions }.
 spell-misspelled-no-suggestions = Błąd pisowni: { $word }. Brak propozycji.
 spell-needs-dictionary = Sprawdzanie pisowni wymaga słownika Hunspell. Zainstaluj słownik dla swojego języka (na przykład hunspell-pl).
+spell-needs-windows-language = Sprawdzanie pisowni wymaga języka systemu Windows z pisownią. Dodaj go w Ustawienia › Czas i język › Język i region.
 spell-unavailable = Sprawdzanie pisowni nie jest jeszcze dostępne w tym systemie.
 settings-spelling-language = Język pisowni
 settings-spelling-match = Jak interfejs

@@ -400,6 +400,7 @@ spell-no-errors = Помилок правопису немає.
 spell-misspelled = Помилка: { $word }. Варіанти: { $suggestions }.
 spell-misspelled-no-suggestions = Помилка: { $word }. Варіантів немає.
 spell-needs-dictionary = Для перевірки правопису потрібен словник Hunspell. Установіть словник для своєї мови (наприклад hunspell-uk).
+spell-needs-windows-language = Для перевірки орфографії потрібна мова Windows з перевіркою правопису. Додайте її в Настройки › Час і мова › Мова та регіон.
 spell-unavailable = Перевірка правопису поки недоступна в цій системі.
 settings-spelling-language = Мова правопису
 settings-spelling-match = Як в інтерфейсі

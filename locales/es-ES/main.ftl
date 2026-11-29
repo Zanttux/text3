@@ -374,6 +374,7 @@ spell-no-errors = No hay errores ortográficos.
 spell-misspelled = Mal escrito: { $word }. Sugerencias: { $suggestions }.
 spell-misspelled-no-suggestions = Mal escrito: { $word }. Sin sugerencias.
 spell-needs-dictionary = La revisión ortográfica necesita un diccionario Hunspell. Instala uno para tu idioma (por ejemplo hunspell-es).
+spell-needs-windows-language = La revisión ortográfica necesita un idioma de Windows con ortografía. Añada uno en Configuración › Hora e idioma › Idioma y región.
 spell-unavailable = La revisión ortográfica aún no está disponible en este sistema.
 settings-spelling-language = Idioma de la ortografía
 settings-spelling-match = Igual que la interfaz

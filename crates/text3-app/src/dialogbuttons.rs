@@ -126,40 +126,33 @@ pub fn row(
         .collect();
     let mut picked = keys(ui.ctx(), default, cancel, &ids, cfg!(target_os = "macos"));
     let visual = order(&roles, cfg!(windows));
-    // One row tall: a right-to-left layout on its own would take
-    // all the height the window could grow to.
-    let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
-    ui.allocate_ui_with_layout(
-        row,
-        egui::Layout::right_to_left(egui::Align::Center),
-        |ui| {
-            for &(i, gap_before) in visual.iter().rev() {
-                let b = &buttons[i];
-                let mut text = egui::RichText::new(&b.label);
-                let mut button = egui::Button::new(text.clone());
-                if i == default {
-                    text = text.color(on_accent(p));
-                    button = egui::Button::new(text).fill(p.accent);
-                } else if b.role == Role::Destructive {
-                    button = egui::Button::new(text.color(p.error));
-                }
-                let r = ui
-                    .push_id(("text3-dialog-button", i), |ui| ui.add(button))
-                    .inner;
-                // The id the next frame's key check looks for.
-                ui.ctx().data_mut(|d| d.insert_temp(keys_of[i], r.id));
-                if first && i == default {
-                    r.request_focus();
-                }
-                if r.clicked() {
-                    picked = Some(i);
-                }
-                if gap_before {
-                    ui.add_space(24.0);
-                }
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        for &(i, gap_before) in visual.iter().rev() {
+            let b = &buttons[i];
+            let mut text = egui::RichText::new(&b.label);
+            let mut button = egui::Button::new(text.clone());
+            if i == default {
+                text = text.color(on_accent(p));
+                button = egui::Button::new(text).fill(p.accent);
+            } else if b.role == Role::Destructive {
+                button = egui::Button::new(text.color(p.error));
             }
-        },
-    );
+            let r = ui
+                .push_id(("text3-dialog-button", i), |ui| ui.add(button))
+                .inner;
+            // The id the next frame's key check looks for.
+            ui.ctx().data_mut(|d| d.insert_temp(keys_of[i], r.id));
+            if first && i == default {
+                r.request_focus();
+            }
+            if r.clicked() {
+                picked = Some(i);
+            }
+            if gap_before {
+                ui.add_space(24.0);
+            }
+        }
+    });
     picked
 }
 

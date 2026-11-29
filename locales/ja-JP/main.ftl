@@ -361,6 +361,7 @@ spell-no-errors = スペルミスはありません。
 spell-misspelled = スペルミス: { $word }。候補: { $suggestions }。
 spell-misspelled-no-suggestions = スペルミス: { $word }。候補はありません。
 spell-needs-dictionary = スペルチェックには Hunspell 辞書が必要です。使用する言語の辞書をインストールしてください (例: hunspell-en-us)。
+spell-needs-windows-language = スペルチェックには、スペルチェック対応の Windows の言語が必要です。設定 › 時刻と言語 › 言語と地域 で追加してください。
 spell-unavailable = このシステムではスペルチェックはまだ使えません。
 settings-spelling-language = スペルチェックの言語
 settings-spelling-match = インターフェイスの言語に合わせる

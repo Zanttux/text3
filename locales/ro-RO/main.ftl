@@ -387,6 +387,7 @@ spell-no-errors = Nicio greșeală de ortografie.
 spell-misspelled = Greșit scris: { $word }. Sugestii: { $suggestions }.
 spell-misspelled-no-suggestions = Greșit scris: { $word }. Nicio sugestie.
 spell-needs-dictionary = Verificarea ortografică are nevoie de un dicționar Hunspell. Instalează unul pentru limba ta (de exemplu hunspell-ro).
+spell-needs-windows-language = Verificarea ortografică are nevoie de o limbă Windows cu ortografie. Adăugați una în Setări › Oră și limbă › Limbă și regiune.
 spell-unavailable = Verificarea ortografică nu este încă disponibilă pe acest sistem.
 settings-spelling-language = Limba ortografiei
 settings-spelling-match = Ca interfața

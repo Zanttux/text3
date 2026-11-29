@@ -138,8 +138,9 @@ impl Shell {
             ctx.request_repaint_after(Duration::from_secs_f64(WARM_UP));
             return false;
         }
-        if cfg!(target_os = "macos") {
-            // NSSpellChecker: made here, used on this (the main) thread.
+        if cfg!(any(target_os = "macos", windows)) {
+            // The system's checker (NSSpellChecker, Windows' Spell Checking
+            // API): made here, used on this (the main) thread.
             match spell::engine_for(&lang) {
                 Ok(e) => {
                     self.spell.cache.clear();
@@ -452,7 +453,9 @@ impl Shell {
     }
 
     fn toggle_spelling_message(&mut self) {
-        let msg = if cfg!(any(windows, target_os = "macos")) {
+        let msg = if cfg!(windows) {
+            self.t("spell-needs-windows-language", &[])
+        } else if cfg!(target_os = "macos") {
             self.t("spell-unavailable", &[])
         } else {
             self.t("spell-needs-dictionary", &[])

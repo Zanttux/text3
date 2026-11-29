@@ -374,6 +374,7 @@ spell-no-errors = Keine Rechtschreibfehler.
 spell-misspelled = Falsch geschrieben: { $word }. Vorschläge: { $suggestions }.
 spell-misspelled-no-suggestions = Falsch geschrieben: { $word }. Keine Vorschläge.
 spell-needs-dictionary = Die Rechtschreibprüfung braucht ein Hunspell-Wörterbuch. Installieren Sie eines für Ihre Sprache (zum Beispiel hunspell-de-de).
+spell-needs-windows-language = Die Rechtschreibprüfung braucht eine Windows-Sprache mit Rechtschreibung. Fügen Sie eine unter Einstellungen › Zeit und Sprache › Sprache und Region hinzu.
 spell-unavailable = Die Rechtschreibprüfung ist auf diesem System noch nicht verfügbar.
 settings-spelling-language = Sprache der Rechtschreibprüfung
 settings-spelling-match = Wie die Oberfläche

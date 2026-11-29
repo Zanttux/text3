@@ -374,6 +374,7 @@ spell-no-errors = Nincs helyesírási hiba.
 spell-misspelled = Hibás: { $word }. Javaslatok: { $suggestions }.
 spell-misspelled-no-suggestions = Hibás: { $word }. Nincs javaslat.
 spell-needs-dictionary = A helyesírás-ellenőrzéshez Hunspell-szótár kell. Telepítsen egyet a nyelvéhez (például hunspell-hu).
+spell-needs-windows-language = A helyesírás-ellenőrzéshez helyesírást támogató Windows-nyelv kell. Adjon hozzá egyet: Gépház › Idő és nyelv › Nyelv és régió.
 spell-unavailable = A helyesírás-ellenőrzés ezen a rendszeren még nem érhető el.
 settings-spelling-language = Helyesírás nyelve
 settings-spelling-match = A felület nyelve szerint

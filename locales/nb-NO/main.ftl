@@ -374,6 +374,7 @@ spell-no-errors = Ingen stavefeil.
 spell-misspelled = Feilstavet: { $word }. Forslag: { $suggestions }.
 spell-misspelled-no-suggestions = Feilstavet: { $word }. Ingen forslag.
 spell-needs-dictionary = Stavekontrollen trenger en Hunspell-ordliste. Installer en for språket ditt (for eksempel hunspell-nb).
+spell-needs-windows-language = Stavekontroll krever et Windows-språk med stavekontroll. Legg til et under Innstillinger › Tid og språk › Språk og område.
 spell-unavailable = Stavekontroll er ikke tilgjengelig på dette systemet ennå.
 settings-spelling-language = Stavespråk
 settings-spelling-match = Samme som grensesnittet

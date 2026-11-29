@@ -400,6 +400,7 @@ spell-no-errors = Орфографических ошибок нет.
 spell-misspelled = Ошибка: { $word }. Варианты: { $suggestions }.
 spell-misspelled-no-suggestions = Ошибка: { $word }. Вариантов нет.
 spell-needs-dictionary = Для проверки орфографии нужен словарь Hunspell. Установите словарь для своего языка (например hunspell-ru).
+spell-needs-windows-language = Для проверки орфографии нужен язык Windows с проверкой правописания. Добавьте его в Параметры › Время и язык › Язык и регион.
 spell-unavailable = Проверка орфографии пока недоступна в этой системе.
 settings-spelling-language = Язык орфографии
 settings-spelling-match = Как в интерфейсе

@@ -236,7 +236,7 @@ fn main() -> eframe::Result {
         system_font_fallback: false,
         ..Default::default()
     };
-    let result = eframe::run_native(
+    eframe::run_native(
         "Text³",
         options,
         Box::new(move |cc| {
@@ -284,43 +284,7 @@ fn main() -> eframe::Result {
             text3_app::startprobe::mark("app");
             Ok(Box::new(shell))
         }),
-    );
-    #[cfg(windows)]
-    if let Err(e) = &result
-        && glow_fallback(gl_failed(e), text3_app::migrate::var("RENDERER").as_deref())
-    {
-        // No usable OpenGL (virtual machines, remote desktops, missing
-        // drivers): winit makes one event loop per process, so start again
-        // with wgpu, which falls back to Direct3D's software adapter. The
-        // owner lock went with the app closure when run_native returned.
-        let relaunched = std::env::current_exe().is_ok_and(|exe| {
-            std::process::Command::new(exe)
-                .args(std::env::args_os().skip(1))
-                .env("TEXT3_RENDERER", "wgpu")
-                .spawn()
-                .is_ok()
-        });
-        if relaunched {
-            return Ok(());
-        }
-    }
-    result
-}
-
-/// An OpenGL error from starting the glow renderer.
-#[cfg(windows)]
-fn gl_failed(e: &eframe::Error) -> bool {
-    matches!(
-        e,
-        eframe::Error::OpenGL(_) | eframe::Error::Glutin(_) | eframe::Error::NoGlutinConfigs(..)
     )
-}
-
-/// Start again with wgpu after an OpenGL failure, unless a renderer was
-/// chosen with `TEXT3_RENDERER` (no restart loop).
-#[cfg_attr(not(windows), allow(dead_code))]
-fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
-    gl_failed && forced.is_none()
 }
 
 /// `--default-apps[=groups]`: prints the outcome, returns the exit code.
@@ -465,19 +429,5 @@ fn renderer() -> eframe::Renderer {
     #[cfg(not(windows))]
     {
         eframe::Renderer::Wgpu
-    }
-}
-
-#[cfg(test)]
-mod renderer_tests {
-    use super::glow_fallback;
-
-    #[test]
-    fn opengl_failure_restarts_with_wgpu_once() {
-        assert!(glow_fallback(true, None));
-        // The restarted process has TEXT3_RENDERER=wgpu: no loop.
-        assert!(!glow_fallback(true, Some("wgpu")));
-        assert!(!glow_fallback(true, Some("glow")));
-        assert!(!glow_fallback(false, None));
     }
 }
