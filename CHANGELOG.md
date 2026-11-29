@@ -4,6 +4,14 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Status bar
+- Click Ln/Col to go to a line (#194). The indentation item opens a menu
+  for the current file: indent using spaces or tabs, tab width 2, 4 or 8,
+  convert the indentation to spaces or tabs (one undo step), or go back to
+  the default from `.editorconfig` and Settings. The same commands are in
+  Tools › Indentation and the command palette. CSV and TSV files show
+  CSV or TSV as their language instead of Plain Text.
+
 ### Menus
 - Menus are shorter and show state (#188). Word Wrap, Outline,
   Structured View and Pin Tab have a checkmark; the Markdown modes and

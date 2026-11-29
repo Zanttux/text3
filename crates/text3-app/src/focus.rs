@@ -101,7 +101,7 @@ pub fn tab_strip_stops(
 
 /// The status bar's keyboard stops, left to right, from its buttons in
 /// the order they are created (right to left: encoding, indentation, line
-/// endings, language, then the character count). Absent ones (no
+/// endings, language, the character count, then Ln/Col). Absent ones (no
 /// indentation detected, the count hidden in Settings or a log open) are
 /// `None`.
 pub fn status_bar_stops(

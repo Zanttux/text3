@@ -319,6 +319,9 @@ pub struct Shell {
     outline_open: bool,
     /// Languages chosen by hand per tab (`None` = plain text).
     lang_override: HashMap<TabId, Option<Lang>>,
+    /// Indentation chosen in the status bar for one tab, over
+    /// `.editorconfig` and the settings (#194). Not kept across restarts.
+    indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
     /// Section shown in Settings.
     settings_tab: SettingsTab,
     /// Give the selected section tab keyboard focus (Settings opened).
@@ -460,18 +463,34 @@ impl Shell {
                 .unwrap_or_default();
             self.tab_indent.insert(id, (path, indent));
         }
-        let indent = self
+        let (tabs, width) = self.indent_of(id);
+        let text = if tabs {
+            "\t".to_owned()
+        } else {
+            " ".repeat(width)
+        };
+        (text, width)
+    }
+
+    /// Whether a tab indents with tabs, and its indentation width: the
+    /// status-bar choice, else `.editorconfig` (as last read by
+    /// [`Self::tab_indent`]), else the settings.
+    fn indent_of(&self, id: TabId) -> (bool, usize) {
+        let mut indent = self
             .tab_indent
             .get(&id)
             .map(|(_, i)| *i)
             .unwrap_or_default();
-        let width = indent.size.unwrap_or(usize::from(self.settings.tab_width));
+        if let Some(o) = self.indent_override.get(&id) {
+            indent.tabs = o.tabs.or(indent.tabs);
+            indent.size = o.size.or(indent.size);
+        }
         (
-            indent.text(
-                !self.settings.insert_spaces,
-                usize::from(self.settings.tab_width),
-            ),
-            width,
+            indent.tabs.unwrap_or(!self.settings.insert_spaces),
+            indent
+                .size
+                .unwrap_or(usize::from(self.settings.tab_width))
+                .clamp(1, 16),
         )
     }
 
@@ -609,6 +628,7 @@ impl Shell {
             default_apps: None,
             outline_open: false,
             lang_override: HashMap::new(),
+            indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
             settings_focus: false,
             shortcut_filter: String::new(),
@@ -4846,6 +4866,7 @@ impl Shell {
         let ed = self.editor();
         let markdown = Self::is_markdown(ed);
         let md = self.md_modes.get(&id).copied().unwrap_or(MdMode::Source);
+        let (indent_tabs, indent_width) = self.indent_of(id);
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::Outline => self.outline_open,
@@ -4860,6 +4881,12 @@ impl Shell {
             // Mixed endings: neither is checked.
             MenuAction::ToLf => matches!(ed.line_ending(), LineEnding::Lf | LineEnding::None),
             MenuAction::ToCrLf => ed.line_ending() == LineEnding::CrLf,
+            MenuAction::IndentDefault => !self.indent_override.contains_key(&id),
+            MenuAction::IndentSpaces => !indent_tabs,
+            MenuAction::IndentTabs => indent_tabs,
+            MenuAction::IndentWidth2 => indent_width == 2,
+            MenuAction::IndentWidth4 => indent_width == 4,
+            MenuAction::IndentWidth8 => indent_width == 8,
             _ => false,
         };
         let label_id = match action {
@@ -5169,6 +5196,53 @@ impl Shell {
                 None
             }
             MenuAction::Settings => {
+                self.settings_open = true;
+                self.settings_focus = true;
+                return;
+            }
+            MenuAction::IndentDefault
+            | MenuAction::IndentSpaces
+            | MenuAction::IndentTabs
+            | MenuAction::IndentWidth2
+            | MenuAction::IndentWidth4
+            | MenuAction::IndentWidth8 => {
+                let id = self.ws.active().id;
+                if action == MenuAction::IndentDefault {
+                    self.indent_override.remove(&id);
+                } else {
+                    let o = self.indent_override.entry(id).or_default();
+                    match action {
+                        MenuAction::IndentSpaces => o.tabs = Some(false),
+                        MenuAction::IndentTabs => o.tabs = Some(true),
+                        MenuAction::IndentWidth2 => o.size = Some(2),
+                        MenuAction::IndentWidth4 => o.size = Some(4),
+                        _ => o.size = Some(8),
+                    }
+                }
+                return;
+            }
+            MenuAction::IndentToSpaces | MenuAction::IndentToTabs => {
+                let (_, width) = self.indent_of(self.ws.active().id);
+                let to_tabs = action == MenuAction::IndentToTabs;
+                let result = self.editor_mut().transform(|t| {
+                    Ok::<_, std::convert::Infallible>(text3_tools::convert_indentation(
+                        t, to_tabs, width,
+                    ))
+                });
+                let changed = matches!(result, Ok(true));
+                let msg = self.t(
+                    if changed {
+                        "tools-done"
+                    } else {
+                        "tools-no-change"
+                    },
+                    &[],
+                );
+                self.status = Some((msg, false));
+                return;
+            }
+            MenuAction::IndentSettings => {
+                self.settings_tab = SettingsTab::Editor;
                 self.settings_open = true;
                 self.settings_focus = true;
                 return;
@@ -5952,7 +6026,16 @@ impl Shell {
         let id = self.ws.active().id;
         let mut choice: Option<Option<Option<Lang>>> = None;
         let mut action: Option<MenuAction> = None;
-        let mut indent_settings = false;
+        let (indent_tabs, indent_width) = self.indent_of(id);
+        let data_label = match self.lang_override.get(&id) {
+            None => match Self::data_kind(self.editor()) {
+                Some(DataKind::Csv) => Some("CSV"),
+                Some(DataKind::Tsv) => Some("TSV"),
+                _ => None,
+            },
+            Some(_) => None,
+        };
+        let goto_tip = self.t("status-position-choose", &[]);
         let auto_l = self.t("language-auto", &[]);
         let plain_l = self.t("language-plain", &[]);
         let tip = self.t("language-choose", &[]);
@@ -6011,28 +6094,44 @@ impl Shell {
                     .response
                     .on_hover_text(self.t("status-encoding-choose", &[]));
                 stops.push(Some(r.id));
-                let mut indent_stop = None;
-                if let Some((_, ind)) = self.tab_indent.get(&self.ws.active().id) {
-                    let label = match ind.text(
-                        !self.settings.insert_spaces,
-                        usize::from(self.settings.tab_width),
-                    ) {
-                        t if t == "\t" => self.t("status-indent-tabs", &[]),
-                        t => self.t(
-                            "status-indent-spaces",
-                            &[("count", (t.len() as i64).into())],
-                        ),
-                    };
-                    // Indentation: the Editor settings. Framed like the menu
-                    // buttons beside it.
-                    let r = ui
-                        .add(egui::Button::new(muted(label)))
-                        .on_hover_text(self.t("status-indent-choose", &[]));
-                    if r.clicked() {
-                        indent_settings = true;
-                    }
-                    indent_stop = Some(r.id);
-                }
+                let label = if indent_tabs {
+                    self.t("status-indent-tabs", &[])
+                } else {
+                    self.t(
+                        "status-indent-spaces",
+                        &[("count", (indent_width as i64).into())],
+                    )
+                };
+                // Indentation of this tab; the same items as Tools ›
+                // Indentation.
+                let r = ui
+                    .menu_button(muted(label), |ui| {
+                        for item in menu::INDENT_ITEMS {
+                            match item {
+                                menu::Item::A(a) => {
+                                    let st = self.item_state(*a);
+                                    let text = self.t(st.label_id, &[]);
+                                    let clicked = if a.check().is_some() {
+                                        ui.selectable_label(st.checked, text).clicked()
+                                    } else {
+                                        ui.add_enabled(st.enabled, egui::Button::new(text))
+                                            .clicked()
+                                    };
+                                    if clicked {
+                                        action = Some(*a);
+                                        ui.close();
+                                    }
+                                }
+                                menu::Item::Sep => {
+                                    ui.separator();
+                                }
+                                menu::Item::Sub(..) => {}
+                            }
+                        }
+                    })
+                    .response
+                    .on_hover_text(self.t("status-indent-choose", &[]));
+                let indent_stop = Some(r.id);
                 stops.push(indent_stop);
                 let current_le = editor.line_ending();
                 let le = match current_le {
@@ -6065,9 +6164,10 @@ impl Shell {
                     .response
                     .on_hover_text(self.t("status-line-ending-choose", &[]));
                 stops.push(Some(r.id));
-                let lang = match self.language(id, editor) {
-                    Some(l) => l.name().to_owned(),
-                    None => plain_l.clone(),
+                let lang = match (self.language(id, editor), data_label) {
+                    (Some(l), _) => l.name().to_owned(),
+                    (None, Some(d)) => d.to_owned(),
+                    (None, None) => plain_l.clone(),
                 };
                 // Click the language to choose another one for this tab.
                 let r = ui
@@ -6134,16 +6234,19 @@ impl Shell {
                         ("column", (col as i64 + 1).into()),
                     ],
                 );
-                ui.colored_label(p.muted, pos);
+                // Click for Go to Line.
+                let r = ui
+                    .add(egui::Button::new(muted(pos.clone())))
+                    .on_hover_text(&goto_tip);
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &pos));
+                if r.clicked() {
+                    action = Some(MenuAction::GoToLine);
+                }
+                stops.push(Some(r.id));
             });
         });
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
-        if indent_settings {
-            self.settings_tab = SettingsTab::Editor;
-            self.settings_open = true;
-            self.settings_focus = true;
-        }
         if let Some(a) = action {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
@@ -7209,7 +7312,8 @@ mod count_tests {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
             loop {
                 let update = self.frame(Vec::new());
-                let id = *self.shell.focus.last.status.first().unwrap();
+                // Left to right: Ln/Col, then the count.
+                let id = self.shell.focus.last.status[1];
                 let label = update
                     .and_then(|u| {
                         u.nodes
@@ -7236,9 +7340,8 @@ mod count_tests {
             .replace_range(0..0, "Hello world,\r\nhow are you today?\r\n");
         let label = h.settle();
         assert_eq!(label, "Characters: 30 · Words: 6");
-        // The count is the first status bar stop (encoding, line endings,
-        // language and count: no indentation detected in this text).
-        assert_eq!(h.shell.focus.last.status.len(), 4);
+        // Ln/Col, count, language, line endings, indentation, encoding.
+        assert_eq!(h.shell.focus.last.status.len(), 6);
         h.shell.editor_mut().select(0..5);
         let label = h.settle();
         assert_eq!(label, "Characters: 5 of 30 · Words: 1 of 6");
@@ -7258,7 +7361,7 @@ mod count_tests {
         let mut h = Harness::new(Settings::default());
         h.shell.editor_mut().replace_range(0..0, "one two");
         h.settle();
-        let id = *h.shell.focus.last.status.first().unwrap();
+        let id = h.shell.focus.last.status[1];
         let at = h.ctx.read_response(id).unwrap().rect.center();
         let button = |pressed| egui::Event::PointerButton {
             pos: at,
@@ -7283,9 +7386,63 @@ mod count_tests {
         h.shell.editor_mut().replace_range(0..0, "one two");
         h.frame(Vec::new());
         h.frame(Vec::new());
-        // Encoding, line endings and language only.
-        assert_eq!(h.shell.focus.last.status.len(), 3);
+        // Everything but the count.
+        assert_eq!(h.shell.focus.last.status.len(), 5);
         assert!(!h.shell.counts_open);
+    }
+
+    fn click(h: &mut Harness, id: egui::Id) {
+        let at = h.ctx.read_response(id).unwrap().rect.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        h.frame(vec![egui::Event::PointerMoved(at)]);
+        h.frame(vec![button(true)]);
+        h.frame(vec![button(false)]);
+        h.frame(Vec::new());
+    }
+
+    #[test]
+    fn clicking_the_position_opens_go_to_line() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.editor_mut().replace_range(0..0, "one\ntwo");
+        h.frame(Vec::new());
+        let id = h.shell.focus.last.status[0];
+        let node = h.frame(Vec::new()).and_then(|u| {
+            u.nodes
+                .into_iter()
+                .find(|(n, _)| *n == id.accesskit_id())
+                .map(|(_, n)| n)
+        });
+        let node = node.expect("Ln/Col is in the accessibility tree");
+        assert_eq!(node.role(), egui::accesskit::Role::Button);
+        assert_eq!(node.label(), Some("Ln 2, Col 4"));
+        click(&mut h, id);
+        assert_eq!(h.shell.palette.mode, crate::palette::Mode::GoToLine);
+    }
+
+    #[test]
+    fn indentation_menu_overrides_this_tab_only() {
+        let mut h = Harness::new(Settings::default());
+        let tab = h.shell.ws.active().id;
+        let default = h.shell.indent_of(tab);
+        let ctx = h.ctx.clone();
+        h.shell.dispatch(MenuAction::IndentTabs, &ctx);
+        h.shell.dispatch(MenuAction::IndentWidth8, &ctx);
+        assert_eq!(h.shell.indent_of(tab), (true, 8));
+        assert!(h.shell.item_state(MenuAction::IndentTabs).checked);
+        assert!(!h.shell.item_state(MenuAction::IndentDefault).checked);
+        h.shell.editor_mut().replace_range(0..0, "a\n        b\n");
+        h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
+        assert_eq!(h.shell.editor().document().rope().to_string(), "a\n\tb\n");
+        h.shell.dispatch(MenuAction::IndentSpaces, &ctx);
+        assert_eq!(h.shell.indent_of(tab), (false, 8));
+        h.shell.dispatch(MenuAction::IndentDefault, &ctx);
+        assert_eq!(h.shell.indent_of(tab), default);
+        assert!(h.shell.item_state(MenuAction::IndentDefault).checked);
     }
 }
 
