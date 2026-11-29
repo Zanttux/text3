@@ -23,6 +23,8 @@ pub enum ThemeChoice {
     Light,
     Dark,
     HighContrast,
+    /// Black on white (#246); `HighContrast` is the dark one.
+    HighContrastLight,
 }
 
 /// Name of the marker file that turns on portable mode.
@@ -172,6 +174,7 @@ impl Settings {
             ThemeChoice::Light => "light",
             ThemeChoice::Dark => "dark",
             ThemeChoice::HighContrast => "high-contrast",
+            ThemeChoice::HighContrastLight => "high-contrast-light",
         };
         let mut out = format!(
             "{HEADER}\nfont_size={}\ntab_width={}\ninsert_spaces={}\ntheme={theme}\nrestore_session={}\n",
@@ -233,6 +236,7 @@ impl Settings {
                         "light" => ThemeChoice::Light,
                         "dark" => ThemeChoice::Dark,
                         "high-contrast" => ThemeChoice::HighContrast,
+                        "high-contrast-light" => ThemeChoice::HighContrastLight,
                         _ => ThemeChoice::System,
                     }
                 }
@@ -341,6 +345,24 @@ mod tests {
         assert!(old.ends_with("Sanain") || old.ends_with("sanain"));
     }
     use super::*;
+
+    #[test]
+    fn both_high_contrast_themes_survive_a_round_trip() {
+        for t in [ThemeChoice::HighContrast, ThemeChoice::HighContrastLight] {
+            let s = Settings {
+                theme: t,
+                ..Settings::default()
+            };
+            assert_eq!(Settings::decode(&s.encode()).unwrap().theme, t);
+        }
+        let mut text = Settings::default().encode();
+        text = text.replace("theme=system", "theme=sepia");
+        assert_eq!(
+            Settings::decode(&text).unwrap().theme,
+            ThemeChoice::System,
+            "unknown values fall back"
+        );
+    }
 
     /// Written as Text³; files from earlier versions are still read (docs/COMPATIBILITY.md).
     #[test]
