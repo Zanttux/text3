@@ -713,6 +713,7 @@ a11y-mermaid-flowchart = Блок-схема. Вузлів: { $nodes }, зв’�
 a11y-mermaid-sequence = Діаграма послідовності. Учасників: { $participants }, повідомлень: { $messages }.
 a11y-mermaid-state = Діаграма станів. Станів: { $states }, переходів: { $transitions }.
 a11y-mermaid-class = Діаграма класів. Класів: { $classes }, зв’язків: { $relations }.
+a11y-mermaid-er = ER-діаграма. Сутностей: { $entities }, звʼязків: { $relations }.
 a11y-mermaid-pie = Кругова діаграма, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Кругова діаграма. { $list }.
 a11y-mermaid-journey = Шлях користувача, { $title }. Розділів: { $sections }, завдань: { $tasks }.

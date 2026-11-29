@@ -661,6 +661,7 @@ a11y-mermaid-flowchart = Akış şeması. Düğümler: { $nodes }, bağlantılar
 a11y-mermaid-sequence = Sıralama diyagramı. Katılımcılar: { $participants }, iletiler: { $messages }.
 a11y-mermaid-state = Durum diyagramı. Durumlar: { $states }, geçişler: { $transitions }.
 a11y-mermaid-class = Sınıf diyagramı. Sınıflar: { $classes }, ilişkiler: { $relations }.
+a11y-mermaid-er = Varlık ilişki diyagramı. Varlıklar: { $entities }, ilişkiler: { $relations }.
 a11y-mermaid-pie = Pasta grafik, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Pasta grafik. { $list }.
 a11y-mermaid-journey = Kullanıcı yolculuğu, { $title }. Bölümler: { $sections }, görevler: { $tasks }.

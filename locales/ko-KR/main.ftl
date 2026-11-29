@@ -634,6 +634,7 @@ a11y-mermaid-flowchart = 순서도. 노드: { $nodes }, 연결: { $links }.
 a11y-mermaid-sequence = 시퀀스 다이어그램. 참여자: { $participants }, 메시지: { $messages }.
 a11y-mermaid-state = 상태 다이어그램. 상태: { $states }, 전이: { $transitions }.
 a11y-mermaid-class = 클래스 다이어그램. 클래스: { $classes }, 관계: { $relations }.
+a11y-mermaid-er = ER 다이어그램. 엔터티: { $entities }, 관계: { $relations }.
 a11y-mermaid-pie = 원형 차트, { $title }. { $list }.
 a11y-mermaid-pie-untitled = 원형 차트. { $list }.
 a11y-mermaid-journey = 사용자 여정, { $title }. 섹션: { $sections }, 작업: { $tasks }.

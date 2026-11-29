@@ -661,6 +661,7 @@ a11y-mermaid-flowchart = Stroomdiagram. Knooppunten: { $nodes }, verbindingen: {
 a11y-mermaid-sequence = Sequentiediagram. Deelnemers: { $participants }, berichten: { $messages }.
 a11y-mermaid-state = Toestandsdiagram. Toestanden: { $states }, overgangen: { $transitions }.
 a11y-mermaid-class = Klassendiagram. Klassen: { $classes }, relaties: { $relations }.
+a11y-mermaid-er = ER-diagram. Entiteiten: { $entities }, relaties: { $relations }.
 a11y-mermaid-pie = Cirkeldiagram, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Cirkeldiagram. { $list }.
 a11y-mermaid-journey = Gebruikersreis, { $title }. Secties: { $sections }, taken: { $tasks }.

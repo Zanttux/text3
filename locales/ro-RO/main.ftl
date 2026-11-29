@@ -686,6 +686,7 @@ a11y-mermaid-flowchart = Diagramă de flux. Noduri: { $nodes }, legături: { $li
 a11y-mermaid-sequence = Diagramă de secvență. Participanți: { $participants }, mesaje: { $messages }.
 a11y-mermaid-state = Diagramă de stări. Stări: { $states }, tranziții: { $transitions }.
 a11y-mermaid-class = Diagramă de clase. Clase: { $classes }, relații: { $relations }.
+a11y-mermaid-er = Diagramă entitate-relație. Entități: { $entities }, relații: { $relations }.
 a11y-mermaid-pie = Diagramă circulară, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Diagramă circulară. { $list }.
 a11y-mermaid-journey = Parcursul utilizatorului, { $title }. Secțiuni: { $sections }, sarcini: { $tasks }.

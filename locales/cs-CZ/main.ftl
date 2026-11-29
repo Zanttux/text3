@@ -713,6 +713,7 @@ a11y-mermaid-flowchart = Vývojový diagram. Uzlů: { $nodes }, spojení: { $lin
 a11y-mermaid-sequence = Sekvenční diagram. Účastníků: { $participants }, zpráv: { $messages }.
 a11y-mermaid-state = Stavový diagram. Stavů: { $states }, přechodů: { $transitions }.
 a11y-mermaid-class = Diagram tříd. Tříd: { $classes }, vztahů: { $relations }.
+a11y-mermaid-er = ER diagram. Entity: { $entities }, vztahy: { $relations }.
 a11y-mermaid-pie = Výsečový graf, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Výsečový graf. { $list }.
 a11y-mermaid-journey = Cesta uživatele, { $title }. Oddíly: { $sections }, úkoly: { $tasks }.

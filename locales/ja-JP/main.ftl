@@ -634,6 +634,7 @@ a11y-mermaid-flowchart = フローチャート。ノード: { $nodes }、リン�
 a11y-mermaid-sequence = シーケンス図。参加者: { $participants }、メッセージ: { $messages }。
 a11y-mermaid-state = 状態遷移図。状態: { $states }、遷移: { $transitions }。
 a11y-mermaid-class = クラス図。クラス: { $classes }、関係: { $relations }。
+a11y-mermaid-er = ER 図。エンティティ: { $entities }、リレーションシップ: { $relations }。
 a11y-mermaid-pie = 円グラフ、{ $title }。{ $list }。
 a11y-mermaid-pie-untitled = 円グラフ。{ $list }。
 a11y-mermaid-journey = ユーザージャーニー、{ $title }。セクション: { $sections }、タスク: { $tasks }。

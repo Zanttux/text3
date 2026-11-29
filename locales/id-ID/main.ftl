@@ -634,6 +634,7 @@ a11y-mermaid-flowchart = Diagram alir. Simpul: { $nodes }, tautan: { $links }.
 a11y-mermaid-sequence = Diagram urutan. Peserta: { $participants }, pesan: { $messages }.
 a11y-mermaid-state = Diagram status. Status: { $states }, transisi: { $transitions }.
 a11y-mermaid-class = Diagram kelas. Kelas: { $classes }, relasi: { $relations }.
+a11y-mermaid-er = Diagram relasi entitas. Entitas: { $entities }, relasi: { $relations }.
 a11y-mermaid-pie = Diagram lingkaran, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Diagram lingkaran. { $list }.
 a11y-mermaid-journey = Perjalanan pengguna, { $title }. Bagian: { $sections }, tugas: { $tasks }.

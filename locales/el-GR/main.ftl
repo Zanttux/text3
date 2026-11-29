@@ -661,6 +661,7 @@ a11y-mermaid-flowchart = Διάγραμμα ροής. Κόμβοι: { $nodes }, 
 a11y-mermaid-sequence = Διάγραμμα ακολουθίας. Συμμετέχοντες: { $participants }, μηνύματα: { $messages }.
 a11y-mermaid-state = Διάγραμμα καταστάσεων. Καταστάσεις: { $states }, μεταβάσεις: { $transitions }.
 a11y-mermaid-class = Διάγραμμα κλάσεων. Κλάσεις: { $classes }, σχέσεις: { $relations }.
+a11y-mermaid-er = Διάγραμμα οντοτήτων-συσχετίσεων. Οντότητες: { $entities }, συσχετίσεις: { $relations }.
 a11y-mermaid-pie = Γράφημα πίτας, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Γράφημα πίτας. { $list }.
 a11y-mermaid-journey = Διαδρομή χρήστη, { $title }. Ενότητες: { $sections }, εργασίες: { $tasks }.

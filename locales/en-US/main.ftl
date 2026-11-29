@@ -663,6 +663,7 @@ a11y-mermaid-flowchart = Flowchart. Nodes: { $nodes }, links: { $links }.
 a11y-mermaid-sequence = Sequence diagram. Participants: { $participants }, messages: { $messages }.
 a11y-mermaid-state = State diagram. States: { $states }, transitions: { $transitions }.
 a11y-mermaid-class = Class diagram. Classes: { $classes }, relationships: { $relations }.
+a11y-mermaid-er = Entity relationship diagram. Entities: { $entities }, relationships: { $relations }.
 a11y-mermaid-pie = Pie chart, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Pie chart. { $list }.
 a11y-mermaid-journey = User journey, { $title }. Sections: { $sections }, tasks: { $tasks }.

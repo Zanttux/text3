@@ -713,6 +713,7 @@ a11y-mermaid-flowchart = Schemat blokowy. Węzły: { $nodes }, połączenia: { $
 a11y-mermaid-sequence = Diagram sekwencji. Uczestnicy: { $participants }, komunikaty: { $messages }.
 a11y-mermaid-state = Diagram stanów. Stany: { $states }, przejścia: { $transitions }.
 a11y-mermaid-class = Diagram klas. Klasy: { $classes }, relacje: { $relations }.
+a11y-mermaid-er = Diagram związków encji. Encje: { $entities }, związki: { $relations }.
 a11y-mermaid-pie = Wykres kołowy, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Wykres kołowy. { $list }.
 a11y-mermaid-journey = Ścieżka użytkownika, { $title }. Sekcje: { $sections }, zadania: { $tasks }.

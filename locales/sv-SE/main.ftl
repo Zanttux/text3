@@ -661,6 +661,7 @@ a11y-mermaid-flowchart = Flödesschema. Noder: { $nodes }, länkar: { $links }.
 a11y-mermaid-sequence = Sekvensdiagram. Deltagare: { $participants }, meddelanden: { $messages }.
 a11y-mermaid-state = Tillståndsdiagram. Tillstånd: { $states }, övergångar: { $transitions }.
 a11y-mermaid-class = Klassdiagram. Klasser: { $classes }, relationer: { $relations }.
+a11y-mermaid-er = ER-diagram. Entiteter: { $entities }, relationer: { $relations }.
 a11y-mermaid-pie = Cirkeldiagram, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Cirkeldiagram. { $list }.
 a11y-mermaid-journey = Användarresa, { $title }. Avsnitt: { $sections }, uppgifter: { $tasks }.
