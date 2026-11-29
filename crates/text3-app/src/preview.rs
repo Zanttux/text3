@@ -441,6 +441,7 @@ enum Laid {
         text3_markdown::mermaid::er::ErDiagram,
         text3_markdown::mermaid::class::ClassLayout,
     ),
+    Gantt(text3_markdown::mermaid::gantt::Gantt),
 }
 
 /// A laid-out diagram, or why the source is shown instead.
@@ -496,6 +497,7 @@ fn diagram_for(ui: &egui::Ui, code: &str, size: f32) -> std::rc::Rc<Diagram> {
             let l = mermaid::class::layout(&er.cd, sp, &mut measure)?;
             Ok(Laid::Er(er, l))
         }
+        D::Gantt(g) => Ok(Laid::Gantt(g)),
     }));
     DIAGRAMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -526,6 +528,7 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
                     Laid::Pie(pie) => draw_pie(ui, pie, size, st),
                     Laid::Journey(j) => draw_journey(ui, j, size, st),
                     Laid::Er(er, l) => draw_er(ui, er, l, size, st),
+                    Laid::Gantt(g) => draw_gantt(ui, g, size, st),
                 }
                 ui.unique_id()
             });
@@ -533,6 +536,25 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
             // by a short summary, with the source as its description.
             let summary = if let Laid::Pie(pie) = laid {
                 pie_summary(pie, st)
+            } else if let Laid::Gantt(g) = laid {
+                use text3_markdown::mermaid::gantt::iso;
+                let (s0, e0) = g.span();
+                let mut args = vec![
+                    (
+                        "sections",
+                        FluentValue::from(g.sections.len().max(1) as i64),
+                    ),
+                    ("tasks", FluentValue::from(g.tasks.len() as i64)),
+                    ("start", iso(s0).into()),
+                    ("end", iso((e0 - 1).max(s0)).into()),
+                ];
+                match &g.title {
+                    Some(t) => {
+                        args.push(("title", t.clone().into()));
+                        (st.format)("a11y-mermaid-gantt", &args)
+                    }
+                    None => (st.format)("a11y-mermaid-gantt-untitled", &args),
+                }
             } else if let Laid::Journey(j) = laid {
                 let counts = [
                     ("sections", FluentValue::from(j.sections.len() as i64)),
@@ -624,6 +646,7 @@ fn diagram_summary(d: &Laid) -> (&'static str, [(&'static str, usize); 2]) {
         }
         Laid::Pie(_) => ("a11y-mermaid-pie", [("", 0), ("", 0)]),
         Laid::Journey(_) => ("a11y-mermaid-journey", [("", 0), ("", 0)]),
+        Laid::Gantt(_) => ("a11y-mermaid-gantt", [("", 0), ("", 0)]),
         Laid::Er(er, _) => (
             "a11y-mermaid-er",
             [
@@ -1545,6 +1568,315 @@ fn draw_er(
     }
 }
 
+/// The bar colours of a Gantt chart: (normal fill, normal outline, active
+/// fill, done outline/hatch), all opaque; outlines reach 3:1 on the canvas.
+fn gantt_colours(p: &Palette) -> (Color32, Color32, Color32, Color32) {
+    let tint = p.accent.lerp_to_gamma(p.canvas, 0.6);
+    (tint, p.text.lerp_to_gamma(p.muted, 0.5), p.accent, p.muted)
+}
+
+/// A Mermaid Gantt chart: a date axis with gridlines, task names grouped
+/// by section, and bars. Progress is the fill (tinted, solid when active,
+/// hatched when done); a critical task adds a dashed error border;
+/// milestones are diamonds.
+fn draw_gantt(
+    ui: &mut egui::Ui,
+    g: &text3_markdown::mermaid::gantt::Gantt,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, Pos2, Sense as Se, Shape as S, StrokeKind, pos2, vec2};
+    use text3_markdown::mermaid::gantt::{civil_from_days, days_from_civil, iso};
+    let p = st.p;
+    let font = FontId::proportional(size);
+    let strong = FontId::proportional((size * 1.05).round());
+    let row_h = size * 1.8;
+    let margin = 12.0;
+    let avail = ui.available_width().max(200.0);
+    // Rows: section headers (named sections only) and tasks.
+    enum Row<'a> {
+        Section(&'a str, usize),
+        Task(&'a text3_markdown::mermaid::gantt::Task),
+    }
+    let mut rows: Vec<Row<'_>> = Vec::new();
+    let mut last = usize::MAX;
+    for t in &g.tasks {
+        if t.section != last {
+            last = t.section;
+            if let Some(name) = g.sections.get(t.section).filter(|n| !n.is_empty()) {
+                rows.push(Row::Section(name, t.section));
+            }
+        }
+        rows.push(Row::Task(t));
+    }
+    let ctx = ui.ctx().clone();
+    let width = |t: &str, f: &FontId| {
+        ctx.fonts_mut(|fs| {
+            fs.layout_no_wrap(t.to_owned(), f.clone(), p.text)
+                .rect
+                .width()
+        })
+    };
+    let longest = rows
+        .iter()
+        .map(|r| match r {
+            Row::Section(n, _) => width(n, &strong),
+            Row::Task(t) => width(&t.name, &font),
+        })
+        .fold(0.0_f32, f32::max);
+    let name_w = (longest + 2.0 * margin).min(avail * 0.35);
+    let title_h = if g.title.is_some() { size * 2.0 } else { 0.0 };
+    let axis_h = size * 1.8;
+    let note = g
+        .excludes_ignored
+        .then(|| (st.untranslated)("preview-mermaid-gantt-excludes"));
+    let note_h = if note.is_some() { size * 1.6 } else { 0.0 };
+    let h = title_h + axis_h + rows.len() as f32 * row_h + note_h + 2.0 * margin;
+    let (rect, _) = ui.allocate_exact_size(vec2(avail, h), Se::hover());
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let painter = ui.painter_at(rect);
+    painter.rect(
+        rect,
+        4.0,
+        p.canvas,
+        Stroke::new(1.0, p.border),
+        StrokeKind::Inside,
+    );
+    let mut y = rect.top() + margin;
+    if let Some(t) = &g.title {
+        diagram_text(
+            &painter,
+            t,
+            &strong,
+            pos2(rect.center().x, y),
+            Align2::CENTER_TOP,
+            p.text,
+            None,
+        );
+        y += title_h;
+    }
+    let (s0, mut e0) = g.span();
+    if e0 <= s0 {
+        e0 = s0 + 1;
+    }
+    let x0 = rect.left() + name_w;
+    let x1 = rect.right() - margin;
+    let per_day = (x1 - x0) / (e0 - s0) as f32;
+    let xd = |d: i64| x0 + (d - s0) as f32 * per_day;
+    // Ticks: the finest step whose labels do not overlap.
+    let label_w = width("0000-00-00", &font) + size;
+    let span = e0 - s0;
+    let month_ticks = |step: u32| {
+        let (y, m, _) = civil_from_days(s0);
+        let mut out = Vec::new();
+        let (mut yy, mut mm) = (y, m);
+        loop {
+            let d = days_from_civil(yy, mm, 1);
+            if d > e0 {
+                break;
+            }
+            if d >= s0 {
+                out.push(d);
+            }
+            mm += step;
+            while mm > 12 {
+                mm -= 12;
+                yy += 1;
+            }
+        }
+        out
+    };
+    let mut ticks: Vec<(i64, String)> = Vec::new();
+    for step in [1i64, 2, 7, 14] {
+        if step as f32 * per_day >= label_w && span / step <= 60 {
+            ticks = (0..=span / step)
+                .map(|k| s0 + k * step)
+                .map(|d| (d, iso(d)))
+                .collect();
+            break;
+        }
+    }
+    if ticks.is_empty() {
+        let month_w = width("0000-00", &font) + size;
+        for step in [1u32, 3, 6] {
+            if 30.0 * step as f32 * per_day >= month_w {
+                ticks = month_ticks(step)
+                    .into_iter()
+                    .map(|d| (d, iso(d)[..7].to_owned()))
+                    .collect();
+                break;
+            }
+        }
+    }
+    if ticks.is_empty() {
+        let year_w = width("0000", &font) + size;
+        let step = ((year_w / (365.0 * per_day)).ceil() as u32).max(1);
+        ticks = month_ticks(12 * step)
+            .into_iter()
+            .filter(|d| civil_from_days(*d).1 == 1)
+            .map(|d| (d, iso(d)[..4].to_owned()))
+            .collect();
+    }
+    let body_top = y + axis_h;
+    let body_bottom = body_top + rows.len() as f32 * row_h;
+    // Section bands, then gridlines, below the bars.
+    let mut band_start = None;
+    let mut band = 0usize;
+    for (k, r) in rows.iter().enumerate() {
+        let ry = body_top + k as f32 * row_h;
+        if let Row::Section(_, si) = r {
+            if k > 0 {
+                painter.hline(rect.left()..=rect.right(), ry, Stroke::new(1.0, p.border));
+            }
+            band_start = Some(ry);
+            band = *si;
+        }
+        if band % 2 == 1 && band_start.is_some() {
+            painter.rect_filled(
+                egui::Rect::from_min_max(
+                    pos2(rect.left() + 1.0, ry),
+                    pos2(rect.right() - 1.0, ry + row_h),
+                ),
+                0.0,
+                p.surface,
+            );
+        }
+    }
+    for (d, label) in &ticks {
+        let x = xd(*d);
+        painter.vline(x, body_top..=body_bottom, Stroke::new(1.0, p.border));
+        diagram_text(
+            &painter,
+            label,
+            &font,
+            pos2(x, y + axis_h / 2.0),
+            Align2::CENTER_CENTER,
+            p.muted,
+            None,
+        );
+    }
+    let (tint, outline, active, done) = gantt_colours(p);
+    let hc = p.high_contrast;
+    for (k, r) in rows.iter().enumerate() {
+        let ry = body_top + k as f32 * row_h;
+        let mid = ry + row_h / 2.0;
+        match r {
+            Row::Section(name, _) => {
+                diagram_text(
+                    &painter,
+                    name,
+                    &strong,
+                    pos2(rect.left() + margin, mid),
+                    Align2::LEFT_CENTER,
+                    p.text,
+                    None,
+                );
+            }
+            Row::Task(t) => {
+                // The name, cut to the column; the full name on hover.
+                let mut job = LayoutJob::simple_singleline(t.name.clone(), font.clone(), p.text);
+                job.wrap.max_width = name_w - 2.0 * margin;
+                job.wrap.max_rows = 1;
+                job.wrap.break_anywhere = true;
+                let gal = painter.layout_job(job);
+                let nr = Align2::LEFT_CENTER
+                    .anchor_size(pos2(rect.left() + margin * 1.5, mid), gal.rect.size());
+                let cut = gal.elided;
+                painter.galley(nr.min, gal, p.text);
+                if cut {
+                    let id = ui.scope_id().with(("gantt-name", k, &t.name));
+                    let resp = ui.interact(nr, id, Se::hover());
+                    resp.on_hover_text(&t.name);
+                }
+                if t.milestone {
+                    let c = pos2(xd(t.start), mid);
+                    let r6 = row_h * 0.3;
+                    let pts = vec![
+                        c + vec2(0.0, -r6),
+                        c + vec2(r6, 0.0),
+                        c + vec2(0.0, r6),
+                        c + vec2(-r6, 0.0),
+                    ];
+                    painter.add(S::convex_polygon(
+                        pts.clone(),
+                        if t.done { done } else { active },
+                        Stroke::new(1.0, outline),
+                    ));
+                    if t.crit {
+                        let mut closed = pts.clone();
+                        closed.push(pts[0]);
+                        painter.extend(S::dashed_line(
+                            &closed,
+                            Stroke::new(2.5, p.error),
+                            4.0,
+                            3.0,
+                        ));
+                    }
+                    continue;
+                }
+                let bar = egui::Rect::from_min_max(
+                    pos2(xd(t.start), ry + row_h * 0.22),
+                    pos2(xd(t.end).max(xd(t.start) + 2.0), ry + row_h * 0.78),
+                );
+                let stroke_w = if hc { 2.0 } else { 1.0 };
+                if t.done {
+                    painter.rect_filled(bar, 3.0, p.canvas);
+                    let hatch = painter.with_clip_rect(bar.intersect(rect));
+                    let mut x = bar.left() - bar.height();
+                    while x < bar.right() {
+                        hatch.line_segment(
+                            [pos2(x, bar.bottom()), pos2(x + bar.height(), bar.top())],
+                            Stroke::new(1.0, done),
+                        );
+                        x += 6.0;
+                    }
+                    painter.rect_stroke(bar, 3.0, Stroke::new(stroke_w, done), StrokeKind::Inside);
+                } else if t.active {
+                    painter.rect(
+                        bar,
+                        3.0,
+                        active,
+                        Stroke::new(stroke_w, outline),
+                        StrokeKind::Inside,
+                    );
+                } else {
+                    painter.rect(
+                        bar,
+                        3.0,
+                        tint,
+                        Stroke::new(stroke_w, outline),
+                        StrokeKind::Inside,
+                    );
+                }
+                if t.crit {
+                    let b = bar.expand(1.5);
+                    let pts: Vec<Pos2> = vec![
+                        b.left_top(),
+                        b.right_top(),
+                        b.right_bottom(),
+                        b.left_bottom(),
+                        b.left_top(),
+                    ];
+                    painter.extend(S::dashed_line(&pts, Stroke::new(2.5, p.error), 5.0, 3.0));
+                }
+            }
+        }
+    }
+    if let Some(note) = note {
+        diagram_text(
+            &painter,
+            &note,
+            &font,
+            pos2(rect.center().x, rect.bottom() - margin),
+            Align2::CENTER_BOTTOM,
+            p.muted,
+            None,
+        );
+    }
+}
+
 fn draw_class(
     ui: &mut egui::Ui,
     cd: &text3_markdown::mermaid::class::ClassDiagram,
@@ -2020,6 +2352,31 @@ fn body(p: &Palette) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    /// Gantt bar edges reach 3:1 on the canvas in every theme (fills are
+    /// never the only cue: hatching, dashed borders).
+    #[test]
+    fn gantt_colours_are_readable_in_every_theme() {
+        use crate::theme::Palette;
+        let mut palettes: Vec<&Palette> = vec![
+            &crate::theme::LIGHT,
+            &crate::theme::DARK,
+            &crate::theme::HIGH_CONTRAST,
+            &crate::theme::LIGHT_HIGH_CONTRAST,
+        ];
+        let (bundled, _) = crate::themes::all(None);
+        palettes.extend(bundled.iter().map(|t| t.palette));
+        for p in palettes {
+            let (_, outline, active, done) = super::gantt_colours(p);
+            for c in [outline, active, done] {
+                assert!(
+                    crate::dialogbuttons::contrast(c, p.canvas) >= 3.0,
+                    "{c:?} on {:?}",
+                    p.canvas
+                );
+            }
+        }
+    }
+
     /// Pie slice colours reach 3:1 on the canvas in every theme, and
     /// neighbours differ (Mermaid pie, roadmap).
     #[test]
@@ -2067,6 +2424,7 @@ mod tests {
             }
             D::Pie(pie) => super::Laid::Pie(pie),
             D::Journey(j) => super::Laid::Journey(j),
+            D::Gantt(g) => super::Laid::Gantt(g),
             D::Er(er) => {
                 let l = mermaid::class::layout(&er.cd, sp, &mut measure).expect("layout");
                 super::Laid::Er(er, l)
