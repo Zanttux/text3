@@ -298,7 +298,9 @@ mod tests {
             "unticked"
         );
         assert!(!h.shell.settings.default_apps_asked, "not answered yet");
-        h.click("Close window");
+        // The window's × (#192).
+        let close = h.shell.t("window-close", &[]);
+        h.click(&close);
         assert!(h.shell.default_apps.is_none());
         assert!(h.shell.settings.default_apps_asked);
     }
