@@ -1503,6 +1503,16 @@ fn quadrant_point(p: &Palette) -> Color32 {
     if ok(p.accent) { p.accent } else { p.text }
 }
 
+/// Quadrant label colour on `bg`: muted where it reaches 4.5:1 (small
+/// text), else the text colour.
+fn quadrant_label(p: &Palette, bg: Color32) -> Color32 {
+    if crate::dialogbuttons::contrast(p.muted, bg) >= 4.5 {
+        p.muted
+    } else {
+        p.text
+    }
+}
+
 /// A Mermaid timeline: periods as chips on one axis, their events as
 /// cards below, sections as a coloured band with their name above.
 fn draw_timeline(
@@ -1561,8 +1571,18 @@ fn draw_timeline(
     let wrapped = |text: &str, width: f32, rows: usize| {
         let mut job = LayoutJob::simple(text.to_owned(), fs(&font), p.text, width * scale);
         job.wrap.max_rows = rows;
+        // A single long word is cut too (it ends in "…").
+        job.wrap.break_anywhere = rows == 1;
         painter.layout_job(job)
     };
+    // Cut text shows its full wording on hover (like Gantt task names).
+    let mut hovers = 0usize;
+    let mut hover = |ui: &egui::Ui, rect: egui::Rect, text: &str| {
+        let id = ui.scope_id().with(("timeline-cut", hovers));
+        hovers += 1;
+        ui.interact(rect, id, Sense::hover()).on_hover_text(text);
+    };
+    let stroke = Stroke::new(1.5 * scale.max(0.6), p.border);
     let mut k = 0usize;
     for (si, sec) in t.sections.iter().enumerate() {
         let colour = colours[si % colours.len()];
@@ -1572,15 +1592,14 @@ fn draw_timeline(
             let band =
                 egui::Rect::from_min_max(at(x0, title_h), at(x1, title_h + 4.0 / scale.max(0.01)));
             painter.rect_filled(band, 0.0, colour);
-            diagram_text(
-                &painter,
-                &sec.name,
-                &fs(&font),
-                at(x0, title_h + size * 0.5),
-                Align2::LEFT_TOP,
-                p.text,
-                None,
-            );
+            // One row over the section's periods, ending in "…".
+            let g = wrapped(&sec.name, x1 - x0, 1);
+            let rect = egui::Rect::from_min_size(at(x0, title_h + size * 0.5), g.rect.size());
+            let cut = g.elided;
+            painter.galley(rect.min - g.rect.min.to_vec2(), g, p.text);
+            if cut {
+                hover(ui, rect, &sec.name);
+            }
         }
         for period in &sec.periods {
             let cx = k as f32 * (card_w + gap);
@@ -1593,11 +1612,15 @@ fn draw_timeline(
                 egui::StrokeKind::Inside,
             );
             let g = wrapped(&period.name, card_w - size, 1);
+            let cut = g.elided;
             painter.galley(
                 chip.center() - g.rect.size() / 2.0 - g.rect.min.to_vec2(),
                 g,
                 p.text,
             );
+            if cut {
+                hover(ui, chip, &period.name);
+            }
             let mut y = chips_y + chip_h + size;
             if !period.events.is_empty() {
                 let last = y + (period.events.len() as f32 - 1.0) * (event_h + event_gap);
@@ -1606,20 +1629,24 @@ fn draw_timeline(
                         at(cx + card_w / 2.0, chips_y + chip_h),
                         at(cx + card_w / 2.0, last),
                     ],
-                    Stroke::new(1.0, p.border),
+                    stroke,
                 );
             }
             for ev in &period.events {
                 let r = egui::Rect::from_min_size(at(cx, y), vec2(card_w, event_h) * scale);
-                painter.rect(
-                    r,
-                    4.0 * scale,
-                    p.surface,
-                    Stroke::new(1.0, p.border),
-                    egui::StrokeKind::Inside,
-                );
+                painter.rect(r, 4.0 * scale, p.surface, stroke, egui::StrokeKind::Inside);
+                // One or two rows, centred vertically in the card.
                 let g = wrapped(ev, card_w - size, 2);
-                painter.galley(at(cx + size * 0.5, y + size * 0.4), g, p.text);
+                let cut = g.elided;
+                let top = r.center().y - g.rect.height() / 2.0;
+                painter.galley(
+                    egui::pos2(at(cx + size * 0.5, y).x, top) - g.rect.min.to_vec2(),
+                    g,
+                    p.text,
+                );
+                if cut {
+                    hover(ui, r, ev);
+                }
                 y += event_h + event_gap;
             }
             k += 1;
@@ -1629,6 +1656,9 @@ fn draw_timeline(
 
 /// A Mermaid mind map: the root in the middle, each first-level branch in
 /// a colour of its own (lines and borders; the labels carry the meaning).
+/// With more branches than the theme has accent colours (up to 8) the
+/// colours repeat: they are decoration only. Labels cut to 40 characters
+/// show the full text on hover.
 fn draw_mindmap(
     ui: &mut egui::Ui,
     m: &text3_markdown::mermaid::mindmap::Mindmap,
@@ -1701,15 +1731,20 @@ fn draw_mindmap(
                 );
             }
         }
+        let label = mind_label(&nd.text);
         diagram_text(
             &painter,
-            &mind_label(&nd.text),
+            &label,
             &font,
             r.center(),
             Align2::CENTER_CENTER,
             p.text,
             None,
         );
+        if label != nd.text {
+            let id = ui.scope_id().with(("mindmap-cut", i));
+            ui.interact(r, id, Sense::hover()).on_hover_text(&nd.text);
+        }
     }
 }
 
@@ -1761,16 +1796,17 @@ fn draw_quadrant(
         let r = egui::Rect::from_min_size(at(qx, qy), vec2(half, half) * scale);
         painter.rect_filled(r, 0.0, fill);
         if !q.quadrants[k].is_empty() {
+            let colour = quadrant_label(p, fill);
             let mut job = LayoutJob::simple(
                 q.quadrants[k].clone(),
                 fs(&small),
-                p.muted,
+                colour,
                 (half - size) * scale,
             );
             job.wrap.max_rows = 2;
             let g = painter.layout_job(job);
             let top = at(qx + half / 2.0, qy + size * 0.6);
-            painter.galley(top - vec2(g.rect.width() / 2.0, 0.0), g, p.muted);
+            painter.galley(top - vec2(g.rect.width() / 2.0, 0.0), g, colour);
         }
     }
     let plot = egui::Rect::from_min_size(at(x0, y0), vec2(side, side) * scale);
@@ -1841,17 +1877,24 @@ fn draw_quadrant(
             (c + vec2(0.0, gap), Align2::CENTER_TOP),
         ];
         let rect_of = |(pos, align): (egui::Pos2, Align2)| align.anchor_size(pos, size);
-        let mut spot = spots[0];
-        for s in spots {
+        // `taken` includes this point's own dot, which no spot touches.
+        let clear = |s: (egui::Pos2, Align2)| {
             let rect = rect_of(s);
-            // `taken[0..]` includes this point's own dot, which no spot
-            // touches.
-            if plot.contains_rect(rect) && !taken.iter().any(|t| t.intersects(rect)) {
-                spot = s;
-                break;
-            }
-        }
+            plot.contains_rect(rect) && !taken.iter().any(|t| t.intersects(rect))
+        };
+        // No clear spot: the first one inside the plot, else the right.
+        let spot = spots
+            .into_iter()
+            .find(|&s| clear(s))
+            .or_else(|| spots.into_iter().find(|&s| plot.contains_rect(rect_of(s))))
+            .unwrap_or(spots[0]);
         taken.push(rect_of(spot));
+        // The background of the point's own quadrant (1 and 3 surface).
+        let bg = if (pt.x >= 0.5) == (pt.y >= 0.5) {
+            p.surface
+        } else {
+            p.canvas
+        };
         diagram_text(
             &painter,
             &pt.name,
@@ -1859,7 +1902,7 @@ fn draw_quadrant(
             spot.0,
             spot.1,
             p.text,
-            Some(p.canvas),
+            Some(bg),
         );
     }
 }
@@ -2890,6 +2933,11 @@ mod tests {
             let dot = super::quadrant_point(p);
             assert!(contrast(dot, p.canvas) >= 3.0, "{dot:?} on canvas");
             assert!(contrast(dot, p.surface) >= 3.0, "{dot:?} on surface");
+            // Quadrant labels are small text: 4.5:1 on both fills.
+            for bg in [p.canvas, p.surface] {
+                let c = super::quadrant_label(p, bg);
+                assert!(contrast(c, bg) >= 4.5, "label {c:?} on {bg:?}");
+            }
             // Labels and node text: text and muted on canvas and surface.
             for (bg, min) in [(p.canvas, 4.5), (p.surface, 4.5)] {
                 assert!(
