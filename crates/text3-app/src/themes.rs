@@ -56,6 +56,7 @@ const fn theme(
         muted: hex(muted),
         accent: hex(accent),
         border: hex(border),
+        control: hex(border),
         error: hex(error),
         warning: hex(warning),
         syntax: Syntax {
@@ -236,6 +237,7 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
     let name = name.ok_or_else(|| "missing name".to_owned())?;
     let dark = dark.unwrap_or(true);
     let mut p = if dark { DARK } else { LIGHT };
+    let colours_set: Vec<String> = colours.iter().map(|(k, _)| k.clone()).collect();
     for (k, c) in colours {
         let slot = match k.as_str() {
             "canvas" => &mut p.canvas,
@@ -244,6 +246,7 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
             "muted" => &mut p.muted,
             "accent" => &mut p.accent,
             "border" => &mut p.border,
+            "control" => &mut p.control,
             "error" => &mut p.error,
             "warning" => &mut p.warning,
             "keyword" => &mut p.syntax.keyword,
@@ -258,6 +261,11 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
             other => return Err(format!("unknown key {other}")),
         };
         *slot = c;
+    }
+    // Without its own control colour a theme's border is used.
+    let has = |key: &str| colours_set.iter().any(|k| k == key);
+    if has("border") && !has("control") {
+        p.control = p.border;
     }
     p.dark = dark;
     Ok((name, p))

@@ -31,6 +31,13 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Theme colours (#191): LIGHT canvas #FFFFFF / surface #F4F4F4 / border
+  #D4D4D4 / accent #5E7040; DARK #1A1A1A / #242424 / #3D3D3D / #A3B77A;
+  new `Palette::control` (#8C8C8C / #727272) for inactive widget strokes;
+  contrast test over all three Text³ palettes; BRAND.md, THEMES.md and
+  tokens.json updated. G1 designer review: approve with changes, all done
+  (control edges, docs and tokens, visible "+" hover). Not checked on
+  screen: 200 % screenshots (with #197).
 - Editor chrome polish (#195): caret-line numbers in text colour, "▾"
   only while hovering the gutter or on a caret line (view.rs); tab close
   24×24 with margins 12/2/3/3 (tab height measured 30 px before and after,

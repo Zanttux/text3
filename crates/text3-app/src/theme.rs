@@ -27,7 +27,11 @@ pub struct Palette {
     pub text: Color32,
     pub muted: Color32,
     pub accent: Color32,
+    /// Separators and panel edges.
     pub border: Color32,
+    /// The edge of buttons and fields: at least 3:1 on canvas and surface
+    /// (WCAG 1.4.11), unlike `border` (#191).
+    pub control: Color32,
     pub error: Color32,
     pub warning: Color32,
     pub syntax: Syntax,
@@ -63,27 +67,32 @@ const TEXT3_LIGHT_SYNTAX: Syntax = Syntax {
     attribute: hex(0x3E4C55),
 };
 
+/// Neutral white document, light gray chrome and the brand green as the
+/// accent, darkened to stay readable (docs/BRAND.md, #191).
 pub const LIGHT: Palette = Palette {
     dark: false,
-    canvas: Color32::from_rgb(0xF7, 0xF9, 0xF8),
-    surface: Color32::from_rgb(0xFF, 0xFF, 0xFF),
-    text: Color32::from_rgb(0x18, 0x23, 0x2A),
-    muted: Color32::from_rgb(0x53, 0x63, 0x6D),
-    accent: Color32::from_rgb(0x08, 0x7A, 0x52),
-    border: Color32::from_rgb(0xD4, 0xDD, 0xD9),
+    canvas: hex(0xFFFFFF),
+    surface: hex(0xF4F4F4),
+    text: hex(0x1F1F1C),
+    muted: hex(0x5A5A55),
+    accent: hex(0x5E7040),
+    border: hex(0xD4D4D4),
+    control: hex(0x8C8C8C),
     error: Color32::from_rgb(0xB4, 0x23, 0x18),
     warning: Color32::from_rgb(0x8A, 0x52, 0x00),
     syntax: TEXT3_LIGHT_SYNTAX,
 };
 
+/// Neutral dark grays with a light brand green (#191).
 pub const DARK: Palette = Palette {
     dark: true,
-    canvas: Color32::from_rgb(0x14, 0x17, 0x1B),
-    surface: Color32::from_rgb(0x20, 0x25, 0x2C),
-    text: Color32::from_rgb(0xE8, 0xED, 0xF0),
-    muted: Color32::from_rgb(0xA7, 0xB4, 0xBE),
-    accent: Color32::from_rgb(0x70, 0xDB, 0xA1),
-    border: Color32::from_rgb(0x3B, 0x46, 0x50),
+    canvas: hex(0x1A1A1A),
+    surface: hex(0x242424),
+    text: hex(0xECECEC),
+    muted: hex(0xABABAB),
+    accent: hex(0xA3B77A),
+    border: hex(0x3D3D3D),
+    control: hex(0x727272),
     error: Color32::from_rgb(0xFF, 0x91, 0x8A),
     warning: Color32::from_rgb(0xF6, 0xC6, 0x6D),
     syntax: TEXT3_DARK_SYNTAX,
@@ -98,6 +107,7 @@ pub const HIGH_CONTRAST: Palette = Palette {
     muted: Color32::from_rgb(0xD6, 0xD6, 0xD6),
     accent: Color32::from_rgb(0xFF, 0xD6, 0x0A),
     border: Color32::from_rgb(0xFF, 0xFF, 0xFF),
+    control: Color32::from_rgb(0xFF, 0xFF, 0xFF),
     error: Color32::from_rgb(0xFF, 0x8A, 0x8A),
     warning: Color32::from_rgb(0xFF, 0xD6, 0x0A),
     syntax: TEXT3_DARK_SYNTAX,
@@ -175,6 +185,9 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             v.hyperlink_color = p.accent;
             v.error_fg_color = p.error;
             v.widgets.noninteractive.bg_stroke.color = p.border;
+            // Buttons and fields keep a visible edge on the neutral
+            // surfaces (#191).
+            v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, p.control);
             v.window_stroke.color = p.border;
             v.window_shadow = egui::epaint::Shadow::NONE;
             v.popup_shadow = egui::epaint::Shadow::NONE;
@@ -202,5 +215,46 @@ pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
         S::Attribute | S::Property => c.attribute,
         S::Variable => p.text,
         S::Operator | S::Punctuation => p.muted,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dialogbuttons::contrast;
+
+    /// WCAG contrast of the Text³ themes (#191): text 4.5:1, control edges
+    /// and the accent 3:1, on both the document and the chrome.
+    #[test]
+    fn text3_themes_meet_contrast() {
+        for (name, p) in [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high contrast", &HIGH_CONTRAST),
+        ] {
+            for (bg_name, bg) in [("canvas", p.canvas), ("surface", p.surface)] {
+                let at = |what: &str| format!("{name}: {what} on {bg_name}");
+                assert!(contrast(p.text, bg) >= 4.5, "{}", at("text"));
+                assert!(contrast(p.muted, bg) >= 4.5, "{}", at("muted"));
+                assert!(contrast(p.error, bg) >= 4.5, "{}", at("error"));
+                assert!(contrast(p.warning, bg) >= 4.5, "{}", at("warning"));
+                assert!(contrast(p.control, bg) >= 3.0, "{}", at("control"));
+                assert!(contrast(p.accent, bg) >= 3.0, "{}", at("accent"));
+            }
+            let s = &p.syntax;
+            for c in [
+                s.keyword,
+                s.string,
+                s.escape,
+                s.comment,
+                s.number,
+                s.function,
+                s.type_,
+                s.tag,
+                s.attribute,
+            ] {
+                assert!(contrast(c, p.canvas) >= 4.5, "{name}: syntax {c:?}");
+            }
+        }
     }
 }
