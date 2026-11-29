@@ -31,6 +31,13 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Change fragments (process, 2026-11-29): parallel pull requests all
+  edited the top of CHANGELOG.md and docs/STATUS.md and conflicted after
+  every merge (branch protection then needs a rebase and a new CI run).
+  Each pull request now adds `changelog.d/<slug>.md` (CHANGELOG entry and
+  STATUS "Done" entry, format in changelog.d/README.md);
+  `scripts/collate-changes.py` moves them into both files in a separate
+  pull request; CI checks the format.
 - Floating windows (#192): `floating.rs` (`window`, size tokens, Esc
   after pop-ups, focus tracking) used by six windows; Close Tab redirects
   to the focused window (`floating_now/last`, the native menu dispatches
