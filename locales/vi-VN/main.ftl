@@ -442,7 +442,11 @@ replace-files-title = Thay thế { $count ->
    *[other] { $files } tệp
     }?
 replace-files-body = Các tệp đang mở trong thẻ sẽ được thay đổi tại đó và có thể hoàn tác; hãy tự lưu các tệp này. Các tệp khác được lưu ngay, và nội dung trước đó được giữ trong lịch sử cục bộ nếu tính năng này đang bật. Tệp đã thay đổi trên đĩa trong lúc đó sẽ bị bỏ qua.
-replace-files-confirm = Thay thế
+replace-files-confirm = { $files ->
+    [one] Thay thế trong { $files } tệp
+   *[other] Thay thế trong { $files } tệp
+}
+replace-files-no-history = Lịch sử cục bộ đang tắt, nên không thể khôi phục các tệp được lưu bây giờ.
 replace-files-done = Đã thay thế { $count ->
    *[other] { $count } kết quả khớp
     } trong { $files ->

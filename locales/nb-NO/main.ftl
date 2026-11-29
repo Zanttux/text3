@@ -463,7 +463,11 @@ replace-files-title = Erstatte { $count ->
    *[other] { $files } filer
     }?
 replace-files-body = Filer som er åpne i en fane, endres der og kan angres; du må lagre dem selv. Andre filer lagres nå, og det tidligere innholdet beholdes i den lokale historikken hvis den er slått på. En fil som er endret på disken i mellomtiden, hoppes over.
-replace-files-confirm = Erstatt
+replace-files-confirm = { $files ->
+    [one] Erstatt i { $files } fil
+   *[other] Erstatt i { $files } filer
+}
+replace-files-no-history = Lokal historikk er slått av, så filer som lagres nå, kan ikke gjenopprettes.
 replace-files-done = Erstattet { $count ->
     [one] 1 treff
    *[other] { $count } treff

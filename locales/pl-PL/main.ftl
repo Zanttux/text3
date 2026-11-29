@@ -505,7 +505,13 @@ replace-files-title = Zamienić { $count ->
    *[other] { $files } pliku
     }?
 replace-files-body = Pliki otwarte na karcie zostaną zmienione w niej i można to cofnąć; zapisz je samodzielnie. Pozostałe pliki zostaną zapisane od razu, a ich poprzednia zawartość zostanie zachowana w historii lokalnej, jeśli jest włączona. Plik, który w międzyczasie zmienił się na dysku, zostanie pominięty.
-replace-files-confirm = Zamień
+replace-files-confirm = { $files ->
+    [one] Zamień w { $files } pliku
+    [few] Zamień w { $files } plikach
+    [many] Zamień w { $files } plikach
+   *[other] Zamień w { $files } pliku
+}
+replace-files-no-history = Historia lokalna jest wyłączona, więc zapisanych teraz plików nie można przywrócić.
 replace-files-done = { $count ->
     [one] Zamieniono 1 dopasowanie
     [few] Zamieniono { $count } dopasowania

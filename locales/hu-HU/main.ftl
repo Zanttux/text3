@@ -463,7 +463,11 @@ replace-files-title = { $count ->
    *[other] { $files } fájlban
     }?
 replace-files-body = A lapon megnyitott fájlok ott módosulnak, és a módosítás visszavonható; ezeket mentse saját maga. A többi fájl most mentésre kerül, korábbi tartalmuk pedig megmarad a helyi előzményekben, ha azok be vannak kapcsolva. Az a fájl, amely közben megváltozott a lemezen, kimarad.
-replace-files-confirm = Csere
+replace-files-confirm = { $files ->
+    [one] Csere { $files } fájlban
+   *[other] Csere { $files } fájlban
+}
+replace-files-no-history = A helyi előzmények ki vannak kapcsolva, ezért a most mentett fájlok nem állíthatók vissza.
 replace-files-done = { $count ->
     [one] 1 találat
    *[other] { $count } találat

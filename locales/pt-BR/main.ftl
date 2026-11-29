@@ -484,7 +484,11 @@ replace-files-title = Substituir { $count ->
    *[other] { $files } arquivos
     }?
 replace-files-body = Os arquivos abertos em uma aba são alterados nela e a alteração pode ser desfeita; salve-os você mesmo. Os outros arquivos são salvos agora, e o conteúdo anterior é mantido no histórico local quando ele está ativado. Um arquivo que foi alterado no disco nesse meio-tempo é ignorado.
-replace-files-confirm = Substituir
+replace-files-confirm = { $files ->
+    [one] Substituir em { $files } arquivo
+   *[other] Substituir em { $files } arquivos
+}
+replace-files-no-history = O histórico local está desativado, então os arquivos salvos agora não poderão ser restaurados.
 replace-files-done = { $count ->
     [one] { $count } ocorrência substituída
     [many] { $count } ocorrências substituídas

@@ -442,7 +442,11 @@ replace-files-title = 要取代 { $files ->
    *[other] { $count } 個符合項目
     }嗎？
 replace-files-body = 在標籤頁中開啟的檔案會在標籤頁中變更，且可以復原；請自行儲存這些檔案。其他檔案會立即儲存，若已啟用本機歷史記錄，其先前內容會保留在本機歷史記錄中。在此期間已於磁碟上變更的檔案將會略過。
-replace-files-confirm = 取代
+replace-files-confirm = { $files ->
+    [one] 在 { $files } 個檔案中取代
+   *[other] 在 { $files } 個檔案中取代
+}
+replace-files-no-history = 本機歷史記錄已關閉，現在儲存的檔案將無法還原。
 replace-files-done = 已取代 { $files ->
    *[other] { $files } 個檔案中
     }的 { $count ->

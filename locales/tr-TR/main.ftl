@@ -463,7 +463,11 @@ replace-files-title = { $files ->
    *[other] { $count } eşleşme
     } değiştirilsin mi?
 replace-files-body = Bir sekmede açık olan dosyalar orada değiştirilir ve değişiklik geri alınabilir; bunları kendiniz kaydedin. Diğer dosyalar şimdi kaydedilir ve önceki içerikleri, etkinse yerel geçmişte saklanır. Bu sırada diskte değişen bir dosya atlanır.
-replace-files-confirm = Değiştir
+replace-files-confirm = { $files ->
+    [one] { $files } dosyada değiştir
+   *[other] { $files } dosyada değiştir
+}
+replace-files-no-history = Yerel geçmiş kapalı; şimdi kaydedilen dosyalar geri yüklenemez.
 replace-files-done = { $files ->
     [one] 1 dosyada
    *[other] { $files } dosyada

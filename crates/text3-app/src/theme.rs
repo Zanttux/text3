@@ -162,7 +162,7 @@ pub fn install(ctx: &egui::Context) {
     }
 }
 
-fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
+pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
     {
         ctx.style_mut_of(theme, |style| {
             let v = &mut style.visuals;

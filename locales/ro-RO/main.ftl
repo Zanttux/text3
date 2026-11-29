@@ -484,7 +484,12 @@ replace-files-title = Înlocuiți { $count ->
    *[other] { $files } de fișiere
     }?
 replace-files-body = Fișierele deschise într-o filă sunt modificate acolo, iar modificarea poate fi anulată; salvați-le dvs. Celelalte fișiere sunt salvate acum, iar conținutul lor anterior este păstrat în istoricul local, dacă este activat. Un fișier care s-a modificat între timp pe disc este omis.
-replace-files-confirm = Înlocuiește
+replace-files-confirm = { $files ->
+    [one] Înlocuiește în { $files } fișier
+    [few] Înlocuiește în { $files } fișiere
+   *[other] Înlocuiește în { $files } de fișiere
+}
+replace-files-no-history = Istoricul local este oprit, deci fișierele salvate acum nu pot fi restaurate.
 replace-files-done = { $count ->
     [one] A fost înlocuită 1 potrivire
     [few] Au fost înlocuite { $count } potriviri

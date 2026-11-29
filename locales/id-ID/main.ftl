@@ -442,7 +442,11 @@ replace-files-title = Ganti { $count ->
    *[other] { $files } berkas
     }?
 replace-files-body = Berkas yang terbuka di tab diubah di sana dan perubahannya dapat dibatalkan; simpan sendiri berkas tersebut. Berkas lain disimpan sekarang, dan isi sebelumnya disimpan di riwayat lokal jika fitur itu aktif. Berkas yang berubah di disk sementara itu akan dilewati.
-replace-files-confirm = Ganti
+replace-files-confirm = { $files ->
+    [one] Ganti di { $files } berkas
+   *[other] Ganti di { $files } berkas
+}
+replace-files-no-history = Riwayat lokal nonaktif, jadi berkas yang disimpan sekarang tidak dapat dipulihkan.
 replace-files-done = { $count ->
    *[other] { $count } kecocokan diganti
     } dalam { $files ->

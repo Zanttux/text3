@@ -442,7 +442,11 @@ replace-files-title = { $files ->
    *[other] { $count } 件
     }を置換しますか？
 replace-files-body = タブで開いているファイルはタブ内で変更され、元に戻すことができます。これらはご自身で保存してください。その他のファイルはすぐに保存され、ローカル履歴が有効な場合は以前の内容がローカル履歴に保存されます。その間にディスク上で変更されたファイルはスキップされます。
-replace-files-confirm = 置換
+replace-files-confirm = { $files ->
+    [one] { $files } 個のファイルで置換
+   *[other] { $files } 個のファイルで置換
+}
+replace-files-no-history = ローカル履歴がオフのため、今保存されるファイルは元に戻せません。
 replace-files-done = { $files ->
    *[other] { $files } 個のファイル
     }で { $count ->
