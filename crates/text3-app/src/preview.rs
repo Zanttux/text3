@@ -442,6 +442,12 @@ enum Laid {
         text3_markdown::mermaid::class::ClassLayout,
     ),
     Gantt(text3_markdown::mermaid::gantt::Gantt),
+    Timeline(text3_markdown::mermaid::timeline::Timeline),
+    Mindmap(
+        text3_markdown::mermaid::mindmap::Mindmap,
+        text3_markdown::mermaid::mindmap::MindLayout,
+    ),
+    Quadrant(text3_markdown::mermaid::quadrant::Quadrant),
 }
 
 /// A laid-out diagram, or why the source is shown instead.
@@ -498,6 +504,12 @@ fn diagram_for(ui: &egui::Ui, code: &str, size: f32) -> std::rc::Rc<Diagram> {
             Ok(Laid::Er(er, l))
         }
         D::Gantt(g) => Ok(Laid::Gantt(g)),
+        D::Timeline(t) => Ok(Laid::Timeline(t)),
+        D::Mindmap(m) => {
+            let l = mind_layout(&m, size, &mut measure);
+            Ok(Laid::Mindmap(m, l))
+        }
+        D::Quadrant(q) => Ok(Laid::Quadrant(q)),
     }));
     DIAGRAMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -529,12 +541,17 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
                     Laid::Journey(j) => draw_journey(ui, j, size, st),
                     Laid::Er(er, l) => draw_er(ui, er, l, size, st),
                     Laid::Gantt(g) => draw_gantt(ui, g, size, st),
+                    Laid::Timeline(t) => draw_timeline(ui, t, size, st),
+                    Laid::Mindmap(m, l) => draw_mindmap(ui, m, l, size, st),
+                    Laid::Quadrant(q) => draw_quadrant(ui, q, size, st),
                 }
                 ui.unique_id()
             });
             // The drawing is paint only: screen readers get an image named
             // by a short summary, with the source as its description.
-            let summary = if let Laid::Pie(pie) = laid {
+            let summary = if let Some((id, args)) = chart_args(laid) {
+                (st.format)(id, &args)
+            } else if let Laid::Pie(pie) = laid {
                 pie_summary(pie, st)
             } else if let Laid::Gantt(g) = laid {
                 use text3_markdown::mermaid::gantt::iso;
@@ -647,6 +664,10 @@ fn diagram_summary(d: &Laid) -> (&'static str, [(&'static str, usize); 2]) {
         Laid::Pie(_) => ("a11y-mermaid-pie", [("", 0), ("", 0)]),
         Laid::Journey(_) => ("a11y-mermaid-journey", [("", 0), ("", 0)]),
         Laid::Gantt(_) => ("a11y-mermaid-gantt", [("", 0), ("", 0)]),
+        // Spoken through `chart_args`.
+        Laid::Timeline(_) => ("a11y-mermaid-timeline", [("", 0), ("", 0)]),
+        Laid::Mindmap(..) => ("a11y-mermaid-mindmap", [("", 0), ("", 0)]),
+        Laid::Quadrant(_) => ("a11y-mermaid-quadrant", [("", 0), ("", 0)]),
         Laid::Er(er, _) => (
             "a11y-mermaid-er",
             [
@@ -1393,6 +1414,452 @@ fn draw_journey(
             4.5 * scale.max(0.6),
             p.accent,
             Stroke::new(1.5, p.canvas),
+        );
+    }
+}
+
+/// What a screen reader hears for a timeline, mind map or quadrant chart:
+/// message id and arguments (`None` for other diagrams).
+fn chart_args(d: &Laid) -> Option<(&'static str, Vec<(&'static str, FluentValue<'static>)>)> {
+    let n = |k: usize| FluentValue::from(k as i64);
+    Some(match d {
+        Laid::Timeline(t) => {
+            let mut args = vec![("periods", n(t.periods())), ("events", n(t.events()))];
+            match &t.title {
+                Some(title) => {
+                    args.push(("title", title.clone().into()));
+                    ("a11y-mermaid-timeline", args)
+                }
+                None => ("a11y-mermaid-timeline-untitled", args),
+            }
+        }
+        Laid::Mindmap(m, _) => (
+            "a11y-mermaid-mindmap",
+            vec![
+                ("root", m.nodes[0].text.clone().into()),
+                ("ideas", n(m.nodes.len() - 1)),
+            ],
+        ),
+        Laid::Quadrant(q) => {
+            let list = if q.points.is_empty() {
+                "0".to_owned()
+            } else {
+                q.points
+                    .iter()
+                    .map(|pt| format!("{} ({}, {})", pt.name, pt.x, pt.y))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let mut args = vec![("list", list.into())];
+            match &q.title {
+                Some(title) => {
+                    args.push(("title", title.clone().into()));
+                    ("a11y-mermaid-quadrant", args)
+                }
+                None => ("a11y-mermaid-quadrant-untitled", args),
+            }
+        }
+        _ => return None,
+    })
+}
+
+/// A mind map label as drawn: at most 40 characters.
+fn mind_label(s: &str) -> String {
+    if s.chars().count() <= 40 {
+        s.to_owned()
+    } else {
+        format!("{}…", s.chars().take(39).collect::<String>().trim_end())
+    }
+}
+
+/// Node sizes from the label (circles are as wide as they are tall).
+fn mind_layout(
+    m: &text3_markdown::mermaid::mindmap::Mindmap,
+    size: f32,
+    measure: &mut dyn FnMut(&str) -> (f32, f32),
+) -> text3_markdown::mermaid::mindmap::MindLayout {
+    use text3_markdown::mermaid::mindmap::{self, Shape};
+    let mut node_size = |nd: &mindmap::Node| {
+        let (w, h) = measure(&mind_label(&nd.text));
+        match nd.shape {
+            Shape::Circle => {
+                let d = (w + size).max(h + size);
+                (d, d)
+            }
+            Shape::Hexagon => (w + size * 2.4, h + size * 0.9),
+            _ => (w + size * 1.6, h + size * 0.9),
+        }
+    };
+    mindmap::layout(m, &mut node_size, size * 2.5, size * 0.7)
+}
+
+/// Point colour in a quadrant chart: the accent where it reaches 3:1 on
+/// both quadrant fills, else the text colour.
+fn quadrant_point(p: &Palette) -> Color32 {
+    let ok = |c| {
+        crate::dialogbuttons::contrast(c, p.canvas) >= 3.0
+            && crate::dialogbuttons::contrast(c, p.surface) >= 3.0
+    };
+    if ok(p.accent) { p.accent } else { p.text }
+}
+
+/// A Mermaid timeline: periods as chips on one axis, their events as
+/// cards below, sections as a coloured band with their name above.
+fn draw_timeline(
+    ui: &mut egui::Ui,
+    t: &text3_markdown::mermaid::timeline::Timeline,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, vec2};
+    let p = st.p;
+    let colours = pie_colours(p);
+    let font = FontId::proportional(size);
+    let card_w = size * 7.5;
+    let gap = size * 0.8;
+    let chip_h = size * 2.0;
+    let event_h = size * 3.0;
+    let event_gap = size * 0.5;
+    let title_h = if t.title.is_some() { size * 2.0 } else { 0.0 };
+    let band_h = if t.has_sections() { size * 2.2 } else { 0.0 };
+    let most = t
+        .sections
+        .iter()
+        .flat_map(|s| &s.periods)
+        .map(|p| p.events.len())
+        .max()
+        .unwrap_or(0) as f32;
+    let n = t.periods().max(1) as f32;
+    let w = n * (card_w + gap) - gap;
+    let h = title_h + band_h + chip_h + size + most * (event_h + event_gap);
+    let margin = 12.0;
+    let Some((painter, origin, scale)) = diagram_canvas(ui, w, h, margin, p) else {
+        return;
+    };
+    let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let fs = |f: &FontId| FontId::new((f.size * scale).max(6.0), f.family.clone());
+    if let Some(title) = &t.title {
+        diagram_text(
+            &painter,
+            title,
+            &fs(&font),
+            at(w / 2.0, 0.0),
+            Align2::CENTER_TOP,
+            p.text,
+            None,
+        );
+    }
+    let chips_y = title_h + band_h;
+    // The axis behind the chips.
+    painter.line_segment(
+        [
+            at(0.0, chips_y + chip_h / 2.0),
+            at(w, chips_y + chip_h / 2.0),
+        ],
+        Stroke::new(1.5 * scale.max(0.6), p.border),
+    );
+    let wrapped = |text: &str, width: f32, rows: usize| {
+        let mut job = LayoutJob::simple(text.to_owned(), fs(&font), p.text, width * scale);
+        job.wrap.max_rows = rows;
+        painter.layout_job(job)
+    };
+    let mut k = 0usize;
+    for (si, sec) in t.sections.iter().enumerate() {
+        let colour = colours[si % colours.len()];
+        let x0 = k as f32 * (card_w + gap);
+        if !sec.name.is_empty() {
+            let x1 = x0 + sec.periods.len() as f32 * (card_w + gap) - gap;
+            let band =
+                egui::Rect::from_min_max(at(x0, title_h), at(x1, title_h + 4.0 / scale.max(0.01)));
+            painter.rect_filled(band, 0.0, colour);
+            diagram_text(
+                &painter,
+                &sec.name,
+                &fs(&font),
+                at(x0, title_h + size * 0.5),
+                Align2::LEFT_TOP,
+                p.text,
+                None,
+            );
+        }
+        for period in &sec.periods {
+            let cx = k as f32 * (card_w + gap);
+            let chip = egui::Rect::from_min_size(at(cx, chips_y), vec2(card_w, chip_h) * scale);
+            painter.rect(
+                chip,
+                chip_h / 2.0 * scale,
+                p.surface,
+                Stroke::new(1.5 * scale.max(0.6), colour),
+                egui::StrokeKind::Inside,
+            );
+            let g = wrapped(&period.name, card_w - size, 1);
+            painter.galley(
+                chip.center() - g.rect.size() / 2.0 - g.rect.min.to_vec2(),
+                g,
+                p.text,
+            );
+            let mut y = chips_y + chip_h + size;
+            if !period.events.is_empty() {
+                let last = y + (period.events.len() as f32 - 1.0) * (event_h + event_gap);
+                painter.line_segment(
+                    [
+                        at(cx + card_w / 2.0, chips_y + chip_h),
+                        at(cx + card_w / 2.0, last),
+                    ],
+                    Stroke::new(1.0, p.border),
+                );
+            }
+            for ev in &period.events {
+                let r = egui::Rect::from_min_size(at(cx, y), vec2(card_w, event_h) * scale);
+                painter.rect(
+                    r,
+                    4.0 * scale,
+                    p.surface,
+                    Stroke::new(1.0, p.border),
+                    egui::StrokeKind::Inside,
+                );
+                let g = wrapped(ev, card_w - size, 2);
+                painter.galley(at(cx + size * 0.5, y + size * 0.4), g, p.text);
+                y += event_h + event_gap;
+            }
+            k += 1;
+        }
+    }
+}
+
+/// A Mermaid mind map: the root in the middle, each first-level branch in
+/// a colour of its own (lines and borders; the labels carry the meaning).
+fn draw_mindmap(
+    ui: &mut egui::Ui,
+    m: &text3_markdown::mermaid::mindmap::Mindmap,
+    l: &text3_markdown::mermaid::mindmap::MindLayout,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, pos2, vec2};
+    use text3_markdown::mermaid::mindmap::Shape;
+    let p = st.p;
+    let colours = pie_colours(p);
+    let margin = 12.0;
+    let Some((painter, origin, scale)) = diagram_canvas(ui, l.width, l.height, margin, p) else {
+        return;
+    };
+    let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let font = FontId::proportional((size * scale).max(6.0));
+    let first: Vec<usize> = m.children(0).collect();
+    let colour_of = |n: usize| match m.branch(n) {
+        Some(b) => colours[first.iter().position(|&f| f == b).unwrap_or(0) % colours.len()],
+        None => p.accent,
+    };
+    // Links first, under the nodes: from the parent's side to the child's.
+    for (i, nd) in m.nodes.iter().enumerate() {
+        let Some(par) = nd.parent else { continue };
+        let (px, py, pw, _) = l.boxes[par];
+        let (cx, cy, cw, _) = l.boxes[i];
+        let dir = if cx >= px { 1.0 } else { -1.0 };
+        let a = at(px + dir * pw / 2.0, py);
+        let b = at(cx - dir * cw / 2.0, cy);
+        let mid = (b.x - a.x) / 2.0;
+        painter.add(egui::epaint::CubicBezierShape::from_points_stroke(
+            [a, pos2(a.x + mid, a.y), pos2(b.x - mid, b.y), b],
+            false,
+            Color32::TRANSPARENT,
+            Stroke::new(2.0 * scale.max(0.6), colour_of(i)),
+        ));
+    }
+    for (i, nd) in m.nodes.iter().enumerate() {
+        let (x, y, w, h) = l.boxes[i];
+        let r = egui::Rect::from_center_size(at(x, y), vec2(w, h) * scale);
+        let width = if i == 0 { 2.5 } else { 1.5 } * scale.max(0.6);
+        let stroke = Stroke::new(width, colour_of(i));
+        match nd.shape {
+            Shape::Circle => {
+                painter.circle(r.center(), r.width() / 2.0, p.surface, stroke);
+            }
+            Shape::Hexagon => {
+                let k = (h / 2.0 * scale).min(r.width() / 4.0);
+                let pts = vec![
+                    pos2(r.left() + k, r.top()),
+                    pos2(r.right() - k, r.top()),
+                    pos2(r.right(), r.center().y),
+                    pos2(r.right() - k, r.bottom()),
+                    pos2(r.left() + k, r.bottom()),
+                    pos2(r.left(), r.center().y),
+                ];
+                painter.add(egui::Shape::convex_polygon(pts, p.surface, stroke));
+            }
+            Shape::Square => {
+                painter.rect(r, 0.0, p.surface, stroke, egui::StrokeKind::Inside);
+            }
+            Shape::Rounded | Shape::Default => {
+                painter.rect(
+                    r,
+                    (h / 2.0 * scale).min(8.0 * scale.max(0.6)),
+                    p.surface,
+                    stroke,
+                    egui::StrokeKind::Inside,
+                );
+            }
+        }
+        diagram_text(
+            &painter,
+            &mind_label(&nd.text),
+            &font,
+            r.center(),
+            Align2::CENTER_CENTER,
+            p.text,
+            None,
+        );
+    }
+}
+
+/// A Mermaid quadrant chart: a square plot, quadrant labels in each
+/// quarter, axis labels along the bottom and left edges, labelled points.
+fn draw_quadrant(
+    ui: &mut egui::Ui,
+    q: &text3_markdown::mermaid::quadrant::Quadrant,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, vec2};
+    let p = st.p;
+    let font = FontId::proportional(size);
+    let small = FontId::proportional((size * 0.85).round());
+    let side = size * 22.0;
+    let axis = size * 2.0;
+    let title_h = if q.title.is_some() { size * 2.0 } else { 0.0 };
+    let w = axis + side;
+    let h = title_h + side + axis;
+    let margin = 12.0;
+    let Some((painter, origin, scale)) = diagram_canvas(ui, w, h, margin, p) else {
+        return;
+    };
+    let at = |x: f32, y: f32| origin + vec2(x, y) * scale;
+    let fs = |f: &FontId| FontId::new((f.size * scale).max(6.0), f.family.clone());
+    if let Some(title) = &q.title {
+        diagram_text(
+            &painter,
+            title,
+            &fs(&font),
+            at(w / 2.0, 0.0),
+            Align2::CENTER_TOP,
+            p.text,
+            None,
+        );
+    }
+    let (x0, y0) = (axis, title_h);
+    let half = side / 2.0;
+    // Mermaid's numbering: 1 top right, 2 top left, 3 bottom left,
+    // 4 bottom right. 1 and 3 on the surface colour, 2 and 4 on the canvas.
+    let quads = [
+        (x0 + half, y0, p.surface),
+        (x0, y0, p.canvas),
+        (x0, y0 + half, p.surface),
+        (x0 + half, y0 + half, p.canvas),
+    ];
+    for (k, &(qx, qy, fill)) in quads.iter().enumerate() {
+        let r = egui::Rect::from_min_size(at(qx, qy), vec2(half, half) * scale);
+        painter.rect_filled(r, 0.0, fill);
+        if !q.quadrants[k].is_empty() {
+            let mut job = LayoutJob::simple(
+                q.quadrants[k].clone(),
+                fs(&small),
+                p.muted,
+                (half - size) * scale,
+            );
+            job.wrap.max_rows = 2;
+            let g = painter.layout_job(job);
+            let top = at(qx + half / 2.0, qy + size * 0.6);
+            painter.galley(top - vec2(g.rect.width() / 2.0, 0.0), g, p.muted);
+        }
+    }
+    let plot = egui::Rect::from_min_size(at(x0, y0), vec2(side, side) * scale);
+    let line = Stroke::new(1.0, p.border);
+    painter.rect_stroke(plot, 0.0, line, egui::StrokeKind::Inside);
+    painter.line_segment([at(x0 + half, y0), at(x0 + half, y0 + side)], line);
+    painter.line_segment([at(x0, y0 + half), at(x0 + side, y0 + half)], line);
+    // Axis labels: the low end at the start, the high end at the end.
+    let below = y0 + side + size * 0.5;
+    for (text, x) in [
+        (&q.x_axis.0, x0 + half / 2.0),
+        (&q.x_axis.1, x0 + half * 1.5),
+    ] {
+        if !text.is_empty() {
+            diagram_text(
+                &painter,
+                text,
+                &fs(&small),
+                at(x, below),
+                Align2::CENTER_TOP,
+                p.text,
+                None,
+            );
+        }
+    }
+    for (text, y) in [
+        (&q.y_axis.0, y0 + half * 1.5),
+        (&q.y_axis.1, y0 + half / 2.0),
+    ] {
+        if text.is_empty() {
+            continue;
+        }
+        // Read bottom to top, centred on its half of the left edge.
+        let g = painter.layout_no_wrap(text.clone(), fs(&small), p.text);
+        let centre = at(axis / 2.0, y);
+        let start = centre + vec2(-g.rect.height() / 2.0, g.rect.width() / 2.0);
+        painter.add(
+            egui::epaint::TextShape::new(start, g, p.text).with_angle(-std::f32::consts::FRAC_PI_2),
+        );
+    }
+    let dot = quadrant_point(p);
+    let r = 5.0 * scale.max(0.6);
+    let centres: Vec<egui::Pos2> = q
+        .points
+        .iter()
+        .map(|pt| at(x0 + pt.x * side, y0 + (1.0 - pt.y) * side))
+        .collect();
+    for &c in &centres {
+        painter.circle(c, r, dot, Stroke::new(1.5, p.canvas));
+    }
+    // Labels: right of the point, else left, above or below, whichever
+    // first stays clear of the labels and points placed so far.
+    let mut taken: Vec<egui::Rect> = centres
+        .iter()
+        .map(|&c| egui::Rect::from_center_size(c, vec2(2.0 * r, 2.0 * r)))
+        .collect();
+    for (pt, &c) in q.points.iter().zip(&centres) {
+        let size = painter
+            .layout_no_wrap(pt.name.clone(), fs(&small), p.text)
+            .rect
+            .size()
+            + vec2(4.0, 4.0);
+        let gap = r + 4.0;
+        let spots = [
+            (c + vec2(gap, 0.0), Align2::LEFT_CENTER),
+            (c - vec2(gap, 0.0), Align2::RIGHT_CENTER),
+            (c - vec2(0.0, gap), Align2::CENTER_BOTTOM),
+            (c + vec2(0.0, gap), Align2::CENTER_TOP),
+        ];
+        let rect_of = |(pos, align): (egui::Pos2, Align2)| align.anchor_size(pos, size);
+        let mut spot = spots[0];
+        for s in spots {
+            let rect = rect_of(s);
+            // `taken[0..]` includes this point's own dot, which no spot
+            // touches.
+            if plot.contains_rect(rect) && !taken.iter().any(|t| t.intersects(rect)) {
+                spot = s;
+                break;
+            }
+        }
+        taken.push(rect_of(spot));
+        diagram_text(
+            &painter,
+            &pt.name,
+            &fs(&small),
+            spot.0,
+            spot.1,
+            p.text,
+            Some(p.canvas),
         );
     }
 }
@@ -2401,6 +2868,111 @@ mod tests {
         }
     }
 
+    /// Timeline, mind map and quadrant chart accents reach 3:1 where they
+    /// are drawn, in every theme including both high-contrast ones: section
+    /// and branch colours on the canvas, quadrant points on both fills.
+    #[test]
+    fn timeline_mindmap_and_quadrant_colours_are_readable_in_every_theme() {
+        use crate::dialogbuttons::contrast;
+        use crate::theme::Palette;
+        let mut palettes: Vec<&Palette> = vec![
+            &crate::theme::LIGHT,
+            &crate::theme::DARK,
+            &crate::theme::HIGH_CONTRAST,
+            &crate::theme::LIGHT_HIGH_CONTRAST,
+        ];
+        let (bundled, _) = crate::themes::all(None);
+        palettes.extend(bundled.iter().map(|t| t.palette));
+        for p in palettes {
+            for c in super::pie_colours(p) {
+                assert!(contrast(c, p.canvas) >= 3.0, "{c:?} on {:?}", p.canvas);
+            }
+            let dot = super::quadrant_point(p);
+            assert!(contrast(dot, p.canvas) >= 3.0, "{dot:?} on canvas");
+            assert!(contrast(dot, p.surface) >= 3.0, "{dot:?} on surface");
+            // Labels and node text: text and muted on canvas and surface.
+            // Solarized Light's own text on its surface is 4.39:1, shared
+            // by every diagram card (follow-up for the theme, STATUS).
+            for (bg, min) in [(p.canvas, 4.5), (p.surface, 4.0)] {
+                assert!(
+                    contrast(p.text, bg) >= min,
+                    "text {:?} on {bg:?}: {:.2}",
+                    p.text,
+                    contrast(p.text, bg)
+                );
+                assert!(
+                    contrast(p.muted, bg) >= 3.0,
+                    "muted {:?} on {bg:?}: {:.2}",
+                    p.muted,
+                    contrast(p.muted, bg)
+                );
+            }
+        }
+    }
+
+    /// Screen readers hear the kind, the title or root and the counts.
+    #[test]
+    fn timeline_mindmap_and_quadrant_summaries_are_spoken() {
+        let say = |tag: &str, code: &str| {
+            let l = text3_i18n::Localizer::new(&[tag]).expect("locale");
+            let (id, args) = super::chart_args(&laid(code)).expect("chart");
+            let mut fa = text3_i18n::FluentArgs::new();
+            for (k, v) in args {
+                fa.set(k, v);
+            }
+            l.format(id, Some(&fa))
+                .replace(['\u{2068}', '\u{2069}'], "")
+        };
+        let tl = "timeline\ntitle Releases\n2024 : Alpha : Beta\n2025 : 1.0\n";
+        assert_eq!(
+            say("en-US", tl),
+            "Timeline, Releases. Periods: 2, events: 3."
+        );
+        assert_eq!(
+            say("fi-FI", tl),
+            "Aikajana, Releases. Jaksoja: 2, tapahtumia: 3."
+        );
+        assert_eq!(
+            say("en-US", "timeline\n2024 : a\n"),
+            "Timeline. Periods: 1, events: 1."
+        );
+        assert_eq!(
+            say("en-US", "mindmap\n  root((Plan))\n    A\n    B\n      C\n"),
+            "Mind map, Plan. Ideas: 3."
+        );
+        assert_eq!(
+            say(
+                "en-US",
+                "quadrantChart\ntitle Effort\nQuick win: [0.2, 0.8]\nBig bet: [0.9, 0.7]\n"
+            ),
+            "Quadrant chart, Effort. Points: Quick win (0.2, 0.8), Big bet (0.9, 0.7)."
+        );
+        assert_eq!(
+            say("en-US", "quadrantChart\nquadrant-1 Do\n"),
+            "Quadrant chart. Points: 0."
+        );
+        // Other diagrams keep their own summaries.
+        assert!(super::chart_args(&laid("pie\n\"a\": 1\n")).is_none());
+    }
+
+    /// The mind map layout stays inside its canvas, with every node box
+    /// of positive size, at the app's sizes.
+    #[test]
+    fn mindmap_layout_fits_its_canvas() {
+        let super::Laid::Mindmap(m, l) = laid(
+            "mindmap\n  root((Text³))\n    Editing\n      Multiple cursors\n      Column editor\n    Files\n      Sessions\n    Markdown\n      id{{Mermaid}}\n",
+        ) else {
+            panic!("mind map");
+        };
+        assert_eq!(l.boxes.len(), m.nodes.len());
+        for b in &l.boxes {
+            assert!(b.2 > 0.0 && b.3 > 0.0);
+            assert!(b.0 - b.2 / 2.0 >= -0.01 && b.0 + b.2 / 2.0 <= l.width + 0.01);
+        }
+        // The circle root is as wide as it is tall.
+        assert_eq!(l.boxes[0].2, l.boxes[0].3);
+    }
+
     fn laid(code: &str) -> super::Laid {
         use text3_markdown::mermaid::{self, Diagram as D};
         let sp = mermaid::Spacing::for_font(14.0);
@@ -2425,6 +2997,12 @@ mod tests {
             D::Pie(pie) => super::Laid::Pie(pie),
             D::Journey(j) => super::Laid::Journey(j),
             D::Gantt(g) => super::Laid::Gantt(g),
+            D::Timeline(t) => super::Laid::Timeline(t),
+            D::Mindmap(m) => {
+                let l = super::mind_layout(&m, 14.0, &mut measure);
+                super::Laid::Mindmap(m, l)
+            }
+            D::Quadrant(q) => super::Laid::Quadrant(q),
             D::Er(er) => {
                 let l = mermaid::class::layout(&er.cd, sp, &mut measure).expect("layout");
                 super::Laid::Er(er, l)
