@@ -198,6 +198,10 @@ compare-to-right = Kopieer deze wijziging naar rechts
 compare-stale = Een document is tijdens de vergelijking gewijzigd. De vergelijking is vernieuwd; probeer het opnieuw.
 view-structured = Gestructureerde weergave (CSV, JSON, XML, YAML)
 csv-delimiter = Scheidingsteken
+csv-delimiter-comma = Komma
+csv-delimiter-semicolon = Puntkomma
+csv-delimiter-tab = Tab
+csv-delimiter-pipe = Verticale streep
 csv-rows = { $count ->
     [one] 1 rij
    *[other] { $count } rijen

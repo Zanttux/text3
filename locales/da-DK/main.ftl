@@ -198,6 +198,10 @@ compare-to-right = Kopier denne ændring til højre
 compare-stale = Et dokument blev ændret under sammenligningen. Sammenligningen er opdateret; prøv igen.
 view-structured = Struktureret visning (CSV, JSON, XML, YAML)
 csv-delimiter = Skilletegn
+csv-delimiter-comma = Komma
+csv-delimiter-semicolon = Semikolon
+csv-delimiter-tab = Tabulator
+csv-delimiter-pipe = Lodret streg
 csv-rows = { $count ->
     [one] 1 række
    *[other] { $count } rækker

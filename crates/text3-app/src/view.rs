@@ -802,6 +802,10 @@ impl EditorView {
             let rope = editor.document().rope();
             let sels: Vec<_> = editor.selections().iter().copied().collect();
             let primary_head = editor.selections().primary().head;
+            // Lines holding a caret: their numbers stand out (#195).
+            let caret_lines: Vec<usize> = sels.iter().map(|s| rope.char_to_line(s.head)).collect();
+            // Open-fold markers show while the pointer is over the gutter.
+            let gutter_hover = response.hover_pos().is_some_and(|p| p.x < text_x);
             // The bracket pair at the primary caret, outlined below.
             let brackets = (editor.selections().len() == 1)
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
@@ -877,17 +881,24 @@ impl EditorView {
                     );
                 }
 
+                let caret_line = caret_lines.contains(&line);
                 if seg.start == 0 {
                     painter.text(
                         pos2(text_x - 2.0 * char_w, y),
                         Align2::RIGHT_TOP,
                         (line + 1).to_string(),
                         font.clone(),
-                        palette.muted,
+                        if caret_line {
+                            palette.text
+                        } else {
+                            palette.muted
+                        },
                     );
                 }
                 let folded = editor.is_folded(line);
-                if seg.start == 0 && (folded || editor.is_fold_start(line, tab)) {
+                if seg.start == 0
+                    && (folded || ((gutter_hover || caret_line) && editor.is_fold_start(line, tab)))
+                {
                     painter.text(
                         pos2(text_x - 0.9 * char_w, y),
                         Align2::CENTER_TOP,

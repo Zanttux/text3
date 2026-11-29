@@ -385,7 +385,20 @@ pub fn csv(
         |ui: &mut egui::Ui, state: &mut GridState, r: usize, c: Option<usize>, strong: bool| {
             let Some(c) = c else {
                 let shown = r + 1 - first_body;
-                let number = ui.label(RichText::new(shown.to_string()).color(p.muted).monospace());
+                // A surface column with a line on its right (#195).
+                let cell_rect = ui.max_rect();
+                ui.painter().rect_filled(cell_rect, 0.0, p.surface);
+                ui.painter().vline(
+                    cell_rect.right() - 0.5,
+                    cell_rect.y_range(),
+                    egui::Stroke::new(1.0, p.border),
+                );
+                let number = ui
+                    .with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(8.0);
+                        ui.label(RichText::new(shown.to_string()).color(p.muted).monospace())
+                    })
+                    .inner;
                 hide_from_accessibility(ui, number.id);
                 // Clicks only: the keys go to the grid's focus, not to
                 // every cell in the Tab order.
@@ -571,6 +584,20 @@ pub fn csv(
         });
         ui.ctx().request_repaint();
     }
+    // Row numbers: as many digits as the last one (at least 3), padded.
+    let digits = rows.to_string().len().max(3) as f32;
+    let char_w = ui.fonts_mut(|f| f.glyph_width(&egui::FontId::monospace(size), '0'));
+    let number_w = digits * char_w + 16.0;
+    // Header cells: a surface band with a line below (#195).
+    let header_band = |ui: &mut egui::Ui| {
+        let r = ui.max_rect();
+        ui.painter().rect_filled(r, 0.0, p.surface);
+        ui.painter().hline(
+            r.x_range(),
+            r.bottom() - 0.5,
+            egui::Stroke::new(1.0, p.border),
+        );
+    };
     let mut resize_handles = Vec::new();
     ui.scope_builder(egui::UiBuilder::new().accessibility_parent(id), |ui| {
         egui::ScrollArea::horizontal().show(ui, |ui| {
@@ -583,7 +610,7 @@ pub fn csv(
                 .id_salt(id)
                 .striped(true)
                 .resizable(true)
-                .column(Column::exact(size * 3.5));
+                .column(Column::exact(number_w));
             if let Some(r) = scroll_row {
                 builder = builder.scroll_to_row(r, None);
             }
@@ -593,11 +620,13 @@ pub fn csv(
             builder
                 .header(row_h, |mut h| {
                     h.col(|ui| {
+                        header_band(ui);
                         let corner = ui.label("");
                         hide_from_accessibility(ui, corner.id);
                     });
                     for c in 0..cols {
                         h.col(|ui| {
+                            header_band(ui);
                             if header {
                                 cell(ui, state, 0, Some(c), true);
                             } else {

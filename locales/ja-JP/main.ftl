@@ -193,6 +193,10 @@ compare-to-right = この変更を右側にコピー
 compare-stale = 比較中に書類が変更されました。比較を更新しました。もう一度実行してください。
 view-structured = 構造化表示 (CSV, JSON, XML, YAML)
 csv-delimiter = 区切り文字
+csv-delimiter-comma = カンマ
+csv-delimiter-semicolon = セミコロン
+csv-delimiter-tab = タブ
+csv-delimiter-pipe = 縦棒
 csv-rows = { $count ->
    *[other] { $count } 行
     }

@@ -3438,17 +3438,46 @@ impl Shell {
         let ax_tr = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
         match data {
             Structured::Csv(table, read_only) => {
-                egui::Frame::NONE
+                let bar = egui::Frame::NONE
                     .fill(p.surface)
                     .inner_margin(egui::Margin::symmetric(8, 6))
                     .show(ui, |ui| {
+                        // Full width, like the other toolbars (#195).
+                        ui.set_min_width(ui.available_width());
                         ui.horizontal(|ui| {
-                            ui.label(tr(l10n, "csv-delimiter", &[]));
-                            for (c, name) in [(',', ","), (';', ";"), ('\t', "Tab"), ('|', "|")] {
-                                if ui.selectable_label(table.delimiter == c, name).clicked() {
-                                    pick = Some(c);
-                                }
-                            }
+                            let label = tr(l10n, "csv-delimiter", &[]);
+                            ui.label(&label);
+                            let names = [
+                                (',', "csv-delimiter-comma"),
+                                (';', "csv-delimiter-semicolon"),
+                                ('\t', "csv-delimiter-tab"),
+                                ('|', "csv-delimiter-pipe"),
+                            ];
+                            let current = names
+                                .iter()
+                                .find(|(c, _)| *c == table.delimiter)
+                                .map_or_else(
+                                    || table.delimiter.to_string(),
+                                    |(_, id)| tr(l10n, id, &[]),
+                                );
+                            let r = egui::ComboBox::from_id_salt(("csv-delimiter", id))
+                                .selected_text(&current)
+                                .show_ui(ui, |ui| {
+                                    for (c, name) in names {
+                                        if ui
+                                            .radio(table.delimiter == c, tr(l10n, name, &[]))
+                                            .clicked()
+                                        {
+                                            pick = Some(c);
+                                            ui.close();
+                                        }
+                                    }
+                                })
+                                .response;
+                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                n.set_label(label);
+                                n.set_value(current);
+                            });
                             // The first row is shown as the header.
                             let rows = table.rows.len().saturating_sub(1) as i64;
                             ui.colored_label(
@@ -3468,6 +3497,12 @@ impl Shell {
                             }
                         });
                     });
+                let r = bar.response.rect;
+                ui.painter().hline(
+                    r.x_range(),
+                    r.bottom() - 0.5,
+                    egui::Stroke::new(1.0, p.border),
+                );
                 let labels = crate::structured::GridLabels {
                     edit_cell: tr(l10n, "csv-edit-cell", &[]),
                     insert_row_below: tr(l10n, "csv-insert-row-below", &[]),
@@ -5774,11 +5809,13 @@ impl Shell {
                             }
                             let frame = egui::Frame::NONE
                                 .fill(if is_active { p.canvas } else { p.surface })
+                                // A 24×24 close target (WCAG 2.5.8) in the
+                                // same tab height (#195).
                                 .inner_margin(egui::Margin {
                                     left: 12,
-                                    right: 6,
-                                    top: 5,
-                                    bottom: 5,
+                                    right: 2,
+                                    top: 3,
+                                    bottom: 3,
                                 });
                             // Where the close button is: the tab-wide click/drag
                             // area below is registered later and wins egui's hit
@@ -5827,7 +5864,7 @@ impl Shell {
                                         // Pinned tabs show a pin, not a close
                                         // button (closing stays in the menus).
                                         let (r, painter) = ui.allocate_painter(
-                                            egui::vec2(16.0, 16.0),
+                                            egui::vec2(24.0, 24.0),
                                             egui::Sense::hover(),
                                         );
                                         let c = r.rect.center();
@@ -5849,9 +5886,23 @@ impl Shell {
                                                 egui::RichText::new(glyph).color(p.muted),
                                             )
                                             .frame(false)
-                                            .min_size(egui::vec2(16.0, 16.0)),
+                                            .min_size(egui::vec2(24.0, 24.0)),
                                         )
                                         .on_hover_text(close_tab_l.as_str());
+                                    if btn.hovered() {
+                                        ui.painter().rect_filled(
+                                            btn.rect.shrink(2.0),
+                                            4.0,
+                                            p.border.gamma_multiply(0.6),
+                                        );
+                                        ui.painter().text(
+                                            btn.rect.center(),
+                                            egui::Align2::CENTER_CENTER,
+                                            glyph,
+                                            egui::TextStyle::Button.resolve(ui.style()),
+                                            p.text,
+                                        );
+                                    }
                                     ui.ctx().accesskit_node_builder(btn.id, |n| {
                                         n.set_label(close_tab_l.as_str());
                                     });
@@ -7377,6 +7428,16 @@ mod tab_strip_tests {
         }
     }
 
+    /// The 24×24 close target keeps the tab's height (#195): measured
+    /// 30 px with the earlier 16 px button and 5 px margins.
+    #[test]
+    fn tabs_keep_their_height_with_the_larger_close_target() {
+        let h = Harness::new(600.0);
+        let id = h.shell.focus.last.tabs[0];
+        let tab = h.ctx.read_response(id).unwrap().rect;
+        assert_eq!(tab.height(), 30.0);
+    }
+
     #[test]
     fn plus_button_opens_a_new_tab_after_the_last_one() {
         let mut h = Harness::new(800.0);
@@ -8209,4 +8270,57 @@ fn file_label(path: &Path) -> String {
     path.file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod csv_toolbar_tests {
+    use super::*;
+
+    /// The delimiter is a drop-down named "Delimiter" whose value is the
+    /// current choice (#195).
+    #[test]
+    fn delimiter_is_a_named_drop_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("t.csv");
+        std::fs::write(&path, "a;b\n1;2\n").unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.open(&path);
+        let id = shell.ws.active().id;
+        shell.structured.insert(id);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut found = None;
+        for n in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(n as f64 * 0.05),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| shell.structured_area(ui, id));
+            });
+            out.textures_delta.clear();
+            let update = out.platform_output.accesskit_update.unwrap();
+            if let Some((_, node)) = update
+                .nodes
+                .into_iter()
+                .find(|(_, node)| node.label() == Some("Delimiter"))
+            {
+                found = Some(node);
+            }
+        }
+        let node = found.expect("a node named Delimiter");
+        assert_eq!(node.value(), Some("Semicolon"));
+    }
 }

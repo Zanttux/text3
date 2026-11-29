@@ -4,6 +4,15 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Editor
+- The line number of each caret's line is drawn brighter; open-fold
+  markers appear while the pointer is over the line numbers (folded
+  lines keep theirs) (#195). The tab close button is a 24 × 24 target in
+  the same tab height. The CSV grid has a shaded header row and row
+  number column, a full-width toolbar, and a Delimiter drop-down with
+  names (Comma, Semicolon, Tab, Pipe); row numbers no longer clip past
+  9,999.
+
 ### Log viewer and comparison
 - The log viewer and file comparison open in tabs of their own instead of
   covering the current document (#187). The tab is named after the log

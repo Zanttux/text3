@@ -193,6 +193,10 @@ compare-to-right = Sao chép thay đổi này sang phải
 compare-stale = Một tài liệu đã thay đổi trong khi so sánh. Kết quả so sánh đã được làm mới; hãy thử lại.
 view-structured = Chế độ xem có cấu trúc (CSV, JSON, XML, YAML)
 csv-delimiter = Dấu phân cách
+csv-delimiter-comma = Dấu phẩy
+csv-delimiter-semicolon = Dấu chấm phẩy
+csv-delimiter-tab = Tab
+csv-delimiter-pipe = Dấu gạch đứng
 csv-rows = { $count ->
    *[other] { $count } hàng
     }

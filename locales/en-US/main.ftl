@@ -197,6 +197,10 @@ compare-to-right = Copy this change to the right
 compare-stale = A document changed during the comparison. The comparison was refreshed; try again.
 view-structured = Structured View (CSV, JSON, XML, YAML)
 csv-delimiter = Delimiter
+csv-delimiter-comma = Comma
+csv-delimiter-semicolon = Semicolon
+csv-delimiter-tab = Tab
+csv-delimiter-pipe = Pipe
 csv-rows = { $count ->
     [one] 1 row
    *[other] { $count } rows

@@ -208,6 +208,10 @@ compare-to-right = Скопировать это изменение вправо
 compare-stale = Документ изменился во время сравнения. Сравнение обновлено; повторите попытку.
 view-structured = Структурированный вид (CSV, JSON, XML, YAML)
 csv-delimiter = Разделитель
+csv-delimiter-comma = Запятая
+csv-delimiter-semicolon = Точка с запятой
+csv-delimiter-tab = Табуляция
+csv-delimiter-pipe = Вертикальная черта
 csv-rows = { $count ->
     [one] { $count } строка
     [few] { $count } строки

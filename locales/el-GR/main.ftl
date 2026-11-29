@@ -198,6 +198,10 @@ compare-to-right = Αντιγραφή αυτής της αλλαγής δεξι�
 compare-stale = Ένα έγγραφο άλλαξε κατά τη σύγκριση. Η σύγκριση ανανεώθηκε· δοκιμάστε ξανά.
 view-structured = Δομημένη προβολή (CSV, JSON, XML, YAML)
 csv-delimiter = Διαχωριστικό
+csv-delimiter-comma = Κόμμα
+csv-delimiter-semicolon = Ερωτηματικό
+csv-delimiter-tab = Στηλοθέτης
+csv-delimiter-pipe = Κάθετη γραμμή
 csv-rows = { $count ->
     [one] 1 γραμμή
    *[other] { $count } γραμμές

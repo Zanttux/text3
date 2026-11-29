@@ -198,6 +198,10 @@ compare-to-right = Bu değişikliği sağa kopyala
 compare-stale = Karşılaştırma sırasında bir belge değişti. Karşılaştırma yenilendi; yeniden deneyin.
 view-structured = Yapılandırılmış Görünüm (CSV, JSON, XML, YAML)
 csv-delimiter = Ayırıcı
+csv-delimiter-comma = Virgül
+csv-delimiter-semicolon = Noktalı virgül
+csv-delimiter-tab = Sekme
+csv-delimiter-pipe = Dikey çizgi
 csv-rows = { $count ->
     [one] 1 satır
    *[other] { $count } satır

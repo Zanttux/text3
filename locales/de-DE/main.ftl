@@ -198,6 +198,10 @@ compare-to-right = Diese Änderung nach rechts kopieren
 compare-stale = Ein Dokument wurde während des Vergleichs geändert. Der Vergleich wurde aktualisiert; versuchen Sie es erneut.
 view-structured = Strukturierte Ansicht (CSV, JSON, XML, YAML)
 csv-delimiter = Trennzeichen
+csv-delimiter-comma = Komma
+csv-delimiter-semicolon = Semikolon
+csv-delimiter-tab = Tabulator
+csv-delimiter-pipe = Senkrechter Strich
 csv-rows = { $count ->
     [one] 1 Zeile
    *[other] { $count } Zeilen

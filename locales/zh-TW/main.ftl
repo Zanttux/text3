@@ -193,6 +193,10 @@ compare-to-right = 將此變更拷貝到右側
 compare-stale = 比較期間文件已變更。比較已重新整理；請再試一次。
 view-structured = 結構化顯示方式 (CSV, JSON, XML, YAML)
 csv-delimiter = 分隔字元
+csv-delimiter-comma = 逗號
+csv-delimiter-semicolon = 分號
+csv-delimiter-tab = 定位字元
+csv-delimiter-pipe = 豎線
 csv-rows = { $count ->
    *[other] { $count } 列
     }

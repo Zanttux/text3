@@ -193,6 +193,10 @@ compare-to-right = 이 변경 사항을 오른쪽으로 복사
 compare-stale = 비교 중에 문서가 변경되었습니다. 비교를 새로 고쳤으니 다시 시도하십시오.
 view-structured = 구조화된 보기 (CSV, JSON, XML, YAML)
 csv-delimiter = 구분 기호
+csv-delimiter-comma = 쉼표
+csv-delimiter-semicolon = 세미콜론
+csv-delimiter-tab = 탭
+csv-delimiter-pipe = 세로 막대
 csv-rows = { $count ->
    *[other] { $count }행
     }
