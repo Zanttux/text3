@@ -122,7 +122,7 @@ impl Shell {
         &mut self,
         target: Option<(usize, usize)>,
     ) -> (Vec<Entry<Pick>>, Option<String>) {
-        let lines = match &self.log {
+        let lines = match self.active_log() {
             Some(log) => log.line_count() as i64,
             None => self.editor().document().rope().len_lines() as i64,
         };
@@ -282,7 +282,7 @@ impl Shell {
     }
 
     fn goto_symbol_entries(&mut self, text: &str) -> (Vec<Entry<Pick>>, Option<String>) {
-        if self.log.is_some() {
+        if self.active_log().is_some() {
             return (Vec::new(), Some(self.t("goto-anything-symbols-none", &[])));
         }
         let symbols = self.goto_symbols();
@@ -314,7 +314,7 @@ impl Shell {
     }
 
     fn goto_text_entries(&mut self, text: &str) -> (Vec<Entry<Pick>>, Option<String>) {
-        if text.is_empty() || self.log.is_some() {
+        if text.is_empty() || self.active_log().is_some() {
             return (Vec::new(), None);
         }
         let key = (
@@ -399,7 +399,7 @@ impl Shell {
                 }
             }
             Pick::Line(l, col) => {
-                if let Some(log) = &mut self.log {
+                if let Some(log) = self.active_log_mut() {
                     log.jump = Some(l);
                 } else {
                     self.editor_mut().go_to(l, col);

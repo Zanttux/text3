@@ -76,6 +76,7 @@ window-next-tab = Onglet suivant
 window-prev-tab = Onglet précédent
 tab-close = Fermer l’onglet
 tab-missing-on-disk = Introuvable sur le disque
+tab-read-only = Lecture seule
 edit-find = Rechercher…
 edit-find-next = Rechercher le suivant
 edit-find-prev = Rechercher le précédent
@@ -197,7 +198,6 @@ compare-count = { $count ->
     [many] { $count } modifications
    *[other] { $count } modifications
     }
-compare-close = Fermer la comparaison
 compare-to-left = Copier cette modification à gauche
 compare-to-right = Copier cette modification à droite
 compare-stale = Un document a été modifié pendant la comparaison. La comparaison a été actualisée ; réessayez.
@@ -359,7 +359,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrer les lignes
 log-bad-pattern = Motif non valide
 log-follow = Suivre
-log-close = Fermer la visionneuse
 log-opened-large = { $name } est volumineux et a donc été ouvert en lecture seule dans la visionneuse de journaux.
 tab-pin = Épingler l’onglet
 tab-unpin = Détacher l’onglet
@@ -637,6 +636,8 @@ status-position-choose = Aller à la ligne
 a11y-settings-sections = Sections des paramètres
 a11y-tab-strip = Fichiers ouverts
 a11y-tab-unsaved = { $name }, modifications non enregistrées
+a11y-tab-log = { $name }, visionneuse de journal, lecture seule
+a11y-tab-compare = { $left } comparé à { $right }
 migration-copied = Les réglages et données d’une version précédente ont été copiés dans Text³. Les anciens dossiers n’ont pas été modifiés.
 
 # Character and word count (status bar)

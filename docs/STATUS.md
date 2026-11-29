@@ -31,6 +31,17 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Viewer tabs (#187): log viewer and comparison are workspace tabs with
+  `Tab::viewer` (empty placeholder editor, never saved, kept, recovered or
+  pinned; never placed in a split pane) and shell maps `logs`/`compares`
+  by tab id. Titles via `tab_title`; padlock painted for logs; accessible
+  names "x, log viewer, read-only" / "a compared with b"; `viewer_allows`
+  gates menus, palette and dispatch; status bar shows log encoding and
+  lines or the change count, toolbars only controls. G1 designer review:
+  approve with changes, all done (comma-joined accessible names, Find
+  focuses the log filter, Copy Path/Reveal for logs, no Escape close,
+  comparison closes only after its source actually closed, reopening
+  switches without moving). Not checked on screen: the padlock at 200 %.
 - Status bar (#194): Ln/Col is a button for Go to Line (first status
   stop, AccessKit button named by the position); indentation is a
   per-tab menu (`menu::INDENT_ITEMS`, shared with Tools › Indentation;

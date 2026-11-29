@@ -74,6 +74,7 @@ window-next-tab = Nächster Tab
 window-prev-tab = Vorheriger Tab
 tab-close = Tab schließen
 tab-missing-on-disk = Auf dem Datenträger nicht gefunden
+tab-read-only = Schreibgeschützt
 edit-find = Suchen…
 edit-find-next = Weitersuchen
 edit-find-prev = Rückwärts suchen
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 Änderung
    *[other] { $count } Änderungen
     }
-compare-close = Vergleich schließen
 compare-to-left = Diese Änderung nach links kopieren
 compare-to-right = Diese Änderung nach rechts kopieren
 compare-stale = Ein Dokument wurde während des Vergleichs geändert. Der Vergleich wurde aktualisiert; versuchen Sie es erneut.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Zeilen filtern
 log-bad-pattern = Ungültiges Muster
 log-follow = Folgen
-log-close = Anzeige schließen
 log-opened-large = { $name } ist groß und wurde daher schreibgeschützt in der Protokollanzeige geöffnet.
 tab-pin = Tab anheften
 tab-unpin = Tab lösen
@@ -613,6 +612,8 @@ status-position-choose = Gehe zu Zeile
 a11y-settings-sections = Einstellungsbereiche
 a11y-tab-strip = Geöffnete Dateien
 a11y-tab-unsaved = { $name }, ungespeicherte Änderungen
+a11y-tab-log = { $name }, Protokollansicht, schreibgeschützt
+a11y-tab-compare = { $left } verglichen mit { $right }
 migration-copied = Einstellungen und Daten einer früheren Version wurden nach Text³ kopiert. Die alten Ordner bleiben unverändert.
 
 # Character and word count (status bar)

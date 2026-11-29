@@ -78,6 +78,7 @@ window-next-tab = Další karta
 window-prev-tab = Předchozí karta
 tab-close = Zavřít kartu
 tab-missing-on-disk = Na disku nenalezeno
+tab-read-only = Jen pro čtení
 edit-find = Najít…
 edit-find-next = Najít další
 edit-find-prev = Najít předchozí
@@ -202,7 +203,6 @@ compare-count = { $count ->
     [many] { $count } změny
    *[other] { $count } změn
     }
-compare-close = Zavřít porovnání
 compare-to-left = Zkopírovat tuto změnu doleva
 compare-to-right = Zkopírovat tuto změnu doprava
 compare-stale = Během porovnání se dokument změnil. Porovnání bylo obnoveno; zkuste to znovu.
@@ -372,7 +372,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrovat řádky
 log-bad-pattern = Neplatný vzor
 log-follow = Sledovat
-log-close = Zavřít prohlížeč
 log-opened-large = Soubor { $name } je velký, proto byl otevřen jen pro čtení v prohlížeči protokolů.
 tab-pin = Připnout kartu
 tab-unpin = Odepnout kartu
@@ -663,6 +662,8 @@ status-position-choose = Přejít na řádek
 a11y-settings-sections = Oddíly nastavení
 a11y-tab-strip = Otevřené soubory
 a11y-tab-unsaved = { $name }, neuložené změny
+a11y-tab-log = { $name }, prohlížeč protokolu, jen pro čtení
+a11y-tab-compare = { $left } porovnáno s { $right }
 migration-copied = Nastavení a data z dřívější verze byla zkopírována do Text³. Původní složky zůstaly beze změny.
 
 # Character and word count (status bar)

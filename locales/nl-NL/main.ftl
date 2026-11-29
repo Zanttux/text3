@@ -74,6 +74,7 @@ window-next-tab = Volgend tabblad
 window-prev-tab = Vorig tabblad
 tab-close = Sluit tabblad
 tab-missing-on-disk = Niet gevonden op de schijf
+tab-read-only = Alleen-lezen
 edit-find = Zoek…
 edit-find-next = Zoek volgende
 edit-find-prev = Zoek vorige
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 wijziging
    *[other] { $count } wijzigingen
     }
-compare-close = Sluit vergelijking
 compare-to-left = Kopieer deze wijziging naar links
 compare-to-right = Kopieer deze wijziging naar rechts
 compare-stale = Een document is tijdens de vergelijking gewijzigd. De vergelijking is vernieuwd; probeer het opnieuw.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Regels filteren
 log-bad-pattern = Ongeldig patroon
 log-follow = Volgen
-log-close = Viewer sluiten
 log-opened-large = { $name } is groot en is daarom alleen-lezen geopend in de logviewer.
 tab-pin = Tabblad vastmaken
 tab-unpin = Tabblad losmaken
@@ -613,6 +612,8 @@ status-position-choose = Ga naar regel
 a11y-settings-sections = Instellingsonderdelen
 a11y-tab-strip = Geopende bestanden
 a11y-tab-unsaved = { $name }, niet-opgeslagen wijzigingen
+a11y-tab-log = { $name }, logweergave, alleen-lezen
+a11y-tab-compare = { $left } vergeleken met { $right }
 migration-copied = Instellingen en gegevens van een eerdere versie zijn naar Text³ gekopieerd. De oude mappen zijn ongewijzigd gebleven.
 
 # Character and word count (status bar)

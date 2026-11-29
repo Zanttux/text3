@@ -74,6 +74,7 @@ window-next-tab = Nästa flik
 window-prev-tab = Föregående flik
 tab-close = Stäng flik
 tab-missing-on-disk = Hittades inte på disken
+tab-read-only = Skrivskyddad
 edit-find = Sök…
 edit-find-next = Sök nästa
 edit-find-prev = Sök föregående
@@ -192,7 +193,6 @@ compare-count = { $count ->
     [one] 1 ändring
    *[other] { $count } ändringar
     }
-compare-close = Stäng jämförelse
 compare-to-left = Kopiera ändringen till vänster
 compare-to-right = Kopiera ändringen till höger
 compare-stale = Ett dokument ändrades under jämförelsen. Jämförelsen har uppdaterats; försök igen.
@@ -346,7 +346,6 @@ log-matches = { $count ->
 log-filter-hint = Filtrera rader
 log-bad-pattern = Ogiltigt mönster
 log-follow = Följ
-log-close = Stäng visaren
 log-opened-large = { $name } är stor och öppnades därför skrivskyddad i loggvisaren.
 tab-pin = Fäst flik
 tab-unpin = Lossa flik
@@ -613,6 +612,8 @@ status-position-choose = Gå till rad
 a11y-settings-sections = Inställningsavsnitt
 a11y-tab-strip = Öppna filer
 a11y-tab-unsaved = { $name }, osparade ändringar
+a11y-tab-log = { $name }, loggvisare, skrivskyddad
+a11y-tab-compare = { $left } jämförd med { $right }
 migration-copied = Inställningar och data från en tidigare version kopierades till Text³. De gamla mapparna lämnades oförändrade.
 
 # Character and word count (status bar)

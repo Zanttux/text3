@@ -165,12 +165,14 @@ impl Shell {
 
     /// End of `ui`; `shown` says whether the frame drew the file.
     pub(super) fn bench_frame_end(&mut self, ctx: &egui::Context) {
+        let shown =
+            self.active_log().is_some() || self.ws.active().editor.document().len_chars() > 0;
         let Some(d) = &mut self.bench else {
             return;
         };
         d.frames += 1;
         if let Phase::Shown { drawn, .. } = &mut d.phase {
-            *drawn = self.log.is_some() || self.ws.active().editor.document().len_chars() > 0;
+            *drawn = shown;
         }
         if d.injected {
             if let Some(t0) = d.frame_t0 {
@@ -201,8 +203,12 @@ impl Shell {
                     self.open(&cfg.file);
                 }
                 let open_ms = ms(t0.elapsed());
-                let viewer = if self.log.is_some() { "log" } else { "editor" };
-                let opened = self.log.is_some() || self.editor().file().is_some();
+                let viewer = if self.active_log().is_some() {
+                    "log"
+                } else {
+                    "editor"
+                };
+                let opened = self.active_log().is_some() || self.editor().file().is_some();
                 d.line = d
                     .take_line()
                     .text("viewer", viewer)
@@ -214,7 +220,7 @@ impl Shell {
                     cfg.scenario,
                     Scenario::Find | Scenario::Type | Scenario::Scroll
                 );
-                if needs_editor && self.log.is_some() {
+                if needs_editor && self.active_log().is_some() {
                     let line = d.take_line().text("error", "opened in the log viewer");
                     finish(cfg, line, 2);
                 }
@@ -225,7 +231,7 @@ impl Shell {
                     return;
                 }
                 d.line = d.take_line().num("shown_ms", ms(t0.elapsed()));
-                if self.log.is_some() {
+                if self.active_log().is_some() {
                     d.phase = Phase::Indexing { t0 };
                     return self.bench_step(d, ctx);
                 }
@@ -259,7 +265,7 @@ impl Shell {
                 }
             }
             Phase::Indexing { t0 } => {
-                let Some(log) = &self.log else {
+                let Some(log) = self.active_log() else {
                     return;
                 };
                 if !log.indexed() {
@@ -276,7 +282,7 @@ impl Shell {
                 }
             }
             Phase::Filter { t0, regex } => {
-                let Some(log) = &self.log else {
+                let Some(log) = self.active_log() else {
                     return;
                 };
                 if log.bad_pattern {
@@ -376,7 +382,7 @@ impl Shell {
 
     /// Type the query into the log viewer's filter field.
     fn bench_filter(&mut self, d: &mut Driver, regex: bool) {
-        let Some(log) = &mut self.log else {
+        let Some(log) = self.active_log_mut() else {
             return;
         };
         log.query = if regex {

@@ -78,6 +78,7 @@ window-next-tab = Следующая вкладка
 window-prev-tab = Предыдущая вкладка
 tab-close = Закрыть вкладку
 tab-missing-on-disk = Не найден на диске
+tab-read-only = Только чтение
 edit-find = Найти…
 edit-find-next = Найти далее
 edit-find-prev = Найти ранее
@@ -202,7 +203,6 @@ compare-count = { $count ->
     [many] { $count } изменений
    *[other] { $count } изменения
     }
-compare-close = Закрыть сравнение
 compare-to-left = Скопировать это изменение влево
 compare-to-right = Скопировать это изменение вправо
 compare-stale = Документ изменился во время сравнения. Сравнение обновлено; повторите попытку.
@@ -372,7 +372,6 @@ log-matches = { $count ->
 log-filter-hint = Фильтр строк
 log-bad-pattern = Недопустимый шаблон
 log-follow = Следить
-log-close = Закрыть просмотр
 log-opened-large = Файл { $name } слишком большой, поэтому он открыт только для чтения в просмотрщике журналов.
 tab-pin = Закрепить вкладку
 tab-unpin = Открепить вкладку
@@ -663,6 +662,8 @@ status-position-choose = Перейти к строке
 a11y-settings-sections = Разделы настроек
 a11y-tab-strip = Открытые файлы
 a11y-tab-unsaved = { $name }, есть несохранённые изменения
+a11y-tab-log = { $name }, просмотр журнала, только чтение
+a11y-tab-compare = { $left } в сравнении с { $right }
 migration-copied = Настройки и данные из предыдущей версии скопированы в Text³. Старые папки остались без изменений.
 
 # Character and word count (status bar)

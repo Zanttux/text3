@@ -72,6 +72,7 @@ window-next-tab = 다음 탭
 window-prev-tab = 이전 탭
 tab-close = 탭 닫기
 tab-missing-on-disk = 디스크에서 찾을 수 없음
+tab-read-only = 읽기 전용
 edit-find = 찾기…
 edit-find-next = 다음 찾기
 edit-find-prev = 이전 찾기
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] 차이 없음
    *[other] 변경 사항 { $count }개
     }
-compare-close = 비교 닫기
 compare-to-left = 이 변경 사항을 왼쪽으로 복사
 compare-to-right = 이 변경 사항을 오른쪽으로 복사
 compare-stale = 비교 중에 문서가 변경되었습니다. 비교를 새로 고쳤으니 다시 시도하십시오.
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = 줄 필터
 log-bad-pattern = 잘못된 패턴
 log-follow = 따라가기
-log-close = 뷰어 닫기
 log-opened-large = { $name }은(는) 크기가 커서 로그 뷰어에서 읽기 전용으로 열렸습니다.
 tab-pin = 탭 고정
 tab-unpin = 탭 고정 해제
@@ -589,6 +588,8 @@ status-position-choose = 줄로 이동
 a11y-settings-sections = 설정 섹션
 a11y-tab-strip = 열린 파일
 a11y-tab-unsaved = { $name }, 저장되지 않은 변경 사항
+a11y-tab-log = { $name }, 로그 뷰어, 읽기 전용
+a11y-tab-compare = { $left }와(과) { $right } 비교
 migration-copied = 이전 버전의 설정과 데이터를 Text³ 앱으로 복사했습니다. 이전 폴더는 변경되지 않았습니다.
 
 # Character and word count (status bar)

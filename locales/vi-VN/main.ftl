@@ -72,6 +72,7 @@ window-next-tab = Thẻ tiếp theo
 window-prev-tab = Thẻ trước
 tab-close = Đóng thẻ
 tab-missing-on-disk = Không tìm thấy trên đĩa
+tab-read-only = Chỉ đọc
 edit-find = Tìm…
 edit-find-next = Tìm tiếp
 edit-find-prev = Tìm trước
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] Không có khác biệt
    *[other] { $count } thay đổi
     }
-compare-close = Đóng so sánh
 compare-to-left = Sao chép thay đổi này sang trái
 compare-to-right = Sao chép thay đổi này sang phải
 compare-stale = Một tài liệu đã thay đổi trong khi so sánh. Kết quả so sánh đã được làm mới; hãy thử lại.
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = Lọc dòng
 log-bad-pattern = Mẫu không hợp lệ
 log-follow = Theo dõi
-log-close = Đóng trình xem
 log-opened-large = { $name } quá lớn nên đã được mở ở chế độ chỉ đọc trong trình xem nhật ký.
 tab-pin = Ghim thẻ
 tab-unpin = Bỏ ghim thẻ
@@ -589,6 +588,8 @@ status-position-choose = Đi tới dòng
 a11y-settings-sections = Các mục cài đặt
 a11y-tab-strip = Tệp đang mở
 a11y-tab-unsaved = { $name }, có thay đổi chưa lưu
+a11y-tab-log = { $name }, trình xem nhật ký, chỉ đọc
+a11y-tab-compare = { $left } so với { $right }
 migration-copied = Cài đặt và dữ liệu từ phiên bản trước đã được sao chép sang Text³. Các thư mục cũ vẫn được giữ nguyên.
 
 # Character and word count (status bar)

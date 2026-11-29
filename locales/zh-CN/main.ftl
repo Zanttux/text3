@@ -72,6 +72,7 @@ window-next-tab = 下一个标签页
 window-prev-tab = 上一个标签页
 tab-close = 关闭标签页
 tab-missing-on-disk = 磁盘上找不到
+tab-read-only = 只读
 edit-find = 查找…
 edit-find-next = 查找下一个
 edit-find-prev = 查找上一个
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] 无差异
    *[other] { $count } 处更改
     }
-compare-close = 关闭比较
 compare-to-left = 将此更改拷贝到左侧
 compare-to-right = 将此更改拷贝到右侧
 compare-stale = 比较期间文稿已更改。比较已刷新；请重试。
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = 筛选行
 log-bad-pattern = 无效的模式
 log-follow = 跟随
-log-close = 关闭查看器
 log-opened-large = “{ $name }”较大，因此已在日志查看器中以只读方式打开。
 tab-pin = 固定标签页
 tab-unpin = 取消固定标签页
@@ -589,6 +588,8 @@ status-position-choose = 转到行
 a11y-settings-sections = 设置分区
 a11y-tab-strip = 打开的文件
 a11y-tab-unsaved = { $name }，有未保存的更改
+a11y-tab-log = { $name }，日志查看器，只读
+a11y-tab-compare = { $left } 与 { $right } 的比较
 migration-copied = 已将早期版本的设置和数据复制到 Text³。旧文件夹未作更改。
 
 # Character and word count (status bar)

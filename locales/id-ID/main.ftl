@@ -72,6 +72,7 @@ window-next-tab = Tab Berikutnya
 window-prev-tab = Tab Sebelumnya
 tab-close = Tutup tab
 tab-missing-on-disk = Tidak ditemukan di disk
+tab-read-only = Hanya baca
 edit-find = Cari…
 edit-find-next = Cari Berikutnya
 edit-find-prev = Cari Sebelumnya
@@ -187,7 +188,6 @@ compare-count = { $count ->
     [0] Tidak ada perbedaan
    *[other] { $count } perubahan
     }
-compare-close = Tutup Perbandingan
 compare-to-left = Salin perubahan ini ke kiri
 compare-to-right = Salin perubahan ini ke kanan
 compare-stale = Sebuah dokumen berubah selama perbandingan. Perbandingan telah diperbarui; coba lagi.
@@ -333,7 +333,6 @@ log-matches = { $count ->
 log-filter-hint = Saring baris
 log-bad-pattern = Pola tidak valid
 log-follow = Ikuti
-log-close = Tutup Penampil
 log-opened-large = { $name } berukuran besar, jadi dibuka hanya-baca di penampil log.
 tab-pin = Sematkan Tab
 tab-unpin = Lepas Sematan Tab
@@ -589,6 +588,8 @@ status-position-choose = Ke baris
 a11y-settings-sections = Bagian pengaturan
 a11y-tab-strip = Berkas terbuka
 a11y-tab-unsaved = { $name }, ada perubahan yang belum disimpan
+a11y-tab-log = { $name }, penampil log, hanya baca
+a11y-tab-compare = { $left } dibandingkan dengan { $right }
 migration-copied = Pengaturan dan data dari versi sebelumnya telah disalin ke Text³. Folder lama tidak diubah.
 
 # Character and word count (status bar)
