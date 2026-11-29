@@ -51,6 +51,15 @@ pub enum MenuAction {
     LowerCase,
     ToLf,
     ToCrLf,
+    IndentDefault,
+    IndentSpaces,
+    IndentTabs,
+    IndentWidth2,
+    IndentWidth4,
+    IndentWidth8,
+    IndentToSpaces,
+    IndentToTabs,
+    IndentSettings,
     CompareTabs,
     StructuredView,
     ReopenWithEncoding,
@@ -107,7 +116,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 97] = [
+    pub const ALL: [MenuAction; 106] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -152,6 +161,15 @@ impl MenuAction {
         Self::LowerCase,
         Self::ToLf,
         Self::ToCrLf,
+        Self::IndentDefault,
+        Self::IndentSpaces,
+        Self::IndentTabs,
+        Self::IndentWidth2,
+        Self::IndentWidth4,
+        Self::IndentWidth8,
+        Self::IndentToSpaces,
+        Self::IndentToTabs,
+        Self::IndentSettings,
         Self::CompareTabs,
         Self::StructuredView,
         Self::ReopenWithEncoding,
@@ -254,6 +272,15 @@ impl MenuAction {
             Self::LowerCase => "tools.lower-case",
             Self::ToLf => "tools.to-lf",
             Self::ToCrLf => "tools.to-crlf",
+            Self::IndentDefault => "tools.indent-default",
+            Self::IndentSpaces => "tools.indent-spaces",
+            Self::IndentTabs => "tools.indent-tabs",
+            Self::IndentWidth2 => "tools.indent-width-2",
+            Self::IndentWidth4 => "tools.indent-width-4",
+            Self::IndentWidth8 => "tools.indent-width-8",
+            Self::IndentToSpaces => "tools.indent-to-spaces",
+            Self::IndentToTabs => "tools.indent-to-tabs",
+            Self::IndentSettings => "tools.indent-settings",
             Self::CompareTabs => "tools.compare",
             Self::StructuredView => "view.structured",
             Self::ReopenWithEncoding => "file.reopen-encoding",
@@ -363,6 +390,15 @@ impl MenuAction {
             Self::LowerCase => "tools-lower-case",
             Self::ToLf => "tools-to-lf",
             Self::ToCrLf => "tools-to-crlf",
+            Self::IndentDefault => "tools-indent-default",
+            Self::IndentSpaces => "tools-indent-spaces",
+            Self::IndentTabs => "tools-indent-tabs",
+            Self::IndentWidth2 => "tools-indent-width-2",
+            Self::IndentWidth4 => "tools-indent-width-4",
+            Self::IndentWidth8 => "tools-indent-width-8",
+            Self::IndentToSpaces => "tools-indent-to-spaces",
+            Self::IndentToTabs => "tools-indent-to-tabs",
+            Self::IndentSettings => "tools-indent-settings",
             Self::CompareTabs => "tools-compare",
             Self::StructuredView => "view-structured",
             Self::ReopenWithEncoding => "file-reopen-encoding",
@@ -508,6 +544,15 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::IndentDefault
+            | Self::IndentSpaces
+            | Self::IndentTabs
+            | Self::IndentWidth2
+            | Self::IndentWidth4
+            | Self::IndentWidth8
+            | Self::IndentToSpaces
+            | Self::IndentToTabs
+            | Self::IndentSettings
             | Self::CompareTabs
             | Self::StructuredView
             | Self::ReopenWithEncoding
@@ -702,6 +747,22 @@ const CLEAN_ITEMS: &[Item] = &[
 ];
 const CASE_ITEMS: &[Item] = &[A(MenuAction::UpperCase), A(MenuAction::LowerCase)];
 const LINE_ENDING_ITEMS: &[Item] = &[A(MenuAction::ToLf), A(MenuAction::ToCrLf)];
+/// Also the status bar's indentation menu (#194).
+pub const INDENT_ITEMS: &[Item] = &[
+    A(MenuAction::IndentDefault),
+    Sep,
+    A(MenuAction::IndentSpaces),
+    A(MenuAction::IndentTabs),
+    Sep,
+    A(MenuAction::IndentWidth2),
+    A(MenuAction::IndentWidth4),
+    A(MenuAction::IndentWidth8),
+    Sep,
+    A(MenuAction::IndentToSpaces),
+    A(MenuAction::IndentToTabs),
+    Sep,
+    A(MenuAction::IndentSettings),
+];
 const COMPARE_ITEMS: &[Item] = &[
     A(MenuAction::CompareTabs),
     A(MenuAction::CompareSaved),
@@ -722,6 +783,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-clean-lines", CLEAN_ITEMS),
     Sub("menu-case", CASE_ITEMS),
     Sub("menu-line-endings", LINE_ENDING_ITEMS),
+    Sub("menu-indentation", INDENT_ITEMS),
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
@@ -821,7 +883,13 @@ impl MenuAction {
             | Self::MarkdownSplit
             | Self::MarkdownPreview
             | Self::ToLf
-            | Self::ToCrLf => Some(Check::Radio),
+            | Self::ToCrLf
+            | Self::IndentDefault
+            | Self::IndentSpaces
+            | Self::IndentTabs
+            | Self::IndentWidth2
+            | Self::IndentWidth4
+            | Self::IndentWidth8 => Some(Check::Radio),
             _ => None,
         }
     }
@@ -1150,6 +1218,15 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::IndentDefault
+            | MenuAction::IndentSpaces
+            | MenuAction::IndentTabs
+            | MenuAction::IndentWidth2
+            | MenuAction::IndentWidth4
+            | MenuAction::IndentWidth8
+            | MenuAction::IndentToSpaces
+            | MenuAction::IndentToTabs
+            | MenuAction::IndentSettings
             | MenuAction::CompareTabs
             | MenuAction::StructuredView
             | MenuAction::ReopenWithEncoding

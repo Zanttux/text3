@@ -31,6 +31,17 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Status bar (#194): Ln/Col is a button for Go to Line (first status
+  stop, AccessKit button named by the position); indentation is a
+  per-tab menu (`menu::INDENT_ITEMS`, shared with Tools › Indentation;
+  override in `indent_override`, layered over `.editorconfig` and
+  Settings, not persisted, like the language choice); Convert Indentation
+  (`text3_tools::convert_indentation`) acts on the selection or whole
+  document as other tools do; CSV/TSV label while the language is Auto.
+  G1 designer review: approve with changes, all done (sentence-case
+  tooltip without shortcut, "Tab Width: N", Use Default Indentation
+  first, main-menu entry for every item, menu_button popup role, CSV
+  label only under Auto). Not checked on screen: German/Finnish widths.
 - Menus: checkmarks, radio groups, one-level submenus (#188, `menu.rs`
   `Item`/`ItemState`, shell `item_state`). G1 designer review: approve
   with changes; done: line endings are a radio group (current ending
