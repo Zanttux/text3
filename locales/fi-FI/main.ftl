@@ -188,7 +188,7 @@ json-reason-unexpected-end-of-input = syöte loppui kesken
 json-reason-too-deeply-nested-to-format = liian syvä sisäkkäisyys muotoiltavaksi
 tools-compare = Vertaa…
 compare-need-two = Avaa toinen välilehti vertailua varten.
-compare-pick-title = Vertaa tiedostoa { $name } tiedostoon
+compare-pick-placeholder = Vertaa tiedostoa { $name } tiedostoon
 compare-count = { $count ->
     [0] Ei eroja
     [one] 1 muutos
@@ -541,6 +541,7 @@ default-apps-apply = Tee Text³:sta oletus
 default-apps-open-settings = Avaa Windowsin asetukset
 default-apps-not-now = Ei nyt
 default-apps-close = Sulje
+window-close = Sulje
 default-apps-done = Text³ avaa nyt valitut tiedostotyypit.
 default-apps-settings-opened = Windowsin asetukset on auki: valitse Text³ tiedostotyypeille, jotka se avaa.
 default-apps-failed = Oletussovelluksia ei voitu muuttaa: { $reason }

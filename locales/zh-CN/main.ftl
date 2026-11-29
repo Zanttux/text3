@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = 输入意外结束
 json-reason-too-deeply-nested-to-format = 嵌套过深，无法格式化
 tools-compare = 比较…
 compare-need-two = 请打开另一个标签页进行比较。
-compare-pick-title = 将“{ $name }”与以下项比较
+compare-pick-placeholder = 将“{ $name }”与以下项比较
 compare-count = { $count ->
     [0] 无差异
    *[other] { $count } 处更改
@@ -514,6 +514,7 @@ default-apps-apply = 将 Text³ 设为默认
 default-apps-open-settings = 打开 Windows 设置
 default-apps-not-now = 以后再说
 default-apps-close = 关闭
+window-close = 关闭
 default-apps-done = Text³ 现在会打开所选的文件类型。
 default-apps-settings-opened = Windows 设置已打开：请为 Text³ 应打开的文件类型选择 Text³。
 default-apps-failed = 无法更改默认应用：{ $reason }

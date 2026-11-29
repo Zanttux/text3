@@ -188,7 +188,7 @@ json-reason-unexpected-end-of-input = a bemenet váratlanul véget ért
 json-reason-too-deeply-nested-to-format = túl mélyen egymásba ágyazott a formázáshoz
 tools-compare = Összehasonlítás ezzel…
 compare-need-two = Nyisson meg egy másik lapot az összehasonlításhoz.
-compare-pick-title = { $name } összehasonlítása ezzel:
+compare-pick-placeholder = { $name } összehasonlítása ezzel:
 compare-count = { $count ->
     [0] Nincs eltérés
     [one] 1 módosítás
@@ -538,6 +538,7 @@ default-apps-apply = A Text³ legyen az alapértelmezett
 default-apps-open-settings = Windows Beállítások megnyitása
 default-apps-not-now = Most nem
 default-apps-close = Bezárás
+window-close = Bezárás
 default-apps-done = A Text³ mostantól a kiválasztott fájltípusokat nyitja meg.
 default-apps-settings-opened = A Windows Beállítások meg van nyitva: válaszd ki a Text³ programot azokhoz a fájltípusokhoz, amelyeket meg kell nyitnia.
 default-apps-failed = Az alapértelmezett alkalmazások nem módosíthatók: { $reason }

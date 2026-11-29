@@ -113,6 +113,22 @@ pub const HIGH_CONTRAST: Palette = Palette {
     syntax: TEXT3_DARK_SYNTAX,
 };
 
+const fn shadow(y: i8, blur: u8, alpha: u8) -> egui::epaint::Shadow {
+    egui::epaint::Shadow {
+        offset: [0, y],
+        blur,
+        spread: 0,
+        color: Color32::from_black_alpha(alpha),
+    }
+}
+
+/// Window and pop-up shadows (#192): offset 4/2 px, blur 16/8 px, black at
+/// 18 %/12 % (light) or 45 %/35 % (dark).
+const WINDOW_SHADOW_LIGHT: egui::epaint::Shadow = shadow(4, 16, 46);
+const WINDOW_SHADOW_DARK: egui::epaint::Shadow = shadow(4, 16, 115);
+const POPUP_SHADOW_LIGHT: egui::epaint::Shadow = shadow(2, 8, 31);
+const POPUP_SHADOW_DARK: egui::epaint::Shadow = shadow(2, 8, 89);
+
 static HIGH_CONTRAST_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// A bundled or user theme replacing the Text³ themes, if chosen.
@@ -189,8 +205,18 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             // surfaces (#191).
             v.widgets.inactive.bg_stroke = egui::Stroke::new(1.0, p.control);
             v.window_stroke.color = p.border;
-            v.window_shadow = egui::epaint::Shadow::NONE;
-            v.popup_shadow = egui::epaint::Shadow::NONE;
+            // Subtle shadows lift windows and pop-ups off the chrome
+            // (#192); none in high contrast, where the white edge does it.
+            let (window, popup) =
+                if p.border == HIGH_CONTRAST.border && p.canvas == HIGH_CONTRAST.canvas {
+                    (egui::epaint::Shadow::NONE, egui::epaint::Shadow::NONE)
+                } else if p.dark {
+                    (WINDOW_SHADOW_DARK, POPUP_SHADOW_DARK)
+                } else {
+                    (WINDOW_SHADOW_LIGHT, POPUP_SHADOW_LIGHT)
+                };
+            v.window_shadow = window;
+            v.popup_shadow = popup;
             style.spacing.item_spacing = egui::vec2(8.0, 4.0);
             style.spacing.button_padding = egui::vec2(8.0, 4.0);
             style.animation_time = 0.0;

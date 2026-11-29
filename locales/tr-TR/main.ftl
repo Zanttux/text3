@@ -188,7 +188,7 @@ json-reason-unexpected-end-of-input = beklenmeyen giriş sonu
 json-reason-too-deeply-nested-to-format = biçimlendirilemeyecek kadar derin iç içe
 tools-compare = Şununla Karşılaştır…
 compare-need-two = Karşılaştırmak için başka bir sekme açın.
-compare-pick-title = { $name } şununla karşılaştır
+compare-pick-placeholder = { $name } şununla karşılaştır
 compare-count = { $count ->
     [0] Fark yok
     [one] 1 değişiklik
@@ -538,6 +538,7 @@ default-apps-apply = Text³ uygulamasını varsayılan yap
 default-apps-open-settings = Windows Ayarlarını aç
 default-apps-not-now = Şimdi değil
 default-apps-close = Kapat
+window-close = Kapat
 default-apps-done = Text³ artık seçilen dosya türlerini açıyor.
 default-apps-settings-opened = Windows Ayarları açık: Text³ uygulamasının açması gereken dosya türleri için onu seçin.
 default-apps-failed = Varsayılan uygulamalar değiştirilemedi: { $reason }

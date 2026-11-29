@@ -196,7 +196,7 @@ json-reason-unexpected-end-of-input = неочікуваний кінець да
 json-reason-too-deeply-nested-to-format = надто глибока вкладеність для форматування
 tools-compare = Порівняти з…
 compare-need-two = Відкрийте ще одну вкладку для порівняння.
-compare-pick-title = Порівняти { $name } з
+compare-pick-placeholder = Порівняти { $name } з
 compare-count = { $count ->
     [0] Відмінностей немає
     [one] { $count } зміна
@@ -588,6 +588,7 @@ default-apps-apply = Зробити Text³ типовим
 default-apps-open-settings = Відкрити параметри Windows
 default-apps-not-now = Не зараз
 default-apps-close = Закрити
+window-close = Закрити
 default-apps-done = Text³ тепер відкриває вибрані типи файлів.
 default-apps-settings-opened = Параметри Windows відкрито: оберіть Text³ для типів файлів, які він має відкривати.
 default-apps-failed = Не вдалося змінити застосунки за замовчуванням: { $reason }

@@ -22,6 +22,8 @@ pub enum Mode {
     MacroSave,
     /// Pick a saved macro to play.
     MacroPlaySaved,
+    /// Pick the tab to compare the active one with (#192).
+    CompareWith,
     /// Pick a saved macro to delete.
     MacroDeleteSaved,
     /// Goto Anything: files, `:line`, `@symbol`, `#text`.

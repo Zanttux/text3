@@ -187,7 +187,7 @@ json-reason-unexpected-end-of-input = unexpected end of input
 json-reason-too-deeply-nested-to-format = too deeply nested to format
 tools-compare = Compare With…
 compare-need-two = Open another tab to compare with.
-compare-pick-title = Compare { $name } with
+compare-pick-placeholder = Compare { $name } with
 compare-count = { $count ->
     [0] No differences
     [one] 1 change
@@ -540,6 +540,7 @@ default-apps-apply = Make Text³ the default
 default-apps-open-settings = Open Windows Settings
 default-apps-not-now = Not now
 default-apps-close = Close
+window-close = Close
 default-apps-done = Text³ now opens the chosen file types.
 default-apps-settings-opened = Windows Settings is open: choose Text³ for the file types it should open.
 default-apps-failed = The default apps could not be changed: { $reason }

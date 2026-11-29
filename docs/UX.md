@@ -16,6 +16,13 @@ against these before it is built.
    (`close_button`, 24 px, named "Close …"); 30 px rows, a border line
    under the last. Transient bars (Find) close on Esc; panels (folder
    search, outline) return focus to the editor on Esc and stay open.
+   Floating windows (`floating::window`, #192) are only for inspectors
+   (a list with actions: Local History, Replace preview), Settings, About
+   and Default apps, plus the one "chooser with preview" exception, the
+   encoding chooser (its choice must be checked against the decoded
+   preview; platform-order buttons, Return only when the preview decodes
+   cleanly). Choose-one goes in a QuickPick (the palette); decisions go in
+   a Modal. One window at a time; Esc and Cmd/Ctrl+W close it.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per

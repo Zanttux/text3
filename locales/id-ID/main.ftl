@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = akhir input tak terduga
 json-reason-too-deeply-nested-to-format = terlalu bersarang dalam untuk diformat
 tools-compare = Bandingkan Dengan…
 compare-need-two = Buka tab lain untuk dibandingkan.
-compare-pick-title = Bandingkan { $name } dengan
+compare-pick-placeholder = Bandingkan { $name } dengan
 compare-count = { $count ->
     [0] Tidak ada perbedaan
    *[other] { $count } perubahan
@@ -514,6 +514,7 @@ default-apps-apply = Jadikan Text³ default
 default-apps-open-settings = Buka Pengaturan Windows
 default-apps-not-now = Nanti saja
 default-apps-close = Tutup
+window-close = Tutup
 default-apps-done = Text³ kini membuka jenis file yang dipilih.
 default-apps-settings-opened = Pengaturan Windows terbuka: pilih Text³ untuk jenis file yang harus dibukanya.
 default-apps-failed = Aplikasi default tidak dapat diubah: { $reason }

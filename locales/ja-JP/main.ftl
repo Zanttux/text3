@@ -184,7 +184,7 @@ json-reason-unexpected-end-of-input = 入力が途中で終了しています
 json-reason-too-deeply-nested-to-format = ネストが深すぎて整形できません
 tools-compare = 比較…
 compare-need-two = 比較するには別のタブを開いてください。
-compare-pick-title = { $name } と比較する対象
+compare-pick-placeholder = { $name } と比較する対象
 compare-count = { $count ->
     [0] 差分なし
    *[other] { $count } 件の変更
@@ -514,6 +514,7 @@ default-apps-apply = Text³ を既定にする
 default-apps-open-settings = Windows の設定を開く
 default-apps-not-now = 後で
 default-apps-close = 閉じる
+window-close = 閉じる
 default-apps-done = 選んだファイルの種類を Text³ で開くようになりました。
 default-apps-settings-opened = Windows の設定が開いています。Text³ で開くファイルの種類に Text³ を選んでください。
 default-apps-failed = 既定のアプリを変更できませんでした: { $reason }

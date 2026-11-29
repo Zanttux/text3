@@ -188,7 +188,7 @@ json-reason-unexpected-end-of-input = μη αναμενόμενο τέλος ε�
 json-reason-too-deeply-nested-to-format = υπερβολικά βαθιά ένθεση για μορφοποίηση
 tools-compare = Σύγκριση με…
 compare-need-two = Ανοίξτε άλλη μία καρτέλα για σύγκριση.
-compare-pick-title = Σύγκριση του { $name } με
+compare-pick-placeholder = Σύγκριση του { $name } με
 compare-count = { $count ->
     [0] Καμία διαφορά
     [one] 1 αλλαγή
@@ -538,6 +538,7 @@ default-apps-apply = Ορισμός του Text³ ως προεπιλογής
 default-apps-open-settings = Άνοιγμα Ρυθμίσεων των Windows
 default-apps-not-now = Όχι τώρα
 default-apps-close = Κλείσιμο
+window-close = Κλείσιμο
 default-apps-done = Το Text³ ανοίγει πλέον τους επιλεγμένους τύπους αρχείων.
 default-apps-settings-opened = Οι Ρυθμίσεις των Windows είναι ανοιχτές: επιλέξτε το Text³ για τους τύπους αρχείων που πρέπει να ανοίγει.
 default-apps-failed = Δεν ήταν δυνατή η αλλαγή των προεπιλεγμένων εφαρμογών: { $reason }
