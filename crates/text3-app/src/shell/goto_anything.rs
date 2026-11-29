@@ -580,7 +580,7 @@ mod tests {
         // The open tab first, then the folder (node_modules skipped).
         assert_eq!(labels.len(), 3, "{labels:?}");
         assert!(labels[0].starts_with("README.md"), "{labels:?}");
-        assert!(labels[0].ends_with("open"), "{labels:?}");
+        assert!(labels[0].ends_with("Open"), "{labels:?}");
         assert!(all[0].1, "the first option is selected");
         assert!(!labels.iter().any(|l| l.contains("node_modules")));
         h.type_text("main:3");
