@@ -1,11 +1,12 @@
 //! Spell check for prose (roadmap "Should"). Which words are checked, the
 //! parts of Markdown that are not prose, the personal dictionary, and the
-//! engines: macOS's own spell checker (NSSpellChecker, through
-//! text3-platform) and, on Linux, Hunspell dictionaries installed by the
-//! system, read with the `spellbook` crate. Nothing is bundled.
+//! engines: macOS's own spell checker (NSSpellChecker) and Windows' Spell
+//! Checking API (both through text3-platform) and, on Linux, Hunspell
+//! dictionaries installed by the system, read with the `spellbook` crate.
+//! Nothing is bundled.
 //!
 //! The engines are used from the UI thread only (NSSpellChecker is a
-//! main-thread object): the shell checks the visible lines in batches with
+//! main-thread object; Windows' checker is made there too): the shell checks the visible lines in batches with
 //! a time limit per frame and caches the answers.
 
 use std::collections::{HashMap, HashSet};
@@ -418,11 +419,31 @@ impl Engine for MacSpell {
     }
 }
 
+/// Windows' spell checker for one language (UI thread only).
+#[cfg(windows)]
+#[derive(Debug)]
+pub struct WinSpell(text3_platform::WinSpellChecker);
+
+#[cfg(windows)]
+impl Engine for WinSpell {
+    fn check(&mut self, word: &str) -> bool {
+        self.0.check(word)
+    }
+
+    fn suggest(&mut self, word: &str) -> Vec<String> {
+        self.0.suggest(word)
+    }
+
+    fn learn(&mut self, word: &str) {
+        self.0.add(word);
+    }
+}
+
 /// The languages this platform can check, as the engine names them.
 pub fn available_languages() -> Vec<String> {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     return text3_platform::spell_languages();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     hunspell_languages().into_iter().map(|(n, _)| n).collect()
 }
 
@@ -443,8 +464,8 @@ pub fn engine_for(language: &str) -> Result<Box<dyn Engine + Send>, String> {
     }
     #[cfg(windows)]
     {
-        let _ = language;
-        Err("not yet on Windows".into())
+        text3_platform::WinSpellChecker::new(language)
+            .map(|c| Box::new(WinSpell(c)) as Box<dyn Engine + Send>)
     }
 }
 
@@ -560,6 +581,23 @@ mod tests {
         assert_eq!(match_language("fi-FI", &avail).as_deref(), Some("fi"));
         assert_eq!(match_language("de-AT", &avail).as_deref(), Some("de_DE"));
         assert_eq!(match_language("sv-SE", &avail), None);
+    }
+
+    /// Windows' Spell Checking API, when an English language with spelling
+    /// is installed (Windows 8 and later; not on every CI image).
+    #[cfg(windows)]
+    #[test]
+    fn windows_engine_when_installed() {
+        let langs = available_languages();
+        let Some(en) = match_language("en-US", &langs) else {
+            eprintln!("skipped: no English spell checker in {langs:?}");
+            return;
+        };
+        let mut e = engine_for(&en).expect("engine for a listed language");
+        assert!(e.check("receive"));
+        assert!(!e.check("recieve"));
+        assert!(e.suggest("recieve").iter().any(|s| s == "receive"));
+        assert!(engine_for("xx-XX").is_err());
     }
 
     /// The Linux engine with an installed English dictionary; skipped, and

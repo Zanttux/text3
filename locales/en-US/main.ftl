@@ -373,6 +373,7 @@ spell-no-errors = No spelling errors.
 spell-misspelled = Misspelled: { $word }. Suggestions: { $suggestions }.
 spell-misspelled-no-suggestions = Misspelled: { $word }. No suggestions.
 spell-needs-dictionary = Spell check needs a Hunspell dictionary. Install one for your language (for example hunspell-en-us).
+spell-needs-windows-language = Spell check needs a Windows language with spelling. Add one in Settings › Time & language › Language & region.
 spell-unavailable = Spell check is not available on this system yet.
 settings-spelling-language = Spelling language
 settings-spelling-match = Match interface language

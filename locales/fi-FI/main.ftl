@@ -374,6 +374,7 @@ spell-no-errors = Ei kirjoitusvirheitä.
 spell-misspelled = Kirjoitusvirhe: { $word }. Ehdotukset: { $suggestions }.
 spell-misspelled-no-suggestions = Kirjoitusvirhe: { $word }. Ei ehdotuksia.
 spell-needs-dictionary = Oikeinkirjoituksen tarkistus tarvitsee Hunspell-sanaston. Asenna sanasto kielellesi (esimerkiksi hunspell-fi).
+spell-needs-windows-language = Oikoluku tarvitsee Windowsin kielen, jossa on oikeinkirjoitus. Lisää se kohdassa Asetukset › Aika ja kieli › Kieli ja alue.
 spell-unavailable = Oikeinkirjoituksen tarkistus ei ole vielä käytettävissä tässä järjestelmässä.
 settings-spelling-language = Oikeinkirjoituksen kieli
 settings-spelling-match = Käyttöliittymän kielen mukaan

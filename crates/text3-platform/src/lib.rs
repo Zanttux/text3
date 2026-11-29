@@ -598,13 +598,159 @@ mod macos {
     }
 }
 
-/// The languages macOS's spell checker offers ("en", "en_GB", "fi" …);
-/// empty elsewhere or before AppKit is loaded. Main thread only.
+/// The languages the system's spell checker offers: macOS ("en", "en_GB",
+/// "fi" …) or Windows ("en-US", "fi-FI" …); empty elsewhere or before
+/// AppKit is loaded. Main thread only.
 pub fn spell_languages() -> Vec<String> {
     #[cfg(target_os = "macos")]
     return spelling::languages();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win_spelling::languages();
+    #[cfg(not(any(target_os = "macos", windows)))]
     Vec::new()
+}
+
+#[cfg(windows)]
+pub use win_spelling::WinSpellChecker;
+
+/// The Windows Spell Checking API (ISpellCheckerFactory, Windows 8 and
+/// later): the languages installed with Windows' language features, and
+/// the user's Windows dictionary for Add to Dictionary.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+mod win_spelling {
+    use windows::Win32::Globalization::{ISpellChecker, ISpellCheckerFactory, SpellCheckerFactory};
+    use windows::Win32::System::Com::{
+        CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, CoCreateInstance, CoInitializeEx,
+        CoTaskMemFree, IEnumString,
+    };
+    use windows::core::{HSTRING, PWSTR};
+
+    /// COM on this thread. The UI thread normally has it already (winit
+    /// initialises OLE for drag and drop); a second call only counts up,
+    /// and "changed mode" means it is initialised as multithreaded, which
+    /// works too. Never uninitialised: the thread lives as long as the app.
+    fn com() {
+        // SAFETY: CoInitializeEx takes no pointers here (reserved = None)
+        // and may be called any number of times on a thread.
+        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    }
+
+    fn factory() -> Option<ISpellCheckerFactory> {
+        com();
+        // SAFETY: SpellCheckerFactory is the class id of the system's
+        // spell checker factory and ISpellCheckerFactory its interface;
+        // COM is initialised above. Fails cleanly before Windows 8.
+        unsafe { CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER) }.ok()
+    }
+
+    /// Takes a string COM allocated and frees it.
+    ///
+    /// # Safety
+    /// `p` is null or a NUL-terminated UTF-16 string allocated with
+    /// CoTaskMemAlloc that the caller owns and does not use again.
+    unsafe fn take(p: PWSTR) -> Option<String> {
+        if p.is_null() {
+            return None;
+        }
+        // SAFETY: per the function contract.
+        let s = unsafe { p.to_string() }.ok();
+        // SAFETY: per the function contract; freed once.
+        unsafe { CoTaskMemFree(Some(p.0 as *const _)) };
+        s
+    }
+
+    /// The strings of an IEnumString (at most `limit`), freeing each.
+    fn strings(e: &IEnumString, limit: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        while out.len() < limit {
+            let mut one = [PWSTR::null()];
+            let mut got = 0u32;
+            // SAFETY: `one` holds one slot and `got` receives how many were
+            // filled; each returned string is then ours to free (`take`).
+            let hr = unsafe { e.Next(&mut one, Some(&mut got)) };
+            if hr.is_err() || got == 0 {
+                break;
+            }
+            // SAFETY: Next filled the slot with a CoTaskMemAlloc string.
+            if let Some(s) = unsafe { take(one[0]) } {
+                out.push(s);
+            }
+        }
+        out
+    }
+
+    pub fn languages() -> Vec<String> {
+        let Some(f) = factory() else {
+            return Vec::new();
+        };
+        // SAFETY: a valid factory; the enumeration is read and released.
+        match unsafe { f.SupportedLanguages() } {
+            Ok(e) => strings(&e, 256),
+            Err(_) => Vec::new(),
+        }
+    }
+
+    /// Windows' spell checker for one language (a tag from
+    /// [`super::spell_languages`], such as "fi-FI").
+    #[derive(Debug)]
+    pub struct WinSpellChecker(ISpellChecker);
+
+    // SAFETY: Text³ makes and uses its checker on the UI thread only (as
+    // with macOS's NSSpellChecker); `Send` is needed only because the
+    // engine slot also holds Hunspell engines, which Linux loads on another
+    // thread. The system's spell checker objects are free-threaded in any
+    // case (ThreadingModel "Both").
+    unsafe impl Send for WinSpellChecker {}
+
+    impl WinSpellChecker {
+        pub fn new(language: &str) -> Result<Self, String> {
+            let f = factory().ok_or("no Windows spell checker")?;
+            let tag = HSTRING::from(language);
+            // SAFETY: a valid factory and a NUL-terminated tag that
+            // outlives the call.
+            let supported = unsafe { f.IsSupported(&tag) }.is_ok_and(|b| b.as_bool());
+            if !supported {
+                return Err(format!("Windows has no spell checker for {language}"));
+            }
+            // SAFETY: as above, for a language reported as supported.
+            unsafe { f.CreateSpellChecker(&tag) }
+                .map(Self)
+                .map_err(|e| e.to_string())
+        }
+
+        /// Whether `word` is spelled right (no error reported for it).
+        pub fn check(&self, word: &str) -> bool {
+            let w = HSTRING::from(word);
+            // SAFETY: a valid checker and a NUL-terminated word that
+            // outlives the call.
+            let Ok(errors) = (unsafe { self.0.Check(&w) }) else {
+                return true;
+            };
+            let mut first = None;
+            // SAFETY: `first` receives at most one error object, which the
+            // Option then owns and releases.
+            let hr = unsafe { errors.Next(&mut first) };
+            !(hr.is_ok() && first.is_some())
+        }
+
+        /// Suggestions for `word`, best first (at most 8).
+        pub fn suggest(&self, word: &str) -> Vec<String> {
+            let w = HSTRING::from(word);
+            // SAFETY: as in `check`.
+            match unsafe { self.0.Suggest(&w) } {
+                Ok(e) => strings(&e, 8),
+                Err(_) => Vec::new(),
+            }
+        }
+
+        /// Add `word` to the user's Windows dictionary.
+        pub fn add(&self, word: &str) {
+            let w = HSTRING::from(word);
+            // SAFETY: as in `check`.
+            let _ = unsafe { self.0.Add(&w) };
+        }
+    }
 }
 
 /// Whether macOS's spell checker accepts `word` in `language`; true

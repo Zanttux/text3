@@ -374,6 +374,7 @@ spell-no-errors = Geen spelfouten.
 spell-misspelled = Verkeerd gespeld: { $word }. Suggesties: { $suggestions }.
 spell-misspelled-no-suggestions = Verkeerd gespeld: { $word }. Geen suggesties.
 spell-needs-dictionary = De spellingcontrole heeft een Hunspell-woordenboek nodig. Installeer er een voor je taal (bijvoorbeeld hunspell-nl).
+spell-needs-windows-language = Spellingcontrole heeft een Windows-taal met spelling nodig. Voeg er een toe via Instellingen › Tijd en taal › Taal en regio.
 spell-unavailable = Spellingcontrole is op dit systeem nog niet beschikbaar.
 settings-spelling-language = Taal voor spelling
 settings-spelling-match = Zoals de interface

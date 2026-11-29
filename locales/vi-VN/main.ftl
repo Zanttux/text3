@@ -361,6 +361,7 @@ spell-no-errors = Không có lỗi chính tả.
 spell-misspelled = Sai chính tả: { $word }. Gợi ý: { $suggestions }.
 spell-misspelled-no-suggestions = Sai chính tả: { $word }. Không có gợi ý.
 spell-needs-dictionary = Kiểm tra chính tả cần từ điển Hunspell. Hãy cài một từ điển cho ngôn ngữ của bạn (ví dụ hunspell-vi).
+spell-needs-windows-language = Kiểm tra chính tả cần một ngôn ngữ Windows có hỗ trợ chính tả. Thêm trong Cài đặt › Thời gian & ngôn ngữ › Ngôn ngữ & khu vực.
 spell-unavailable = Kiểm tra chính tả chưa có trên hệ thống này.
 settings-spelling-language = Ngôn ngữ chính tả
 settings-spelling-match = Giống giao diện

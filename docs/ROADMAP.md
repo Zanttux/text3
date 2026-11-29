@@ -24,7 +24,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-27): status-bar character and word count for the document and the selection (grapheme characters, UAX #29 words, summary popover with lines and bytes; counted in the background, files over 8 MB on demand; Settings › Editor to hide).
   - Done (2026-11-29): folder sidebar — View › Folder Sidebar (Cmd/Ctrl+Shift+B), File › Open Folder…; the project folder's tree, hidden by default, listed lazily, keyboard and screen-reader ready.
   - Done (2026-11-29): Column Editor — Edit › Multiple Cursors › Insert Text or Numbers… puts text or a number sequence (step, leading zeros, hex, binary; ' for literal text) at every cursor, with a live preview.
-  - Partly done (2026-11-29): spell check for prose with the system's engines — macOS spell checker and Linux Hunspell dictionaries; off for code. Pending: Windows (ISpellChecker).
+  - Done (2026-11-30): spell check for prose with the system's engines — macOS spell checker, Windows Spell Checking API and Linux Hunspell dictionaries; off for code.
   - Done (2026-11-29): line bookmarks (toggle, next/previous, list, clear; follow edits; kept in the session).
   - Done (2026-11-29): minimap (View › Minimap: the document's shape in syntax colours, click or drag to move; off by default).
   - Done (2026-11-29): distraction-free mode (View › Distraction-Free Mode: full screen, chrome hidden, centred column; Esc leaves last).

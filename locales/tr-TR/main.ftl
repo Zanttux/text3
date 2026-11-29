@@ -374,6 +374,7 @@ spell-no-errors = Yazım hatası yok.
 spell-misspelled = Yanlış yazılmış: { $word }. Öneriler: { $suggestions }.
 spell-misspelled-no-suggestions = Yanlış yazılmış: { $word }. Öneri yok.
 spell-needs-dictionary = Yazım denetimi için bir Hunspell sözlüğü gerekir. Diliniz için bir sözlük kurun (örneğin hunspell-tr).
+spell-needs-windows-language = Yazım denetimi, yazım desteği olan bir Windows dili gerektirir. Ayarlar › Saat ve dil › Dil ve bölge altından ekleyin.
 spell-unavailable = Yazım denetimi bu sistemde henüz kullanılamıyor.
 settings-spelling-language = Yazım dili
 settings-spelling-match = Arayüz diliyle aynı

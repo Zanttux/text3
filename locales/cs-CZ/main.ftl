@@ -400,6 +400,7 @@ spell-no-errors = Žádné pravopisné chyby.
 spell-misspelled = Chyba: { $word }. Návrhy: { $suggestions }.
 spell-misspelled-no-suggestions = Chyba: { $word }. Žádné návrhy.
 spell-needs-dictionary = Kontrola pravopisu potřebuje slovník Hunspell. Nainstalujte slovník pro svůj jazyk (například hunspell-cs).
+spell-needs-windows-language = Kontrola pravopisu potřebuje jazyk Windows s pravopisem. Přidejte ho v Nastavení › Čas a jazyk › Jazyk a oblast.
 spell-unavailable = Kontrola pravopisu zatím v tomto systému není k dispozici.
 settings-spelling-language = Jazyk pravopisu
 settings-spelling-match = Podle rozhraní

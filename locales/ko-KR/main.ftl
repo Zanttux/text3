@@ -361,6 +361,7 @@ spell-no-errors = 맞춤법 오류가 없습니다.
 spell-misspelled = 맞춤법 오류: { $word }. 추천: { $suggestions }.
 spell-misspelled-no-suggestions = 맞춤법 오류: { $word }. 추천 단어 없음.
 spell-needs-dictionary = 맞춤법 검사에는 Hunspell 사전이 필요합니다. 사용하는 언어의 사전을 설치하세요(예: hunspell-ko).
+spell-needs-windows-language = 맞춤법 검사에는 맞춤법을 지원하는 Windows 언어가 필요합니다. 설정 › 시간 및 언어 › 언어 및 지역에서 추가하세요.
 spell-unavailable = 이 시스템에서는 아직 맞춤법 검사를 사용할 수 없습니다.
 settings-spelling-language = 맞춤법 언어
 settings-spelling-match = 인터페이스 언어와 같게
