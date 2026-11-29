@@ -445,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } filer har sparats.
     }
 edit-toggle-comment = Växla radkommentar
+menu-markdown = Markdown
+edit-md-bold = Fetstil
+edit-md-italic = Kursiv
+edit-md-code = Kod i text
+edit-md-link = Länk
+edit-md-heading = Rubrik
+edit-md-bullet = Punktlista
+edit-md-numbered = Numrerad lista
+edit-md-task = Uppgiftslista
+edit-md-quote = Citat
+md-heading-level = Rubriknivå { $level }.
+md-heading-removed = Rubriken togs bort.
 edit-indent = Öka indrag för rader
 edit-outdent = Minska indrag för rader
 comment-unsupported = Den här filtypen har inga radkommentarer.

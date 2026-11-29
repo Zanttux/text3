@@ -481,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Zapisano { $count } pliku.
     }
 edit-toggle-comment = Przełącz komentarz wiersza
+menu-markdown = Markdown
+edit-md-bold = Pogrubienie
+edit-md-italic = Kursywa
+edit-md-code = Kod w tekście
+edit-md-link = Łącze
+edit-md-heading = Nagłówek
+edit-md-bullet = Lista punktowana
+edit-md-numbered = Lista numerowana
+edit-md-task = Lista zadań
+edit-md-quote = Cytat
+md-heading-level = Nagłówek poziomu { $level }.
+md-heading-removed = Nagłówek usunięty.
 edit-indent = Zwiększ wcięcie wierszy
 edit-outdent = Zmniejsz wcięcie wierszy
 comment-unsupported = Ten typ pliku nie obsługuje komentarzy wierszowych.

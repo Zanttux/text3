@@ -445,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } bestanden bewaard.
     }
 edit-toggle-comment = Schakel regelcommentaar in/uit
+menu-markdown = Markdown
+edit-md-bold = Vet
+edit-md-italic = Cursief
+edit-md-code = Code in tekst
+edit-md-link = Koppeling
+edit-md-heading = Kop
+edit-md-bullet = Lijst met opsommingstekens
+edit-md-numbered = Genummerde lijst
+edit-md-task = Takenlijst
+edit-md-quote = Citaat
+md-heading-level = Kopniveau { $level }.
+md-heading-removed = Kop verwijderd.
 edit-indent = Laat regels inspringen
 edit-outdent = Verklein inspringing van regels
 comment-unsupported = Dit bestandstype heeft geen regelcommentaar.

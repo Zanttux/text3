@@ -481,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Збережено { $count } файлу.
     }
 edit-toggle-comment = Закоментувати/розкоментувати рядки
+menu-markdown = Markdown
+edit-md-bold = Жирний
+edit-md-italic = Курсив
+edit-md-code = Код у рядку
+edit-md-link = Посилання
+edit-md-heading = Заголовок
+edit-md-bullet = Маркований список
+edit-md-numbered = Нумерований список
+edit-md-task = Список завдань
+edit-md-quote = Цитата
+md-heading-level = Заголовок рівня { $level }.
+md-heading-removed = Заголовок прибрано.
 edit-indent = Збільшити відступ рядків
 edit-outdent = Зменшити відступ рядків
 comment-unsupported = Цей тип файлів не підтримує рядкові коментарі.

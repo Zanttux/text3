@@ -427,6 +427,18 @@ status-saved-all = { $count ->
    *[other] Đã lưu { $count } tệp.
     }
 edit-toggle-comment = Bật/tắt chú thích dòng
+menu-markdown = Markdown
+edit-md-bold = Đậm
+edit-md-italic = Nghiêng
+edit-md-code = Mã nội dòng
+edit-md-link = Liên kết
+edit-md-heading = Tiêu đề
+edit-md-bullet = Danh sách dấu đầu dòng
+edit-md-numbered = Danh sách đánh số
+edit-md-task = Danh sách việc cần làm
+edit-md-quote = Trích dẫn
+md-heading-level = Tiêu đề cấp { $level }.
+md-heading-removed = Đã bỏ tiêu đề.
 edit-indent = Thụt lề dòng
 edit-outdent = Giảm thụt lề dòng
 comment-unsupported = Loại tệp này không có chú thích dòng.

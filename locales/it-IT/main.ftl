@@ -445,6 +445,18 @@ status-saved-all = { $count ->
    *[other] { $count } file salvati.
     }
 edit-toggle-comment = Attiva/disattiva commento riga
+menu-markdown = Markdown
+edit-md-bold = Grassetto
+edit-md-italic = Corsivo
+edit-md-code = Codice in linea
+edit-md-link = Collegamento
+edit-md-heading = Titolo
+edit-md-bullet = Elenco puntato
+edit-md-numbered = Elenco numerato
+edit-md-task = Elenco di attività
+edit-md-quote = Citazione
+md-heading-level = Titolo di livello { $level }.
+md-heading-removed = Titolo rimosso.
 edit-indent = Aumenta rientro righe
 edit-outdent = Riduci rientro righe
 comment-unsupported = Questo tipo di file non ha commenti di riga.

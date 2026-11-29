@@ -110,6 +110,15 @@ pub enum MenuAction {
     SaveAll,
     Revert,
     ToggleComment,
+    MdBold,
+    MdItalic,
+    MdCode,
+    MdLink,
+    MdHeading,
+    MdBullet,
+    MdNumbered,
+    MdTask,
+    MdQuote,
     IndentLines,
     OutdentLines,
     CloseOthers,
@@ -119,7 +128,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 109] = [
+    pub const ALL: [MenuAction; 118] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -223,6 +232,15 @@ impl MenuAction {
         Self::SaveAll,
         Self::Revert,
         Self::ToggleComment,
+        Self::MdBold,
+        Self::MdItalic,
+        Self::MdCode,
+        Self::MdLink,
+        Self::MdHeading,
+        Self::MdBullet,
+        Self::MdNumbered,
+        Self::MdTask,
+        Self::MdQuote,
         Self::IndentLines,
         Self::OutdentLines,
         Self::CloseOthers,
@@ -338,6 +356,15 @@ impl MenuAction {
             Self::SaveAll => "file.save-all",
             Self::Revert => "file.revert",
             Self::ToggleComment => "edit.toggle-comment",
+            Self::MdBold => "edit.md-bold",
+            Self::MdItalic => "edit.md-italic",
+            Self::MdCode => "edit.md-code",
+            Self::MdLink => "edit.md-link",
+            Self::MdHeading => "edit.md-heading",
+            Self::MdBullet => "edit.md-bullet",
+            Self::MdNumbered => "edit.md-numbered",
+            Self::MdTask => "edit.md-task",
+            Self::MdQuote => "edit.md-quote",
             Self::IndentLines => "edit.indent",
             Self::OutdentLines => "edit.outdent",
             Self::CloseOthers => "file.close-others",
@@ -458,6 +485,15 @@ impl MenuAction {
             Self::SaveAll => "file-save-all",
             Self::Revert => "file-revert",
             Self::ToggleComment => "edit-toggle-comment",
+            Self::MdBold => "edit-md-bold",
+            Self::MdItalic => "edit-md-italic",
+            Self::MdCode => "edit-md-code",
+            Self::MdLink => "edit-md-link",
+            Self::MdHeading => "edit-md-heading",
+            Self::MdBullet => "edit-md-bullet",
+            Self::MdNumbered => "edit-md-numbered",
+            Self::MdTask => "edit-md-task",
+            Self::MdQuote => "edit-md-quote",
             Self::IndentLines => "edit-indent",
             Self::OutdentLines => "edit-outdent",
             Self::CloseOthers => "tab-close-others",
@@ -518,6 +554,10 @@ impl MenuAction {
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
             Self::ToggleComment => (cmd, Key::Slash),
+            Self::MdBold => (cmd, Key::B),
+            Self::MdItalic => (cmd, Key::I),
+            Self::MdCode => (cmd, Key::E),
+            Self::MdLink => (cmd, Key::K),
             Self::IndentLines => (cmd, Key::CloseBracket),
             Self::OutdentLines => (cmd, Key::OpenBracket),
             Self::RecordMacro => (cmd_shift, Key::R),
@@ -557,6 +597,11 @@ impl MenuAction {
             | Self::ToLf
             | Self::ToCrLf
             | Self::InsertAtCursors
+            | Self::MdHeading
+            | Self::MdBullet
+            | Self::MdNumbered
+            | Self::MdTask
+            | Self::MdQuote
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
@@ -857,6 +902,18 @@ const CURSOR_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::InsertAtCursors),
 ];
+const MARKDOWN_ITEMS: &[Item] = &[
+    A(MenuAction::MdBold),
+    A(MenuAction::MdItalic),
+    A(MenuAction::MdCode),
+    A(MenuAction::MdLink),
+    Sep,
+    A(MenuAction::MdHeading),
+    A(MenuAction::MdBullet),
+    A(MenuAction::MdNumbered),
+    A(MenuAction::MdTask),
+    A(MenuAction::MdQuote),
+];
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -878,6 +935,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::GoToHeading),
     Sep,
     A(MenuAction::ToggleComment),
+    Sub("menu-markdown", MARKDOWN_ITEMS),
     Sub("menu-lines", LINE_ITEMS),
     Sub("menu-cursors", CURSOR_ITEMS),
 ];
@@ -1192,6 +1250,10 @@ mod native {
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
             MenuAction::ToggleComment => (cmd, ch("/")),
+            MenuAction::MdBold => (cmd, ch("b")),
+            MenuAction::MdItalic => (cmd, ch("i")),
+            MenuAction::MdCode => (cmd, ch("e")),
+            MenuAction::MdLink => (cmd, ch("k")),
             MenuAction::IndentLines => (cmd, ch("]")),
             MenuAction::OutdentLines => (cmd, ch("[")),
             MenuAction::RecordMacro => (cmd_shift, ch("r")),
@@ -1241,6 +1303,11 @@ mod native {
             | MenuAction::ToLf
             | MenuAction::ToCrLf
             | MenuAction::InsertAtCursors
+            | MenuAction::MdHeading
+            | MenuAction::MdBullet
+            | MenuAction::MdNumbered
+            | MenuAction::MdTask
+            | MenuAction::MdQuote
             | MenuAction::LogFollow
             | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault

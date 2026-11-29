@@ -444,6 +444,18 @@ status-saved-all = { $count ->
    *[other] Saved { $count } files.
     }
 edit-toggle-comment = Toggle Line Comment
+menu-markdown = Markdown
+edit-md-bold = Bold
+edit-md-italic = Italic
+edit-md-code = Inline Code
+edit-md-link = Link
+edit-md-heading = Heading
+edit-md-bullet = Bulleted List
+edit-md-numbered = Numbered List
+edit-md-task = Task List
+edit-md-quote = Quote
+md-heading-level = Heading level { $level }.
+md-heading-removed = Heading removed.
 edit-indent = Indent Lines
 edit-outdent = Outdent Lines
 comment-unsupported = This file type has no line comments.

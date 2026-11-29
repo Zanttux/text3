@@ -463,6 +463,18 @@ status-saved-all = { $count ->
    *[other] { $count } arquivos salvos.
     }
 edit-toggle-comment = Alternar comentário de linha
+menu-markdown = Markdown
+edit-md-bold = Negrito
+edit-md-italic = Itálico
+edit-md-code = Código em linha
+edit-md-link = Link
+edit-md-heading = Título
+edit-md-bullet = Lista com marcadores
+edit-md-numbered = Lista numerada
+edit-md-task = Lista de tarefas
+edit-md-quote = Citação
+md-heading-level = Título de nível { $level }.
+md-heading-removed = Título removido.
 edit-indent = Recuar linhas
 edit-outdent = Remover recuo das linhas
 comment-unsupported = Este tipo de arquivo não tem comentários de linha.

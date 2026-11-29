@@ -427,6 +427,18 @@ status-saved-all = { $count ->
    *[other] { $count } berkas disimpan.
     }
 edit-toggle-comment = Alihkan Komentar Baris
+menu-markdown = Markdown
+edit-md-bold = Tebal
+edit-md-italic = Miring
+edit-md-code = Kode Sebaris
+edit-md-link = Tautan
+edit-md-heading = Judul
+edit-md-bullet = Daftar Berpoin
+edit-md-numbered = Daftar Bernomor
+edit-md-task = Daftar Tugas
+edit-md-quote = Kutipan
+md-heading-level = Judul tingkat { $level }.
+md-heading-removed = Judul dihapus.
 edit-indent = Indentasi Baris
 edit-outdent = Kurangi Indentasi Baris
 comment-unsupported = Jenis file ini tidak memiliki komentar baris.

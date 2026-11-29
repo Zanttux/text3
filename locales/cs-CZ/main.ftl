@@ -481,6 +481,18 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+menu-markdown = Markdown
+edit-md-bold = Tučné
+edit-md-italic = Kurzíva
+edit-md-code = Kód v textu
+edit-md-link = Odkaz
+edit-md-heading = Nadpis
+edit-md-bullet = Odrážkový seznam
+edit-md-numbered = Číslovaný seznam
+edit-md-task = Seznam úkolů
+edit-md-quote = Citace
+md-heading-level = Nadpis úrovně { $level }.
+md-heading-removed = Nadpis odstraněn.
 edit-indent = Odsadit řádky
 edit-outdent = Zrušit odsazení řádků
 comment-unsupported = Tento typ souboru nemá řádkové komentáře.
