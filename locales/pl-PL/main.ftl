@@ -597,6 +597,7 @@ view-focus-next-region = Przejdź do następnego obszaru
 view-focus-prev-region = Przejdź do poprzedniego obszaru
 status-pane-limit = Osiągnięto limit paneli (najwyżej { $max }).
 a11y-csv-grid = Tabela CSV
+a11y-log-lines = Wiersze dziennika
 a11y-grid-cell = Wiersz { $row }, kolumna { $column }: { $name }
 a11y-grid-cell-plain = Wiersz { $row }, kolumna { $column }
 a11y-grid-column-header = Nagłówek kolumny { $column }

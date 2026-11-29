@@ -549,6 +549,7 @@ view-focus-next-region = Zum nächsten Fensterteil
 view-focus-prev-region = Zum vorherigen Fensterteil
 status-pane-limit = Maximale Anzahl an Bereichen erreicht (höchstens { $max }).
 a11y-csv-grid = CSV-Tabelle
+a11y-log-lines = Protokollzeilen
 a11y-grid-cell = Zeile { $row }, Spalte { $column }: { $name }
 a11y-grid-cell-plain = Zeile { $row }, Spalte { $column }
 a11y-grid-column-header = Spaltenkopf { $column }

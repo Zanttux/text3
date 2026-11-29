@@ -525,6 +525,7 @@ view-focus-next-region = 次の領域にフォーカス
 view-focus-prev-region = 前の領域にフォーカス
 status-pane-limit = ペインの上限に達しました（最大 { $max }）。
 a11y-csv-grid = CSV 表
+a11y-log-lines = ログの行
 a11y-grid-cell = { $row } 行目、{ $column } 列目: { $name }
 a11y-grid-cell-plain = { $row } 行目、{ $column } 列目
 a11y-grid-column-header = { $column } 列目の見出し

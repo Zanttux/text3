@@ -597,6 +597,7 @@ view-focus-next-region = Наступна частина вікна
 view-focus-prev-region = Попередня частина вікна
 status-pane-limit = Досягнуто межі кількості областей (не більше { $max }).
 a11y-csv-grid = Таблиця CSV
+a11y-log-lines = Рядки журналу
 a11y-grid-cell = Рядок { $row }, стовпець { $column }: { $name }
 a11y-grid-cell-plain = Рядок { $row }, стовпець { $column }
 a11y-grid-column-header = Заголовок стовпця { $column }

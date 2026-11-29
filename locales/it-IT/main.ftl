@@ -549,6 +549,7 @@ view-focus-next-region = Area successiva
 view-focus-prev-region = Area precedente
 status-pane-limit = Limite di riquadri raggiunto (al massimo { $max }).
 a11y-csv-grid = Tabella CSV
+a11y-log-lines = Righe del log
 a11y-grid-cell = Riga { $row }, colonna { $column }: { $name }
 a11y-grid-cell-plain = Riga { $row }, colonna { $column }
 a11y-grid-column-header = Intestazione della colonna { $column }

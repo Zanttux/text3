@@ -552,6 +552,7 @@ view-focus-next-region = Siirry seuraavaan alueeseen
 view-focus-prev-region = Siirry edelliseen alueeseen
 status-pane-limit = Ruutuja on jo enimmäismäärä ({ $max }).
 a11y-csv-grid = CSV-taulukko
+a11y-log-lines = Lokin rivit
 a11y-grid-cell = Rivi { $row }, sarake { $column }: { $name }
 a11y-grid-cell-plain = Rivi { $row }, sarake { $column }
 a11y-grid-column-header = Sarakkeen { $column } otsikko

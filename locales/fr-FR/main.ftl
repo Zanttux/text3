@@ -573,6 +573,7 @@ view-focus-next-region = Zone suivante
 view-focus-prev-region = Zone précédente
 status-pane-limit = Nombre maximal de volets atteint ({ $max } au plus).
 a11y-csv-grid = Tableau CSV
+a11y-log-lines = Lignes du journal
 a11y-grid-cell = Ligne { $row }, colonne { $column } : { $name }
 a11y-grid-cell-plain = Ligne { $row }, colonne { $column }
 a11y-grid-column-header = En-tête de la colonne { $column }

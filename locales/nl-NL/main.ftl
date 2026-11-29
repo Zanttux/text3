@@ -549,6 +549,7 @@ view-focus-next-region = Volgend venstergebied
 view-focus-prev-region = Vorig venstergebied
 status-pane-limit = Maximumaantal deelvensters bereikt (hoogstens { $max }).
 a11y-csv-grid = CSV-tabel
+a11y-log-lines = Logregels
 a11y-grid-cell = Rij { $row }, kolom { $column }: { $name }
 a11y-grid-cell-plain = Rij { $row }, kolom { $column }
 a11y-grid-column-header = Kop van kolom { $column }

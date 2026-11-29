@@ -549,6 +549,7 @@ view-focus-next-region = Következő terület
 view-focus-prev-region = Előző terület
 status-pane-limit = Elérte a panelek maximális számát (legfeljebb { $max }).
 a11y-csv-grid = CSV-táblázat
+a11y-log-lines = Naplósorok
 a11y-grid-cell = { $row }. sor, { $column }. oszlop: { $name }
 a11y-grid-cell-plain = { $row }. sor, { $column }. oszlop
 a11y-grid-column-header = { $column }. oszlop fejléce

@@ -549,6 +549,7 @@ view-focus-next-region = Sonraki Bölgeye Odaklan
 view-focus-prev-region = Önceki Bölgeye Odaklan
 status-pane-limit = Bölme sınırına ulaşıldı (en fazla { $max }).
 a11y-csv-grid = CSV tablosu
+a11y-log-lines = Günlük satırları
 a11y-grid-cell = Satır { $row }, sütun { $column }: { $name }
 a11y-grid-cell-plain = Satır { $row }, sütun { $column }
 a11y-grid-column-header = Sütun { $column } başlığı

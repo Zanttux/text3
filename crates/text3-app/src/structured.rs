@@ -60,6 +60,33 @@ impl GridState {
         });
     }
 
+    /// Page and edge keys (#216), as grids do: Page Up/Down move `page`
+    /// rows in the same column; Home/End go to the row's first/last cell;
+    /// Ctrl+Up/Down (Cmd on macOS) to the column's first/last row;
+    /// Ctrl+Home/End to the first/last cell.
+    fn nav(&mut self, rows: usize, cols: usize, nav: crate::pagekeys::Nav, page: usize) {
+        use crate::pagekeys::Nav;
+        let (r, c) = self.selected.unwrap_or((0, 0));
+        let (last_r, last_c) = (rows.saturating_sub(1), cols.saturating_sub(1));
+        let page = page as isize;
+        match nav {
+            Nav::PageUp => self.step(rows, cols, -page, 0, false),
+            Nav::PageDown => self.step(rows, cols, page, 0, false),
+            Nav::Home => self.go(r, 0),
+            Nav::End => self.go(r, last_c),
+            Nav::EdgeUp => self.go(0, c),
+            Nav::EdgeDown => self.go(last_r, c),
+            Nav::EdgeHome => self.go(0, 0),
+            Nav::EdgeEnd => self.go(last_r, last_c),
+            Nav::Up | Nav::Down => {}
+        }
+    }
+
+    fn go(&mut self, r: usize, c: usize) {
+        self.selected = Some((r, c));
+        self.scroll = true;
+    }
+
     /// Move the selection by whole cells, clamped to the grid; `wrap`
     /// continues on the next or previous row past a row's end (Tab).
     fn step(&mut self, rows: usize, cols: usize, dr: isize, dc: isize, wrap: bool) {
@@ -277,6 +304,27 @@ pub fn csv(
         }
         if pressed(Key::ArrowRight) {
             state.step(rows, cols, 0, 1, false);
+        }
+        {
+            use crate::pagekeys::Nav;
+            if let Some(n) = crate::pagekeys::take(
+                ui,
+                &[
+                    Nav::PageUp,
+                    Nav::PageDown,
+                    Nav::Home,
+                    Nav::End,
+                    Nav::EdgeUp,
+                    Nav::EdgeDown,
+                    Nav::EdgeHome,
+                    Nav::EdgeEnd,
+                ],
+            ) {
+                // Body rows on screen: the area less the header row.
+                let row_h = size * 1.6;
+                let page = crate::pagekeys::page_rows(ui.max_rect().height() - row_h, row_h);
+                state.nav(rows, cols, n, page);
+            }
         }
         // The Tab that brought focus here is not a move inside the grid.
         let fresh = focus.gained_focus();
@@ -1066,6 +1114,32 @@ fn tree_frame(
         }
         if pressed(Key::ArrowDown) {
             state.step(1);
+        }
+        {
+            use crate::pagekeys::Nav;
+            // Page Up/Down by the rows on screen; Home/End (also with
+            // Ctrl or Cmd) to the first/last shown node, as tree views do.
+            match crate::pagekeys::take(
+                ui,
+                &[
+                    Nav::PageUp,
+                    Nav::PageDown,
+                    Nav::Home,
+                    Nav::End,
+                    Nav::EdgeHome,
+                    Nav::EdgeEnd,
+                ],
+            ) {
+                Some(n @ (Nav::PageUp | Nav::PageDown)) => {
+                    let row_h =
+                        ui.text_style_height(&egui::TextStyle::Body) + ui.spacing().item_spacing.y;
+                    let page = crate::pagekeys::page_rows(ui.max_rect().height(), row_h) as isize;
+                    state.step(if n == Nav::PageUp { -page } else { page });
+                }
+                Some(Nav::Home | Nav::EdgeHome) => state.step(isize::MIN / 2),
+                Some(Nav::End | Nav::EdgeEnd) => state.step(isize::MAX / 2),
+                _ => {}
+            }
         }
         let (right, left) = (pressed(Key::ArrowRight), pressed(Key::ArrowLeft));
         if (right || left)
@@ -2228,6 +2302,51 @@ mod tests {
         assert_eq!(g.selected, Some((2, 1)));
         g.step(3, 2, 0, 1, true);
         assert_eq!(g.selected, Some((2, 1)), "the last cell stays");
+    }
+
+    /// Grid page and edge keys (#216): same column for pages and column
+    /// edges, the row's ends for Home/End, the grid's corners for
+    /// Ctrl+Home/End; all clamped.
+    #[test]
+    fn grid_page_and_edge_keys() {
+        use crate::pagekeys::Nav;
+        let mut g = GridState {
+            selected: Some((5, 2)),
+            ..Default::default()
+        };
+        g.nav(100, 4, Nav::PageDown, 10);
+        assert_eq!(g.selected, Some((15, 2)));
+        g.nav(100, 4, Nav::PageUp, 30);
+        assert_eq!(g.selected, Some((0, 2)), "clamped at the top");
+        g.nav(100, 4, Nav::End, 10);
+        assert_eq!(g.selected, Some((0, 3)));
+        g.nav(100, 4, Nav::EdgeDown, 10);
+        assert_eq!(g.selected, Some((99, 3)));
+        g.nav(100, 4, Nav::Home, 10);
+        assert_eq!(g.selected, Some((99, 0)));
+        g.nav(100, 4, Nav::EdgeHome, 10);
+        assert_eq!(g.selected, Some((0, 0)));
+        g.nav(100, 4, Nav::EdgeEnd, 10);
+        assert_eq!(g.selected, Some((99, 3)));
+        g.nav(100, 4, Nav::EdgeUp, 10);
+        assert_eq!(g.selected, Some((0, 3)));
+        g.nav(100, 4, Nav::PageDown, 500);
+        assert_eq!(g.selected, Some((99, 3)), "clamped at the bottom");
+    }
+
+    #[test]
+    fn tree_page_and_edges_clamp() {
+        let mut t = TreeState {
+            visible: (0..50).map(|k| vec![k]).collect(),
+            ..Default::default()
+        };
+        t.step(0); // focus selects the first node
+        t.step(isize::MAX / 2);
+        assert_eq!(t.selected, Some(vec![49]));
+        t.step(-10);
+        assert_eq!(t.selected, Some(vec![39]));
+        t.step(isize::MIN / 2);
+        assert_eq!(t.selected, Some(vec![0]));
     }
 
     #[test]

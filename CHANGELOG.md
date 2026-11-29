@@ -4,6 +4,14 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Keyboard
+- Page Up/Down and the document start/end keys work in the log viewer,
+  the CSV grid, the data tree and the Markdown preview (#216). The log's
+  line area is now a keyboard stop (Tab, F6) with Up/Down for single
+  lines; the CSV grid also has Home/End for the row's ends and Ctrl+Up/
+  Down for the column's ends, as spreadsheets do. Keys per view are in
+  docs/UX.md.
+
 ### Performance
 - Opening a file takes about half the memory it did: a 100 MB file
   peaked at 420 MiB and now at 221 MiB on macOS, and opens slightly

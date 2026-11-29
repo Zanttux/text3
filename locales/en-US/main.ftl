@@ -551,6 +551,7 @@ view-focus-next-region = Focus Next Region
 view-focus-prev-region = Focus Previous Region
 status-pane-limit = Pane limit reached (at most { $max }).
 a11y-csv-grid = CSV table
+a11y-log-lines = Log lines
 a11y-grid-cell = Row { $row }, column { $column }: { $name }
 a11y-grid-cell-plain = Row { $row }, column { $column }
 a11y-grid-column-header = Column { $column } header

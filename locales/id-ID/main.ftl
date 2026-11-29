@@ -525,6 +525,7 @@ view-focus-next-region = Fokus ke Wilayah Berikutnya
 view-focus-prev-region = Fokus ke Wilayah Sebelumnya
 status-pane-limit = Batas panel tercapai (maksimal { $max }).
 a11y-csv-grid = Tabel CSV
+a11y-log-lines = Baris log
 a11y-grid-cell = Baris { $row }, kolom { $column }: { $name }
 a11y-grid-cell-plain = Baris { $row }, kolom { $column }
 a11y-grid-column-header = Judul kolom { $column }

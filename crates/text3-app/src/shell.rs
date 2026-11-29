@@ -142,6 +142,15 @@ fn grid_id(id: TabId) -> egui::Id {
     egui::Id::unique(("text3-csv-grid", id))
 }
 
+/// The log viewer's row area: a keyboard stop for reading with the keys.
+fn log_rows_id() -> egui::Id {
+    egui::Id::unique("text3-log-rows")
+}
+
+fn log_filter_id() -> egui::Id {
+    egui::Id::unique("text3-log-filter")
+}
+
 /// The Markdown preview of tab `id` in pane slot `slot`, which takes
 /// keyboard focus when the pane shows only the preview.
 fn preview_focus_id(id: TabId, slot: usize) -> egui::Id {
@@ -3131,6 +3140,30 @@ impl Shell {
         );
         let mut close = false;
         let mut changed = false;
+        // Page keys (#216). With the rows focused all reading keys work;
+        // from the filter field (or with nothing focused) only Page
+        // Up/Down, since the field uses the edge keys for its caret.
+        let focused = ui.memory(|m| m.focused());
+        let rows_focused = focused == Some(log_rows_id());
+        let nav = if rows_focused {
+            crate::pagekeys::take_where(ui, |n| {
+                use crate::pagekeys::Nav;
+                matches!(n, Nav::Up | Nav::Down | Nav::PageUp | Nav::PageDown)
+                    || n.document_edge().is_some()
+            })
+        } else if focused.is_none() || focused == Some(log_filter_id()) {
+            use crate::pagekeys::Nav;
+            crate::pagekeys::take(ui, &[Nav::PageUp, Nav::PageDown])
+        } else {
+            None
+        };
+        if let Some(n) = nav {
+            use crate::pagekeys::Nav;
+            // Reading back from the end stops following, as a jump does.
+            if matches!(n, Nav::Up | Nav::PageUp) || n.document_edge() == Some(false) {
+                log.follow = false;
+            }
+        }
         egui::Frame::NONE
             .fill(p.surface)
             .inner_margin(egui::Margin::symmetric(8, 6))
@@ -3145,6 +3178,7 @@ impl Shell {
                     ui.separator();
                     let r = ui.add(
                         egui::TextEdit::singleline(&mut log.query)
+                            .id(log_filter_id())
                             .hint_text(hint)
                             .desired_width(220.0),
                     );
@@ -3176,6 +3210,26 @@ impl Shell {
         let follow = log.follow;
         // Rows are exactly `row_h` apart, so offsets are simple products.
         ui.spacing_mut().item_spacing.y = 0.0;
+        // The row area as one keyboard stop (Tab, F6), with a focus ring.
+        let rows_rect = ui.available_rect_before_wrap();
+        let rows_focus = ui.interact(
+            rows_rect,
+            log_rows_id(),
+            egui::Sense::focusable_noninteractive(),
+        );
+        let rows_label = tr_("a11y-log-lines", &[]);
+        ui.ctx().accesskit_node_builder(log_rows_id(), |n| {
+            n.set_role(egui::accesskit::Role::Log);
+            n.set_label(rows_label);
+        });
+        if rows_focus.has_focus() {
+            ui.painter().rect_stroke(
+                rows_rect.shrink(1.0),
+                2.0,
+                egui::Stroke::new(2.0, p.accent),
+                egui::StrokeKind::Inside,
+            );
+        }
         let mut area = egui::ScrollArea::both().auto_shrink(false);
         if let Some(line) = log.jump.take() {
             log.follow = false;
@@ -3186,6 +3240,9 @@ impl Shell {
             area = area.vertical_scroll_offset(end.max(0.0));
         }
         area.show_rows(ui, row_h, rows, |ui, range| {
+            if let Some(n) = nav {
+                crate::pagekeys::scroll(ui, n, row_h);
+            }
             // Every row exactly `row_h` tall (egui's minimum is larger).
             ui.spacing_mut().interact_size.y = row_h;
             for (line, text, cut) in log.row_lines(range) {
@@ -4640,11 +4697,36 @@ impl Shell {
                 .fill(p.canvas)
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
-                    egui::ScrollArea::vertical()
+                    let _scrolled = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
                         .auto_shrink(false)
                         .show(ui, |ui| {
                             ui.set_max_width(760.0_f32.min(ui.available_width()));
+                            // Page keys with the preview or a link in it
+                            // focused (#216), judged by last frame's
+                            // content rectangle. The caret does not move,
+                            // so the caret sync leaves the new position.
+                            let content_id = preview_focus_id(id, pane).with("content");
+                            let content: Option<egui::Rect> =
+                                ui.ctx().data(|d| d.get_temp(content_id));
+                            let layer = ui.layer_id();
+                            let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
+                                f == preview_focus_id(id, pane)
+                                    || ui.ctx().read_response(f).is_some_and(|r| {
+                                        r.layer_id == layer
+                                            && content.is_some_and(|c| c.contains(r.rect.center()))
+                                    })
+                            });
+                            if focus_in
+                                && let Some(n) = crate::pagekeys::take_where(ui, |n| {
+                                    use crate::pagekeys::Nav;
+                                    matches!(n, Nav::PageUp | Nav::PageDown)
+                                        || n.document_edge().is_some()
+                                })
+                            {
+                                let line_h = ui.text_style_height(&egui::TextStyle::Body);
+                                crate::pagekeys::scroll(ui, n, line_h);
+                            }
                             event = preview::show(
                                 ui,
                                 &blocks,
@@ -4653,7 +4735,14 @@ impl Shell {
                                 scroll,
                                 anchor.as_deref(),
                             );
+                            let rect = ui.min_rect();
+                            ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                         });
+                    #[cfg(test)]
+                    ui.ctx().data_mut(|d| {
+                        let key = preview_focus_id(id, pane).with("offset");
+                        d.insert_temp(key, _scrolled.state.clamped_offset().y);
+                    });
                 });
         });
         if event.is_some() {
@@ -6490,7 +6579,9 @@ impl eframe::App for Shell {
                 let rect = ui.max_rect();
                 let pane = Region::Pane(0);
                 self.focus.edge(ui, pane, Edge::Head);
-                let entry = if self.log_area(ui) || self.compare_area(ui) {
+                let entry = if self.log_area(ui) {
+                    Some(log_rows_id())
+                } else if self.compare_area(ui) {
                     None
                 } else {
                     let id = self.ws.active().id;
@@ -7187,5 +7278,262 @@ mod about_tests {
                 other => panic!("{label:?}: expected the link confirmation, got {other:?}"),
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod page_key_tests {
+    use super::*;
+    use egui::{Event, Key, Modifiers};
+
+    struct Harness {
+        shell: Shell,
+        ctx: egui::Context,
+        time: f64,
+        _dir: tempfile::TempDir,
+    }
+
+    fn key(key: Key, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    impl Harness {
+        /// The log viewer on a 1,000-line log, indexed.
+        fn log() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("app.log");
+            let text: String = (1..=1000).map(|n| format!("line {n:04}\n")).collect();
+            std::fs::write(&path, text).unwrap();
+            let shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut h = Self {
+                shell,
+                ctx,
+                time: 0.0,
+                _dir: dir,
+            };
+            let ctx = h.ctx.clone();
+            h.shell.open_log(&path, &ctx);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while h.shell.log.as_ref().unwrap().line_count() < 1000
+                || h.shell.log.as_ref().unwrap().progress().is_some()
+            {
+                assert!(std::time::Instant::now() < deadline, "log not indexed");
+                h.frame(Vec::new());
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            h.shell.log.as_mut().unwrap().follow = false;
+            h.settle();
+            h
+        }
+
+        fn frame(&mut self, events: Vec<Event>) -> egui::accesskit::TreeUpdate {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let shell = &mut self.shell;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    shell.log_area(ui);
+                });
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        fn settle(&mut self) -> egui::accesskit::TreeUpdate {
+            self.frame(Vec::new());
+            self.frame(Vec::new())
+        }
+
+        /// The first log line on screen (rows are labelled "line NNNN").
+        fn first_line(&mut self) -> usize {
+            let update = self.settle();
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| {
+                    let text = n.label().or(n.value())?;
+                    text.trim().strip_prefix("line ")?.parse().ok()
+                })
+                .min()
+                .unwrap()
+        }
+
+        fn press(&mut self, k: Key, m: Modifiers) -> usize {
+            self.frame(vec![key(k, m)]);
+            self.first_line()
+        }
+
+        fn focus_rows(&mut self) {
+            self.ctx.memory_mut(|m| m.request_focus(log_rows_id()));
+            self.settle();
+        }
+    }
+
+    /// Page keys scroll the log by a screen less one row, also from the
+    /// filter field; paging back up stops Follow (#216).
+    #[test]
+    fn log_viewer_pages_and_stops_following() {
+        let mut h = Harness::log();
+        assert_eq!(h.first_line(), 1);
+        let after_one = h.press(Key::PageDown, Modifiers::NONE);
+        assert!(after_one > 5, "Page Down moved to {after_one}");
+        let after_two = h.press(Key::PageDown, Modifiers::NONE);
+        assert_eq!(after_two - after_one, after_one - 1, "pages are equal");
+        h.shell.log.as_mut().unwrap().follow = true;
+        assert_eq!(h.press(Key::PageUp, Modifiers::NONE), after_one);
+        assert!(!h.shell.log.as_ref().unwrap().follow);
+
+        // From the filter field: Page keys scroll, the edge keys stay
+        // with the field.
+        h.ctx.memory_mut(|m| m.request_focus(log_filter_id()));
+        h.settle();
+        assert_eq!(h.press(Key::PageDown, Modifiers::NONE), after_two);
+        assert_eq!(h.press(Key::Home, Modifiers::COMMAND), after_two);
+
+        // With the rows focused: lines and document ends.
+        h.focus_rows();
+        assert_eq!(h.press(Key::ArrowDown, Modifiers::NONE), after_two + 1);
+        let end = h.press(Key::End, Modifiers::COMMAND);
+        assert!(end > 950, "end shows {end}");
+        assert_eq!(h.press(Key::Home, Modifiers::COMMAND), 1);
+    }
+
+    /// How far the preview is scrolled down, as last drawn (negated, so
+    /// it reads like the content's top edge).
+    fn content_top(ctx: &egui::Context, id: TabId) -> f32 {
+        let key = preview_focus_id(id, 0).with("offset");
+        -ctx.data(|d| d.get_temp::<f32>(key)).unwrap()
+    }
+
+    fn preview_frame(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<Event>,
+    ) -> egui::accesskit::TreeUpdate {
+        *time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(800.0, 400.0),
+            )),
+            time: Some(*time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                let id = shell.ws.active().id;
+                shell.preview_area(ui, id, 0);
+            });
+        });
+        out.textures_delta.clear();
+        out.platform_output.accesskit_update.unwrap()
+    }
+
+    /// Page keys scroll the focused preview and the caret sync does not
+    /// undo it on later frames (#216).
+    #[test]
+    fn preview_pages_and_keeps_its_position() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let text: String = (1..=200).map(|n| format!("Paragraph {n:03}\n\n")).collect();
+        shell.editor_mut().replace_range(0..0, &text);
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        let start = {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            content_top(&ctx, id)
+        };
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::PageDown, Modifiers::NONE)],
+        );
+        let paged = {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            content_top(&ctx, id)
+        };
+        assert!(start - paged > 200.0, "moved {}", start - paged);
+        assert!(
+            start - paged < 400.0 - 24.0,
+            "more than a screen: {}",
+            start - paged
+        );
+        for _ in 0..5 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let later = {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            content_top(&ctx, id)
+        };
+        assert_eq!(later, paged, "the caret sync moved the preview back");
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Home, Modifiers::COMMAND)],
+        );
+        let top = {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            content_top(&ctx, id)
+        };
+        assert_eq!(top, start);
+    }
+
+    /// The row area is a named keyboard stop for screen readers.
+    #[test]
+    fn log_rows_are_a_named_focus_stop() {
+        let mut h = Harness::log();
+        h.focus_rows();
+        let update = h.settle();
+        let node = update
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == log_rows_id().accesskit_id())
+            .map(|(_, n)| n)
+            .expect("row area node");
+        assert_eq!(node.role(), egui::accesskit::Role::Log);
+        assert_eq!(node.label(), Some("Log lines"));
+        assert_eq!(update.focus, log_rows_id().accesskit_id());
     }
 }
