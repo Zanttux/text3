@@ -675,6 +675,7 @@ a11y-mermaid-flowchart = Flytskjema. Noder: { $nodes }, koblinger: { $links }.
 a11y-mermaid-sequence = Sekvensdiagram. Deltakere: { $participants }, meldinger: { $messages }.
 a11y-mermaid-state = Tilstandsdiagram. Tilstander: { $states }, overganger: { $transitions }.
 a11y-mermaid-class = Klassediagram. Klasser: { $classes }, relasjoner: { $relations }.
+a11y-mermaid-er = ER-diagram. Entiteter: { $entities }, relasjoner: { $relations }.
 a11y-mermaid-pie = Kakediagram, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Kakediagram. { $list }.
 a11y-mermaid-journey = Brukerreise, { $title }. Seksjoner: { $sections }, oppgaver: { $tasks }.

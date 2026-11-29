@@ -675,6 +675,7 @@ a11y-mermaid-flowchart = Folyamatábra. Csomópontok: { $nodes }, kapcsolatok: {
 a11y-mermaid-sequence = Szekvenciadiagram. Résztvevők: { $participants }, üzenetek: { $messages }.
 a11y-mermaid-state = Állapotdiagram. Állapotok: { $states }, átmenetek: { $transitions }.
 a11y-mermaid-class = Osztálydiagram. Osztályok: { $classes }, kapcsolatok: { $relations }.
+a11y-mermaid-er = Egyed-kapcsolat diagram. Egyedek: { $entities }, kapcsolatok: { $relations }.
 a11y-mermaid-pie = Kördiagram, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Kördiagram. { $list }.
 a11y-mermaid-journey = Felhasználói út, { $title }. Szakaszok: { $sections }, feladatok: { $tasks }.

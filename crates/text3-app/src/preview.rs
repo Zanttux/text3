@@ -437,6 +437,10 @@ enum Laid {
     ),
     Pie(text3_markdown::mermaid::pie::Pie),
     Journey(text3_markdown::mermaid::journey::Journey),
+    Er(
+        text3_markdown::mermaid::er::ErDiagram,
+        text3_markdown::mermaid::class::ClassLayout,
+    ),
 }
 
 /// A laid-out diagram, or why the source is shown instead.
@@ -488,6 +492,10 @@ fn diagram_for(ui: &egui::Ui, code: &str, size: f32) -> std::rc::Rc<Diagram> {
         }
         D::Pie(pie) => Ok(Laid::Pie(pie)),
         D::Journey(j) => Ok(Laid::Journey(j)),
+        D::Er(er) => {
+            let l = mermaid::class::layout(&er.cd, sp, &mut measure)?;
+            Ok(Laid::Er(er, l))
+        }
     }));
     DIAGRAMS.with(|c| {
         let mut c = c.borrow_mut();
@@ -517,6 +525,7 @@ fn mermaid(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
                     Laid::Class(cd, l) => draw_class(ui, cd, l, size, st),
                     Laid::Pie(pie) => draw_pie(ui, pie, size, st),
                     Laid::Journey(j) => draw_journey(ui, j, size, st),
+                    Laid::Er(er, l) => draw_er(ui, er, l, size, st),
                 }
                 ui.unique_id()
             });
@@ -615,6 +624,13 @@ fn diagram_summary(d: &Laid) -> (&'static str, [(&'static str, usize); 2]) {
         }
         Laid::Pie(_) => ("a11y-mermaid-pie", [("", 0), ("", 0)]),
         Laid::Journey(_) => ("a11y-mermaid-journey", [("", 0), ("", 0)]),
+        Laid::Er(er, _) => (
+            "a11y-mermaid-er",
+            [
+                ("entities", er.cd.classes.len()),
+                ("relations", er.cd.relations.len()),
+            ],
+        ),
         Laid::Class(cd, _) => (
             "a11y-mermaid-class",
             [
@@ -1358,6 +1374,177 @@ fn draw_journey(
     }
 }
 
+/// One end of an entity relationship at `tip` (the box edge), the line
+/// coming from `from`: the most (bar for one, crow's foot for many) next to
+/// the box, the least (circle for zero, bar for one) outside it.
+fn er_end(
+    painter: &egui::Painter,
+    card: text3_markdown::mermaid::er::Card,
+    tip: egui::Pos2,
+    from: egui::Pos2,
+    color: Color32,
+    canvas: Color32,
+    scale: f32,
+) {
+    let s = scale.max(0.5);
+    let dir = (tip - from).normalized();
+    let side = dir.rot90();
+    let stroke = Stroke::new(1.5 * s, color);
+    if card.many() {
+        let root = tip - dir * 10.0 * s;
+        for k in [-1.0, 0.0, 1.0] {
+            painter.line_segment([root, tip + side * k * 5.0 * s], stroke);
+        }
+    } else {
+        let c = tip - dir * 6.0 * s;
+        painter.line_segment([c - side * 5.0 * s, c + side * 5.0 * s], stroke);
+    }
+    let c = tip - dir * 16.0 * s;
+    if card.optional() {
+        painter.circle(c, 3.5 * s, canvas, stroke);
+    } else {
+        painter.line_segment([c - side * 5.0 * s, c + side * 5.0 * s], stroke);
+    }
+}
+
+/// A Mermaid entity relationship diagram: entity boxes with a type /
+/// name / keys table, crow's-foot ends, labels on the canvas colour.
+fn draw_er(
+    ui: &mut egui::Ui,
+    er: &text3_markdown::mermaid::er::ErDiagram,
+    l: &text3_markdown::mermaid::class::ClassLayout,
+    size: f32,
+    st: &Style<'_>,
+) {
+    use egui::{Align2, Pos2, Shape as S, StrokeKind, pos2, vec2};
+    let p = st.p;
+    let base = &l.base;
+    let Some((painter, origin, scale)) = diagram_canvas(ui, base.width, base.height, size, p)
+    else {
+        return;
+    };
+    let at = |x: f32, y: f32| pos2(origin.x + x * scale, origin.y + y * scale);
+    let font = diagram_font((size * scale).max(4.0));
+    let pad = text3_markdown::mermaid::Spacing::for_font(size).pad * scale;
+    let edge_color = p.text.lerp_to_gamma(p.muted, 0.5);
+    let dash = 4.0 * scale.max(0.5);
+    let thin = Stroke::new(1.3 * scale.max(0.6), edge_color);
+    for (r, path) in er.cd.relations.iter().zip(&base.edges) {
+        if path.points.len() < 2 {
+            continue;
+        }
+        let pts: Vec<Pos2> = path.points.iter().map(|&(x, y)| at(x, y)).collect();
+        if r.dashed {
+            painter.extend(S::dashed_line(&pts, thin, dash, dash));
+        } else {
+            painter.add(S::line(pts.clone(), thin));
+        }
+    }
+    let stroke = Stroke::new(1.3 * scale.max(0.6), p.accent);
+    for (((c, b), bx), attrs) in er
+        .cd
+        .classes
+        .iter()
+        .zip(&base.nodes)
+        .zip(&l.boxes)
+        .zip(&er.attributes)
+    {
+        let r = egui::Rect::from_center_size(at(b.x, b.y), vec2(b.w, b.h) * scale);
+        painter.rect(r, 2.0, p.surface, stroke, StrokeKind::Inside);
+        let y = r.top() + bx.header * scale;
+        painter.line_segment([pos2(r.left(), y), pos2(r.right(), y)], stroke);
+        let mut rows = bx.rows.iter().map(|y| r.top() + y * scale);
+        if let Some(y) = rows.next() {
+            diagram_text(
+                &painter,
+                &c.name,
+                &font,
+                pos2(r.center().x, y),
+                Align2::CENTER_CENTER,
+                p.text,
+                None,
+            );
+        }
+        // Three columns: type, name, keys (muted).
+        let width = |t: &str| {
+            painter
+                .layout_no_wrap(t.to_owned(), font.clone(), p.text)
+                .rect
+                .width()
+        };
+        let ty_w = attrs.iter().map(|a| width(&a.ty)).fold(0.0, f32::max);
+        let name_w = attrs.iter().map(|a| width(&a.name)).fold(0.0, f32::max);
+        let gap = pad * 1.5;
+        for a in attrs {
+            let Some(y) = rows.next() else { break };
+            let x = r.left() + pad;
+            diagram_text(
+                &painter,
+                &a.ty,
+                &font,
+                pos2(x, y),
+                Align2::LEFT_CENTER,
+                body(p),
+                None,
+            );
+            diagram_text(
+                &painter,
+                &a.name,
+                &font,
+                pos2(x + ty_w + gap, y),
+                Align2::LEFT_CENTER,
+                p.text,
+                None,
+            );
+            if !a.keys.is_empty() {
+                diagram_text(
+                    &painter,
+                    &a.keys,
+                    &font,
+                    pos2(x + ty_w + name_w + 2.0 * gap, y),
+                    Align2::LEFT_CENTER,
+                    p.muted,
+                    None,
+                );
+            }
+        }
+    }
+    // Ends over the boxes' edges, then labels on top.
+    for ((path, (from_card, to_card)), _) in base.edges.iter().zip(&er.cards).zip(&er.cd.relations)
+    {
+        if path.points.len() < 2 {
+            continue;
+        }
+        let pts: Vec<Pos2> = path.points.iter().map(|&(x, y)| at(x, y)).collect();
+        let k = pts.len() - 1;
+        er_end(
+            &painter,
+            *to_card,
+            pts[k],
+            pts[k - 1],
+            edge_color,
+            p.canvas,
+            scale,
+        );
+        er_end(
+            &painter, *from_card, pts[0], pts[1], edge_color, p.canvas, scale,
+        );
+    }
+    for (r, path) in er.cd.relations.iter().zip(&base.edges) {
+        if let (Some(t), Some((x, y))) = (&r.label, path.label_at) {
+            diagram_text(
+                &painter,
+                t,
+                &font,
+                at(x, y),
+                Align2::CENTER_CENTER,
+                body(p),
+                Some(p.canvas),
+            );
+        }
+    }
+}
+
 fn draw_class(
     ui: &mut egui::Ui,
     cd: &text3_markdown::mermaid::class::ClassDiagram,
@@ -1880,6 +2067,10 @@ mod tests {
             }
             D::Pie(pie) => super::Laid::Pie(pie),
             D::Journey(j) => super::Laid::Journey(j),
+            D::Er(er) => {
+                let l = mermaid::class::layout(&er.cd, sp, &mut measure).expect("layout");
+                super::Laid::Er(er, l)
+            }
         }
     }
 

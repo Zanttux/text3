@@ -675,6 +675,7 @@ a11y-mermaid-flowchart = Diagramma di flusso. Nodi: { $nodes }, collegamenti: { 
 a11y-mermaid-sequence = Diagramma di sequenza. Partecipanti: { $participants }, messaggi: { $messages }.
 a11y-mermaid-state = Diagramma degli stati. Stati: { $states }, transizioni: { $transitions }.
 a11y-mermaid-class = Diagramma delle classi. Classi: { $classes }, relazioni: { $relations }.
+a11y-mermaid-er = Diagramma entità-relazione. Entità: { $entities }, relazioni: { $relations }.
 a11y-mermaid-pie = Grafico a torta, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Grafico a torta. { $list }.
 a11y-mermaid-journey = Percorso utente, { $title }. Sezioni: { $sections }, attività: { $tasks }.

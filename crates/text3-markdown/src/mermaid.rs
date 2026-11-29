@@ -27,6 +27,7 @@
 //! text and the same label sizes always give the same picture.
 
 pub mod class;
+pub mod er;
 pub mod journey;
 pub mod pie;
 pub mod sequence;
@@ -153,6 +154,7 @@ pub enum Diagram {
     Class(class::ClassDiagram),
     Pie(pie::Pie),
     Journey(journey::Journey),
+    Er(er::ErDiagram),
 }
 
 /// Why a block is shown as source instead of a diagram.
@@ -181,6 +183,7 @@ pub fn parse_diagram(src: &str) -> Result<Diagram, Error> {
         Some("classDiagram" | "classDiagram-v2") => return class::parse(src).map(Diagram::Class),
         Some("pie") => return pie::parse(src).map(Diagram::Pie),
         Some("journey") => return journey::parse(src).map(Diagram::Journey),
+        Some("erDiagram") => return er::parse(src).map(Diagram::Er),
         _ => {}
     }
     parse(src).map(Diagram::Flowchart)

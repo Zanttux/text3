@@ -727,6 +727,7 @@ a11y-mermaid-flowchart = Блок-схема. Узлов: { $nodes }, связе
 a11y-mermaid-sequence = Диаграмма последовательности. Участников: { $participants }, сообщений: { $messages }.
 a11y-mermaid-state = Диаграмма состояний. Состояний: { $states }, переходов: { $transitions }.
 a11y-mermaid-class = Диаграмма классов. Классов: { $classes }, связей: { $relations }.
+a11y-mermaid-er = ER-диаграмма. Сущностей: { $entities }, связей: { $relations }.
 a11y-mermaid-pie = Круговая диаграмма, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Круговая диаграмма. { $list }.
 a11y-mermaid-journey = Путь пользователя, { $title }. Разделов: { $sections }, задач: { $tasks }.

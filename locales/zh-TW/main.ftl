@@ -648,6 +648,7 @@ a11y-mermaid-flowchart = 流程圖。節點：{ $nodes }，連線：{ $links }�
 a11y-mermaid-sequence = 循序圖。參與者：{ $participants }，訊息：{ $messages }。
 a11y-mermaid-state = 狀態圖。狀態：{ $states }，轉換：{ $transitions }。
 a11y-mermaid-class = 類別圖。類別：{ $classes }，關係：{ $relations }。
+a11y-mermaid-er = 實體關聯圖。實體：{ $entities }，關聯：{ $relations }。
 a11y-mermaid-pie = 圓餅圖，{ $title }。{ $list }。
 a11y-mermaid-pie-untitled = 圓餅圖。{ $list }。
 a11y-mermaid-journey = 使用者旅程，{ $title }。區段：{ $sections }，工作：{ $tasks }。

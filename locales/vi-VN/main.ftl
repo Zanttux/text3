@@ -648,6 +648,7 @@ a11y-mermaid-flowchart = Lưu đồ. Nút: { $nodes }, liên kết: { $links }.
 a11y-mermaid-sequence = Sơ đồ tuần tự. Thành phần tham gia: { $participants }, thông điệp: { $messages }.
 a11y-mermaid-state = Sơ đồ trạng thái. Trạng thái: { $states }, chuyển tiếp: { $transitions }.
 a11y-mermaid-class = Sơ đồ lớp. Lớp: { $classes }, quan hệ: { $relations }.
+a11y-mermaid-er = Sơ đồ thực thể quan hệ. Thực thể: { $entities }, quan hệ: { $relations }.
 a11y-mermaid-pie = Biểu đồ tròn, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Biểu đồ tròn. { $list }.
 a11y-mermaid-journey = Hành trình người dùng, { $title }. Phần: { $sections }, nhiệm vụ: { $tasks }.

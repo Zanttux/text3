@@ -648,6 +648,7 @@ a11y-mermaid-flowchart = 流程图。节点：{ $nodes }，连线：{ $links }�
 a11y-mermaid-sequence = 时序图。参与者：{ $participants }，消息：{ $messages }。
 a11y-mermaid-state = 状态图。状态：{ $states }，转换：{ $transitions }。
 a11y-mermaid-class = 类图。类：{ $classes }，关系：{ $relations }。
+a11y-mermaid-er = 实体关系图。实体：{ $entities }，关系：{ $relations }。
 a11y-mermaid-pie = 饼图，{ $title }。{ $list }。
 a11y-mermaid-pie-untitled = 饼图。{ $list }。
 a11y-mermaid-journey = 用户旅程，{ $title }。部分：{ $sections }，任务：{ $tasks }。

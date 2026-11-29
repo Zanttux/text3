@@ -678,6 +678,7 @@ a11y-mermaid-flowchart = Vuokaavio. Solmuja: { $nodes }, yhteyksiä: { $links }.
 a11y-mermaid-sequence = Sekvenssikaavio. Osallistujia: { $participants }, viestejä: { $messages }.
 a11y-mermaid-state = Tilakaavio. Tiloja: { $states }, siirtymiä: { $transitions }.
 a11y-mermaid-class = Luokkakaavio. Luokkia: { $classes }, suhteita: { $relations }.
+a11y-mermaid-er = ER-kaavio. Entiteettejä: { $entities }, suhteita: { $relations }.
 a11y-mermaid-pie = Ympyräkaavio, { $title }. { $list }.
 a11y-mermaid-pie-untitled = Ympyräkaavio. { $list }.
 a11y-mermaid-journey = Käyttäjäpolku, { $title }. Osioita: { $sections }, tehtäviä: { $tasks }.
