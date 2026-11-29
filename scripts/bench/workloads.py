@@ -18,6 +18,7 @@ Workloads (full set; --quick is the smaller CI set):
   find-100mb             find bar: count every "timeout", then a regex
   type-50mb              type 200 characters into the middle, one per frame
   scroll-50mb            move down one screen (40 lines) per frame, 200 times
+  type-1mb, type-10mb, scroll-1mb, scroll-10mb   the same at smaller sizes
 
 Peak memory: macOS and Linux from the child's rusage (os.wait4), Windows
 from GetProcessMemoryInfo (ctypes); null where neither works.
@@ -77,6 +78,11 @@ def workloads(quick):
         "find-100mb": ("find", 100 * MIB, {"QUERY": FIND_WORD, "REGEX": FIND_REGEX}),
         "type-50mb": ("type", 50 * MIB, {"STEPS": "200"}),
         "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "200"}),
+        # Smaller sizes, for word wrap (--setting word_wrap=true).
+        "type-1mb": ("type", 1 * MIB, {"STEPS": "200"}),
+        "type-10mb": ("type", 10 * MIB, {"STEPS": "200"}),
+        "scroll-1mb": ("scroll", 1 * MIB, {"STEPS": "200"}),
+        "scroll-10mb": ("scroll", 10 * MIB, {"STEPS": "200"}),
     }
 
 

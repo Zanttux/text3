@@ -308,6 +308,26 @@ impl Document {
         true
     }
 
+    /// The edits made since revision `since`, in order, each as the char
+    /// range it replaced (in the text as it was then) and the number of
+    /// chars it put there. `None` when those edits are no longer known
+    /// (see [`Self::map_since`]).
+    pub fn edits_since(&self, since: Revision) -> Option<Vec<(std::ops::Range<usize>, usize)>> {
+        if since == self.revision {
+            return Some(Vec::new());
+        }
+        let first = self.log.iter().position(|(r, _)| r.0 == since.0 + 1)?;
+        Some(
+            self.log
+                .iter()
+                .skip(first)
+                .flat_map(|(_, txs)| txs.iter())
+                .flat_map(|tx| tx.changes().iter())
+                .map(|c| (c.range.clone(), c.text.chars().count()))
+                .collect(),
+        )
+    }
+
     fn bump(&mut self) {
         self.revision = Revision(self.revision.0 + 1);
     }
@@ -342,6 +362,23 @@ mod tests {
             !other.map_since(start, &mut [0]),
             "another document's revision"
         );
+    }
+
+    #[test]
+    fn edits_since_lists_replaced_ranges_in_order() {
+        let mut doc = Document::from_saved_text("one\ntwo\n");
+        let start = doc.revision();
+        assert_eq!(doc.edits_since(start), Some(Vec::new()));
+        doc.apply(&Transaction::single(Change::replace(4..7, "zwei")))
+            .unwrap();
+        assert!(doc.undo());
+        assert_eq!(
+            doc.edits_since(start),
+            Some(vec![(4..7, 4), (4..8, 3)]),
+            "the edit, then its undo"
+        );
+        let other = Document::from_saved_text("x");
+        assert_eq!(other.edits_since(start), None);
     }
 
     #[test]
