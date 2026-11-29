@@ -85,6 +85,7 @@ pub enum MenuAction {
     CheckSpelling,
     NextSpellingError,
     PrevSpellingError,
+    Minimap,
     Outline,
     DistractionFree,
     GoToLine,
@@ -140,7 +141,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 130] = [
+    pub const ALL: [MenuAction; 131] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -219,6 +220,7 @@ impl MenuAction {
         Self::CheckSpelling,
         Self::NextSpellingError,
         Self::PrevSpellingError,
+        Self::Minimap,
         Self::Outline,
         Self::DistractionFree,
         Self::GoToLine,
@@ -354,6 +356,7 @@ impl MenuAction {
             Self::CheckSpelling => "view.check-spelling",
             Self::NextSpellingError => "edit.next-spelling-error",
             Self::PrevSpellingError => "edit.prev-spelling-error",
+            Self::Minimap => "view.minimap",
             Self::Outline => "view.outline",
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
@@ -496,6 +499,7 @@ impl MenuAction {
             Self::CheckSpelling => "view-check-spelling",
             Self::NextSpellingError => "edit-next-spelling-error",
             Self::PrevSpellingError => "edit-prev-spelling-error",
+            Self::Minimap => "view-minimap",
             Self::Outline => "view-outline",
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
@@ -695,6 +699,7 @@ impl MenuAction {
             | Self::PinTab
             | Self::UnpinTab
             | Self::WordWrap
+            | Self::Minimap
             | Self::About
             | Self::XmlValidate
             | Self::XmlFormat
@@ -931,6 +936,11 @@ const PANES_ITEMS: &[Item] = &[
     A(MenuAction::FocusNextPane),
     A(MenuAction::FocusPrevPane),
 ];
+const ZOOM_ITEMS: &[Item] = &[
+    A(MenuAction::ZoomIn),
+    A(MenuAction::ZoomOut),
+    A(MenuAction::ZoomReset),
+];
 const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::CommandPalette),
     Sep,
@@ -941,6 +951,7 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::CheckSpelling),
+    A(MenuAction::Minimap),
     A(MenuAction::Outline),
     A(MenuAction::DistractionFree),
     A(MenuAction::FolderSidebar),
@@ -953,9 +964,7 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::FocusNextRegion),
     A(MenuAction::FocusPrevRegion),
     Sep,
-    A(MenuAction::ZoomIn),
-    A(MenuAction::ZoomOut),
-    A(MenuAction::ZoomReset),
+    Sub("menu-zoom", ZOOM_ITEMS),
 ];
 const LINE_ITEMS: &[Item] = &[
     A(MenuAction::IndentLines),
@@ -1042,6 +1051,7 @@ impl MenuAction {
     pub fn check(self) -> Option<Check> {
         match self {
             Self::WordWrap
+            | Self::Minimap
             | Self::Outline
             | Self::FolderSidebar
             | Self::StructuredView
@@ -1439,6 +1449,7 @@ mod native {
             | MenuAction::PinTab
             | MenuAction::UnpinTab
             | MenuAction::WordWrap
+            | MenuAction::Minimap
             | MenuAction::About
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat
