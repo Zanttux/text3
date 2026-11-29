@@ -142,11 +142,12 @@ impl FindBar {
         let enter = |r: &egui::Response, ui: &egui::Ui| {
             r.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
         };
+        let field_w = bw::field_width(ui);
         ui.horizontal(|ui| {
             let field = egui::TextEdit::singleline(&mut self.query.pattern)
                 .id_salt("text3-find-query")
                 .hint_text(t("find-placeholder", None, None))
-                .desired_width(260.0);
+                .desired_width(field_w);
             let r = ui.add(field);
             bw::name_field(ui, &r, &t("find-placeholder", None, None));
             if std::mem::take(&mut self.focus_query) {
@@ -213,11 +214,14 @@ impl FindBar {
             } else {
                 status.text().to_owned()
             };
-            ui.label(status);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if bw::glyph_button(ui, "×", &t("find-close", None, None), Some(esc)).clicked() {
+                if bw::close_button(ui, &t("find-close", None, None), Some(esc)).clicked() {
                     event = Some(FindEvent::Close);
                 }
+                // The status elides rather than wrapping the bar.
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(status).truncate());
+                });
             });
             if matches!(event, Some(FindEvent::Prev | FindEvent::Next)) {
                 self.announcer.now();
@@ -230,7 +234,7 @@ impl FindBar {
                 let field = egui::TextEdit::singleline(&mut self.replacement)
                     .id_salt("text3-find-replace")
                     .hint_text(t("replace-placeholder", None, None))
-                    .desired_width(260.0);
+                    .desired_width(field_w);
                 let r = ui.add(field);
                 bw::name_field(ui, &r, &t("replace-placeholder", None, None));
                 if enter(&r, ui) {

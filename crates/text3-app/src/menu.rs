@@ -51,6 +51,8 @@ pub enum MenuAction {
     LowerCase,
     ToLf,
     ToCrLf,
+    LogFollow,
+    CompareIgnoreWhitespace,
     IndentDefault,
     IndentSpaces,
     IndentTabs,
@@ -116,7 +118,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 106] = [
+    pub const ALL: [MenuAction; 108] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -161,6 +163,8 @@ impl MenuAction {
         Self::LowerCase,
         Self::ToLf,
         Self::ToCrLf,
+        Self::LogFollow,
+        Self::CompareIgnoreWhitespace,
         Self::IndentDefault,
         Self::IndentSpaces,
         Self::IndentTabs,
@@ -272,6 +276,8 @@ impl MenuAction {
             Self::LowerCase => "tools.lower-case",
             Self::ToLf => "tools.to-lf",
             Self::ToCrLf => "tools.to-crlf",
+            Self::LogFollow => "view.log-follow",
+            Self::CompareIgnoreWhitespace => "view.compare-ignore-whitespace",
             Self::IndentDefault => "tools.indent-default",
             Self::IndentSpaces => "tools.indent-spaces",
             Self::IndentTabs => "tools.indent-tabs",
@@ -390,6 +396,8 @@ impl MenuAction {
             Self::LowerCase => "tools-lower-case",
             Self::ToLf => "tools-to-lf",
             Self::ToCrLf => "tools-to-crlf",
+            Self::LogFollow => "view-log-follow",
+            Self::CompareIgnoreWhitespace => "view-compare-ignore-whitespace",
             Self::IndentDefault => "tools-indent-default",
             Self::IndentSpaces => "tools-indent-spaces",
             Self::IndentTabs => "tools-indent-tabs",
@@ -544,6 +552,8 @@ impl MenuAction {
             | Self::LowerCase
             | Self::ToLf
             | Self::ToCrLf
+            | Self::LogFollow
+            | Self::CompareIgnoreWhitespace
             | Self::IndentDefault
             | Self::IndentSpaces
             | Self::IndentTabs
@@ -811,6 +821,8 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::Outline),
+    A(MenuAction::LogFollow),
+    A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
     Sep,
     Sub("menu-panes", PANES_ITEMS),
@@ -876,9 +888,12 @@ impl MenuAction {
     /// Whether the menus show this command with a checkmark.
     pub fn check(self) -> Option<Check> {
         match self {
-            Self::WordWrap | Self::Outline | Self::StructuredView | Self::PinTab => {
-                Some(Check::Toggle)
-            }
+            Self::WordWrap
+            | Self::Outline
+            | Self::StructuredView
+            | Self::PinTab
+            | Self::LogFollow
+            | Self::CompareIgnoreWhitespace => Some(Check::Toggle),
             Self::MarkdownSource
             | Self::MarkdownSplit
             | Self::MarkdownPreview
@@ -1218,6 +1233,8 @@ mod native {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf
+            | MenuAction::LogFollow
+            | MenuAction::CompareIgnoreWhitespace
             | MenuAction::IndentDefault
             | MenuAction::IndentSpaces
             | MenuAction::IndentTabs

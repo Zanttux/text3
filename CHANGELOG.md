@@ -4,6 +4,16 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Tool bars
+- The find bar, folder search, outline and the log, comparison and CSV
+  bars share one look (#193): the same height as the tabs, a line below,
+  fields that grow with the window, and one kind of close button with its
+  own name ("Close find", "Close folder search", "Close outline"). The log
+  filter's regular expression switch is the same ".*" toggle as in Find.
+  Escape in folder search or the outline returns to the document and
+  keeps the panel open. Follow Log and Ignore Whitespace in Comparison are
+  also in the View menu.
+
 ### Themes
 - The light and dark themes use neutral grays: a white document in light
   gray chrome, or near-black in dark gray, with the Text³ green as the

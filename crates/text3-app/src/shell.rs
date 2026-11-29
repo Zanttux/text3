@@ -1010,7 +1010,8 @@ impl Shell {
             | A::FocusNextRegion
             | A::FocusPrevRegion
             | A::About => true,
-            A::Find | A::GoToLine | A::CopyPath | A::Reveal => log,
+            A::Find | A::GoToLine | A::CopyPath | A::Reveal | A::LogFollow => log,
+            A::CompareIgnoreWhitespace => !log,
             _ => false,
         }
     }
@@ -2847,47 +2848,56 @@ impl Shell {
         let p = theme::palette(ui.ctx());
         let mut jump = None;
         let mut close = false;
+        let mut leave = false;
         let focus = &mut self.focus;
         let r = egui::Panel::left("outline")
             .resizable(true)
             .default_size(220.0)
-            .frame(
-                egui::Frame::NONE
-                    .fill(p.surface)
-                    .inner_margin(egui::Margin::same(8)),
-            )
+            .frame(egui::Frame::NONE.fill(p.surface))
             .show(ui, |ui| {
                 focus.edge(ui, Region::Outline, Edge::Head);
-                ui.horizontal(|ui| {
-                    ui.strong(title.trim_end_matches('…'));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .small_button("×")
-                            .on_hover_text(close_label.as_str())
-                            .clicked()
-                        {
-                            close = true;
-                        }
-                    });
-                });
-                ui.separator();
-                if outline.is_empty() {
-                    ui.colored_label(p.muted, empty);
-                }
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for (i, (level, text, line)) in outline.iter().enumerate() {
-                        ui.horizontal(|ui| {
-                            ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
-                            let r = ui.selectable_label(Some(i) == current, text);
-                            if Some(i) == current && self.outline_follow {
-                                r.scroll_to_me(None);
-                            }
-                            if r.clicked() {
-                                jump = Some(*line);
+                let panel = ui.max_rect();
+                // The title and × in the shared tool bar (#193).
+                crate::barwidgets::toolbar(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(title.trim_end_matches('…'));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if crate::barwidgets::close_button(ui, &close_label, None).clicked() {
+                                close = true;
                             }
                         });
-                    }
+                    });
                 });
+                // Escape in the outline goes back to the document; the
+                // outline stays open.
+                let focused_here = ui
+                    .memory(|m| m.focused())
+                    .and_then(|f| ui.ctx().read_response(f))
+                    .is_some_and(|r| panel.contains_rect(r.rect));
+                if focused_here && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    leave = true;
+                }
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::same(8))
+                    .show(ui, |ui| {
+                        if outline.is_empty() {
+                            ui.colored_label(p.muted, empty);
+                        }
+                        egui::ScrollArea::vertical().show(ui, |ui| {
+                            for (i, (level, text, line)) in outline.iter().enumerate() {
+                                ui.horizontal(|ui| {
+                                    ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
+                                    let r = ui.selectable_label(Some(i) == current, text);
+                                    if Some(i) == current && self.outline_follow {
+                                        r.scroll_to_me(None);
+                                    }
+                                    if r.clicked() {
+                                        jump = Some(*line);
+                                    }
+                                });
+                            }
+                        });
+                    });
                 focus.edge(ui, Region::Outline, Edge::Tail);
             });
         self.focus.now.layout.outline = true;
@@ -2898,6 +2908,9 @@ impl Shell {
         self.outline_follow = false;
         if close {
             self.outline_open = false;
+            self.focus_active();
+        }
+        if leave {
             self.focus_active();
         }
         if let Some(line) = jump {
@@ -3271,34 +3284,34 @@ impl Shell {
                 log.follow = false;
             }
         }
-        egui::Frame::NONE
-            .fill(p.surface)
-            .inner_margin(egui::Margin::symmetric(8, 6))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    // The name, line count and encoding are in the tab and
-                    // the status bar (#187).
-                    let r = ui.add(
-                        egui::TextEdit::singleline(&mut log.query)
-                            .id(log_filter_id())
-                            .hint_text(hint)
-                            .desired_width(220.0),
-                    );
-                    changed |= r.changed();
-                    changed |= ui.checkbox(&mut log.regex, regex_l).changed();
-                    if log.bad_pattern {
-                        ui.colored_label(p.error, bad_l);
-                    } else if let Some(m) = &matches {
-                        ui.colored_label(p.muted, m);
+        let field_w = crate::barwidgets::field_width(ui);
+        crate::barwidgets::toolbar(ui, |ui| {
+            ui.horizontal(|ui| {
+                // The name, line count and encoding are in the tab and
+                // the status bar (#187).
+                let r = ui.add(
+                    egui::TextEdit::singleline(&mut log.query)
+                        .id(log_filter_id())
+                        .hint_text(hint.as_str())
+                        .desired_width(field_w),
+                );
+                crate::barwidgets::name_field(ui, &r, &hint);
+                changed |= r.changed();
+                // The same ".*" toggle as Find (#193).
+                changed |= crate::barwidgets::toggle(ui, &mut log.regex, ".*", &regex_l).clicked();
+                if log.bad_pattern {
+                    ui.colored_label(p.error, bad_l);
+                } else if let Some(m) = &matches {
+                    ui.colored_label(p.muted, m);
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.checkbox(&mut log.follow, follow_l);
+                    if let Some(pr) = &progress {
+                        ui.colored_label(p.muted, pr);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.checkbox(&mut log.follow, follow_l);
-                        if let Some(pr) = &progress {
-                            ui.colored_label(p.muted, pr);
-                        }
-                    });
                 });
             });
+        });
         if changed {
             log.set_query();
         }
@@ -3438,71 +3451,57 @@ impl Shell {
         let ax_tr = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
         match data {
             Structured::Csv(table, read_only) => {
-                let bar = egui::Frame::NONE
-                    .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
-                        // Full width, like the other toolbars (#195).
-                        ui.set_min_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            let label = tr(l10n, "csv-delimiter", &[]);
-                            ui.label(&label);
-                            let names = [
-                                (',', "csv-delimiter-comma"),
-                                (';', "csv-delimiter-semicolon"),
-                                ('\t', "csv-delimiter-tab"),
-                                ('|', "csv-delimiter-pipe"),
-                            ];
-                            let current = names
-                                .iter()
-                                .find(|(c, _)| *c == table.delimiter)
-                                .map_or_else(
-                                    || table.delimiter.to_string(),
-                                    |(_, id)| tr(l10n, id, &[]),
-                                );
-                            let r = egui::ComboBox::from_id_salt(("csv-delimiter", id))
-                                .selected_text(&current)
-                                .show_ui(ui, |ui| {
-                                    for (c, name) in names {
-                                        if ui
-                                            .radio(table.delimiter == c, tr(l10n, name, &[]))
-                                            .clicked()
-                                        {
-                                            pick = Some(c);
-                                            ui.close();
-                                        }
-                                    }
-                                })
-                                .response;
-                            ui.ctx().accesskit_node_builder(r.id, |n| {
-                                n.set_label(label);
-                                n.set_value(current);
-                            });
-                            // The first row is shown as the header.
-                            let rows = table.rows.len().saturating_sub(1) as i64;
-                            ui.colored_label(
-                                p.muted,
-                                tr(l10n, "csv-rows", &[("count", rows.into())]),
+                crate::barwidgets::toolbar(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        let label = tr(l10n, "csv-delimiter", &[]);
+                        ui.label(&label);
+                        let names = [
+                            (',', "csv-delimiter-comma"),
+                            (';', "csv-delimiter-semicolon"),
+                            ('\t', "csv-delimiter-tab"),
+                            ('|', "csv-delimiter-pipe"),
+                        ];
+                        let current = names
+                            .iter()
+                            .find(|(c, _)| *c == table.delimiter)
+                            .map_or_else(
+                                || table.delimiter.to_string(),
+                                |(_, id)| tr(l10n, id, &[]),
                             );
-                            if let Some(line) = table.unterminated_quote {
-                                let msg =
-                                    tr(l10n, "csv-unterminated", &[("line", (line as i64).into())]);
-                                ui.colored_label(p.error, msg);
-                            }
-                            if table.truncated {
-                                ui.colored_label(p.muted, tr(l10n, "csv-truncated", &[]));
-                            }
-                            if *read_only {
-                                ui.colored_label(p.muted, tr(l10n, "csv-read-only", &[]));
-                            }
+                        let r = egui::ComboBox::from_id_salt(("csv-delimiter", id))
+                            .selected_text(&current)
+                            .show_ui(ui, |ui| {
+                                for (c, name) in names {
+                                    if ui
+                                        .radio(table.delimiter == c, tr(l10n, name, &[]))
+                                        .clicked()
+                                    {
+                                        pick = Some(c);
+                                        ui.close();
+                                    }
+                                }
+                            })
+                            .response;
+                        ui.ctx().accesskit_node_builder(r.id, |n| {
+                            n.set_label(label);
+                            n.set_value(current);
                         });
+                        // The first row is shown as the header.
+                        let rows = table.rows.len().saturating_sub(1) as i64;
+                        ui.colored_label(p.muted, tr(l10n, "csv-rows", &[("count", rows.into())]));
+                        if let Some(line) = table.unterminated_quote {
+                            let msg =
+                                tr(l10n, "csv-unterminated", &[("line", (line as i64).into())]);
+                            ui.colored_label(p.error, msg);
+                        }
+                        if table.truncated {
+                            ui.colored_label(p.muted, tr(l10n, "csv-truncated", &[]));
+                        }
+                        if *read_only {
+                            ui.colored_label(p.muted, tr(l10n, "csv-read-only", &[]));
+                        }
                     });
-                let r = bar.response.rect;
-                ui.painter().hline(
-                    r.x_range(),
-                    r.bottom() - 0.5,
-                    egui::Stroke::new(1.0, p.border),
-                );
+                });
                 let labels = crate::structured::GridLabels {
                     edit_cell: tr(l10n, "csv-edit-cell", &[]),
                     insert_row_below: tr(l10n, "csv-insert-row-below", &[]),
@@ -4139,14 +4138,11 @@ impl Shell {
         let mut ignore_ws = c.ignore_whitespace;
         // The names are in the tab and the change count in the status bar
         // (#187); closing is the tab's.
-        egui::Frame::NONE
-            .fill(p.surface)
-            .inner_margin(egui::Margin::symmetric(8, 6))
-            .show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.checkbox(&mut ignore_ws, self.t("compare-ignore-whitespace", &[]));
-                });
+        crate::barwidgets::toolbar(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut ignore_ws, self.t("compare-ignore-whitespace", &[]));
             });
+        });
         let labels = crate::diffview::Labels {
             to_left: self.t("compare-to-left", &[]),
             to_right: right_editable.then(|| self.t("compare-to-right", &[])),
@@ -5005,6 +5001,10 @@ impl Shell {
                 Self::data_kind(ed).is_some() && self.structured.contains(&id)
             }
             MenuAction::PinTab => self.ws.active().pinned,
+            MenuAction::LogFollow => self.logs.get(&id).is_some_and(|l| l.follow),
+            MenuAction::CompareIgnoreWhitespace => {
+                self.compares.get(&id).is_some_and(|c| c.ignore_whitespace)
+            }
             // Not Markdown: all three off (and disabled).
             MenuAction::MarkdownSource => markdown && md == MdMode::Source,
             MenuAction::MarkdownSplit => markdown && md == MdMode::Split,
@@ -5074,6 +5074,10 @@ impl Shell {
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
                 MenuAction::UnpinTab => self.ws.active().pinned,
+                MenuAction::LogFollow => self.active_log().is_some(),
+                MenuAction::CompareIgnoreWhitespace => {
+                    self.compares.contains_key(&self.ws.active().id)
+                }
                 _ => true,
             }
     }
@@ -5387,6 +5391,20 @@ impl Shell {
                     &[],
                 );
                 self.status = Some((msg, false));
+                return;
+            }
+            MenuAction::LogFollow => {
+                if let Some(l) = self.active_log_mut() {
+                    l.follow = !l.follow;
+                }
+                return;
+            }
+            MenuAction::CompareIgnoreWhitespace => {
+                let id = self.ws.active().id;
+                if let Some(c) = self.compares.get_mut(&id) {
+                    c.ignore_whitespace = !c.ignore_whitespace;
+                    c.revs = (Revision(u64::MAX), Revision(u64::MAX));
+                }
                 return;
             }
             MenuAction::IndentSettings => {
@@ -6925,16 +6943,17 @@ impl eframe::App for Shell {
                     .collect();
                 tr(l10n, id, &args)
             };
-            let frame = egui::Frame::NONE
-                .fill(p.surface)
-                .inner_margin(egui::Margin::symmetric(8, 6));
             let mut event = None;
             let focus = &mut self.focus;
-            let r = egui::Panel::top("find").frame(frame).show(ui, |ui| {
-                focus.edge(ui, Region::Find, Edge::Head);
-                event = self.find.show(ui, &t, current);
-                focus.edge(ui, Region::Find, Edge::Tail);
-            });
+            let r = egui::Panel::top("find")
+                .frame(egui::Frame::NONE)
+                .show(ui, |ui| {
+                    crate::barwidgets::toolbar(ui, |ui| {
+                        focus.edge(ui, Region::Find, Edge::Head);
+                        event = self.find.show(ui, &t, current);
+                        focus.edge(ui, Region::Find, Edge::Tail);
+                    });
+                });
             self.focus.now.layout.find = true;
             self.focus.now.rects.push((Region::Find, r.response.rect));
             if let Some(e) = event {
@@ -6959,11 +6978,7 @@ impl eframe::App for Shell {
             let r = egui::Panel::bottom("folder-search")
                 .resizable(true)
                 .default_size(240.0)
-                .frame(
-                    egui::Frame::NONE
-                        .fill(p.surface)
-                        .inner_margin(egui::Margin::same(8)),
-                )
+                .frame(egui::Frame::NONE.fill(p.surface))
                 .show(ui, |ui| {
                     focus.edge(ui, Region::Folder, Edge::Head);
                     event = self.folder.ui(ui, &t);
@@ -6973,6 +6988,7 @@ impl eframe::App for Shell {
             self.focus.now.rects.push((Region::Folder, r.response.rect));
             use crate::folderpanel::PanelEvent;
             match event {
+                Some(PanelEvent::Leave) => self.focus_active(),
                 Some(PanelEvent::Close) => {
                     self.folder.open = false;
                     self.focus_active();
