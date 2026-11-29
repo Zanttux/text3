@@ -82,6 +82,7 @@ pub enum MenuAction {
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
+    Minimap,
     Outline,
     DistractionFree,
     GoToLine,
@@ -137,7 +138,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 127] = [
+    pub const ALL: [MenuAction; 128] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -213,6 +214,7 @@ impl MenuAction {
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
+        Self::Minimap,
         Self::Outline,
         Self::DistractionFree,
         Self::GoToLine,
@@ -345,6 +347,7 @@ impl MenuAction {
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
+            Self::Minimap => "view.minimap",
             Self::Outline => "view.outline",
             Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
@@ -484,6 +487,7 @@ impl MenuAction {
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
+            Self::Minimap => "view-minimap",
             Self::Outline => "view-outline",
             Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
@@ -677,6 +681,7 @@ impl MenuAction {
             | Self::PinTab
             | Self::UnpinTab
             | Self::WordWrap
+            | Self::Minimap
             | Self::About
             | Self::XmlValidate
             | Self::XmlFormat
@@ -922,6 +927,7 @@ const VIEW_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
+    A(MenuAction::Minimap),
     A(MenuAction::Outline),
     A(MenuAction::DistractionFree),
     A(MenuAction::FolderSidebar),
@@ -1018,6 +1024,7 @@ impl MenuAction {
     pub fn check(self) -> Option<Check> {
         match self {
             Self::WordWrap
+            | Self::Minimap
             | Self::Outline
             | Self::FolderSidebar
             | Self::StructuredView
@@ -1411,6 +1418,7 @@ mod native {
             | MenuAction::PinTab
             | MenuAction::UnpinTab
             | MenuAction::WordWrap
+            | MenuAction::Minimap
             | MenuAction::About
             | MenuAction::XmlValidate
             | MenuAction::XmlFormat

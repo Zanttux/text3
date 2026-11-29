@@ -1922,6 +1922,9 @@ impl Shell {
                                         ui.checkbox(&mut s.word_wrap, l("settings-word-wrap"));
                                         ui.end_row();
                                         ui.label("");
+                                        ui.checkbox(&mut s.minimap, l("settings-minimap"));
+                                        ui.end_row();
+                                        ui.label("");
                                         ui.checkbox(&mut s.show_counts, l("settings-show-counts"));
                                         ui.end_row();
                                     });
@@ -5426,6 +5429,7 @@ impl Shell {
             menu,
             marks,
             gutter: self.focus_mode.is_none(),
+            minimap: self.settings.minimap && self.focus_mode.is_none(),
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -5677,6 +5681,7 @@ impl Shell {
         let (indent_tabs, indent_width) = self.indent_of(id);
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
+            MenuAction::Minimap => self.settings.minimap,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
@@ -6450,6 +6455,11 @@ impl Shell {
             MenuAction::Outline => {
                 self.outline_open = !self.outline_open;
                 self.outline_follow = true;
+                return;
+            }
+            MenuAction::Minimap => {
+                self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
                 return;
             }
             MenuAction::WordWrap => {

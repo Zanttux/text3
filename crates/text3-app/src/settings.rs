@@ -110,6 +110,8 @@ pub struct Settings {
     pub local_history: bool,
     /// Soft-wrap long lines to the window width.
     pub word_wrap: bool,
+    /// A minimap at the right edge of each editor pane.
+    pub minimap: bool,
     /// Editor font family; `None` uses the built-in monospace font.
     pub editor_font: Option<String>,
     /// A bundled or user colour theme (its id) replacing `theme`.
@@ -141,6 +143,7 @@ impl Default for Settings {
             last_update_check: 0,
             local_history: true,
             word_wrap: true,
+            minimap: false,
             editor_font: None,
             color_theme: None,
             show_counts: true,
@@ -200,6 +203,9 @@ impl Settings {
             self.show_counts,
             self.default_apps_asked
         ));
+        if self.minimap {
+            out.push_str("minimap=true\n");
+        }
         if let Some(f) = &self.editor_font {
             out.push_str(&format!("editor_font={f}\n"));
         }
@@ -260,6 +266,7 @@ impl Settings {
                 "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
+                "minimap" => s.minimap = v.parse().unwrap_or(false),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
@@ -416,6 +423,7 @@ mod tests {
             last_update_check: 1_764_000_000,
             local_history: false,
             word_wrap: false,
+            minimap: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),
             show_counts: false,
