@@ -4840,6 +4840,42 @@ impl Shell {
         }
     }
 
+    /// What the menus show for `action` this frame (#188).
+    fn item_state(&self, action: MenuAction) -> menu::ItemState {
+        let id = self.ws.active().id;
+        let ed = self.editor();
+        let markdown = Self::is_markdown(ed);
+        let md = self.md_modes.get(&id).copied().unwrap_or(MdMode::Source);
+        let checked = match action {
+            MenuAction::WordWrap => self.settings.word_wrap,
+            MenuAction::Outline => self.outline_open,
+            MenuAction::StructuredView => {
+                Self::data_kind(ed).is_some() && self.structured.contains(&id)
+            }
+            MenuAction::PinTab => self.ws.active().pinned,
+            // Not Markdown: all three off (and disabled).
+            MenuAction::MarkdownSource => markdown && md == MdMode::Source,
+            MenuAction::MarkdownSplit => markdown && md == MdMode::Split,
+            MenuAction::MarkdownPreview => markdown && md == MdMode::Preview,
+            // Mixed endings: neither is checked.
+            MenuAction::ToLf => matches!(ed.line_ending(), LineEnding::Lf | LineEnding::None),
+            MenuAction::ToCrLf => ed.line_ending() == LineEnding::CrLf,
+            _ => false,
+        };
+        let label_id = match action {
+            MenuAction::RecordMacro if ed.is_recording() => "menu-stop-macro",
+            MenuAction::RecordMacro => "menu-record-macro",
+            MenuAction::ToLf => "menu-line-ending-lf",
+            MenuAction::ToCrLf => "menu-line-ending-crlf",
+            a => a.label_id(),
+        };
+        menu::ItemState {
+            enabled: self.enabled(action),
+            checked,
+            label_id,
+        }
+    }
+
     fn enabled(&self, action: MenuAction) -> bool {
         let doc = self.editor().document();
         self.dialog.is_none()
@@ -4876,7 +4912,6 @@ impl Shell {
                     !self.macro_cmds.is_empty() && !self.editor().is_recording()
                 }
                 MenuAction::SaveMacro | MenuAction::PlaySavedMacro => !self.editor().is_recording(),
-                MenuAction::PinTab => !self.ws.active().pinned,
                 MenuAction::UnpinTab => self.ws.active().pinned,
                 _ => true,
             }
@@ -5016,8 +5051,10 @@ impl Shell {
                 return;
             }
             MenuAction::PinTab | MenuAction::UnpinTab => {
+                // Pin Tab toggles (the menus show it checked when pinned).
                 let i = self.ws.active_index();
-                self.ws.set_pinned(i, action == MenuAction::PinTab);
+                let pin = action == MenuAction::PinTab && !self.ws.active().pinned;
+                self.ws.set_pinned(i, pin);
                 return;
             }
             MenuAction::OpenLog => {
@@ -5119,7 +5156,16 @@ impl Shell {
             | MenuAction::LowerCase
             | MenuAction::ToLf
             | MenuAction::ToCrLf => {
-                self.run_tool(action);
+                // The line-ending radio item already checked does nothing.
+                let le = self.editor().line_ending();
+                let already = match action {
+                    MenuAction::ToLf => matches!(le, LineEnding::Lf | LineEnding::None),
+                    MenuAction::ToCrLf => le == LineEnding::CrLf,
+                    _ => false,
+                };
+                if !already {
+                    self.run_tool(action);
+                }
                 None
             }
             MenuAction::Settings => {
@@ -6494,8 +6540,8 @@ impl eframe::App for Shell {
                 .inner_margin(egui::Margin::symmetric(6, 2));
             egui::Panel::top("menu").frame(frame).show(ui, |ui| {
                 let label = |id: &str| self.t(id, &[]);
-                let enabled = |a| self.enabled(a);
-                if let Some(a) = menu::in_window(ui, &label, enabled, &self.settings.keymap) {
+                let state = |a| self.item_state(a);
+                if let Some(a) = menu::in_window(ui, &label, &state, &self.settings.keymap) {
                     actions.push(a);
                 }
             });
@@ -6505,7 +6551,7 @@ impl eframe::App for Shell {
         }
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
-            m.set_enabled(|a| self.enabled(a));
+            m.update(&|a| self.item_state(a), &|id: &str| self.t(id, &[]));
         }
         if let Some((region, entry)) = self.focus.pending.take() {
             self.focus.enter(&ctx, region, entry);
