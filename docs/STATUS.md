@@ -31,6 +31,66 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Minimap (roadmap Could): `view.rs` `minimap_blocks` (rows from the rope
+  through `Rows`, so folds and wrapping hold; ≤80 columns; tabs to the
+  next stop; colours from `CharSpan`s, text colour beyond them; test) and
+  `EditorView::minimap` (strip left of the floating scroll bar, text
+  clipped at its edge, wrap and content width minus/plus 81 px, mesh
+  cached by revision, first row, strip height, theme and spans; 3 px row
+  pitch with 2 px blocks, chosen from screenshots; 60 % opacity, 100 % and
+  a 2 px viewport border in high contrast; non-focusable click/drag
+  scrolls centred; hidden from AccessKit, test). `Settings::minimap`,
+  `MenuAction::Minimap` after Word Wrap. G2, release build, Apple M5,
+  3 runs, median ui_ms_p95 off → on: type-50mb 4.5 → 4.4 ms, scroll-50mb
+  1.8 → 2.4 ms (frame_ms_p95 17.0 both, the display rate);
+  `scripts/bench/workloads.py --setting key=value` added for this. G1
+  designer review: approve with changes, all done. Not checked on screen:
+  light, high contrast, 200 %.
+- Mermaid `journey` (roadmap, more diagram types): `mermaid::journey`
+  parser (title, sections, tasks with 1–5 scores and actors; caps 100
+  tasks / 20 sections; tests) and `draw_journey` (gridlines, accent line
+  and dots with canvas rings, cards with wrapped names, band colours from
+  `pie_colours`, text never on colour); summary messages with and
+  without title. Screenshot-checked (dark). G1 designer review: approve
+  with changes, all done (no legend; ER before gantt is next).
+- Mermaid `gantt` (roadmap, more diagram types): `mermaid::gantt` parser
+  (dateFormat YYYY-MM-DD only, sections, crit/active/done/milestone,
+  ids and `after`, d/w durations or end dates, civil date maths without a
+  dependency, 200 tasks / 10 years; inclusiveEndDates, hours, unknown
+  ids → source; tests) and `draw_gantt` (tick step chosen from measured
+  label widths: days, weeks, months, years; section bands and rules,
+  names cut at 35 % with the full name on hover, opaque bar colours
+  tested at 3:1 in every theme, hatching for done, dashed error border
+  for crit, no today line); summary messages. Screenshot-checked (dark).
+  G1 designer review: approve with changes, all done.
+- Mermaid `erDiagram` (roadmap, more diagram types): `mermaid::er`
+  parser (entities, aliases, attribute blocks with PK/FK/UK, the eight
+  cardinality ends, `--`/`..`, direction; caps as class diagrams; tests),
+  built as a `ClassDiagram` so the class layout places it; `draw_er`
+  (3-column attribute table, `er_end` crow's feet with the maximum at the
+  box and the minimum outside, canvas-filled circles, labels on the
+  canvas colour); summary message. Screenshot-checked (dark). G1 designer
+  review: approve with changes; not done: a straight final segment of at
+  least 20 px before the box (the shared layout routes edges).
+- Spell check slice 1 (roadmap Should): `text3_app::spell` (word rules,
+  Markdown skip ranges, personal dictionary `<config>/dictionary.txt`,
+  language matching, engines: NSSpellChecker through text3-platform shims,
+  Hunspell dictionaries via `spellbook` 0.4 (MPL-2.0, Linux only) loaded
+  on a background thread; tests incl. a Linux engine test that skips
+  without a dictionary), `shell/spelling.rs` (engine only after start-up
+  and only for a checked visible tab, visible lines ± 20 checked with a
+  4 ms budget per frame and a word cache, caret word hidden while typing,
+  suggestions computed only while a menu is open, Next/Previous with a
+  300 ms scan limit), wavy underline in `view.rs` (thicker in high
+  contrast), Settings › Editor › Spelling language. Edit › Spelling is a
+  submenu because Edit is at its 20-item cap (G1 asked for flat Edit
+  items). G1 designer review: approve with changes; done: engines, F7 /
+  Cmd+; shortcuts, strings, threading, underline, G2 (no engine until
+  shown); Windows COM engine and the warm-start measurement with a
+  Markdown file open are not done.
+- View › Zoom submenu (batch 3): the View menu reached 21 entries with
+  Minimap and Check Spelling (cap 20, #188); Zoom's three items became
+  one submenu (`ZOOM_ITEMS`, `menu-zoom` in 26 locales).
 - Folder sidebar (roadmap Should): `text3_app::foldertree` (one folder
   listed per expansion on a background thread, hidden and SKIP_DIRS left
   out, natural sort, 5,000 entries per folder with "… and N more", reveal,
