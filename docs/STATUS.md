@@ -31,6 +31,26 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Menus: checkmarks, radio groups, one-level submenus (#188, `menu.rs`
+  `Item`/`ItemState`, shell `item_state`). G1 designer review: approve
+  with changes; done: line endings are a radio group (current ending
+  checked, none when mixed, the checked one is a no-op), Record Macro
+  switches its label instead of a checkmark, Toggle Comment stays flat,
+  Tools order by use, submenus without ellipsis (egui/macOS arrow), check
+  column reserved per menu level with a transparent mark (no width jump),
+  AccessKit check/radio roles with state and has-popup on submenus,
+  Markdown radios off and disabled outside Markdown, native items touched
+  only when their state changes (cached; macOS flips a mark itself on
+  click, so that entry is refreshed). Deviation: Clear History stays as a
+  flat File item next to Local History… (the history panel has no clear
+  button, so removing it would hide it in the palette). Keyboard (Right
+  opens, Left/Escape back) and diagonal pointer movement come from egui
+  0.37; the diagonal move is tested. Idle CPU, macOS release, 15 s after
+  start: main 0.00-0.01 s, branch 0.00-0.01 s (2 runs each). Menu levels
+  capped by test: top level 20 (File), submenus 10. New strings: 15, 26
+  locales (machine translations D24). Not checked on screen: German and
+  Finnish widths (the check column is reserved, so no jump), Windows and
+  Linux menus.
 - Dialog buttons (#186, D33, `dialogbuttons.rs`). G1 designer review:
   approve with changes, all required ones done: backdrop click ignored
   (no `should_close`), Escape consumed, explicit default per dialog,

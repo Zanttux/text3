@@ -638,171 +638,322 @@ pub const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
     "file-reveal-other"
 };
 
-const FILE_ITEMS: &[Option<MenuAction>] = &[
-    Some(MenuAction::New),
-    Some(MenuAction::Open),
-    Some(MenuAction::OpenRecent),
-    Some(MenuAction::OpenLog),
-    None,
-    Some(MenuAction::Save),
-    Some(MenuAction::SaveAs),
-    Some(MenuAction::SaveAll),
-    Some(MenuAction::Revert),
-    Some(MenuAction::SaveWithEncoding),
-    Some(MenuAction::ReopenWithEncoding),
-    None,
-    Some(MenuAction::LocalHistory),
-    Some(MenuAction::ClearHistory),
-    None,
-    Some(MenuAction::CloseTab),
-    Some(MenuAction::CloseOthers),
-    Some(MenuAction::CloseAll),
-    Some(MenuAction::ReopenTab),
-    None,
-    Some(MenuAction::CopyPath),
-    Some(MenuAction::Reveal),
+/// A menu entry: a command, a separator, or a one-level submenu (#188).
+#[derive(Clone, Copy)]
+pub enum Item {
+    A(MenuAction),
+    Sep,
+    Sub(&'static str, &'static [Item]),
+}
+
+use Item::{A, Sep, Sub};
+
+const ENCODING_ITEMS: &[Item] = &[
+    A(MenuAction::SaveWithEncoding),
+    A(MenuAction::ReopenWithEncoding),
 ];
-const WINDOW_ITEMS: &[Option<MenuAction>] = &[
-    Some(MenuAction::NextTab),
-    Some(MenuAction::PrevTab),
-    Some(MenuAction::MoveTabLeft),
-    Some(MenuAction::MoveTabRight),
-    None,
-    Some(MenuAction::PinTab),
-    Some(MenuAction::UnpinTab),
+const FILE_ITEMS: &[Item] = &[
+    A(MenuAction::New),
+    A(MenuAction::Open),
+    A(MenuAction::OpenRecent),
+    A(MenuAction::OpenLog),
+    Sep,
+    A(MenuAction::Save),
+    A(MenuAction::SaveAs),
+    A(MenuAction::SaveAll),
+    A(MenuAction::Revert),
+    Sub("menu-encoding", ENCODING_ITEMS),
+    Sep,
+    A(MenuAction::LocalHistory),
+    // Flat, not a submenu: the history panel has no clear button.
+    A(MenuAction::ClearHistory),
+    Sep,
+    A(MenuAction::CloseTab),
+    A(MenuAction::CloseOthers),
+    A(MenuAction::CloseAll),
+    A(MenuAction::ReopenTab),
+    Sep,
+    A(MenuAction::CopyPath),
+    A(MenuAction::Reveal),
 ];
-const TOOLS_ITEMS: &[Option<MenuAction>] = &[
-    Some(MenuAction::CompareTabs),
-    Some(MenuAction::CompareSaved),
-    Some(MenuAction::CompareClipboard),
-    Some(MenuAction::CompareFile),
-    None,
-    Some(MenuAction::RecordMacro),
-    Some(MenuAction::PlayMacro),
-    Some(MenuAction::PlayMacroTimes),
-    Some(MenuAction::SaveMacro),
-    Some(MenuAction::PlaySavedMacro),
-    Some(MenuAction::DeleteSavedMacro),
-    None,
-    Some(MenuAction::JsonValidate),
-    Some(MenuAction::JsonFormat),
-    Some(MenuAction::JsonMinify),
-    Some(MenuAction::XmlValidate),
-    Some(MenuAction::XmlFormat),
-    Some(MenuAction::YamlValidate),
-    None,
-    Some(MenuAction::SortLines),
-    Some(MenuAction::SortLinesDesc),
-    Some(MenuAction::UniqueLines),
-    Some(MenuAction::TrimTrailing),
-    None,
-    Some(MenuAction::UpperCase),
-    Some(MenuAction::LowerCase),
-    None,
-    Some(MenuAction::ToLf),
-    Some(MenuAction::ToCrLf),
+const WINDOW_ITEMS: &[Item] = &[
+    A(MenuAction::NextTab),
+    A(MenuAction::PrevTab),
+    A(MenuAction::MoveTabLeft),
+    A(MenuAction::MoveTabRight),
+    Sep,
+    A(MenuAction::PinTab),
 ];
-const VIEW_ITEMS: &[Option<MenuAction>] = &[
-    Some(MenuAction::CommandPalette),
-    None,
-    Some(MenuAction::MarkdownSource),
-    Some(MenuAction::MarkdownSplit),
-    Some(MenuAction::MarkdownPreview),
-    Some(MenuAction::StructuredView),
-    None,
-    Some(MenuAction::Fold),
-    Some(MenuAction::Unfold),
-    Some(MenuAction::UnfoldAll),
-    Some(MenuAction::WordWrap),
-    Some(MenuAction::Outline),
-    None,
-    Some(MenuAction::SplitEditor),
-    Some(MenuAction::SplitDown),
-    Some(MenuAction::ClosePane),
-    Some(MenuAction::FocusNextPane),
-    Some(MenuAction::FocusPrevPane),
-    Some(MenuAction::FocusNextRegion),
-    Some(MenuAction::FocusPrevRegion),
-    None,
-    Some(MenuAction::ZoomIn),
-    Some(MenuAction::ZoomOut),
-    Some(MenuAction::ZoomReset),
+const FORMAT_ITEMS: &[Item] = &[
+    A(MenuAction::JsonValidate),
+    A(MenuAction::JsonFormat),
+    A(MenuAction::JsonMinify),
+    Sep,
+    A(MenuAction::XmlValidate),
+    A(MenuAction::XmlFormat),
+    Sep,
+    A(MenuAction::YamlValidate),
 ];
-const EDIT_ITEMS: &[Option<MenuAction>] = &[
-    Some(MenuAction::Undo),
-    Some(MenuAction::Redo),
-    None,
-    Some(MenuAction::Cut),
-    Some(MenuAction::Copy),
-    Some(MenuAction::Paste),
-    None,
-    Some(MenuAction::SelectAll),
-    None,
-    Some(MenuAction::Find),
-    Some(MenuAction::FindNext),
-    Some(MenuAction::FindPrev),
-    Some(MenuAction::Replace),
-    Some(MenuAction::FindInFolder),
-    None,
-    Some(MenuAction::GotoAnything),
-    Some(MenuAction::GoToLine),
-    Some(MenuAction::GoToHeading),
-    None,
-    Some(MenuAction::ToggleComment),
-    Some(MenuAction::IndentLines),
-    Some(MenuAction::OutdentLines),
-    Some(MenuAction::DuplicateLine),
-    Some(MenuAction::DeleteLine),
-    Some(MenuAction::MoveLineUp),
-    Some(MenuAction::MoveLineDown),
-    None,
-    Some(MenuAction::AddCursorAbove),
-    Some(MenuAction::AddCursorBelow),
-    Some(MenuAction::SelectNextOccurrence),
-    Some(MenuAction::SkipOccurrence),
+const CLEAN_ITEMS: &[Item] = &[
+    A(MenuAction::SortLines),
+    A(MenuAction::SortLinesDesc),
+    A(MenuAction::UniqueLines),
+    A(MenuAction::TrimTrailing),
 ];
+const CASE_ITEMS: &[Item] = &[A(MenuAction::UpperCase), A(MenuAction::LowerCase)];
+const LINE_ENDING_ITEMS: &[Item] = &[A(MenuAction::ToLf), A(MenuAction::ToCrLf)];
+const COMPARE_ITEMS: &[Item] = &[
+    A(MenuAction::CompareTabs),
+    A(MenuAction::CompareSaved),
+    A(MenuAction::CompareClipboard),
+    A(MenuAction::CompareFile),
+];
+const MACRO_ITEMS: &[Item] = &[
+    A(MenuAction::RecordMacro),
+    A(MenuAction::PlayMacro),
+    A(MenuAction::PlayMacroTimes),
+    Sep,
+    A(MenuAction::SaveMacro),
+    A(MenuAction::PlaySavedMacro),
+    A(MenuAction::DeleteSavedMacro),
+];
+const TOOLS_ITEMS: &[Item] = &[
+    Sub("menu-format", FORMAT_ITEMS),
+    Sub("menu-clean-lines", CLEAN_ITEMS),
+    Sub("menu-case", CASE_ITEMS),
+    Sub("menu-line-endings", LINE_ENDING_ITEMS),
+    Sep,
+    Sub("menu-compare", COMPARE_ITEMS),
+    Sub("menu-macros", MACRO_ITEMS),
+];
+const FOLDING_ITEMS: &[Item] = &[
+    A(MenuAction::Fold),
+    A(MenuAction::Unfold),
+    A(MenuAction::UnfoldAll),
+];
+const PANES_ITEMS: &[Item] = &[
+    A(MenuAction::SplitEditor),
+    A(MenuAction::SplitDown),
+    A(MenuAction::ClosePane),
+    Sep,
+    A(MenuAction::FocusNextPane),
+    A(MenuAction::FocusPrevPane),
+];
+const VIEW_ITEMS: &[Item] = &[
+    A(MenuAction::CommandPalette),
+    Sep,
+    A(MenuAction::MarkdownSource),
+    A(MenuAction::MarkdownSplit),
+    A(MenuAction::MarkdownPreview),
+    Sep,
+    A(MenuAction::StructuredView),
+    A(MenuAction::WordWrap),
+    A(MenuAction::Outline),
+    Sub("menu-folding", FOLDING_ITEMS),
+    Sep,
+    Sub("menu-panes", PANES_ITEMS),
+    A(MenuAction::FocusNextRegion),
+    A(MenuAction::FocusPrevRegion),
+    Sep,
+    A(MenuAction::ZoomIn),
+    A(MenuAction::ZoomOut),
+    A(MenuAction::ZoomReset),
+];
+const LINE_ITEMS: &[Item] = &[
+    A(MenuAction::IndentLines),
+    A(MenuAction::OutdentLines),
+    Sep,
+    A(MenuAction::DuplicateLine),
+    A(MenuAction::DeleteLine),
+    Sep,
+    A(MenuAction::MoveLineUp),
+    A(MenuAction::MoveLineDown),
+];
+const CURSOR_ITEMS: &[Item] = &[
+    A(MenuAction::AddCursorAbove),
+    A(MenuAction::AddCursorBelow),
+    Sep,
+    A(MenuAction::SelectNextOccurrence),
+    A(MenuAction::SkipOccurrence),
+];
+const EDIT_ITEMS: &[Item] = &[
+    A(MenuAction::Undo),
+    A(MenuAction::Redo),
+    Sep,
+    A(MenuAction::Cut),
+    A(MenuAction::Copy),
+    A(MenuAction::Paste),
+    Sep,
+    A(MenuAction::SelectAll),
+    Sep,
+    A(MenuAction::Find),
+    A(MenuAction::FindNext),
+    A(MenuAction::FindPrev),
+    A(MenuAction::Replace),
+    A(MenuAction::FindInFolder),
+    Sep,
+    A(MenuAction::GotoAnything),
+    A(MenuAction::GoToLine),
+    A(MenuAction::GoToHeading),
+    Sep,
+    A(MenuAction::ToggleComment),
+    Sub("menu-lines", LINE_ITEMS),
+    Sub("menu-cursors", CURSOR_ITEMS),
+];
+
+/// How a check item shows its state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Check {
+    /// On or off (Word Wrap).
+    Toggle,
+    /// One of a group (Markdown mode, line endings).
+    Radio,
+}
+
+impl MenuAction {
+    /// Whether the menus show this command with a checkmark.
+    pub fn check(self) -> Option<Check> {
+        match self {
+            Self::WordWrap | Self::Outline | Self::StructuredView | Self::PinTab => {
+                Some(Check::Toggle)
+            }
+            Self::MarkdownSource
+            | Self::MarkdownSplit
+            | Self::MarkdownPreview
+            | Self::ToLf
+            | Self::ToCrLf => Some(Check::Radio),
+            _ => None,
+        }
+    }
+}
+
+/// What the shell says about a command this frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ItemState {
+    pub enabled: bool,
+    /// For check items: whether the mark shows.
+    pub checked: bool,
+    /// The label's message id (changes for Record/Stop Recording Macro).
+    pub label_id: &'static str,
+}
+
+fn has_checks(items: &[Item]) -> bool {
+    items
+        .iter()
+        .any(|i| matches!(i, A(a) if a.check().is_some()))
+}
+
+/// The top-level menus in order, with their title ids. The File menu's
+/// tail depends on the build (store builds have no update check).
+fn top_level() -> Vec<(&'static str, Vec<Item>)> {
+    let mut file: Vec<Item> = FILE_ITEMS.to_vec();
+    file.extend([Sep, A(MenuAction::Settings)]);
+    if !text3_app::STORE {
+        file.push(A(MenuAction::CheckUpdates));
+    }
+    file.extend([Sep, A(MenuAction::Quit)]);
+    vec![
+        ("menu-file", file),
+        ("menu-edit", EDIT_ITEMS.to_vec()),
+        ("menu-view", VIEW_ITEMS.to_vec()),
+        ("menu-tools", TOOLS_ITEMS.to_vec()),
+        ("menu-window", WINDOW_ITEMS.to_vec()),
+        ("menu-help", vec![A(MenuAction::About)]),
+    ]
+}
+
+/// A label with a leading check column: the mark, or a transparent one of
+/// the same width, so labels line up and nothing moves when it appears.
+fn with_check(ui: &egui::Ui, text: &str, mark: Option<bool>) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::default();
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let color = ui.visuals().text_color();
+    if let Some(on) = mark {
+        let c = if on {
+            color
+        } else {
+            egui::Color32::TRANSPARENT
+        };
+        job.append("✓", 0.0, egui::TextFormat::simple(font.clone(), c));
+        job.append(" ", 0.0, egui::TextFormat::simple(font.clone(), color));
+    }
+    job.append(text, 0.0, egui::TextFormat::simple(font, color));
+    job
+}
+
+fn draw_items(
+    ui: &mut egui::Ui,
+    items: &[Item],
+    label: Label<'_>,
+    state: &dyn Fn(MenuAction) -> ItemState,
+    keymap: &Keymap,
+    chosen: &mut Option<MenuAction>,
+) {
+    let column = has_checks(items);
+    for item in items {
+        match *item {
+            Sep => {
+                ui.separator();
+            }
+            Sub(title, sub) => {
+                let text = label(title);
+                let button = egui::containers::menu::SubMenuButton::new(with_check(
+                    ui,
+                    &text,
+                    column.then_some(false),
+                ));
+                let (r, _) = button.ui(ui, |ui| {
+                    ui.set_min_width(200.0);
+                    draw_items(ui, sub, label, state, keymap, chosen);
+                });
+                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &text));
+                ui.ctx().accesskit_node_builder(r.id, |n| {
+                    n.set_has_popup(egui::accesskit::HasPopup::Menu);
+                });
+            }
+            A(action) => {
+                let st = state(action);
+                let text = label(st.label_id);
+                let mark = action
+                    .check()
+                    .map(|_| st.checked)
+                    .or(column.then_some(false));
+                let mut button = egui::Button::new(with_check(ui, &text, mark));
+                if let Some(s) = action.shortcut(keymap) {
+                    button = button.shortcut_text(ui.ctx().format_shortcut(&s));
+                }
+                let r = ui.add_enabled(st.enabled, button);
+                let (role, checked) = match action.check() {
+                    Some(Check::Toggle) => (egui::Role::MenuItemCheckBox, Some(st.checked)),
+                    Some(Check::Radio) => (egui::Role::MenuItemRadio, Some(st.checked)),
+                    None => (egui::Role::MenuItem, None),
+                };
+                r.widget_info(|| match checked {
+                    Some(c) => egui::WidgetInfo::selected(role, st.enabled, c, &text),
+                    None => egui::WidgetInfo::labeled(role, st.enabled, &text),
+                });
+                if r.clicked() {
+                    *chosen = Some(action);
+                    ui.close();
+                }
+            }
+        }
+    }
+}
 
 /// Draw the in-window menu bar. Returns the chosen action, if any.
 pub fn in_window(
     ui: &mut egui::Ui,
     label: Label<'_>,
-    enabled: impl Fn(MenuAction) -> bool,
+    state: &dyn Fn(MenuAction) -> ItemState,
     keymap: &Keymap,
 ) -> Option<MenuAction> {
     let mut chosen = None;
-    let ctx = ui.ctx().clone();
     egui::MenuBar::new().ui(ui, |ui| {
-        let mut file: Vec<Option<MenuAction>> = FILE_ITEMS.to_vec();
-        file.extend([None, Some(MenuAction::Settings)]);
-        // The store build has no update check (the App Store updates it).
-        if !text3_app::STORE {
-            file.push(Some(MenuAction::CheckUpdates));
-        }
-        file.extend([None, Some(MenuAction::Quit)]);
-        for (title, items) in [
-            ("menu-file", file.as_slice()),
-            ("menu-edit", EDIT_ITEMS),
-            ("menu-view", VIEW_ITEMS),
-            ("menu-tools", TOOLS_ITEMS),
-            ("menu-window", WINDOW_ITEMS),
-            ("menu-help", &[Some(MenuAction::About)]),
-        ] {
+        for (title, items) in top_level() {
             ui.menu_button(label(title), |ui| {
                 ui.set_min_width(220.0);
-                for item in items {
-                    let Some(action) = item else {
-                        ui.separator();
-                        continue;
-                    };
-                    let mut button = egui::Button::new(label(action.label_id()));
-                    if let Some(s) = action.shortcut(keymap) {
-                        button = button.shortcut_text(ctx.format_shortcut(&s));
-                    }
-                    if ui.add_enabled(enabled(*action), button).clicked() {
-                        chosen = Some(*action);
-                        ui.close();
-                    }
-                }
+                draw_items(ui, &items, label, state, keymap, &mut chosen);
             });
         }
     });
@@ -817,14 +968,39 @@ mod native {
     use std::sync::mpsc::{Receiver, channel};
 
     use muda::accelerator::{Key, KeyAccelerator, Modifiers, NamedKey};
-    use muda::{Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+    use std::cell::RefCell;
 
-    use super::{EDIT_ITEMS, FILE_ITEMS, Label, MenuAction, TOOLS_ITEMS, VIEW_ITEMS, WINDOW_ITEMS};
+    use muda::{CheckMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+
+    use super::{Item, ItemState, Label, MenuAction};
+
+    /// A command's native item, plain or with a checkmark.
+    enum Native {
+        Plain(MenuItem),
+        Check(CheckMenuItem),
+    }
+
+    impl Native {
+        fn set_key_accelerator(&self, a: Option<KeyAccelerator>) {
+            let _ = match self {
+                Self::Plain(i) => i.set_key_accelerator(a),
+                Self::Check(i) => i.set_key_accelerator(a),
+            };
+        }
+    }
+
+    struct Entry {
+        action: MenuAction,
+        item: Native,
+        /// What the item shows now: the menu is only touched when the
+        /// shell's state differs (no Objective-C calls on idle frames).
+        shown: RefCell<Option<ItemState>>,
+    }
 
     /// The macOS menu bar. Keep alive for the lifetime of the app.
     pub struct NativeMenu {
         _menu: Menu,
-        items: Vec<(MenuAction, MenuItem)>,
+        items: Vec<Entry>,
         rx: Receiver<MenuAction>,
     }
 
@@ -1021,79 +1197,101 @@ mod native {
             keymap: &super::Keymap,
             wake: impl Fn() + Send + Sync + 'static,
         ) -> Option<Self> {
-            let mut items = Vec::new();
-            let mut make = |action: MenuAction| {
-                let item = MenuItem::with_id(action.id(), label(action.label_id()), true, None);
-                let _ = item.set_key_accelerator(accelerator(action, keymap));
-                items.push((action, item.clone()));
-                item
+            let mut items: Vec<Entry> = Vec::new();
+            let mut make = |action: MenuAction| -> Box<dyn muda::IsMenuItem> {
+                let text = label(action.label_id());
+                let (item, boxed): (Native, Box<dyn muda::IsMenuItem>) = if action.check().is_some()
+                {
+                    let i = CheckMenuItem::with_id(action.id(), text, true, false, None);
+                    (Native::Check(i.clone()), Box::new(i))
+                } else {
+                    let i = MenuItem::with_id(action.id(), text, true, None);
+                    (Native::Plain(i.clone()), Box::new(i))
+                };
+                item.set_key_accelerator(accelerator(action, keymap));
+                items.push(Entry {
+                    action,
+                    item,
+                    shown: RefCell::new(None),
+                });
+                boxed
             };
-            let section = |list: &[Option<MenuAction>],
-                           make: &mut dyn FnMut(MenuAction) -> MenuItem| {
+            fn section(
+                list: &[Item],
+                label: Label<'_>,
+                make: &mut dyn FnMut(MenuAction) -> Box<dyn muda::IsMenuItem>,
+            ) -> Vec<Box<dyn muda::IsMenuItem>> {
                 list.iter()
-                    .map(|i| -> Box<dyn muda::IsMenuItem> {
-                        match i {
-                            Some(a) => Box::new(make(*a)),
-                            None => Box::new(PredefinedMenuItem::separator()),
-                        }
+                    .filter_map(|i| -> Option<Box<dyn muda::IsMenuItem>> {
+                        Some(match i {
+                            Item::A(a) => make(*a),
+                            Item::Sep => Box::new(PredefinedMenuItem::separator()),
+                            Item::Sub(title, sub) => {
+                                let children = section(sub, label, make);
+                                let refs: Vec<&dyn muda::IsMenuItem> =
+                                    children.iter().map(|b| b.as_ref()).collect();
+                                Box::new(Submenu::with_items(label(title), true, &refs).ok()?)
+                            }
+                        })
                     })
-                    .collect::<Vec<_>>()
-            };
+                    .collect()
+            }
+            let mut make_one = |a: MenuAction| make(a);
 
             let hide = label("app-hide");
             let hide_others = label("app-hide-others");
             let show_all = label("app-show-all");
-            let quit = make(MenuAction::Quit);
-            let settings = make(MenuAction::Settings);
-            let updates = make(MenuAction::CheckUpdates);
-            let about = make(MenuAction::About);
-            let app = Submenu::with_items(
-                "Text³",
-                true,
-                &[
-                    &about,
-                    &PredefinedMenuItem::separator(),
-                    &settings,
-                    &updates,
-                    &PredefinedMenuItem::separator(),
-                    &PredefinedMenuItem::hide(Some(&hide)),
-                    &PredefinedMenuItem::hide_others(Some(&hide_others)),
-                    &PredefinedMenuItem::show_all(Some(&show_all)),
-                    &PredefinedMenuItem::separator(),
-                    &quit,
-                ],
-            )
-            .ok()?;
+            let about = make_one(MenuAction::About);
+            let settings = make_one(MenuAction::Settings);
             // The store build has no update check (the App Store updates it).
-            if text3_app::STORE {
-                let _ = app.remove(&updates);
+            let updates = (!text3_app::STORE).then(|| make_one(MenuAction::CheckUpdates));
+            let quit = make_one(MenuAction::Quit);
+            let sep = || PredefinedMenuItem::separator();
+            let (s1, s2, s3) = (sep(), sep(), sep());
+            let hide_item = PredefinedMenuItem::hide(Some(&hide));
+            let hide_others_item = PredefinedMenuItem::hide_others(Some(&hide_others));
+            let show_all_item = PredefinedMenuItem::show_all(Some(&show_all));
+            let mut app_refs: Vec<&dyn muda::IsMenuItem> =
+                vec![about.as_ref(), &s1, settings.as_ref()];
+            if let Some(u) = &updates {
+                app_refs.push(u.as_ref());
             }
-            let file_items = section(FILE_ITEMS, &mut make);
-            let file_refs: Vec<&dyn muda::IsMenuItem> =
-                file_items.iter().map(|b| b.as_ref()).collect();
-            let file = Submenu::with_items(label("menu-file"), true, &file_refs).ok()?;
-            let edit_items = section(EDIT_ITEMS, &mut make);
-            let edit_refs: Vec<&dyn muda::IsMenuItem> =
-                edit_items.iter().map(|b| b.as_ref()).collect();
-            let edit = Submenu::with_items(label("menu-edit"), true, &edit_refs).ok()?;
-            let view_items = section(VIEW_ITEMS, &mut make);
-            let view_refs: Vec<&dyn muda::IsMenuItem> =
-                view_items.iter().map(|b| b.as_ref()).collect();
-            let view = Submenu::with_items(label("menu-view"), true, &view_refs).ok()?;
-            let tools_items = section(TOOLS_ITEMS, &mut make);
-            let tools_refs: Vec<&dyn muda::IsMenuItem> =
-                tools_items.iter().map(|b| b.as_ref()).collect();
-            let tools = Submenu::with_items(label("menu-tools"), true, &tools_refs).ok()?;
+            app_refs.extend([
+                &s2 as &dyn muda::IsMenuItem,
+                &hide_item,
+                &hide_others_item,
+                &show_all_item,
+                &s3,
+                quit.as_ref(),
+            ]);
+            let app = Submenu::with_items("Text³", true, &app_refs).ok()?;
             let minimize = label("window-minimize");
             let zoom = label("window-zoom");
-            let mut window_items = section(WINDOW_ITEMS, &mut make);
-            window_items.push(Box::new(PredefinedMenuItem::separator()));
-            window_items.push(Box::new(PredefinedMenuItem::minimize(Some(&minimize))));
-            window_items.push(Box::new(PredefinedMenuItem::maximize(Some(&zoom))));
-            let window_refs: Vec<&dyn muda::IsMenuItem> =
-                window_items.iter().map(|b| b.as_ref()).collect();
-            let window = Submenu::with_items(label("menu-window"), true, &window_refs).ok()?;
-            let menu = Menu::with_items(&[&app, &file, &edit, &view, &tools, &window]).ok()?;
+            let mut menus: Vec<Submenu> = Vec::new();
+            for (title, list) in super::top_level() {
+                // File's settings, update and quit items live in the app menu.
+                if title == "menu-help" {
+                    continue;
+                }
+                let list: Vec<Item> = if title == "menu-file" {
+                    super::FILE_ITEMS.to_vec()
+                } else {
+                    list
+                };
+                let mut children = section(&list, label, &mut make_one);
+                if title == "menu-window" {
+                    children.push(Box::new(PredefinedMenuItem::separator()));
+                    children.push(Box::new(PredefinedMenuItem::minimize(Some(&minimize))));
+                    children.push(Box::new(PredefinedMenuItem::maximize(Some(&zoom))));
+                }
+                let refs: Vec<&dyn muda::IsMenuItem> =
+                    children.iter().map(|b| b.as_ref()).collect();
+                menus.push(Submenu::with_items(label(title), true, &refs).ok()?);
+            }
+            let window = menus.last()?.clone();
+            let mut top: Vec<&dyn muda::IsMenuItem> = vec![&app];
+            top.extend(menus.iter().map(|m| m as &dyn muda::IsMenuItem));
+            let menu = Menu::with_items(&top).ok()?;
             menu.init_for_nsapp();
             window.set_as_windows_menu_for_nsapp();
 
@@ -1113,27 +1311,58 @@ mod native {
 
         /// Apply a (changed) keymap to the menu items' shortcuts.
         pub fn apply_keymap(&self, keymap: &super::Keymap) {
-            for (action, item) in &self.items {
-                let _ = item.set_key_accelerator(accelerator(*action, keymap));
+            for e in &self.items {
+                e.item.set_key_accelerator(accelerator(e.action, keymap));
             }
         }
 
         /// Remove all shortcuts (while the user records a new one).
         pub fn clear_shortcuts(&self) {
-            for (_, item) in &self.items {
-                let _ = item.set_key_accelerator(None);
+            for e in &self.items {
+                e.item.set_key_accelerator(None);
             }
         }
 
         pub fn poll(&self) -> Vec<MenuAction> {
-            self.rx.try_iter().collect()
+            let chosen: Vec<MenuAction> = self.rx.try_iter().collect();
+            // macOS flips a check item's mark itself when it is chosen;
+            // forget what it shows so the next update sets the real state.
+            for e in &self.items {
+                if chosen.contains(&e.action) {
+                    e.shown.replace(None);
+                }
+            }
+            chosen
         }
 
-        pub fn set_enabled(&self, enabled: impl Fn(MenuAction) -> bool) {
-            for (action, item) in &self.items {
-                let want = enabled(*action);
-                if item.is_enabled() != want {
-                    item.set_enabled(want);
+        /// Bring the items in line with the shell's state, touching only
+        /// those that changed.
+        pub fn update(&self, state: &dyn Fn(MenuAction) -> ItemState, label: Label<'_>) {
+            for e in &self.items {
+                let want = state(e.action);
+                if e.shown.borrow().as_ref() == Some(&want) {
+                    continue;
+                }
+                let before = e.shown.replace(Some(want.clone()));
+                let text_changed = before
+                    .as_ref()
+                    .map_or(want.label_id != e.action.label_id(), |b| {
+                        b.label_id != want.label_id
+                    });
+                match &e.item {
+                    Native::Plain(i) => {
+                        i.set_enabled(want.enabled);
+                        if text_changed {
+                            i.set_text(label(want.label_id));
+                        }
+                    }
+                    Native::Check(i) => {
+                        i.set_enabled(want.enabled);
+                        i.set_checked(want.checked);
+                        if text_changed {
+                            i.set_text(label(want.label_id));
+                        }
+                    }
                 }
             }
         }
@@ -1143,6 +1372,47 @@ mod native {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn walk(items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
+        // Menus are at most two levels: top level and one submenu (#188).
+        assert!(depth <= 1, "submenu inside a submenu");
+        let entries = items.iter().filter(|i| !matches!(i, Item::Sep)).count();
+        // Top level at most 20 (File with Settings, Updates and Quit),
+        // submenus at most 10.
+        let max = if depth == 0 { 20 } else { 10 };
+        assert!(entries <= max, "{entries} entries in one menu level");
+        for i in items {
+            match i {
+                Item::A(a) => out.push(*a),
+                Item::Sub(_, sub) => walk(sub, depth + 1, out),
+                Item::Sep => {}
+            }
+        }
+    }
+
+    #[test]
+    fn menus_are_short_one_level_deep_and_complete() {
+        let mut seen = Vec::new();
+        for (_, items) in top_level() {
+            walk(&items, 0, &mut seen);
+        }
+        let mut sorted: Vec<&str> = seen.iter().map(|a| a.id()).collect();
+        sorted.sort_unstable();
+        let n = sorted.len();
+        sorted.dedup();
+        assert_eq!(n, sorted.len(), "a command appears twice");
+        // Merged into Pin Tab (a check item); still in the palette.
+        assert!(!seen.contains(&MenuAction::UnpinTab));
+        for a in [
+            MenuAction::ClearHistory,
+            MenuAction::ToLf,
+            MenuAction::RecordMacro,
+            MenuAction::SaveWithEncoding,
+            MenuAction::ToggleComment,
+        ] {
+            assert!(seen.contains(&a), "{a:?} missing from the menus");
+        }
+    }
     use text3_app::keymap::{Keymap, Preset};
 
     #[test]
@@ -1234,5 +1504,128 @@ mod tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod in_window_tests {
+    use super::*;
+    use egui::accesskit::{HasPopup, Node, Role, Toggled};
+    use egui::{Event, PointerButton, Pos2};
+
+    struct Bar {
+        ctx: egui::Context,
+        time: f64,
+        keymap: Keymap,
+    }
+
+    fn state(a: MenuAction) -> ItemState {
+        ItemState {
+            enabled: true,
+            checked: matches!(a, MenuAction::WordWrap | MenuAction::MarkdownSplit),
+            label_id: a.label_id(),
+        }
+    }
+
+    impl Bar {
+        fn new() -> Self {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            Self {
+                ctx,
+                time: 0.0,
+                keymap: Keymap::default(),
+            }
+        }
+
+        fn frame(&mut self, events: Vec<Event>) -> Vec<(egui::accesskit::NodeId, Node)> {
+            self.time += 0.1;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    Pos2::ZERO,
+                    egui::vec2(1000.0, 800.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let keymap = &self.keymap;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                let label = |id: &str| id.to_owned();
+                in_window(ui, &label, &state, keymap);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap().nodes
+        }
+
+        fn click(&mut self, at: Pos2) -> Vec<(egui::accesskit::NodeId, Node)> {
+            self.frame(vec![Event::PointerMoved(at)]);
+            self.frame(vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.frame(vec![Event::PointerButton {
+                pos: at,
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.frame(Vec::new())
+        }
+    }
+
+    fn find<'a>(nodes: &'a [(egui::accesskit::NodeId, Node)], label: &str) -> &'a Node {
+        nodes
+            .iter()
+            .map(|(_, n)| n)
+            .find(|n| n.label().is_some_and(|l| l.ends_with(label)))
+            .unwrap_or_else(|| panic!("no menu node {label}"))
+    }
+
+    fn center(n: &Node) -> Pos2 {
+        let b = n.bounds().unwrap();
+        Pos2::new(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    }
+
+    /// Check and radio items carry their state, submenus say they open a
+    /// menu, and a submenu stays open while the pointer crosses the item
+    /// below its title on the way to it (#188).
+    #[test]
+    fn view_menu_states_and_submenu() {
+        let mut bar = Bar::new();
+        let nodes = bar.frame(Vec::new());
+        let nodes = bar.click(center(find(&nodes, "menu-view")));
+        let wrap = find(&nodes, "view-word-wrap");
+        assert_eq!(wrap.role(), Role::MenuItemCheckBox);
+        assert_eq!(wrap.toggled(), Some(Toggled::True));
+        let outline = find(&nodes, "view-outline");
+        assert_eq!(outline.toggled(), Some(Toggled::False));
+        let split = find(&nodes, "view-markdown-split");
+        assert_eq!(split.role(), Role::MenuItemRadio);
+        assert_eq!(split.toggled(), Some(Toggled::True));
+        let folding = find(&nodes, "menu-folding");
+        assert_eq!(folding.has_popup(), Some(HasPopup::Menu));
+        // Hover the submenu title: the submenu opens.
+        let title = folding.bounds().unwrap();
+        let start = Pos2::new(title.x1 as f32 - 4.0, ((title.y0 + title.y1) / 2.0) as f32);
+        bar.frame(vec![Event::PointerMoved(start)]);
+        let nodes = bar.frame(Vec::new());
+        let unfold_all = find(&nodes, "view-unfold-all");
+        // Move diagonally down-right towards the submenu, over the next
+        // item of the parent menu.
+        let target = center(unfold_all);
+        let mut last = Vec::new();
+        for step in 1..=4 {
+            let t = step as f32 / 4.0;
+            let p = start + (target - start) * t;
+            last = bar.frame(vec![Event::PointerMoved(p)]);
+        }
+        assert!(
+            last.iter()
+                .any(|(_, n)| n.label().is_some_and(|l| l.ends_with("view-unfold-all"))),
+            "the submenu closed on the way to it"
+        );
     }
 }
