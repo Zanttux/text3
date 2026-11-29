@@ -1,0 +1,20 @@
+# Change fragments
+
+Each pull request adds one file here instead of editing the top of
+CHANGELOG.md and docs/STATUS.md (parallel pull requests then never
+conflict there). `scripts/collate-changes.py` moves the fragments into
+those files and deletes them; run it in its own pull request.
+
+A fragment `changelog.d/<slug>.md`:
+
+```
+### Section name
+- The CHANGELOG.md entry, in user words.
+
+## Status
+- The docs/STATUS.md "Done" entry (implementation notes, G1 review).
+```
+
+The part before `## Status` goes under `## [Unreleased]` in CHANGELOG.md
+(merged into an existing `### Section name` there); the part after it
+goes at the top of `## Done` in docs/STATUS.md.
