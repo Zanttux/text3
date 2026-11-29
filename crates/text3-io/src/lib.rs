@@ -20,6 +20,6 @@ pub use encoding::{
     guess_head, is_confident,
 };
 pub use file::{
-    Fingerprint, LoadError, Loaded, SaveError, SaveMode, load, load_as, load_with_bytes, save,
-    write_atomic,
+    Fingerprint, LoadError, LoadInfo, Loaded, SaveError, SaveMode, load, load_as, load_into,
+    load_with_bytes, save, write_atomic,
 };

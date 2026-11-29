@@ -25,23 +25,25 @@ Not measured on this machine (not installed): Sublime Text, Zed, BBEdit.
 
 Machine load average at the end of the run: 6.4. Window time is not the same as the file's text being drawn: it is the one point that can be measured the same way for every app. TextEdit is part of macOS, so its libraries are already loaded and shared, which keeps its size and memory small.
 
-## Large files (2026-11-28)
+## Large files (2026-11-29)
 
-Apple M5, 24 GB, macOS-27.2.1-arm64-arm-64bit-Mach-O. Commit `0444bfd`. Method: `scripts/bench/workloads.py` (#206): the release build runs each workload itself, through the window's own code (File › Open, File › Open Log, the find bar, the log viewer's filter field, text and key events delivered to the editor as keyboard input), after its first frame is on screen, then writes the times and exits (`TEXT3_BENCH`, crates/text3-app/src/benchprobe.rs). 5 runs per workload, a fresh scratch profile each run, medians shown. Files are generated ASCII log lines (fixed generator, about 79 bytes per line). *Shown* is from the open command to the start of the frame after the first one showing the file, i.e. until that frame is on screen. Peak memory is the largest resident size of the whole process (start-up included), from the operating system.
+Apple M5, 24 GB, macOS-27.2.1-arm64-arm-64bit-Mach-O. Commit `750e4bd` plus #220 (streamed file loading). Method: `scripts/bench/workloads.py` (#206): the release build runs each workload itself, through the window's own code (File › Open, File › Open Log, the find bar, the log viewer's filter field, text and key events delivered to the editor as keyboard input), after its first frame is on screen, then writes the times and exits (`TEXT3_BENCH`, crates/text3-app/src/benchprobe.rs). 5 runs per workload, a fresh scratch profile each run, medians shown. Files are generated ASCII log lines (fixed generator, about 79 bytes per line). *Shown* is from the open command to the start of the frame after the first one showing the file, i.e. until that frame is on screen. Peak memory is the largest resident size of the whole process (start-up included), from the operating system.
 
 | Workload | Result | Peak memory |
 |---|---|---|
-| Open 10 MB (editor tab) | shown 59 ms | 139 MiB |
-| Open 100 MB (editor tab) | shown 192 ms | 420 MiB |
-| Open 300 MB (from 256 MB: log viewer) | shown 38 ms, indexed 145 ms | 172 MiB |
-| Log viewer, 1 GiB (13,619,950 lines) | indexed 413 ms; filter `ERROR` 967 ms (256,981 lines); regex 967 ms (25,070 lines) | 276 MiB |
-| Find in 100 MB: count every `timeout` | 60 ms (32,441 matches); regex 53 ms | 627 MiB |
-| Typing into the middle of 50 MB, one character per frame | app 4.2 ms / p95 5.3 ms; on screen 17 ms / p95 17 ms | 371 MiB |
-| Scrolling 50 MB, one screen (40 lines) per frame | app 0.4 ms / p95 0.4 ms; on screen 17 ms / p95 17 ms | 269 MiB |
+| Open 10 MB (editor tab) | shown 61 ms | 119 MiB |
+| Open 100 MB (editor tab) | shown 178 ms | 221 MiB |
+| Open 300 MB (from 256 MB: log viewer) | shown 39 ms, indexed 132 ms | 176 MiB |
+| Log viewer, 1 GiB (13,619,950 lines) | indexed 363 ms; filter `ERROR` 967 ms (256,981 lines); regex 983 ms (25,070 lines) | 267 MiB |
+| Find in 100 MB: count every `timeout` | 54 ms (32,441 matches); regex 53 ms | 227 MiB |
+| Typing into the middle of 50 MB, one character per frame | app 4.1 ms / p95 4.6 ms; on screen 17 ms / p95 17 ms | 271 MiB |
+| Scrolling 50 MB, one screen (40 lines) per frame | app 1.5 ms / p95 2.6 ms; on screen 17 ms / p95 17 ms | 170 MiB |
 
 Typing and scrolling: *app* is the time from the frame's input to the end of Text³'s own work for that frame (before painting); *on screen* is from one frame's input to the next frame's, which includes painting and waiting for the display (60 Hz here, so 16.7 ms is the floor). Per-frame median and p95 within a run, then the median over runs. Scrolling moves the caret down 40 lines per frame with the Down key (the editor has no Page Down yet).
 
 Measured on commit 0444bfd plus the perf/workloads branch (benchmark driver and the faster line-ending check). type-50mb with 0444bfd's line-ending check, same machine, 5 runs: ui_ms_p95 median 29.7 ms, frame_ms_p95 30.2 ms, peak RSS 422 MiB.
+
+Streamed loading (#220): the editor builds its rope while the file is read instead of reading the whole file, copying it into a string and then building the rope from that. Before, same machine and set (commit `750e4bd`): open 100 MB peaked at 420 MiB and find in 100 MB at 627 MiB. The Linux and Windows rows below predate #220.
 
 CI runs a smaller set (`--quick`: 200 MB log, 50 MB find, 100 typed characters and scroll steps, 3 runs) on Linux under Xvfb, Windows and macOS, and fails when a median exceeds `bench/budgets.json`. Hosted runners paint in software, so their *on screen* times are not comparable with these. On the Windows runner (Direct3D's software adapter, about 200 ms per frame) the end of a find or filter is noticed a frame later, so it has its own looser limits (`workloads_by_os`).
 
@@ -53,7 +55,7 @@ The same full set on each system, medians in ms (memory in MiB).
 |---|---|---|---|---|---|
 | Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa) (commit `c97bee1`) | 201 | 446 / 973 | 40 | 0.4 | 367 |
 | Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on (commit `303212b`) | 671 | 1,298 / 1,900 | 71 | 1.2 | 269 |
-| Apple M5, 24 GB, macOS-27.2.1 (commit `0444bfd`) | 192 | 413 / 967 | 60 | 5.3 | 420 |
+| Apple M5, 24 GB, macOS-27.2.1 (commit `750e4bd` plus #220) | 178 | 363 / 967 | 54 | 4.6 | 221 |
 
 Windows: In this VM, reading a 100 MB file takes about 50 ms but allocating and touching 400 MB of memory takes about 280 ms (page faults through the hypervisor), and open-100mb varied from 386 to 1090 ms between runs; a run with a Defender exclusion for the test folder was no faster. Opening 100 MB is therefore dominated by the VM's memory cost here and is over the local budget (670 vs 600 ms); native Windows hardware is expected to be faster.
 

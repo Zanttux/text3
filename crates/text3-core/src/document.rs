@@ -128,8 +128,13 @@ impl Document {
 
     /// A document whose content matches a file just loaded from disk.
     pub fn from_saved_text(text: &str) -> Self {
+        Self::from_saved_rope(Rope::from_str(text))
+    }
+
+    /// [`Self::from_saved_text`] for a rope built while the file was read.
+    pub fn from_saved_rope(rope: Rope) -> Self {
         let mut doc = Self::new();
-        doc.rope = Rope::from_str(text);
+        doc.rope = rope;
         doc
     }
 
