@@ -460,6 +460,18 @@ status-saved-all = { $count ->
    *[other] Au fost salvate { $count } de fișiere.
     }
 edit-toggle-comment = Comută comentariul de linie
+menu-markdown = Markdown
+edit-md-bold = Aldin
+edit-md-italic = Cursiv
+edit-md-code = Cod în text
+edit-md-link = Link
+edit-md-heading = Titlu
+edit-md-bullet = Listă cu marcatori
+edit-md-numbered = Listă numerotată
+edit-md-task = Listă de sarcini
+edit-md-quote = Citat
+md-heading-level = Titlu de nivel { $level }.
+md-heading-removed = Titlu eliminat.
 edit-indent = Indentează liniile
 edit-outdent = Anulează indentarea liniilor
 comment-unsupported = Acest tip de fișier nu are comentarii de linie.

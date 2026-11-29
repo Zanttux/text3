@@ -5216,6 +5216,19 @@ impl Shell {
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
+                // Markdown source only, not the preview on its own.
+                MenuAction::MdBold
+                | MenuAction::MdItalic
+                | MenuAction::MdCode
+                | MenuAction::MdLink
+                | MenuAction::MdHeading
+                | MenuAction::MdBullet
+                | MenuAction::MdNumbered
+                | MenuAction::MdTask
+                | MenuAction::MdQuote => {
+                    Self::is_markdown(self.editor())
+                        && self.md_modes.get(&self.ws.active().id).copied() != Some(MdMode::Preview)
+                }
                 MenuAction::CompareSaved
                 | MenuAction::Revert
                 | MenuAction::CopyPath
@@ -5858,6 +5871,48 @@ impl Shell {
             MenuAction::DuplicateLine => editor_cmd(Command::DuplicateLine),
             MenuAction::IndentLines => editor_cmd(Command::IndentLines(tab_indent)),
             MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(tab_width)),
+            MenuAction::MdBold
+            | MenuAction::MdItalic
+            | MenuAction::MdCode
+            | MenuAction::MdLink
+            | MenuAction::MdHeading
+            | MenuAction::MdBullet
+            | MenuAction::MdNumbered
+            | MenuAction::MdTask
+            | MenuAction::MdQuote => {
+                use text3_app::editor::MdCmd;
+                // Not a Markdown source (or a text field has the keys):
+                // the shortcut does nothing.
+                if !self.enabled(action) || self.text_field_focused(ctx) {
+                    return;
+                }
+                let md = match action {
+                    MenuAction::MdBold => MdCmd::Bold,
+                    MenuAction::MdItalic => MdCmd::Italic,
+                    MenuAction::MdCode => MdCmd::Code,
+                    MenuAction::MdLink => MdCmd::Link,
+                    MenuAction::MdHeading => MdCmd::Heading,
+                    MenuAction::MdBullet => MdCmd::Bullet,
+                    MenuAction::MdNumbered => MdCmd::Numbered,
+                    MenuAction::MdTask => MdCmd::Task,
+                    _ => MdCmd::Quote,
+                };
+                let before = (md == MdCmd::Heading).then(|| {
+                    text3_core::markdown_edit::next_heading(
+                        self.editor().document().rope(),
+                        self.editor().selections(),
+                    )
+                });
+                if let Some(level) = before {
+                    // Said politely: the level is not visible from the caret.
+                    let msg = match level {
+                        Some(n) => self.t("md-heading-level", &[("level", i64::from(n).into())]),
+                        None => self.t("md-heading-removed", &[]),
+                    };
+                    self.status = Some((msg, false));
+                }
+                editor_cmd(Command::Markdown(md))
+            }
             MenuAction::ToggleComment => {
                 match self
                     .language(self.ws.active().id, self.editor())
@@ -8604,5 +8659,45 @@ mod floating_tests {
         s.dispatch(MenuAction::CompareTabs, &ctx);
         assert!(s.palette.open);
         assert_eq!(s.palette.mode, crate::palette::Mode::CompareWith);
+    }
+}
+
+#[cfg(test)]
+mod markdown_command_tests {
+    use super::*;
+
+    /// Edit › Markdown formats Markdown source, and does nothing in other
+    /// files (its shortcuts insert nothing there).
+    #[test]
+    fn bold_in_markdown_only() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let txt = dir.path().join("a.txt");
+        std::fs::write(&md, "a word\n").unwrap();
+        std::fs::write(&txt, "a word\n").unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.open(&md);
+        s.editor_mut().select(3..3);
+        s.dispatch(MenuAction::MdBold, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "a **word**\n");
+        s.dispatch(MenuAction::MdHeading, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "# a **word**\n");
+        assert_eq!(
+            s.status.as_ref().map(|m| m.0.as_str()),
+            Some("Heading level 1.")
+        );
+        s.open(&txt);
+        assert!(!s.enabled(MenuAction::MdBold));
+        s.dispatch(MenuAction::MdBold, &ctx);
+        assert_eq!(s.editor().document().rope().to_string(), "a word\n");
     }
 }

@@ -424,6 +424,18 @@ status-saved-all = { $count ->
    *[other] 已儲存 { $count } 個檔案。
     }
 edit-toggle-comment = 切換行註解
+menu-markdown = Markdown
+edit-md-bold = 粗體
+edit-md-italic = 斜體
+edit-md-code = 行內程式碼
+edit-md-link = 連結
+edit-md-heading = 標題
+edit-md-bullet = 項目符號清單
+edit-md-numbered = 編號清單
+edit-md-task = 工作清單
+edit-md-quote = 引言
+md-heading-level = 標題層級 { $level }。
+md-heading-removed = 已移除標題。
 edit-indent = 縮排行
 edit-outdent = 減少行縮排
 comment-unsupported = 此檔案類型不支援行註解。

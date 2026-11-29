@@ -424,6 +424,18 @@ status-saved-all = { $count ->
    *[other] { $count } 個のファイルを保存しました。
     }
 edit-toggle-comment = 行コメントの切り替え
+menu-markdown = Markdown
+edit-md-bold = 太字
+edit-md-italic = 斜体
+edit-md-code = インラインコード
+edit-md-link = リンク
+edit-md-heading = 見出し
+edit-md-bullet = 箇条書き
+edit-md-numbered = 番号付きリスト
+edit-md-task = タスクリスト
+edit-md-quote = 引用
+md-heading-level = 見出しレベル { $level }。
+md-heading-removed = 見出しを解除しました。
 edit-indent = 行のインデント
 edit-outdent = 行のインデント解除
 comment-unsupported = このファイル形式には行コメントがありません。

@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] { $count } filer er lagret.
     }
 edit-toggle-comment = Slå linjekommentar av/på
+menu-markdown = Markdown
+edit-md-bold = Fet
+edit-md-italic = Kursiv
+edit-md-code = Kode i tekst
+edit-md-link = Lenke
+edit-md-heading = Overskrift
+edit-md-bullet = Punktliste
+edit-md-numbered = Nummerert liste
+edit-md-task = Oppgaveliste
+edit-md-quote = Sitat
+md-heading-level = Overskriftsnivå { $level }.
+md-heading-removed = Overskrift fjernet.
 edit-indent = Rykk inn linjer
 edit-outdent = Fjern innrykk for linjer
 comment-unsupported = Denne filtypen har ingen linjekommentarer.

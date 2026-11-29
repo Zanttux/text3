@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] { $count } tiedostoa tallennettiin.
     }
 edit-toggle-comment = Kommentoi rivit / poista kommentointi
+menu-markdown = Markdown
+edit-md-bold = Lihavointi
+edit-md-italic = Kursivointi
+edit-md-code = Koodi tekstissä
+edit-md-link = Linkki
+edit-md-heading = Otsikko
+edit-md-bullet = Luettelo
+edit-md-numbered = Numeroitu luettelo
+edit-md-task = Tehtävälista
+edit-md-quote = Lainaus
+md-heading-level = Otsikkotaso { $level }.
+md-heading-removed = Otsikko poistettu.
 edit-indent = Sisennä rivit
 edit-outdent = Poista rivien sisennys
 comment-unsupported = Tällä tiedostotyypillä ei ole rivikommentteja.

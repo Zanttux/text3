@@ -460,6 +460,18 @@ status-saved-all = { $count ->
    *[other] { $count } fichiers enregistrés.
     }
 edit-toggle-comment = Basculer le commentaire de ligne
+menu-markdown = Markdown
+edit-md-bold = Gras
+edit-md-italic = Italique
+edit-md-code = Code en ligne
+edit-md-link = Lien
+edit-md-heading = Titre
+edit-md-bullet = Liste à puces
+edit-md-numbered = Liste numérotée
+edit-md-task = Liste de tâches
+edit-md-quote = Citation
+md-heading-level = Titre de niveau { $level }.
+md-heading-removed = Titre retiré.
 edit-indent = Mettre les lignes en retrait
 edit-outdent = Retirer le retrait des lignes
 comment-unsupported = Ce type de fichier n’a pas de commentaires de ligne.

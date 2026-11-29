@@ -424,6 +424,18 @@ status-saved-all = { $count ->
    *[other] 已存储 { $count } 个文件。
     }
 edit-toggle-comment = 切换行注释
+menu-markdown = Markdown
+edit-md-bold = 粗体
+edit-md-italic = 斜体
+edit-md-code = 行内代码
+edit-md-link = 链接
+edit-md-heading = 标题
+edit-md-bullet = 项目符号列表
+edit-md-numbered = 编号列表
+edit-md-task = 任务列表
+edit-md-quote = 引用
+md-heading-level = 标题级别 { $level }。
+md-heading-removed = 已移除标题。
 edit-indent = 缩进行
 edit-outdent = 减少行缩进
 comment-unsupported = 此文件类型不支持行注释。

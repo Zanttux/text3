@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] Αποθηκεύτηκαν { $count } αρχεία.
     }
 edit-toggle-comment = Εναλλαγή σχολίου γραμμής
+menu-markdown = Markdown
+edit-md-bold = Έντονα
+edit-md-italic = Πλάγια
+edit-md-code = Κώδικας σε γραμμή
+edit-md-link = Σύνδεσμος
+edit-md-heading = Επικεφαλίδα
+edit-md-bullet = Λίστα κουκκίδων
+edit-md-numbered = Αριθμημένη λίστα
+edit-md-task = Λίστα εργασιών
+edit-md-quote = Παράθεση
+md-heading-level = Επικεφαλίδα επιπέδου { $level }.
+md-heading-removed = Η επικεφαλίδα αφαιρέθηκε.
 edit-indent = Εσοχή γραμμών
 edit-outdent = Αφαίρεση εσοχής γραμμών
 comment-unsupported = Αυτός ο τύπος αρχείου δεν έχει σχόλια γραμμής.

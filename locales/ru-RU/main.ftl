@@ -478,6 +478,18 @@ status-saved-all = { $count ->
    *[other] Сохранено { $count } файла.
     }
 edit-toggle-comment = Закомментировать/раскомментировать строки
+menu-markdown = Markdown
+edit-md-bold = Жирный
+edit-md-italic = Курсив
+edit-md-code = Код в строке
+edit-md-link = Ссылка
+edit-md-heading = Заголовок
+edit-md-bullet = Маркированный список
+edit-md-numbered = Нумерованный список
+edit-md-task = Список задач
+edit-md-quote = Цитата
+md-heading-level = Заголовок уровня { $level }.
+md-heading-removed = Заголовок удалён.
 edit-indent = Увеличить отступ строк
 edit-outdent = Уменьшить отступ строк
 comment-unsupported = Этот тип файлов не поддерживает строчные комментарии.

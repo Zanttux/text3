@@ -424,6 +424,18 @@ status-saved-all = { $count ->
    *[other] 파일 { $count }개를 저장했습니다.
     }
 edit-toggle-comment = 줄 주석 전환
+menu-markdown = Markdown
+edit-md-bold = 굵게
+edit-md-italic = 기울임꼴
+edit-md-code = 인라인 코드
+edit-md-link = 링크
+edit-md-heading = 제목
+edit-md-bullet = 글머리 기호 목록
+edit-md-numbered = 번호 매기기 목록
+edit-md-task = 작업 목록
+edit-md-quote = 인용
+md-heading-level = 제목 수준 { $level }.
+md-heading-removed = 제목을 없앴습니다.
 edit-indent = 줄 들여쓰기
 edit-outdent = 줄 내어쓰기
 comment-unsupported = 이 파일 형식에는 줄 주석이 없습니다.

@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] { $count } dosya kaydedildi.
     }
 edit-toggle-comment = Satır Yorumunu Aç/Kapat
+menu-markdown = Markdown
+edit-md-bold = Kalın
+edit-md-italic = İtalik
+edit-md-code = Satır İçi Kod
+edit-md-link = Bağlantı
+edit-md-heading = Başlık
+edit-md-bullet = Madde İşaretli Liste
+edit-md-numbered = Numaralı Liste
+edit-md-task = Görev Listesi
+edit-md-quote = Alıntı
+md-heading-level = { $level }. düzey başlık.
+md-heading-removed = Başlık kaldırıldı.
 edit-indent = Satırları Girintile
 edit-outdent = Satır Girintisini Azalt
 comment-unsupported = Bu dosya türünde satır yorumu yok.

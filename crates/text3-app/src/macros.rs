@@ -303,6 +303,7 @@ fn encode_step(c: &Command) -> Option<String> {
         Command::IndentLines(t) => format!("indent {}", escape(t)),
         Command::OutdentLines(n) => format!("outdent {n}"),
         Command::ToggleComment(t) => format!("toggle-comment {}", escape(t)),
+        Command::Markdown(m) => format!("markdown {}", m.word()),
         Command::SelectNextOccurrence => "select-next-occurrence".into(),
         Command::SkipOccurrence => "skip-occurrence".into(),
         Command::Cut => "cut".into(),
@@ -331,6 +332,10 @@ fn decode_step(line: &str) -> Option<Command> {
         "insert" => text().map(Command::Insert),
         "indent" => text().filter(|t| !t.is_empty()).map(Command::IndentLines),
         "toggle-comment" => text().filter(|t| !t.is_empty()).map(Command::ToggleComment),
+        "markdown" => crate::editor::MdCmd::ALL
+            .into_iter()
+            .find(|m| Some(m.word()) == arg)
+            .map(Command::Markdown),
         "outdent" => arg?
             .parse::<usize>()
             .ok()

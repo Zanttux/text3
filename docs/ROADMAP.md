@@ -29,7 +29,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Could: minimap / document map.
   - Could: distraction-free (full-screen, chrome hidden) mode.
   - Could: more highlighted languages (Notepad++ ships about 90; Text³ 22).
-  - Could: Markdown formatting commands (bold, italic, heading, list) in source view.
+  - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
 
 ## Cross-cutting gates

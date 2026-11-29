@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] { $count } fájl mentve.
     }
 edit-toggle-comment = Sorkomment be/ki
+menu-markdown = Markdown
+edit-md-bold = Félkövér
+edit-md-italic = Dőlt
+edit-md-code = Szövegközi kód
+edit-md-link = Hivatkozás
+edit-md-heading = Címsor
+edit-md-bullet = Felsorolás
+edit-md-numbered = Számozott lista
+edit-md-task = Feladatlista
+edit-md-quote = Idézet
+md-heading-level = { $level }. szintű címsor.
+md-heading-removed = Címsor eltávolítva.
 edit-indent = Sorok behúzása
 edit-outdent = Sorok behúzásának csökkentése
 comment-unsupported = Ez a fájltípus nem támogatja a sorkommenteket.

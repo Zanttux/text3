@@ -442,6 +442,18 @@ status-saved-all = { $count ->
    *[other] { $count } Dateien gesichert.
     }
 edit-toggle-comment = Zeilenkommentar umschalten
+menu-markdown = Markdown
+edit-md-bold = Fett
+edit-md-italic = Kursiv
+edit-md-code = Code im Text
+edit-md-link = Link
+edit-md-heading = Überschrift
+edit-md-bullet = Aufzählung
+edit-md-numbered = Nummerierte Liste
+edit-md-task = Aufgabenliste
+edit-md-quote = Zitat
+md-heading-level = Überschrift Ebene { $level }.
+md-heading-removed = Überschrift entfernt.
 edit-indent = Zeilen einrücken
 edit-outdent = Zeileneinzug verringern
 comment-unsupported = Dieser Dateityp hat keine Zeilenkommentare.
