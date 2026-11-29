@@ -104,3 +104,54 @@ fn every_message_formats_without_errors_in_every_locale() {
         }
     }
 }
+
+/// The literal text of a pattern, nested select variants included
+/// (placeables such as `{ "," }` and variables are left out).
+fn texts(p: &Pattern<&str>, out: &mut Vec<String>) {
+    for el in &p.elements {
+        match el {
+            PatternElement::TextElement { value } => out.push((*value).to_owned()),
+            PatternElement::Placeable { expression } => {
+                if let Expression::Select { variants, .. } = expression {
+                    for v in variants {
+                        texts(&v.value, out);
+                    }
+                }
+                // A text right after a placeable starts with what follows it.
+                out.push("\u{0}".to_owned());
+            }
+        }
+    }
+}
+
+/// docs/UX.md rule 5 for en-US: curly quotes, no shortcuts or paths inside
+/// strings, no space before a percent sign.
+#[test]
+fn en_us_follows_the_wording_rules() {
+    let source = RESOURCES.iter().find(|(t, _)| *t == FALLBACK).unwrap().1;
+    let res = FluentResource::try_new(source.to_owned()).unwrap();
+    let mut bad = Vec::new();
+    for entry in res.entries() {
+        let Entry::Message(m) = entry else { continue };
+        let Some(p) = &m.value else { continue };
+        let mut parts = Vec::new();
+        texts(p, &mut parts);
+        let joined = parts.concat();
+        let id = m.id.name;
+        if joined.contains(['\'', '"']) {
+            bad.push(format!("{id}: straight quote"));
+        }
+        for key in ["Ctrl+", "Cmd+", "Shift+", "Alt+", "⌘", "⇧"] {
+            if joined.contains(key) {
+                bad.push(format!("{id}: shortcut {key}"));
+            }
+        }
+        if joined.contains("docs/") || joined.contains(".md") || joined.contains("~/") {
+            bad.push(format!("{id}: path"));
+        }
+        if joined.contains("\u{0} %") {
+            bad.push(format!("{id}: space before %"));
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

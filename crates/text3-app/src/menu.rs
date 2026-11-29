@@ -1465,6 +1465,57 @@ mod native {
 
 #[cfg(test)]
 mod tests {
+
+    /// Title Case (en-US, docs/UX.md rule 5): words start with a capital
+    /// letter, except short articles, conjunctions and prepositions inside.
+    fn title_case(label: &str) -> bool {
+        const SMALL: &[&str] = &[
+            "a", "an", "the", "and", "or", "nor", "but", "as", "at", "by", "for", "in", "of", "on",
+            "to", "up", "via", "with", "from", "into",
+        ];
+        let words: Vec<&str> = label.split_whitespace().collect();
+        words.iter().enumerate().all(|(n, w)| {
+            let core = w.trim_matches(|c: char| !c.is_alphanumeric());
+            let Some(first) = core.chars().next() else {
+                return true;
+            };
+            let inner = n > 0 && n + 1 < words.len();
+            if inner && SMALL.contains(&core.to_lowercase().as_str()) {
+                return core.chars().all(char::is_lowercase);
+            }
+            !first.is_alphabetic() || first.is_uppercase() || core == "macOS"
+        })
+    }
+
+    #[test]
+    fn menu_labels_are_title_case() {
+        let l10n = text3_i18n::Localizer::new(&["en-US"]).unwrap();
+        let mut ids: Vec<&str> = MenuAction::ALL.iter().map(|a| a.label_id()).collect();
+        fn subs<'a>(items: &[Item], ids: &mut Vec<&'a str>)
+        where
+            'static: 'a,
+        {
+            for item in items {
+                if let Item::Sub(label, inner) = item {
+                    ids.push(label);
+                    subs(inner, ids);
+                }
+            }
+        }
+        for (label, items) in top_level() {
+            ids.push(label);
+            subs(&items, &mut ids);
+        }
+        ids.extend(["menu-stop-macro", "menu-record-macro"]);
+        let bad: Vec<String> = ids
+            .iter()
+            .map(|id| l10n.get(id))
+            .filter(|l| !title_case(l))
+            .collect();
+        assert!(bad.is_empty(), "not Title Case: {bad:?}");
+        assert!(title_case("Compare with Saved Version"));
+        assert!(!title_case("Compare With saved version"));
+    }
     use super::*;
 
     fn walk(items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
