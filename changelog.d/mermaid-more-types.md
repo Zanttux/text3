@@ -20,12 +20,15 @@
   (`draw_timeline`, `draw_mindmap`, `draw_quadrant`); quadrant labels
   avoid each other (right, left, above, below). Accessible names via
   `chart_args` (5 new strings in 26 locales).
-- G1: written by the implementing agent against UX.md and the earlier
-  Mermaid slices (a separate designer agent could not be started from the
-  worker): neutral surfaces, colour only as accents from the 3:1 syntax
-  set, labels and position carry the meaning, sizes from the preview font.
-  Checked on screen (macOS, debug build, 100 %) in dark, light and
-  high-contrast; not checked at 200 % or on Windows/Linux.
+- G1 designer review: approve with changes, all done (section names cut
+  to one row with "…", full text on hover for cut chips, cards, section
+  names and mind map labels; quadrant label backgrounds match their
+  quadrant; label fallback stays inside the plot; quadrant labels muted
+  only where 4.5:1, else text colour, tested in every theme; event text
+  centred; strokes scaled). Neutral surfaces, colour only as accents from
+  the 3:1 syntax set, labels and position carry the meaning. Checked on
+  screen (macOS, debug build, 100 %) in dark, light and high-contrast;
+  not checked at 200 % or on Windows/Linux.
 - Fixed: Solarized Light's text on its surface colour was 4.39:1 (under
   4.5) everywhere the surface carries text; text #586e75 → #556a71
   (4.65:1 on the surface, 5.28:1 on the canvas). The bundled-themes test now
