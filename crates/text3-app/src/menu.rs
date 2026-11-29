@@ -80,6 +80,7 @@ pub enum MenuAction {
     AddCursorBelow,
     WordWrap,
     Outline,
+    DistractionFree,
     GoToLine,
     GoToHeading,
     GotoAnything,
@@ -128,7 +129,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 118] = [
+    pub const ALL: [MenuAction; 119] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -202,6 +203,7 @@ impl MenuAction {
         Self::AddCursorBelow,
         Self::WordWrap,
         Self::Outline,
+        Self::DistractionFree,
         Self::GoToLine,
         Self::GoToHeading,
         Self::GotoAnything,
@@ -325,6 +327,7 @@ impl MenuAction {
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
             Self::Outline => "view.outline",
+            Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
             Self::GotoAnything => "edit.goto-anything",
@@ -455,6 +458,7 @@ impl MenuAction {
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
             Self::Outline => "view-outline",
+            Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
             Self::GotoAnything => "edit-goto-anything",
@@ -568,6 +572,12 @@ impl MenuAction {
             Self::ReopenTab => (cmd_shift, Key::T),
             Self::NextTab => (Modifiers::CTRL, Key::Tab),
             Self::FocusNextRegion => (Modifiers::NONE, Key::F6),
+            // macOS: Ctrl+Cmd+F is the system's full screen and F11 shows
+            // the desktop.
+            Self::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd.plus(Modifiers::CTRL).plus(Modifiers::SHIFT), Key::F)
+            }
+            Self::DistractionFree => (Modifiers::NONE, Key::F11),
             Self::FocusPrevRegion => (Modifiers::SHIFT, Key::F6),
             Self::PrevTab => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab),
             Self::MoveTabLeft => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::PageUp),
@@ -871,6 +881,7 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::Outline),
+    A(MenuAction::DistractionFree),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
@@ -957,6 +968,7 @@ impl MenuAction {
             | Self::Outline
             | Self::StructuredView
             | Self::PinTab
+            | Self::DistractionFree
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace => Some(Check::Toggle),
             Self::MarkdownSource
@@ -1266,6 +1278,10 @@ mod native {
             MenuAction::ReopenTab => (cmd_shift, ch("t")),
             MenuAction::NextTab => (Modifiers::CONTROL, Key::Named(NamedKey::Tab)),
             MenuAction::FocusNextRegion => (Modifiers::empty(), Key::Named(NamedKey::F6)),
+            MenuAction::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd | Modifiers::CONTROL | Modifiers::SHIFT, ch("f"))
+            }
+            MenuAction::DistractionFree => (Modifiers::empty(), Key::Named(NamedKey::F11)),
             MenuAction::FocusPrevRegion => (Modifiers::SHIFT, Key::Named(NamedKey::F6)),
             MenuAction::PrevTab => (
                 Modifiers::CONTROL | Modifiers::SHIFT,

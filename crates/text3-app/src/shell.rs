@@ -420,6 +420,12 @@ pub struct Shell {
     palette: Palette,
     /// Comparison tabs (#187), by their tab.
     compares: HashMap<TabId, Compare>,
+    /// Distraction-free mode, and whether the window was full screen
+    /// before it (then it stays so on leaving).
+    focus_mode: Option<bool>,
+    /// The status message shown as a chip in distraction-free mode, and
+    /// when it appeared (shown for a few seconds).
+    status_chip: Option<(String, f64)>,
     /// The floating window with keyboard focus, this frame and the last
     /// (Close Tab is dispatched before the windows are drawn).
     floating_now: Option<Floating>,
@@ -714,6 +720,8 @@ impl Shell {
             shortcut_import: None,
             palette: Palette::default(),
             compares: HashMap::new(),
+            focus_mode: None,
+            status_chip: None,
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
@@ -3148,6 +3156,89 @@ impl Shell {
         }
     }
 
+    /// Enter or leave distraction-free mode: full screen, only the text.
+    fn toggle_focus_mode(&mut self, ctx: &egui::Context) {
+        match self.focus_mode.take() {
+            None => {
+                let was = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                self.focus_mode = Some(was);
+                if !was {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(true));
+                }
+                self.status = Some((self.t("focus-mode-on", &[]), false));
+            }
+            Some(was) => {
+                if !was {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(false));
+                }
+                self.status = Some((self.t("focus-mode-off", &[]), false));
+            }
+        }
+        self.focus_active();
+    }
+
+    /// Escape leaves distraction-free mode only when nothing else wants it:
+    /// a dialog, menu, palette, floating window, the find bar, a text field
+    /// (an IME composition), several cursors or a selection come first.
+    fn focus_mode_escape(&mut self, ctx: &egui::Context) {
+        if self.focus_mode.is_none() || !ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            return;
+        }
+        let busy = self.dialog.is_some()
+            || self.palette.open
+            || self.find.open
+            || !self.open_floating().is_empty()
+            || egui::Popup::is_any_open(ctx)
+            || self.text_field_focused(ctx)
+            || self.editor().selections().len() > 1;
+        if busy {
+            return;
+        }
+        ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        if !self.editor().selections().primary().range().is_empty() {
+            let head = self.editor().selections().primary().head;
+            self.editor_mut().select(head..head);
+            return;
+        }
+        self.toggle_focus_mode(ctx);
+    }
+
+    /// The status message as a chip at the bottom centre for three seconds,
+    /// while the status bar is hidden; announced politely.
+    fn status_chip(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let Some((msg, is_error)) = self.status.clone() else {
+            self.status_chip = None;
+            return;
+        };
+        let since = match &self.status_chip {
+            Some((m, t)) if *m == msg => *t,
+            _ => {
+                self.status_chip = Some((msg.clone(), now));
+                now
+            }
+        };
+        if now - since > 3.0 {
+            return;
+        }
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(3.0 - (now - since)));
+        let p = theme::palette(ctx);
+        egui::Area::new(egui::Id::unique("text3-status-chip"))
+            .anchor(egui::Align2::CENTER_BOTTOM, egui::vec2(0.0, -24.0))
+            .interactable(false)
+            .show(ctx, |ui| {
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .stroke(egui::Stroke::new(1.0, p.border))
+                    .corner_radius(12.0)
+                    .inner_margin(egui::Margin::symmetric(12, 6))
+                    .show(ui, |ui| {
+                        let r = ui.colored_label(if is_error { p.error } else { p.text }, &msg);
+                        crate::structured::announce(ui, r.id);
+                    });
+            });
+    }
+
     /// The live note under Insert Text or Numbers: how `input` will be
     /// read at `n` cursors, or why it cannot be.
     fn insert_at_cursors_note(&self, input: &str, n: usize) -> String {
@@ -5100,6 +5191,7 @@ impl Shell {
             tab_width,
             wrap: self.settings.word_wrap,
             menu,
+            gutter: self.focus_mode.is_none(),
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -5356,6 +5448,7 @@ impl Shell {
                 Self::data_kind(ed).is_some() && self.structured.contains(&id)
             }
             MenuAction::PinTab => self.ws.active().pinned,
+            MenuAction::DistractionFree => self.focus_mode.is_some(),
             MenuAction::LogFollow => self.logs.get(&id).is_some_and(|l| l.follow),
             MenuAction::CompareIgnoreWhitespace => {
                 self.compares.get(&id).is_some_and(|c| c.ignore_whitespace)
@@ -6018,6 +6111,10 @@ impl Shell {
             }
             MenuAction::InsertAtCursors => {
                 self.palette.open(crate::palette::Mode::InsertAtCursors);
+                return;
+            }
+            MenuAction::DistractionFree => {
+                self.toggle_focus_mode(ctx);
                 return;
             }
             MenuAction::PlayMacroTimes => {
@@ -7314,7 +7411,7 @@ impl eframe::App for Shell {
             }
         }
 
-        if !self.has_native_menu() {
+        if !self.has_native_menu() && self.focus_mode.is_none() {
             let p = theme::palette(&ctx);
             let frame = egui::Frame::NONE
                 .fill(p.surface)
@@ -7344,10 +7441,14 @@ impl eframe::App for Shell {
             });
         }
 
+        self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
-        egui::Panel::top("tabs")
-            .frame(egui::Frame::NONE.fill(p.surface))
-            .show(ui, |ui| self.tab_bar(ui, &ctx));
+        let focus_mode = self.focus_mode.is_some();
+        if !focus_mode {
+            egui::Panel::top("tabs")
+                .frame(egui::Frame::NONE.fill(p.surface))
+                .show(ui, |ui| self.tab_bar(ui, &ctx));
+        }
         if self.find.open {
             let tab = self.ws.active().id;
             self.find.refresh(tab, &self.ws.active().editor, &ctx);
@@ -7382,9 +7483,13 @@ impl eframe::App for Shell {
             }
         }
         self.update_syntax(&ctx);
-        let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        self.focus.now.rects.push((Region::Status, r.response.rect));
-        if self.folder.open {
+        if focus_mode {
+            self.status_chip(&ctx);
+        } else {
+            let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
+            self.focus.now.rects.push((Region::Status, r.response.rect));
+        }
+        if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
             let t = |id: &str, a: Option<(&str, i64)>, b: Option<(&str, i64)>| {
                 let args: Vec<(&str, FluentValue<'_>)> = [a, b]
@@ -7436,13 +7541,30 @@ impl eframe::App for Shell {
                 None => {}
             }
         }
-        self.outline_panel(ui);
+        if !focus_mode {
+            self.outline_panel(ui);
+        }
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE.fill(p.canvas))
             .show(ui, |ui| {
                 // A viewer tab (#187) fills the area; the split returns
-                // with a document tab.
-                if !self.ws.active().viewer && self.split_area(ui) {
+                // with a document tab. Distraction-free mode shows the
+                // active pane only, as a centred column.
+                if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
+                    return;
+                }
+                if focus_mode {
+                    let char_w = ui.fonts_mut(|f| {
+                        f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
+                    });
+                    let full = ui.max_rect();
+                    let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
+                    let col =
+                        egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
+                    ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
+                        let id = self.ws.active().id;
+                        self.pane_area(ui, id, 0);
+                    });
                     return;
                 }
                 // One area: the log, a comparison or the active tab.
@@ -9368,5 +9490,63 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+}
+
+#[cfg(test)]
+mod focus_mode_tests {
+    use super::*;
+
+    fn esc_frame(ctx: &egui::Context, s: &mut Shell) {
+        let input = egui::RawInput {
+            events: vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            s.focus_mode_escape(&ctx);
+        });
+        out.textures_delta.clear();
+    }
+
+    /// Escape leaves distraction-free mode last: after the find bar and a
+    /// selection; the menu item shows the state.
+    #[test]
+    fn escape_leaves_last() {
+        let ctx = egui::Context::default();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().replace_range(0..0, "some text");
+        s.dispatch(MenuAction::DistractionFree, &ctx);
+        assert!(s.focus_mode.is_some());
+        assert!(s.item_state(MenuAction::DistractionFree).checked);
+        assert_eq!(
+            s.status.as_ref().unwrap().0,
+            "Distraction-free mode. Press Esc to leave."
+        );
+        s.find.open = true;
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_some(), "the find bar takes Escape first");
+        s.find.open = false;
+        s.editor_mut().select(0..4);
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_some(), "then the selection");
+        assert!(s.editor().selections().primary().range().is_empty());
+        esc_frame(&ctx, &mut s);
+        assert!(s.focus_mode.is_none(), "then the mode");
+        assert_eq!(s.status.as_ref().unwrap().0, "Distraction-free mode off");
     }
 }

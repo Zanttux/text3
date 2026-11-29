@@ -24,6 +24,8 @@ pub struct ViewOptions {
     pub wrap: bool,
     /// Localized labels for the right-click menu.
     pub menu: ContextLabels,
+    /// Line numbers and fold markers (hidden in distraction-free mode).
+    pub gutter: bool,
 }
 
 /// Localized labels of the editor's right-click menu.
@@ -293,7 +295,11 @@ impl EditorView {
         let line_count0 = editor.document().rope().len_lines();
         let digits = line_count0.to_string().len().max(3) as f32;
         // Line numbers, then a fold marker column.
-        let gutter_w = (digits + 3.5) * char_w;
+        let gutter_w = if opts.gutter {
+            (digits + 3.5) * char_w
+        } else {
+            char_w
+        };
         let wrap_cols =
             (opts.wrap && editor.document().len_chars() <= WRAP_LIMIT_CHARS).then(|| {
                 (((ui.available_width() - gutter_w - 3.0 * char_w - 14.0) / char_w).floor()
@@ -428,6 +434,7 @@ impl EditorView {
             let mut toggled = false;
             if response.clicked()
                 && let Some(pos) = response.interact_pointer_pos()
+                && opts.gutter
                 && marker_x.contains(&pos.x)
             {
                 toggled = editor.toggle_fold(rows.at(row_at(pos, &rows)).line, tab);
@@ -882,7 +889,7 @@ impl EditorView {
                 }
 
                 let caret_line = caret_lines.contains(&line);
-                if seg.start == 0 {
+                if seg.start == 0 && opts.gutter {
                     painter.text(
                         pos2(text_x - 2.0 * char_w, y),
                         Align2::RIGHT_TOP,
@@ -897,6 +904,7 @@ impl EditorView {
                 }
                 let folded = editor.is_folded(line);
                 if seg.start == 0
+                    && opts.gutter
                     && (folded || ((gutter_hover || caret_line) && editor.is_fold_start(line, tab)))
                 {
                     painter.text(
@@ -1318,6 +1326,7 @@ mod tests {
                 tab_width: 4,
                 wrap,
                 menu: ContextLabels::default(),
+                gutter: true,
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -1516,6 +1525,7 @@ mod tests {
                     tab_width: 4,
                     wrap,
                     menu: ContextLabels::default(),
+                    gutter: true,
                 },
                 size,
                 time: 0.0,
