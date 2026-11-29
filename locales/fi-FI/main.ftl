@@ -553,6 +553,12 @@ settings-tab-appearance = Ulkoasu
 settings-shortcut-search = Hae komentoa tai näppäintä
 settings-font = Fontti
 settings-font-default = Sisäänrakennettu tasaväli
+settings-font-filter = Suodata fontteja
+settings-font-none = Ei sopivia fontteja
+settings-font-count = { $count ->
+    [one] 1 fontti
+   *[other] { $count } fonttia
+    }
 settings-font-loading = Haetaan asennettuja fontteja…
 settings-font-missing = Fonttia { $font } ei löytynyt; käytetään sisäänrakennettua fonttia.
 settings-theme-more = Lisää teemoja

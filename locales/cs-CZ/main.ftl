@@ -600,6 +600,14 @@ settings-tab-appearance = Vzhled
 settings-shortcut-search = Hledat příkazy nebo klávesy
 settings-font = Písmo
 settings-font-default = Vestavěné neproporcionální
+settings-font-filter = Filtrovat písma
+settings-font-none = Žádná odpovídající písma
+settings-font-count = { $count ->
+    [one] { $count } písmo
+    [few] { $count } písma
+    [many] { $count } písma
+   *[other] { $count } písem
+    }
 settings-font-loading = Hledání nainstalovaných písem…
 settings-font-missing = Písmo { $font } nebylo nalezeno; používá se vestavěné písmo.
 settings-theme-more = Další motivy

@@ -600,6 +600,14 @@ settings-tab-appearance = Wygląd
 settings-shortcut-search = Szukaj poleceń lub klawiszy
 settings-font = Czcionka
 settings-font-default = Wbudowana o stałej szerokości
+settings-font-filter = Filtruj czcionki
+settings-font-none = Brak pasujących czcionek
+settings-font-count = { $count ->
+    [one] { $count } czcionka
+    [few] { $count } czcionki
+    [many] { $count } czcionek
+   *[other] { $count } czcionki
+    }
 settings-font-loading = Wyszukiwanie zainstalowanych czcionek…
 settings-font-missing = Nie znaleziono czcionki { $font }; używana jest czcionka wbudowana.
 settings-theme-more = Więcej motywów

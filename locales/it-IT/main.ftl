@@ -550,6 +550,12 @@ settings-tab-appearance = Aspetto
 settings-shortcut-search = Cerca comandi o tasti
 settings-font = Carattere
 settings-font-default = Monospaziato integrato
+settings-font-filter = Filtra i font
+settings-font-none = Nessun font corrispondente
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } font
+    }
 settings-font-loading = Ricerca dei caratteri installati…
 settings-font-missing = Il carattere { $font } non è stato trovato; viene usato il carattere integrato.
 settings-theme-more = Altri temi

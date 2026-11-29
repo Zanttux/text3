@@ -600,6 +600,14 @@ settings-tab-appearance = Оформление
 settings-shortcut-search = Поиск команд или клавиш
 settings-font = Шрифт
 settings-font-default = Встроенный моноширинный
+settings-font-filter = Фильтр шрифтов
+settings-font-none = Нет подходящих шрифтов
+settings-font-count = { $count ->
+    [one] { $count } шрифт
+    [few] { $count } шрифта
+    [many] { $count } шрифтов
+   *[other] { $count } шрифта
+    }
 settings-font-loading = Поиск установленных шрифтов…
 settings-font-missing = Шрифт { $font } не найден; используется встроенный шрифт.
 settings-theme-more = Другие темы

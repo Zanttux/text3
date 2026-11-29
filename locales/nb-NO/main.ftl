@@ -550,6 +550,12 @@ settings-tab-appearance = Utseende
 settings-shortcut-search = Søk etter kommandoer eller taster
 settings-font = Skrifttype
 settings-font-default = Innebygd fastbreddeskrift
+settings-font-filter = Filtrer skrifter
+settings-font-none = Ingen samsvarende skrifter
+settings-font-count = { $count ->
+    [one] 1 skrift
+   *[other] { $count } skrifter
+    }
 settings-font-loading = Søker etter installerte skrifttyper…
 settings-font-missing = Fant ikke skrifttypen { $font }; bruker den innebygde skrifttypen.
 settings-theme-more = Flere temaer

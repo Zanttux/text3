@@ -552,6 +552,12 @@ settings-tab-appearance = Appearance
 settings-shortcut-search = Search commands or keys
 settings-font = Font
 settings-font-default = Built-in monospace
+settings-font-filter = Filter fonts
+settings-font-none = No matching fonts
+settings-font-count = { $count ->
+    [one] 1 font
+   *[other] { $count } fonts
+    }
 settings-font-loading = Looking for installed fonts…
 settings-font-missing = The font { $font } was not found; using the built-in font.
 settings-theme-more = More themes

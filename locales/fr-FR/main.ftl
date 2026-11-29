@@ -574,6 +574,12 @@ settings-tab-appearance = Apparence
 settings-shortcut-search = Rechercher des commandes ou des touches
 settings-font = Police
 settings-font-default = Police à chasse fixe intégrée
+settings-font-filter = Filtrer les polices
+settings-font-none = Aucune police correspondante
+settings-font-count = { $count ->
+    [one] 1 police
+   *[other] { $count } polices
+    }
 settings-font-loading = Recherche des polices installées…
 settings-font-missing = La police { $font } est introuvable ; la police intégrée est utilisée.
 settings-theme-more = Plus de thèmes

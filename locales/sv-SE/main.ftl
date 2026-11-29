@@ -550,6 +550,12 @@ settings-tab-appearance = Utseende
 settings-shortcut-search = Sök kommandon eller tangenter
 settings-font = Teckensnitt
 settings-font-default = Inbyggt med fast bredd
+settings-font-filter = Filtrera teckensnitt
+settings-font-none = Inga matchande teckensnitt
+settings-font-count = { $count ->
+    [one] 1 teckensnitt
+   *[other] { $count } teckensnitt
+    }
 settings-font-loading = Söker efter installerade teckensnitt…
 settings-font-missing = Teckensnittet { $font } hittades inte; det inbyggda teckensnittet används.
 settings-theme-more = Fler teman
