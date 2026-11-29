@@ -35,41 +35,42 @@ const MAX_DEPTH: usize = 32;
 
 /// Notepad++ menu command ids (`menuCmdID.h`) → Text³ command ids.
 pub const INTERNAL_COMMANDS: &[(u32, &str)] = &[
-    (41001, "file.new"),             // IDM_FILE_NEW
-    (41002, "file.open"),            // IDM_FILE_OPEN
-    (41003, "file.close-tab"),       // IDM_FILE_CLOSE
-    (41004, "file.close-all"),       // IDM_FILE_CLOSEALL
-    (41005, "file.close-others"),    // IDM_FILE_CLOSEALL_BUT_CURRENT
-    (41006, "file.save"),            // IDM_FILE_SAVE
-    (41007, "file.save-all"),        // IDM_FILE_SAVEALL
-    (41008, "file.save-as"),         // IDM_FILE_SAVEAS
-    (42001, "edit.cut"),             // IDM_EDIT_CUT
-    (42002, "edit.copy"),            // IDM_EDIT_COPY
-    (42003, "edit.undo"),            // IDM_EDIT_UNDO
-    (42004, "edit.redo"),            // IDM_EDIT_REDO
-    (42005, "edit.paste"),           // IDM_EDIT_PASTE
-    (42007, "edit.select-all"),      // IDM_EDIT_SELECTALL
-    (42010, "edit.duplicate-line"),  // IDM_EDIT_DUP_LINE
-    (42014, "edit.move-line-up"),    // IDM_EDIT_LINE_UP
-    (42015, "edit.move-line-down"),  // IDM_EDIT_LINE_DOWN
-    (42016, "tools.upper-case"),     // IDM_EDIT_UPPERCASE
-    (42017, "tools.lower-case"),     // IDM_EDIT_LOWERCASE
-    (42022, "edit.toggle-comment"),  // IDM_EDIT_BLOCK_COMMENT (toggle line comment)
-    (43001, "edit.find"),            // IDM_SEARCH_FIND
-    (43002, "edit.find-next"),       // IDM_SEARCH_FINDNEXT
-    (43003, "edit.replace"),         // IDM_SEARCH_REPLACE
-    (43004, "edit.go-to-line"),      // IDM_SEARCH_GOTOLINE
-    (43005, "edit.toggle-bookmark"), // IDM_SEARCH_TOGGLE_BOOKMARK
-    (43006, "edit.next-bookmark"),   // IDM_SEARCH_NEXT_BOOKMARK
-    (43007, "edit.prev-bookmark"),   // IDM_SEARCH_PREV_BOOKMARK
-    (43008, "edit.clear-bookmarks"), // IDM_SEARCH_CLEAR_BOOKMARKS
-    (43010, "edit.find-prev"),       // IDM_SEARCH_FINDPREV
-    (43013, "edit.find-in-folder"),  // IDM_SEARCH_FINDINFILES
-    (44023, "view.zoom-in"),         // IDM_VIEW_ZOOMIN
-    (44024, "view.zoom-out"),        // IDM_VIEW_ZOOMOUT
-    (44029, "view.unfold-all"),      // IDM_VIEW_TOGGLE_UNFOLDALL
-    (44030, "view.fold"),            // IDM_VIEW_FOLD_CURRENT
-    (44031, "view.unfold"),          // IDM_VIEW_UNFOLD_CURRENT
+    (41001, "file.new"),              // IDM_FILE_NEW
+    (41002, "file.open"),             // IDM_FILE_OPEN
+    (41003, "file.close-tab"),        // IDM_FILE_CLOSE
+    (41004, "file.close-all"),        // IDM_FILE_CLOSEALL
+    (41005, "file.close-others"),     // IDM_FILE_CLOSEALL_BUT_CURRENT
+    (41006, "file.save"),             // IDM_FILE_SAVE
+    (41007, "file.save-all"),         // IDM_FILE_SAVEALL
+    (41008, "file.save-as"),          // IDM_FILE_SAVEAS
+    (42001, "edit.cut"),              // IDM_EDIT_CUT
+    (42002, "edit.copy"),             // IDM_EDIT_COPY
+    (42003, "edit.undo"),             // IDM_EDIT_UNDO
+    (42004, "edit.redo"),             // IDM_EDIT_REDO
+    (42005, "edit.paste"),            // IDM_EDIT_PASTE
+    (42007, "edit.select-all"),       // IDM_EDIT_SELECTALL
+    (42010, "edit.duplicate-line"),   // IDM_EDIT_DUP_LINE
+    (42014, "edit.move-line-up"),     // IDM_EDIT_LINE_UP
+    (42015, "edit.move-line-down"),   // IDM_EDIT_LINE_DOWN
+    (42016, "tools.upper-case"),      // IDM_EDIT_UPPERCASE
+    (42017, "tools.lower-case"),      // IDM_EDIT_LOWERCASE
+    (42022, "edit.toggle-comment"),   // IDM_EDIT_BLOCK_COMMENT (toggle line comment)
+    (43001, "edit.find"),             // IDM_SEARCH_FIND
+    (43002, "edit.find-next"),        // IDM_SEARCH_FINDNEXT
+    (43003, "edit.replace"),          // IDM_SEARCH_REPLACE
+    (43004, "edit.go-to-line"),       // IDM_SEARCH_GOTOLINE
+    (43005, "edit.toggle-bookmark"),  // IDM_SEARCH_TOGGLE_BOOKMARK
+    (43006, "edit.next-bookmark"),    // IDM_SEARCH_NEXT_BOOKMARK
+    (43007, "edit.prev-bookmark"),    // IDM_SEARCH_PREV_BOOKMARK
+    (43008, "edit.clear-bookmarks"),  // IDM_SEARCH_CLEAR_BOOKMARKS
+    (43010, "edit.find-prev"),        // IDM_SEARCH_FINDPREV
+    (43013, "edit.find-in-folder"),   // IDM_SEARCH_FINDINFILES
+    (44023, "view.zoom-in"),          // IDM_VIEW_ZOOMIN
+    (44024, "view.zoom-out"),         // IDM_VIEW_ZOOMOUT
+    (44029, "view.unfold-all"),       // IDM_VIEW_TOGGLE_UNFOLDALL
+    (44030, "view.fold"),             // IDM_VIEW_FOLD_CURRENT
+    (44031, "view.unfold"),           // IDM_VIEW_UNFOLD_CURRENT
+    (44032, "view.distraction-free"), // IDM_VIEW_FULLSCREENTOGGLE
 ];
 
 /// Scintilla messages (`Scintilla.h`) → Text³ command ids, for

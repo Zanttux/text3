@@ -80,6 +80,7 @@ pub enum MenuAction {
     AddCursorBelow,
     WordWrap,
     Outline,
+    DistractionFree,
     GoToLine,
     GoToHeading,
     ToggleBookmark,
@@ -133,7 +134,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 123] = [
+    pub const ALL: [MenuAction; 124] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -207,6 +208,7 @@ impl MenuAction {
         Self::AddCursorBelow,
         Self::WordWrap,
         Self::Outline,
+        Self::DistractionFree,
         Self::GoToLine,
         Self::GoToHeading,
         Self::ToggleBookmark,
@@ -335,6 +337,7 @@ impl MenuAction {
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
             Self::Outline => "view.outline",
+            Self::DistractionFree => "view.distraction-free",
             Self::GoToLine => "edit.go-to-line",
             Self::GoToHeading => "edit.go-to-heading",
             Self::ToggleBookmark => "edit.toggle-bookmark",
@@ -470,6 +473,7 @@ impl MenuAction {
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
             Self::Outline => "view-outline",
+            Self::DistractionFree => "view-distraction-free",
             Self::GoToLine => "edit-go-to-line",
             Self::GoToHeading => "edit-go-to-heading",
             Self::ToggleBookmark => "edit-toggle-bookmark",
@@ -591,6 +595,12 @@ impl MenuAction {
             Self::ToggleBookmark => (cmd, Key::F2),
             Self::NextBookmark => (Modifiers::NONE, Key::F2),
             Self::PrevBookmark => (Modifiers::SHIFT, Key::F2),
+            // macOS: Ctrl+Cmd+F is the system's full screen and F11 shows
+            // the desktop.
+            Self::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd.plus(Modifiers::CTRL).plus(Modifiers::SHIFT), Key::F)
+            }
+            Self::DistractionFree => (Modifiers::NONE, Key::F11),
             Self::FocusPrevRegion => (Modifiers::SHIFT, Key::F6),
             Self::PrevTab => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::Tab),
             Self::MoveTabLeft => (Modifiers::CTRL.plus(Modifiers::SHIFT), Key::PageUp),
@@ -896,6 +906,7 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::Outline),
+    A(MenuAction::DistractionFree),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
@@ -991,6 +1002,7 @@ impl MenuAction {
             | Self::Outline
             | Self::StructuredView
             | Self::PinTab
+            | Self::DistractionFree
             | Self::LogFollow
             | Self::CompareIgnoreWhitespace => Some(Check::Toggle),
             Self::MarkdownSource
@@ -1303,6 +1315,10 @@ mod native {
             MenuAction::ToggleBookmark => (cmd, Key::Named(NamedKey::F2)),
             MenuAction::NextBookmark => (Modifiers::empty(), Key::Named(NamedKey::F2)),
             MenuAction::PrevBookmark => (Modifiers::SHIFT, Key::Named(NamedKey::F2)),
+            MenuAction::DistractionFree if cfg!(target_os = "macos") => {
+                (cmd | Modifiers::CONTROL | Modifiers::SHIFT, ch("f"))
+            }
+            MenuAction::DistractionFree => (Modifiers::empty(), Key::Named(NamedKey::F11)),
             MenuAction::FocusPrevRegion => (Modifiers::SHIFT, Key::Named(NamedKey::F6)),
             MenuAction::PrevTab => (
                 Modifiers::CONTROL | Modifiers::SHIFT,
