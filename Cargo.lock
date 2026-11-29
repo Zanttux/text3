@@ -920,7 +920,6 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "egui_glow",
- "egui_system_font_provider",
  "glow",
  "glutin",
  "glutin-winit",
@@ -3748,6 +3747,7 @@ dependencies = [
  "arboard",
  "eframe",
  "egui_extras",
+ "egui_system_font_provider",
  "embed-resource",
  "encoding_rs",
  "fontdb",
@@ -3844,6 +3844,7 @@ dependencies = [
 name = "text3-platform"
 version = "0.2.2"
 dependencies = [
+ "memmap2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
  "windows-sys 0.59.0",

@@ -34,10 +34,47 @@ enum FontMsg {
     Loaded(String, Option<(Vec<u8>, u32)>),
 }
 
-/// Use `face` as the first monospace font (the built-in fonts stay as
-/// fallbacks for missing glyphs); `None` restores the default.
-fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>) {
+/// The system interface font and the interface language's CJK font
+/// (#185), found once at start.
+#[derive(Default, Clone)]
+struct UiFonts {
+    ui: Option<text3_app::fonts::Face>,
+    cjk: Option<text3_app::fonts::Face>,
+}
+
+/// See [`apply_editor_font`].
+const CJK_Y_OFFSET: f32 = 0.2;
+
+/// Install the fonts: the system interface font first for proportional
+/// text, `face` first for monospace (`None`: the built-in one), the CJK
+/// font after each, and egui's built-in fonts as fallbacks.
+fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiFonts) {
     let mut fonts = egui::FontDefinitions::default();
+    let blob = |(data, index): &text3_app::fonts::Face| {
+        std::sync::Arc::new(egui::FontData::from_blob(data.clone(), *index))
+    };
+    if let Some(f) = &ui.ui {
+        fonts.font_data.insert("text3-ui".into(), blob(f));
+        if let Some(prop) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            prop.insert(0, "text3-ui".into());
+        }
+    }
+    if let Some(f) = &ui.cjk {
+        // CJK faces have a taller ascent than the Latin faces: lower their
+        // glyphs onto the shared baseline (measured on Hiragino and Apple
+        // SD Gothic Neo in the status bar; 0.2 lines kanji up with digits).
+        let mut cjk = egui::FontData::from_blob(f.0.clone(), f.1);
+        cjk.tweak.y_offset_factor = CJK_Y_OFFSET;
+        fonts
+            .font_data
+            .insert("text3-cjk".into(), std::sync::Arc::new(cjk));
+        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                // After the main face, before the built-in fallbacks.
+                list.insert(1.min(list.len()), "text3-cjk".into());
+            }
+        }
+    }
     if let Some((bytes, index)) = face {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
@@ -389,6 +426,7 @@ pub struct Shell {
     floating_last: Option<Floating>,
     /// The floating windows open last frame (one at a time).
     floating_open: Vec<Floating>,
+    ui_fonts: UiFonts,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -677,6 +715,7 @@ impl Shell {
             floating_now: None,
             floating_last: None,
             floating_open: Vec::new(),
+            ui_fonts: UiFonts::default(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -3050,6 +3089,12 @@ impl Shell {
     /// At startup: load the saved editor font in the background.
     pub fn start_editor_font(&mut self, ctx: &egui::Context) {
         self.ctx = ctx.clone();
+        // Before the first frame: the files are only mapped (#185).
+        self.ui_fonts = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk: text3_app::fonts::cjk_face(&self.l10n.locale()),
+        };
+        apply_editor_font(ctx, None, &self.ui_fonts);
         if self.settings.editor_font.is_some() {
             self.request_editor_font();
         }
@@ -3063,7 +3108,7 @@ impl Shell {
                 let face = text3_app::fonts::load_family(&family);
                 FontMsg::Loaded(family, face)
             }),
-            None => apply_editor_font(&self.ctx, None),
+            None => apply_editor_font(&self.ctx, None, &self.ui_fonts),
         }
     }
 
@@ -3081,7 +3126,7 @@ impl Shell {
                     let msg = self.t("settings-font-missing", &[("font", family.into())]);
                     self.status = Some((msg, true));
                 }
-                apply_editor_font(ctx, face);
+                apply_editor_font(ctx, face, &self.ui_fonts);
             }
         }
     }
@@ -8805,5 +8850,52 @@ mod settings_tests {
         shell.settings.theme = ThemeChoice::Light;
         frame(&ctx, &mut shell, Some(egui::Theme::Dark));
         assert!(!shell.system_high_contrast(&ctx), "an explicit choice wins");
+    }
+}
+
+#[cfg(test)]
+mod ui_font_tests {
+    use super::*;
+
+    /// Every letter and digit of every interface language has a glyph in the
+    /// fonts that language gets before any system fallback (#185): the
+    /// built-in fonts and the system interface font for all, plus the CJK
+    /// font for ja, ko and zh (skipped, and said so, where it is missing).
+    #[test]
+    fn every_language_renders_without_missing_glyphs() {
+        for (tag, source) in text3_i18n::RESOURCES {
+            let chars: std::collections::BTreeSet<char> = source
+                .lines()
+                .filter(|l| !l.trim_start().starts_with('#'))
+                .map(|l| l.split_once(" = ").map_or(l, |(_, v)| v))
+                .flat_map(str::chars)
+                // Letters and digits: the scripts. Symbols such as "●"
+                // may come from the system font fallback at run time.
+                .filter(|c| c.is_alphanumeric())
+                .collect();
+            let cjk = ["ja", "ko", "zh"].iter().any(|p| tag.starts_with(p));
+            let ui = UiFonts {
+                ui: text3_app::fonts::ui_face(),
+                cjk: text3_app::fonts::cjk_face(tag),
+            };
+            if cjk && ui.cjk.is_none() {
+                eprintln!("{tag}: skipped, no CJK system font on this machine");
+                continue;
+            }
+            let ctx = egui::Context::default();
+            apply_editor_font(&ctx, None, &ui);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+            let font = egui::FontId::proportional(14.0);
+            let missing: String =
+                ctx.fonts_mut(|f| chars.iter().filter(|c| !f.has_glyph(&font, **c)).collect());
+            if !missing.is_empty() && ui.ui.is_none() {
+                // No system interface font here (a bare CI image): these
+                // come from the system font fallback at run time.
+                eprintln!("{tag}: skipped, no system interface font for {missing:?}");
+                continue;
+            }
+            assert!(missing.is_empty(), "{tag}: no glyph for {missing:?}");
+        }
     }
 }

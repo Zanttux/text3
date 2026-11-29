@@ -26,7 +26,10 @@ text3-language = { path = "../text3-language" }
 text3-markdown = { path = "../text3-markdown" }
 text3-tools = { path = "../text3-tools" }
 ropey.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "system_fonts", "wgpu", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu", "wayland", "x11"] }
+# The system font fallback, installed by Text³ itself with the interface
+# language (#185) instead of eframe's (system locale).
+egui_system_font_provider = "0.37"
 rfd = "0.18"
 # Notepad++ shortcuts.xml import (already used by text3-tools).
 quick-xml = "0.42"

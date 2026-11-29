@@ -86,6 +86,16 @@ typing latency; 10 GB log mode.
 
 ## Earlier informal observations
 Single runs, not baselines:
+- 2026-11-29, system interface font and CJK font (#185, branch
+  ui-font-185 against main 0ae9c1c, both release builds, launches
+  alternated), `scripts/measure-startup.py --runs 8 --idle-runs 2
+  --settle 3 --locale <loc>`, macOS 27.2, Apple M5, empty window, warm,
+  medians main → branch: en-US launch to first frame 122.2 → 118.1 ms,
+  idle RSS 108.1 → 108.6 MiB, peak RSS 97.2 → 97.8 MiB; ja-JP 135.5 →
+  122.4 ms (the system font fallback no longer waits for its font list
+  on the first frame), idle RSS 113.6 → 113.4 MiB. The fonts are
+  memory-mapped (SFNS.ttf 7.9 MB, Hiragino 23–55 MB collections), so only
+  the pages drawn count.
 - 2026-11-27, incremental highlighting with injections (branch
   perf/incremental-injections on fb6fe9f), release profile, Rust
   1.100.0, macOS 27.2, Apple M5, warm, same method as below (30 edits
