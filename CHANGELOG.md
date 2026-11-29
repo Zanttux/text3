@@ -4,6 +4,18 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+### Menus
+- Menus are shorter and show state (#188). Word Wrap, Outline,
+  Structured View and Pin Tab have a checkmark; the Markdown modes and
+  the line endings are a choice of one, with the current one checked
+  (mixed line endings: none). Pin Tab and Unpin Tab are one item. Record
+  Macro reads Stop Recording Macro while recording. Related commands
+  moved into one level of submenus: File › Encoding; Edit › Lines and
+  Multiple Cursors (Toggle Comment stays in Edit); View › Folding and
+  Panes; Tools › Format & Validate, Sort & Clean Lines, Convert Case,
+  Line Endings, Compare and Macros. Every command is still in the
+  command palette, and shortcuts are unchanged.
+
 ### Dialogs
 - Dialogs answer the keyboard: Escape cancels, Return picks the
   highlighted button, and the buttons are in your platform's order
