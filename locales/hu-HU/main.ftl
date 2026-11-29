@@ -198,6 +198,10 @@ compare-to-right = Módosítás másolása jobbra
 compare-stale = Egy dokumentum megváltozott az összehasonlítás közben. Az összehasonlítás frissült; próbálja újra.
 view-structured = Strukturált nézet (CSV, JSON, XML, YAML)
 csv-delimiter = Elválasztó
+csv-delimiter-comma = Vessző
+csv-delimiter-semicolon = Pontosvessző
+csv-delimiter-tab = Tabulátor
+csv-delimiter-pipe = Függőleges vonal
 csv-rows = { $count ->
     [one] 1 sor
    *[other] { $count } sor

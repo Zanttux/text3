@@ -203,6 +203,10 @@ compare-to-right = Copiază această modificare în dreapta
 compare-stale = Un document s-a modificat în timpul comparării. Compararea a fost reîmprospătată; încercați din nou.
 view-structured = Vizualizare structurată (CSV, JSON, XML, YAML)
 csv-delimiter = Delimitator
+csv-delimiter-comma = Virgulă
+csv-delimiter-semicolon = Punct și virgulă
+csv-delimiter-tab = Tab
+csv-delimiter-pipe = Bară verticală
 csv-rows = { $count ->
     [one] 1 rând
     [few] { $count } rânduri

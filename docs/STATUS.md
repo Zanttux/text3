@@ -31,6 +31,15 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Editor chrome polish (#195): caret-line numbers in text colour, "▾"
+  only while hovering the gutter or on a caret line (view.rs); tab close
+  24×24 with margins 12/2/3/3 (tab height measured 30 px before and after,
+  test); CSV grid header band and row-number column on surface with
+  border lines, number width from digits, toolbar full width with a
+  bottom line, delimiter ComboBox with localized names and AccessKit
+  name/value (test). G1 designer review: approve with changes, all done
+  (head lines only, whole-gutter hover, no "first row is header" option
+  added). Not checked on screen: 200 % scale, high contrast.
 - Viewer tabs (#187): log viewer and comparison are workspace tabs with
   `Tab::viewer` (empty placeholder editor, never saved, kept, recovered or
   pinned; never placed in a split pane) and shell maps `logs`/`compares`

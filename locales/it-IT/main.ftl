@@ -198,6 +198,10 @@ compare-to-right = Copia questa modifica a destra
 compare-stale = Un documento è cambiato durante il confronto. Il confronto è stato aggiornato; riprova.
 view-structured = Vista strutturata (CSV, JSON, XML, YAML)
 csv-delimiter = Delimitatore
+csv-delimiter-comma = Virgola
+csv-delimiter-semicolon = Punto e virgola
+csv-delimiter-tab = Tabulazione
+csv-delimiter-pipe = Barra verticale
 csv-rows = { $count ->
     [one] 1 riga
    *[other] { $count } righe

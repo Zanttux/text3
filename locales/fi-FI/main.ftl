@@ -198,6 +198,10 @@ compare-to-right = Kopioi tämä muutos oikealle
 compare-stale = Asiakirja muuttui vertailun aikana. Vertailu päivitettiin; yritä uudelleen.
 view-structured = Rakenteinen näkymä (CSV, JSON, XML, YAML)
 csv-delimiter = Erotin
+csv-delimiter-comma = Pilkku
+csv-delimiter-semicolon = Puolipiste
+csv-delimiter-tab = Sarkain
+csv-delimiter-pipe = Pystyviiva
 csv-rows = { $count ->
     [one] 1 rivi
    *[other] { $count } riviä

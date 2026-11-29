@@ -198,6 +198,10 @@ compare-to-right = Kopiera ändringen till höger
 compare-stale = Ett dokument ändrades under jämförelsen. Jämförelsen har uppdaterats; försök igen.
 view-structured = Strukturerad vy (CSV, JSON, XML, YAML)
 csv-delimiter = Avgränsare
+csv-delimiter-comma = Komma
+csv-delimiter-semicolon = Semikolon
+csv-delimiter-tab = Tabb
+csv-delimiter-pipe = Lodstreck
 csv-rows = { $count ->
     [one] 1 rad
    *[other] { $count } rader

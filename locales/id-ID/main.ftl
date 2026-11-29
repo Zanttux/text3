@@ -193,6 +193,10 @@ compare-to-right = Salin perubahan ini ke kanan
 compare-stale = Sebuah dokumen berubah selama perbandingan. Perbandingan telah diperbarui; coba lagi.
 view-structured = Tampilan Terstruktur (CSV, JSON, XML, YAML)
 csv-delimiter = Pemisah
+csv-delimiter-comma = Koma
+csv-delimiter-semicolon = Titik koma
+csv-delimiter-tab = Tab
+csv-delimiter-pipe = Garis tegak
 csv-rows = { $count ->
    *[other] { $count } baris
     }

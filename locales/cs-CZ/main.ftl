@@ -208,6 +208,10 @@ compare-to-right = Zkopírovat tuto změnu doprava
 compare-stale = Během porovnání se dokument změnil. Porovnání bylo obnoveno; zkuste to znovu.
 view-structured = Strukturované zobrazení (CSV, JSON, XML, YAML)
 csv-delimiter = Oddělovač
+csv-delimiter-comma = Čárka
+csv-delimiter-semicolon = Středník
+csv-delimiter-tab = Tabulátor
+csv-delimiter-pipe = Svislá čára
 csv-rows = { $count ->
     [one] 1 řádek
     [few] { $count } řádky

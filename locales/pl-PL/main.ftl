@@ -208,6 +208,10 @@ compare-to-right = Skopiuj tę zmianę na prawą stronę
 compare-stale = Dokument zmienił się podczas porównywania. Porównanie zostało odświeżone; spróbuj ponownie.
 view-structured = Widok strukturalny (CSV, JSON, XML, YAML)
 csv-delimiter = Separator
+csv-delimiter-comma = Przecinek
+csv-delimiter-semicolon = Średnik
+csv-delimiter-tab = Tabulator
+csv-delimiter-pipe = Kreska pionowa
 csv-rows = { $count ->
     [one] 1 wiersz
     [few] { $count } wiersze
