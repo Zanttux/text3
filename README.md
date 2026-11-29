@@ -97,8 +97,11 @@ Method, machine, versions and all numbers: [docs/PERFORMANCE.md](docs/PERFORMANC
 | ![CSV file shown as a table](docs/screenshots/csv.png) | ![Editor in the light theme](docs/screenshots/light.png) |
 | **Split editor** | **Log viewer** |
 | ![Two files side by side in a split editor](docs/screenshots/split.png) | ![Log viewer with level colours and a filter](docs/screenshots/log.png) |
+| **High contrast** | |
+| ![Editor in the high-contrast theme](docs/screenshots/contrast.png) | |
 
-Screenshots are from a real build (macOS, release profile).
+Screenshots are from a real build (macOS, release profile), taken by
+`scripts/screenshots/shoot.py`.
 
 ## Principles
 

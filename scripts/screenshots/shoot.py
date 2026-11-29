@@ -221,6 +221,12 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
                 f"set position to {{40, 40}}\nset size to {{{size[0]}, {size[1]}}}\nend tell"
             )
             time.sleep(0.8)
+            # The restored caret was scrolled into view for the default
+            # window size; Left then Right leaves it where it was and
+            # brings it into view in the smaller window.
+            key_code(123)
+            key_code(124)
+            time.sleep(0.3)
             if act:
                 act()
             time.sleep(1.0)
@@ -260,6 +266,9 @@ def main() -> None:
         time.sleep(0.8)
         key_code(36)  # Return: open
         time.sleep(1.5)
+        keys("f", "command down")  # Find in a log tab is its filter field
+        keys("ERROR")
+        time.sleep(0.8)
 
     scenes = {
         "editor": dict(theme="dark", sess=session(three, 2)),
@@ -273,6 +282,8 @@ def main() -> None:
             [(f["rust"], caret_at(f["rust"], 186, 1)), (f["readme"], 0)], 0,
             "split=right\ngroup=0.5\npane=0,1\ngroup=0.5\npane=1,1\nfocus=0\n"), act=front),
         "log": dict(theme="dark", sess="", act=log),
+        "contrast": dict(theme="high-contrast", sess=session(
+            [(f["readme"], None), (f["rust"], caret_at(f["rust"], 186, 1))], 1)),
     }
     argv = sys.argv[1:]
     mas = "--mas" in argv
