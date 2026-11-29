@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } osumaa
     }
 find-count-current = { $current }/{ $total }
-find-prev = Edellinen osuma (Vaihto+Enter)
-find-next = Seuraava osuma (Enter)
-find-close = Sulje (Esc)
+find-prev = Edellinen osuma
+find-next = Seuraava osuma
+find-close = Sulje
 replace-one = Korvaa
 replace-all = Korvaa kaikki
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Jäsennys
 outline-empty = Dokumentissa ei ole otsikoita.
 outline-close = Sulje jäsennys
 folder-replace-placeholder = Korvaa tekstillä
+folder-replace-name = Korvaa kansiossa tekstillä
 folder-replace-run = Korvaa tiedostoissa…
 replace-files-title = { $count ->
     [one] Korvataanko 1 osuma { $files ->

@@ -95,9 +95,9 @@ find-count = { $total ->
    *[other] { $total } shod
     }
 find-count-current = { $current } z { $total }
-find-prev = Předchozí shoda (Shift+Enter)
-find-next = Další shoda (Enter)
-find-close = Zavřít (Esc)
+find-prev = Předchozí shoda
+find-next = Další shoda
+find-close = Zavřít
 replace-one = Nahradit
 replace-all = Nahradit vše
 status-replaced = { $count ->
@@ -491,6 +491,7 @@ view-outline = Osnova
 outline-empty = V tomto dokumentu nejsou žádné nadpisy.
 outline-close = Zavřít osnovu
 folder-replace-placeholder = Nahradit čím
+folder-replace-name = Nahradit ve složce čím
 folder-replace-run = Nahradit v souborech…
 replace-files-title = Nahradit { $count ->
     [one] 1 shodu

@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } overeenkomsten
     }
 find-count-current = { $current } van { $total }
-find-prev = Vorige overeenkomst (Shift+Enter)
-find-next = Volgende overeenkomst (Enter)
-find-close = Sluit (Esc)
+find-prev = Vorige overeenkomst
+find-next = Volgende overeenkomst
+find-close = Sluit
 replace-one = Vervang
 replace-all = Vervang alles
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Overzicht
 outline-empty = Geen koppen in dit document.
 outline-close = Sluit overzicht
 folder-replace-placeholder = Vervang door
+folder-replace-name = Vervang in map door
 folder-replace-run = Vervang in bestanden…
 replace-files-title = { $count ->
     [one] 1 overeenkomst

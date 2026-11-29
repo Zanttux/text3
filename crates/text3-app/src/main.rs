@@ -8,6 +8,7 @@
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+mod barwidgets;
 mod diffview;
 mod find;
 mod focus;

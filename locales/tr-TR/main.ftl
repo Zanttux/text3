@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } eşleşme
     }
 find-count-current = { $current } / { $total }
-find-prev = Önceki eşleşme (Shift+Enter)
-find-next = Sonraki eşleşme (Enter)
-find-close = Kapat (Esc)
+find-prev = Önceki eşleşme
+find-next = Sonraki eşleşme
+find-close = Kapat
 replace-one = Değiştir
 replace-all = Tümünü Değiştir
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Ana Hat
 outline-empty = Bu belgede başlık yok.
 outline-close = Ana Hattı Kapat
 folder-replace-placeholder = Şununla değiştir
+folder-replace-name = Klasörde şununla değiştir
 folder-replace-run = Dosyalarda Değiştir…
 replace-files-title = { $files ->
     [one] 1 dosyadaki

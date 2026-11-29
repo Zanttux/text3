@@ -95,9 +95,9 @@ find-count = { $total ->
    *[other] { $total } збігу
     }
 find-count-current = { $current } з { $total }
-find-prev = Попередній збіг (Shift+Enter)
-find-next = Наступний збіг (Enter)
-find-close = Закрити (Esc)
+find-prev = Попередній збіг
+find-next = Наступний збіг
+find-close = Закрити
 replace-one = Замінити
 replace-all = Замінити все
 status-replaced = { $count ->
@@ -491,6 +491,7 @@ view-outline = Структура
 outline-empty = У цьому документі немає заголовків.
 outline-close = Закрити структуру
 folder-replace-placeholder = Замінити на
+folder-replace-name = Замінити в теці на
 folder-replace-run = Замінити у файлах…
 replace-files-title = Замінити { $count ->
     [one] { $count } збіг

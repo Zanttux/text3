@@ -89,9 +89,9 @@ find-count = { $total ->
    *[other] { $total } αντιστοιχίες
     }
 find-count-current = { $current } από { $total }
-find-prev = Προηγούμενη αντιστοιχία (Shift+Enter)
-find-next = Επόμενη αντιστοιχία (Enter)
-find-close = Κλείσιμο (Esc)
+find-prev = Προηγούμενη αντιστοιχία
+find-next = Επόμενη αντιστοιχία
+find-close = Κλείσιμο
 replace-one = Αντικατάσταση
 replace-all = Αντικατάσταση όλων
 status-replaced = { $count ->
@@ -453,6 +453,7 @@ view-outline = Διάρθρωση
 outline-empty = Δεν υπάρχουν επικεφαλίδες σε αυτό το έγγραφο.
 outline-close = Κλείσιμο διάρθρωσης
 folder-replace-placeholder = Αντικατάσταση με
+folder-replace-name = Αντικατάσταση στον φάκελο με
 folder-replace-run = Αντικατάσταση σε αρχεία…
 replace-files-title = Αντικατάσταση { $count ->
     [one] 1 αντιστοιχίας

@@ -95,9 +95,9 @@ find-count = { $total ->
    *[other] { $total } совпадения
     }
 find-count-current = { $current } из { $total }
-find-prev = Предыдущее совпадение (Shift+Enter)
-find-next = Следующее совпадение (Enter)
-find-close = Закрыть (Esc)
+find-prev = Предыдущее совпадение
+find-next = Следующее совпадение
+find-close = Закрыть
 replace-one = Заменить
 replace-all = Заменить все
 status-replaced = { $count ->
@@ -491,6 +491,7 @@ view-outline = Структура
 outline-empty = В этом документе нет заголовков.
 outline-close = Закрыть структуру
 folder-replace-placeholder = Заменить на
+folder-replace-name = Заменить в папке на
 folder-replace-run = Заменить в файлах…
 replace-files-title = Заменить { $count ->
     [one] { $count } совпадение

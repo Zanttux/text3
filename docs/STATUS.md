@@ -31,6 +31,20 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- Workloads also run on GitHub's Windows 11 Arm runner (#221, PR #237;
+  native aarch64, 4 CPUs, Windows budgets). First run, medians: open
+  100 MB 221 ms (peak 177 MiB), log 200 MB indexed 470 ms / filter
+  853 ms / regex 977 ms, find 50 MB 342 ms; all within budget.
+- Find bar and folder search accessible names (#189, `barwidgets.rs`).
+  G1 designer review: approve with changes, all done: toggles are
+  buttons with a toggled state (AccessKit has no ToggleButton role),
+  glyphs stay ("W" kept), shortcuts come from `format_shortcut` and are
+  also AccessKit shortcuts (strings name-only in 26 locales), fields
+  named, folder replace field has its own name (`folder-replace-name`,
+  machine translations D24), result count is a polite status announced
+  after 0.45 s of no change or at once after Enter/arrows, never
+  "Searching…" or the running folder count. Tests: AccessKit tree of the
+  find bar, debounce. Not tried with VoiceOver/NVDA/Orca yet.
 - Page keys in the views without a caret (#216): log viewer, CSV grid,
   data tree, Markdown preview (`pagekeys.rs`; document edges use the
   editor's platform split). G1 designer review: approve with changes,

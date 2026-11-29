@@ -86,9 +86,9 @@ find-count = { $total ->
    *[other] { $total } kết quả khớp
     }
 find-count-current = { $current } / { $total }
-find-prev = Kết quả trước (Shift+Enter)
-find-next = Kết quả tiếp theo (Enter)
-find-close = Đóng (Esc)
+find-prev = Kết quả trước
+find-next = Kết quả tiếp theo
+find-close = Đóng
 replace-one = Thay thế
 replace-all = Thay thế tất cả
 status-replaced = { $count ->
@@ -434,6 +434,7 @@ view-outline = Dàn ý
 outline-empty = Tài liệu này không có tiêu đề.
 outline-close = Đóng dàn ý
 folder-replace-placeholder = Thay bằng
+folder-replace-name = Thay trong thư mục bằng
 folder-replace-run = Thay thế trong tệp…
 replace-files-title = Thay thế { $count ->
    *[other] { $count } kết quả khớp

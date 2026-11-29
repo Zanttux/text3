@@ -86,9 +86,9 @@ find-count = { $total ->
    *[other] { $total } 個符合項目
     }
 find-count-current = 第 { $current } 個，共 { $total } 個
-find-prev = 上一個符合項目 (Shift+Enter)
-find-next = 下一個符合項目 (Enter)
-find-close = 關閉 (Esc)
+find-prev = 上一個符合項目
+find-next = 下一個符合項目
+find-close = 關閉
 replace-one = 取代
 replace-all = 全部取代
 status-replaced = { $count ->
@@ -434,6 +434,7 @@ view-outline = 大綱
 outline-empty = 此文件中沒有標題。
 outline-close = 關閉大綱
 folder-replace-placeholder = 取代為
+folder-replace-name = 在檔案夾中取代為
 folder-replace-run = 在檔案中取代…
 replace-files-title = 要取代 { $files ->
    *[other] { $files } 個檔案中

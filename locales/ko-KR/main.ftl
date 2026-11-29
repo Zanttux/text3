@@ -86,9 +86,9 @@ find-count = { $total ->
    *[other] 일치 항목 { $total }개
     }
 find-count-current = { $current } / { $total }
-find-prev = 이전 일치 항목 (Shift+Enter)
-find-next = 다음 일치 항목 (Enter)
-find-close = 닫기 (Esc)
+find-prev = 이전 일치 항목
+find-next = 다음 일치 항목
+find-close = 닫기
 replace-one = 바꾸기
 replace-all = 모두 바꾸기
 status-replaced = { $count ->
@@ -434,6 +434,7 @@ view-outline = 개요
 outline-empty = 이 문서에는 제목이 없습니다.
 outline-close = 개요 닫기
 folder-replace-placeholder = 바꿀 내용
+folder-replace-name = 폴더에서 바꿀 내용
 folder-replace-run = 파일에서 바꾸기…
 replace-files-title = { $files ->
    *[other] 파일 { $files }개에서

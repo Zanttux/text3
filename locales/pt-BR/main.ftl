@@ -92,9 +92,9 @@ find-count = { $total ->
    *[other] { $total } ocorrências
     }
 find-count-current = { $current } de { $total }
-find-prev = Ocorrência anterior (Shift+Enter)
-find-next = Próxima ocorrência (Enter)
-find-close = Fechar (Esc)
+find-prev = Ocorrência anterior
+find-next = Próxima ocorrência
+find-close = Fechar
 replace-one = Substituir
 replace-all = Substituir tudo
 status-replaced = { $count ->
@@ -472,6 +472,7 @@ view-outline = Estrutura de tópicos
 outline-empty = Não há títulos neste documento.
 outline-close = Fechar estrutura de tópicos
 folder-replace-placeholder = Substituir por
+folder-replace-name = Substituir na pasta por
 folder-replace-run = Substituir nos arquivos…
 replace-files-title = Substituir { $count ->
     [one] { $count } ocorrência
