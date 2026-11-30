@@ -101,10 +101,30 @@ impl RowLayout {
     }
 }
 
-/// Larger documents are not wrapped (wrapping is recomputed per edit).
-const WRAP_LIMIT_CHARS: usize = 1_000_000;
+/// Wrapping a document afresh (first wrap, new width, folds toggled) runs
+/// on a background thread above this size (about 10 ms of work); edits
+/// update the rows in place at any size.
+const WRAP_SYNC_CHARS: usize = 2_000_000;
 
-type WrapKey = (text3_core::Revision, text3_core::folding::FoldMap, usize);
+/// Display rows for wrapping and what they were made from: kept up to date
+/// with edits in place, built afresh when the width or folds change.
+#[derive(Debug)]
+struct WrapState {
+    rope: ropey::Rope,
+    rev: text3_core::Revision,
+    folds: text3_core::folding::FoldMap,
+    cols: usize,
+    map: Arc<text3_core::wrap::RowMap>,
+}
+
+/// A fresh wrap being built on a background thread.
+#[derive(Debug)]
+struct WrapJob {
+    rev: text3_core::Revision,
+    folds: text3_core::folding::FoldMap,
+    cols: usize,
+    rx: std::sync::mpsc::Receiver<WrapState>,
+}
 
 /// One display row: chars `start..end` (`None`: to the line end) of `line`.
 #[derive(Debug, Clone, Copy)]
@@ -228,8 +248,12 @@ pub struct EditorView {
     /// the caret positions they belong to: carets moved by anything else
     /// (a command from the menu, Find) get fresh goals.
     goal_x: Option<(Vec<usize>, Vec<f32>)>,
-    /// Display rows for wrapping, cached until text, folds or width change.
-    wrap_cache: Option<(WrapKey, Arc<text3_core::wrap::RowMap>)>,
+    /// Display rows for wrapping (see [`WrapState`]).
+    wrap_cache: Option<WrapState>,
+    /// A large document's fresh wrap, under way.
+    wrap_job: Option<WrapJob>,
+    /// To repaint when a background wrap is ready.
+    wrap_ctx: Option<egui::Context>,
     /// The editor widget's id, to tell it apart from other focused fields.
     pub widget_id: Option<egui::Id>,
     /// Document lines drawn in the last frame (for spell checking).
@@ -333,21 +357,95 @@ impl EditorView {
         let lines = editor.document().rope().len_lines();
         let Some(cols) = wrap_cols else {
             self.wrap_cache = None;
+            self.wrap_job = None;
             return Rows::Folds(folds, lines);
         };
-        let key = (editor.document().revision(), folds, cols);
-        if let Some((k, m)) = &self.wrap_cache
-            && *k == key
+        let doc = editor.document();
+        let rev = doc.revision();
+        // A finished background wrap replaces the rows it was made for.
+        if let Some(job) = &self.wrap_job
+            && let Ok(done) = job.rx.try_recv()
         {
-            return Rows::Wrap(m.clone());
+            self.wrap_cache = Some(done);
+            self.wrap_job = None;
         }
-        let m = Arc::new(text3_core::wrap::RowMap::build(
-            editor.document().rope(),
-            &key.1,
-            cols,
-        ));
-        self.wrap_cache = Some((key, m.clone()));
-        Rows::Wrap(m)
+        // Edits since: wrap again only the lines they touched.
+        if let Some(c) = &mut self.wrap_cache
+            && c.rev != rev
+        {
+            let ok = doc.edits_since(c.rev).is_some_and(|edits| {
+                Arc::make_mut(&mut c.map).update(
+                    &c.rope,
+                    &c.folds,
+                    doc.rope(),
+                    &folds,
+                    c.cols,
+                    &edits,
+                )
+            });
+            if ok {
+                c.rope = doc.rope().clone();
+                c.rev = rev;
+                c.folds = folds.clone();
+            } else {
+                self.wrap_cache = None;
+            }
+        }
+        let current = self
+            .wrap_cache
+            .as_ref()
+            .is_some_and(|c| c.rev == rev && c.cols == cols && c.folds == folds);
+        if current {
+            self.wrap_job = None;
+        } else if doc.len_chars() <= WRAP_SYNC_CHARS {
+            self.wrap_job = None;
+            self.wrap_cache = Some(WrapState {
+                map: Arc::new(text3_core::wrap::RowMap::build(doc.rope(), &folds, cols)),
+                rope: doc.rope().clone(),
+                rev,
+                folds: folds.clone(),
+                cols,
+            });
+        } else if !self
+            .wrap_job
+            .as_ref()
+            .is_some_and(|j| j.cols == cols && (j.folds == folds || j.rev != rev))
+        {
+            // Large: build on a thread; meanwhile the rows already there
+            // (an older width) or plain lines are shown. A job for an
+            // older revision is kept: edits made meanwhile are applied to
+            // its result above, as to any cached rows.
+            let (tx, rx) = std::sync::mpsc::channel();
+            let (rope, f, ctx) = (doc.rope().clone(), folds.clone(), self.wrap_ctx.clone());
+            std::thread::spawn(move || {
+                let map = Arc::new(text3_core::wrap::RowMap::build(&rope, &f, cols));
+                if tx
+                    .send(WrapState {
+                        rope,
+                        rev,
+                        folds: f,
+                        cols,
+                        map,
+                    })
+                    .is_ok()
+                    && let Some(ctx) = ctx
+                {
+                    ctx.request_repaint();
+                }
+            });
+            self.wrap_job = Some(WrapJob {
+                rev,
+                folds: folds.clone(),
+                cols,
+                rx,
+            });
+        }
+        match &self.wrap_cache {
+            // Rows for an older width are still right for this text and
+            // these folds (edits are applied above), just not re-flowed yet.
+            Some(c) if c.rev == rev && c.folds == folds => Rows::Wrap(c.map.clone()),
+            _ => Rows::Folds(folds, lines),
+        }
     }
 
     /// The kept goal x positions, if they belong to these selections.
@@ -545,13 +643,16 @@ impl EditorView {
         // The minimap takes its strip and a border line from the text.
         let mini = opts.minimap && ui.available_width() >= MINI_MIN_PANE;
         let mini_w = if mini { MINI_W + 1.0 } else { 0.0 };
-        let wrap_cols =
-            (opts.wrap && editor.document().len_chars() <= WRAP_LIMIT_CHARS).then(|| {
+        let wrap_cols = (opts.wrap && editor.document().len_chars() <= text3_core::wrap::MAX_CHARS)
+            .then(|| {
                 (((ui.available_width() - gutter_w - 3.0 * char_w - 14.0 - mini_w) / char_w).floor()
                     as usize)
                     .max(10)
             });
 
+        if wrap_cols.is_some() {
+            self.wrap_ctx = Some(ui.ctx().clone());
+        }
         let scroll = if wrap_cols.is_some() {
             egui::ScrollArea::vertical()
         } else {
@@ -2147,6 +2248,51 @@ mod tests {
         assert_eq!(by_page.head(), by_rows.head());
         by_page.key(Key::PageUp, NONE);
         assert_eq!(by_page.head(), 3);
+    }
+
+    /// The wrapped rows the view holds, if they are for the current text.
+    fn wrapped_rows(p: &Probe) -> Option<usize> {
+        let rev = p.editor.document().revision();
+        p.view
+            .wrap_cache
+            .as_ref()
+            .filter(|c| c.rev == rev)
+            .map(|c| c.map.len())
+    }
+
+    #[test]
+    fn documents_over_a_million_chars_wrap_and_update_in_place() {
+        // 300-char lines: each wraps into several rows.
+        let line = format!("{}\n", "word ".repeat(60));
+        for (chars, background) in [(1_500_000, false), (2_500_000, true)] {
+            let text = line.repeat(chars / line.len());
+            let lines = text.lines().count();
+            let mut p = Probe::new(&text, true, SCREEN);
+            if background {
+                // Built on a thread: plain lines first, rows when ready.
+                for _ in 0..400 {
+                    if wrapped_rows(&p).is_some() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                    p.frame(Vec::new());
+                }
+            }
+            let rows = wrapped_rows(&p).expect("wrapped");
+            assert!(
+                rows > 2 * lines,
+                "{chars} chars: {rows} rows for {lines} lines"
+            );
+            // Typing updates the rows in place, as a fresh wrap would.
+            p.place(10, 0);
+            p.frame(vec![Event::Text("x".repeat(400))]);
+            let c = p.view.wrap_cache.as_ref().unwrap();
+            assert_eq!(c.rev, p.editor.document().revision(), "{chars}: same frame");
+            let fresh =
+                text3_core::wrap::RowMap::build(p.editor.document().rope(), &c.folds, c.cols);
+            assert_eq!(*c.map, fresh);
+            assert!(c.map.len() > rows, "the typed line wraps further");
+        }
     }
 
     #[test]

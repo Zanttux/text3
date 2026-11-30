@@ -93,7 +93,9 @@ static SOLARIZED_LIGHT: Palette = theme(
     false,
     0xfdf6e3,
     0xeee8d5,
-    0x586e75,
+    // Solarized base01 (#586e75) darkened a step: 4.39:1 on the surface
+    // fell short of 4.5:1 for body text.
+    0x556a71,
     0x6f8187,
     0x1f6fb0,
     0xd9d2c0,
@@ -350,6 +352,8 @@ mod tests {
     fn bundled_themes_are_readable() {
         for (id, _, p) in BUNDLED {
             assert!(contrast(p.text, p.canvas) >= 4.5, "{id}: text");
+            // Panels, toolbars and diagram cards put body text on the surface.
+            assert!(contrast(p.text, p.surface) >= 4.5, "{id}: text on surface");
             assert!(contrast(p.muted, p.canvas) >= 3.0, "{id}: muted");
             let s = p.syntax;
             for (k, c) in [

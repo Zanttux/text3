@@ -565,8 +565,9 @@ Settings).
 Known M1 limits: native menus only on macOS (Windows/Linux use in-window
 menus); running the bare binary on macOS shows "text3" in the menu bar,
 use `scripts/macos-bundle.sh` for the proper app name;
-word wrap only for documents up to 1 M characters (full rebuild per
-edit); visible lines are laid
+word wrap re-flows a whole document only when the width or folds change
+(on a background thread above 2 M characters; edits update the rows in
+place); visible lines are laid
 out each frame (egui caches identical layouts; unwrapped lines over 4 096
 characters are laid out only around the visible columns); dialog button
 order follows macOS on all platforms; IME composition and VoiceOver
@@ -613,4 +614,4 @@ because nobody independent exists; no fake approvals.
 - Release preparation for 0.1.0: unsigned archives exist (`Package`
   workflow); still SBOM, Linux desktop entry and icon, release notes;
   publishing waits for the owner (signing).
-- Smaller: incremental word wrap (lift the 1 M-character limit; `Document::map_since` now exists), more Mermaid diagram types (timeline, mindmap, quadrant) in Markdown preview.
+- Smaller: done 2026-11-30: incremental word wrap (no 1 M-character limit) and Mermaid timeline, mindmap and quadrantChart in Markdown preview.

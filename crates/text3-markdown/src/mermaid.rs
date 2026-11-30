@@ -1,5 +1,6 @@
-//! A safe, native subset of Mermaid flowcharts, sequence, state and class
-//! diagrams.
+//! A safe, native subset of Mermaid: flowcharts, sequence, state, class,
+//! ER and Gantt diagrams, pie charts, user journeys, timelines, mind maps
+//! and quadrant charts.
 //!
 //! [`parse_diagram`] turns the text of a ```` ```mermaid ```` block into a
 //! small model: a [`Flowchart`] (laid out by [`layout`] with a simple
@@ -30,9 +31,12 @@ pub mod class;
 pub mod er;
 pub mod gantt;
 pub mod journey;
+pub mod mindmap;
 pub mod pie;
+pub mod quadrant;
 pub mod sequence;
 pub mod state;
+pub mod timeline;
 
 /// Diagram text larger than this is not drawn.
 pub const MAX_SOURCE_BYTES: usize = 16 * 1024;
@@ -157,6 +161,9 @@ pub enum Diagram {
     Journey(journey::Journey),
     Er(er::ErDiagram),
     Gantt(gantt::Gantt),
+    Timeline(timeline::Timeline),
+    Mindmap(mindmap::Mindmap),
+    Quadrant(quadrant::Quadrant),
 }
 
 /// Why a block is shown as source instead of a diagram.
@@ -187,6 +194,9 @@ pub fn parse_diagram(src: &str) -> Result<Diagram, Error> {
         Some("journey") => return journey::parse(src).map(Diagram::Journey),
         Some("erDiagram") => return er::parse(src).map(Diagram::Er),
         Some("gantt") => return gantt::parse(src).map(Diagram::Gantt),
+        Some("timeline") => return timeline::parse(src).map(Diagram::Timeline),
+        Some("mindmap") => return mindmap::parse(src).map(Diagram::Mindmap),
+        Some("quadrantChart") => return quadrant::parse(src).map(Diagram::Quadrant),
         _ => {}
     }
     parse(src).map(Diagram::Flowchart)
@@ -1786,10 +1796,23 @@ mod tests {
 
     #[test]
     fn other_diagram_types_are_unsupported() {
-        for src in ["timeline", "", "%% only a comment"] {
+        for src in ["gitGraph", "", "%% only a comment"] {
             assert_eq!(parse(src), Err(Error::UnsupportedType), "{src:?}");
             assert_eq!(parse_diagram(src), Err(Error::UnsupportedType), "{src:?}");
         }
+        // Timelines, mind maps and quadrant charts are drawn.
+        assert!(matches!(
+            parse_diagram("timeline\n2020 : a"),
+            Ok(Diagram::Timeline(_))
+        ));
+        assert!(matches!(
+            parse_diagram("mindmap\n  root"),
+            Ok(Diagram::Mindmap(_))
+        ));
+        assert!(matches!(
+            parse_diagram("quadrantChart\nP: [0.5, 0.5]"),
+            Ok(Diagram::Quadrant(_))
+        ));
         // Pie charts are drawn (flowchart-only `parse` still refuses them).
         assert_eq!(parse("pie\n\"a\": 1"), Err(Error::UnsupportedType));
         assert!(matches!(
