@@ -742,8 +742,9 @@ def key_latencies(be, rect, key, count):
         be.key(key)
         while True:
             img = be.grab(rect)
+            t = now()  # before comparing: a full diff of a window takes ms
             if img != base and diff_bytes(img, base) > threshold:
-                lat.append(round((now() - t0) * 1000, 2))
+                lat.append(round((t - t0) * 1000, 2))
                 break
             if now() - t0 > KEY_TIMEOUT_S:
                 missed += 1
