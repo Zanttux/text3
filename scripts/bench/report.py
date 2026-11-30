@@ -400,7 +400,7 @@ def fmt(v, unit):
 def scoreboard(editors, mac, path):
     cols = score_cells(editors, mac)
     names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
-    left, colw, rowh, top = 190, 210, 46, 98
+    left, colw, rowh, top = 180, 230, 46, 98
     width = left + colw * len(names)
     height = top + rowh * len(SCORE_ROWS) + 8
     out = [
