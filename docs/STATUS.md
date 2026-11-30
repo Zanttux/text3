@@ -408,7 +408,9 @@ are cross-platform verification and release readiness.
   build, sign and upload the store package to App Store Connect, manual
   runs validate it only (untested until the first tag or dry run; assumes
   the store .p12 files share `MACOS_CERT_PASSWORD`). Price decided: 4.99 €
-  (D31). Open: folder bookmarks for Find in Folder, listing.
+  (D31). Done since: folder bookmarks for Find in Folder and Goto
+  Anything (#229), the listing in 26 languages (#225). Left for the
+  owner: the first `v*` tag (store upload) and review submission.
 - Default apps (#164, D29): `text3_app::defaults` (five groups with
   extensions, MIME types and macOS content types; web pages unticked),
   `text3_platform::{default_editor, set_default_editor}` (Launch Services,
