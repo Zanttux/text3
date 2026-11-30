@@ -55,7 +55,8 @@ with version, license, Package URL and Cargo.lock checksum), and the
 release notes are the matching CHANGELOG.md section
 (`scripts/release-notes.py`: `## [x.y.z]` for a `v*` tag, Unreleased for
 nightly; a tag without its section fails the release). Still missing for
-a stable release: Windows signing (SignPath, pending). A `v*` tag also uploads the Mac
+a stable release: Windows signing (SignPath, pending; owner steps
+below). A `v*` tag also uploads the Mac
 App Store package to App Store Connect (`package (Mac App Store)` job,
 docs/APP_STORE.md); a manual run of the workflow only validates it.
 
@@ -120,3 +121,21 @@ the public `.cer` next to it. Trust it once (elevated:
 `Import-Certificate -FilePath <cer> -CertStoreLocation
 Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
+
+## Windows signing through SignPath Foundation (owner steps, #174)
+The application is made in the owner's name, so only the owner can send
+it. Prepared: docs/CODE_SIGNING_POLICY.md (the policy page SignPath
+Foundation asks for: what is signed, team roles, privacy).
+1. Apply at https://signpath.org/apply as an open-source project:
+   repository https://github.com/Zanttux/text3, licence MPL-2.0, policy page
+   https://github.com/Zanttux/text3/blob/main/docs/CODE_SIGNING_POLICY.md,
+   build system GitHub Actions (`.github/workflows/package.yml`).
+2. After acceptance, SignPath sets up the organization and project. Add to
+   the GitHub environment `signing`: secret `SIGNPATH_API_TOKEN`; variables
+   `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
+   `SIGNPATH_POLICY_SLUG`.
+3. Claude then adds the signing job (SignPath's official action
+   `SignPath/github-action-submit-signing-request` v2, pinned to commit
+   c92b958760219087e01f8d67a1669ed57afe2627), tests it on a manual run and
+   adds SignPath's attribution line to CODE_SIGNING_POLICY.md.
+
