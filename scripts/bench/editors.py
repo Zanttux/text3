@@ -516,8 +516,12 @@ class Win32:
         e = PE()
         e.dwSize = c.sizeof(PE)
         ok = self.k.Process32FirstW(snap, c.byref(e))
+        # Only editor executables count: a parent PID may have been reused.
+        names = {n.lower() for n in (*self.IMAGES, Path(run["ed"]["cmd"][0]).name)}
         while ok:
-            parents[e.th32ProcessID] = e.th32ParentProcessID
+            exe = e.szExeFile.lower()
+            if exe in names or exe.startswith("plugin_host"):
+                parents[e.th32ProcessID] = e.th32ParentProcessID
             ok = self.k.Process32NextW(snap, c.byref(e))
         self.k.CloseHandle(snap)
         out = {p for p in run["pids"] if p in parents}
@@ -585,11 +589,10 @@ class Win32:
         return {"t0": t0, "proc": proc, "pids": {proc.pid}, "ed": ed}
 
     def stop(self, run):
-        # The processes this run started or found (any executable name, e.g.
-        # a candidate build), then every known editor by image name.
-        for pid in self.tree(run):
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
-        for image in self.IMAGES:
+        # By image name, never by PID: Windows reuses the PID of a process
+        # that has exited (Notepad's launcher exits at once), and killing a
+        # reused PID's tree once took the CI runner's own processes with it.
+        for image in {*self.IMAGES, Path(run["ed"]["cmd"][0]).name}:
             subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
         try:
             run["proc"].wait(5)
