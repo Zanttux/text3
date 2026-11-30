@@ -7662,13 +7662,14 @@ impl Shell {
 }
 
 impl eframe::App for Shell {
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     fn on_exit(&mut self) {
         self.exiting();
     }
 
-    // Windows builds include the glow renderer, which changes the signature.
-    #[cfg(windows)]
+    // Windows and Linux builds include the glow renderer, which changes the
+    // signature.
+    #[cfg(not(target_os = "macos"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.exiting();
     }

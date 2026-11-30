@@ -54,9 +54,10 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 spellbook = "0.4"
 
-# Windows: OpenGL renderer as well (wgpu flickers while the window is
-# moved or resized on some drivers, #95); chosen at startup in main.rs.
-[target.'cfg(windows)'.dependencies]
+# Windows and Linux: OpenGL renderer as well (Windows: wgpu flickers while
+# the window is moved or resized on some drivers, #95); chosen at startup
+# in main.rs.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["glow"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
