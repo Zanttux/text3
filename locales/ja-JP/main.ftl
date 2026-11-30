@@ -429,6 +429,7 @@ about-ai = AI（Anthropic の Claude）の支援を受け、メンテナーの�
 about-notices = サードパーティ製コンポーネントとそのライセンスは、各リリースに含まれる THIRD_PARTY_NOTICES に記載されています。
 about-source = GitHub のソースコードと Issue
 about-privacy = プライバシーポリシー
+about-sponsor = GitHub で Text³ を支援
 tools-xml-validate = XML を検証
 tools-yaml-validate = YAML を検証
 tools-markup-valid = { $format } は有効です

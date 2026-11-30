@@ -446,6 +446,7 @@ about-ai = Αναπτύσσεται με τη βοήθεια ΤΝ (Claude της
 about-notices = Τα στοιχεία τρίτων και οι άδειές τους αναφέρονται στο αρχείο THIRD_PARTY_NOTICES, που περιλαμβάνεται σε κάθε έκδοση.
 about-source = Πηγαίος κώδικας και αναφορές προβλημάτων στο GitHub
 about-privacy = Πολιτική απορρήτου
+about-sponsor = Υποστήριξη του Text³ στο GitHub
 tools-xml-validate = Επικύρωση XML
 tools-yaml-validate = Επικύρωση YAML
 tools-markup-valid = Το { $format } είναι έγκυρο

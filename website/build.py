@@ -163,7 +163,7 @@ def page(t):
   <p>{e(t['support_p'])} <a href="{REPO}/issues">{e(t['issues'])}</a></p>
 </section>
 </main>
-<footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/PRIVACY.md">PRIVACY.md</a></div></footer>
+<footer><div class="wrap">{e(t['footer'])} <a href="{REPO}">GitHub</a> · <a href="{REPO}/blob/main/PRIVACY.md">PRIVACY.md</a> · <a href="https://github.com/sponsors/Zanttux">Sponsor</a></div></footer>
 </body>
 </html>
 """

@@ -480,6 +480,7 @@ about-ai = Rozwijany z pomocą AI (Claude od Anthropic) pod kierunkiem opiekuna 
 about-notices = Komponenty innych firm i ich licencje wymieniono w pliku THIRD_PARTY_NOTICES dołączonym do każdego wydania.
 about-source = Kod źródłowy i zgłoszenia w serwisie GitHub
 about-privacy = Polityka prywatności
+about-sponsor = Wesprzyj Text³ na GitHubie
 tools-xml-validate = Sprawdź poprawność XML
 tools-yaml-validate = Sprawdź poprawność YAML
 tools-markup-valid = { $format } jest poprawny

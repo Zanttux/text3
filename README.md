@@ -146,6 +146,12 @@ Progress and plans: [docs/STATUS.md](docs/STATUS.md),
 [docs/ROADMAP.md](docs/ROADMAP.md). Security reports:
 [SECURITY.md](SECURITY.md).
 
+## Support Text³
+Text³ is free, with every feature included. If it is useful to you, you
+can support its development through
+[GitHub Sponsors](https://github.com/sponsors/Zanttux). Sponsors get no
+special influence over the project (see [GOVERNANCE.md](GOVERNANCE.md)).
+
 ## License
 
 **Free. Forever. For everyone.** Mozilla Public License 2.0. See
