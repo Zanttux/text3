@@ -264,6 +264,10 @@ fn main() -> eframe::Result {
         "Text³",
         options,
         Box::new(move |cc| {
+            // Before the shell (and its workload driver) is made.
+            if text3_app::benchprobe::config().is_some() {
+                text3_app::benchprobe::set_renderer(renderer_description(cc));
+            }
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
             theme::install(&cc.egui_ctx);
@@ -306,9 +310,6 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            if text3_app::benchprobe::config().is_some() {
-                text3_app::benchprobe::set_renderer(renderer_description(cc));
-            }
             Ok(Box::new(shell))
         }),
     );
@@ -542,12 +543,10 @@ fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
         return format!("wgpu {:?} {} ({:?})", i.backend, i.name, i.device_type);
     }
     #[cfg(not(target_os = "macos"))]
-    if let Some(gl) = &cc.gl {
-        use eframe::glow::HasContext;
-        // SAFETY: a plain query on the current context, which eframe made
-        // current before calling the app creator.
-        let name = unsafe { gl.get_parameter_string(eframe::glow::RENDERER) };
-        return format!("glow {name}");
+    if cc.gl.is_some() {
+        // The OpenGL renderer string needs an unsafe call; the binary has
+        // none, so OpenGL is named without its driver.
+        return "glow".into();
     }
     "?".into()
 }
