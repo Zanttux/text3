@@ -590,6 +590,7 @@ cli-registered = Text³ lisättiin "Avaa sovelluksella" -valikkoon. { $place }
 cli-unregistered = Text³ poistettiin "Avaa sovelluksella" -valikosta.
 cli-register-failed = Tiedostonhallinnan liitosta ei voitu muuttaa: { $reason }
 cli-register-macos = macOS:ssä mitään ei tarvitse rekisteröidä: kun Text³.app on Ohjelmat-kansiossa, Finder tarjoaa sitä Avaa sovelluksella -valikossa.
+cli-register-store-windows = Microsoft Storen versio ei tarvitse rekisteröintiä: Windows tarjoaa Text³:a Avaa sovelluksessa -valikossa, ja oletussovellukset valitaan kohdassa Asetukset › Sovellukset › Oletussovellukset.
 cli-default-apps-set = Text³ avaa nyt nämä tiedostotyypit: { $types }
 cli-default-apps-unknown = Tuntematon tiedostotyyppiryhmä: { $group }. Ryhmät: plain, markdown, code, data, web.
 default-apps-title = Avaa tiedostot Text³:lla

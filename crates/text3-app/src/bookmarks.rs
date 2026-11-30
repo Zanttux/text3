@@ -127,9 +127,10 @@ pub fn remember(dir: &Path, path: &Path) {
 }
 
 /// Whether the store build may not read `dir` yet, so the user has to
-/// choose it in the open panel first. Always false in other builds.
+/// choose it in the open panel first. Always false in other builds and in
+/// the Microsoft Store build (a full-trust MSIX app has no file sandbox).
 pub fn needs_grant(dir: &Path) -> bool {
-    crate::STORE && denied(dir)
+    crate::STORE && cfg!(target_os = "macos") && denied(dir)
 }
 
 /// The sandbox refuses an ungranted folder with EPERM, which Rust maps

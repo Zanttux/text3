@@ -242,6 +242,34 @@ pub fn high_contrast() -> bool {
     std::env::var("GTK_THEME").is_ok_and(|t| t.to_ascii_lowercase().contains("highcontrast"))
 }
 
+/// The package family name when this process runs from an MSIX package
+/// (the Microsoft Store build), e.g. `Text3_1a2b3c4d5e6f7`; `None` for a
+/// plain executable and on other systems.
+pub fn package_family_name() -> Option<String> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+        use windows_sys::Win32::Storage::Packaging::Appx::GetCurrentPackageFamilyName;
+        // PACKAGE_FAMILY_NAME_MAX_LENGTH is 64 plus the terminating NUL.
+        let mut buf = [0u16; 128];
+        let mut len = buf.len() as u32;
+        // SAFETY: `len` holds the buffer's length in UTF-16 units and the
+        // call writes at most that many, NUL included; without a package it
+        // returns APPMODEL_ERROR_NO_PACKAGE and writes nothing.
+        #[allow(unsafe_code)]
+        let rc = unsafe { GetCurrentPackageFamilyName(&mut len, buf.as_mut_ptr()) };
+        if rc != ERROR_SUCCESS || len == 0 {
+            return None;
+        }
+        let end = (len as usize - 1).min(buf.len());
+        String::from_utf16(&buf[..end])
+            .ok()
+            .filter(|n| !n.is_empty())
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// Whether the system's high-contrast scheme is light (Windows: the
 /// window colour's luminance is above one half). `None` elsewhere.
 pub fn high_contrast_is_light() -> Option<bool> {

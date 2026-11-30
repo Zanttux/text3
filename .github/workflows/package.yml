@@ -23,6 +23,7 @@ on:
       - scripts/package.py
       - scripts/macos-bundle.sh
       - scripts/third-party-notices.py
+      - scripts/make-msix.py
       - packaging/**
       - .github/workflows/package.yml
 
@@ -62,6 +63,52 @@ jobs:
         with:
           name: text3-${{ matrix.os }}
           path: target/dist/*
+          if-no-files-found: error
+          retention-days: 14
+
+  # Microsoft Store package (#79, docs/RELEASE.md "Microsoft Store (MSIX)"):
+  # unsigned MSIX for x64 and arm64, built with the `store` feature. The
+  # Store signs it on submission, so no secrets here. Placeholder identity
+  # until the owner's Partner Center values are set as repository
+  # variables. Not part of the nightly release (unsigned MSIX packages do
+  # not install outside the Store).
+  package-msix:
+    name: package (MSIX, ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            arch: x64
+          - os: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The Arm image may come without rustup (as in ci.yml).
+      - name: rustup (Windows Arm)
+        if: matrix.os == 'windows-11-arm'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+            Invoke-WebRequest https://static.rust-lang.org/rustup/dist/aarch64-pc-windows-msvc/rustup-init.exe -OutFile "$env:RUNNER_TEMP\rustup-init.exe"
+            & "$env:RUNNER_TEMP\rustup-init.exe" -y --default-toolchain none --profile minimal
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            "$env:USERPROFILE\.cargo\bin" | Out-File -Append -Encoding utf8 $env:GITHUB_PATH
+          }
+      - run: rustup toolchain install
+      - run: python scripts/make-msix.py
+        env:
+          TEXT3_MSIX_IDENTITY_NAME: ${{ vars.TEXT3_MSIX_IDENTITY_NAME }}
+          TEXT3_MSIX_PUBLISHER: ${{ vars.TEXT3_MSIX_PUBLISHER }}
+          TEXT3_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.TEXT3_MSIX_PUBLISHER_DISPLAY_NAME }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: text3-msix-${{ matrix.arch }}
+          path: target/dist/*.msix*
           if-no-files-found: error
           retention-days: 14
 

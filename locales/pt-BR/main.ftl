@@ -611,6 +611,7 @@ cli-registered = O Text³ foi adicionado a "Abrir com". { $place }
 cli-unregistered = O Text³ foi removido de "Abrir com".
 cli-register-failed = Não foi possível alterar a integração com o gerenciador de arquivos: { $reason }
 cli-register-macos = No macOS não é preciso registrar nada: quando o Text³.app estiver na pasta Aplicativos, o Finder o oferecerá em "Abrir com".
+cli-register-store-windows = A versão da Microsoft Store não precisa de registro: o Windows oferece o Text³ em "Abrir com", e você escolhe os aplicativos padrão em Configurações › Aplicativos › Aplicativos padrão.
 cli-default-apps-set = O Text³ agora abre estes tipos de arquivo: { $types }
 cli-default-apps-unknown = Grupo de tipos de arquivo desconhecido: { $group }. Grupos conhecidos: plain, markdown, code, data, web.
 default-apps-title = Abrir arquivos com o Text³

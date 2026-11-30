@@ -612,6 +612,7 @@ cli-registered = Text³ a fost adăugat la „Deschide cu”. { $place }
 cli-unregistered = Text³ a fost eliminat din „Deschide cu”.
 cli-register-failed = Integrarea cu managerul de fișiere nu a putut fi modificată: { $reason }
 cli-register-macos = Pe macOS nu trebuie înregistrat nimic: odată ce Text³.app se află în dosarul Aplicații, Finder îl oferă în „Deschide cu”.
+cli-register-store-windows = Versiunea din Microsoft Store nu necesită înregistrare: Windows oferă Text³ în „Deschidere cu”, iar aplicațiile implicite se aleg în Setări › Aplicații › Aplicații implicite.
 cli-default-apps-set = Text³ deschide acum aceste tipuri de fișiere: { $types }
 cli-default-apps-unknown = Grup de tipuri de fișiere necunoscut: { $group }. Grupuri cunoscute: plain, markdown, code, data, web.
 default-apps-title = Deschide fișierele cu Text³

@@ -13,8 +13,9 @@ name = "text3"
 path = "src/main.rs"
 
 [features]
-# Mac App Store build (#79): sandboxed, no update check, no default-app
-# offer or shell registration (the store handles updates and installs).
+# Store builds (#79): Mac App Store (sandboxed) and Microsoft Store (MSIX,
+# scripts/make-msix.py): no update check, no default-app offer or shell
+# registration (the store handles updates and installs).
 store = []
 
 [dependencies]
