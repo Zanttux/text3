@@ -134,15 +134,8 @@ Foundation asks for: what is signed, team roles, privacy).
    the GitHub environment `signing`: secret `SIGNPATH_API_TOKEN`; variables
    `SIGNPATH_ORGANIZATION_ID`, `SIGNPATH_PROJECT_SLUG`,
    `SIGNPATH_POLICY_SLUG`.
-3. The signing job `package (Windows, signed)` is already in
-   package.yml (SignPath's official action
+3. Claude then adds the signing job (SignPath's official action
    `SignPath/github-action-submit-signing-request` v2, pinned to commit
-   c92b958760219087e01f8d67a1669ed57afe2627). It is skipped until
-   `SIGNPATH_ORGANIZATION_ID` is set; from then on every push to `main`
-   signs the Windows setup program and portable zip, and the release uses
-   the signed files (a failed signing stops the release instead of
-   publishing unsigned files). In SignPath, the artifact configuration
-   should sign `text3.exe` inside the portable zip, the setup program, and
-   the `text3.exe` inside it. After the first signed nightly, add
-   SignPath's attribution line to CODE_SIGNING_POLICY.md.
+   c92b958760219087e01f8d67a1669ed57afe2627), tests it on a manual run and
+   adds SignPath's attribution line to CODE_SIGNING_POLICY.md.
 
