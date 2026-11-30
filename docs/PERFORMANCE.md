@@ -27,7 +27,7 @@ Machine load average at the end of the run: 6.4. Window time is not the same as 
 
 ## Compared with other editors: macOS (2026-11-30)
 
-Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `3e55992+#298`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `7a74a97`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
 
 ![Open a 100 MB file: ready (median)](performance/editors-macos-open-100mb-ready_ms.svg)
 
@@ -37,10 +37,10 @@ Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ c
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| TextEdit | 295 ms | 339 ms | 565 ms | 168 MiB | 17 ms / 23 ms | 16 ms / 23 ms | 28 ms / 42 ms |
-| **Text³** | 280 ms | 289 ms | 584 ms | 242 MiB | 18 ms / 42 ms | 18 ms / 23 ms | 23 ms / 33 ms |
-| CotEditor | 463 ms | 641 ms | 1,719 ms | 513 MiB | 19 ms / 38 ms | 30 ms / 48 ms | 33 ms / 44 ms |
-| Visual Studio Code | 885 ms | 4,151 ms | 4,348 ms | 1,743 MiB | 18 ms / 28 ms | 16 ms / 31 ms | 9.1 ms / 15 ms |
+| **Text³** | 287 ms | 279 ms | 566 ms | 243 MiB | 22 ms / 40 ms | 16 ms / 23 ms | 20 ms / 34 ms |
+| TextEdit | 300 ms | 316 ms | 571 ms | 168 MiB | 17 ms / 24 ms | 18 ms / 23 ms | 29 ms / 42 ms |
+| CotEditor | 457 ms | 635 ms | 1,688 ms | 513 MiB | 20 ms / 36 ms | 28 ms / 47 ms | 29 ms / 45 ms |
+| Visual Studio Code | 836 ms | 2,888 ms | 4,300 ms | 1,742 MiB | 19 ms / 30 ms | 17 ms / 27 ms | 7.4 ms / 14 ms |
 
 | Editor | Version | Size on disk |
 |---|---|---|
@@ -51,7 +51,7 @@ Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ c
 
 Not installed here: Sublime Text.
 
-On a Mac with a GPU the four editors type within about one display refresh (120 Hz) of each other; Text³ is fastest to start and to open a 10 MB file. VS Code's Page Down misses (10 of 90 keys without a visible change within 2 s) make its median less comparable. Text³ here includes #298 (the word being typed is not spell-checked).
+On a Mac with a GPU the four editors type within about two display refreshes (120 Hz) of each other, and a run's median moves by several milliseconds from run to run; Text³ is fastest to start and to open files. VS Code's Page Down misses (12 of 90 keys without a visible change within 2 s) make its median less comparable. Text³ commit 7a74a97 is #301 (presenting without vsync) on top of #298.
 
 Raw data: `bench/results/2026-11-30-editors-macos.json`.
 
