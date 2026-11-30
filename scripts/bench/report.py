@@ -339,6 +339,116 @@ def history_section():
     return md
 
 
+# Front-page scoreboard (README): Text³'s rank in every test on every
+# platform, from the latest results. (label, workload, metric or None for
+# memory, unit)
+SCORE_ROWS = [
+    ("Start-up", "start", "window_ms", "ms"),
+    ("Memory, small file", "start", None, "MiB"),
+    ("Open a 10 MB file", "open-10mb", "ready_ms", "ms"),
+    ("Open a 100 MB file", "open-100mb", "ready_ms", "ms"),
+    ("Memory, 100 MB file", "open-100mb", None, "MiB"),
+    ("Typing latency", "type", "latency_ms", "ms"),
+    ("Typing, 10 MB file", "type-10mb", "latency_ms", "ms"),
+    ("Page Down, 10 MB file", "pagedown-10mb", "latency_ms", "ms"),
+]
+
+
+def score_cells(editors, mac):
+    """{platform: (header, sub, {row label: (rank, n, value, unit, best other)})}."""
+    cols = {}
+    if mac:
+        apps = mac["apps"]
+        cells = {}
+        for label, wl, key, unit in SCORE_ROWS[:2]:
+            vals = {a: (apps[a]["window_ms"] if key else apps[a]["idle_rss_mib"])["median"]
+                    for a in apps}
+            cells[label] = rank_of(vals, unit)
+        cols["macOS"] = ("macOS", f"{len(apps)} editors · {mac['machine']['cpu']}", cells)
+    for plat, title in (("linux", "Linux"), ("windows", "Windows")):
+        e = editors.get(plat)
+        if not e:
+            continue
+        mem = "rss_mib" if plat == "linux" else "ws_mib"
+        cells = {}
+        for label, wl, key, unit in SCORE_ROWS:
+            data = e["workloads"].get(wl, {})
+            vals = {a: d.get("summary", {}).get(f"{key or mem}_median") for a, d in data.items()}
+            vals = {a: v for a, v in vals.items() if v is not None}
+            if "Text³" in vals and len(vals) > 1:
+                cells[label] = rank_of(vals, unit)
+        gpu = "VM, no GPU" if "virtual machine" in (e.get("note") or "") else "no GPU"
+        cols[title] = (title, f"{len(e['editors'])} editors · {gpu}", cells)
+    return cols
+
+
+def rank_of(vals, unit):
+    order = sorted(vals, key=vals.get)
+    rank = order.index("Text³") + 1
+    other = order[1] if rank == 1 else order[0]
+    return rank, len(order), vals["Text³"], unit, (other, vals[other])
+
+
+def fmt(v, unit):
+    if unit == "ms" and v >= 1000:
+        return f"{v / 1000:.1f} s"
+    return f"{v:,.0f} {unit}" if v >= 10 else f"{v:.1f} {unit}"
+
+
+def scoreboard(editors, mac, path):
+    cols = score_cells(editors, mac)
+    names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    left, colw, rowh, top = 190, 210, 46, 98
+    width = left + colw * len(names)
+    height = top + rowh * len(SCORE_ROWS) + 8
+    out = [
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'viewBox="0 0 {width} {height}" font-family="-apple-system,Segoe UI,sans-serif" '
+        f'font-size="13">',
+        "<style>text{fill:#404040}.m{fill:#737373}.b{fill:#FFFFFF}"
+        "@media (prefers-color-scheme:dark){text{fill:#D4D4D4}.m{fill:#A3A3A3}.b{fill:#FFFFFF}}</style>",
+        '<text x="0" y="18" font-weight="600" font-size="15">Text³ against other editors</text>',
+        '<text x="0" y="36" class="m" font-size="11">Rank among the editors measured '
+        "on each system; lower time and memory is better.</text>",
+    ]
+    for i, n in enumerate(names):
+        x = left + i * colw
+        out.append(f'<text x="{x}" y="70" font-weight="600">{escape(cols[n][0])}</text>')
+        out.append(f'<text x="{x}" y="86" class="m" font-size="11">{escape(cols[n][1])}</text>')
+    for r, (label, *_rest) in enumerate(SCORE_ROWS):
+        y = top + r * rowh
+        out.append(f'<line x1="0" y1="{y}" x2="{width}" y2="{y}" stroke="#D4D4D4"/>')
+        out.append(f'<text x="0" y="{y + 28}">{escape(label)}</text>')
+        for i, n in enumerate(names):
+            x = left + i * colw
+            cell = cols[n][2].get(label)
+            if not cell:
+                out.append(f'<text x="{x}" y="{y + 28}" class="m">not measured yet</text>')
+                continue
+            rank, total, v, unit, (oname, ov) = cell
+            cx, cy = x + 12, y + 23
+            if rank == 1:
+                out.append(f'<circle cx="{cx}" cy="{cy}" r="12" fill="{ACCENT}"/>')
+                out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" class="b" '
+                           f'font-weight="700">1</text>')
+            elif rank == 2:
+                out.append(f'<circle cx="{cx}" cy="{cy}" r="11" fill="none" '
+                           f'stroke="{ACCENT}" stroke-width="2"/>')
+                out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle" '
+                           f'font-weight="700">2</text>')
+            else:
+                out.append(f'<circle cx="{cx}" cy="{cy}" r="11" fill="none" '
+                           f'stroke="#A3A3A3" stroke-width="1.5"/>')
+                out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle">{rank}</text>')
+            out.append(f'<text x="{x + 32}" y="{y + 20}" font-weight="600">{fmt(v, unit)}'
+                       f'<tspan class="m" font-weight="400" font-size="11"> of {total}</tspan></text>')
+            word = "next" if rank == 1 else "best"
+            out.append(f'<text x="{x + 32}" y="{y + 36}" class="m" font-size="11">'
+                       f'{word}: {escape(oname)} {fmt(ov, unit)}</text>')
+    out.append("</svg>")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+
+
 def main():
     files = sorted(RESULTS.glob("*.json"))
     compares = [json.loads(f.read_text(encoding="utf-8")) for f in files]
@@ -411,6 +521,7 @@ def main():
         if e.get("kind") == "editors":
             e["_file"] = f.name
             editors[e["platform"]] = e  # files sort by date: the latest wins
+    scoreboard(editors, compares[-1] if compares else None, CHARTS / "scoreboard.svg")
     for plat in ("linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat])
