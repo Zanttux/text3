@@ -1,0 +1,892 @@
+#!/usr/bin/env python3
+"""Compare Text³ with other editors on Linux (X11) and Windows (#290).
+
+Every editor, Text³ included, is driven and measured from outside, the
+same way, with no in-app probe:
+
+  start          a 2000-line file: time to the first window naming the
+                 file; memory after --settle seconds idle
+  open-10mb      a generated 10 MB / 100 MB log file: time to the window,
+  open-100mb     and time until the editor has finished: the last moment
+                 its processes were busy (over 30 % of one CPU in 0.1 s)
+                 before a whole second under 5 % (loading, layout and
+                 first paint are done); memory one second later
+  type           typing latency, Typometer's method: a key ("m") is sent
+  type-10mb      as synthetic input (XTEST / SendInput) and the screen is
+                 read back until the editor's window changes; 40 keys per
+                 run at the start of the 2000-line and the 10 MB file
+  pagedown-10mb  the same with Page Down, 30 presses through the 10 MB file
+
+Typing and Page Down run in a 1000 × 700 window, focused, the caret moved
+to the start with Ctrl+Home. Before the first key the window is watched
+until it shows at most two images for 0.7 s (the caret on and off, any
+animation over): their difference is the noise floor, and only a larger
+change counts as the response. Before
+each key the window must be still for 30 ms; keys are 120–190 ms apart.
+
+Every launch gets a fresh scratch profile (Linux: HOME and XDG folders,
+its own D-Bus session; Windows: Text³'s TEXT3_* folders, Notepad++
+-multiInst -nosession), so nothing of the user's is read or changed and
+single-instance editors start a new process. One discarded warm-up launch
+per editor; rounds alternate the order of the editors. Editors that are
+not installed are skipped and listed.
+
+Memory: Linux, resident memory of the editor's processes summed; Windows,
+working set and private bytes of the editor's processes.
+
+Usage (Linux inside an X session, e.g. xvfb-run with openbox; Windows in
+the interactive desktop session):
+  scripts/bench/editors.py [--only start type ...] [--runs N]
+      [--text3 PATH] [--npp PATH] [--json out.json] [--md out.md]
+It opens, types into and closes windows on the display while it runs.
+"""
+
+import argparse
+import datetime
+import json
+import os
+import platform
+import shutil
+import statistics
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from workloads import MIB, dataset  # noqa: E402  (same folder)
+
+REPO = Path(__file__).resolve().parents[2]
+WINDOWS = os.name == "nt"
+
+# name -> (file, kind, runs, extra)
+WORKLOADS = {
+    "start": ("small", "start", 10, {}),
+    "open-10mb": (10 * MIB, "open", 5, {}),
+    "open-100mb": (100 * MIB, "open", 5, {}),
+    "type": ("small", "keys", 3, {"key": "m", "count": 40}),
+    "type-10mb": (10 * MIB, "keys", 3, {"key": "m", "count": 40}),
+    "pagedown-10mb": (10 * MIB, "keys", 3, {"key": "pagedown", "count": 30}),
+}
+
+QUIET_S = 1.0  # idle for this long = finished
+QUIET_CPU = 0.05  # share of one CPU allowed while "idle"
+BUSY_WINDOW_S = 0.1
+BUSY_CPU = 0.3  # more than this share of one CPU over BUSY_WINDOW_S = working
+SAMPLE_S = 0.02
+OPEN_TIMEOUT_S = 180
+KEY_TIMEOUT_S = 2.0
+WIN_W, WIN_H = 1000, 700
+
+
+def now():
+    return time.perf_counter()
+
+
+def diff_bytes(a, b):
+    """Number of differing bytes between two equal-length images."""
+    if a == b:
+        return 0
+    x = (int.from_bytes(a, "little") ^ int.from_bytes(b, "little")).to_bytes(len(a), "little")
+    return len(x) - x.count(0)
+
+
+def text3_version(exe):
+    try:
+        out = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
+                             encoding="utf-8", timeout=20).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    return out.split()[-1] if out else None
+
+
+# --------------------------------------------------------------- Linux / X11
+
+
+class X11:
+    def __init__(self):
+        from Xlib import X, XK, display  # python3-xlib
+        from Xlib.ext import xtest
+
+        self.X, self.XK, self.xtest = X, XK, xtest
+        self.d = display.Display()
+        self.root = self.d.screen().root
+        self.sw = self.d.screen().width_in_pixels
+        self.sh = self.d.screen().height_in_pixels
+        self.tck = os.sysconf("SC_CLK_TCK")
+
+    # (name, command, Debian package for size and version)
+    EDITORS = [
+        ("gedit", ["gedit", "--new-window"], "gedit"),
+        ("GNOME Text Editor", ["gnome-text-editor", "--standalone"], "gnome-text-editor"),
+        ("Mousepad", ["mousepad"], "mousepad"),
+        ("Geany", ["geany", "--new-instance"], "geany"),
+        ("Kate", ["kate", "--new"], "kate"),
+    ]
+
+    def dpkg(self, pkg, field):
+        r = subprocess.run(["dpkg-query", "-W", f"-f=${{{field}}}", pkg],
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+
+    def editors(self, a):
+        found, skipped = [], []
+        t3 = Path(a.text3)
+        if t3.exists():
+            found.append({"app": "Text³", "cmd": [str(t3)], "version": text3_version(t3),
+                          "size_mib": round(t3.stat().st_size / MIB, 1),
+                          "size_note": "binary"})
+        else:
+            skipped.append("Text³")
+        for name, cmd, pkg in self.EDITORS:
+            if not shutil.which(cmd[0]):
+                skipped.append(name)
+                continue
+            found.append({"app": name, "cmd": cmd, "version": self.dpkg(pkg, "Version"),
+                          "size_mib": round(int(self.dpkg(pkg, "Installed-Size") or 0) / 1024, 1),
+                          "size_note": "package, without shared GTK/Qt/KDE libraries"})
+        return found, skipped
+
+    def windows(self):
+        """(window, title, _NET_WM_PID or None) of viewable windows."""
+        X, d = self.X, self.d
+        out, stack = [], [self.root]
+        net_name, net_pid = d.intern_atom("_NET_WM_NAME"), d.intern_atom("_NET_WM_PID")
+        while stack:
+            w = stack.pop()
+            try:
+                if w.get_attributes().map_state == X.IsViewable:
+                    name = w.get_full_property(net_name, 0)
+                    title = name.value.decode("utf-8", "replace") if name else w.get_wm_name()
+                    if title:
+                        pid = w.get_full_property(net_pid, X.AnyPropertyType)
+                        out.append((w, title if isinstance(title, str) else title.decode(),
+                                    int(pid.value[0]) if pid else None))
+                stack.extend(w.query_tree().children)
+            except Exception:
+                continue
+        return out
+
+    def find(self, run, name):
+        for w, title, pid in self.windows():
+            if name in title:
+                if pid:  # editors that detach (Kate) run in a session of their own
+                    s = self.sid_of(pid)
+                    if s:
+                        run["sessions"].add(s)
+                return w
+        return None
+
+    def gone(self, name):
+        return not any(name in t for _, t, _ in self.windows())
+
+    @staticmethod
+    def sid_of(pid):
+        try:
+            with open(f"/proc/{pid}/stat") as f:
+                return int(f.read().rsplit(")", 1)[1].split()[3])
+        except OSError:
+            return None
+
+    @staticmethod
+    def comm(pid):
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                return f.read().strip()
+        except OSError:
+            return ""
+
+    def pids(self, run):
+        """The editor's processes: its sessions, without our D-Bus daemon."""
+        out = set()
+        for p in os.listdir("/proc"):
+            if not p.isdigit():
+                continue
+            try:
+                with open(f"/proc/{p}/stat") as f:
+                    fields = f.read().rsplit(")", 1)[1].split()
+            except OSError:
+                continue
+            if int(fields[3]) in run["sessions"] and self.comm(int(p)) != "dbus-daemon":
+                out.add(int(p))
+        return out
+
+    def cpu_s(self, run):
+        total = 0
+        for p in self.pids(run):
+            try:
+                with open(f"/proc/{p}/stat") as f:
+                    fields = f.read().rsplit(")", 1)[1].split()
+                total += int(fields[11]) + int(fields[12])
+            except OSError:
+                pass
+        return total / self.tck
+
+    def memory(self, run):
+        kib = 0
+        for p in self.pids(run):
+            try:
+                with open(f"/proc/{p}/status") as f:
+                    for ln in f:
+                        if ln.startswith("VmRSS:"):
+                            kib += int(ln.split()[1])
+            except OSError:
+                pass
+        return {"rss_mib": round(kib / 1024, 1)}
+
+    def launch(self, ed, file, profile):
+        home = Path(profile)
+        env = dict(os.environ)
+        env.update(
+            HOME=str(home), XDG_CONFIG_HOME=str(home / ".config"),
+            XDG_DATA_HOME=str(home / ".local/share"), XDG_CACHE_HOME=str(home / ".cache"),
+            XDG_STATE_HOME=str(home / ".local/state"),
+            TEXT3_CONFIG_DIR=str(home / "t3c"), TEXT3_RECOVERY_DIR=str(home / "t3r"),
+            TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US", LANG="en_US.UTF-8",
+        )
+        t0 = now()
+        proc = subprocess.Popen(["dbus-run-session", "--", *ed["cmd"], str(file)], env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                start_new_session=True)
+        return {"t0": t0, "proc": proc, "sessions": {proc.pid}}
+
+    def stop(self, run):
+        import signal
+
+        proc = run["proc"]
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+            proc.wait(5)
+        except Exception:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()
+        for p in self.pids(run):
+            try:
+                os.kill(p, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+
+    def prepare(self, win):
+        """Resize to WIN_W × WIN_H, raise and focus; returns the grab rect."""
+        win.configure(width=WIN_W, height=WIN_H)
+        win.raise_window()
+        self.d.sync()
+        time.sleep(0.3)
+        win.set_input_focus(self.X.RevertToParent, self.X.CurrentTime)
+        self.d.sync()
+        time.sleep(0.2)
+        g = win.get_geometry()
+        c = self.root.translate_coords(win, 0, 0)
+        x, y = max(0, c.x), max(0, c.y)
+        return (x, y, min(g.width, self.sw - x), min(g.height, self.sh - y))
+
+    def grab(self, rect):
+        x, y, w, h = rect
+        return self.root.get_image(x, y, w, h, self.X.ZPixmap, 0xFFFFFFFF).data
+
+    def _code(self, keysym):
+        return self.d.keysym_to_keycode(self.XK.string_to_keysym(keysym))
+
+    def key(self, key):
+        sym = {"m": "m", "pagedown": "Next"}[key]
+        code = self._code(sym)
+        self.xtest.fake_input(self.d, self.X.KeyPress, code)
+        self.xtest.fake_input(self.d, self.X.KeyRelease, code)
+        self.d.sync()
+
+    def ctrl_home(self):
+        ctrl, home = self._code("Control_L"), self._code("Home")
+        for kind, code in ((self.X.KeyPress, ctrl), (self.X.KeyPress, home),
+                           (self.X.KeyRelease, home), (self.X.KeyRelease, ctrl)):
+            self.xtest.fake_input(self.d, kind, code)
+        self.d.sync()
+
+    def describe(self):
+        return {"display": os.environ.get("DISPLAY"),
+                "screen": f"{self.sw}x{self.sh}"}
+
+
+# ------------------------------------------------------------------- Windows
+
+
+class Win32:
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes as wt
+
+        self.c, self.wt = ctypes, wt
+        self.u = ctypes.WinDLL("user32", use_last_error=True)
+        self.g = ctypes.WinDLL("gdi32")
+        self.k = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.psapi = ctypes.WinDLL("psapi")
+        try:
+            ctypes.WinDLL("shcore").SetProcessDpiAwareness(2)
+        except Exception:
+            self.u.SetProcessDPIAware()
+        self.u.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
+        self.u.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
+        self.k.OpenProcess.restype = wt.HANDLE
+        self.u.GetDC.restype = wt.HDC
+        self.u.GetDC.argtypes = [wt.HWND]
+        self.g.CreateCompatibleDC.restype = wt.HDC
+        self.g.CreateCompatibleDC.argtypes = [wt.HDC]
+        self.g.CreateCompatibleBitmap.restype = wt.HBITMAP
+        self.g.CreateCompatibleBitmap.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int]
+        self.u.MoveWindow.argtypes = [wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                      ctypes.c_int, wt.BOOL]
+        self.u.SetForegroundWindow.argtypes = [wt.HWND]
+        self.u.SwitchToThisWindow.argtypes = [wt.HWND, wt.BOOL]
+        self.u.GetForegroundWindow.restype = wt.HWND
+        self.u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+        self.u.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+        self.u.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
+        self.k.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
+        self.k.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
+        self.k.CloseHandle.argtypes = [wt.HANDLE]
+        self.psapi.GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.c_void_p, wt.DWORD]
+        self.g.SelectObject.restype = wt.HGDIOBJ
+        self.g.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+        self.g.BitBlt.argtypes = [wt.HDC, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                  ctypes.c_int, wt.HDC, ctypes.c_int, ctypes.c_int, wt.DWORD]
+        self.g.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p,
+                                     ctypes.c_void_p, wt.UINT]
+        self._grab = None
+
+    IMAGES = ["text3.exe", "notepad++.exe", "Notepad.exe"]
+
+    def ps(self, script):
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", script],
+                           capture_output=True, text=True)
+        return r.stdout.strip() or None
+
+    def folder_mib(self, path):
+        p = Path(path)
+        if p.is_file():
+            return round(p.stat().st_size / MIB, 1)
+        try:
+            return round(sum(f.stat().st_size for f in p.rglob("*") if f.is_file()) / MIB, 1)
+        except OSError:
+            return None
+
+    def editors(self, a):
+        found, skipped = [], []
+        t3 = Path(a.text3)
+        if t3.exists():
+            found.append({"app": "Text³", "cmd": [str(t3.resolve())],
+                          "version": text3_version(t3),
+                          "size_mib": self.folder_mib(t3), "size_note": "executable"})
+        else:
+            skipped.append("Text³")
+        npp = Path(a.npp)
+        if npp.exists():
+            found.append({"app": "Notepad++", "cmd": [str(npp), "-multiInst", "-nosession"],
+                          "version": self.ps(f"(Get-Item '{npp}').VersionInfo.ProductVersion"),
+                          "size_mib": self.folder_mib(npp.parent), "size_note": "portable folder"})
+        else:
+            skipped.append("Notepad++")
+        info = self.ps("$p = Get-AppxPackage Microsoft.WindowsNotepad; "
+                       "if ($p) { \"$($p.Version)|$($p.InstallLocation)\" }")
+        if info:
+            ver, loc = info.split("|", 1)
+            found.append({"app": "Notepad", "cmd": ["notepad.exe"], "version": ver,
+                          "size_mib": self.folder_mib(loc), "size_note": "package folder"})
+        elif Path(os.environ.get("WINDIR", "C:/Windows"), "notepad.exe").exists():
+            exe = Path(os.environ.get("WINDIR", "C:/Windows"), "notepad.exe")
+            found.append({"app": "Notepad", "cmd": [str(exe)],
+                          "version": self.ps(f"(Get-Item '{exe}').VersionInfo.ProductVersion"),
+                          "size_mib": self.folder_mib(exe), "size_note": "executable"})
+        else:
+            skipped.append("Notepad")
+        return found, skipped
+
+    def windows(self):
+        c, wt, u = self.c, self.wt, self.u
+        out = []
+        buf = c.create_unicode_buffer(512)
+
+        @c.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
+        def cb(h, _):
+            if u.IsWindowVisible(h):
+                n = u.GetWindowTextW(h, buf, 512)
+                if n:
+                    pid = wt.DWORD()
+                    u.GetWindowThreadProcessId(h, c.byref(pid))
+                    out.append((h, buf.value, pid.value))
+            return True
+
+        u.EnumWindows(cb, 0)
+        return out
+
+    def find(self, run, name):
+        for h, title, pid in self.windows():
+            if name.lower() in title.lower():
+                run["pids"].add(pid)
+                return h
+        return None
+
+    def gone(self, name):
+        return not any(name.lower() in t.lower() for _, t, _ in self.windows())
+
+    def _open(self, pid):
+        # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ
+        return self.k.OpenProcess(0x1000 | 0x0010, False, pid)
+
+    def cpu_s(self, run):
+        c, wt = self.c, self.wt
+        total = 0
+        for pid in list(run["pids"]):
+            h = self._open(pid)
+            if not h:
+                continue
+            ft = [wt.FILETIME() for _ in range(4)]
+            if self.k.GetProcessTimes(h, *[c.byref(f) for f in ft]):
+                for f in ft[2:]:
+                    total += (f.dwHighDateTime << 32 | f.dwLowDateTime) / 1e7
+            self.k.CloseHandle(h)
+        return total
+
+    def memory(self, run):
+        c, wt = self.c, self.wt
+
+        class PMC(c.Structure):
+            _fields_ = [("cb", wt.DWORD), ("PageFaultCount", wt.DWORD),
+                        ("PeakWorkingSetSize", c.c_size_t), ("WorkingSetSize", c.c_size_t),
+                        ("QuotaPeakPagedPoolUsage", c.c_size_t),
+                        ("QuotaPagedPoolUsage", c.c_size_t),
+                        ("QuotaPeakNonPagedPoolUsage", c.c_size_t),
+                        ("QuotaNonPagedPoolUsage", c.c_size_t),
+                        ("PagefileUsage", c.c_size_t), ("PeakPagefileUsage", c.c_size_t),
+                        ("PrivateUsage", c.c_size_t)]
+
+        ws = priv = 0
+        for pid in list(run["pids"]):
+            h = self._open(pid)
+            if not h:
+                continue
+            m = PMC()
+            m.cb = c.sizeof(PMC)
+            alive = wt.DWORD()
+            self.k.GetExitCodeProcess(h, c.byref(alive))
+            if alive.value == 259 and self.psapi.GetProcessMemoryInfo(h, c.byref(m), m.cb):
+                ws += m.WorkingSetSize
+                priv += m.PrivateUsage
+            self.k.CloseHandle(h)
+        return {"ws_mib": round(ws / MIB, 1), "private_mib": round(priv / MIB, 1)}
+
+    def launch(self, ed, file, profile):
+        env = dict(os.environ)
+        env.update(TEXT3_CONFIG_DIR=str(Path(profile) / "t3c"),
+                   TEXT3_RECOVERY_DIR=str(Path(profile) / "t3r"),
+                   TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US")
+        t0 = now()
+        proc = subprocess.Popen([*ed["cmd"], str(file)], env=env)
+        return {"t0": t0, "proc": proc, "pids": {proc.pid}}
+
+    def stop(self, run):
+        for image in self.IMAGES:
+            subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
+        try:
+            run["proc"].wait(5)
+        except Exception:
+            pass
+        # Notepad reopens the last session's tabs, typed text included.
+        tabs = Path(os.environ.get("LOCALAPPDATA", ""),
+                    "Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState")
+        if tabs.is_dir():
+            time.sleep(0.3)
+            shutil.rmtree(tabs, ignore_errors=True)
+
+    def prepare(self, win):
+        u, c, wt = self.u, self.c, self.wt
+        u.ShowWindow(win, 9)  # SW_RESTORE
+        u.MoveWindow(win, 0, 0, WIN_W, WIN_H, True)
+        # No Alt-key trick: it would open the editor's menu bar. The editor
+        # was started by this process, so it may take the foreground.
+        for _ in range(3):
+            if u.GetForegroundWindow() == win:
+                break
+            u.SwitchToThisWindow(win, True)
+            u.SetForegroundWindow(win)
+            time.sleep(0.2)
+        time.sleep(0.4)
+        rc = wt.RECT()
+        u.GetClientRect(win, c.byref(rc))
+        pt = wt.POINT(0, 0)
+        u.ClientToScreen(win, c.byref(pt))
+        return (pt.x, pt.y, rc.right, rc.bottom)
+
+    def grab(self, rect):
+        c, g, u = self.c, self.g, self.u
+        x, y, w, h = rect
+        if self._grab is None or self._grab[0] != (w, h):
+            screen = u.GetDC(0)
+            mem = g.CreateCompatibleDC(screen)
+            bmp = g.CreateCompatibleBitmap(screen, w, h)
+            g.SelectObject(mem, bmp)
+
+            class BIH(c.Structure):
+                _fields_ = [("biSize", c.c_uint32), ("biWidth", c.c_int32),
+                            ("biHeight", c.c_int32), ("biPlanes", c.c_uint16),
+                            ("biBitCount", c.c_uint16), ("biCompression", c.c_uint32),
+                            ("biSizeImage", c.c_uint32), ("biXPelsPerMeter", c.c_int32),
+                            ("biYPelsPerMeter", c.c_int32), ("biClrUsed", c.c_uint32),
+                            ("biClrImportant", c.c_uint32)]
+
+            bih = BIH()
+            bih.biSize, bih.biWidth, bih.biHeight = c.sizeof(BIH), w, -h
+            bih.biPlanes, bih.biBitCount = 1, 32
+            self._grab = ((w, h), screen, mem, bmp, bih, c.create_string_buffer(w * h * 4))
+        _, screen, mem, bmp, bih, buf = self._grab
+        g.BitBlt(mem, 0, 0, w, h, screen, x, y, 0x00CC0020)  # SRCCOPY
+        g.GetDIBits(mem, bmp, 0, h, buf, c.byref(bih), 0)
+        return buf.raw
+
+    def _tap(self, vk):
+        self.u.keybd_event(vk, 0, 0, 0)
+        self.u.keybd_event(vk, 0, 2, 0)
+
+    def key(self, key):
+        self._tap({"m": 0x4D, "pagedown": 0x22}[key])
+
+    def ctrl_home(self):
+        self.u.keybd_event(0x11, 0, 0, 0)
+        self._tap(0x24)
+        self.u.keybd_event(0x11, 0, 2, 0)
+
+    def describe(self):
+        w, h = self.u.GetSystemMetrics(0), self.u.GetSystemMetrics(1)
+        return {"screen": f"{w}x{h}"}
+
+
+# ------------------------------------------------------------ measurement
+
+
+def wait_window(be, run, name, timeout):
+    while now() - run["t0"] < timeout:
+        w = be.find(run, name)
+        if w:
+            return w, (now() - run["t0"]) * 1000
+        time.sleep(0.001)
+    return None, None
+
+
+def wait_quiet(be, run, timeout):
+    """Time (ms from launch) when the editor's work ended, once it has then
+    stayed idle (under QUIET_CPU of one CPU) for QUIET_S. The work ended at
+    the last sample where the preceding BUSY_WINDOW_S used more than
+    BUSY_CPU of one CPU, so a blinking caret does not count as work."""
+    samples = [(now(), be.cpu_s(run))]
+    busy_until = samples[0][0]
+    j = 0
+    while now() - run["t0"] < timeout:
+        time.sleep(SAMPLE_S)
+        t = now()
+        samples.append((t, be.cpu_s(run)))
+        while samples[j + 1][0] <= t - BUSY_WINDOW_S:
+            j += 1
+        tj, cj = samples[j]
+        if t - tj >= BUSY_WINDOW_S and samples[-1][1] - cj > BUSY_CPU * (t - tj):
+            busy_until = t
+        start = [s for s in samples if s[0] <= t - QUIET_S]
+        if start and samples[-1][1] - start[-1][1] <= QUIET_CPU * (t - start[-1][0]):
+            return (busy_until - run["t0"]) * 1000
+    return None
+
+
+def settle_screen(be, rect, timeout=6.0):
+    """Wait until the window shows at most two images over 0.7 s (the caret
+    on and off; animations such as fading scroll bars have ended). Returns
+    the difference between those two images: the noise floor."""
+    end = now() + timeout
+    while True:
+        imgs = []
+        stop = now() + 0.7
+        while now() < stop:
+            img = be.grab(rect)
+            if img not in imgs:
+                imgs.append(img)
+            time.sleep(0.02)
+        if len(imgs) <= 2 or now() > end:
+            return max((diff_bytes(imgs[0], b) for b in imgs[1:]), default=0)
+
+
+def wait_still(be, rect, timeout=1.0):
+    img = be.grab(rect)
+    end = now() + timeout
+    while now() < end:
+        time.sleep(0.03)
+        nxt = be.grab(rect)
+        if nxt == img:
+            return img
+        img = nxt
+    return img
+
+
+def key_latencies(be, rect, key, count):
+    noise = settle_screen(be, rect)
+    threshold = noise + max(48, noise // 2)
+    lat, missed = [], 0
+    for i in range(count):
+        time.sleep(0.12 + (i % 5) * 0.017)
+        base = wait_still(be, rect)
+        t0 = now()
+        be.key(key)
+        while True:
+            img = be.grab(rect)
+            if img != base and diff_bytes(img, base) > threshold:
+                lat.append(round((now() - t0) * 1000, 2))
+                break
+            if now() - t0 > KEY_TIMEOUT_S:
+                missed += 1
+                break
+            time.sleep(0.0005)
+    return lat, missed, noise
+
+
+def measure(be, ed, file, kind, extra, settle, profile_seed):
+    profile = Path(tempfile.mkdtemp(prefix="ed-"))
+    (profile / "t3c").mkdir()
+    # Text³'s first-start offer would be a second window: answered already.
+    (profile / "t3c" / "settings").write_text(
+        "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\n")
+    if profile_seed:  # remembered renderer choice, as on a user's second start
+        (profile / "t3c" / "renderer").write_text(profile_seed)
+    name = file.name
+    end = now() + 10
+    while not be.gone(name) and now() < end:
+        time.sleep(0.02)
+    run = be.launch(ed, file, profile)
+    out = {}
+    try:
+        win, out["window_ms"] = wait_window(be, run, name, 60)
+        if win is None:
+            out["error"] = "no window"
+            return out, profile
+        if kind == "start":
+            time.sleep(settle)
+            out.update(be.memory(run))
+            return out, profile
+        out["ready_ms"] = wait_quiet(be, run, OPEN_TIMEOUT_S)
+        if out["ready_ms"] is None:
+            out["error"] = "not idle"
+            return out, profile
+        if kind == "open":
+            time.sleep(1)
+            out.update(be.memory(run))
+            return out, profile
+        be.find(run, name)
+        rect = be.prepare(win)
+        be.ctrl_home()
+        time.sleep(0.3)
+        wait_quiet_after(be, run)
+        lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+        out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
+        if SHOTS:
+            save_ppm(be.grab(rect), rect, SHOTS / f"{ed['app']}-{name}-{extra['key']}.ppm")
+        return out, profile
+    finally:
+        be.stop(run)
+
+
+def save_ppm(img, rect, path):
+    """The window as a PPM image (--shots: check what the keys did)."""
+    w, h = rect[2], rect[3]
+    rgb = bytearray(w * h * 3)
+    rgb[0::3], rgb[1::3], rgb[2::3] = img[2::4], img[1::4], img[0::4]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(f"P6 {w} {h} 255\n".encode() + bytes(rgb))
+
+
+SHOTS = None
+
+
+def wait_quiet_after(be, run, limit=20):
+    t = {"t0": now(), **{k: v for k, v in run.items() if k != "t0"}}
+    wait_quiet(be, t, limit)
+
+
+def nearest_rank(xs, q):
+    s = sorted(xs)
+    return s[max(0, round(len(s) * q) - 1)] if s else None
+
+
+def med(xs):
+    xs = [x for x in xs if x is not None]
+    return round(statistics.median(xs), 1) if xs else None
+
+
+def summarize(kind, runs):
+    ok = [r for r in runs if "error" not in r]
+    s = {"runs": len(runs), "failed": len(runs) - len(ok)}
+    errors = sorted({r["error"] for r in runs if "error" in r})
+    if errors:
+        s["errors"] = errors
+    if not ok:
+        return s
+    s["window_ms_median"] = med([r["window_ms"] for r in ok])
+    s["window_ms_p95"] = nearest_rank([r["window_ms"] for r in ok], 0.95)
+    if kind == "open":
+        s["ready_ms_median"] = med([r["ready_ms"] for r in ok])
+        s["ready_ms_p95"] = nearest_rank([r["ready_ms"] for r in ok], 0.95)
+    if kind == "keys":
+        lat = [x for r in ok for x in r["latency_ms"]]
+        s["latency_ms_median"] = med(lat)
+        s["latency_ms_p95"] = nearest_rank(lat, 0.95)
+        s["keys"] = len(lat)
+        s["missed"] = sum(r["missed"] for r in ok)
+    for k in ("rss_mib", "ws_mib", "private_mib"):
+        if any(k in r for r in ok):
+            s[k + "_median"] = med([r.get(k) for r in ok])
+    return s
+
+
+# ------------------------------------------------------------------ report
+
+MEM_COLS = [("rss_mib_median", "Memory (RSS)")]
+WIN_MEM_COLS = [("ws_mib_median", "Working set"), ("private_mib_median", "Private")]
+
+
+def fmt(v, unit=""):
+    return "—" if v is None else f"{v:,.0f}{unit}" if v >= 100 else f"{v:,.1f}{unit}"
+
+
+def markdown(result):
+    mem_cols = WIN_MEM_COLS if result["platform"] == "windows" else MEM_COLS
+    lines = [f"Editors on {result['os']} ({result['machine']}, {result['cpus']} CPUs), "
+             f"{result['date']}. Method: scripts/bench/editors.py.", ""]
+    apps = [e["app"] for e in result["editors"]]
+    titles = {
+        "start": "Start with a 2000-line file",
+        "open-10mb": "Open a 10 MB file",
+        "open-100mb": "Open a 100 MB file",
+        "type": "Typing latency, 2000-line file",
+        "type-10mb": "Typing latency, 10 MB file",
+        "pagedown-10mb": "Page Down latency, 10 MB file",
+    }
+    for wl, data in result["workloads"].items():
+        kind = WORKLOADS[wl][1]
+        lines += [f"### {titles[wl]}", ""]
+        if kind == "start":
+            head = ["Editor", "Window, median / p95"] + [t for _, t in mem_cols]
+        elif kind == "open":
+            head = ["Editor", "Window", "Ready, median / p95"] + [t for _, t in mem_cols]
+        else:
+            head = ["Editor", "Key to screen, median / p95", "Keys", "Missed"]
+        lines += ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
+        for app in apps:
+            s = data.get(app, {}).get("summary")
+            if not s:
+                continue
+            if "window_ms_median" not in s:
+                row = [app] + ["failed: " + ", ".join(s.get("errors", []))] + \
+                    [""] * (len(head) - 2)
+            elif kind == "start":
+                row = [app, f"{fmt(s['window_ms_median'])} / {fmt(s['window_ms_p95'])} ms"] + \
+                    [fmt(s.get(k), " MiB") for k, _ in mem_cols]
+            elif kind == "open":
+                row = [app, fmt(s["window_ms_median"], " ms"),
+                       f"{fmt(s['ready_ms_median'])} / {fmt(s['ready_ms_p95'])} ms"] + \
+                    [fmt(s.get(k), " MiB") for k, _ in mem_cols]
+            else:
+                row = [app, f"{fmt(s['latency_ms_median'])} / {fmt(s['latency_ms_p95'])} ms",
+                       str(s["keys"]), str(s["missed"])]
+            if s.get("failed") and "window_ms_median" in s:
+                row[0] += f" ({s['failed']} of {s['runs']} runs failed)"
+            lines.append("| " + " | ".join(row) + " |")
+        lines.append("")
+    lines += ["| Editor | Version | Size |", "|---|---|---|"]
+    for e in result["editors"]:
+        lines.append(f"| {e['app']} | {e['version']} | {fmt(e['size_mib'], ' MiB')} "
+                     f"({e['size_note']}) |")
+    if result["skipped"]:
+        lines += ["", "Not installed, skipped: " + ", ".join(result["skipped"]) + "."]
+    return "\n".join(lines) + "\n"
+
+
+# -------------------------------------------------------------------- main
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--only", nargs="*", choices=list(WORKLOADS), help="workloads to run")
+    ap.add_argument("--runs", type=int, help="runs per workload (default: per workload)")
+    ap.add_argument("--settle", type=float, default=5, help="idle seconds before 'start' memory")
+    exe = "text3.exe" if WINDOWS else "text3"
+    ap.add_argument("--text3", default=str(REPO / "target" / "release" / exe))
+    ap.add_argument("--npp", default=r"C:\npp\notepad++.exe", help="Notepad++ (Windows)")
+    ap.add_argument("--editors", nargs="*", help="measure only these editors (names)")
+    ap.add_argument("--data", type=Path, default=Path(tempfile.gettempdir()) / "text3-editors")
+    ap.add_argument("--json", type=Path)
+    ap.add_argument("--md", type=Path)
+    ap.add_argument("--note", help="describe the machine (docs/PERFORMANCE.md)")
+    ap.add_argument("--commit", help="Text³ commit measured")
+    ap.add_argument("--shots", type=Path, help="save the window after each key run here")
+    a = ap.parse_args()
+    global SHOTS
+    SHOTS = a.shots
+
+    be = Win32() if WINDOWS else X11()
+    editors, skipped = be.editors(a)
+    if a.editors:
+        editors = [e for e in editors if e["app"] in a.editors]
+    names = a.only or list(WORKLOADS)
+    work = Path(tempfile.mkdtemp(prefix="editors-"))
+    small = work / "editors-sample.txt"
+    small.write_text("".join(f"line {i}: the quick brown fox\n" for i in range(2000)))
+
+    seeds = {}
+    for ed in editors:  # warm-up, discarded; keeps Text³'s remembered renderer
+        out, profile = measure(be, ed, small, "start", {}, 1, None)
+        seed = profile / "t3c" / "renderer"
+        if seed.exists():
+            seeds[ed["app"]] = seed.read_text()
+        shutil.rmtree(profile, ignore_errors=True)
+        print(f"warm-up {ed['app']}: {out}", flush=True)
+
+    result = {
+        "kind": "editors", "tool": "scripts/bench/editors.py", "format": 1,
+        "note": a.note, "commit": a.commit,
+        "date": datetime.date.today().isoformat(),
+        "platform": "windows" if WINDOWS else "linux",
+        "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
+        **be.describe(),
+        "editors": [{k: e[k] for k in ("app", "version", "size_mib", "size_note")}
+                    for e in editors],
+        "skipped": skipped, "workloads": {},
+    }
+    for wl in names:
+        spec, kind, runs, extra = WORKLOADS[wl]
+        file = small if spec == "small" else dataset(a.data, spec)
+        raw = {e["app"]: [] for e in editors}
+        for r in range(a.runs or runs):
+            order = editors if r % 2 == 0 else list(reversed(editors))
+            for ed in order:
+                out, profile = measure(be, ed, file, kind, extra, a.settle, seeds.get(ed["app"]))
+                shutil.rmtree(profile, ignore_errors=True)
+                raw[ed["app"]].append(out)
+                brief = {k: v for k, v in out.items() if k != "latency_ms"}
+                if "latency_ms" in out and out["latency_ms"]:
+                    brief["latency_median"] = med(out["latency_ms"])
+                print(f"{wl} run {r + 1} {ed['app']}: {brief}", flush=True)
+                time.sleep(0.5)
+        result["workloads"][wl] = {
+            app: {"summary": summarize(kind, rs), "raw": rs} for app, rs in raw.items()
+        }
+        if a.json:  # keep what is done if a later workload breaks
+            a.json.parent.mkdir(parents=True, exist_ok=True)
+            a.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n",
+                              encoding="utf-8")
+
+    md = markdown(result)
+    print("\n" + md)
+    if a.md:
+        a.md.write_text(md, encoding="utf-8")
+    shutil.rmtree(work, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -182,6 +182,93 @@ def large_files(w):
     return out
 
 
+EDITOR_TITLES = {"linux": "Linux", "windows": "Windows"}
+
+
+def editors_section(e):
+    """A "Compared with other editors" section from an editors.py result."""
+    plat = e["platform"]
+    wl = e["workloads"]
+    apps = [x["app"] for x in e["editors"]]
+
+    def s(name, app):
+        return wl.get(name, {}).get(app, {}).get("summary", {})
+
+    def num(v, unit):
+        if v is None:
+            return "–"
+        return f"{v / 1000:.1f} s" if unit == "ms" and v >= 10000 else \
+            f"{v:,.0f} {unit}" if v >= 10 else f"{v:.1f} {unit}"
+
+    def cell(name, app, key, unit="ms", p95=False):
+        x = s(name, app)
+        if not x:
+            return "–"
+        if "errors" in x and f"{key}_median" not in x:
+            return "failed"
+        v = num(x.get(f"{key}_median"), unit)
+        if p95 and x.get(f"{key}_p95") is not None:
+            v += f" / {num(x[f'{key}_p95'], unit)}"
+        if x.get("failed"):
+            v += f" ({x['failed']} of {x['runs']} failed)"
+        return v
+
+    mem = "rss_mib" if plat == "linux" else "ws_mib"
+    mem_name = "resident memory" if plat == "linux" else "working set"
+    order = sorted(apps, key=lambda a: s("open-100mb", a).get("ready_ms_median") or 1e12)
+    md = [
+        f"## Compared with other editors: {EDITOR_TITLES[plat]} ({e['date']})",
+        "",
+        f"{e.get('note') or e['os']}. Text³ commit `{e.get('commit') or '?'}`. "
+        f"Method: `scripts/bench/editors.py`: every editor, Text³ included, is "
+        "started and driven from outside in the same way, with a fresh scratch "
+        "profile per launch, one warm-up, and the order of the editors alternating "
+        "between rounds. *Ready* is from starting the editor with the file until it "
+        "has finished loading and drawing it (its processes stop using the CPU). "
+        "*Typing* and *Page Down* are from the synthetic key press until the "
+        "editor's window changes on screen (read back from the screen, as "
+        "Typometer does), at the start of the file in a 1000 × 700 window; "
+        "median / p95 over every key. Files: a 2000-line text file and generated "
+        f"ASCII log files. Memory: {mem_name} after opening, with the file loaded.",
+        "",
+    ]
+    charts = [
+        ("open-100mb", "ready_ms", "Open a 100 MB file: ready (median)", "ms", True),
+        ("type", "latency_ms", "Typing: key to screen (median)", "ms", False),
+        ("open-100mb", mem, f"Open a 100 MB file: {mem_name} (median)", "MiB", False),
+    ]
+    for name, key, title, unit, log in charts:
+        rows = [(a, s(name, a).get(f"{key}_median"), a == "Text³") for a in apps]
+        rows = sorted([r for r in rows if r[1]], key=lambda r: r[1])
+        if rows:
+            fname = f"editors-{plat}-{name}-{key}.svg"
+            bar_chart(title, unit, rows, CHARTS / fname, log=log)
+            md += [f"![{title}](performance/{fname})", ""]
+    md += [
+        "| Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | "
+        "Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    for a in order:
+        name = f"**{a}**" if a == "Text³" else a
+        md.append(
+            f"| {name} | {cell('start', a, 'window_ms')} | {cell('open-10mb', a, 'ready_ms')} "
+            f"| {cell('open-100mb', a, 'ready_ms')} | {cell('open-100mb', a, mem, 'MiB')} "
+            f"| {cell('type', a, 'latency_ms', p95=True)} "
+            f"| {cell('type-10mb', a, 'latency_ms', p95=True)} "
+            f"| {cell('pagedown-10mb', a, 'latency_ms', p95=True)} |"
+        )
+    md += ["", "| Editor | Version | Size on disk |", "|---|---|---|"]
+    for x in e["editors"]:
+        md.append(f"| {x['app']} | {x['version']} | {x['size_mib']:,.1f} MiB ({x['size_note']}) |")
+    if e.get("skipped"):
+        md += ["", "Not installed here: " + ", ".join(e["skipped"]) + "."]
+    if e.get("reading"):
+        md += ["", e["reading"]]
+    md += ["", f"Raw data: `bench/results/{e['_file']}`.", ""]
+    return md
+
+
 def line_chart(title, unit, series, path):
     """One line per system over commits; series = {system: [(i, value)]}."""
     width, height, left, right, top, bottom = 640, 240, 56, 150, 34, 30
@@ -318,6 +405,15 @@ def main():
         bar_chart("Memory after opening a 4 KB file (median)", "MiB",
                   [(n, apps[n]["idle_rss_mib"]["median"], n == "Text³") for n in mem_order],
                   CHARTS / "compare-memory.svg", log=True)
+    editors = {}
+    for f in files:
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors":
+            e["_file"] = f.name
+            editors[e["platform"]] = e  # files sort by date: the latest wins
+    for plat in ("linux", "windows"):
+        if plat in editors:
+            md += editors_section(editors[plat])
     loads = [json.loads(f.read_text(encoding="utf-8")) for f in files]
     loads = [w for w in loads if w.get("kind") == "workloads" and w.get("set") == "full"]
     mac = [w for w in loads if w["machine"].get("os", "").startswith("macOS")]
@@ -337,12 +433,13 @@ def main():
     md += [
         "## Not measured yet",
         "",
-        "- Windows (Notepad++, Sublime Text, VS Code) and Linux: planned on",
-        "  throwaway CI runners, so no third-party program is installed on a",
-        "  developer's own machine.",
-        "- Large files, typing latency and search speed in other editors (Text³'s",
-        "  own are above), and the large-file workloads on Windows hardware",
-        "  outside a virtual machine.",
+        "- Search speed in other editors (their find dialogs differ too much to",
+        "  drive the same way from outside); Text³'s own is above.",
+        "- Large files and typing latency in other editors on macOS (reading the",
+        "  screen back needs the Screen Recording permission), and every system",
+        "  on real hardware with a graphics driver: the Linux and Windows",
+        "  comparisons run in virtual machines and on CI runners, which paint in",
+        "  software.",
         "",
     ]
     OUT.write_text("\n".join(md), encoding="utf-8")

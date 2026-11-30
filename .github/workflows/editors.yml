@@ -1,0 +1,97 @@
+name: Editor comparison
+
+# Text³ against other editors on throwaway hosted runners (#290,
+# scripts/bench/editors.py): start-up, opening 10 MB and 100 MB files,
+# typing and Page Down latency read back from the screen, and memory.
+# Nothing is installed on a developer's machine. Hosted runners have no
+# GPU (Linux: Xvfb and Mesa; Windows: Direct3D's software adapter), so
+# compare editors within one run, not with docs/PERFORMANCE.md's machines.
+# Results: the run's summary page and the editors-* artifacts.
+
+on:
+  workflow_dispatch:
+  # Also when the harness itself changes, so a PR shows it still works.
+  pull_request:
+    paths:
+      - scripts/bench/editors.py
+      - .github/workflows/editors.yml
+  schedule:
+    - cron: "17 3 * * 1" # Mondays
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editors-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: editors (Linux)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked -p text3-app
+      - name: editors, display server and software renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth openbox \
+            dbus dbus-x11 python3-xlib mesa-vulkan-drivers libegl1 libgl1-mesa-dri \
+            libxkbcommon-x11-0 fonts-dejavu-core \
+            gedit gnome-text-editor mousepad geany kate
+      - name: compare
+        run: |
+          xvfb-run -a -s "-screen 0 1280x900x24" sh -c '
+            openbox >/dev/null 2>&1 &
+            sleep 1
+            python3 scripts/bench/editors.py --commit "${GITHUB_SHA::7}" \
+              --note "GitHub-hosted ubuntu-24.04 runner (x86_64), Xvfb 1280x900 with openbox, Mesa software rendering" \
+              --json target/editors-linux.json --md target/editors-linux.md'
+          cat target/editors-linux.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: editors-linux
+          path: target/editors-linux.*
+          if-no-files-found: ignore
+
+  windows:
+    name: editors (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --release --locked -p text3-app
+      # Notepad++ portable from its GitHub release, checked against the
+      # SHA-256 published in the release's checksum file.
+      - name: Notepad++
+        shell: pwsh
+        run: |
+          $zip = Join-Path $env:RUNNER_TEMP 'npp.zip'
+          Invoke-WebRequest https://github.com/notepad-plus-plus/notepad-plus-plus/releases/download/v8.9.9.1/npp.8.9.9.1.portable.x64.zip -OutFile $zip
+          $sum = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+          if ($sum -ne 'cbcefa34677e10fe6dd19802f7d6b3b9860cd6de62afeaae7680e09c51b47779') { throw "Notepad++ checksum mismatch: $sum" }
+          Expand-Archive $zip -DestinationPath (Join-Path $env:RUNNER_TEMP 'npp')
+      - name: compare
+        shell: pwsh
+        run: |
+          $env:PYTHONIOENCODING = 'utf-8'
+          python scripts/bench/editors.py --npp "$env:RUNNER_TEMP\npp\notepad++.exe" `
+            --commit $env:GITHUB_SHA.Substring(0, 7) `
+            --note "GitHub-hosted windows-latest runner (x86_64), Direct3D software adapter (WARP)" `
+            --json target/editors-windows.json --md target/editors-windows.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content target/editors-windows.md | Add-Content $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: editors-windows
+          path: target/editors-windows.*
+          if-no-files-found: ignore
