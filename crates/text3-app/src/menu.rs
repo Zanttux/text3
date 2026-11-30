@@ -1198,15 +1198,82 @@ pub fn in_window(
     keymap: &Keymap,
 ) -> Option<MenuAction> {
     let mut chosen = None;
+    let menus = top_level();
+    let titles: Vec<String> = menus.iter().map(|(t, _)| label(t)).collect();
+    // Alt+letter chords bound to a command (custom or preset) stay theirs.
+    let bound: Vec<egui::Key> = MenuAction::ALL
+        .iter()
+        .filter_map(|a| a.shortcut(keymap))
+        .filter(|s| s.modifiers.alt && !s.modifiers.ctrl && !s.modifiers.command)
+        .map(|s| s.logical_key)
+        .collect();
+    let open = alt_menu_key(ui.ctx(), &access_keys(&titles), &bound);
     egui::MenuBar::new().ui(ui, |ui| {
-        for (title, items) in top_level() {
-            ui.menu_button(label(title), |ui| {
+        for (i, (_, items)) in menus.iter().enumerate() {
+            let r = ui.menu_button(titles[i].as_str(), |ui| {
                 ui.set_min_width(220.0);
-                draw_items(ui, &items, label, state, keymap, &mut chosen);
+                draw_items(ui, items, label, state, keymap, &mut chosen);
             });
+            if open == Some(i) {
+                egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&r.response));
+                ui.ctx().request_repaint();
+            }
         }
     });
     chosen
+}
+
+/// Each menu's access key (Windows/Linux Alt+letter): the first letter of
+/// its title not taken by an earlier menu, lower-cased.
+fn access_keys(titles: &[String]) -> Vec<Option<char>> {
+    let mut used = Vec::new();
+    titles
+        .iter()
+        .map(|t| {
+            let k = t
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .find(|c| !used.contains(c));
+            used.extend(k);
+            k
+        })
+        .collect()
+}
+
+/// Takes an Alt+letter press (Alt without Ctrl, so AltGr text on Windows
+/// still types) out of this frame's input and returns the menu it names.
+/// The chord's text event is dropped too: Alt+letter never inserts text.
+fn alt_menu_key(ctx: &egui::Context, keys: &[Option<char>], bound: &[egui::Key]) -> Option<usize> {
+    ctx.input_mut(|i| {
+        let mut hit = None;
+        let mut chord = false;
+        i.events.retain(|e| match e {
+            egui::Event::Key {
+                key,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.alt && !modifiers.ctrl && !modifiers.command && !bound.contains(key) => {
+                let name = key.name();
+                let mut chars = name.chars();
+                match (chars.next(), chars.next()) {
+                    (Some(c), None) if c.is_alphanumeric() => {
+                        chord = true;
+                        let c = c.to_ascii_lowercase();
+                        if hit.is_none() {
+                            hit = keys.iter().position(|k| *k == Some(c));
+                        }
+                        false
+                    }
+                    _ => true,
+                }
+            }
+            egui::Event::Text(_) if chord || (i.modifiers.alt && !i.modifiers.ctrl) => false,
+            _ => true,
+        });
+        hit
+    })
 }
 
 #[cfg(target_os = "macos")]
@@ -1657,6 +1724,113 @@ mod native {
 
 #[cfg(test)]
 mod tests {
+    use super::{access_keys, alt_menu_key};
+
+    fn frame(
+        events: Vec<egui::Event>,
+        keys: &[Option<char>],
+        bound: &[egui::Key],
+    ) -> (Option<usize>, Vec<egui::Event>) {
+        let ctx = egui::Context::default();
+        ctx.begin_pass(egui::RawInput {
+            events,
+            ..Default::default()
+        });
+        let hit = alt_menu_key(&ctx, keys, bound);
+        let left = ctx.input(|i| i.events.clone());
+        ctx.end_pass().textures_delta.clear();
+        (hit, left)
+    }
+
+    fn key(k: egui::Key, mods: egui::Modifiers) -> egui::Event {
+        egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: mods,
+        }
+    }
+
+    #[test]
+    fn menus_get_the_first_free_letter_of_their_title() {
+        let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            access_keys(&t(&["File", "Edit", "View", "Tools", "Window", "Help"])),
+            [
+                Some('f'),
+                Some('e'),
+                Some('v'),
+                Some('t'),
+                Some('w'),
+                Some('h')
+            ]
+        );
+        // Finnish: Tiedosto, Muokkaa, Näytä, Työkalut, Ikkuna, Ohje.
+        assert_eq!(
+            access_keys(&t(&[
+                "Tiedosto",
+                "Muokkaa",
+                "Näytä",
+                "Työkalut",
+                "Ikkuna",
+                "Ohje"
+            ])),
+            [
+                Some('t'),
+                Some('m'),
+                Some('n'),
+                Some('y'),
+                Some('i'),
+                Some('o')
+            ]
+        );
+    }
+
+    #[test]
+    fn alt_letter_opens_its_menu_and_types_nothing() {
+        let alt = egui::Modifiers::ALT;
+        let keys = [Some('f'), Some('e')];
+        let (hit, left) = frame(
+            vec![key(egui::Key::F, alt), egui::Event::Text("f".into())],
+            &keys,
+            &[],
+        );
+        assert_eq!(hit, Some(0));
+        assert!(left.is_empty(), "{left:?}");
+        // No menu with that letter: still nothing typed.
+        let (hit, left) = frame(
+            vec![key(egui::Key::Q, alt), egui::Event::Text("q".into())],
+            &keys,
+            &[],
+        );
+        assert_eq!(hit, None);
+        assert!(left.is_empty(), "{left:?}");
+    }
+
+    #[test]
+    fn bound_chords_altgr_text_and_alt_arrows_pass_through() {
+        let alt = egui::Modifiers::ALT;
+        let keys = [Some('f')];
+        // A user shortcut on Alt+F keeps it.
+        let (hit, left) = frame(vec![key(egui::Key::F, alt)], &keys, &[egui::Key::F]);
+        assert_eq!((hit, left.len()), (None, 1));
+        // AltGr on Windows is Ctrl+Alt: "€" is typed.
+        let altgr = egui::Modifiers {
+            alt: true,
+            ctrl: true,
+            ..Default::default()
+        };
+        let (hit, left) = frame(
+            vec![key(egui::Key::E, altgr), egui::Event::Text("€".into())],
+            &keys,
+            &[],
+        );
+        assert_eq!((hit, left.len()), (None, 2));
+        // Alt+Up (Move Line Up) is not a letter.
+        let (_, left) = frame(vec![key(egui::Key::ArrowUp, alt)], &keys, &[]);
+        assert_eq!(left.len(), 1);
+    }
 
     /// Title Case (en-US, docs/UX.md rule 5): words start with a capital
     /// letter, except short articles, conjunctions and prepositions inside.

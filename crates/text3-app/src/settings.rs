@@ -54,6 +54,35 @@ pub fn portable_root_for(exe: &std::path::Path) -> Option<PathBuf> {
         .map(|d| d.join("data"))
 }
 
+/// Microsoft Store (MSIX) build: settings and recovery live in the
+/// package's own `LocalState` folder. Windows would otherwise redirect
+/// writes under `%APPDATA%` into a private copy that Explorer cannot see,
+/// so Open Themes Folder and similar commands would show an empty folder.
+/// Uninstalling the package removes the folder. `None` elsewhere.
+pub fn package_root() -> Option<PathBuf> {
+    if !(crate::STORE && cfg!(windows)) {
+        return None;
+    }
+    let family = text3_platform::package_family_name()?;
+    package_root_in(&PathBuf::from(std::env::var_os("LOCALAPPDATA")?), &family)
+}
+
+/// [`package_root`] for a given `%LOCALAPPDATA%` and package family name.
+pub fn package_root_in(local_app_data: &std::path::Path, family: &str) -> Option<PathBuf> {
+    // A family name is `<name>_<publisher hash>`: no separators or dots.
+    let plain = !family.is_empty()
+        && family
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+        && !family.contains("..");
+    plain.then(|| {
+        local_app_data
+            .join("Packages")
+            .join(family)
+            .join("LocalState")
+    })
+}
+
 /// The macOS app bundle (`….app`) holding `exe`, if it runs from one
 /// (`….app/Contents/MacOS/<exe>`). Only the path is looked at.
 pub fn app_bundle_of(exe: &std::path::Path) -> Option<&std::path::Path> {
@@ -166,7 +195,7 @@ impl Settings {
         if let Some(d) = crate::migrate::var_os("CONFIG_DIR") {
             return Some(PathBuf::from(d));
         }
-        if let Some(root) = portable_root() {
+        if let Some(root) = portable_root().or_else(package_root) {
             return Some(root.join("settings"));
         }
         platform_config_dir("text3")
@@ -381,6 +410,20 @@ mod tests {
         assert!(old.ends_with("Sanain") || old.ends_with("sanain"));
     }
     use super::*;
+
+    #[test]
+    fn the_store_package_keeps_its_data_in_local_state() {
+        let local = Path::new("/u/AppData/Local");
+        assert_eq!(
+            package_root_in(local, "Text3_1a2b3c4d5e6f7"),
+            Some(local.join("Packages/Text3_1a2b3c4d5e6f7/LocalState"))
+        );
+        for odd in ["", "..", "a/b", "a\\b", "x..y"] {
+            assert_eq!(package_root_in(local, odd), None, "{odd:?}");
+        }
+        // Not packaged (tests run from a plain executable).
+        assert_eq!(package_root(), None);
+    }
 
     #[test]
     fn both_high_contrast_themes_survive_a_round_trip() {

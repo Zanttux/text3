@@ -587,6 +587,7 @@ cli-registered = A Text³ bekerült a „Megnyitás ezzel” menübe. { $place }
 cli-unregistered = A Text³ kikerült a „Megnyitás ezzel” menüből.
 cli-register-failed = A fájlkezelő-integrációt nem sikerült módosítani: { $reason }
 cli-register-macos = macOS-en semmit sem kell regisztrálni: amint a Text³.app az Alkalmazások mappában van, a Finder felkínálja a „Megnyitás ezzel” menüben.
+cli-register-store-windows = A Microsoft Store-verziót nem kell regisztrálni: a Windows felkínálja a Text³-at a „Megnyitás ezzel” menüben, az alapértelmezett alkalmazásokat pedig a Gépház › Alkalmazások › Alapértelmezett alkalmazások pontban választhatja ki.
 cli-default-apps-set = A Text³ mostantól ezeket a fájltípusokat nyitja meg: { $types }
 cli-default-apps-unknown = Ismeretlen fájltípus-csoport: { $group }. Ismert csoportok: plain, markdown, code, data, web.
 default-apps-title = Fájlok megnyitása a Text³ programmal

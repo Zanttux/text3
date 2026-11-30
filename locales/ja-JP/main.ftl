@@ -563,6 +563,7 @@ cli-registered = Text³ を「プログラムから開く」に追加しまし�
 cli-unregistered = Text³ を「プログラムから開く」から削除しました。
 cli-register-failed = ファイルマネージャーとの統合を変更できませんでした: { $reason }
 cli-register-macos = macOS では登録は不要です。Text³.app を「アプリケーション」フォルダに入れると、Finder の「プログラムから開く」に表示されます。
+cli-register-store-windows = Microsoft Store 版は登録不要です。Windows が [プログラムから開く] に Text³ を表示し、既定のアプリは [設定] › [アプリ] › [既定のアプリ] で選びます。
 cli-default-apps-set = Text³ で次のファイルの種類を開くようになりました: { $types }
 cli-default-apps-unknown = 不明なファイルの種類グループです: { $group }。使用できるグループ: plain, markdown, code, data, web。
 default-apps-title = Text³ でファイルを開く

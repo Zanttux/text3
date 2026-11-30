@@ -13,6 +13,8 @@ Outputs:
   packaging/icons/text3-document-N.png   document glyph
   packaging/icons/text3-document.icns    macOS document icon
   packaging/windows/wizard-*.bmp         Inno Setup wizard artwork
+  packaging/windows/msix/Assets/*.png    Microsoft Store package logos
+                                         (only these: --msix)
   packaging/macos/dmg-background.tiff    DMG window background (1x + 2x)
   assets/brand/about-lockup.png          About dialog artwork (embedded)
   assets/brand/text3-lockup-plate.svg    lockup on a white plate (dark surfaces)
@@ -186,12 +188,38 @@ def lockup_on(lockup, w, h, lw, x=None, y=None, bg=WHITE):
     return doc(w, h, back + nested(lockup, x, y, lw, lh))
 
 
+def msix_assets(mascot, document, tmp):
+    """Microsoft Store package logos (packaging/windows/msix/Assets): the
+    transparent app icon at each scale and target size Windows asks for;
+    the small target sizes reuse the hinted crops. `altform-unplated`
+    copies are what the taskbar and Start show without a tile plate."""
+    out = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
+    os.makedirs(out, exist_ok=True)
+    for name, base in (("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)):
+        for scale in (100, 200):
+            n = base * scale // 100
+            render(app_icon(mascot, n), os.path.join(out, f"{name}.scale-{scale}.png"), tmp)
+    for n in (16, 24, 32, 48, 256):
+        render(app_icon(mascot, n), os.path.join(out, f"Square44x44Logo.targetsize-{n}.png"), tmp)
+        shutil.copy(os.path.join(out, f"Square44x44Logo.targetsize-{n}.png"),
+                    os.path.join(out, f"Square44x44Logo.targetsize-{n}_altform-unplated.png"))
+    for n in (16, 32, 48, 256):
+        render(doc(n, n, nested(document, 0, 0, n, n)),
+               os.path.join(out, f"DocumentLogo.targetsize-{n}.png"), tmp)
+    render(doc(44, 44, nested(document, 0, 0, 44, 44)),
+           os.path.join(out, "DocumentLogo.scale-100.png"), tmp)
+
+
 def main():
     if not shutil.which("resvg"):
         sys.exit("resvg not found (cargo install resvg)")
     mascot = master("text3-mascot.svg")
     lockup = master("text3-lockup.svg")
     document = master("text3-document.svg")
+    if "--msix" in sys.argv[1:]:
+        with tempfile.TemporaryDirectory() as tmp:
+            msix_assets(mascot, document, tmp)
+        return
     mac = sys.platform == "darwin"
     with tempfile.TemporaryDirectory() as tmp:
         os.makedirs(ICONS, exist_ok=True)
@@ -204,6 +232,7 @@ def main():
             return doc(n, n, nested(document, 0, 0, n, n))
         for n in (16, 32, 48, 64, 128, 256):
             render(document_icon(n), os.path.join(ICONS, f"text3-document-{n}.png"), tmp)
+        msix_assets(mascot, document, tmp)
 
         # Lockup variants (vector).
         vb = lockup[0]
