@@ -1,0 +1,5 @@
+### Performance
+- The editor comparison now runs on macOS too, against TextEdit, CotEditor and Visual Studio Code: start-up, opening 10 MB and 100 MB files, typing and Page Down latency read back from the screen, and memory. The README scoreboard shows all three systems.
+
+## Status
+- macOS editor comparison (2026-11-30): `scripts/bench/editors.py` Mac backend through `scripts/bench/mac-helper.swift` (line-based server: window list, process list and rusage through libproc, AX window placement, CGEvent keys, ScreenCaptureKit frames with display times for the Typometer loop). Needs Screen Recording and Accessibility. Each file is opened from an APFS clone in the scratch profile (TextEdit saves typed text in place). Sublime Text is skipped on macOS (no separate profile). Results on an Apple M5 (Text³ 7a74a97, with #298 and #301): 1st in start-up (287 ms), 10 MB open (279 ms), 100 MB open (566 vs TextEdit 571 ms) and typing in 10 MB (16.5 ms); 2nd in memory and Page Down (VS Code 7.4 ms with 12 of 90 keys missed); 4th in small-file typing (22.0 vs TextEdit 16.8 ms, within run-to-run noise).

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Compare Text³ with other editors on Linux (X11) and Windows (#290).
+"""Compare Text³ with other editors on Linux (X11), Windows and macOS (#290).
 
 Editors: Linux, Sublime Text, Visual Studio Code, gedit, GNOME Text
 Editor, Mousepad, Geany and Kate; Windows, Notepad++, Sublime Text, Visual
-Studio Code and Notepad; each when installed. Every editor, Text³ included,
+Studio Code and Notepad; macOS, TextEdit, CotEditor, Sublime Text and
+Visual Studio Code; each when installed. Every editor, Text³ included,
 is driven and measured from outside, the same way, with no in-app probe:
 
   start          a 2000-line file: time to the first window naming the
@@ -14,8 +15,10 @@ is driven and measured from outside, the same way, with no in-app probe:
                  before a whole second under 5 % (loading, layout and
                  first paint are done); memory one second later
   type           typing latency, Typometer's method: a key ("m") is sent
-  type-10mb      as synthetic input (XTEST / SendInput) and the screen is
-                 read back until the editor's window changes; 40 keys per
+  type-10mb      as synthetic input (XTEST / SendInput / CGEvent) and the
+                 screen is read back until the editor's window changes
+                 (macOS: ScreenCaptureKit frames, scripts/bench/
+                 mac-helper.swift, with their display times); 40 keys per
                  run at the start of the 2000-line and the 10 MB file
   pagedown-10mb  the same with Page Down, 30 presses through the 10 MB file
 
@@ -28,16 +31,20 @@ each key the window must be still for 30 ms; keys are 120–190 ms apart.
 
 Every launch gets a fresh scratch profile (Linux: HOME and XDG folders,
 its own D-Bus session; Windows: Text³'s TEXT3_* folders, Notepad++
--multiInst -nosession), so nothing of the user's is read or changed and
+-multiInst -nosession; macOS: `open -n`, Text³'s TEXT3_* folders, VS
+Code's --user-data-dir, saved windows ignored, and each file opened from
+a clone in the profile, since TextEdit saves typed text in place), so nothing of the user's is read or changed and
 single-instance editors start a new process. One discarded warm-up launch
 per editor; rounds alternate the order of the editors. Editors that are
 not installed are skipped and listed.
 
-Memory: Linux, resident memory of the editor's processes summed; Windows,
-working set and private bytes of the editor's processes.
+Memory: Linux and macOS, resident memory of the editor's processes summed
+(macOS also the physical footprint); Windows, working set and private
+bytes of the editor's processes.
 
 Usage (Linux inside an X session, e.g. xvfb-run with openbox; Windows in
-the interactive desktop session):
+the interactive desktop session; macOS from a process with the Screen
+Recording and Accessibility permissions):
   scripts/bench/editors.py [--only start type ...] [--runs N]
       [--text3 PATH] [--npp PATH] [--json out.json] [--md out.md]
 It opens, types into and closes windows on the display while it runs.
@@ -61,6 +68,7 @@ from workloads import MIB, dataset  # noqa: E402  (same folder)
 
 REPO = Path(__file__).resolve().parents[2]
 WINDOWS = os.name == "nt"
+MACOS = sys.platform == "darwin"
 
 # name -> (file, kind, runs, extra)
 WORKLOADS = {
@@ -670,6 +678,156 @@ class Win32:
         return {"screen": f"{w}x{h}"}
 
 
+# -------------------------------------------------------------------- macOS
+
+
+class Mac:
+    """Windows, processes, keys and frames through mac-helper.swift."""
+
+    def __init__(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="mac-helper-"))
+        helper = self.tmp / "mac-helper"
+        subprocess.run(["swiftc", "-O", "-o", str(helper),
+                        str(Path(__file__).with_name("mac-helper.swift"))], check=True)
+        self.h = subprocess.Popen([str(helper)], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, text=True, bufsize=1)
+
+    def call(self, line):
+        self.h.stdin.write(line + "\n")
+        self.h.stdin.flush()
+        return json.loads(self.h.stdout.readline())
+
+    @staticmethod
+    def plist(app, key):
+        import plistlib
+        try:
+            with open(Path(app) / "Contents" / "Info.plist", "rb") as f:
+                return plistlib.load(f).get(key)
+        except (OSError, ValueError):
+            return None
+
+    @staticmethod
+    def folder_mib(path):
+        out = subprocess.run(["du", "-sk", str(path)], capture_output=True, text=True).stdout
+        return round(int(out.split()[0]) / 1024, 1) if out else None
+
+    def editors(self, a):
+        apps = [
+            ("Text³", a.text3, ["--env", "TEXT3_CONFIG_DIR={profile}/t3c",
+                                "--env", "TEXT3_RECOVERY_DIR={profile}/t3r",
+                                "--env", "TEXT3_NO_SESSION=1", "--env", "TEXT3_LOCALE=en-US"], []),
+            ("TextEdit", "/System/Applications/TextEdit.app", [],
+             ["-ApplePersistenceIgnoreState", "YES"]),
+            ("CotEditor", "/Applications/CotEditor.app", [],
+             ["-ApplePersistenceIgnoreState", "YES"]),
+            ("Sublime Text", "/Applications/Sublime Text.app", [], []),
+            ("Visual Studio Code", "/Applications/Visual Studio Code.app", [], VSCODE_ARGS),
+        ]
+        found, skipped = [], []
+        for name, path, env, args in apps:
+            if not Path(path).is_dir():
+                skipped.append(name)
+                continue
+            ed = {"app": name, "bundle": str(Path(path).resolve()), "env": env, "args": args,
+                  "cmd": [str(Path(path).resolve())],
+                  "version": self.plist(path, "CFBundleShortVersionString"),
+                  "size_mib": self.folder_mib(path), "size_note": "app bundle"}
+            if name == "Visual Studio Code":
+                ed["setup"] = VSCODE_SETUP
+                ed["file_arg"] = True
+            if name == "Sublime Text":
+                ed["skip"] = True  # no separate profile: would touch the user's settings
+            found.append(ed)
+        for ed in [e for e in found if e.get("skip")]:
+            found.remove(ed)
+            skipped.append(ed["app"] + " (shares the user's profile)")
+        return found, skipped
+
+    def windows(self):
+        return self.call("windows")
+
+    def pids(self, run):
+        now_pids = set(self.call("procs " + run["ed"]["bundle"] + "/"))
+        run["pids"] = now_pids - run["base"]
+        return run["pids"]
+
+    def find(self, run, name):
+        pids = self.pids(run)
+        for w in self.windows():
+            if w["pid"] in pids and name in w["name"] and w["w"] > 100:
+                return w
+        return None
+
+    def gone(self, name):
+        return not any(name in w["name"] for w in self.windows())
+
+    def cpu_s(self, run):
+        pids = self.pids(run)
+        return self.call("usage " + " ".join(map(str, pids)))["cpu_s"] if pids else 0.0
+
+    def memory(self, run):
+        u = self.call("usage " + " ".join(map(str, self.pids(run))))
+        return {"rss_mib": round(u["rss"] / MIB, 1), "footprint_mib": round(u["footprint"] / MIB, 1)}
+
+    def launch(self, ed, file, profile):
+        setup_files(ed, profile)
+        # A clone (no copy of the data) in the profile: TextEdit saves typed
+        # text into the file it opened.
+        clone = Path(profile) / file.name
+        subprocess.run(["cp", "-c", str(file), str(clone)], check=True)
+        base = set(self.call("procs " + ed["bundle"] + "/"))
+        cmd = ["open", "-n", "-a", ed["bundle"], *[expand(x, profile) for x in ed["env"]]]
+        if ed.get("file_arg"):
+            # VS Code ignores an open-document event sent while its new
+            # instance is still starting: the file goes in its arguments.
+            cmd += ["--args", *[expand(x, profile) for x in ed["args"]], str(clone)]
+        else:
+            cmd.append(str(clone))
+            if ed["args"]:
+                cmd += ["--args", *[expand(x, profile) for x in ed["args"]]]
+        t0 = now()
+        proc = subprocess.Popen(cmd)
+        return {"t0": t0, "proc": proc, "pids": set(), "base": base, "ed": ed}
+
+    def stop(self, run):
+        import signal
+        for _ in range(3):
+            pids = self.pids(run)
+            if not pids:
+                break
+            for p in pids:
+                try:
+                    os.kill(p, signal.SIGKILL)
+                except OSError:
+                    pass
+            time.sleep(0.3)
+        try:
+            run["proc"].wait(5)
+        except Exception:
+            pass
+
+    def prepare(self, win):
+        w = self.call(f"prepare {win['pid']} {win['name']}")
+        if "error" in w:
+            w = win
+        return (w["x"], w["y"], w["w"], w["h"], w["id"])
+
+    def latencies(self, rect, key, count):
+        r = self.call(f"keys {rect[4]} {key} {count}")
+        if "error" in r:
+            return [], count, 0
+        return r["latency_ms"], r["missed"], r["noise"]
+
+    def ctrl_home(self):
+        self.call("key cmdup")
+
+    def describe(self):
+        out = subprocess.run(["system_profiler", "SPDisplaysDataType"], capture_output=True,
+                             text=True).stdout
+        res = [x.split(":", 1)[1].strip() for x in out.splitlines() if "Resolution" in x]
+        return {"screen": res[0] if res else None}
+
+
 # ------------------------------------------------------------ measurement
 
 
@@ -792,9 +950,12 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         be.ctrl_home()
         time.sleep(0.3)
         wait_quiet_after(be, run)
-        lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+        if hasattr(be, "latencies"):
+            lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
+        else:
+            lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
         out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
-        if SHOTS:
+        if SHOTS and hasattr(be, "grab"):
             save_ppm(be.grab(rect), rect, SHOTS / f"{ed['app']}-{name}-{extra['key']}.ppm")
         return out, profile
     finally:
@@ -847,7 +1008,7 @@ def summarize(kind, runs):
         s["latency_ms_p95"] = nearest_rank(lat, 0.95)
         s["keys"] = len(lat)
         s["missed"] = sum(r["missed"] for r in ok)
-    for k in ("rss_mib", "ws_mib", "private_mib"):
+    for k in ("rss_mib", "footprint_mib", "ws_mib", "private_mib"):
         if any(k in r for r in ok):
             s[k + "_median"] = med([r.get(k) for r in ok])
     return s
@@ -924,7 +1085,7 @@ def main():
     ap.add_argument("--only", nargs="*", choices=list(WORKLOADS), help="workloads to run")
     ap.add_argument("--runs", type=int, help="runs per workload (default: per workload)")
     ap.add_argument("--settle", type=float, default=5, help="idle seconds before 'start' memory")
-    exe = "text3.exe" if WINDOWS else "text3"
+    exe = "text3.exe" if WINDOWS else "Text³.app" if MACOS else "text3"
     ap.add_argument("--text3", default=str(REPO / "target" / "release" / exe))
     ap.add_argument("--npp", default=r"C:\npp\notepad++.exe", help="Notepad++ (Windows)")
     ap.add_argument("--subl", default=r"C:\subl\sublime_text.exe",
@@ -943,14 +1104,19 @@ def main():
     global SHOTS
     SHOTS = a.shots
 
-    be = Win32() if WINDOWS else X11()
+    be = Win32() if WINDOWS else Mac() if MACOS else X11()
     editors, skipped = be.editors(a)
     if a.candidate:  # another Text³ build, measured in the same rounds
         cand = Path(a.candidate).resolve()
-        editors.insert(1, {"app": "Text³ candidate", "cmd": [str(cand)],
-                           "version": text3_version(cand),
-                           "size_mib": round(cand.stat().st_size / MIB, 1),
-                           "size_note": "binary"})
+        if MACOS:
+            t3 = next(e for e in editors if e["app"] == "Text³")
+            editors.insert(1, {**t3, "app": "Text³ candidate", "bundle": str(cand),
+                               "cmd": [str(cand)], "size_mib": Mac.folder_mib(cand)})
+        else:
+            editors.insert(1, {"app": "Text³ candidate", "cmd": [str(cand)],
+                               "version": text3_version(cand),
+                               "size_mib": round(cand.stat().st_size / MIB, 1),
+                               "size_note": "binary"})
     if a.editors:
         # Text³ (and a candidate build) are always measured: the subject.
         editors = [e for e in editors if e["app"] in a.editors or e["app"].startswith("Text³")]
@@ -972,7 +1138,7 @@ def main():
         "kind": "editors", "tool": "scripts/bench/editors.py", "format": 1,
         "note": a.note, "commit": a.commit,
         "date": datetime.date.today().isoformat(),
-        "platform": "windows" if WINDOWS else "linux",
+        "platform": "windows" if WINDOWS else "macos" if MACOS else "linux",
         "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
         **be.describe(),
         "editors": [{k: e[k] for k in ("app", "version", "size_mib", "size_note")}

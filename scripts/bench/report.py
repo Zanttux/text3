@@ -182,7 +182,7 @@ def large_files(w):
     return out
 
 
-EDITOR_TITLES = {"linux": "Linux", "windows": "Windows"}
+EDITOR_TITLES = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}
 
 
 def editors_section(e):
@@ -213,8 +213,8 @@ def editors_section(e):
             v += f" ({x['failed']} of {x['runs']} failed)"
         return v
 
-    mem = "rss_mib" if plat == "linux" else "ws_mib"
-    mem_name = "resident memory" if plat == "linux" else "working set"
+    mem = "ws_mib" if plat == "windows" else "rss_mib"
+    mem_name = "working set" if plat == "windows" else "resident memory"
     order = sorted(apps, key=lambda a: s("open-100mb", a).get("ready_ms_median") or 1e12)
     md = [
         f"## Compared with other editors: {EDITOR_TITLES[plat]} ({e['date']})",
@@ -357,7 +357,7 @@ SCORE_ROWS = [
 def score_cells(editors, mac):
     """{platform: (header, sub, {row label: (rank, n, value, unit, best other)})}."""
     cols = {}
-    if mac:
+    if mac and "macos" not in editors:
         apps = mac["apps"]
         cells = {}
         for label, wl, key, unit in SCORE_ROWS[:2]:
@@ -365,11 +365,11 @@ def score_cells(editors, mac):
                     for a in apps}
             cells[label] = rank_of(vals, unit)
         cols["macOS"] = ("macOS", f"{len(apps)} editors · {mac['machine']['cpu']}", cells)
-    for plat, title in (("linux", "Linux"), ("windows", "Windows")):
+    for plat, title in (("linux", "Linux"), ("windows", "Windows"), ("macos", "macOS")):
         e = editors.get(plat)
         if not e:
             continue
-        mem = "rss_mib" if plat == "linux" else "ws_mib"
+        mem = "ws_mib" if plat == "windows" else "rss_mib"
         cells = {}
         for label, wl, key, unit in SCORE_ROWS:
             data = e["workloads"].get(wl, {})
@@ -377,7 +377,9 @@ def score_cells(editors, mac):
             vals = {a: v for a, v in vals.items() if v is not None}
             if "Text³" in vals and len(vals) > 1:
                 cells[label] = rank_of(vals, unit)
-        gpu = "VM, no GPU" if "virtual machine" in (e.get("note") or "") else "no GPU"
+        note = e.get("note") or ""
+        gpu = ("VM, no GPU" if "virtual machine" in note else
+               note.split(",")[0] if plat == "macos" else "no GPU")
         cols[title] = (title, f"{len(e['editors'])} editors · {gpu}", cells)
     return cols
 
@@ -398,7 +400,7 @@ def fmt(v, unit):
 def scoreboard(editors, mac, path):
     cols = score_cells(editors, mac)
     names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
-    left, colw, rowh, top = 190, 210, 46, 98
+    left, colw, rowh, top = 180, 230, 46, 98
     width = left + colw * len(names)
     height = top + rowh * len(SCORE_ROWS) + 8
     out = [
@@ -522,7 +524,7 @@ def main():
             e["_file"] = f.name
             editors[e["platform"]] = e  # files sort by date: the latest wins
     scoreboard(editors, compares[-1] if compares else None, CHARTS / "scoreboard.svg")
-    for plat in ("linux", "windows"):
+    for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat])
     loads = [json.loads(f.read_text(encoding="utf-8")) for f in files]
@@ -546,11 +548,9 @@ def main():
         "",
         "- Search speed in other editors (their find dialogs differ too much to",
         "  drive the same way from outside); Text³'s own is above.",
-        "- Large files and typing latency in other editors on macOS (reading the",
-        "  screen back needs the Screen Recording permission), and every system",
-        "  on real hardware with a graphics driver: the Linux and Windows",
+        "- Linux and Windows on real hardware with a graphics driver: those",
         "  comparisons run in virtual machines and on CI runners, which paint in",
-        "  software.",
+        "  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).",
         "",
     ]
     OUT.write_text("\n".join(md), encoding="utf-8")
