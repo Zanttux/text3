@@ -15,7 +15,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
 
 ## Requested by the owner (2026-11-26)
 - Done (2026-11-26, #78; default apps #164): shell integration — "Open with Text³" and the Explorer context menu from the Windows installer (optional task, per user, ProgID `Text3.Document`), Finder Open With and default app (Info.plist document types, Launch Services), Linux `.desktop` entry with MIME types. Reversible, no elevation by default.
-- Paid Mac App Store and Microsoft Store builds as a support model; free builds and all features stay free (#79). Store accounts and pricing are owner decisions.
+- Partly done (2026-11-30): paid Mac App Store and Microsoft Store builds as a support model; free builds and all features stay free (#79). Mac App Store: sandboxed `store` build, listing in 26 languages, price 4.99 € (D31), CI upload (docs/APP_STORE.md). Microsoft Store: unsigned MSIX for x64 and arm64 built in CI (`scripts/make-msix.py`, docs/RELEASE.md). Left for the owner: Partner Center account, product identity and price for the Microsoft Store, and the store submissions.
 - (2026-11-27) Done: new-tab button: a "+" button right after the last tab in the tab strip opens a new untitled tab, as in other editors (#151). Same command as File › New Tab; localized tooltip and accessible name; reachable in the tab-strip focus order.
 - (2026-11-27) Gaps from the competitor feature map (PRODUCT.md, Notepad++, Sublime Text, Windows Notepad), by priority:
   - Done (2026-11-27): hot exit — quit without prompts, unsaved and untitled tabs come back on next launch (completes E06; opt-out in Settings › General). Instances sharing the recovery folder leave each other's live snapshots alone (owner files).

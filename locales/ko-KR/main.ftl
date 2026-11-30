@@ -563,6 +563,7 @@ cli-registered = Text³ 앱을 "연결 프로그램"에 추가했습니다. { $p
 cli-unregistered = Text³ 앱을 "연결 프로그램"에서 제거했습니다.
 cli-register-failed = 파일 관리자 통합을 변경할 수 없습니다: { $reason }
 cli-register-macos = macOS에서는 등록할 필요가 없습니다. Text³.app이 응용 프로그램 폴더에 있으면 Finder가 "연결 프로그램"에 표시합니다.
+cli-register-store-windows = Microsoft Store 버전은 등록할 필요가 없습니다. Windows가 [연결 프로그램]에 Text³를 표시하며, 기본 앱은 설정 › 앱 › 기본 앱에서 선택합니다.
 cli-default-apps-set = 이제 Text³ 앱이 다음 파일 형식을 엽니다: { $types }
 cli-default-apps-unknown = 알 수 없는 파일 형식 그룹: { $group }. 사용 가능한 그룹: plain, markdown, code, data, web.
 default-apps-title = Text³ 앱으로 파일 열기

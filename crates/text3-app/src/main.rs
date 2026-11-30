@@ -121,9 +121,17 @@ fn main() -> eframe::Result {
         | text3_app::cli::Parsed::DefaultApps(_)
             if text3_app::STORE =>
         {
-            // The App Store build is sandboxed: installing and defaults
-            // are handled by macOS and the store.
-            println!("{}", l10n.get("cli-register-macos"));
+            // Store builds: installing, Open With and defaults are handled
+            // by the system and the store (the MSIX package declares the
+            // file types).
+            println!(
+                "{}",
+                l10n.get(if cfg!(windows) {
+                    "cli-register-store-windows"
+                } else {
+                    "cli-register-macos"
+                })
+            );
             return Ok(());
         }
         text3_app::cli::Parsed::Register | text3_app::cli::Parsed::Unregister => {
@@ -164,7 +172,11 @@ fn main() -> eframe::Result {
     // the location.
     let recovery_dir = text3_app::migrate::var_os("RECOVERY_DIR")
         .map(PathBuf::from)
-        .or_else(|| text3_app::settings::portable_root().map(|r| r.join("recovery")))
+        .or_else(|| {
+            text3_app::settings::portable_root()
+                .or_else(text3_app::settings::package_root)
+                .map(|r| r.join("recovery"))
+        })
         .or_else(RecoveryStore::default_dir);
     // The session file lives next to the recovery directory.
     let session_file = recovery_dir

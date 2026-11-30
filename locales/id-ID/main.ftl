@@ -563,6 +563,7 @@ cli-registered = Text³ telah ditambahkan ke "Buka Dengan". { $place }
 cli-unregistered = Text³ telah dihapus dari "Buka Dengan".
 cli-register-failed = Integrasi pengelola berkas tidak dapat diubah: { $reason }
 cli-register-macos = Di macOS tidak ada yang perlu didaftarkan: setelah Text³.app berada di folder Aplikasi, Finder akan menawarkannya di "Buka Dengan".
+cli-register-store-windows = Versi Microsoft Store tidak perlu didaftarkan: Windows menawarkan Text³ di Buka dengan, dan aplikasi default dipilih di Pengaturan › Aplikasi › Aplikasi default.
 cli-default-apps-set = Text³ kini membuka jenis file ini: { $types }
 cli-default-apps-unknown = Grup jenis file tidak dikenal: { $group }. Grup yang dikenal: plain, markdown, code, data, web.
 default-apps-title = Buka file dengan Text³

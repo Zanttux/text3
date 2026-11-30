@@ -563,6 +563,7 @@ cli-registered = 已将 Text³ 添加到“打开方式”。{ $place }
 cli-unregistered = 已从“打开方式”中移除 Text³。
 cli-register-failed = 无法更改文件管理器集成：{ $reason }
 cli-register-macos = macOS 上无需注册：只要 Text³.app 位于“应用程序”文件夹中，访达就会在“打开方式”中提供它。
+cli-register-store-windows = Microsoft Store 版本无需注册：Windows 会在“打开方式”中提供 Text³，默认应用可在“设置 › 应用 › 默认应用”中选择。
 cli-default-apps-set = Text³ 现在会打开这些文件类型：{ $types }
 cli-default-apps-unknown = 未知的文件类型组：{ $group }。可用的组：plain, markdown, code, data, web。
 default-apps-title = 用 Text³ 打开文件

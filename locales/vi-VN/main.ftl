@@ -563,6 +563,7 @@ cli-registered = Đã thêm Text³ vào "Mở bằng". { $place }
 cli-unregistered = Đã gỡ Text³ khỏi "Mở bằng".
 cli-register-failed = Không thể thay đổi tích hợp với trình quản lý tệp: { $reason }
 cli-register-macos = Trên macOS không cần đăng ký gì: khi Text³.app nằm trong thư mục Ứng dụng, Finder sẽ hiển thị nó trong "Mở bằng".
+cli-register-store-windows = Phiên bản Microsoft Store không cần đăng ký: Windows hiển thị Text³ trong Mở bằng, và bạn chọn ứng dụng mặc định trong Cài đặt › Ứng dụng › Ứng dụng mặc định.
 cli-default-apps-set = Text³ hiện mở các loại tệp này: { $types }
 cli-default-apps-unknown = Nhóm loại tệp không xác định: { $group }. Các nhóm đã biết: plain, markdown, code, data, web.
 default-apps-title = Mở tệp bằng Text³

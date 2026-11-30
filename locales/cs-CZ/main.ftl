@@ -637,6 +637,7 @@ cli-registered = Text³ byl přidán do nabídky „Otevřít v aplikaci“. { $
 cli-unregistered = Text³ byl odebrán z nabídky „Otevřít v aplikaci“.
 cli-register-failed = Integraci se správcem souborů nebylo možné změnit: { $reason }
 cli-register-macos = V macOS není potřeba nic registrovat: jakmile je Text³.app ve složce Aplikace, Finder jej nabídne v nabídce „Otevřít v aplikaci“.
+cli-register-store-windows = Verze z Microsoft Storu nepotřebuje registraci: Windows nabízí Text³ v nabídce „Otevřít v programu“ a výchozí aplikace se volí v Nastavení › Aplikace › Výchozí aplikace.
 cli-default-apps-set = Text³ nyní otevírá tyto typy souborů: { $types }
 cli-default-apps-unknown = Neznámá skupina typů souborů: { $group }. Známé skupiny: plain, markdown, code, data, web.
 default-apps-title = Otevírat soubory v Text³

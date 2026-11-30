@@ -71,3 +71,52 @@ CLI: `text3 [FILE…]`, `text3 --diff LEFT RIGHT`, `--version`, `--help`,
 `--register`/`--unregister` (file manager Open With, per user)
 (`--` ends options). Proposed: `--new`; `--tail` later. No shell interpolation of paths. Importing Notepad++
 settings requires consent and never modifies the originals.
+
+## Microsoft Store (MSIX)
+Paid Microsoft Store build as a support option (#79); every feature stays
+in the free downloads too. The Mac App Store build is in docs/APP_STORE.md.
+
+What the package is:
+- `scripts/make-msix.py` builds the release with the `store` feature (no
+  update check, no default-app offer, no `--register`), lays out
+  `text3.exe`, the bundled fonts, licences and third-party notices, the
+  logos from `packaging/windows/msix/Assets` (`scripts/make-icons.py
+  --msix`) and `packaging/windows/msix/AppxManifest.xml`, indexes the logos
+  with `makepri` and packs an **unsigned** `.msix` with `makeappx`
+  (Windows SDK). The Store signs it on submission.
+- Full-trust desktop app (`runFullTrust`), Windows 10 1809 or later, x64
+  and arm64 (one package per architecture; CI job "package (MSIX, …)").
+- File types: the five groups of `text3_app::defaults` (read from that
+  file, so the lists stay the same) as `windows.fileTypeAssociation`
+  entries. Windows then offers Text³ in Open with; users pick defaults in
+  Settings › Apps › Default apps. An execution alias gives `text3 FILE` in
+  terminals.
+- Settings and recovery live in the package's
+  `%LOCALAPPDATA%\Packages\<family>\LocalState` (`settings::package_root`),
+  not under `%APPDATA%`: Windows would redirect those writes into a hidden
+  per-package copy that Explorer does not show. Uninstalling removes them.
+
+What only the owner can supply (Partner Center account, annual fee):
+1. Reserve the app name in Partner Center (Apps and games › New product ›
+   MSIX or PWA app) and set the price (the Mac App Store price is 4.99 €,
+   D31).
+2. From Product management › Product identity, copy **Package/Identity/Name**,
+   **Package/Identity/Publisher** (`CN=…`) and
+   **Package/Properties/PublisherDisplayName**, and store them as repository
+   variables `TEXT3_MSIX_IDENTITY_NAME`, `TEXT3_MSIX_PUBLISHER` and
+   `TEXT3_MSIX_PUBLISHER_DISPLAY_NAME` (not secrets: they are public in the
+   package). Without them the packages carry placeholder values and the
+   Store rejects them.
+3. Run the Package workflow (or take the artifacts `text3-msix-x64` and
+   `text3-msix-arm64` from a main build) and upload both `.msix` files in a
+   submission, with the listing, age rating and the `runFullTrust`
+   justification ("desktop text editor: opens and saves the files the user
+   chooses").
+
+Local test install (developers): on Windows with the Windows SDK,
+`python scripts/make-msix.py --test-sign` signs the package with a
+throwaway self-signed certificate for the placeholder publisher and writes
+the public `.cer` next to it. Trust it once (elevated:
+`Import-Certificate -FilePath <cer> -CertStoreLocation
+Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
+both afterwards. Never ship a test-signed package.

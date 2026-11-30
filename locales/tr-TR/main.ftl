@@ -587,6 +587,7 @@ cli-registered = Text³ "Birlikte Aç" menüsüne eklendi. { $place }
 cli-unregistered = Text³ "Birlikte Aç" menüsünden kaldırıldı.
 cli-register-failed = Dosya yöneticisi tümleştirmesi değiştirilemedi: { $reason }
 cli-register-macos = macOS'ta hiçbir şeyin kaydedilmesi gerekmez: Text³.app Uygulamalar klasörüne konduğunda Finder onu "Birlikte Aç" menüsünde sunar.
+cli-register-store-windows = Microsoft Store sürümü kayıt gerektirmez: Windows, Text³'ü Birlikte aç menüsünde sunar; varsayılan uygulamaları Ayarlar › Uygulamalar › Varsayılan uygulamalar bölümünden seçersiniz.
 cli-default-apps-set = Text³ artık bu dosya türlerini açıyor: { $types }
 cli-default-apps-unknown = Bilinmeyen dosya türü grubu: { $group }. Bilinen gruplar: plain, markdown, code, data, web.
 default-apps-title = Dosyaları Text³ ile aç

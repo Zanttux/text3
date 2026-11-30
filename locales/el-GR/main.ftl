@@ -587,6 +587,7 @@ cli-registered = Το Text³ προστέθηκε στο «Άνοιγμα με»
 cli-unregistered = Το Text³ αφαιρέθηκε από το «Άνοιγμα με».
 cli-register-failed = Δεν ήταν δυνατή η αλλαγή της ενσωμάτωσης στη διαχείριση αρχείων: { $reason }
 cli-register-macos = Στο macOS δεν χρειάζεται καμία καταχώριση: μόλις το Text³.app βρίσκεται στον φάκελο «Εφαρμογές», το Finder το προσφέρει στο «Άνοιγμα με».
+cli-register-store-windows = Η έκδοση του Microsoft Store δεν χρειάζεται καταχώριση: τα Windows προσφέρουν το Text³ στο «Άνοιγμα με» και επιλέγετε τις προεπιλεγμένες εφαρμογές στις Ρυθμίσεις › Εφαρμογές › Προεπιλεγμένες εφαρμογές.
 cli-default-apps-set = Το Text³ ανοίγει πλέον αυτούς τους τύπους αρχείων: { $types }
 cli-default-apps-unknown = Άγνωστη ομάδα τύπων αρχείων: { $group }. Γνωστές ομάδες: plain, markdown, code, data, web.
 default-apps-title = Άνοιγμα αρχείων με το Text³

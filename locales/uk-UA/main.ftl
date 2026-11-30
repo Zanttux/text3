@@ -637,6 +637,7 @@ cli-registered = Text³ додано до «Відкрити за допомог
 cli-unregistered = Text³ вилучено з «Відкрити за допомогою».
 cli-register-failed = Не вдалося змінити інтеграцію з файловим менеджером: { $reason }
 cli-register-macos = У macOS нічого реєструвати не потрібно: щойно Text³.app опиниться в папці «Програми», Finder запропонує його в меню «Відкрити за допомогою».
+cli-register-store-windows = Версії з Microsoft Store реєстрація не потрібна: Windows пропонує Text³ у меню «Відкрити за допомогою», а програми за замовчуванням вибираються в Настройки › Програми › Програми за замовчуванням.
 cli-default-apps-set = Text³ тепер відкриває ці типи файлів: { $types }
 cli-default-apps-unknown = Невідома група типів файлів: { $group }. Відомі групи: plain, markdown, code, data, web.
 default-apps-title = Відкривати файли в Text³

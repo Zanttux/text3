@@ -563,6 +563,7 @@ cli-registered = 已將 Text³ 加入「開啟檔案」。{ $place }
 cli-unregistered = 已從「開啟檔案」中移除 Text³。
 cli-register-failed = 無法變更檔案管理器整合：{ $reason }
 cli-register-macos = macOS 上無需註冊：只要 Text³.app 位於「應用程式」檔案夾中，Finder 就會在「開啟檔案」中提供它。
+cli-register-store-windows = Microsoft Store 版本不需註冊：Windows 會在「開啟檔案」中提供 Text³，預設應用程式可在「設定 › 應用程式 › 預設應用程式」中選擇。
 cli-default-apps-set = Text³ 現在會開啟這些檔案類型：{ $types }
 cli-default-apps-unknown = 不明的檔案類型群組：{ $group }。可用的群組：plain, markdown, code, data, web。
 default-apps-title = 用 Text³ 開啟檔案
