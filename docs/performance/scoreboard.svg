@@ -5,7 +5,7 @@
 <text x="190" y="70" font-weight="600">Windows</text>
 <text x="190" y="86" class="m" font-size="11">4 editors · VM, no GPU</text>
 <text x="400" y="70" font-weight="600">macOS</text>
-<text x="400" y="86" class="m" font-size="11">4 editors · Apple M5</text>
+<text x="400" y="86" class="m" font-size="11">4 editors · Apple M5 MacBook</text>
 <text x="610" y="70" font-weight="600">Linux</text>
 <text x="610" y="86" class="m" font-size="11">8 editors · VM, no GPU</text>
 <line x1="0" y1="98" x2="820" y2="98" stroke="#D4D4D4"/>
@@ -16,8 +16,8 @@
 <text x="222" y="134" class="m" font-size="11">best: Notepad++ 258 ms</text>
 <circle cx="412" cy="121" r="12" fill="#788B53"/>
 <text x="412" y="126" text-anchor="middle" class="b" font-weight="700">1</text>
-<text x="432" y="118" font-weight="600">274 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
-<text x="432" y="134" class="m" font-size="11">next: TextEdit 301 ms</text>
+<text x="432" y="118" font-weight="600">280 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="134" class="m" font-size="11">next: TextEdit 295 ms</text>
 <circle cx="622" cy="121" r="12" fill="#788B53"/>
 <text x="622" y="126" text-anchor="middle" class="b" font-weight="700">1</text>
 <text x="642" y="118" font-weight="600">127 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -30,8 +30,8 @@
 <text x="222" y="180" class="m" font-size="11">best: Notepad++ 49 MiB</text>
 <circle cx="412" cy="167" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
 <text x="412" y="172" text-anchor="middle" font-weight="700">2</text>
-<text x="432" y="164" font-weight="600">105 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
-<text x="432" y="180" class="m" font-size="11">best: TextEdit 69 MiB</text>
+<text x="432" y="164" font-weight="600">108 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="180" class="m" font-size="11">best: TextEdit 66 MiB</text>
 <circle cx="622" cy="167" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="622" y="172" text-anchor="middle">5</text>
 <text x="642" y="164" font-weight="600">150 MiB<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -42,7 +42,10 @@
 <text x="202" y="218" text-anchor="middle" font-weight="700">2</text>
 <text x="222" y="210" font-weight="600">423 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="226" class="m" font-size="11">best: Notepad++ 240 ms</text>
-<text x="400" y="218" class="m">not measured yet</text>
+<circle cx="412" cy="213" r="12" fill="#788B53"/>
+<text x="412" y="218" text-anchor="middle" class="b" font-weight="700">1</text>
+<text x="432" y="210" font-weight="600">289 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="226" class="m" font-size="11">next: TextEdit 339 ms</text>
 <circle cx="622" cy="213" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
 <text x="622" y="218" text-anchor="middle" font-weight="700">2</text>
 <text x="642" y="210" font-weight="600">308 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -53,7 +56,10 @@
 <text x="202" y="264" text-anchor="middle" font-weight="700">2</text>
 <text x="222" y="256" font-weight="600">924 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="272" class="m" font-size="11">best: Notepad++ 442 ms</text>
-<text x="400" y="264" class="m">not measured yet</text>
+<circle cx="412" cy="259" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<text x="412" y="264" text-anchor="middle" font-weight="700">2</text>
+<text x="432" y="256" font-weight="600">584 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="272" class="m" font-size="11">best: TextEdit 565 ms</text>
 <circle cx="622" cy="259" r="12" fill="#788B53"/>
 <text x="622" y="264" text-anchor="middle" class="b" font-weight="700">1</text>
 <text x="642" y="256" font-weight="600">520 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -64,7 +70,10 @@
 <text x="202" y="310" text-anchor="middle" class="b" font-weight="700">1</text>
 <text x="222" y="302" font-weight="600">208 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="318" class="m" font-size="11">next: Notepad++ 264 MiB</text>
-<text x="400" y="310" class="m">not measured yet</text>
+<circle cx="412" cy="305" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<text x="412" y="310" text-anchor="middle" font-weight="700">2</text>
+<text x="432" y="302" font-weight="600">242 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="318" class="m" font-size="11">best: TextEdit 168 MiB</text>
 <circle cx="622" cy="305" r="12" fill="#788B53"/>
 <text x="622" y="310" text-anchor="middle" class="b" font-weight="700">1</text>
 <text x="642" y="302" font-weight="600">286 MiB<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -75,7 +84,10 @@
 <text x="202" y="356" text-anchor="middle">3</text>
 <text x="222" y="348" font-weight="600">55 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="364" class="m" font-size="11">best: Notepad 33 ms</text>
-<text x="400" y="356" class="m">not measured yet</text>
+<circle cx="412" cy="351" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
+<text x="412" y="356" text-anchor="middle">3</text>
+<text x="432" y="348" font-weight="600">18 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="364" class="m" font-size="11">best: TextEdit 17 ms</text>
 <circle cx="622" cy="351" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="622" y="356" text-anchor="middle">6</text>
 <text x="642" y="348" font-weight="600">10 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -86,7 +98,10 @@
 <text x="202" y="402" text-anchor="middle" class="b" font-weight="700">1</text>
 <text x="222" y="394" font-weight="600">46 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="410" class="m" font-size="11">next: Visual Studio Code 58 ms</text>
-<text x="400" y="402" class="m">not measured yet</text>
+<circle cx="412" cy="397" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
+<text x="412" y="402" text-anchor="middle">3</text>
+<text x="432" y="394" font-weight="600">18 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="410" class="m" font-size="11">best: Visual Studio Code 16 ms</text>
 <circle cx="622" cy="397" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="622" y="402" text-anchor="middle">6</text>
 <text x="642" y="394" font-weight="600">11 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
@@ -97,7 +112,10 @@
 <text x="202" y="448" text-anchor="middle">4</text>
 <text x="222" y="440" font-weight="600">59 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="222" y="456" class="m" font-size="11">best: Notepad++ 48 ms</text>
-<text x="400" y="448" class="m">not measured yet</text>
+<circle cx="412" cy="443" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<text x="412" y="448" text-anchor="middle" font-weight="700">2</text>
+<text x="432" y="440" font-weight="600">23 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
+<text x="432" y="456" class="m" font-size="11">best: Visual Studio Code 9.1 ms</text>
 <circle cx="622" cy="443" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="622" y="448" text-anchor="middle">7</text>
 <text x="642" y="440" font-weight="600">23 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>

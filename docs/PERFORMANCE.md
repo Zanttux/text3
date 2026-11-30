@@ -25,6 +25,36 @@ Not measured on this machine (not installed): Sublime Text, Zed, BBEdit.
 
 Machine load average at the end of the run: 6.4. Window time is not the same as the file's text being drawn: it is the one point that can be measured the same way for every app. TextEdit is part of macOS, so its libraries are already loaded and shared, which keeps its size and memory small.
 
+## Compared with other editors: macOS (2026-11-30)
+
+Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `3e55992+#298`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+
+![Open a 100 MB file: ready (median)](performance/editors-macos-open-100mb-ready_ms.svg)
+
+![Typing: key to screen (median)](performance/editors-macos-type-latency_ms.svg)
+
+![Open a 100 MB file: resident memory (median)](performance/editors-macos-open-100mb-rss_mib.svg)
+
+| Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
+|---|---|---|---|---|---|---|---|
+| TextEdit | 295 ms | 339 ms | 565 ms | 168 MiB | 17 ms / 23 ms | 16 ms / 23 ms | 28 ms / 42 ms |
+| **Text³** | 280 ms | 289 ms | 584 ms | 242 MiB | 18 ms / 42 ms | 18 ms / 23 ms | 23 ms / 33 ms |
+| CotEditor | 463 ms | 641 ms | 1,719 ms | 513 MiB | 19 ms / 38 ms | 30 ms / 48 ms | 33 ms / 44 ms |
+| Visual Studio Code | 885 ms | 4,151 ms | 4,348 ms | 1,743 MiB | 18 ms / 28 ms | 16 ms / 31 ms | 9.1 ms / 15 ms |
+
+| Editor | Version | Size on disk |
+|---|---|---|
+| Text³ | 0.2.2 | 45.7 MiB (app bundle) |
+| TextEdit | 1.21 | 0.9 MiB (app bundle) |
+| CotEditor | 7.2.0 | 136.1 MiB (app bundle) |
+| Visual Studio Code | 1.138.0 | 1,464.9 MiB (app bundle) |
+
+Not installed here: Sublime Text.
+
+On a Mac with a GPU the four editors type within about one display refresh (120 Hz) of each other; Text³ is fastest to start and to open a 10 MB file. VS Code's Page Down misses (10 of 90 keys without a visible change within 2 s) make its median less comparable. Text³ here includes #298 (the word being typed is not spell-checked).
+
+Raw data: `bench/results/2026-11-30-editors-macos.json`.
+
 ## Compared with other editors: Linux (2026-11-30)
 
 Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
@@ -152,8 +182,6 @@ The quick workloads of every CI run on main (22 commits, 2026-11-28 to 2026-11-2
 
 - Search speed in other editors (their find dialogs differ too much to
   drive the same way from outside); Text³'s own is above.
-- Large files and typing latency in other editors on macOS (reading the
-  screen back needs the Screen Recording permission), and every system
-  on real hardware with a graphics driver: the Linux and Windows
+- Linux and Windows on real hardware with a graphics driver: those
   comparisons run in virtual machines and on CI runners, which paint in
-  software.
+  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).
