@@ -25,6 +25,7 @@
 //!   `TEXT3_BENCH_STEPS` characters, one per frame.
 //! - `scroll`: open the file and move down one screen per frame
 //!   (`TEXT3_BENCH_STEPS` times) with the Down arrow key.
+//! - `pagedown`: the same with one Page Down key per frame.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
@@ -38,6 +39,7 @@ pub enum Scenario {
     Find,
     Type,
     Scroll,
+    PageDown,
 }
 
 impl Scenario {
@@ -48,6 +50,7 @@ impl Scenario {
             "find" => Self::Find,
             "type" => Self::Type,
             "scroll" => Self::Scroll,
+            "pagedown" => Self::PageDown,
             _ => return None,
         })
     }
@@ -59,6 +62,7 @@ impl Scenario {
             Self::Find => "find",
             Self::Type => "type",
             Self::Scroll => "scroll",
+            Self::PageDown => "pagedown",
         }
     }
 }

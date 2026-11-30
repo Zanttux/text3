@@ -8,7 +8,7 @@
 
 use std::ops::Range;
 
-use ropey::Rope;
+use ropey::{Rope, RopeSlice};
 use unicode_width::UnicodeWidthChar;
 
 use crate::folding::FoldMap;
@@ -112,18 +112,55 @@ struct Builder {
     base: usize,
 }
 
+/// Chars of a line without its line break (as [`line_content_end`]).
+fn content_len(slice: RopeSlice) -> usize {
+    let len = slice.len_chars();
+    if len >= 2 && slice.char(len - 2) == '\r' && slice.char(len - 1) == '\n' {
+        len - 2
+    } else if len >= 1
+        && matches!(
+            slice.char(len - 1),
+            '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    {
+        len - 1
+    } else {
+        len
+    }
+}
+
+/// Whether `text` fits one row of `cols` without looking at each char:
+/// ASCII (one byte per char) without tabs is at most one column a char.
+fn fits_one_row(text: RopeSlice, cols: usize) -> bool {
+    let len = text.len_chars();
+    len <= cols && text.len_bytes() == len && text.chunks().all(|c| !c.as_bytes().contains(&b'\t'))
+}
+
 impl Builder {
     /// Push the rows of `line` (none when hidden) and its `first` entry.
     fn line(&mut self, rope: &Rope, folds: &FoldMap, cols: usize, line: usize) {
+        self.line_slice(rope.line(line), folds, cols, line);
+    }
+
+    /// [`Builder::line`] with the line's text (`slice`, with its break).
+    fn line_slice(&mut self, slice: RopeSlice, folds: &FoldMap, cols: usize, line: usize) {
         if folds.is_hidden(line) {
             self.first.push(self.last_visible);
             return;
         }
         self.last_visible = (self.base + self.rows.len()) as u32;
         self.first.push(self.last_visible);
-        let start = rope.line_to_char(line);
-        let end = line_content_end(rope, line);
-        let segs = wrap_line(rope.slice(start..end).chars(), cols);
+        let text = slice.slice(..content_len(slice));
+        // Most lines of most files: one row, no per-char wrapping (#290).
+        if fits_one_row(text, cols.max(1)) {
+            self.rows.push(Packed {
+                line: line as u32 | LAST,
+                start: 0,
+                end: text.len_chars() as u32,
+            });
+            return;
+        }
+        let segs = wrap_line(text.chars(), cols);
         let n = segs.len();
         for (k, r) in segs.into_iter().enumerate() {
             self.rows.push(Packed {
@@ -170,8 +207,9 @@ impl RowMap {
             last_visible: 0,
             base: 0,
         };
-        for line in 0..lines {
-            b.line(rope, folds, cols, line);
+        // One pass over the lines (no lookup per line).
+        for (line, slice) in rope.lines().enumerate() {
+            b.line_slice(slice, folds, cols, line);
         }
         Self {
             rows: b.rows,
@@ -459,6 +497,35 @@ mod tests {
                 .map(|l| l.min(lines)..(l + 2).min(lines))
                 .collect(),
         )
+    }
+
+    #[test]
+    fn build_matches_wrapping_every_line_char_by_char() {
+        // The one-row shortcut (#290) must give the same rows as wrapping.
+        let text = "short\n\tTab\r\nexactly ten\n0123456789\nlong line that wraps here\n\
+                    \u{4e2d}\u{6587}\u{5b57}\u{7b26}\u{4e32}\u{957f}\n\n\r\nlast";
+        let rope = Rope::from_str(text);
+        let folds = FoldMap::default();
+        for cols in [1, 4, 10, 11, 80] {
+            let map = RowMap::build(&rope, &folds, cols);
+            let mut want = Vec::new();
+            for line in 0..rope.len_lines() {
+                let start = rope.line_to_char(line);
+                let end = line_content_end(&rope, line);
+                let segs = wrap_line(rope.slice(start..end).chars(), cols);
+                let n = segs.len();
+                for (k, r) in segs.into_iter().enumerate() {
+                    want.push(Row {
+                        line,
+                        start: r.start,
+                        end: r.end,
+                        last: k + 1 == n,
+                    });
+                }
+            }
+            let got: Vec<Row> = (0..map.len()).filter_map(|r| map.row(r)).collect();
+            assert_eq!(got, want, "cols {cols}");
+        }
     }
 
     #[test]

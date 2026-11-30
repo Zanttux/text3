@@ -83,6 +83,8 @@ def workloads(quick):
         "type-10mb": ("type", 10 * MIB, {"STEPS": "200"}),
         "scroll-1mb": ("scroll", 1 * MIB, {"STEPS": "200"}),
         "scroll-10mb": ("scroll", 10 * MIB, {"STEPS": "200"}),
+        # Page Down, one per frame (editors.py measures the same from outside).
+        "pagedown-10mb": ("pagedown", 10 * MIB, {"STEPS": "200"}),
     }
 
 
