@@ -126,6 +126,9 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # Built before any key is on the machine: dependencies' build scripts
+      # and proc macros never run next to the signing keys (#174).
+      - run: cargo build --release --locked -p text3-app
       - name: Temporary keychain and notary key
         env:
           CERT_P12: ${{ secrets.MACOS_CERT_P12 }}
@@ -154,7 +157,7 @@ jobs:
           TEXT3_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           TEXT3_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           TEXT3_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
-        run: python3 scripts/package.py
+        run: python3 scripts/package.py --no-build
       - name: Check the signature and the ticket
         run: |
           set -eu
@@ -200,6 +203,8 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # As above: built before the keys are on the machine (#174).
+      - run: cargo build --release --locked -p text3-app --features store
       - name: Temporary keychain, profile and API key
         env:
           APP_P12: ${{ secrets.MAS_APP_CERT_P12 }}
@@ -252,7 +257,7 @@ jobs:
           TEXT3_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           # Unique and increasing per upload (CFBundleVersion).
           TEXT3_MAS_BUILD: ${{ github.run_number }}
-        run: sh scripts/package-mas.sh
+        run: TEXT3_NO_BUILD=1 sh scripts/package-mas.sh
       - name: Validate (manual run) or upload (v* tag) to App Store Connect
         env:
           API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}

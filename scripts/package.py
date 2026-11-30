@@ -347,6 +347,8 @@ def main():
 
     if system == "macos":
         # Builds the release binary and wraps it in Text³.app.
+        if not build:
+            os.environ["TEXT3_NO_BUILD"] = "1"
         run("sh", "scripts/macos-bundle.sh", "release")
         shutil.copytree(
             os.path.join(ROOT, "target", "release", "Text³.app"),
