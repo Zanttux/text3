@@ -11,9 +11,15 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  # Keep the packaging itself tested when it changes.
+  # Keep the packaging itself tested when it changes, and the size budget
+  # (scripts/bench/size-check.py) when dependencies or build settings do.
   pull_request:
     paths:
+      - Cargo.toml
+      - Cargo.lock
+      - crates/*/Cargo.toml
+      - bench/budgets.json
+      - scripts/bench/size-check.py
       - scripts/package.py
       - scripts/macos-bundle.sh
       - scripts/third-party-notices.py
