@@ -386,6 +386,8 @@ def main():
                 if k.endswith(("_ms", "_p50", "_p95", "_max", "_matches", "_mib"))
                 and v is not None
             )
+            if i == 0 and rec.get("renderer"):
+                print(f"  {name} renderer: {rec['renderer']}", flush=True)
             print(f"  {name} run {i + 1}: {shown}", flush=True)
         if runs:
             results["workloads"][name] = {

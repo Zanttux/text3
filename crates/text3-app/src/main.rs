@@ -264,6 +264,10 @@ fn main() -> eframe::Result {
         "Text³",
         options,
         Box::new(move |cc| {
+            // Before the shell (and its workload driver) is made.
+            if text3_app::benchprobe::config().is_some() {
+                text3_app::benchprobe::set_renderer(renderer_description(cc));
+            }
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
             theme::install(&cc.egui_ctx);
@@ -529,6 +533,22 @@ fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
     } else {
         eframe::wgpu::PresentMode::AutoVsync
     }
+}
+
+/// Which renderer and adapter drew the window, for the workload results
+/// (#300): CI runners differ in their software adapters.
+fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
+    if let Some(rs) = &cc.wgpu_render_state {
+        let i = rs.adapter.get_info();
+        return format!("wgpu {:?} {} ({:?})", i.backend, i.name, i.device_type);
+    }
+    #[cfg(not(target_os = "macos"))]
+    if cc.gl.is_some() {
+        // The OpenGL renderer string needs an unsafe call; the binary has
+        // none, so OpenGL is named without its driver.
+        return "glow".into();
+    }
+    "?".into()
 }
 
 /// The `renderer` file's content after an OpenGL fallback in `version`.

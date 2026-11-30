@@ -228,6 +228,19 @@ impl Line {
     }
 }
 
+static RENDERER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Note which renderer and adapter drew the window (wgpu backend and
+/// adapter, or OpenGL's renderer string), for the results (#300).
+pub fn set_renderer(desc: String) {
+    let _ = RENDERER.set(desc);
+}
+
+/// What [`set_renderer`] noted, if anything.
+pub fn renderer() -> Option<&'static str> {
+    RENDERER.get().map(String::as_str)
+}
+
 /// Append `line` and a newline to `file`.
 pub fn append(file: &Path, line: &str) -> std::io::Result<()> {
     use std::io::Write;
