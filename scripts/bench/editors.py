@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Compare Text³ with other editors on Linux (X11) and Windows (#290).
 
-Every editor, Text³ included, is driven and measured from outside, the
-same way, with no in-app probe:
+Editors: Linux, Sublime Text, Visual Studio Code, gedit, GNOME Text
+Editor, Mousepad, Geany and Kate; Windows, Notepad++, Sublime Text, Visual
+Studio Code and Notepad; each when installed. Every editor, Text³ included,
+is driven and measured from outside, the same way, with no in-app probe:
 
   start          a 2000-line file: time to the first window naming the
                  file; memory after --settle seconds idle
@@ -92,6 +94,36 @@ def diff_bytes(a, b):
     return len(x) - x.count(0)
 
 
+# Fresh profiles for VS Code and Sublime Text: no telemetry, update checks,
+# welcome pages or restored sessions (hot exit would bring typed text back
+# in the next run).
+VSCODE_SETTINGS = json.dumps({
+    "workbench.startupEditor": "none", "telemetry.telemetryLevel": "off",
+    "update.mode": "none", "extensions.autoCheckUpdates": False,
+    "extensions.autoUpdate": False, "security.workspace.trust.enabled": False,
+    "workbench.enableExperiments": False, "workbench.tips.enabled": False,
+    "chat.disableAIFeatures": True, "files.hotExit": "off",
+    "window.restoreWindows": "none",
+}, indent=1)
+VSCODE_ARGS = ["--new-window", "--skip-welcome",
+               "--skip-release-notes", "--disable-workspace-trust",
+               "--user-data-dir", "{profile}/vscode", "--extensions-dir", "{profile}/vscode-ext"]
+VSCODE_SETUP = [("{profile}/vscode/User/settings.json", VSCODE_SETTINGS)]
+SUBLIME_PREFS = json.dumps({"hot_exit": "disabled", "remember_open_files": False,
+                            "update_check": False}, indent=1)
+
+
+def expand(x, profile):
+    return x.replace("{profile}", str(profile))
+
+
+def setup_files(ed, profile):
+    for path, content in ed.get("setup", []):
+        f = Path(expand(path, profile))
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(content, encoding="utf-8")
+
+
 def text3_version(exe):
     try:
         out = subprocess.run([str(exe), "--version"], capture_output=True, text=True,
@@ -116,13 +148,19 @@ class X11:
         self.sh = self.d.screen().height_in_pixels
         self.tck = os.sysconf("SC_CLK_TCK")
 
-    # (name, command, Debian package for size and version)
+    # (name, command, Debian package for size and version, profile files)
     EDITORS = [
-        ("gedit", ["gedit", "--new-window"], "gedit"),
-        ("GNOME Text Editor", ["gnome-text-editor", "--standalone"], "gnome-text-editor"),
-        ("Mousepad", ["mousepad"], "mousepad"),
-        ("Geany", ["geany", "--new-instance"], "geany"),
-        ("Kate", ["kate", "--new"], "kate"),
+        ("Sublime Text", ["subl", "--new-window"], "sublime-text",
+         [("{profile}/.config/sublime-text/Packages/User/Preferences.sublime-settings",
+           SUBLIME_PREFS)]),
+        # The Electron binary itself: the `code` script starts it detached
+        # and exits, which would end the D-Bus session it runs in.
+        ("Visual Studio Code", ["/usr/share/code/code", *VSCODE_ARGS], "code", VSCODE_SETUP),
+        ("gedit", ["gedit", "--new-window"], "gedit", []),
+        ("GNOME Text Editor", ["gnome-text-editor", "--standalone"], "gnome-text-editor", []),
+        ("Mousepad", ["mousepad"], "mousepad", []),
+        ("Geany", ["geany", "--new-instance"], "geany", []),
+        ("Kate", ["kate", "--new"], "kate", []),
     ]
 
     def dpkg(self, pkg, field):
@@ -139,13 +177,14 @@ class X11:
                           "size_note": "binary"})
         else:
             skipped.append("Text³")
-        for name, cmd, pkg in self.EDITORS:
+        for name, cmd, pkg, setup in self.EDITORS:
             if not shutil.which(cmd[0]):
                 skipped.append(name)
                 continue
-            found.append({"app": name, "cmd": cmd, "version": self.dpkg(pkg, "Version"),
+            found.append({"app": name, "cmd": cmd, "setup": setup,
+                          "version": self.dpkg(pkg, "Version"),
                           "size_mib": round(int(self.dpkg(pkg, "Installed-Size") or 0) / 1024, 1),
-                          "size_note": "package, without shared GTK/Qt/KDE libraries"})
+                          "size_note": "package, without shared system libraries"})
         return found, skipped
 
     def windows(self):
@@ -245,8 +284,10 @@ class X11:
             TEXT3_CONFIG_DIR=str(home / "t3c"), TEXT3_RECOVERY_DIR=str(home / "t3r"),
             TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US", LANG="en_US.UTF-8",
         )
+        setup_files(ed, profile)
+        cmd = [expand(x, profile) for x in ed["cmd"]]
         t0 = now()
-        proc = subprocess.Popen(["dbus-run-session", "--", *ed["cmd"], str(file)], env=env,
+        proc = subprocess.Popen(["dbus-run-session", "--", *cmd, str(file)], env=env,
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 start_new_session=True)
         return {"t0": t0, "proc": proc, "sessions": {proc.pid}}
@@ -347,6 +388,10 @@ class Win32:
         self.k.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
         self.k.GetExitCodeProcess.argtypes = [wt.HANDLE, ctypes.POINTER(wt.DWORD)]
         self.k.CloseHandle.argtypes = [wt.HANDLE]
+        self.k.CreateToolhelp32Snapshot.restype = wt.HANDLE
+        self.k.CreateToolhelp32Snapshot.argtypes = [wt.DWORD, wt.DWORD]
+        self.k.Process32FirstW.argtypes = [wt.HANDLE, ctypes.c_void_p]
+        self.k.Process32NextW.argtypes = [wt.HANDLE, ctypes.c_void_p]
         self.psapi.GetProcessMemoryInfo.argtypes = [wt.HANDLE, ctypes.c_void_p, wt.DWORD]
         self.g.SelectObject.restype = wt.HGDIOBJ
         self.g.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
@@ -356,7 +401,7 @@ class Win32:
                                      ctypes.c_void_p, wt.UINT]
         self._grab = None
 
-    IMAGES = ["text3.exe", "notepad++.exe", "Notepad.exe"]
+    IMAGES = ["text3.exe", "notepad++.exe", "Notepad.exe", "sublime_text.exe", "Code.exe"]
 
     def ps(self, script):
         r = subprocess.run(["powershell", "-NoProfile", "-Command", script],
@@ -388,6 +433,25 @@ class Win32:
                           "size_mib": self.folder_mib(npp.parent), "size_note": "portable folder"})
         else:
             skipped.append("Notepad++")
+        subl = Path(a.subl)
+        if subl.exists():
+            data = subl.parent / "Data"  # portable: settings and session here
+            found.append({"app": "Sublime Text", "cmd": [str(subl)],
+                          "setup": [(str(data / "Packages/User/Preferences.sublime-settings"),
+                                     SUBLIME_PREFS)],
+                          "cleanup": [str(data / "Local")],
+                          "version": self.ps(f"(Get-Item '{subl}').VersionInfo.ProductVersion"),
+                          "size_mib": self.folder_mib(subl.parent), "size_note": "portable folder"})
+        else:
+            skipped.append("Sublime Text")
+        code = Path(a.code)
+        if code.exists():
+            found.append({"app": "Visual Studio Code", "cmd": [str(code), *VSCODE_ARGS],
+                          "setup": VSCODE_SETUP,
+                          "version": self.ps(f"(Get-Item '{code}').VersionInfo.ProductVersion"),
+                          "size_mib": self.folder_mib(code.parent), "size_note": "zip folder"})
+        else:
+            skipped.append("Visual Studio Code")
         info = self.ps("$p = Get-AppxPackage Microsoft.WindowsNotepad; "
                        "if ($p) { \"$($p.Version)|$($p.InstallLocation)\" }")
         if info:
@@ -435,10 +499,42 @@ class Win32:
         # PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_VM_READ
         return self.k.OpenProcess(0x1000 | 0x0010, False, pid)
 
+    def tree(self, run):
+        """The started processes, the windows' processes and all their
+        descendants (VS Code runs many; Text³ may restart itself)."""
+        c, wt = self.c, self.wt
+
+        class PE(c.Structure):
+            _fields_ = [("dwSize", wt.DWORD), ("cntUsage", wt.DWORD),
+                        ("th32ProcessID", wt.DWORD), ("th32DefaultHeapID", c.c_void_p),
+                        ("th32ModuleID", wt.DWORD), ("cntThreads", wt.DWORD),
+                        ("th32ParentProcessID", wt.DWORD), ("pcPriClassBase", c.c_long),
+                        ("dwFlags", wt.DWORD), ("szExeFile", c.c_wchar * 260)]
+
+        snap = self.k.CreateToolhelp32Snapshot(0x2, 0)
+        parents = {}
+        e = PE()
+        e.dwSize = c.sizeof(PE)
+        ok = self.k.Process32FirstW(snap, c.byref(e))
+        while ok:
+            parents[e.th32ProcessID] = e.th32ParentProcessID
+            ok = self.k.Process32NextW(snap, c.byref(e))
+        self.k.CloseHandle(snap)
+        out = {p for p in run["pids"] if p in parents}
+        grew = True
+        while grew:
+            grew = False
+            for pid, parent in parents.items():
+                if parent in out and pid not in out:
+                    out.add(pid)
+                    grew = True
+        run["pids"] |= out
+        return out
+
     def cpu_s(self, run):
         c, wt = self.c, self.wt
         total = 0
-        for pid in list(run["pids"]):
+        for pid in self.tree(run):
             h = self._open(pid)
             if not h:
                 continue
@@ -463,7 +559,7 @@ class Win32:
                         ("PrivateUsage", c.c_size_t)]
 
         ws = priv = 0
-        for pid in list(run["pids"]):
+        for pid in self.tree(run):
             h = self._open(pid)
             if not h:
                 continue
@@ -482,9 +578,11 @@ class Win32:
         env.update(TEXT3_CONFIG_DIR=str(Path(profile) / "t3c"),
                    TEXT3_RECOVERY_DIR=str(Path(profile) / "t3r"),
                    TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US")
+        setup_files(ed, profile)
+        cmd = [expand(x, profile) for x in ed["cmd"]]
         t0 = now()
-        proc = subprocess.Popen([*ed["cmd"], str(file)], env=env)
-        return {"t0": t0, "proc": proc, "pids": {proc.pid}}
+        proc = subprocess.Popen([*cmd, str(file)], env=env)
+        return {"t0": t0, "proc": proc, "pids": {proc.pid}, "ed": ed}
 
     def stop(self, run):
         for image in self.IMAGES:
@@ -493,6 +591,9 @@ class Win32:
             run["proc"].wait(5)
         except Exception:
             pass
+        for d in run["ed"].get("cleanup", []):
+            time.sleep(0.3)
+            shutil.rmtree(d, ignore_errors=True)
         # Notepad reopens the last session's tabs, typed text included.
         tabs = Path(os.environ.get("LOCALAPPDATA", ""),
                     "Packages/Microsoft.WindowsNotepad_8wekyb3d8bbwe/LocalState/TabState")
@@ -818,6 +919,9 @@ def main():
     exe = "text3.exe" if WINDOWS else "text3"
     ap.add_argument("--text3", default=str(REPO / "target" / "release" / exe))
     ap.add_argument("--npp", default=r"C:\npp\notepad++.exe", help="Notepad++ (Windows)")
+    ap.add_argument("--subl", default=r"C:\subl\sublime_text.exe",
+                    help="Sublime Text, portable (Windows)")
+    ap.add_argument("--code", default=r"C:\vscode\Code.exe", help="VS Code, zip (Windows)")
     ap.add_argument("--editors", nargs="*", help="measure only these editors (names)")
     ap.add_argument("--data", type=Path, default=Path(tempfile.gettempdir()) / "text3-editors")
     ap.add_argument("--json", type=Path)
