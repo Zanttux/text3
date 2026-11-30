@@ -91,6 +91,7 @@ impl Driver {
             phase: Phase::Start,
             line: Line::new(cfg.scenario)
                 .text("file", &cfg.file.display().to_string())
+                .text("renderer", benchprobe::renderer().unwrap_or("?"))
                 .int("bytes", bytes),
             frame_t0: None,
             injected: false,

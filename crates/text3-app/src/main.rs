@@ -306,6 +306,9 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
+            if text3_app::benchprobe::config().is_some() {
+                text3_app::benchprobe::set_renderer(renderer_description(cc));
+            }
             Ok(Box::new(shell))
         }),
     );
@@ -529,6 +532,24 @@ fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
     } else {
         eframe::wgpu::PresentMode::AutoVsync
     }
+}
+
+/// Which renderer and adapter drew the window, for the workload results
+/// (#300): CI runners differ in their software adapters.
+fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
+    if let Some(rs) = &cc.wgpu_render_state {
+        let i = rs.adapter.get_info();
+        return format!("wgpu {:?} {} ({:?})", i.backend, i.name, i.device_type);
+    }
+    #[cfg(not(target_os = "macos"))]
+    if let Some(gl) = &cc.gl {
+        use eframe::glow::HasContext;
+        // SAFETY: a plain query on the current context, which eframe made
+        // current before calling the app creator.
+        let name = unsafe { gl.get_parameter_string(eframe::glow::RENDERER) };
+        return format!("glow {name}");
+    }
+    "?".into()
 }
 
 /// The `renderer` file's content after an OpenGL fallback in `version`.
