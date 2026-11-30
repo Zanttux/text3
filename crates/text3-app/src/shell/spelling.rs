@@ -21,9 +21,6 @@ use crate::view::{SpellAction, SpellMenu};
 const BUDGET: Duration = Duration::from_millis(4);
 /// Lines checked above and below the visible ones.
 const MARGIN: usize = 20;
-/// Seconds after start before the engine is first loaded (keeps the
-/// first frames free of it).
-const WARM_UP: f64 = 0.5;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
@@ -134,11 +131,15 @@ impl Shell {
             }
             self.spell.loading = None;
         }
-        if !wait && ctx.input(|i| i.time) < WARM_UP {
-            ctx.request_repaint_after(Duration::from_secs_f64(WARM_UP));
-            return false;
-        }
         if cfg!(any(target_os = "macos", windows)) {
+            // Made on the main thread: not in the first frame, so the window
+            // shows first, but right after it rather than after a fixed
+            // delay. A late load was one more frame half a second after
+            // start, when the editor otherwise has nothing left to do (#290).
+            if !wait && ctx.cumulative_pass_nr() == 0 {
+                ctx.request_repaint();
+                return false;
+            }
             // The system's checker (NSSpellChecker, Windows' Spell Checking
             // API): made here, used on this (the main) thread.
             match spell::engine_for(&lang) {
@@ -153,7 +154,8 @@ impl Shell {
                 }
             }
         }
-        // A Hunspell dictionary takes a moment to read: in the background.
+        // A Hunspell dictionary takes a moment to read: in the background,
+        // started at once so it is ready soon after the first frame.
         let (tx, rx) = std::sync::mpsc::channel();
         let wake = ctx.clone();
         let l = lang.clone();

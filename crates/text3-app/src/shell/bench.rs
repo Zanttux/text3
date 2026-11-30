@@ -135,6 +135,17 @@ impl Driver {
                     });
                 }
             }
+            Scenario::PageDown => {
+                for pressed in [true, false] {
+                    raw.events.push(egui::Event::Key {
+                        key: egui::Key::PageDown,
+                        physical_key: None,
+                        pressed,
+                        repeat: false,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+            }
             _ => return,
         }
         self.injected = true;
@@ -170,6 +181,11 @@ impl Shell {
         let Some(d) = &mut self.bench else {
             return;
         };
+        // A pass egui runs again at once (a scroll, `request_discard`) is
+        // part of the same frame: count the frame at the end of its last pass.
+        if ctx.will_discard() {
+            return;
+        }
         d.frames += 1;
         if let Phase::Shown { drawn, .. } = &mut d.phase {
             *drawn = shown;
@@ -218,7 +234,7 @@ impl Shell {
                 }
                 let needs_editor = matches!(
                     cfg.scenario,
-                    Scenario::Find | Scenario::Type | Scenario::Scroll
+                    Scenario::Find | Scenario::Type | Scenario::Scroll | Scenario::PageDown
                 );
                 if needs_editor && self.active_log().is_some() {
                     let line = d.take_line().text("error", "opened in the log viewer");
@@ -246,7 +262,7 @@ impl Shell {
                         self.dispatch(MenuAction::Find, ctx);
                         self.bench_find(d, false);
                     }
-                    Scenario::Type | Scenario::Scroll => {
+                    Scenario::Type | Scenario::Scroll | Scenario::PageDown => {
                         let at = if cfg.scenario == Scenario::Type {
                             len / 2
                         } else {

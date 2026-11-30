@@ -248,6 +248,16 @@ fn main() -> eframe::Result {
             .with_icon(app_icon()),
         // Installed below with the interface language (#185).
         system_font_fallback: false,
+        // One frame queued instead of eframe's two: a key press reaches the
+        // screen a frame sooner. An editor gives the GPU little to do, so
+        // throughput does not suffer (#290).
+        wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+            surface: eframe::egui_wgpu::SurfaceConfig {
+                present_mode: wgpu_present_mode(),
+                ..eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY
+            },
+            ..Default::default()
+        },
         ..Default::default()
     };
     let result = eframe::run_native(
@@ -299,13 +309,14 @@ fn main() -> eframe::Result {
             Ok(Box::new(shell))
         }),
     );
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if let Err(e) = &result
         && glow_fallback(gl_failed(e), text3_app::migrate::var("RENDERER").as_deref())
     {
         // No usable OpenGL (virtual machines, remote desktops, missing
         // drivers): winit makes one event loop per process, so start again
-        // with wgpu, which falls back to Direct3D's software adapter. The
+        // with wgpu (on Windows it falls back to Direct3D's software
+        // adapter). The
         // owner lock went with the app closure when run_native returned.
         // Remembered for this version, so later starts skip the failed
         // OpenGL attempt (about 24 ms in the Windows VM); an update tries
@@ -331,7 +342,7 @@ fn main() -> eframe::Result {
 }
 
 /// An OpenGL error from starting the glow renderer.
-#[cfg(windows)]
+#[cfg(not(target_os = "macos"))]
 fn gl_failed(e: &eframe::Error) -> bool {
     matches!(
         e,
@@ -341,7 +352,7 @@ fn gl_failed(e: &eframe::Error) -> bool {
 
 /// Start again with wgpu after an OpenGL failure, unless a renderer was
 /// chosen with `TEXT3_RENDERER` (no restart loop).
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
     gl_failed && forced.is_none()
 }
@@ -474,12 +485,16 @@ fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
     std::sync::Arc::new(icon)
 }
 
-/// Windows uses OpenGL (glow): wgpu flickers and lags while the window is
-/// moved on some drivers (#95). `TEXT3_RENDERER=wgpu` or `glow` overrides
+/// Windows and Linux use OpenGL (glow). Windows: wgpu flickers and lags
+/// while the window is moved on some drivers (#95); Linux: see below.
+/// macOS uses wgpu (Metal). `TEXT3_RENDERER=wgpu` or `glow` overrides
 /// it where both are built in; without either, a wgpu fallback remembered
 /// in `file` for this version is used.
 fn renderer(file: Option<&std::path::Path>) -> eframe::Renderer {
-    #[cfg(windows)]
+    // Linux too since #290: in the comparison (Xvfb, Mesa) OpenGL started
+    // about 100 ms sooner and used 40 MiB less memory than wgpu, which
+    // loads every Vulkan driver installed.
+    #[cfg(not(target_os = "macos"))]
     {
         match text3_app::migrate::var("RENDERER").as_deref() {
             Some("wgpu") => return eframe::Renderer::Wgpu,
@@ -492,15 +507,29 @@ fn renderer(file: Option<&std::path::Path>) -> eframe::Renderer {
         }
         eframe::Renderer::Glow
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
         let _ = file;
         eframe::Renderer::Wgpu
     }
 }
 
+/// Windows runs wgpu only when OpenGL failed: no usable graphics driver,
+/// so Direct3D's software adapter (WARP) draws. Waiting for the display
+/// there added about 20 ms per key press in the Windows VM (74 → 52 ms,
+/// the same as Notepad); the desktop compositor still keeps the window
+/// free of tearing. A software frame takes ~20 ms, so not waiting cannot
+/// spin the CPU much faster than the display either (#290).
+fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
+    if cfg!(windows) {
+        eframe::wgpu::PresentMode::AutoNoVsync
+    } else {
+        eframe::wgpu::PresentMode::AutoVsync
+    }
+}
+
 /// The `renderer` file's content after an OpenGL fallback in `version`.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 fn remembered(version: &str) -> String {
     format!("wgpu {version}\n")
 }

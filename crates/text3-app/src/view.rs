@@ -241,6 +241,9 @@ pub struct EditorView {
     max_width: f32,
     focus_requested: bool,
     reveal_requested: bool,
+    /// The scroll offset a Page Up/Down asked for, applied when the scroll
+    /// area starts in the pass egui runs again at once (#290).
+    page_offset: Option<f32>,
     /// Where an Alt+drag block selection started (relative to the text
     /// area's origin).
     block_from: Option<Vec2>,
@@ -657,6 +660,10 @@ impl EditorView {
             egui::ScrollArea::vertical()
         } else {
             egui::ScrollArea::both()
+        };
+        let scroll = match self.page_offset.take() {
+            Some(top) => scroll.vertical_scroll_offset(top),
+            None => scroll,
         };
         scroll.auto_shrink(false).show_viewport(ui, |ui, viewport| {
             let tab = opts.tab_width.max(1);
@@ -1453,11 +1460,12 @@ impl EditorView {
                 !reveal && y >= top - 0.5 && y + row_h <= top + viewport.height() + 0.5
             });
             if let Some(top) = paged {
-                // egui's scroll delta is inverted: positive moves content down.
-                ui.scroll_with_delta_animation(
-                    vec2(0.0, viewport.min.y - top),
-                    egui::style::ScrollAnimation::none(),
-                );
+                // The new offset is set when the scroll area starts, and egui
+                // runs this pass again at once: Page Down shows the new page
+                // in this frame instead of first drawing the old one (#290).
+                // Without the second pass it lands in the next frame.
+                self.page_offset = Some(top);
+                ui.ctx().request_discard("page scroll");
             } else if moved_by_keyboard || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
             }
@@ -2130,6 +2138,22 @@ mod tests {
         let (line, col) = p.line_col();
         assert_eq!(col, 0);
         line
+    }
+
+    #[test]
+    fn page_down_shows_the_new_page_in_the_same_frame() {
+        // #290: the scroll used to land a frame later, so a Page Down took
+        // two frames to reach the screen.
+        let mut p = Probe::new(&numbered_lines(300), false, SCREEN);
+        p.place(100, 4);
+        let y0 = p.caret_y();
+        let out = p.frame(vec![key_event(Key::PageDown, NONE)]);
+        let y1 = out.platform_output.ime.unwrap().cursor_rect.min.y;
+        assert!((y1 - y0).abs() < 1.0, "caret on screen at once: {y0} {y1}");
+        assert_eq!(out.platform_output.num_completed_passes, 2);
+        // Typing in view stays a single pass.
+        let out = p.frame(vec![Event::Text("x".into())]);
+        assert_eq!(out.platform_output.num_completed_passes, 1);
     }
 
     #[test]
