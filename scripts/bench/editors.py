@@ -585,6 +585,10 @@ class Win32:
         return {"t0": t0, "proc": proc, "pids": {proc.pid}, "ed": ed}
 
     def stop(self, run):
+        # The processes this run started or found (any executable name, e.g.
+        # a candidate build), then every known editor by image name.
+        for pid in self.tree(run):
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True)
         for image in self.IMAGES:
             subprocess.run(["taskkill", "/F", "/IM", image], capture_output=True)
         try:
