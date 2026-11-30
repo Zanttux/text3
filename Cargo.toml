@@ -35,3 +35,11 @@ unwrap_used = "warn"
 [profile.release]
 lto = "thin"
 codegen-units = 1
+# Symbol table out of shipped binaries (D35): 12 % smaller (Linux 59.9 →
+# 52.4 MB); panic messages keep their file:line. Profilers want symbols:
+# build with `--profile profiling`.
+strip = "symbols"
+
+[profile.profiling]
+inherits = "release"
+strip = false
