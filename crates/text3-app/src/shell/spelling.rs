@@ -283,6 +283,12 @@ impl Shell {
                 if spell::skipped(&skips, &abs) {
                     continue;
                 }
+                // The word being typed is not underlined (below), so it is
+                // not checked either: a new word would make every keystroke
+                // wait for the system's checker before the frame is drawn.
+                if typing && abs.start <= caret && caret <= abs.end {
+                    continue;
+                }
                 let word: String = chars[r].iter().collect();
                 match self.spell_ok(id, &word, Some(deadline)) {
                     Some(true) => {}
@@ -530,5 +536,41 @@ mod tests {
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
         assert!(s.spell_view(&ctx, id, 0..2).0.is_empty());
+    }
+
+    /// Counts the words it is asked about.
+    struct Counting(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
+    impl Engine for Counting {
+        fn check(&mut self, w: &str) -> bool {
+            self.0.lock().unwrap().push(w.to_string());
+            true
+        }
+        fn suggest(&mut self, _w: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    #[test]
+    fn the_word_being_typed_is_not_checked() {
+        let ctx = egui::Context::default();
+        let mut s = shell("line one\n");
+        let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        s.set_spell_engine("en_US", Box::new(Counting(asked.clone())));
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 0..1);
+        asked.lock().unwrap().clear();
+        // Typing "m" at the start makes a new word, "mline".
+        s.editor_mut().replace_range(0..0, "m");
+        s.editor_mut().select(1..1);
+        s.spell_view(&ctx, id, 0..1);
+        assert!(
+            asked.lock().unwrap().iter().all(|w| w != "mline"),
+            "checked while typing: {:?}",
+            asked.lock().unwrap()
+        );
+        // Once the caret leaves without editing, the word is checked.
+        s.editor_mut().select(9..9);
+        s.spell_view(&ctx, id, 0..1);
+        assert!(asked.lock().unwrap().iter().any(|w| w == "mline"));
     }
 }
