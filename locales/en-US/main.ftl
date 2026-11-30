@@ -445,6 +445,7 @@ about-ai = Developed with AI assistance (Claude by Anthropic) under the directio
 about-notices = Third-party components and their licenses are listed in THIRD_PARTY_NOTICES, included with every release.
 about-source = Source code and issues on GitHub
 about-privacy = Privacy policy
+about-sponsor = Sponsor Text³ on GitHub
 tools-xml-validate = Validate XML
 tools-yaml-validate = Validate YAML
 tools-markup-valid = Valid { $format }.

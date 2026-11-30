@@ -446,6 +446,7 @@ about-ai = Utvecklat med AI-hjälp (Claude från Anthropic) under ledning av pro
 about-notices = Komponenter från tredje part och deras licenser listas i THIRD_PARTY_NOTICES, som ingår i varje version.
 about-source = Källkod och ärenden på GitHub
 about-privacy = Integritetspolicy
+about-sponsor = Sponsra Text³ på GitHub
 tools-xml-validate = Validera XML
 tools-yaml-validate = Validera YAML
 tools-markup-valid = { $format } är giltig

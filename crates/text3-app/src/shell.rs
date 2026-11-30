@@ -3773,6 +3773,7 @@ impl Shell {
             return;
         }
         const REPO: &str = "https://github.com/Zanttux/text3";
+        const SPONSORS: &str = "https://github.com/sponsors/Zanttux";
         let p = theme::palette(ctx);
         let version = self.t(
             "about-version",
@@ -3800,6 +3801,7 @@ impl Shell {
             self.t("about-source", &[]),
             self.t("about-privacy", &[]),
         );
+        let sponsor_l = self.t("about-sponsor", &[]);
         let mut open = true;
         let mut link: Option<&'static str> = None;
         let about_title = self.t("app-about", &[]).trim_end_matches('…').to_owned();
@@ -3847,6 +3849,15 @@ impl Shell {
                     // shown on every build, not only the store one (#226).
                     if ui.link(privacy_l).clicked() {
                         link = Some(PRIVACY_POLICY_URL);
+                    }
+                    // Donations (#88). Not in store builds: App Review
+                    // 3.1.1/3.2.1 allow donation links only for approved
+                    // nonprofits.
+                    if !text3_app::STORE {
+                        ui.add_space(4.0);
+                        if ui.link(sponsor_l).clicked() {
+                            link = Some(SPONSORS);
+                        }
                     }
                     ui.add_space(8.0);
                 });
@@ -8662,13 +8673,21 @@ mod about_tests {
     /// and each asks before leaving the app with its own address (#226).
     #[test]
     fn about_links_to_source_and_privacy_policy() {
-        for (label, url) in [
+        let mut links = vec![
             (
                 "Source code and issues on GitHub",
                 "https://github.com/Zanttux/text3",
             ),
             ("Privacy policy", PRIVACY_POLICY_URL),
-        ] {
+        ];
+        // Store builds leave the sponsor link out (App Review 3.1.1/3.2.1).
+        if !text3_app::STORE {
+            links.push((
+                "Sponsor Text³ on GitHub",
+                "https://github.com/sponsors/Zanttux",
+            ));
+        }
+        for (label, url) in links {
             let mut shell = Shell::new(
                 Workspace::new(None),
                 Localizer::new(&["en-US"]).unwrap(),

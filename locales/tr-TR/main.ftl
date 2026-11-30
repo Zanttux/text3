@@ -446,6 +446,7 @@ about-ai = Bakımcısının yönetiminde yapay zekâ desteğiyle (Anthropic’in
 about-notices = Üçüncü taraf bileşenler ve lisansları, her sürüme dahil olan THIRD_PARTY_NOTICES dosyasında listelenmiştir.
 about-source = GitHub’da kaynak kodu ve sorunlar
 about-privacy = Gizlilik politikası
+about-sponsor = Text³'e GitHub'da sponsor ol
 tools-xml-validate = XML'i Doğrula
 tools-yaml-validate = YAML'ı Doğrula
 tools-markup-valid = { $format } geçerli

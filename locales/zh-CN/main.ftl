@@ -429,6 +429,7 @@ about-ai = 在维护者的指导下，借助 AI（Anthropic 的 Claude）开发�
 about-notices = 第三方组件及其许可证列于 THIRD_PARTY_NOTICES 中，每个版本均附带该文件。
 about-source = GitHub 上的源代码和问题
 about-privacy = 隐私政策
+about-sponsor = 在 GitHub 上赞助 Text³
 tools-xml-validate = 验证 XML
 tools-yaml-validate = 验证 YAML
 tools-markup-valid = { $format } 有效

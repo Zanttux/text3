@@ -429,6 +429,7 @@ about-ai = 메인테이너의 지휘 아래 AI(Anthropic의 Claude)의 도움으
 about-notices = 타사 구성 요소와 해당 라이선스는 모든 릴리스에 포함된 THIRD_PARTY_NOTICES에 나와 있습니다.
 about-source = GitHub의 소스 코드 및 이슈
 about-privacy = 개인정보 처리방침
+about-sponsor = GitHub에서 Text³ 후원하기
 tools-xml-validate = XML 검사
 tools-yaml-validate = YAML 검사
 tools-markup-valid = 유효한 { $format }입니다

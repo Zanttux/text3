@@ -446,6 +446,7 @@ about-ai = Ontwikkeld met hulp van AI (Claude van Anthropic) onder leiding van d
 about-notices = Componenten van derden en hun licenties staan vermeld in THIRD_PARTY_NOTICES, dat bij elke release wordt meegeleverd.
 about-source = Broncode en meldingen op GitHub
 about-privacy = Privacybeleid
+about-sponsor = Text³ sponsoren op GitHub
 tools-xml-validate = Valideer XML
 tools-yaml-validate = Valideer YAML
 tools-markup-valid = { $format } is geldig

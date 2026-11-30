@@ -446,6 +446,7 @@ about-ai = MI segítségével (az Anthropic Claude modelljével) fejlesztve, a k
 about-notices = A külső komponensek és licenceik a THIRD_PARTY_NOTICES fájlban találhatók, amely minden kiadás része.
 about-source = Forráskód és hibajegyek a GitHubon
 about-privacy = Adatvédelmi irányelvek
+about-sponsor = A Text³ támogatása a GitHubon
 tools-xml-validate = XML ellenőrzése
 tools-yaml-validate = YAML ellenőrzése
 tools-markup-valid = A { $format } érvényes

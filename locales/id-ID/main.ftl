@@ -429,6 +429,7 @@ about-ai = Dikembangkan dengan bantuan AI (Claude dari Anthropic) di bawah araha
 about-notices = Komponen pihak ketiga beserta lisensinya tercantum dalam THIRD_PARTY_NOTICES, yang disertakan di setiap rilis.
 about-source = Kode sumber dan laporan masalah di GitHub
 about-privacy = Kebijakan privasi
+about-sponsor = Sponsori Text³ di GitHub
 tools-xml-validate = Validasi XML
 tools-yaml-validate = Validasi YAML
 tools-markup-valid = { $format } valid

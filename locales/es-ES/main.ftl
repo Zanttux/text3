@@ -446,6 +446,7 @@ about-ai = Desarrollado con ayuda de IA (Claude, de Anthropic) bajo la direcció
 about-notices = Los componentes de terceros y sus licencias se enumeran en THIRD_PARTY_NOTICES, incluido en cada versión.
 about-source = Código fuente e incidencias en GitHub
 about-privacy = Política de privacidad
+about-sponsor = Patrocinar Text³ en GitHub
 tools-xml-validate = Validar XML
 tools-yaml-validate = Validar YAML
 tools-markup-valid = El { $format } es válido

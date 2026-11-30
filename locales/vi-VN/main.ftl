@@ -429,6 +429,7 @@ about-ai = Được phát triển với sự hỗ trợ của AI (Claude của A
 about-notices = Các thành phần của bên thứ ba và giấy phép của chúng được liệt kê trong THIRD_PARTY_NOTICES, đi kèm mỗi bản phát hành.
 about-source = Mã nguồn và báo lỗi trên GitHub
 about-privacy = Chính sách quyền riêng tư
+about-sponsor = Tài trợ Text³ trên GitHub
 tools-xml-validate = Kiểm tra XML
 tools-yaml-validate = Kiểm tra YAML
 tools-markup-valid = { $format } hợp lệ
