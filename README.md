@@ -17,11 +17,11 @@ Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
 
 ## Fast and light
 
-Measured, not claimed: on a Mac, Text³ shows its window sooner than
-TextEdit, CotEditor and VS Code, with a fraction of VS Code's memory.
-Method, machine, versions and all numbers: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
+Measured, not claimed: Text³'s rank against other editors in every test,
+from the latest runs. Method, machines, versions and all numbers:
+[docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 
-![Time to first window, compared](docs/performance/compare-window.svg)
+![Text³ against other editors](docs/performance/scoreboard.svg)
 
 ## Features
 
