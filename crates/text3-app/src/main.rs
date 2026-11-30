@@ -521,7 +521,10 @@ fn renderer(file: Option<&std::path::Path>) -> eframe::Renderer {
 /// free of tearing. A software frame takes ~20 ms, so not waiting cannot
 /// spin the CPU much faster than the display either (#290).
 fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
-    if cfg!(windows) {
+    // Windows and macOS: the desktop compositor prevents tearing either
+    // way, and not waiting for the display saves a refresh per keystroke
+    // (macOS: ProMotion drops the refresh rate while idle, D36).
+    if cfg!(any(windows, target_os = "macos")) {
         eframe::wgpu::PresentMode::AutoNoVsync
     } else {
         eframe::wgpu::PresentMode::AutoVsync
