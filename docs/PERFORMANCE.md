@@ -25,6 +25,72 @@ Not measured on this machine (not installed): Sublime Text, Zed, BBEdit.
 
 Machine load average at the end of the run: 6.4. Window time is not the same as the file's text being drawn: it is the one point that can be measured the same way for every app. TextEdit is part of macOS, so its libraries are already loaded and shared, which keeps its size and memory small.
 
+## Compared with other editors: Linux (2026-11-30)
+
+Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+
+![Open a 100 MB file: ready (median)](performance/editors-linux-open-100mb-ready_ms.svg)
+
+![Typing: key to screen (median)](performance/editors-linux-type-latency_ms.svg)
+
+![Open a 100 MB file: resident memory (median)](performance/editors-linux-open-100mb-rss_mib.svg)
+
+| Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
+|---|---|---|---|---|---|---|---|
+| **Text³** | 127 ms | 308 ms | 520 ms | 286 MiB | 10 ms / 19 ms | 11 ms / 21 ms | 23 ms / 29 ms |
+| Geany | 267 ms | 290 ms | 828 ms | 299 MiB | 5.3 ms / 8.8 ms | 6.0 ms / 13 ms | 10 ms / 15 ms |
+| Kate | 423 ms | 442 ms | 1,241 ms | 486 MiB | 5.1 ms / 9.9 ms | 5.3 ms / 8.3 ms | 11 ms / 16 ms |
+| Sublime Text | 245 ms | 611 ms | 2,566 ms | 360 MiB | 7.1 ms / 15 ms | 8.4 ms / 14 ms | 12 ms / 17 ms |
+| Visual Studio Code | 1,103 ms | 2,426 ms | 3,655 ms | 1,865 MiB | 16 ms / 24 ms | 19 ms / 31 ms | 25 ms / 32 ms |
+| Mousepad | 284 ms | 1,512 ms | 15.4 s | 508 MiB | 5.1 ms / 8.2 ms | 4.8 ms / 7.9 ms | 9.2 ms / 14 ms |
+| gedit | 302 ms | 3,223 ms | 34.4 s | 445 MiB | 6.6 ms / 12 ms | 6.9 ms / 14 ms | 12 ms / 14 ms |
+| GNOME Text Editor | 548 ms | 6,404 ms | 80.0 s | 708 MiB | 16 ms / 25 ms | 14 ms / 24 ms | 23 ms / 33 ms |
+
+| Editor | Version | Size on disk |
+|---|---|---|
+| Text³ | 0.2.2 | 50.4 MiB (binary) |
+| Sublime Text | 4215 | 69.0 MiB (package, without shared system libraries) |
+| Visual Studio Code | 1.148.0-1795525917 | 1,011.8 MiB (package, without shared system libraries) |
+| gedit | 46.2-2 | 1.7 MiB (package, without shared system libraries) |
+| GNOME Text Editor | 46.3-0ubuntu2 | 1.5 MiB (package, without shared system libraries) |
+| Mousepad | 0.6.1-1build2 | 2.0 MiB (package, without shared system libraries) |
+| Geany | 2.0-1build2 | 3.9 MiB (package, without shared system libraries) |
+| Kate | 4:23.08.5-0ubuntu3 | 8.9 MiB (package, without shared system libraries) |
+
+Reading: Text³ opens fastest or second fastest (window 127 ms; 100 MB ready in 0.5 s, against 0.8 s for Geany and 1.2 s for Kate) and uses the least memory with the 100 MB file open. It loses on typing and Page Down latency and on memory with small files: without a GPU, Text³ draws every frame with Mesa's software rasteriser (llvmpipe), redrawing the whole window, while the GTK and Qt editors redraw only what changed, and llvmpipe's JIT compiler (libLLVM, about 57 MB) counts in Text³'s resident memory. On a desktop with a graphics driver neither applies; a CPU renderer for machines without one is #292.
+
+Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
+
+## Compared with other editors: Windows (2026-11-30)
+
+Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
+
+![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
+
+![Typing: key to screen (median)](performance/editors-windows-type-latency_ms.svg)
+
+![Open a 100 MB file: working set (median)](performance/editors-windows-open-100mb-ws_mib.svg)
+
+| Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
+|---|---|---|---|---|---|---|---|
+| Notepad++ | 258 ms | 240 ms | 442 ms | 264 MiB | 45 ms / 53 ms | 154 ms / 177 ms | 48 ms / 65 ms |
+| **Text³** | 294 ms | 423 ms | 924 ms | 208 MiB | 55 ms / 78 ms | 46 ms / 71 ms | 59 ms / 80 ms |
+| Visual Studio Code | 1,484 ms | 5,549 ms | 3,328 ms | 1,487 MiB | 58 ms / 80 ms | 58 ms / 93 ms | 55 ms / 80 ms |
+| Notepad | 374 ms | 2,986 ms | 18.8 s | 582 MiB | 33 ms / 64 ms | 62 ms / 134 ms | 53 ms / 122 ms |
+
+| Editor | Version | Size on disk |
+|---|---|---|
+| Text³ | 0.2.2 | 44.0 MiB (executable) |
+| Notepad++ | 8.9.9.1 | 27.4 MiB (portable folder) |
+| Visual Studio Code | 1.148.0 | 1,013.8 MiB (zip folder) |
+| Notepad | 11.2609.11.0 | 23.9 MiB (package folder) |
+
+Not installed here: Sublime Text.
+
+Reading: Text³ is first or second in opening (second to Notepad++, far ahead of Notepad and VS Code), first in memory with the 100 MB file and in typing into the 10 MB file, and behind Notepad and Notepad++ in typing into the small file and in Page Down. Without a GPU driver Text³ draws through Direct3D's software adapter (WARP), redrawing the whole window each frame; Notepad and Notepad++ draw with GDI. Private bytes count memory WARP reserves without using it (working set 71 MiB). Sublime Text has no ARM64 build for Windows, so it is measured on the CI runner only (Editor comparison workflow). A CPU renderer for machines without a GPU is #292.
+
+Raw data: `bench/results/2026-11-30-editors-windows-vm.json`.
+
 ## Large files (2026-11-29)
 
 Apple M5, 24 GB, macOS-27.2.1-arm64-arm-64bit-Mach-O. Commit `750e4bd plus #220`. Method: `scripts/bench/workloads.py` (#206): the release build runs each workload itself, through the window's own code (File › Open, File › Open Log, the find bar, the log viewer's filter field, text and key events delivered to the editor as keyboard input), after its first frame is on screen, then writes the times and exits (`TEXT3_BENCH`, crates/text3-app/src/benchprobe.rs). 5 runs per workload, a fresh scratch profile each run, medians shown. Files are generated ASCII log lines (fixed generator, about 79 bytes per line). *Shown* is from the open command to the start of the frame after the first one showing the file, i.e. until that frame is on screen. Peak memory is the largest resident size of the whole process (start-up included), from the operating system.
@@ -84,9 +150,10 @@ The quick workloads of every CI run on main (22 commits, 2026-11-28 to 2026-11-2
 
 ## Not measured yet
 
-- Windows (Notepad++, Sublime Text, VS Code) and Linux: planned on
-  throwaway CI runners, so no third-party program is installed on a
-  developer's own machine.
-- Large files, typing latency and search speed in other editors (Text³'s
-  own are above), and the large-file workloads on Windows hardware
-  outside a virtual machine.
+- Search speed in other editors (their find dialogs differ too much to
+  drive the same way from outside); Text³'s own is above.
+- Large files and typing latency in other editors on macOS (reading the
+  screen back needs the Screen Recording permission), and every system
+  on real hardware with a graphics driver: the Linux and Windows
+  comparisons run in virtual machines and on CI runners, which paint in
+  software.

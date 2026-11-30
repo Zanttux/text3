@@ -85,7 +85,13 @@ Not measured locally at the time: Windows and Linux (Linux comparison
 below, 2026-11-30); typing latency; 10 GB log mode.
 
 ## Linux: Text³ and other editors (2026-11-30)
-Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` in the Linux
+Superseded by docs/PERFORMANCE.md ("Compared with other editors: Linux"),
+measured with `scripts/bench/editors.py` (#290): more editors (Sublime
+Text, VS Code) and more than start-up. This run's script wrote Text³'s
+settings without their header line, so Text³ also showed its first-start
+default-apps offer while it was measured. Kept for the memory breakdown.
+
+Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` (since removed) in the Linux
 test VM (docs/TESTING.md "Virtual machines"): Ubuntu 24.04 ARM64, kernel
 6.8, 4 vCPU, 8 GB, UTM on an Apple M5, under Xvfb (1280×900, software
 rendering, no GPU) with openbox. Text³ 0.2.2 release build of main after
@@ -121,7 +127,11 @@ counts the GTK and GL libraries they map. A VM under Xvfb is not a desktop with 
 with each other, not with the Mac table. Windows comparison: below.
 
 ## Windows: Text³, Notepad++ and Notepad (2026-11-30)
-Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` in the
+Superseded by docs/PERFORMANCE.md ("Compared with other editors:
+Windows"), measured with `scripts/bench/editors.py` (#290); this run also
+had the default-apps offer showing (settings written without the header).
+
+Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` (since removed) in the
 Windows test VM: Windows 11 Pro ARM64, 4 vCPU, UTM on an Apple M5, no GPU
 driver (OpenGL 1.1, Direct3D through the WARP software adapter), run as an
 interactive scheduled task in the desktop session. Text³ 0.2.2, release
