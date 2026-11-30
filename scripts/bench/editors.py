@@ -927,7 +927,8 @@ def main():
                     help="Sublime Text, portable (Windows)")
     ap.add_argument("--code", default=r"C:\vscode\Code.exe", help="VS Code, zip (Windows)")
     ap.add_argument("--candidate", help="also measure this Text³ build (before/after)")
-    ap.add_argument("--editors", nargs="*", help="measure only these editors (names)")
+    ap.add_argument("--editors", nargs="*",
+                    help="measure only these other editors (names); Text³ always runs")
     ap.add_argument("--data", type=Path, default=Path(tempfile.gettempdir()) / "text3-editors")
     ap.add_argument("--json", type=Path)
     ap.add_argument("--md", type=Path)
@@ -947,7 +948,8 @@ def main():
                            "size_mib": round(cand.stat().st_size / MIB, 1),
                            "size_note": "binary"})
     if a.editors:
-        editors = [e for e in editors if e["app"] in a.editors or e["app"] == "Text³ candidate"]
+        # Text³ (and a candidate build) are always measured: the subject.
+        editors = [e for e in editors if e["app"] in a.editors or e["app"].startswith("Text³")]
     names = a.only or list(WORKLOADS)
     work = Path(tempfile.mkdtemp(prefix="editors-"))
     small = work / "editors-sample.txt"
