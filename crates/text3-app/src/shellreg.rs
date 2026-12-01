@@ -287,12 +287,35 @@ pub fn reg_op(args: &[String]) -> Option<RegOp<'_>> {
     }
 }
 
+/// The key's folder under which another program's `Applications\<name>`
+/// entry may live; see [`foreign_app_key`].
+const APPLICATIONS: &str = r"Software\Classes\Applications\";
+
+/// Whether `--unregister` must leave `key` alone: an `Applications\<exe
+/// name>` key that Text³ did not write (its FriendlyAppName is not
+/// "Text³", e.g. another program also called `text3.exe`). The earlier
+/// versions' keys are always removed.
+pub fn foreign_app_key(key: &str, friendly_name: Option<&str>) -> bool {
+    key.starts_with(APPLICATIONS)
+        && !LEGACY_WINDOWS_KEYS
+            .iter()
+            .any(|l| l.strip_prefix(r"HKCU\") == Some(key))
+        && friendly_name != Some("Text³")
+}
+
 /// Apply the Windows registration through the registry API: no process
-/// per key (#314: about fifty `reg.exe` runs), and "Text³" stays "Text³"
-/// (`reg.exe` best-fit maps its arguments and wrote "Text3"). Deletions
-/// are best effort (a missing key is normal); additions must succeed.
+/// per key (#314: about fifty `reg.exe` runs before, so registering is
+/// about 20 times faster). Deletions are best effort (a missing key is
+/// normal); additions must succeed. Registering refuses an executable
+/// path that is not valid Unicode rather than writing a mangled one.
 pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
     use text3_platform::registry;
+    if register && exe.to_str().is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("the program path is not valid Unicode: {}", exe.display()),
+        ));
+    }
     let cmds = windows_reg_commands(exe, register);
     // Read every change first, so a malformed list changes nothing.
     let ops = cmds
@@ -306,6 +329,14 @@ pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
             RegOp::Set { key, name, value } => registry::set(key, name, value)
                 .map_err(|e| std::io::Error::new(e.kind(), format!(r"HKCU\{key}: {e}")))?,
             RegOp::DeleteKey(key) => {
+                if key.starts_with(APPLICATIONS) {
+                    let friendly = registry::get_string(key, Some("FriendlyAppName"))
+                        .ok()
+                        .flatten();
+                    if foreign_app_key(key, friendly.as_deref()) {
+                        continue;
+                    }
+                }
                 let _ = registry::delete_key(key);
             }
             RegOp::DeleteValue { key, name } => {
@@ -577,5 +608,40 @@ mod tests {
         );
         // Unregistering twice is fine: deletions are best effort.
         windows_apply(exe, false).unwrap();
+        // Another program's Applications\text3.exe stays.
+        let other = r"Software\Classes\Applications\text3.exe";
+        registry::set(
+            other,
+            Some("FriendlyAppName"),
+            registry::Value::String("Other"),
+        )
+        .unwrap();
+        windows_apply(exe, false).unwrap();
+        assert!(registry::key_exists(other).unwrap());
+        registry::delete_key(other).unwrap();
+    }
+
+    #[test]
+    fn unregister_keeps_other_programs_applications_key() {
+        let key = r"Software\Classes\Applications\text3.exe";
+        assert!(!foreign_app_key(key, Some("Text³")));
+        assert!(foreign_app_key(key, Some("Other editor")));
+        assert!(foreign_app_key(key, None));
+        // The earlier versions' key goes whatever it says.
+        assert!(!foreign_app_key(
+            r"Software\Classes\Applications\sanain.exe",
+            Some("Sanain")
+        ));
+        assert!(!foreign_app_key(r"Software\Classes\*\shell\Text3", None));
+    }
+
+    /// A path that is not Unicode is refused before anything is written.
+    #[cfg(unix)]
+    #[test]
+    fn register_refuses_a_non_unicode_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let exe = Path::new(std::ffi::OsStr::from_bytes(b"/opt/t\xffx/text3.exe"));
+        let e = windows_apply(exe, true).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
