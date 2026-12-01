@@ -13,6 +13,9 @@ pub struct Rgba {
     pub height: u32,
     /// Unpremultiplied RGBA8 pixels.
     pub pixels: Vec<u8>,
+    /// Size of the image file in pixels, kept when `fit` scales the
+    /// pixels down so the preview still lays it out at full size (#331).
+    pub natural: [u32; 2],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,12 +111,14 @@ pub fn decode(bytes: &[u8]) -> Result<Rgba, ImageError> {
     Ok(Rgba {
         width: rgba.width(),
         height: rgba.height(),
+        natural: [rgba.width(), rgba.height()],
         pixels: rgba.into_raw(),
     })
 }
 
 /// `img` scaled down to at most `max_side` pixels on each side (the
-/// largest texture the window accepts), keeping its aspect ratio.
+/// largest texture the window accepts), keeping its aspect ratio. The
+/// natural size stays, so only the sharpness drops, not the shown size.
 pub fn fit(img: Rgba, max_side: u32) -> Rgba {
     let max_side = max_side.max(1);
     let fits = img.width <= max_side && img.height <= max_side;
@@ -132,6 +137,7 @@ pub fn fit(img: Rgba, max_side: u32) -> Rgba {
         width: w,
         height: h,
         pixels: out.into_raw(),
+        natural: img.natural,
     }
 }
 
@@ -153,8 +159,18 @@ mod tests {
         assert_eq!((r.width, r.height), (4096, 2048));
         assert_eq!(r.pixels.len(), 4096 * 2048 * 4);
         assert_eq!(&r.pixels[..4], &[10, 20, 30, 255]);
+        assert_eq!(r.natural, [5000, 2500]);
         let small = decode(&png(3, 2)).unwrap();
         assert_eq!(fit(small.clone(), 4096), small);
+    }
+
+    #[test]
+    fn tall_narrow_images_keep_their_natural_size() {
+        // #331: a 100×8000 image is stored as 51×4096 but laid out as
+        // 100×8000, not at half width.
+        let r = fit(decode(&png(100, 8000)).unwrap(), 4096);
+        assert_eq!((r.width, r.height), (51, 4096));
+        assert_eq!(r.natural, [100, 8000]);
     }
 
     #[test]
