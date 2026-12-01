@@ -620,6 +620,9 @@ default-apps-title = Deschide fișierele cu Text³
 default-apps-body = Text³ poate fi aplicația care deschide aceste fișiere când faci dublu clic pe ele. Poți schimba asta mai târziu în Setări › General.
 default-apps-body-windows = În Windows alegi singur aplicațiile implicite: Text³ deschide Setări › Aplicații implicite, unde alegi Text³ pentru fiecare tip de fișier.
 default-apps-unavailable = Această copie Text³ nu poate schimba aplicațiile implicite: este o copie portabilă sau, pe macOS, nu a fost pornită din Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ nu poate schimba aplicațiile implicite: lipsește programul xdg-mime. Instalați pachetul xdg-utils, apoi redeschideți această fereastră.
+default-apps-stopped = Sarcina din fundal s-a oprit.
 default-apps-plain = Text și jurnale
 default-apps-markdown = Markdown
 default-apps-code = Cod sursă și scripturi

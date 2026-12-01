@@ -571,6 +571,9 @@ default-apps-title = 用 Text³ 打开文件
 default-apps-body = Text³ 可以成为双击这些文件时打开它们的应用。你可以稍后在“设置 › 通用”中更改。
 default-apps-body-windows = 在 Windows 中，默认应用由你自己选择：Text³ 会打开“设置 › 默认应用”，你可以在那里为每种文件类型选择 Text³。
 default-apps-unavailable = 此 Text³ 副本无法更改默认应用：它是便携版，或者在 macOS 上不是从 Text³.app 启动的。
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ 无法更改默认应用：缺少 xdg-mime 程序。请安装 xdg-utils 软件包，然后重新打开此窗口。
+default-apps-stopped = 后台任务已停止。
 default-apps-plain = 文本和日志
 default-apps-markdown = Markdown
 default-apps-code = 源代码和脚本
