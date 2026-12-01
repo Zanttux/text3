@@ -37,7 +37,7 @@ unwrap_used = "warn"
 # optimized for size except those on the hot paths (below). Text³'s
 # application crate stays at opt-level 3: the link-time optimization runs
 # at its level, and at "s" or "z" it stops vectorizing loops everywhere
-# (Windows-1252 decoding 11x slower, highlighting +10 %).
+# (Windows-1252 decoding 11x slower, highlighting +12 %).
 lto = "fat"
 codegen-units = 1
 # Symbol table out of shipped binaries (D35): 12 % smaller (Linux 59.9 →
@@ -49,11 +49,9 @@ strip = "symbols"
 # paths (#310): the text buffer, find and log filter (regex, memchr),
 # encodings, syntax highlighting (the Tree-sitter runtime and grammars are
 # C; their build scripts compile with this level too) and egui's layout
-# and tessellation. Text³'s crates off those paths go to "z" too.
+# and tessellation. Text³'s platform and locale crates go to "z" too.
 [profile.release.package]
 "*".opt-level = "z"
-text3-markdown.opt-level = "z"
-text3-tools.opt-level = "z"
 text3-platform.opt-level = "z"
 text3-i18n.opt-level = "z"
 ropey.opt-level = 3
@@ -87,6 +85,13 @@ png.opt-level = 3
 fdeflate.opt-level = 3
 miniz_oxide.opt-level = 3
 crc32fast.opt-level = 3
+# Re-parsed on every edit on the UI thread: structured view (JSON, YAML,
+# XML), Markdown preview and outline, Compare (text3-tools and
+# text3-markdown stay at the workspace default, 3).
+comrak.opt-level = 3
+similar.opt-level = 3
+quick-xml.opt-level = 3
+saphyr-parser.opt-level = 3
 # Grammar lexers (C, compiled by each crate's build script; their parse
 # tables are data and do not change with the level).
 tree-sitter-rust.opt-level = 3
