@@ -571,6 +571,9 @@ default-apps-title = Mở tệp bằng Text³
 default-apps-body = Text³ có thể là ứng dụng mở các tệp này khi bạn nhấp đúp vào chúng. Bạn có thể thay đổi điều này sau trong Cài đặt › Chung.
 default-apps-body-windows = Trên Windows, bạn tự chọn ứng dụng mặc định: Text³ mở Cài đặt › Ứng dụng mặc định, nơi bạn chọn Text³ cho từng loại tệp.
 default-apps-unavailable = Bản Text³ này không thể thay đổi ứng dụng mặc định: đây là bản di động, hoặc trên macOS nó không được khởi động từ Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ không thể thay đổi ứng dụng mặc định: thiếu chương trình xdg-mime. Hãy cài đặt gói xdg-utils, rồi mở lại cửa sổ này.
+default-apps-stopped = Tác vụ nền đã dừng.
 default-apps-plain = Văn bản và nhật ký
 default-apps-markdown = Markdown
 default-apps-code = Mã nguồn và tập lệnh

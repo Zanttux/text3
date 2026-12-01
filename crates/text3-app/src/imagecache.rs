@@ -11,7 +11,9 @@ use text3_app::images::{self, ImageError, Rgba};
 /// What the preview should show for an image reference.
 #[derive(Clone)]
 pub enum ImageView {
-    Ready(egui::TextureHandle),
+    /// The texture and the image's natural size in pixels, which can be
+    /// larger than the texture when it was scaled to the texture limit.
+    Ready(egui::TextureHandle, egui::Vec2),
     Loading,
     /// Localization ID of a short explanation shown instead of the image.
     Note(&'static str),
@@ -48,7 +50,9 @@ impl ImageCache {
                     let size = [img.width as usize, img.height as usize];
                     let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
                     let name = key.0.to_string_lossy().into_owned();
-                    ImageView::Ready(ctx.load_texture(name, color, egui::TextureOptions::LINEAR))
+                    let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
+                    let [w, h] = img.natural;
+                    ImageView::Ready(tex, egui::vec2(w as f32, h as f32))
                 }
                 Err(e) => ImageView::Note(e.message_id()),
             };

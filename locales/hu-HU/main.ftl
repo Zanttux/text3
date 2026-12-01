@@ -595,6 +595,9 @@ default-apps-title = Fájlok megnyitása a Text³ programmal
 default-apps-body = A Text³ lehet az alkalmazás, amely dupla kattintásra megnyitja ezeket a fájlokat. Ezt később a Beállítások › Általános részben módosíthatod.
 default-apps-body-windows = Windowson az alapértelmezett alkalmazásokat te választod ki: a Text³ megnyitja a Beállítások › Alapértelmezett alkalmazások oldalt, ahol minden fájltípushoz kiválaszthatod a Text³ programot.
 default-apps-unavailable = A Text³ ezen példánya nem módosíthatja az alapértelmezett alkalmazásokat: hordozható példány, vagy macOS-en nem a Text³.app-ból indult.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = A Text³ nem tudja módosítani az alapértelmezett alkalmazásokat: hiányzik az xdg-mime program. Telepítse az xdg-utils csomagot, majd nyissa meg újra ezt az ablakot.
+default-apps-stopped = A háttérfeladat leállt.
 default-apps-plain = Szöveg és naplók
 default-apps-markdown = Markdown
 default-apps-code = Forráskód és szkriptek

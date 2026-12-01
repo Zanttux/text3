@@ -254,13 +254,21 @@ fn is_image_paragraph(inlines: &[Inline]) -> bool {
     any
 }
 
+/// Shown size in points of an image with `natural` size in pixels: its
+/// natural size, narrowed to `available` width keeping the aspect ratio.
+/// Uses the file's size, not the texture's, which may be scaled down to the
+/// texture limit (#331).
+fn image_size(natural: egui::Vec2, pixels_per_point: f32, available: f32) -> egui::Vec2 {
+    let natural = natural / pixels_per_point;
+    let width = natural.x.min(available);
+    egui::vec2(width, natural.y * width / natural.x.max(1.0))
+}
+
 fn image(ui: &mut egui::Ui, url: &str, alt: &str, st: &Style<'_>, ev: &mut Option<Event>) {
     use crate::imagecache::ImageView;
     match (st.image)(url) {
-        ImageView::Ready(tex) => {
-            let natural = tex.size_vec2() / ui.ctx().pixels_per_point();
-            let width = natural.x.min(ui.available_width());
-            let size = egui::vec2(width, natural.y * width / natural.x.max(1.0));
+        ImageView::Ready(tex, natural) => {
+            let size = image_size(natural, ui.ctx().pixels_per_point(), ui.available_width());
             let mut img = egui::Image::new((tex.id(), size));
             if !alt.is_empty() {
                 img = img.alt_text(alt);
@@ -2862,6 +2870,17 @@ fn body(p: &Palette) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    /// #331: a tall narrow image keeps its natural width even though its
+    /// texture is scaled to the 4096 px limit; wide images still narrow.
+    #[test]
+    fn images_lay_out_at_their_natural_size() {
+        use eframe::egui::vec2;
+        let tall = super::image_size(vec2(100.0, 8000.0), 2.0, 600.0);
+        assert_eq!(tall, vec2(50.0, 4000.0));
+        let wide = super::image_size(vec2(2000.0, 1000.0), 1.0, 500.0);
+        assert_eq!(wide, vec2(500.0, 250.0));
+    }
+
     /// Gantt bar edges reach 3:1 on the canvas in every theme (fills are
     /// never the only cue: hatching, dashed borders).
     #[test]

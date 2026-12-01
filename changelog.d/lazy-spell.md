@@ -1,0 +1,5 @@
+### Performance
+- An empty window no longer loads the spell checker: it is loaded once a spell-checked tab shows its first word (about 4 MiB less memory for an empty window on Linux).
+
+## Status
+- #325 lazy spell checker (2026-12-01): `spell_view` asks for the engine (and the list of languages) only once the visible lines (± margin) of a checked tab hold a word outside Markdown code and markup; on macOS and Windows the system checker is made in the next frame without a key press, so the first typed word does not wait for it. Linux VM (glow, llvmpipe), anonymous memory 8 s after start, medians of 5: empty window 43.5 → 39.4 MiB (−4.2 MiB); 2000-line .txt 45.9 → 46.0 MiB (unchanged: the dictionary is needed there). Windows and macOS not measured in this change (#309 measured −1.4 MiB on Windows by turning the checker off). Tests: `an_empty_window_loads_no_engine_until_a_word_is_typed`, `a_code_file_loads_no_engine_and_a_text_file_does`, `markdown_code_alone_loads_no_engine`, `the_system_checker_waits_for_a_frame_without_typing` (macOS and Windows only).

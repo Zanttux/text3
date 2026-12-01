@@ -27,7 +27,7 @@ text3-language = { path = "../text3-language" }
 text3-markdown = { path = "../text3-markdown" }
 text3-tools = { path = "../text3-tools" }
 ropey.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu", "wayland", "x11"] }
+eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu_no_default_features", "wayland", "x11"] }
 # The system font fallback, installed by Text³ itself with the interface
 # language (#185) instead of eframe's (system locale).
 egui_system_font_provider = "0.37"
@@ -53,6 +53,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # system, read by a pure-Rust Hunspell-compatible checker (MPL-2.0, Helix).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 spellbook = "0.4"
+# wgpu runs only when OpenGL (glow) failed (D36), then with Vulkan; see
+# the macOS section for why the backends are listed (#310).
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
 
 # Windows and Linux: OpenGL renderer as well (Windows: wgpu flickers while
 # the window is moved or resized on some drivers, #95); chosen at startup
@@ -62,6 +65,18 @@ eframe = { version = "0.37", default-features = false, features = ["glow"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
+
+# wgpu with only the backend each platform draws with (#310): eframe's
+# `wgpu` feature compiled in every backend (Vulkan, Direct3D 12, Metal,
+# OpenGL ES) and their shader translators. macOS draws with Metal; egui's
+# resize fix for Metal windows stays on.
+egui-wgpu = { version = "0.37", default-features = false, features = ["macos-window-resize-jitter-fix"] }
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "metal"] }
+
+# Windows: wgpu runs only when OpenGL failed (D36) and then draws with
+# Direct3D 12, which includes the software adapter (WARP).
+[target.'cfg(windows)'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
 
 # Windows: embed the icon in text3.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]

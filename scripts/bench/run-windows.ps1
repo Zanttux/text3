@@ -10,7 +10,7 @@
 # your own settings alone: every editor runs with a scratch profile. It
 # needs Python 3 (python.org or `winget install Python.Python.3.13`).
 #
-# While it runs (about 20-30 minutes) it opens editor windows and types
+# While it runs (about 25-35 minutes) it opens editor windows and types
 # into them: do not touch the mouse or keyboard. Close Notepad, VS Code,
 # Notepad++, Sublime Text and Text³ first; the script stops if they are
 # open. Notepad's restored tabs are backed up and put back afterwards.
@@ -90,7 +90,7 @@ try {
     $env:PYTHONIOENCODING = 'utf-8'
     & $py[0] @($py[1..9]) (Join-Path $bench 'editors.py') --text3 $exe.FullName `
         --npp (Join-Path $npp 'notepad++.exe') --subl (Join-Path $subl 'sublime_text.exe') `
-        --code (Join-Path $code 'Code.exe') --commit $commit.Substring(0, 7) --note $note `
+        --code (Join-Path $code 'Code.exe') --text3-wgpu --commit $commit.Substring(0, 7) --note $note `
         --json (Join-Path $root 'editors-windows.json') --md (Join-Path $root 'editors-windows.md') `
         @(if ($Only) { '--only'; $Only })
     if ($LASTEXITCODE -ne 0) { throw "editors.py failed ($LASTEXITCODE)" }
