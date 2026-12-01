@@ -7,7 +7,7 @@ Needs resvg on PATH (`cargo install resvg`, MPL-2.0) and, for the macOS
 No Python packages beyond the standard library.
 
 Outputs:
-  packaging/icons/text3-N.png            app icon (Windows, Linux, window)
+  packaging/icons/text3-N.png            app icon on a plate (Windows, Linux, window)
   packaging/icons/text3.ico              Windows executable/installer icon
   packaging/icons/text3.icns             macOS app icon (white plate)
   packaging/icons/text3-document-N.png   document glyph
@@ -22,9 +22,10 @@ Outputs:
   assets/brand/social-preview.png        GitHub social preview (1280x640)
   website/favicon-32.png, icon-192.png, apple-touch-icon.png
 
-Small sizes are hinted, not just scaled: 16 and 24 px show the face only,
-32 px the head with ear tufts, each with a 1 px white outline so the dark
-contour stays visible on dark taskbars and panels (docs/BRAND.md).
+The app icon sits on a white rounded plate so it stays bold on dark
+desktops, taskbars and panels (#321). Small sizes are hinted, not just
+scaled: 16 and 24 px show the face only, 32 px the head with ear tufts,
+48 px and up the bust (docs/BRAND.md).
 
 Usage: python3 scripts/make-icons.py
 """
@@ -33,6 +34,7 @@ import os
 import re
 import shutil
 import struct
+import zlib
 import subprocess
 import sys
 import tempfile
@@ -48,6 +50,7 @@ WORDMARK = (795, 515, 690, 315)
 # Regions of the mascot master (reference pixel coordinates), square.
 HEAD = (228, 52, 520, 520)   # ears, tufts, face: 32 px
 FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 and 24 px
+BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
 
 
 def master(name):
@@ -70,12 +73,6 @@ def doc(w, h, inner, defs=""):
             f'viewBox="0 0 {w} {h}"><defs>{defs}</defs>{inner}</svg>\n')
 
 
-HALO = ('<filter id="halo" x="-10%" y="-10%" width="120%" height="120%">'
-        '<feMorphology in="SourceAlpha" operator="dilate" radius="{r}" result="d"/>'
-        '<feFlood flood-color="#FFFFFF"/><feComposite in2="d" operator="in"/>'
-        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>')
-
-
 def render(svg, out, tmp, width=None):
     src = os.path.join(tmp, "in.svg")
     with open(src, "w", encoding="utf-8") as f:
@@ -87,14 +84,25 @@ def render(svg, out, tmp, width=None):
 
 
 def app_icon(mascot, n):
-    """Transparent app icon of n px (hinted crops below 48 px)."""
-    if n >= 48:
-        m = n / 16  # 1/16 clear space on each side
-        return doc(n, n, nested(mascot, m, m, n - 2 * m, n - 2 * m))
-    view = FACE if n <= 24 else HEAD
-    r = 1.0
-    return doc(n, n, f'<g filter="url(#halo)">{nested(mascot, r, r, n - 2 * r, n - 2 * r, view)}</g>',
-               HALO.format(r=r))
+    """App icon of n px (Windows, Linux, web): the mascot on a white rounded
+    plate (#D4D4D4 rim) that fills the tile, so it stays bold on dark
+    desktops and panels without recolouring the art (#321). 16 and 24 px
+    show the face, 32 px the head; 48 px and up the bust (head, paw and
+    document top), cut by the plate's lower edge."""
+    k = n / 256
+    inset = 0 if n <= 32 else max(1.0, 6 * k)
+    s = n - 2 * inset
+    rim = 1.0 if n <= 64 else 2 * k
+    shape = (f'x="{inset + rim / 2}" y="{inset + rim / 2}" width="{s - rim}" '
+             f'height="{s - rim}" rx="{s * (0.16 if n <= 32 else 0.18)}"')
+    pad = s * (0.05 if n <= 32 else 0.06)
+    view = FACE if n <= 24 else HEAD if n <= 32 else BUST
+    # The bust is pushed down by one padding so its cut lies under the plate edge.
+    top = inset + pad * (1 if n <= 32 else 2)
+    art = nested(mascot, inset + pad, top, s - 2 * pad, s - 2 * pad, view)
+    return doc(n, n, f'<rect {shape} fill="{WHITE}"/><g clip-path="url(#plate)">{art}</g>'
+               f'<rect {shape} fill="none" stroke="{BORDER}" stroke-width="{rim}"/>',
+               f'<clipPath id="plate"><rect {shape}/></clipPath>')
 
 
 def mac_icon(mascot, n):
@@ -111,8 +119,68 @@ def mac_icon(mascot, n):
     return doc(n, n, plate + art)
 
 
+def png_rgba(data):
+    """Pixels of an 8-bit RGBA, non-interlaced PNG (what resvg writes), as
+    rows of bytes, top row first."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert (depth, colour, interlace) == (8, 6, 0), "need 8-bit RGBA"
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw, stride, rows, prev = zlib.decompress(idat), w * 4, [], bytearray(w * 4)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - 4] if i >= 4 else 0
+            b = prev[i]
+            c = prev[i - 4] if i >= 4 else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                line[i] = (line[i] + pr) & 255
+        rows.append(bytes(line))
+        prev = line
+    return w, h, rows
+
+
+def dib_icon(png):
+    """A classic icon image (32-bit BGRA DIB plus AND mask). Sizes below
+    256 px are stored this way: the Inno Setup wizard's window and taskbar
+    button showed no icon with PNG-compressed small sizes (#313)."""
+    w, h, rows = png_rgba(png)
+    head = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+    xor = b"".join(bytes(px for i in range(0, w * 4, 4)
+                         for px in (r[i + 2], r[i + 1], r[i], r[i + 3]))
+                   for r in reversed(rows))
+    mask_stride = (w + 31) // 32 * 4
+    mask = b""
+    for r in reversed(rows):
+        bits = bytearray(mask_stride)
+        for x in range(w):
+            if r[x * 4 + 3] == 0:
+                bits[x // 8] |= 0x80 >> (x % 8)
+        mask += bytes(bits)
+    return head + xor + mask
+
+
 def write_ico(pngs, out):
-    blobs = [open(p, "rb").read() for _, p in pngs]
+    blobs = []
+    for n, p in pngs:
+        data = open(p, "rb").read()
+        blobs.append(data if n >= 256 else dib_icon(data))
     head = struct.pack("<HHH", 0, 1, len(pngs))
     offset = 6 + 16 * len(pngs)
     dirs = b""
@@ -190,7 +258,7 @@ def lockup_on(lockup, w, h, lw, x=None, y=None, bg=WHITE):
 
 def msix_assets(mascot, document, tmp):
     """Microsoft Store package logos (packaging/windows/msix/Assets): the
-    transparent app icon at each scale and target size Windows asks for;
+    plated app icon at each scale and target size Windows asks for;
     the small target sizes reuse the hinted crops. `altform-unplated`
     copies are what the taskbar and Start show without a tile plate."""
     out = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
