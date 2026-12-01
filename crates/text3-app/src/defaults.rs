@@ -4,7 +4,9 @@
 //! - macOS: Launch Services, per content type (UTI), for the user; the
 //!   system may ask for confirmation. Only from Text³.app.
 //! - Linux and other freedesktop systems: the desktop entry is written
-//!   (as `--register` does), then `xdg-mime default` per MIME type.
+//!   (as `--register` does), then `xdg-mime default` per MIME type;
+//!   `xdg-mime` by its full path, and without it the feature is reported
+//!   unavailable.
 //! - Windows: apps may not set defaults (the user's choice is protected).
 //!   `--register` declares Text³ as a capable handler per extension
 //!   ([`windows_reg_commands`]) and Windows Settings › Default apps is
@@ -228,9 +230,42 @@ pub fn support(exe: &Path) -> Support {
         } else {
             Support::Unavailable
         }
-    } else {
+    } else if xdg_mime().is_some() {
         Support::Direct
+    } else {
+        // Without xdg-utils there is no standard way to set defaults.
+        Support::Unavailable
     }
+}
+
+/// Whether [`support`] is `Unavailable` only because xdg-utils is
+/// missing (Linux and other freedesktop systems), so the window can say
+/// what to install.
+pub fn needs_xdg_utils(exe: &Path) -> bool {
+    !cfg!(any(windows, target_os = "macos"))
+        && !crate::STORE
+        && crate::settings::portable_root_for(exe).is_none()
+        && xdg_mime().is_none()
+}
+
+/// Folders searched for `xdg-mime`, in order (G6: by full path, not
+/// through `PATH`).
+pub const XDG_MIME_DIRS: [&str; 2] = ["/usr/bin", "/usr/local/bin"];
+
+/// Full path of `xdg-mime` (freedesktop systems), `None` when xdg-utils
+/// is not installed in [`XDG_MIME_DIRS`].
+pub fn xdg_mime() -> Option<PathBuf> {
+    xdg_mime_in(XDG_MIME_DIRS.iter().map(Path::new))
+}
+
+/// The first `xdg-mime` file in `dirs`.
+pub fn xdg_mime_in<'a>(dirs: impl IntoIterator<Item = &'a Path>) -> Option<PathBuf> {
+    tool_in("xdg-mime", dirs)
+}
+
+/// The first file called `name` in `dirs` (programs by full path, G6).
+pub fn tool_in<'a>(name: &str, dirs: impl IntoIterator<Item = &'a Path>) -> Option<PathBuf> {
+    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
 /// The running executable, canonical and without Windows' `\\?\`.
@@ -272,8 +307,9 @@ pub fn apply(exe: &Path, groups: &[Group]) -> std::io::Result<Applied> {
             Ok(Applied::Set)
         }
         Support::Direct => {
+            let xdg_mime = xdg_mime().ok_or_else(|| std::io::Error::other("xdg-mime not found"))?;
             shellreg::register_freedesktop(exe, None)?;
-            let status = std::process::Command::new("xdg-mime")
+            let status = std::process::Command::new(xdg_mime)
                 .args(xdg_mime_args(groups))
                 .stdout(std::process::Stdio::null())
                 .stderr(std::process::Stdio::null())
@@ -301,7 +337,8 @@ pub fn xdg_mime_args(groups: &[Group]) -> Vec<String> {
 
 /// Whether Text³ is already the default for the group's main type.
 /// `None` when the platform does not say (Windows) or for a copy that
-/// cannot change defaults.
+/// cannot change defaults. Starts `xdg-mime` on Linux: call it off the
+/// UI thread ([`current_defaults`]).
 pub fn is_default(exe: &Path, group: Group) -> Option<bool> {
     if support(exe) != Support::Direct {
         return None;
@@ -310,13 +347,19 @@ pub fn is_default(exe: &Path, group: Group) -> Option<bool> {
         let id = text3_platform::default_editor(group.utis()[0]);
         Some(id.is_some_and(|id| id.eq_ignore_ascii_case(MAC_BUNDLE_ID)))
     } else {
-        let out = std::process::Command::new("xdg-mime")
+        let out = std::process::Command::new(xdg_mime()?)
             .args(["query", "default", group.mime_types()[0]])
+            .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .output()
             .ok()?;
         Some(String::from_utf8_lossy(&out.stdout).trim() == shellreg::DESKTOP_FILE)
     }
+}
+
+/// [`is_default`] for every group, in [`Group::ALL`] order.
+pub fn current_defaults(exe: &Path) -> [Option<bool>; 5] {
+    Group::ALL.map(|g| is_default(exe, g))
 }
 
 /// Windows Settings › Default apps, on Text³'s page (Windows 11; Windows
@@ -561,7 +604,37 @@ mod tests {
         } else if cfg!(windows) {
             assert_eq!(support(loose), Support::SystemSettings);
         } else {
-            assert_eq!(support(loose), Support::Direct);
+            // Only where xdg-utils is installed (#319).
+            let want = if xdg_mime().is_some() {
+                Support::Direct
+            } else {
+                Support::Unavailable
+            };
+            assert_eq!(support(loose), want);
+        }
+    }
+
+    /// xdg-mime by full path: /usr/bin first, then /usr/local/bin, never
+    /// a bare name looked up on PATH (#319).
+    #[test]
+    fn xdg_mime_by_full_path() {
+        let d = tempfile::tempdir().unwrap();
+        let (usr, local) = (d.path().join("usr-bin"), d.path().join("local-bin"));
+        std::fs::create_dir_all(&usr).unwrap();
+        std::fs::create_dir_all(&local).unwrap();
+        let dirs = || [usr.as_path(), local.as_path()];
+        assert_eq!(xdg_mime_in(dirs()), None, "absent: unavailable");
+        std::fs::write(local.join("xdg-mime"), "").unwrap();
+        assert_eq!(xdg_mime_in(dirs()), Some(local.join("xdg-mime")));
+        std::fs::write(usr.join("xdg-mime"), "").unwrap();
+        assert_eq!(xdg_mime_in(dirs()), Some(usr.join("xdg-mime")), "order");
+        // A folder of that name is not the program.
+        let other = d.path().join("other");
+        std::fs::create_dir_all(other.join("xdg-mime")).unwrap();
+        assert_eq!(xdg_mime_in([other.as_path()]), None);
+        assert_eq!(XDG_MIME_DIRS, ["/usr/bin", "/usr/local/bin"]);
+        if let Some(p) = xdg_mime() {
+            assert!(p.is_absolute());
         }
     }
 }
