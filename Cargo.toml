@@ -33,9 +33,11 @@ todo = "warn"
 unwrap_used = "warn"
 
 [profile.release]
-# Size (#310, D37): whole-program LTO and size optimization cut the
-# binary by about a fifth. Code on the start-up, typing, find and
-# highlighting paths stays at opt-level 3 (overrides below).
+# Size (#310, D37): whole-program ("fat") LTO, and dependencies
+# optimized for size except those on the hot paths (below). Text³'s
+# application crate stays at opt-level 3: the link-time optimization runs
+# at its level, and at "s" or "z" it stops vectorizing loops everywhere
+# (Windows-1252 decoding 11x slower, highlighting +10 %).
 lto = "fat"
 codegen-units = 1
 # Symbol table out of shipped binaries (D35): 12 % smaller (Linux 59.9 →
@@ -43,10 +45,11 @@ codegen-units = 1
 # build with `--profile profiling`.
 strip = "symbols"
 
-# Hot paths keep full optimization (#310): the text buffer, find and log
-# filter (regex, memchr), encodings, syntax highlighting (the Tree-sitter
-# runtime is C; its build script compiles with this level too) and egui's
-# layout and tessellation.
+# Every dependency at "z" (smallest), then opt-level 3 again for the hot
+# paths (#310): the text buffer, find and log filter (regex, memchr),
+# encodings, syntax highlighting (the Tree-sitter runtime and grammars are
+# C; their build scripts compile with this level too) and egui's layout
+# and tessellation. Text³'s crates off those paths go to "z" too.
 [profile.release.package]
 "*".opt-level = "z"
 text3-markdown.opt-level = "z"
@@ -68,6 +71,22 @@ egui.opt-level = 3
 epaint.opt-level = 3
 emath.opt-level = 3
 hashbrown.opt-level = 3
+# Start-up: egui's text shaping and glyph rasterization (the first frame
+# rasterizes every glyph it shows), the Fluent locales, the window icon.
+harfrust.opt-level = 3
+skrifa.opt-level = 3
+read-fonts.opt-level = 3
+font-types.opt-level = 3
+vello_cpu.opt-level = 3
+vello_common.opt-level = 3
+glifo.opt-level = 3
+fearless_simd.opt-level = 3
+fluent-bundle.opt-level = 3
+fluent-syntax.opt-level = 3
+png.opt-level = 3
+fdeflate.opt-level = 3
+miniz_oxide.opt-level = 3
+crc32fast.opt-level = 3
 # Grammar lexers (C, compiled by each crate's build script; their parse
 # tables are data and do not change with the level).
 tree-sitter-rust.opt-level = 3
