@@ -7,8 +7,8 @@
 //!   managers offer "Open With Text³".
 //! - Windows: per-user registry keys (HKCU) for "Edit with Text³" in the
 //!   Explorer context menu of every file and an "Open with" entry, written
-//!   with `reg.exe`, plus the ProgID and capabilities that list Text³ in
-//!   Settings › Default apps ([`crate::defaults::windows_reg_commands`]).
+//!   through the registry API, plus the ProgID and capabilities that list
+//!   Text³ in Settings › Default apps ([`crate::defaults::windows_reg_commands`]).
 //! - Both `--register` and `--unregister` also remove what earlier
 //!   versions registered under the previous name, so no stale entry
 //!   pointing at a removed program is left behind.
@@ -183,7 +183,7 @@ pub const LEGACY_WINDOWS_KEYS: [&str; 2] = [
     r"HKCU\Software\Classes\Applications\sanain.exe",
 ];
 
-/// `reg.exe` argument lists that register (`true`) or remove the Windows
+/// `reg.exe`-style argument lists ([`reg_op`]) that register (`true`) or remove the Windows
 /// per-user keys for `exe`. Both also delete the earlier versions' keys.
 pub fn windows_reg_commands(exe: &Path, register: bool) -> Vec<Vec<String>> {
     let exe = exe.to_string_lossy().into_owned();
@@ -229,39 +229,119 @@ pub fn windows_reg_commands(exe: &Path, register: bool) -> Vec<Vec<String>> {
     }
 }
 
-/// `reg.exe` in System32 by its full path. A bare `reg` would be looked up
-/// in the folder of the running `text3.exe` first, where a downloaded
-/// `reg.exe` could be waiting (Notepad++ CVE-2025-49144 class). There is
-/// deliberately no fallback to the bare name.
-fn reg_exe() -> std::io::Result<PathBuf> {
-    text3_platform::system_program("reg.exe", text3_platform::SystemDir::System)
-        .ok_or_else(|| std::io::Error::other("the Windows system folder was not found"))
+/// One registry change, read from a `reg.exe`-style argument list of
+/// [`windows_reg_commands`] (the lists stay plain data the tests read).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RegOp<'a> {
+    /// `add KEY (/ve | /v NAME) [/t REG_NONE] [/d DATA] /f`.
+    Set {
+        key: &'a str,
+        name: Option<&'a str>,
+        value: text3_platform::registry::Value<'a>,
+    },
+    /// `delete KEY /f`: the key and everything under it.
+    DeleteKey(&'a str),
+    /// `delete KEY /v NAME /f`.
+    DeleteValue { key: &'a str, name: &'a str },
 }
 
-/// Run the Windows registration commands. Removing keys that do not exist
-/// is not an error (deletions are best effort, additions must succeed).
-pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
-    let reg = reg_exe()?;
-    for args in windows_reg_commands(exe, register) {
-        let mut cmd = std::process::Command::new(&reg);
-        cmd.args(&args)
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null());
-        // reg.exe is a console program: started from text3.exe (no
-        // console of its own) each run opened a console window, one per
-        // key, so installing flashed over a hundred windows (#314).
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
+/// The change an argument list describes, with the key relative to
+/// `HKEY_CURRENT_USER`; `None` for anything outside the small form
+/// [`windows_reg_commands`] produces or a key not under `HKCU\`.
+pub fn reg_op(args: &[String]) -> Option<RegOp<'_>> {
+    use text3_platform::registry::Value;
+    let key = args.get(1)?.strip_prefix(r"HKCU\")?;
+    if key.trim_matches('\\').is_empty() {
+        return None;
+    }
+    let (mut name, mut default, mut none, mut data) = (None, false, false, None);
+    let mut rest = args.get(2..)?.iter();
+    while let Some(flag) = rest.next() {
+        match flag.as_str() {
+            "/ve" => default = true,
+            "/v" => name = Some(rest.next()?.as_str()),
+            "/t" if rest.next()? == "REG_NONE" => none = true,
+            "/d" => data = Some(rest.next()?.as_str()),
+            "/f" => {}
+            _ => return None,
         }
-        let status = cmd.status()?;
-        if args[0] == "add" && !status.success() {
-            return Err(std::io::Error::other(format!(
-                "reg {} failed",
-                args.join(" ")
-            )));
+    }
+    if default && name.is_some() {
+        return None;
+    }
+    match args[0].as_str() {
+        "add" if default || name.is_some() => Some(RegOp::Set {
+            key,
+            name,
+            value: match (none, data) {
+                (true, None) => Value::None,
+                (false, d) => Value::String(d.unwrap_or("")),
+                (true, Some(_)) => return None,
+            },
+        }),
+        "delete" if !default && !none && data.is_none() => Some(match name {
+            Some(name) => RegOp::DeleteValue { key, name },
+            None => RegOp::DeleteKey(key),
+        }),
+        _ => None,
+    }
+}
+
+/// The key's folder under which another program's `Applications\<name>`
+/// entry may live; see [`foreign_app_key`].
+const APPLICATIONS: &str = r"Software\Classes\Applications\";
+
+/// Whether `--unregister` must leave `key` alone: an `Applications\<exe
+/// name>` key that Text³ did not write (its FriendlyAppName is not
+/// "Text³", e.g. another program also called `text3.exe`). The earlier
+/// versions' keys are always removed.
+pub fn foreign_app_key(key: &str, friendly_name: Option<&str>) -> bool {
+    key.starts_with(APPLICATIONS)
+        && !LEGACY_WINDOWS_KEYS
+            .iter()
+            .any(|l| l.strip_prefix(r"HKCU\") == Some(key))
+        && friendly_name != Some("Text³")
+}
+
+/// Apply the Windows registration through the registry API: no process
+/// per key (#314: about fifty `reg.exe` runs before, so registering is
+/// about 20 times faster). Deletions are best effort (a missing key is
+/// normal); additions must succeed. Registering refuses an executable
+/// path that is not valid Unicode rather than writing a mangled one.
+pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
+    use text3_platform::registry;
+    if register && exe.to_str().is_none() {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            format!("the program path is not valid Unicode: {}", exe.display()),
+        ));
+    }
+    let cmds = windows_reg_commands(exe, register);
+    // Read every change first, so a malformed list changes nothing.
+    let ops = cmds
+        .iter()
+        .map(|args| {
+            reg_op(args).ok_or_else(|| std::io::Error::other(format!("reg {}", args.join(" "))))
+        })
+        .collect::<std::io::Result<Vec<_>>>()?;
+    for op in ops {
+        match op {
+            RegOp::Set { key, name, value } => registry::set(key, name, value)
+                .map_err(|e| std::io::Error::new(e.kind(), format!(r"HKCU\{key}: {e}")))?,
+            RegOp::DeleteKey(key) => {
+                if key.starts_with(APPLICATIONS) {
+                    let friendly = registry::get_string(key, Some("FriendlyAppName"))
+                        .ok()
+                        .flatten();
+                    if foreign_app_key(key, friendly.as_deref()) {
+                        continue;
+                    }
+                }
+                let _ = registry::delete_key(key);
+            }
+            RegOp::DeleteValue { key, name } => {
+                let _ = registry::delete_value(key, name);
+            }
         }
     }
     Ok(())
@@ -392,29 +472,176 @@ mod tests {
         );
     }
 
+    /// Every command of both lists is a change `windows_apply` can make,
+    /// and the names users read keep their "³".
+    #[test]
+    fn every_command_is_a_registry_change() {
+        use text3_platform::registry::Value;
+        let exe = Path::new(r"C:\Apps\Text3\text3.exe");
+        let add = windows_reg_commands(exe, true);
+        let ops: Vec<_> = add
+            .iter()
+            .map(|c| reg_op(c).unwrap_or_else(|| panic!("{c:?}")))
+            .collect();
+        // The Applications key is named after the file (on Unix the whole
+        // Windows path is one file name, so match by the value name).
+        assert!(ops.iter().any(|o| matches!(o, RegOp::Set {
+            key,
+            name: Some("FriendlyAppName"),
+            value: Value::String("Text³"),
+        } if key.starts_with(r"Software\Classes\Applications\")
+            && key.ends_with("text3.exe"))));
+        assert!(ops.contains(&RegOp::Set {
+            key: r"Software\Classes\*\shell\Text3",
+            name: None,
+            value: Value::String("Edit with Text³"),
+        }));
+        assert!(ops.contains(&RegOp::Set {
+            key: crate::defaults::WINDOWS_CAPABILITIES,
+            name: Some("ApplicationName"),
+            value: Value::String("Text³"),
+        }));
+        assert!(ops.contains(&RegOp::Set {
+            key: r"Software\Classes\.txt\OpenWithProgids",
+            name: Some(crate::defaults::WINDOWS_PROGID),
+            value: Value::None,
+        }));
+        assert!(ops.contains(&RegOp::DeleteKey(r"Software\Classes\*\shell\Sanain")));
+        let undo = windows_reg_commands(exe, false);
+        let undo: Vec<_> = undo.iter().map(|c| reg_op(c).unwrap()).collect();
+        assert!(undo.iter().all(|o| !matches!(o, RegOp::Set { .. })));
+        assert!(undo.contains(&RegOp::DeleteValue {
+            key: r"Software\RegisteredApplications",
+            name: crate::defaults::WINDOWS_REGISTERED_NAME,
+        }));
+    }
+
+    #[test]
+    fn reg_op_rejects_other_forms() {
+        let v = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        for bad in [
+            v(&["add", r"HKLM\Software\X", "/ve", "/d", "x", "/f"]),
+            v(&["add", r"HKCU\", "/ve", "/d", "x", "/f"]),
+            v(&["delete", r"HKCU\"]),
+            v(&["add", r"HKCU\Software\X", "/f"]),
+            v(&["add", r"HKCU\Software\X", "/ve", "/v", "n", "/f"]),
+            v(&[
+                "add",
+                r"HKCU\Software\X",
+                "/v",
+                "n",
+                "/t",
+                "REG_DWORD",
+                "/d",
+                "1",
+            ]),
+            v(&["add", r"HKCU\Software\X", "/v"]),
+            v(&["delete", r"HKCU\Software\X", "/ve"]),
+            v(&["query", r"HKCU\Software\X"]),
+            v(&["delete"]),
+        ] {
+            assert_eq!(reg_op(&bad), None, "{bad:?}");
+        }
+    }
+
+    /// No program is started to register (#314): the apply path goes
+    /// through the registry API only.
+    #[test]
+    fn windows_apply_starts_no_process() {
+        let src = include_str!("shellreg.rs");
+        let start = src.find("pub fn reg_op(").unwrap();
+        let end = src.find("#[cfg(test)]").unwrap();
+        let body = &src[start..end];
+        assert!(body.contains("pub fn windows_apply("));
+        for needle in ["Command", "process::", "spawn", "reg_exe"] {
+            assert!(!body.contains(needle), "{needle} in the apply path");
+        }
+    }
+
     /// Writes real per-user keys, so only on CI runners (throwaway VMs).
+    /// Reads them back through the API: "Text³" arrives intact.
     #[cfg(windows)]
     #[test]
     fn windows_registry_round_trip_on_ci() {
+        use text3_platform::registry;
         if std::env::var_os("CI").is_none() {
             return;
         }
         let exe = Path::new(r"C:\Temp\text3-test\text3.exe");
         windows_apply(exe, true).unwrap();
-        let out = std::process::Command::new(reg_exe().unwrap())
-            .args([
-                "query",
-                r"HKCU\Software\Classes\*\shell\Text3\command",
-                "/ve",
-            ])
-            .output()
-            .unwrap();
-        assert!(String::from_utf8_lossy(&out.stdout).contains(r"C:\Temp\text3-test\text3.exe"));
+        let get = |k: &str, n: Option<&str>| registry::get_string(k, n).unwrap();
+        assert_eq!(
+            get(r"Software\Classes\*\shell\Text3\command", None).as_deref(),
+            Some(r#""C:\Temp\text3-test\text3.exe" "%1""#)
+        );
+        assert_eq!(
+            get(
+                r"Software\Classes\Applications\text3.exe",
+                Some("FriendlyAppName")
+            )
+            .as_deref(),
+            Some("Text³")
+        );
+        assert_eq!(
+            get(
+                crate::defaults::WINDOWS_CAPABILITIES,
+                Some("ApplicationName")
+            )
+            .as_deref(),
+            Some("Text³")
+        );
+        assert_eq!(
+            get(r"Software\Classes\*\shell\Text3", None).as_deref(),
+            Some("Edit with Text³")
+        );
+        assert!(registry::key_exists(r"Software\Classes\.txt\OpenWithProgids").unwrap());
         windows_apply(exe, false).unwrap();
-        let gone = std::process::Command::new(reg_exe().unwrap())
-            .args(["query", r"HKCU\Software\Classes\*\shell\Text3"])
-            .status()
-            .unwrap();
-        assert!(!gone.success());
+        assert!(!registry::key_exists(r"Software\Classes\*\shell\Text3").unwrap());
+        assert!(!registry::key_exists(r"Software\Classes\Applications\text3.exe").unwrap());
+        assert!(!registry::key_exists(r"Software\Text3").unwrap());
+        assert_eq!(
+            get(
+                r"Software\RegisteredApplications",
+                Some(crate::defaults::WINDOWS_REGISTERED_NAME)
+            ),
+            None
+        );
+        // Unregistering twice is fine: deletions are best effort.
+        windows_apply(exe, false).unwrap();
+        // Another program's Applications\text3.exe stays.
+        let other = r"Software\Classes\Applications\text3.exe";
+        registry::set(
+            other,
+            Some("FriendlyAppName"),
+            registry::Value::String("Other"),
+        )
+        .unwrap();
+        windows_apply(exe, false).unwrap();
+        assert!(registry::key_exists(other).unwrap());
+        registry::delete_key(other).unwrap();
+    }
+
+    #[test]
+    fn unregister_keeps_other_programs_applications_key() {
+        let key = r"Software\Classes\Applications\text3.exe";
+        assert!(!foreign_app_key(key, Some("Text³")));
+        assert!(foreign_app_key(key, Some("Other editor")));
+        assert!(foreign_app_key(key, None));
+        // The earlier versions' key goes whatever it says.
+        assert!(!foreign_app_key(
+            r"Software\Classes\Applications\sanain.exe",
+            Some("Sanain")
+        ));
+        assert!(!foreign_app_key(r"Software\Classes\*\shell\Text3", None));
+    }
+
+    /// A path that is not Unicode is refused before anything is written.
+    #[cfg(unix)]
+    #[test]
+    fn register_refuses_a_non_unicode_path() {
+        use std::os::unix::ffi::OsStrExt;
+        let exe = Path::new(std::ffi::OsStr::from_bytes(b"/opt/t\xffx/text3.exe"));
+        let e = windows_apply(exe, true).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidInput);
     }
 }
