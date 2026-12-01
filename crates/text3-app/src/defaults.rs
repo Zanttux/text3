@@ -388,7 +388,7 @@ pub fn all_extensions() -> impl Iterator<Item = &'static str> {
         .flat_map(|g| g.extensions().iter().copied())
 }
 
-/// `reg.exe` argument lists that declare (`register`) or remove Text³ as
+/// `reg.exe`-style argument lists ([`shellreg::reg_op`]) that declare (`register`) or remove Text³ as
 /// a capable handler: the ProgID, an `OpenWithProgids` entry per
 /// extension, the capabilities and the `RegisteredApplications` entry.
 /// Never touches `UserChoice`, so no default changes without the user.
