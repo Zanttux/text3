@@ -600,6 +600,7 @@ default-apps-body-windows = Windowsissa valitset oletussovellukset itse: Text³ 
 default-apps-unavailable = Tämä Text³-kopio ei voi muuttaa oletussovelluksia: se on siirrettävä kopio, tai macOS:ssä sitä ei käynnistetty Text³.app-sovelluksesta.
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = Text³ ei voi muuttaa oletussovelluksia: xdg-mime-ohjelma puuttuu. Asenna xdg-utils-paketti ja avaa tämä ikkuna sitten uudelleen.
+default-apps-stopped = Taustatehtävä pysähtyi.
 default-apps-plain = Tekstitiedostot ja lokit
 default-apps-markdown = Markdown
 default-apps-code = Lähdekoodi ja skriptit

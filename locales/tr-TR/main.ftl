@@ -597,6 +597,7 @@ default-apps-body-windows = Windows'ta varsayılan uygulamaları kendiniz seçer
 default-apps-unavailable = Text³ uygulamasının bu kopyası varsayılan uygulamaları değiştiremez: taşınabilir bir kopyadır veya macOS'ta Text³.app üzerinden başlatılmamıştır.
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = Text³ varsayılan uygulamaları değiştiremiyor: xdg-mime programı eksik. xdg-utils paketini yükleyin, ardından bu pencereyi yeniden açın.
+default-apps-stopped = Arka plan görevi durdu.
 default-apps-plain = Metin ve günlükler
 default-apps-markdown = Markdown
 default-apps-code = Kaynak kod ve betikler

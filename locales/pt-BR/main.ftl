@@ -621,6 +621,7 @@ default-apps-body-windows = No Windows, você mesmo escolhe os apps padrão: o T
 default-apps-unavailable = Esta cópia do Text³ não pode alterar os apps padrão: é uma cópia portátil ou, no macOS, não foi iniciada pelo Text³.app.
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = O Text³ não pode alterar os apps padrão: o programa xdg-mime não está instalado. Instale o pacote xdg-utils e abra esta janela novamente.
+default-apps-stopped = A tarefa em segundo plano parou.
 default-apps-plain = Texto e logs
 default-apps-markdown = Markdown
 default-apps-code = Código-fonte e scripts

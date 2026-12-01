@@ -148,7 +148,7 @@ impl Shell {
                 // status stays unknown; an apply must not fail silently.
                 state.pending = None;
                 if std::mem::take(&mut state.applying) {
-                    let reason = "the background task stopped".to_owned();
+                    let reason = self.t("default-apps-stopped", &[]);
                     state.outcome = Some((
                         self.t("default-apps-failed", &[("reason", reason.into())]),
                         true,
@@ -540,6 +540,8 @@ mod tests {
         let s = h.shell.default_apps.as_ref().unwrap();
         assert!(s.pending.is_none() && !s.applying);
         assert!(matches!(s.outcome, Some((_, true))), "{:?}", s.outcome);
+        let stopped = h.shell.t("default-apps-stopped", &[]);
+        assert!(s.outcome.as_ref().unwrap().0.contains(&stopped));
     }
 
     /// A status query waits for a running apply, even one started from a

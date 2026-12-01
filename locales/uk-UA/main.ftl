@@ -647,6 +647,7 @@ default-apps-body-windows = У Windows застосунки за замовчу�
 default-apps-unavailable = Ця копія Text³ не може змінювати застосунки за замовчуванням: це портативна копія або в macOS її запущено не з Text³.app.
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = Text³ не може змінити типові програми: відсутня програма xdg-mime. Установіть пакет xdg-utils і знову відкрийте це вікно.
+default-apps-stopped = Фонове завдання зупинилося.
 default-apps-plain = Текст і журнали
 default-apps-markdown = Markdown
 default-apps-code = Вихідний код і скрипти

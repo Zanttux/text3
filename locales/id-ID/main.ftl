@@ -573,6 +573,7 @@ default-apps-body-windows = Di Windows Anda memilih aplikasi default sendiri: Te
 default-apps-unavailable = Salinan Text³ ini tidak dapat mengubah aplikasi default: ini adalah salinan portabel, atau di macOS tidak dijalankan dari Text³.app.
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = Text³ tidak dapat mengubah aplikasi default: program xdg-mime tidak ada. Pasang paket xdg-utils, lalu buka jendela ini lagi.
+default-apps-stopped = Tugas latar belakang berhenti.
 default-apps-plain = Teks dan log
 default-apps-markdown = Markdown
 default-apps-code = Kode sumber dan skrip

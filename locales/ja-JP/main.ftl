@@ -573,6 +573,7 @@ default-apps-body-windows = Windows では既定のアプリをご自身で選�
 default-apps-unavailable = この Text³ は既定のアプリを変更できません。ポータブル版であるか、macOS で Text³.app から起動されていません。
 # Do not translate xdg-mime and xdg-utils (program and package names).
 default-apps-unavailable-xdg = Text³ は既定のアプリを変更できません: xdg-mime プログラムがありません。xdg-utils パッケージをインストールしてから、このウィンドウをもう一度開いてください。
+default-apps-stopped = バックグラウンドのタスクが停止しました。
 default-apps-plain = テキストとログ
 default-apps-markdown = Markdown
 default-apps-code = ソースコードとスクリプト
