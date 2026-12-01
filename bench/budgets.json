@@ -1,5 +1,5 @@
 {
-  "_comment": "Download size budgets in bytes (docs/QUALITY_GATES.md G2, #179). Raising one needs a decision in the pull request. Sizes 2026-12-01 after #310 (D37): downloads 10.2-13.4 MB, binaries 39.9 (macOS), 45.7 (Windows), 48.5 MB (Linux x86-64); the limits keep about 10 % headroom.",
+  "_comment": "Download size budgets in bytes (docs/QUALITY_GATES.md G2, #179). Raising one needs a decision in the pull request. Sizes 2026-12-01 after #310 (D39): downloads 10.3-13.5 MB, binaries 40.5 (macOS), 45.6 (Windows), 48.4 MB (Linux x86-64); the limits keep about 10 % headroom.",
   "download_max_bytes": 15000000,
   "unpacked_binary_max_bytes": 53000000,
   "workloads": {

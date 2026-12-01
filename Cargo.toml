@@ -33,7 +33,7 @@ todo = "warn"
 unwrap_used = "warn"
 
 [profile.release]
-# Size (#310, D37): whole-program ("fat") LTO, and dependencies
+# Size (#310, D39): whole-program ("fat") LTO, and dependencies
 # optimized for size except those on the hot paths (below). Text³'s
 # application crate stays at opt-level 3: the link-time optimization runs
 # at its level, and at "s" or "z" it stops vectorizing loops everywhere
