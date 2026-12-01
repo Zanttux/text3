@@ -102,11 +102,12 @@ def fresh_profile(path, editor_font=None):
     shutil.rmtree(path, ignore_errors=True)
     (path / "config").mkdir(parents=True)
     (path / "data").mkdir(parents=True)
+    # Settings format: crates/text3-app/src/settings.rs. A plain start: the
+    # first-start questions are answered, so no Set Up window is measured.
+    settings = "text3-settings 1\ndefault_apps_asked=true\nupdates_asked=true\n"
     if editor_font:
-        # Settings format: crates/text3-app/src/settings.rs.
-        (path / "config" / "settings").write_text(
-            f"text3-settings 1\neditor_font={editor_font}\n"
-        )
+        settings += f"editor_font={editor_font}\n"
+    (path / "config" / "settings").write_text(settings)
 
 
 def launch(binary, args, profile, scratch, timeout):

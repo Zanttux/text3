@@ -31,9 +31,10 @@ in THIRD_PARTY_NOTICES with their licences.
 - **Approvers:** the maintainer only. Signing secrets live in the
   GitHub environment `signing`, which deploys only from `main` and `v*`
   tags, and only the maintainer can change them. Nightly pre-releases are
-  signed automatically from `main` after each merged pull request (owner
-  decision D23); versioned releases (`v*` tags) need the maintainer's
-  approval.
+  built automatically from `main` after each merged pull request (owner
+  decision D23): today only their macOS package is signed and notarized;
+  signing the Windows nightly is planned (#174), and Linux packages are
+  unsigned. Versioned releases (`v*` tags) need the maintainer's approval.
 
 Signing keys are never stored in the repository or printed in logs.
 
@@ -41,5 +42,7 @@ Signing keys are never stored in the repository or printed in logs.
 Text³ does not send any information to other networked systems unless the
 user asks it to: "Check for Updates", or the daily update check, which is
 off by default, each send one HTTPS request to api.github.com for the
-latest release. Links the user clicks open in their browser only after a
+latest release, or for the `nightly` pre-release when the user chooses
+Nightly builds (D38). Text³ does not download or install updates by
+itself. Links the user clicks open in their browser only after a
 confirmation. Details: [PRIVACY.md](../PRIVACY.md).

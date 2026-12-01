@@ -17,6 +17,35 @@ pub const FONT_SIZE_MIN: f32 = 8.0;
 pub const FONT_SIZE_MAX: f32 = 40.0;
 pub const FONT_SIZE_DEFAULT: f32 = 14.0;
 
+/// Which builds the update check looks for (#295, D38).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum UpdateChannel {
+    /// No automatic check (the default: no network use without the
+    /// user's choice).
+    #[default]
+    Off,
+    /// Versioned releases (`v*` tags).
+    Stable,
+    /// The rolling `nightly` pre-release, built from every push to main.
+    Nightly,
+}
+
+impl UpdateChannel {
+    pub const ALL: [UpdateChannel; 3] = [Self::Off, Self::Stable, Self::Nightly];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Stable => "stable",
+            Self::Nightly => "nightly",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|c| c.id() == id)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeChoice {
     System,
@@ -130,9 +159,10 @@ pub struct Settings {
     /// UI language as a BCP 47 tag; `None` follows the system.
     pub locale: Option<String>,
     pub keymap: crate::keymap::Keymap,
-    /// Check GitHub for a newer release once a day (off by default: no
-    /// network use without the user's choice).
-    pub check_updates: bool,
+    /// Check GitHub once a day for a newer build on this channel (off by
+    /// default: no network use without the user's choice). Earlier
+    /// versions' `check_updates=true` reads as [`UpdateChannel::Stable`].
+    pub update_channel: UpdateChannel,
     /// Unix time of the last automatic update check.
     pub last_update_check: u64,
     /// Keep a local copy of each saved version (docs/PRIVACY).
@@ -150,6 +180,10 @@ pub struct Settings {
     /// The first-start offer to become the default app was answered
     /// (or `--default-apps` was run), so it is not shown again (#164).
     pub default_apps_asked: bool,
+    /// The first-start question about update checks was answered (#295);
+    /// separate from `default_apps_asked`, so people who answered the
+    /// default-apps offer before it existed see it once.
+    pub updates_asked: bool,
     /// The project folder: the folder sidebar's, Find in Folder's and
     /// Go to Anything's (roadmap: folder sidebar).
     pub project_folder: Option<PathBuf>,
@@ -171,7 +205,7 @@ impl Default for Settings {
             hot_exit: true,
             locale: None,
             keymap: crate::keymap::Keymap::default(),
-            check_updates: false,
+            update_channel: UpdateChannel::Off,
             last_update_check: 0,
             local_history: true,
             word_wrap: true,
@@ -180,6 +214,7 @@ impl Default for Settings {
             color_theme: None,
             show_counts: true,
             default_apps_asked: false,
+            updates_asked: false,
             project_folder: None,
             sidebar_open: false,
             spelling_language: None,
@@ -227,8 +262,10 @@ impl Settings {
             out.push_str(&format!("locale={l}\n"));
         }
         out.push_str(&format!(
-            "check_updates={}\nlast_update_check={}\nlocal_history={}\nword_wrap={}\nhot_exit={}\nshow_counts={}\ndefault_apps_asked={}\n",
-            self.check_updates,
+            "update_channel={}\ncheck_updates={}\nlast_update_check={}\nlocal_history={}\nword_wrap={}\nhot_exit={}\nshow_counts={}\ndefault_apps_asked={}\n",
+            self.update_channel.id(),
+            // Still written for earlier versions reading this file.
+            self.update_channel != UpdateChannel::Off,
             self.last_update_check,
             self.local_history,
             self.word_wrap,
@@ -236,6 +273,9 @@ impl Settings {
             self.show_counts,
             self.default_apps_asked
         ));
+        if self.updates_asked {
+            out.push_str("updates_asked=true\n");
+        }
         if self.minimap {
             out.push_str("minimap=true\n");
         }
@@ -268,6 +308,10 @@ impl Settings {
             return None;
         }
         let mut s = Settings::default();
+        // `update_channel` wins over the earlier `check_updates`, in
+        // whichever order they appear.
+        let mut channel = None;
+        let mut check_updates = false;
         for line in lines {
             let Some((k, v)) = line.split_once('=') else {
                 continue;
@@ -298,7 +342,8 @@ impl Settings {
                     }
                 }
                 "locale" if !v.is_empty() && v.len() <= 35 => s.locale = Some(v.to_owned()),
-                "check_updates" => s.check_updates = v.parse().unwrap_or(false),
+                "update_channel" => channel = UpdateChannel::from_id(v).or(channel),
+                "check_updates" => check_updates = v.parse().unwrap_or(false),
                 "last_update_check" => s.last_update_check = v.parse().unwrap_or(0),
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
@@ -306,6 +351,7 @@ impl Settings {
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
+                "updates_asked" => s.updates_asked = v.parse().unwrap_or(false),
                 "editor_font" if !v.is_empty() && v.len() <= 200 => {
                     s.editor_font = Some(v.to_owned())
                 }
@@ -324,6 +370,11 @@ impl Settings {
                 }
             }
         }
+        s.update_channel = channel.unwrap_or(if check_updates {
+            UpdateChannel::Stable
+        } else {
+            UpdateChannel::Off
+        });
         Some(s)
     }
 
@@ -472,7 +523,7 @@ mod tests {
                 k.read_line("key.file.save", "Mod+Alt+S");
                 k
             },
-            check_updates: true,
+            update_channel: UpdateChannel::Nightly,
             last_update_check: 1_764_000_000,
             local_history: false,
             word_wrap: false,
@@ -481,6 +532,7 @@ mod tests {
             color_theme: Some("nord".into()),
             show_counts: false,
             default_apps_asked: true,
+            updates_asked: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
             spelling_language: Some("en_GB".into()),
@@ -513,6 +565,49 @@ mod tests {
                 .font_size,
             FONT_SIZE_MAX
         );
+    }
+
+    /// Earlier versions' check box becomes the Stable channel (#295); the
+    /// new key wins, and earlier versions still read their own key.
+    #[test]
+    fn update_check_setting_migrates_to_a_channel() {
+        let read = |t: &str| Settings::decode(&format!("text3-settings 1\n{t}")).unwrap();
+        assert_eq!(read("").update_channel, UpdateChannel::Off);
+        assert_eq!(
+            read("check_updates=true\n").update_channel,
+            UpdateChannel::Stable
+        );
+        assert_eq!(
+            read("check_updates=false\n").update_channel,
+            UpdateChannel::Off
+        );
+        for t in [
+            "check_updates=true\nupdate_channel=nightly\n",
+            "update_channel=nightly\ncheck_updates=true\n",
+        ] {
+            assert_eq!(read(t).update_channel, UpdateChannel::Nightly, "{t}");
+        }
+        assert_eq!(
+            read("check_updates=true\nupdate_channel=off\n").update_channel,
+            UpdateChannel::Off
+        );
+        assert_eq!(
+            read("check_updates=true\nupdate_channel=weekly\n").update_channel,
+            UpdateChannel::Stable,
+            "an unknown channel falls back"
+        );
+        let on = Settings {
+            update_channel: UpdateChannel::Nightly,
+            ..Settings::default()
+        };
+        assert!(on.encode().contains("\ncheck_updates=true\n"));
+        assert!(
+            Settings::default()
+                .encode()
+                .contains("\ncheck_updates=false\n")
+        );
+        assert!(!read("").updates_asked);
+        assert!(read("updates_asked=true\n").updates_asked);
     }
 
     #[test]

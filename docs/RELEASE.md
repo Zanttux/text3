@@ -62,8 +62,9 @@ docs/APP_STORE.md); a manual run of the workflow only validates it.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.
-Updates: Text³ can check GitHub for a newer release (manual, or once a
-day if the user opts in) and links to the release page. It never
+Updates: Text³ can check GitHub for a newer release, or with the Nightly
+builds channel for a newer `nightly` (manual, or once a day if the user
+opts in; D38) and links to the release page. It never
 downloads or installs anything itself. Automatic installation waits for
 signed releases, a signed update manifest, rollback and a threat model;
 those need signing keys and owner approval (docs/AUTONOMY.md).
