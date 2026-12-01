@@ -481,6 +481,8 @@ pub struct Shell {
     /// (building it takes about 12 ms); until then no in-window menu bar.
     #[cfg(target_os = "macos")]
     menu_pending: bool,
+    /// The first window has been fitted to the screen (#342).
+    screen_fitted: bool,
     /// `TEXT3_BENCH`: the workload being measured (shell/bench.rs).
     bench: Option<bench::Driver>,
     /// When the last frame started (shell/pacing.rs).
@@ -767,6 +769,7 @@ impl Shell {
             native_menu: None,
             #[cfg(target_os = "macos")]
             menu_pending: false,
+            screen_fitted: false,
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
             last_frame: None,
         };
@@ -5198,6 +5201,45 @@ impl Shell {
         }
     }
 
+    /// First frames: move the window back inside a small or scaled screen,
+    /// and shrink it if moving is not enough (#342). The window is still
+    /// hidden on the first frame, so the change does not show. Where the
+    /// system does not report the window's place (Wayland), nothing is done.
+    fn fit_to_screen(&mut self, ctx: &egui::Context) {
+        let (outer, inner, monitor, full) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.outer_rect,
+                v.inner_rect,
+                v.monitor_size,
+                v.maximized == Some(true) || v.fullscreen == Some(true),
+            )
+        });
+        let (Some(outer), Some(inner), Some(monitor)) = (outer, inner, monitor) else {
+            // Give up after the first frames.
+            self.screen_fitted = ctx.cumulative_frame_nr() > 1;
+            return;
+        };
+        self.screen_fitted = true;
+        if full {
+            return;
+        }
+        let window = text3_app::screenfit::Window {
+            outer_pos: outer.min.into(),
+            outer_size: outer.size().into(),
+            inner_size: inner.size().into(),
+        };
+        let Some(fit) = text3_app::screenfit::fit(window, monitor.into()) else {
+            return;
+        };
+        if let Some(size) = fit.inner_size {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+        }
+        if let Some(pos) = fit.outer_pos {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+        }
+    }
+
     /// Before anything is drawn: Tab through the tab strip and the status
     /// bar in their visual order and out of them to the neighbouring
     /// region, and Escape from them back to the document.
@@ -7690,6 +7732,9 @@ impl eframe::App for Shell {
         #[cfg(target_os = "macos")]
         if self.menu_pending && ctx.cumulative_frame_nr() > 0 {
             self.build_pending_menu(&ctx);
+        }
+        if !self.screen_fitted {
+            self.fit_to_screen(&ctx);
         }
         self.poll_fonts(&ctx);
         self.focus_frame_start(&ctx);
