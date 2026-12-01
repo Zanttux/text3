@@ -533,6 +533,11 @@ def main():
     if mac:
         md += large_files(mac[-1])
     md += other_systems(loads)
+    # Hand-written analyses that are not generated from a results file
+    # (idle memory breakdown, #309).
+    idle = CHARTS / "idle-memory.md"
+    if idle.exists():
+        md += idle.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
     md += [
         "## Over time",
         "",

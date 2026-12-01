@@ -1999,15 +1999,11 @@ impl Shell {
                                             }
                                             if v == ThemeChoice::System {
                                                 let detail = l("settings-theme-system-detail");
-                                                let indent = ui.spacing().icon_width
-                                                    + ui.spacing().icon_spacing;
-                                                ui.horizontal(|ui| {
-                                                    ui.add_space(indent);
-                                                    ui.colored_label(
-                                                        theme::palette(ui.ctx()).muted,
-                                                        &detail,
-                                                    );
-                                                });
+                                                detail_text(
+                                                    ui,
+                                                    &detail,
+                                                    theme::palette(ui.ctx()).muted,
+                                                );
                                                 ui.ctx().accesskit_node_builder(r.id, |n| {
                                                     n.set_description(detail);
                                                 });
@@ -8075,10 +8071,25 @@ impl eframe::App for Shell {
     }
 
     fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        raw_input.max_texture_side = raw_input.max_texture_side.map(atlas_side);
         if self.bench.is_some() {
             self.bench_input(raw_input);
         }
     }
+}
+
+/// The widest glyph atlas, in pixels (#324). egui makes the font atlas as
+/// wide as the GPU allows (up to 16384 px) and only grows its height, so
+/// the first 32 rows alone were 2 MiB, held twice (the image and the
+/// texture). 4096 px still holds a 2× screen of distinct glyphs at the
+/// largest font size with room to spare (test below); 2048 px did not.
+/// Preview images are scaled to fit the same limit (`imagecache`).
+const ATLAS_SIDE_MAX: usize = 4096;
+
+/// The texture side egui is told about: the GPU's, at most
+/// [`ATLAS_SIDE_MAX`].
+fn atlas_side(gpu: usize) -> usize {
+    gpu.min(ATLAS_SIDE_MAX)
 }
 
 /// Localized reasons why part of a YAML tree is read-only.
@@ -9391,18 +9402,30 @@ mod floating_tests {
     }
 }
 
+/// Muted explanation text indented to a check box's or radio button's
+/// text, wrapped at 440 px. Laid out top-down so that every wrapped line
+/// counts toward the row's height and pushes the next row down (#318); a
+/// horizontal row centred the text on one line's height instead.
+fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
+    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    egui::Frame::NONE
+        .inner_margin(egui::Margin {
+            left: indent.round() as i8,
+            ..Default::default()
+        })
+        .show(ui, |ui| {
+            ui.set_max_width(440.0);
+            ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
+        });
+}
+
 /// The explanation under a setting (#190), in a row of its own in the
 /// settings grid's second column: muted, wrapped, indented to the check
 /// box's text, and the control's accessible description.
 fn setting_detail(ui: &mut egui::Ui, control: &egui::Response, text: &str) {
     let p = theme::palette(ui.ctx());
     ui.label("");
-    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
-    ui.horizontal(|ui| {
-        ui.add_space(indent);
-        ui.set_max_width(440.0);
-        ui.add(egui::Label::new(egui::RichText::new(text).color(p.muted)).wrap());
-    });
+    detail_text(ui, text, p.muted);
     ui.end_row();
     let text = text.to_owned();
     ui.ctx()
@@ -9470,6 +9493,87 @@ mod settings_tests {
                 || n.label() == Some(detail.as_str())
         });
         assert!(shown, "the detail is drawn as text");
+    }
+
+    /// A detail that wraps to several lines pushes the next row down
+    /// instead of drawing over it (#318), in English and in the longest
+    /// languages, in every settings tab that has details.
+    #[test]
+    fn wrapped_details_push_the_next_row_down() {
+        use egui::accesskit::Role;
+        let details = [
+            (SettingsTab::General, "settings-hot-exit-detail"),
+            (SettingsTab::General, "settings-local-history-detail"),
+            (SettingsTab::General, "settings-check-updates-detail"),
+            (SettingsTab::Appearance, "settings-theme-system-detail"),
+        ];
+        for locale in ["en-US", "fi-FI", "de-DE"] {
+            let mut wrapped = false;
+            for (tab, id) in details {
+                if text3_app::STORE && id == "settings-check-updates-detail" {
+                    continue;
+                }
+                let ctx = egui::Context::default();
+                ctx.enable_accesskit();
+                let mut shell = Shell::new(
+                    Workspace::new(None),
+                    Localizer::new(&[locale]).unwrap(),
+                    Vec::new(),
+                    0,
+                    None,
+                    Settings::default(),
+                    None,
+                );
+                shell.settings_open = true;
+                shell.settings_tab = tab;
+                // Grid row heights settle on the frame after the first.
+                for _ in 0..3 {
+                    frame(&ctx, &mut shell, None);
+                }
+                let update = frame(&ctx, &mut shell, None);
+                let text = shell.t(id, &[]);
+                let rect = |n: &egui::accesskit::Node| n.bounds().expect("laid out");
+                let detail = update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .find(|n| n.value() == Some(text.as_str()) || n.label() == Some(text.as_str()))
+                    .map(rect)
+                    .unwrap_or_else(|| panic!("{locale}: {id} is shown"));
+                wrapped |= detail.height() > 30.0;
+                // The next row: the nearest control or text starting below
+                // the detail's top, not a container around it.
+                let next = update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| {
+                        matches!(
+                            n.role(),
+                            Role::Label
+                                | Role::CheckBox
+                                | Role::RadioButton
+                                | Role::Button
+                                | Role::ComboBox
+                        )
+                    })
+                    .filter_map(|n| n.bounds())
+                    .filter(|b| b.y0 > detail.y0 + 1.0 && b.x0 < detail.x1 && b.x1 > detail.x0)
+                    .min_by(|a, b| a.y0.total_cmp(&b.y0));
+                if let Some(next) = next {
+                    assert!(
+                        detail.y1 <= next.y0,
+                        "{locale}: {id} ends at {} but the next row starts at {}",
+                        detail.y1,
+                        next.y0
+                    );
+                }
+            }
+            assert!(
+                wrapped,
+                "{locale}: some detail wraps, or the test proves nothing"
+            );
+        }
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).
@@ -10184,5 +10288,67 @@ mod sidebar_tests {
         assert!(has("No folder open"));
         assert!(has("Open Folder…"));
         assert!(h.s.sidebar.tree.dirs.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod atlas_tests {
+    use super::{ATLAS_SIDE_MAX, atlas_side};
+    use eframe::egui;
+
+    #[test]
+    fn atlas_width_is_capped() {
+        assert_eq!(atlas_side(16384), 4096);
+        assert_eq!(atlas_side(8192), 4096);
+        assert_eq!(atlas_side(4096), 4096);
+        // A smaller GPU limit is kept.
+        assert_eq!(atlas_side(2048), 2048);
+    }
+
+    /// How full the atlas is after a few frames of `glyphs` distinct glyphs
+    /// near `size` points at 2×, with the GPU offering `gpu` px.
+    fn fill_ratio(gpu: usize, size: f32, glyphs: usize) -> (f32, [usize; 2]) {
+        let ctx = egui::Context::default();
+        let mut input = egui::RawInput {
+            max_texture_side: Some(atlas_side(gpu)),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(2.0);
+        // The default fonts have no CJK, so distinct glyphs come from the
+        // printable ASCII set at slightly different sizes. With sub-pixel
+        // binning each takes up to four slots, about the area of one CJK
+        // glyph (which is wider but never binned).
+        let ascii: String = ('!'..='~').collect();
+        let per_size = ascii.len();
+        let mut ratio = 0.0;
+        for _ in 0..3 {
+            let mut out = ctx.run_ui(input.clone(), |ui| {
+                for k in 0..glyphs.div_ceil(per_size) {
+                    let font = egui::FontId::proportional(size - k as f32 * 0.05);
+                    ui.label(egui::RichText::new(ascii.clone()).font(font));
+                }
+            });
+            out.textures_delta.clear();
+            ratio = ctx.fonts(|f| f.font_atlas_fill_ratio());
+        }
+        (ratio, ctx.fonts(|f| f.font_image_size()))
+    }
+
+    /// A 1512 x 982 pt window (a 14-inch laptop at 2×) filled with
+    /// distinct glyphs at the largest font size (40 pt, 37 x 24 cells)
+    /// fits the capped atlas without coming near the 80 % at which egui
+    /// clears and rebuilds it (or overflowing, which garbles text).
+    #[test]
+    fn capped_atlas_holds_a_screen_of_large_glyphs() {
+        let (ratio, size) = fill_ratio(16384, 40.0, 37 * 24);
+        assert_eq!(size[0], ATLAS_SIDE_MAX);
+        assert!(ratio < 0.4, "atlas {ratio:.2} full ({size:?})");
+        // The same screen at the default size (14 pt, 108 x 70 cells).
+        let (ratio, _) = fill_ratio(16384, 14.0, 108 * 70);
+        assert!(ratio < 0.4, "atlas {ratio:.2} full at 14 pt");
     }
 }
