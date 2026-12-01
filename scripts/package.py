@@ -23,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,19 @@ DLOPEN_DEPENDS = [
 
 def run(*cmd):
     subprocess.run(cmd, check=True, cwd=ROOT)
+
+
+def run_retrying(*cmd, tries=4):
+    """hdiutil on CI runners sometimes fails with "Resource temporarily
+    unavailable" while the image detached a moment ago is still busy."""
+    for i in range(tries):
+        try:
+            return run(*cmd)
+        except subprocess.CalledProcessError:
+            if i == tries - 1:
+                raise
+            print(f"{cmd[0]} {cmd[1]} failed, retrying", file=sys.stderr)
+            time.sleep(2 * (i + 1))
 
 
 def version():
@@ -259,7 +273,7 @@ def macos_dmg(stage_app, dist, name, notices):
     run("hdiutil", "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw)
     if os.environ.get("TEXT3_DMG_LAYOUT", "1") != "0":
         dmg_layout(rw)
-    run("hdiutil", "convert", rw, "-format", "UDZO", "-o", dmg)
+    run_retrying("hdiutil", "convert", rw, "-format", "UDZO", "-o", dmg, "-ov")
     os.remove(rw)
     shutil.rmtree(tmp)
     identity = os.environ.get("TEXT3_SIGN_IDENTITY")
