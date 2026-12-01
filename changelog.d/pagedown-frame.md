@@ -7,7 +7,7 @@
 ## Status
 - #311 Page Down frame, first slice (2026-12-01): `spell_view` keeps the
   misspellings per line for each tab shown and its revision
-  (`LineMarks`, cleared on an edit, a change to or from Markdown,
+  (`SpellLines`, cleared on an edit, a change to or from Markdown,
   Add/Ignore or a new engine; lines with a word left unchecked are not
   kept), so a frame reads and checks only lines new in view. Headless
   measurement `shell/frame_bench.rs` (whole window `ui`, both passes,
@@ -23,6 +23,8 @@
   the type and scroll workloads of CI's ubuntu and windows-11-arm jobs
   and of the Linux and Windows VM runs measured idle frames (`inserted`,
   `lines_moved` 0; macOS and windows-latest were real); it now marks its
-  frames focused. `pagedown-10mb` joins the CI `--quick` set with
-  budgets. Regression tests `frames_after_page_down_read_only_new_lines`
+  frames focused, and `workloads.py --check` fails a type, scroll or
+  Page Down run that inserted or moved nothing. `pagedown-10mb` joins
+  the CI `--quick` set; type, scroll and Page Down limits per OS are
+  about 3x the first real CI medians (bench/budgets.json). Regression tests `frames_after_page_down_read_only_new_lines`
   and `only_lines_new_in_view_are_read_again`. docs/BENCHMARKS.md.

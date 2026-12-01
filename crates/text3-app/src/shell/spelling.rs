@@ -50,7 +50,7 @@ pub(super) struct SpellState {
     /// The misspellings found per line of the tabs shown (one per pane,
     /// most recent last), so a frame checks only the lines that came into
     /// view (#311).
-    lines: Vec<LineMarks>,
+    lines: Vec<SpellLines>,
     /// Lines read and checked by `spell_view` (tests).
     #[cfg(test)]
     lines_read: usize,
@@ -58,7 +58,7 @@ pub(super) struct SpellState {
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
 /// read as Markdown or not.
-struct LineMarks {
+struct SpellLines {
     id: TabId,
     rev: Revision,
     markdown: bool,
@@ -291,7 +291,7 @@ impl Shell {
         let markdown = Self::is_markdown(&self.ws.tabs()[i].editor);
         let mut marks = match self.spell.lines.iter().position(|m| m.id == id) {
             Some(k) => self.spell.lines.remove(k),
-            None => LineMarks {
+            None => SpellLines {
                 id,
                 rev,
                 markdown,

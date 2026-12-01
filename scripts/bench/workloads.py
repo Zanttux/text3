@@ -300,6 +300,16 @@ def check(results, budgets):
         if name.startswith("_") or name not in results["workloads"]:
             continue
         got = results["workloads"][name]["summary"]
+        # A run whose keys never reached the editor measured idle frames
+        # (#311: a window without focus): fail instead of passing on them.
+        moved = {"type": "inserted", "scroll": "lines_moved",
+                 "pagedown": "lines_moved"}.get(name.split("-")[0])
+        if moved:
+            v = got.get(moved)
+            least = v.get("min") if isinstance(v, dict) else None
+            if not least:
+                print(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
+                over.append(f"{name}: {moved} {least} (no input reached the editor)")
         for metric, limit in limits.items():
             if metric.startswith("_"):
                 continue

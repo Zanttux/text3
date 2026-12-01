@@ -50,14 +50,14 @@
       "peak_rss_mib": 510
     },
     "pagedown-10mb": {
-      "_comment": "#311: the frame after each Page Down (the new page is laid out and drawn in that frame). Same per-frame limits as scroll-50mb; memory as open-10mb.",
-      "ui_ms_p95": 16,
+      "_comment": "#311: the frame after each Page Down (the new page is laid out and drawn in that frame). ui_ms_p95 about 3x the ubuntu CI median of PR #338 (1.24 ms), rounded up; frame as scroll-50mb; memory as open-10mb.",
+      "ui_ms_p95": 4,
       "frame_ms_p95": 100,
       "peak_rss_mib": 360
     }
   },
   "workloads_by_os": {
-    "_comment": "Replaces single limits above on one platform. GitHub's Windows runners paint with Direct3D's software adapter (WARP) at about 200 ms per frame, and finishing a find or log filter is noticed on the next frame, so those times are frame-bound there; their CPU is also about 3x slower than an M5 (typing app time 15 ms). About 3x the Windows CI medians of 2026-11-28 (PR #208). macOS: GitHub's macOS runners are shared virtual machines whose times vary about 2.5x between runs (open 100 MB: 257 to 640 ms), so their limits are about 2x the slowest of five CI runs of 2026-11-28 (#206); the M5 numbers in docs/PERFORMANCE.md are far below. Linux: the ubuntu runner's log filter and index times came within 1-3% of the shared limits in 15 runs of 2026-11-28 (max: indexed 270 ms, filter 708 ms, regex 722 ms, find 88 ms, open 100 MB 481 ms), so they get about 2x those maxima. Windows open-10mb (2026-12-01, #300): the first frame showing the file is one WARP frame after the open (open call ~20 ms, frame ~200 ms), so its shown time is frame-bound too: medians 213-251 ms in 14 CI runs of 2026-11-30, 338 ms at most; limit about 2x the median. A run on a runner with a faster adapter (e03f7ca: 66 ms) is still far below it.",
+    "_comment": "Replaces single limits above on one platform. GitHub's Windows runners paint with Direct3D's software adapter (WARP) at about 200 ms per frame, and finishing a find or log filter is noticed on the next frame, so those times are frame-bound there; their CPU is also about 3x slower than an M5 (typing app time 15 ms). About 3x the Windows CI medians of 2026-11-28 (PR #208). macOS: GitHub's macOS runners are shared virtual machines whose times vary about 2.5x between runs (open 100 MB: 257 to 640 ms), so their limits are about 2x the slowest of five CI runs of 2026-11-28 (#206); the M5 numbers in docs/PERFORMANCE.md are far below. Linux: the ubuntu runner's log filter and index times came within 1-3% of the shared limits in 15 runs of 2026-11-28 (max: indexed 270 ms, filter 708 ms, regex 722 ms, find 88 ms, open 100 MB 481 ms), so they get about 2x those maxima. Windows open-10mb (2026-12-01, #300): the first frame showing the file is one WARP frame after the open (open call ~20 ms, frame ~200 ms), so its shown time is frame-bound too: medians 213-251 ms in 14 CI runs of 2026-11-30, 338 ms at most; limit about 2x the median. A run on a runner with a faster adapter (e03f7ca: 66 ms) is still far below it. Type, scroll and Page Down (2026-12-01, PR #338): until #338 the driver's input never reached the editor on ubuntu-latest and windows-11-arm, so their type/scroll numbers were idle frames. Medians of the first real CI run (3 runs each), ui_ms_p95 / frame_ms_p95: ubuntu type-50mb 11.5 / 16.8, scroll-50mb 2.2 / 9.9, pagedown-10mb 1.2 / 6.8; windows-latest 23.3 / 206, 2.8 / 207, 2.8 / 201; windows-11-arm 13.2 / 182, 2.2 / 169, 2.2 / 166; macos 14.2 / 20.4, 7.1 / 17.0, 6.6 / 19.5. Limits are about 3x the median (Windows: of the slower windows-latest), rounded up; macOS frame limits stay at 150 for the runners' 2.5x spread. One CI run each so far: revisit after more runs.",
     "windows": {
       "open-10mb": {
         "shown_ms": 450
@@ -72,15 +72,16 @@
         "find_regex_ms": 1100
       },
       "type-50mb": {
-        "ui_ms_p95": 45,
+        "ui_ms_p95": 70,
         "frame_ms_p95": 650
       },
       "scroll-50mb": {
-        "frame_ms_p95": 600
+        "ui_ms_p95": 9,
+        "frame_ms_p95": 650
       },
       "pagedown-10mb": {
-        "ui_ms_p95": 45,
-        "frame_ms_p95": 600
+        "ui_ms_p95": 9,
+        "frame_ms_p95": 650
       }
     },
     "macos": {
@@ -100,14 +101,15 @@
         "find_regex_ms": 450
       },
       "type-50mb": {
-        "ui_ms_p95": 30,
+        "ui_ms_p95": 45,
         "frame_ms_p95": 150
       },
       "scroll-50mb": {
+        "ui_ms_p95": 22,
         "frame_ms_p95": 150
       },
       "pagedown-10mb": {
-        "ui_ms_p95": 30,
+        "ui_ms_p95": 20,
         "frame_ms_p95": 150
       }
     },
@@ -123,6 +125,18 @@
       "find-50mb": {
         "find_ms": 180,
         "find_regex_ms": 180
+      },
+      "type-50mb": {
+        "ui_ms_p95": 35,
+        "frame_ms_p95": 51
+      },
+      "scroll-50mb": {
+        "ui_ms_p95": 7,
+        "frame_ms_p95": 30
+      },
+      "pagedown-10mb": {
+        "ui_ms_p95": 5,
+        "frame_ms_p95": 21
       }
     }
   }
