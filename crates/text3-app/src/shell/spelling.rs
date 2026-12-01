@@ -21,6 +21,8 @@ use crate::view::{SpellAction, SpellMenu};
 const BUDGET: Duration = Duration::from_millis(4);
 /// Lines checked above and below the visible ones.
 const MARGIN: usize = 20;
+/// Lines whose misspellings are kept per tab.
+const LINES_KEPT: usize = 4096;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
@@ -45,6 +47,22 @@ pub(super) struct SpellState {
     suggest: Option<(String, Vec<String>)>,
     /// The languages the engine offers, listed in Settings.
     pub langs: Option<Vec<String>>,
+    /// The misspellings found per line of the tabs shown (one per pane,
+    /// most recent last), so a frame checks only the lines that came into
+    /// view (#311).
+    lines: Vec<LineMarks>,
+    /// Lines read and checked by `spell_view` (tests).
+    #[cfg(test)]
+    lines_read: usize,
+}
+
+/// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
+/// read as Markdown or not.
+struct LineMarks {
+    id: TabId,
+    rev: Revision,
+    markdown: bool,
+    by_line: HashMap<usize, Vec<Range<usize>>>,
 }
 
 impl std::fmt::Debug for SpellState {
@@ -119,6 +137,7 @@ impl Shell {
                 if let Some((l, result)) = got {
                     self.spell.loading = None;
                     self.spell.cache.clear();
+                    self.spell.lines.clear();
                     match result {
                         Ok(e) => {
                             self.spell.engine = Some((l, e));
@@ -145,6 +164,7 @@ impl Shell {
             match spell::engine_for(&lang) {
                 Ok(e) => {
                     self.spell.cache.clear();
+                    self.spell.lines.clear();
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
@@ -266,7 +286,32 @@ impl Shell {
         let deadline = Instant::now() + BUDGET;
         let mut out = Vec::new();
         let mut pending = false;
+        // Lines checked at this revision are reused: after a Page Down only
+        // the lines that came into view are read and checked (#311).
+        let markdown = Self::is_markdown(&self.ws.tabs()[i].editor);
+        let mut marks = match self.spell.lines.iter().position(|m| m.id == id) {
+            Some(k) => self.spell.lines.remove(k),
+            None => LineMarks {
+                id,
+                rev,
+                markdown,
+                by_line: HashMap::new(),
+            },
+        };
+        if marks.rev != rev || marks.markdown != markdown || marks.by_line.len() >= LINES_KEPT {
+            marks.rev = rev;
+            marks.markdown = markdown;
+            marks.by_line.clear();
+        }
         for l in from..to {
+            if let Some(found) = marks.by_line.get(&l) {
+                out.extend(found.iter().cloned());
+                continue;
+            }
+            #[cfg(test)]
+            {
+                self.spell.lines_read += 1;
+            }
             let (start, text) = {
                 let rope = self.ws.tabs()[i].editor.document().rope();
                 let start = rope.line_to_char(l);
@@ -278,6 +323,8 @@ impl Shell {
                 (start, text)
             };
             let chars: Vec<char> = text.chars().collect();
+            let mut found = Vec::new();
+            let mut complete = true;
             for r in spell::words(&text) {
                 let abs = start + r.start..start + r.end;
                 if spell::skipped(&skips, &abs) {
@@ -287,15 +334,29 @@ impl Shell {
                 // not checked either: a new word would make every keystroke
                 // wait for the system's checker before the frame is drawn.
                 if typing && abs.start <= caret && caret <= abs.end {
+                    complete = false;
                     continue;
                 }
                 let word: String = chars[r].iter().collect();
                 match self.spell_ok(id, &word, Some(deadline)) {
                     Some(true) => {}
-                    Some(false) => out.push(abs),
-                    None => pending = true,
+                    Some(false) => found.push(abs),
+                    None => {
+                        pending = true;
+                        complete = false;
+                    }
                 }
             }
+            out.extend(found.iter().cloned());
+            // Kept only when every word was checked (not the word being
+            // typed, nor words past this frame's engine time).
+            if complete {
+                marks.by_line.insert(l, found);
+            }
+        }
+        self.spell.lines.push(marks);
+        if self.spell.lines.len() > text3_app::panes::MAX_PANES {
+            self.spell.lines.remove(0);
         }
         if pending {
             ctx.request_repaint();
@@ -346,6 +407,7 @@ impl Shell {
 
     /// Act on Add to Dictionary / Ignore in This Document.
     pub(super) fn spell_action(&mut self, id: TabId, action: SpellAction) {
+        self.spell.lines.clear();
         match action {
             SpellAction::Add(word) => {
                 if let Some((_, e)) = self.spell.engine.as_mut() {
@@ -477,7 +539,13 @@ impl Shell {
     /// Use `engine` for `lang` (tests).
     pub(super) fn set_spell_engine(&mut self, lang: &str, engine: Box<dyn Engine + Send>) {
         self.settings.spelling_language = Some(lang.to_owned());
+        self.spell.lines.clear();
         self.spell.engine = Some((lang.to_owned(), engine));
+    }
+
+    /// Lines `spell_view` has read and checked so far (tests).
+    pub(super) fn spell_lines_read(&self) -> usize {
+        self.spell.lines_read
     }
 }
 
@@ -536,6 +604,41 @@ mod tests {
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
         assert!(s.spell_view(&ctx, id, 0..2).0.is_empty());
+    }
+
+    /// A frame without an edit reads only the lines that came into view;
+    /// an edit or Ignore makes it read them again (#311).
+    #[test]
+    fn only_lines_new_in_view_are_read_again() {
+        let ctx = egui::Context::default();
+        let text: String = (0..200).map(|n| format!("this is wrnog {n}\n")).collect();
+        let mut s = shell(&text);
+        let id = s.ws.active().id;
+        let line = |n: usize| {
+            (0..n)
+                .map(|k| format!("this is wrnog {k}\n").len())
+                .sum::<usize>()
+        };
+        let (bad, _) = s.spell_view(&ctx, id, 0..40);
+        assert_eq!(s.spell.lines_read, 40 + MARGIN);
+        assert_eq!(bad.len(), 40 + MARGIN);
+        assert_eq!(bad[1], line(1) + 8..line(1) + 13);
+        // The same lines again (a second pass, a pointer move): none read.
+        let (again, _) = s.spell_view(&ctx, id, 0..40);
+        assert_eq!(again, bad);
+        assert_eq!(s.spell.lines_read, 40 + MARGIN);
+        // Page Down: only the lines below the old margin.
+        let (paged, _) = s.spell_view(&ctx, id, 39..79);
+        assert_eq!(s.spell.lines_read, 79 + MARGIN);
+        assert_eq!(paged.len(), 40 + 2 * MARGIN);
+        assert_eq!(paged[0], line(19) + 8..line(19) + 13);
+        // An edit moves every range: all lines in view are read again.
+        s.editor_mut().replace_range(0..0, "x");
+        let (edited, _) = s.spell_view(&ctx, id, 39..79);
+        assert_eq!(s.spell.lines_read, 79 + MARGIN + 40 + 2 * MARGIN);
+        assert_eq!(edited[0], line(19) + 9..line(19) + 14);
+        s.spell_action(id, SpellAction::Ignore("wrnog".into()));
+        assert!(s.spell_view(&ctx, id, 39..79).0.is_empty());
     }
 
     /// Counts the words it is asked about.

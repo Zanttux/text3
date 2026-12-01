@@ -102,6 +102,8 @@ const MACRO_TIMES_MAX: usize = 10_000;
 
 mod bench;
 mod default_apps;
+#[cfg(test)]
+mod frame_bench;
 mod goto_anything;
 mod pacing;
 mod spelling;

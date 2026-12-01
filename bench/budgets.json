@@ -48,6 +48,12 @@
       "ui_ms_p95": 16,
       "frame_ms_p95": 100,
       "peak_rss_mib": 510
+    },
+    "pagedown-10mb": {
+      "_comment": "#311: the frame after each Page Down (the new page is laid out and drawn in that frame). Same per-frame limits as scroll-50mb; memory as open-10mb.",
+      "ui_ms_p95": 16,
+      "frame_ms_p95": 100,
+      "peak_rss_mib": 360
     }
   },
   "workloads_by_os": {
@@ -70,6 +76,10 @@
         "frame_ms_p95": 650
       },
       "scroll-50mb": {
+        "frame_ms_p95": 600
+      },
+      "pagedown-10mb": {
+        "ui_ms_p95": 45,
         "frame_ms_p95": 600
       }
     },
@@ -94,6 +104,10 @@
         "frame_ms_p95": 150
       },
       "scroll-50mb": {
+        "frame_ms_p95": 150
+      },
+      "pagedown-10mb": {
+        "ui_ms_p95": 30,
         "frame_ms_p95": 150
       }
     },
