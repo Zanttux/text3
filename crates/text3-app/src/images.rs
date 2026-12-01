@@ -112,6 +112,29 @@ pub fn decode(bytes: &[u8]) -> Result<Rgba, ImageError> {
     })
 }
 
+/// `img` scaled down to at most `max_side` pixels on each side (the
+/// largest texture the window accepts), keeping its aspect ratio.
+pub fn fit(img: Rgba, max_side: u32) -> Rgba {
+    let max_side = max_side.max(1);
+    let fits = img.width <= max_side && img.height <= max_side;
+    let whole = img.pixels.len() as u64 == u64::from(img.width) * u64::from(img.height) * 4;
+    if fits || !whole {
+        return img;
+    }
+    let scale = f64::from(max_side) / f64::from(img.width.max(img.height));
+    let w = ((f64::from(img.width) * scale).round() as u32).clamp(1, max_side);
+    let h = ((f64::from(img.height) * scale).round() as u32).clamp(1, max_side);
+    let Some(src) = image::RgbaImage::from_raw(img.width, img.height, img.pixels) else {
+        unreachable!("pixel count checked above");
+    };
+    let out = image::imageops::resize(&src, w, h, image::imageops::FilterType::Triangle);
+    Rgba {
+        width: w,
+        height: h,
+        pixels: out.into_raw(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,6 +144,17 @@ mod tests {
         let mut out = std::io::Cursor::new(Vec::new());
         img.write_to(&mut out, image::ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn large_images_are_scaled_to_the_texture_limit() {
+        let big = decode(&png(5000, 2500)).unwrap();
+        let r = fit(big, 4096);
+        assert_eq!((r.width, r.height), (4096, 2048));
+        assert_eq!(r.pixels.len(), 4096 * 2048 * 4);
+        assert_eq!(&r.pixels[..4], &[10, 20, 30, 255]);
+        let small = decode(&png(3, 2)).unwrap();
+        assert_eq!(fit(small.clone(), 4096), small);
     }
 
     #[test]
