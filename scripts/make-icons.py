@@ -33,6 +33,7 @@ import os
 import re
 import shutil
 import struct
+import zlib
 import subprocess
 import sys
 import tempfile
@@ -111,8 +112,68 @@ def mac_icon(mascot, n):
     return doc(n, n, plate + art)
 
 
+def png_rgba(data):
+    """Pixels of an 8-bit RGBA, non-interlaced PNG (what resvg writes), as
+    rows of bytes, top row first."""
+    assert data[:8] == b"\x89PNG\r\n\x1a\n"
+    pos, idat = 8, b""
+    while pos < len(data):
+        n, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        body = data[pos + 8:pos + 8 + n]
+        if kind == b"IHDR":
+            w, h, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", body)
+            assert (depth, colour, interlace) == (8, 6, 0), "need 8-bit RGBA"
+        elif kind == b"IDAT":
+            idat += body
+        pos += 12 + n
+    raw, stride, rows, prev = zlib.decompress(idat), w * 4, [], bytearray(w * 4)
+    for y in range(h):
+        f = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride):
+            a = line[i - 4] if i >= 4 else 0
+            b = prev[i]
+            c = prev[i - 4] if i >= 4 else 0
+            if f == 1:
+                line[i] = (line[i] + a) & 255
+            elif f == 2:
+                line[i] = (line[i] + b) & 255
+            elif f == 3:
+                line[i] = (line[i] + (a + b) // 2) & 255
+            elif f == 4:
+                pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                pr = a if pa <= pb and pa <= pc else b if pb <= pc else c
+                line[i] = (line[i] + pr) & 255
+        rows.append(bytes(line))
+        prev = line
+    return w, h, rows
+
+
+def dib_icon(png):
+    """A classic icon image (32-bit BGRA DIB plus AND mask). Sizes below
+    256 px are stored this way: the Inno Setup wizard's window and taskbar
+    button showed no icon with PNG-compressed small sizes (#313)."""
+    w, h, rows = png_rgba(png)
+    head = struct.pack("<IiiHHIIiiII", 40, w, h * 2, 1, 32, 0, 0, 0, 0, 0, 0)
+    xor = b"".join(bytes(px for i in range(0, w * 4, 4)
+                         for px in (r[i + 2], r[i + 1], r[i], r[i + 3]))
+                   for r in reversed(rows))
+    mask_stride = (w + 31) // 32 * 4
+    mask = b""
+    for r in reversed(rows):
+        bits = bytearray(mask_stride)
+        for x in range(w):
+            if r[x * 4 + 3] == 0:
+                bits[x // 8] |= 0x80 >> (x % 8)
+        mask += bytes(bits)
+    return head + xor + mask
+
+
 def write_ico(pngs, out):
-    blobs = [open(p, "rb").read() for _, p in pngs]
+    blobs = []
+    for n, p in pngs:
+        data = open(p, "rb").read()
+        blobs.append(data if n >= 256 else dib_icon(data))
     head = struct.pack("<HHH", 0, 1, len(pngs))
     offset = 6 + 16 * len(pngs)
     dirs = b""
