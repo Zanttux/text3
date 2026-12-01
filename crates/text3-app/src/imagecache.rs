@@ -66,11 +66,14 @@ impl ImageCache {
         }
         self.map.insert(key.clone(), ImageView::Loading);
         let tx = self.tx.clone();
+        // The window's texture limit (the font atlas cap, #324).
+        let max_side = ctx.input(|i| i.max_texture_side);
+        let max_side = u32::try_from(max_side).unwrap_or(u32::MAX);
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-image".into())
             .spawn(move || {
-                let result = images::load(&key.0);
+                let result = images::load(&key.0).map(|img| images::fit(img, max_side));
                 let _ = tx.send((key, result));
                 ctx.request_repaint();
             });
