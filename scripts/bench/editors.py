@@ -436,6 +436,10 @@ class Win32:
             found.append({"app": "Text³", "cmd": [str(t3.resolve())],
                           "version": text3_version(t3),
                           "size_mib": self.folder_mib(t3), "size_note": "executable"})
+            if a.text3_wgpu:
+                # The renderer a Windows PC without OpenGL falls back to.
+                found.append({**found[-1], "app": "Text³ (wgpu)",
+                              "env": {"TEXT3_RENDERER": "wgpu"}})
         else:
             skipped.append("Text³")
         npp = Path(a.npp)
@@ -594,7 +598,7 @@ class Win32:
         env.update(TEXT3_CONFIG_DIR=str(Path(profile) / "t3c"),
                    TEXT3_RECOVERY_DIR=str(Path(profile) / "t3r"),
                    TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US",
-                   TEXT3_MEASURE_STARTUP=str(Path(profile) / PROBE))
+                   TEXT3_MEASURE_STARTUP=str(Path(profile) / PROBE), **ed.get("env", {}))
         setup_files(ed, profile)
         cmd = [expand(x, profile) for x in ed["cmd"]]
         t0 = now()
@@ -1161,6 +1165,8 @@ def main():
     ap.add_argument("--subl", default=r"C:\subl\sublime_text.exe",
                     help="Sublime Text, portable (Windows)")
     ap.add_argument("--code", default=r"C:\vscode\Code.exe", help="VS Code, zip (Windows)")
+    ap.add_argument("--text3-wgpu", action="store_true",
+                    help="Windows: also measure Text³ with wgpu (Direct3D) instead of OpenGL")
     ap.add_argument("--candidate", help="also measure this Text³ build (before/after)")
     ap.add_argument("--editors", nargs="*",
                     help="measure only these other editors (names); Text³ always runs")
