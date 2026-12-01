@@ -1,7 +1,7 @@
 //! Spell check in the shell (roadmap "Should"): which tabs are checked,
-//! the engine (loaded only once a checked tab is shown), the visible lines'
-//! misspellings with a time limit per frame, the right-click suggestions,
-//! Next/Previous Spelling Error and the Check Spelling toggle.
+//! the engine (loaded only once a checked tab shows a word, #325), the
+//! visible lines' misspellings with a time limit per frame, the right-click
+//! suggestions, Next/Previous Spelling Error and the Check Spelling toggle.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -100,6 +100,27 @@ impl Shell {
     /// loading it otherwise. `wait` blocks for a dictionary being loaded
     /// (an explicit command).
     fn spell_ready(&mut self, ctx: &egui::Context, wait: bool) -> bool {
+        // The system's checker is made on the main thread (below): not in a
+        // frame with a key press, so the first word typed into an empty tab
+        // does not wait for it; the next frame without one (asked for here)
+        // makes it.
+        if cfg!(any(target_os = "macos", windows))
+            && !wait
+            && self.spell.engine.is_none()
+            && self.spell.loading.is_none()
+            && self.spell.failed.is_none()
+            && ctx.input(|i| {
+                i.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Ime(_)
+                    )
+                })
+            })
+        {
+            ctx.request_repaint_after(Duration::from_millis(300));
+            return false;
+        }
         let Some(lang) = self.spell_language() else {
             return false;
         };
@@ -228,6 +249,37 @@ impl Shell {
         skips
     }
 
+    /// Whether `lines` (± the margin) of tab `id` have a word to check,
+    /// outside Markdown's code and markup.
+    fn spell_has_words(&mut self, id: TabId, lines: Range<usize>) -> bool {
+        let Some(i) = self.ws.position(id) else {
+            return false;
+        };
+        let n_lines = self.ws.tabs()[i].editor.document().rope().len_lines();
+        let from = lines.start.saturating_sub(MARGIN);
+        let to = (lines.end + MARGIN).min(n_lines);
+        let mut skips = None;
+        for l in from..to {
+            let (start, text) = {
+                let rope = self.ws.tabs()[i].editor.document().rope();
+                let text: String = rope
+                    .line(l)
+                    .chars()
+                    .filter(|c| *c != '\n' && *c != '\r')
+                    .collect();
+                (rope.line_to_char(l), text)
+            };
+            for r in spell::words(&text) {
+                let abs = start + r.start..start + r.end;
+                let skips = skips.get_or_insert_with(|| self.md_skips(id, to));
+                if !spell::skipped(skips, &abs) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// The misspelled words of `lines` (± a margin) of tab `id`, and the
     /// right-click menu for one at the caret.
     pub(super) fn spell_view(
@@ -236,7 +288,19 @@ impl Shell {
         id: TabId,
         lines: Range<usize>,
     ) -> (Vec<Range<usize>>, Option<SpellMenu>) {
-        if !self.spell_enabled(id) || !self.spell_ready(ctx, false) {
+        if !self.spell_enabled(id) {
+            return (Vec::new(), None);
+        }
+        // No engine (nor the list of languages) until there is a word to
+        // check: an empty window never loads one (#325).
+        if self.spell.engine.is_none()
+            && self.spell.loading.is_none()
+            && self.spell.failed.is_none()
+            && !self.spell_has_words(id, lines.clone())
+        {
+            return (Vec::new(), None);
+        }
+        if !self.spell_ready(ctx, false) {
             return (Vec::new(), None);
         }
         let Some(i) = self.ws.position(id) else {
@@ -513,6 +577,108 @@ mod tests {
         s.editor_mut().select(0..0);
         s.set_spell_engine("en_US", Box::new(Words(vec!["this", "is", "text", "more"])));
         s
+    }
+
+    /// A shell with no engine yet, set to a language no system has (so a
+    /// started load fails harmlessly instead of reading a dictionary), and
+    /// a context past its first pass.
+    fn unloaded() -> (Shell, egui::Context) {
+        let settings = Settings {
+            spelling_language: Some("zz_ZZ".into()),
+            ..Settings::default()
+        };
+        let s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            settings,
+            None,
+        );
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        (s, ctx)
+    }
+
+    fn engine_requested(s: &Shell) -> bool {
+        s.spell.engine.is_some() || s.spell.loading.is_some() || s.spell.failed.is_some()
+    }
+
+    #[test]
+    fn an_empty_window_loads_no_engine_until_a_word_is_typed() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        assert!(s.spell_enabled(id), "untitled tabs are checked");
+        s.spell_view(&ctx, id, 0..60);
+        assert!(!engine_requested(&s));
+        assert!(s.spell.langs.is_none(), "languages asked of the system");
+        // Spaces and digits are no words either.
+        s.editor_mut().replace_range(0..0, "  42\n");
+        s.spell_view(&ctx, id, 0..60);
+        assert!(!engine_requested(&s));
+        // The first word starts the load.
+        s.editor_mut().replace_range(0..0, "Hello");
+        s.spell_view(&ctx, id, 0..60);
+        assert!(engine_requested(&s));
+    }
+
+    #[test]
+    fn a_code_file_loads_no_engine_and_a_text_file_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let code = dir.path().join("main.rs");
+        std::fs::write(&code, "fn main() { println!(\"hello wrold\"); }\n").unwrap();
+        let (mut s, ctx) = unloaded();
+        s.open(&code);
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 0..60);
+        assert!(!engine_requested(&s));
+        let prose = dir.path().join("notes.txt");
+        std::fs::write(&prose, "Some words to check.\n").unwrap();
+        s.open(&prose);
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 0..60);
+        assert!(engine_requested(&s));
+    }
+
+    /// Where the system's checker is made on the main thread, a frame with
+    /// a key press does not make it; the next quiet frame does.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_system_checker_waits_for_a_frame_without_typing() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        s.editor_mut().replace_range(0..0, "Hello ");
+        let typed = egui::RawInput {
+            events: vec![egui::Event::Text(" ".into())],
+            ..Default::default()
+        };
+        ctx.run_ui(typed, |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(!engine_requested(&s));
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(engine_requested(&s));
+    }
+
+    #[test]
+    fn markdown_code_alone_loads_no_engine() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        std::fs::write(&md, "```\nfn main() {}\n```\n").unwrap();
+        let (mut s, ctx) = unloaded();
+        s.open(&md);
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 0..60);
+        assert!(!engine_requested(&s));
     }
 
     #[test]
