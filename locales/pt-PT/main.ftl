@@ -619,6 +619,9 @@ default-apps-title = Abrir ficheiros com o Text³
 default-apps-body = O Text³ pode ser a aplicação que abre estes ficheiros quando faz duplo clique neles. Pode alterar isto mais tarde em Definições › Geral.
 default-apps-body-windows = No Windows, é o utilizador que escolhe as aplicações predefinidas: o Text³ abre Definições › Aplicações predefinidas, onde escolhe o Text³ para cada tipo de ficheiro.
 default-apps-unavailable = Esta cópia do Text³ não pode alterar as aplicações predefinidas: é uma cópia portátil ou, no macOS, não foi iniciada a partir do Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = O Text³ não pode alterar as aplicações predefinidas: falta o programa xdg-mime. Instale o pacote xdg-utils e volte a abrir esta janela.
+default-apps-stopped = A tarefa em segundo plano parou.
 default-apps-plain = Texto e registos
 default-apps-markdown = Markdown
 default-apps-code = Código-fonte e scripts
