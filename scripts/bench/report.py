@@ -538,6 +538,11 @@ def main():
     idle = CHARTS / "idle-memory.md"
     if idle.exists():
         md += idle.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
+    # Binary size breakdown (#310): measured by hand (cargo-bloat, section
+    # sizes), so it is kept as written text beside the charts.
+    size = REPO / "docs" / "performance" / "binary-size.md"
+    if size.is_file():
+        md += size.read_text(encoding="utf-8").rstrip("\n").split("\n") + [""]
     md += [
         "## Over time",
         "",
