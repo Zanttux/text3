@@ -26,5 +26,8 @@
   frames focused, and `workloads.py --check` fails a type, scroll or
   Page Down run that inserted or moved nothing. `pagedown-10mb` joins
   the CI `--quick` set; type, scroll and Page Down limits per OS are
-  about 3x the first real CI medians (bench/budgets.json). Regression tests `frames_after_page_down_read_only_new_lines`
+  about 3x the first real CI medians (bench/budgets.json); Windows
+  scroll and Page Down `ui` limits (30 / 24 ms) are set from the
+  windows-latest runners with a fast adapter (11-16 ms frames), whose
+  app time has a one-frame tail on main as well. Regression tests `frames_after_page_down_read_only_new_lines`
   and `only_lines_new_in_view_are_read_again`. docs/BENCHMARKS.md.
