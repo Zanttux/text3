@@ -326,12 +326,14 @@ pub fn windows_settings_uri() -> String {
 }
 
 fn open_windows_settings() -> std::io::Result<()> {
-    // By full path: a bare name is looked up next to text3.exe first.
-    let explorer =
-        text3_platform::system_program("explorer.exe", text3_platform::SystemDir::Windows)
-            .ok_or_else(|| std::io::Error::other("the Windows folder was not found"))?;
-    std::process::Command::new(explorer)
-        .arg(windows_settings_uri())
+    // Through the shell's URL handler (ShellExecute), as Win+R would:
+    // explorer.exe opens nothing for an ms-settings URI with a query
+    // (`?registeredAppUser=`), checked on Windows 11 (#316). By full path:
+    // a bare name is looked up next to text3.exe first.
+    let rundll = text3_platform::system_program("rundll32.exe", text3_platform::SystemDir::System)
+        .ok_or_else(|| std::io::Error::other("the Windows system folder was not found"))?;
+    std::process::Command::new(rundll)
+        .args(["url.dll,FileProtocolHandler", &windows_settings_uri()])
         .spawn()
         .map(|_| ())
 }
