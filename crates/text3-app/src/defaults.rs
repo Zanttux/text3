@@ -260,9 +260,12 @@ pub fn xdg_mime() -> Option<PathBuf> {
 
 /// The first `xdg-mime` file in `dirs`.
 pub fn xdg_mime_in<'a>(dirs: impl IntoIterator<Item = &'a Path>) -> Option<PathBuf> {
-    dirs.into_iter()
-        .map(|d| d.join("xdg-mime"))
-        .find(|p| p.is_file())
+    tool_in("xdg-mime", dirs)
+}
+
+/// The first file called `name` in `dirs` (programs by full path, G6).
+pub fn tool_in<'a>(name: &str, dirs: impl IntoIterator<Item = &'a Path>) -> Option<PathBuf> {
+    dirs.into_iter().map(|d| d.join(name)).find(|p| p.is_file())
 }
 
 /// The running executable, canonical and without Windows' `\\?\`.

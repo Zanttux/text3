@@ -21,6 +21,8 @@ pub(super) struct DefaultApps {
     /// Work running off the UI thread (`xdg-mime` starts a process per
     /// group, #319): the status query on opening, or applying.
     pending: Option<Receiver<Done>>,
+    /// `pending` is an apply (its loss is reported as a failure).
+    applying: bool,
     /// Unavailable because xdg-utils is not installed (Linux, #319).
     needs_xdg_utils: bool,
 }
@@ -44,6 +46,47 @@ fn off_ui_thread(work: impl FnOnce() -> Done + Send + 'static) -> Receiver<Done>
             let _ = tx.send(work());
         });
     rx
+}
+
+/// Whether an apply is running, also after its window was closed: a
+/// status query from a reopened window waits for it instead of reading
+/// half-applied defaults.
+static APPLYING: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+static APPLY_DONE: std::sync::Condvar = std::sync::Condvar::new();
+
+fn applying_flag() -> std::sync::MutexGuard<'static, bool> {
+    APPLYING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+/// Marks an apply as running until dropped: set on the UI thread before
+/// the worker starts (no window for a query to slip in), dropped by the
+/// worker when done, or with the closure if no thread could start.
+struct ApplyRunning;
+
+impl ApplyRunning {
+    fn start() -> Self {
+        *applying_flag() = true;
+        ApplyRunning
+    }
+}
+
+impl Drop for ApplyRunning {
+    fn drop(&mut self) {
+        *applying_flag() = false;
+        APPLY_DONE.notify_all();
+    }
+}
+
+/// Block until no apply is running.
+fn wait_for_apply() {
+    let mut running = applying_flag();
+    while *running {
+        running = APPLY_DONE
+            .wait(running)
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+    }
 }
 
 impl Shell {
@@ -72,6 +115,7 @@ impl Shell {
         // Linux: off the UI thread, so the window opens at once (#319).
         let pending = match exe {
             Some(exe) if support == Support::Direct => Some(off_ui_thread(move || {
+                wait_for_apply();
                 Done::Current(defaults::current_defaults(&exe))
             })),
             _ => None,
@@ -83,6 +127,7 @@ impl Shell {
             outcome: None,
             touched: false,
             pending,
+            applying: false,
             needs_xdg_utils,
         });
     }
@@ -99,11 +144,21 @@ impl Shell {
                 return;
             }
             Err(TryRecvError::Disconnected) => {
+                // No answer: the worker could not start or stopped. A
+                // status stays unknown; an apply must not fail silently.
                 state.pending = None;
+                if std::mem::take(&mut state.applying) {
+                    let reason = "the background task stopped".to_owned();
+                    state.outcome = Some((
+                        self.t("default-apps-failed", &[("reason", reason.into())]),
+                        true,
+                    ));
+                }
                 return;
             }
         };
         state.pending = None;
+        state.applying = false;
         match done {
             Done::Current(current) => {
                 state.current = current;
@@ -248,9 +303,13 @@ impl Shell {
             // Applying starts programs (xdg-mime, the Settings app) and
             // writes files: off the UI thread too; the answer is polled.
             state.outcome = None;
+            state.applying = true;
+            let running = ApplyRunning::start();
             state.pending = Some(off_ui_thread(move || {
                 let result = defaults::current_exe().and_then(|exe| {
-                    defaults::apply(&exe, &groups).map(|a| (a, defaults::current_defaults(&exe)))
+                    let applied = defaults::apply(&exe, &groups)?;
+                    drop(running);
+                    Ok((applied, defaults::current_defaults(&exe)))
                 });
                 match result {
                     Ok((applied, current)) => Done::Applied(Ok(applied), current),
@@ -466,6 +525,43 @@ mod tests {
                 "a closed channel stops the wait"
             );
         }
+    }
+
+    /// An apply whose worker vanished is reported, not dropped.
+    #[test]
+    fn lost_apply_is_a_failure() {
+        let mut h = opened(Support::Direct);
+        let (tx, rx) = std::sync::mpsc::channel::<Done>();
+        drop(tx);
+        let s = h.shell.default_apps.as_mut().unwrap();
+        s.pending = Some(rx);
+        s.applying = true;
+        h.frame(Vec::new());
+        let s = h.shell.default_apps.as_ref().unwrap();
+        assert!(s.pending.is_none() && !s.applying);
+        assert!(matches!(s.outcome, Some((_, true))), "{:?}", s.outcome);
+    }
+
+    /// A status query waits for a running apply, even one started from a
+    /// window that has since closed.
+    #[test]
+    fn status_waits_for_a_running_apply() {
+        let running = ApplyRunning::start();
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            wait_for_apply();
+            let _ = tx.send(());
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(100))
+                .is_err(),
+            "still applying"
+        );
+        drop(running);
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_secs(5)).is_ok(),
+            "released when the apply ends"
+        );
     }
 
     /// Linux without xdg-utils says what to install (#319).

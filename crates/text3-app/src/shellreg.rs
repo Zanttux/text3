@@ -155,8 +155,16 @@ fn icon_path(apps: &Path, name: &str) -> Option<PathBuf> {
 }
 
 /// Best effort: file managers also notice the change without it.
+/// Started by full path from /usr/bin or /usr/local/bin (G6, #337),
+/// skipped when absent.
 fn refresh_desktop_database(dir: &Path) {
-    let _ = std::process::Command::new("update-desktop-database")
+    let Some(tool) = crate::defaults::tool_in(
+        "update-desktop-database",
+        crate::defaults::XDG_MIME_DIRS.iter().map(Path::new),
+    ) else {
+        return;
+    };
+    let _ = std::process::Command::new(tool)
         .arg(dir)
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
