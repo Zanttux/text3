@@ -571,6 +571,8 @@ default-apps-title = Text³ 앱으로 파일 열기
 default-apps-body = 이 파일들을 두 번 클릭할 때 여는 앱을 Text³ 앱으로 할 수 있습니다. 나중에 설정 › 일반에서 바꿀 수 있습니다.
 default-apps-body-windows = Windows에서는 기본 앱을 직접 선택합니다. Text³ 앱이 설정 › 기본 앱을 열면 파일 형식마다 Text³ 앱을 선택하세요.
 default-apps-unavailable = 이 Text³ 사본은 기본 앱을 바꿀 수 없습니다. 휴대용 사본이거나 macOS에서 Text³.app으로 실행하지 않았습니다.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³에서 기본 앱을 변경할 수 없습니다: xdg-mime 프로그램이 없습니다. xdg-utils 패키지를 설치한 다음 이 창을 다시 여세요.
 default-apps-plain = 텍스트 및 로그
 default-apps-markdown = Markdown
 default-apps-code = 소스 코드 및 스크립트

@@ -595,6 +595,8 @@ default-apps-title = Dosyaları Text³ ile aç
 default-apps-body = Text³, bu dosyalara çift tıkladığınızda onları açan uygulama olabilir. Bunu daha sonra Ayarlar › Genel bölümünden değiştirebilirsiniz.
 default-apps-body-windows = Windows'ta varsayılan uygulamaları kendiniz seçersiniz: Text³, Ayarlar › Varsayılan uygulamalar sayfasını açar; orada her dosya türü için Text³ uygulamasını seçersiniz.
 default-apps-unavailable = Text³ uygulamasının bu kopyası varsayılan uygulamaları değiştiremez: taşınabilir bir kopyadır veya macOS'ta Text³.app üzerinden başlatılmamıştır.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ varsayılan uygulamaları değiştiremiyor: xdg-mime programı eksik. xdg-utils paketini yükleyin, ardından bu pencereyi yeniden açın.
 default-apps-plain = Metin ve günlükler
 default-apps-markdown = Markdown
 default-apps-code = Kaynak kod ve betikler

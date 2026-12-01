@@ -645,6 +645,8 @@ default-apps-title = Відкривати файли в Text³
 default-apps-body = Text³ може бути застосунком, що відкриває ці файли подвійним клацанням. Це можна змінити пізніше в Налаштування › Загальні.
 default-apps-body-windows = У Windows застосунки за замовчуванням ви обираєте самі: Text³ відкриє Параметри › Застосунки за замовчуванням, де ви оберете Text³ для кожного типу файлів.
 default-apps-unavailable = Ця копія Text³ не може змінювати застосунки за замовчуванням: це портативна копія або в macOS її запущено не з Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ не може змінити типові програми: відсутня програма xdg-mime. Установіть пакет xdg-utils і знову відкрийте це вікно.
 default-apps-plain = Текст і журнали
 default-apps-markdown = Markdown
 default-apps-code = Вихідний код і скрипти

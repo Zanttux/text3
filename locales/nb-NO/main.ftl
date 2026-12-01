@@ -595,6 +595,8 @@ default-apps-title = Åpne filer med Text³
 default-apps-body = Text³ kan være appen som åpner disse filene når du dobbeltklikker på dem. Du kan endre dette senere under Innstillinger › Generelt.
 default-apps-body-windows = I Windows velger du standardapper selv: Text³ åpner Innstillinger › Standardapper, der du velger Text³ for hver filtype.
 default-apps-unavailable = Denne kopien av Text³ kan ikke endre standardappene: den er en bærbar kopi, eller på macOS ble den ikke startet fra Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ kan ikke endre standardappene: programmet xdg-mime mangler. Installer pakken xdg-utils, og åpne deretter dette vinduet på nytt.
 default-apps-plain = Tekst og logger
 default-apps-markdown = Markdown
 default-apps-code = Kildekode og skript

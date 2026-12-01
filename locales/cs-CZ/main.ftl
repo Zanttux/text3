@@ -645,6 +645,8 @@ default-apps-title = Otevírat soubory v Text³
 default-apps-body = Text³ může být aplikace, která tyto soubory otevře po dvojitém kliknutí. Později to můžete změnit v Nastavení › Obecné.
 default-apps-body-windows = Ve Windows si výchozí aplikace volíte sami: Text³ otevře Nastavení › Výchozí aplikace, kde vyberete Text³ pro každý typ souboru.
 default-apps-unavailable = Tato kopie Text³ nemůže měnit výchozí aplikace: je to přenosná kopie, nebo v macOS nebyla spuštěna z Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ nemůže změnit výchozí aplikace: chybí program xdg-mime. Nainstalujte balíček xdg-utils a pak toto okno otevřete znovu.
 default-apps-plain = Text a protokoly
 default-apps-markdown = Markdown
 default-apps-code = Zdrojový kód a skripty

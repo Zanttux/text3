@@ -598,6 +598,8 @@ default-apps-title = Avaa tiedostot Text³:lla
 default-apps-body = Text³ voi olla sovellus, joka avaa nämä tiedostot, kun kaksoisnapsautat niitä. Voit muuttaa tätä myöhemmin kohdassa Asetukset › Yleiset.
 default-apps-body-windows = Windowsissa valitset oletussovellukset itse: Text³ avaa Asetukset › Oletussovellukset, jossa valitset Text³:n kullekin tiedostotyypille.
 default-apps-unavailable = Tämä Text³-kopio ei voi muuttaa oletussovelluksia: se on siirrettävä kopio, tai macOS:ssä sitä ei käynnistetty Text³.app-sovelluksesta.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Text³ ei voi muuttaa oletussovelluksia: xdg-mime-ohjelma puuttuu. Asenna xdg-utils-paketti ja avaa tämä ikkuna sitten uudelleen.
 default-apps-plain = Tekstitiedostot ja lokit
 default-apps-markdown = Markdown
 default-apps-code = Lähdekoodi ja skriptit

@@ -595,6 +595,8 @@ default-apps-title = Άνοιγμα αρχείων με το Text³
 default-apps-body = Το Text³ μπορεί να είναι η εφαρμογή που ανοίγει αυτά τα αρχεία όταν κάνετε διπλό κλικ. Μπορείτε να το αλλάξετε αργότερα στις Ρυθμίσεις › Γενικά.
 default-apps-body-windows = Στα Windows επιλέγετε εσείς τις προεπιλεγμένες εφαρμογές: το Text³ ανοίγει τις Ρυθμίσεις › Προεπιλεγμένες εφαρμογές, όπου επιλέγετε το Text³ για κάθε τύπο αρχείου.
 default-apps-unavailable = Αυτό το αντίγραφο του Text³ δεν μπορεί να αλλάξει τις προεπιλεγμένες εφαρμογές: είναι φορητό αντίγραφο ή, στο macOS, δεν ξεκίνησε από το Text³.app.
+# Do not translate xdg-mime and xdg-utils (program and package names).
+default-apps-unavailable-xdg = Το Text³ δεν μπορεί να αλλάξει τις προεπιλεγμένες εφαρμογές: λείπει το πρόγραμμα xdg-mime. Εγκαταστήστε το πακέτο xdg-utils και ανοίξτε ξανά αυτό το παράθυρο.
 default-apps-plain = Κείμενο και αρχεία καταγραφής
 default-apps-markdown = Markdown
 default-apps-code = Πηγαίος κώδικας και σενάρια
