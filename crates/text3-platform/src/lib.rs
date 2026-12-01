@@ -9,7 +9,7 @@
 //! - Windows: [`attach_parent_console`] makes CLI output visible in the
 //!   invoking console without allocating a console window, and
 //!   [`system_program`] names programs that ship with the system by their
-//!   full path.
+//!   full path; [`registry`] writes the per-user keys of `--register`.
 //! - macOS: [`default_editor`] and [`set_default_editor`] read and set
 //!   the user's default application for a content type (Launch
 //!   Services), for the Default apps dialog (#164).
@@ -902,6 +902,267 @@ mod spelling {
         #[allow(unsafe_code)]
         unsafe {
             let _: () = msg_send![&*c, learnWord: &*w];
+        }
+    }
+}
+
+/// The current user's registry (Windows `HKEY_CURRENT_USER`), written
+/// directly for `text3 --register` (#314): no `reg.exe` per key (one
+/// process each, about fifty in all), and strings stay UTF-16, so
+/// "Text³" is not best-fit mapped to "Text3" as `reg.exe` does with
+/// its arguments. Key paths are relative to `HKEY_CURRENT_USER`. Every
+/// function fails with [`std::io::ErrorKind::Unsupported`] on other
+/// systems.
+pub mod registry {
+    /// Data of a registry value.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Value<'a> {
+        /// `REG_SZ`.
+        String(&'a str),
+        /// `REG_NONE` without data (`OpenWithProgids` entries).
+        None,
+    }
+
+    /// Set the value `name` (`None`: the key's default value) of `key`,
+    /// creating the key and its parents as needed.
+    pub fn set(key: &str, name: Option<&str>, value: Value<'_>) -> std::io::Result<()> {
+        imp::set(key, name, value)
+    }
+
+    /// Delete `key` with its values and subkeys. `Ok(false)` when there
+    /// was no such key.
+    pub fn delete_key(key: &str) -> std::io::Result<bool> {
+        imp::delete_key(key)
+    }
+
+    /// Delete the value `name` of `key`. `Ok(false)` when there was none.
+    pub fn delete_value(key: &str, name: &str) -> std::io::Result<bool> {
+        imp::delete_value(key, name)
+    }
+
+    /// The string value `name` (`None`: default value) of `key`;
+    /// `Ok(None)` when the key or value does not exist.
+    pub fn get_string(key: &str, name: Option<&str>) -> std::io::Result<Option<String>> {
+        imp::get_string(key, name)
+    }
+
+    /// Whether `key` exists.
+    pub fn key_exists(key: &str) -> std::io::Result<bool> {
+        imp::key_exists(key)
+    }
+
+    #[cfg(windows)]
+    mod imp {
+        use super::Value;
+        use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS, WIN32_ERROR};
+        use windows_sys::Win32::System::Registry::{
+            HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, REG_NONE, REG_OPTION_NON_VOLATILE,
+            REG_SZ, RRF_RT_REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW,
+            RegDeleteTreeW, RegGetValueW, RegOpenKeyExW, RegSetValueExW,
+        };
+
+        /// NUL-terminated UTF-16; interior NULs are rejected (they would
+        /// silently cut the name short).
+        fn wide(s: &str) -> std::io::Result<Vec<u16>> {
+            if s.contains('\0') {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "NUL in a registry name",
+                ));
+            }
+            Ok(s.encode_utf16().chain(std::iter::once(0)).collect())
+        }
+
+        fn check(code: WIN32_ERROR) -> std::io::Result<()> {
+            if code == ERROR_SUCCESS {
+                Ok(())
+            } else {
+                // WIN32_ERROR codes are small positive numbers.
+                Err(std::io::Error::from_raw_os_error(code as i32))
+            }
+        }
+
+        /// Closes the key when dropped.
+        struct Key(HKEY);
+
+        impl Drop for Key {
+            fn drop(&mut self) {
+                // SAFETY: self.0 is a key handle opened by
+                // RegCreateKeyExW/RegOpenKeyExW below and closed only here.
+                #[allow(unsafe_code)]
+                unsafe {
+                    RegCloseKey(self.0);
+                }
+            }
+        }
+
+        pub fn set(key: &str, name: Option<&str>, value: Value<'_>) -> std::io::Result<()> {
+            let key_w = wide(key)?;
+            let name_w = name.map(wide).transpose()?;
+            let mut handle: HKEY = std::ptr::null_mut();
+            // SAFETY: key_w is NUL-terminated and outlives the call; the
+            // class and security attributes are null (allowed); `handle`
+            // and the disposition (null: not wanted) are valid out
+            // pointers. On success the handle is owned by `Key`.
+            #[allow(unsafe_code)]
+            check(unsafe {
+                RegCreateKeyExW(
+                    HKEY_CURRENT_USER,
+                    key_w.as_ptr(),
+                    0,
+                    std::ptr::null(),
+                    REG_OPTION_NON_VOLATILE,
+                    KEY_SET_VALUE,
+                    std::ptr::null(),
+                    &mut handle,
+                    std::ptr::null_mut(),
+                )
+            })?;
+            let handle = Key(handle);
+            let data: Vec<u16> = match value {
+                Value::String(s) => wide(s)?,
+                Value::None => Vec::new(),
+            };
+            let kind = match value {
+                Value::String(_) => REG_SZ,
+                Value::None => REG_NONE,
+            };
+            // REG_SZ data includes the terminating NUL, in bytes.
+            let bytes = u32::try_from(data.len() * 2)
+                .map_err(|_| std::io::Error::other("registry value too long"))?;
+            let name_ptr = name_w.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
+            // SAFETY: handle.0 is open with KEY_SET_VALUE; name_ptr is null
+            // (default value) or NUL-terminated UTF-16 that outlives the
+            // call; data is valid for `bytes` bytes (null with 0 bytes for
+            // REG_NONE, which the API accepts).
+            #[allow(unsafe_code)]
+            check(unsafe {
+                RegSetValueExW(
+                    handle.0,
+                    name_ptr,
+                    0,
+                    kind,
+                    if data.is_empty() {
+                        std::ptr::null()
+                    } else {
+                        data.as_ptr().cast()
+                    },
+                    bytes,
+                )
+            })
+        }
+
+        /// `Ok(false)` for "not found", the error for anything else.
+        fn found(code: WIN32_ERROR) -> std::io::Result<bool> {
+            if code == ERROR_FILE_NOT_FOUND {
+                Ok(false)
+            } else {
+                check(code).map(|()| true)
+            }
+        }
+
+        pub fn delete_key(key: &str) -> std::io::Result<bool> {
+            // An empty path would empty HKEY_CURRENT_USER itself.
+            if key.trim_matches('\\').is_empty() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidInput,
+                    "empty registry key",
+                ));
+            }
+            let key_w = wide(key)?;
+            // SAFETY: key_w is a non-empty NUL-terminated path that
+            // outlives the call; with a subkey named, RegDeleteTreeW
+            // removes that subkey with everything under it.
+            #[allow(unsafe_code)]
+            found(unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, key_w.as_ptr()) })
+        }
+
+        pub fn delete_value(key: &str, name: &str) -> std::io::Result<bool> {
+            let key_w = wide(key)?;
+            let name_w = wide(name)?;
+            // SAFETY: both strings are NUL-terminated and outlive the call.
+            #[allow(unsafe_code)]
+            found(unsafe { RegDeleteKeyValueW(HKEY_CURRENT_USER, key_w.as_ptr(), name_w.as_ptr()) })
+        }
+
+        pub fn get_string(key: &str, name: Option<&str>) -> std::io::Result<Option<String>> {
+            let key_w = wide(key)?;
+            let name_w = name.map(wide).transpose()?;
+            let name_ptr = name_w.as_ref().map_or(std::ptr::null(), |n| n.as_ptr());
+            let mut buf = vec![0u16; 1024];
+            let mut bytes = u32::try_from(buf.len() * 2).unwrap_or(u32::MAX);
+            // SAFETY: the strings are NUL-terminated or null (default
+            // value) and outlive the call; buf is valid for `bytes` bytes
+            // and RegGetValueW writes at most that many, NUL-terminated
+            // for RRF_RT_REG_SZ, and stores the length written in `bytes`.
+            #[allow(unsafe_code)]
+            let code = unsafe {
+                RegGetValueW(
+                    HKEY_CURRENT_USER,
+                    key_w.as_ptr(),
+                    name_ptr,
+                    RRF_RT_REG_SZ,
+                    std::ptr::null_mut(),
+                    buf.as_mut_ptr().cast(),
+                    &mut bytes,
+                )
+            };
+            if !found(code)? {
+                return Ok(None);
+            }
+            buf.truncate((bytes as usize / 2).min(buf.len()));
+            while buf.last() == Some(&0) {
+                buf.pop();
+            }
+            Ok(Some(String::from_utf16_lossy(&buf)))
+        }
+
+        pub fn key_exists(key: &str) -> std::io::Result<bool> {
+            let key_w = wide(key)?;
+            let mut handle: HKEY = std::ptr::null_mut();
+            // SAFETY: key_w is NUL-terminated and outlives the call;
+            // `handle` is a valid out pointer, owned by `Key` on success.
+            #[allow(unsafe_code)]
+            let code = unsafe {
+                RegOpenKeyExW(HKEY_CURRENT_USER, key_w.as_ptr(), 0, KEY_READ, &mut handle)
+            };
+            let exists = found(code)?;
+            if exists {
+                drop(Key(handle));
+            }
+            Ok(exists)
+        }
+    }
+
+    #[cfg(not(windows))]
+    mod imp {
+        use super::Value;
+
+        fn unsupported<T>() -> std::io::Result<T> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "the registry exists only on Windows",
+            ))
+        }
+
+        pub fn set(_: &str, _: Option<&str>, _: Value<'_>) -> std::io::Result<()> {
+            unsupported()
+        }
+
+        pub fn delete_key(_: &str) -> std::io::Result<bool> {
+            unsupported()
+        }
+
+        pub fn delete_value(_: &str, _: &str) -> std::io::Result<bool> {
+            unsupported()
+        }
+
+        pub fn get_string(_: &str, _: Option<&str>) -> std::io::Result<Option<String>> {
+            unsupported()
+        }
+
+        pub fn key_exists(_: &str) -> std::io::Result<bool> {
+            unsupported()
         }
     }
 }
