@@ -39,11 +39,13 @@ Clear space at least 1/8 of the icon width around the lockup. On dark
 surfaces put the artwork on a neutral white plate instead of recolouring
 it.
 
-Icons: 48 px and larger show the whole mascot with 1/16 clear space.
-Small sizes are hinted rather than scaled: 16 and 24 px show the face
-only, 32 px the head with ear tufts, each with a 1 px white outline so the
-dark contour stays visible on dark taskbars. The macOS icon puts the
-mascot on a white rounded plate on Apple's icon grid (824/1024).
+Icons: the app icon (Windows, Linux, web) puts the mascot on a white
+rounded plate with a #D4D4D4 rim that fills the tile, so it stays bold on
+dark desktops and taskbars (#321). Sizes are hinted rather than scaled:
+16 and 24 px show the face only, 32 px the head with ear tufts, 48 px and
+larger the bust (head, paw and document top) cut by the plate's lower
+edge. The macOS icon puts the whole mascot on a white rounded plate on
+Apple's icon grid (824/1024).
 
 ## Colour and type
 Artwork palette (sampled, used only inside the artwork): ink #221E13,
