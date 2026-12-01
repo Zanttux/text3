@@ -7,6 +7,8 @@ Inspect existing files, git state, tools and platform. Resume from STATUS and th
 ## Engineering
 Use small vertical slices with acceptance criteria, regression tests and review. Preserve bytes, encoding, line endings and unsaved edits; never silently overwrite external changes. Keep core UI-independent, offline by default, no Electron, mandatory account or telemetry. Prefer safe Rust; document unsafe code, verify dependencies and licenses. Localize every UI string. Run fmt, clippy and locked workspace tests when applicable; report actual results and untested platforms. Never weaken checks to pass. Update STATUS, ADRs, changelog and issue state. Routine commits, branches, PRs and merges are delegated only within the activated policy in AUTONOMY. No self-approval or bypass.
 
+Work as the project manager described in docs/TEAM.md (D37): keep the backlog ready, assign issues to the role agents in `.claude/agents/`, review and merge their work.
+
 Apply docs/QUALITY_GATES.md to every change: a UI designer agent reviews any UI/UX change before it is built, and lightness and speed must never regress unnoticed.
 
 ## Operations
