@@ -243,11 +243,20 @@ fn reg_exe() -> std::io::Result<PathBuf> {
 pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
     let reg = reg_exe()?;
     for args in windows_reg_commands(exe, register) {
-        let status = std::process::Command::new(&reg)
-            .args(&args)
+        let mut cmd = std::process::Command::new(&reg);
+        cmd.args(&args)
             .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()?;
+            .stderr(std::process::Stdio::null());
+        // reg.exe is a console program: started from text3.exe (no
+        // console of its own) each run opened a console window, one per
+        // key, so installing flashed over a hundred windows (#314).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        let status = cmd.status()?;
         if args[0] == "add" && !status.success() {
             return Err(std::io::Error::other(format!(
                 "reg {} failed",
