@@ -7,7 +7,7 @@ Needs resvg on PATH (`cargo install resvg`, MPL-2.0) and, for the macOS
 No Python packages beyond the standard library.
 
 Outputs:
-  packaging/icons/text3-N.png            app icon (Windows, Linux, window)
+  packaging/icons/text3-N.png            app icon on a plate (Windows, Linux, window)
   packaging/icons/text3.ico              Windows executable/installer icon
   packaging/icons/text3.icns             macOS app icon (white plate)
   packaging/icons/text3-document-N.png   document glyph
@@ -22,9 +22,10 @@ Outputs:
   assets/brand/social-preview.png        GitHub social preview (1280x640)
   website/favicon-32.png, icon-192.png, apple-touch-icon.png
 
-Small sizes are hinted, not just scaled: 16 and 24 px show the face only,
-32 px the head with ear tufts, each with a 1 px white outline so the dark
-contour stays visible on dark taskbars and panels (docs/BRAND.md).
+The app icon sits on a white rounded plate so it stays bold on dark
+desktops, taskbars and panels (#321). Small sizes are hinted, not just
+scaled: 16 and 24 px show the face only, 32 px the head with ear tufts,
+48 px and up the bust (docs/BRAND.md).
 
 Usage: python3 scripts/make-icons.py
 """
@@ -49,6 +50,7 @@ WORDMARK = (795, 515, 690, 315)
 # Regions of the mascot master (reference pixel coordinates), square.
 HEAD = (228, 52, 520, 520)   # ears, tufts, face: 32 px
 FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 and 24 px
+BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
 
 
 def master(name):
@@ -71,12 +73,6 @@ def doc(w, h, inner, defs=""):
             f'viewBox="0 0 {w} {h}"><defs>{defs}</defs>{inner}</svg>\n')
 
 
-HALO = ('<filter id="halo" x="-10%" y="-10%" width="120%" height="120%">'
-        '<feMorphology in="SourceAlpha" operator="dilate" radius="{r}" result="d"/>'
-        '<feFlood flood-color="#FFFFFF"/><feComposite in2="d" operator="in"/>'
-        '<feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>')
-
-
 def render(svg, out, tmp, width=None):
     src = os.path.join(tmp, "in.svg")
     with open(src, "w", encoding="utf-8") as f:
@@ -88,14 +84,25 @@ def render(svg, out, tmp, width=None):
 
 
 def app_icon(mascot, n):
-    """Transparent app icon of n px (hinted crops below 48 px)."""
-    if n >= 48:
-        m = n / 16  # 1/16 clear space on each side
-        return doc(n, n, nested(mascot, m, m, n - 2 * m, n - 2 * m))
-    view = FACE if n <= 24 else HEAD
-    r = 1.0
-    return doc(n, n, f'<g filter="url(#halo)">{nested(mascot, r, r, n - 2 * r, n - 2 * r, view)}</g>',
-               HALO.format(r=r))
+    """App icon of n px (Windows, Linux, web): the mascot on a white rounded
+    plate (#D4D4D4 rim) that fills the tile, so it stays bold on dark
+    desktops and panels without recolouring the art (#321). 16 and 24 px
+    show the face, 32 px the head; 48 px and up the bust (head, paw and
+    document top), cut by the plate's lower edge."""
+    k = n / 256
+    inset = 0 if n <= 32 else max(1.0, 6 * k)
+    s = n - 2 * inset
+    rim = 1.0 if n <= 64 else 2 * k
+    shape = (f'x="{inset + rim / 2}" y="{inset + rim / 2}" width="{s - rim}" '
+             f'height="{s - rim}" rx="{s * (0.16 if n <= 32 else 0.18)}"')
+    pad = s * (0.05 if n <= 32 else 0.06)
+    view = FACE if n <= 24 else HEAD if n <= 32 else BUST
+    # The bust is pushed down by one padding so its cut lies under the plate edge.
+    top = inset + pad * (1 if n <= 32 else 2)
+    art = nested(mascot, inset + pad, top, s - 2 * pad, s - 2 * pad, view)
+    return doc(n, n, f'<rect {shape} fill="{WHITE}"/><g clip-path="url(#plate)">{art}</g>'
+               f'<rect {shape} fill="none" stroke="{BORDER}" stroke-width="{rim}"/>',
+               f'<clipPath id="plate"><rect {shape}/></clipPath>')
 
 
 def mac_icon(mascot, n):
@@ -251,7 +258,7 @@ def lockup_on(lockup, w, h, lw, x=None, y=None, bg=WHITE):
 
 def msix_assets(mascot, document, tmp):
     """Microsoft Store package logos (packaging/windows/msix/Assets): the
-    transparent app icon at each scale and target size Windows asks for;
+    plated app icon at each scale and target size Windows asks for;
     the small target sizes reuse the hinted crops. `altform-unplated`
     copies are what the taskbar and Start show without a tile plate."""
     out = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
