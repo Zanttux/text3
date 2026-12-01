@@ -103,6 +103,7 @@ const MACRO_TIMES_MAX: usize = 10_000;
 mod bench;
 mod default_apps;
 mod goto_anything;
+mod pacing;
 mod spelling;
 
 /// Markdown outline (level, title, line) for a tab at a revision.
@@ -482,6 +483,8 @@ pub struct Shell {
     menu_pending: bool,
     /// `TEXT3_BENCH`: the workload being measured (shell/bench.rs).
     bench: Option<bench::Driver>,
+    /// When the last frame started (shell/pacing.rs).
+    last_frame: Option<std::time::Instant>,
 }
 
 impl Shell {
@@ -765,6 +768,7 @@ impl Shell {
             #[cfg(target_os = "macos")]
             menu_pending: false,
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
+            last_frame: None,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other
         // failures are reported together.
@@ -7681,6 +7685,7 @@ impl eframe::App for Shell {
         if text3_app::startprobe::frame_start() {
             std::process::exit(0);
         }
+        self.pace_frame(&ctx);
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
             self.bench_frame_start(&ctx);
