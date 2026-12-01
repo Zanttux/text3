@@ -291,6 +291,7 @@ class X11:
             XDG_STATE_HOME=str(home / ".local/state"),
             TEXT3_CONFIG_DIR=str(home / "t3c"), TEXT3_RECOVERY_DIR=str(home / "t3r"),
             TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US", LANG="en_US.UTF-8",
+            TEXT3_MEASURE_STARTUP=str(home / PROBE),
         )
         setup_files(ed, profile)
         cmd = [expand(x, profile) for x in ed["cmd"]]
@@ -388,6 +389,8 @@ class Win32:
         self.u.MoveWindow.argtypes = [wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int,
                                       ctypes.c_int, wt.BOOL]
         self.u.SetForegroundWindow.argtypes = [wt.HWND]
+        self.u.BringWindowToTop.argtypes = [wt.HWND]
+        self.u.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
         self.u.SwitchToThisWindow.argtypes = [wt.HWND, wt.BOOL]
         self.u.GetForegroundWindow.restype = wt.HWND
         self.u.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
@@ -408,6 +411,7 @@ class Win32:
         self.g.GetDIBits.argtypes = [wt.HDC, wt.HBITMAP, wt.UINT, wt.UINT, ctypes.c_void_p,
                                      ctypes.c_void_p, wt.UINT]
         self._grab = None
+        self._win = None
 
     IMAGES = ["text3.exe", "notepad++.exe", "Notepad.exe", "sublime_text.exe", "Code.exe"]
 
@@ -589,7 +593,8 @@ class Win32:
         env = dict(os.environ)
         env.update(TEXT3_CONFIG_DIR=str(Path(profile) / "t3c"),
                    TEXT3_RECOVERY_DIR=str(Path(profile) / "t3r"),
-                   TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US")
+                   TEXT3_NO_SESSION="1", TEXT3_LOCALE="en-US",
+                   TEXT3_MEASURE_STARTUP=str(Path(profile) / PROBE))
         setup_files(ed, profile)
         cmd = [expand(x, profile) for x in ed["cmd"]]
         t0 = now()
@@ -628,6 +633,18 @@ class Win32:
             u.SwitchToThisWindow(win, True)
             u.SetForegroundWindow(win)
             time.sleep(0.2)
+        if u.GetForegroundWindow() != win:
+            # Started from a terminal, this process may not take the
+            # foreground (Windows' foreground lock): join the input queue
+            # of the window that has it, which lifts the lock.
+            fg = u.GetForegroundWindow()
+            me = self.k.GetCurrentThreadId()
+            them = u.GetWindowThreadProcessId(fg, None)
+            u.AttachThreadInput(me, them, True)
+            u.BringWindowToTop(win)
+            u.SetForegroundWindow(win)
+            u.AttachThreadInput(me, them, False)
+        self._win = win
         time.sleep(0.4)
         rc = wt.RECT()
         u.GetClientRect(win, c.byref(rc))
@@ -665,7 +682,14 @@ class Win32:
         self.u.keybd_event(vk, 0, 0, 0)
         self.u.keybd_event(vk, 0, 2, 0)
 
+    def focused(self):
+        return self.u.GetForegroundWindow() == self._win
+
     def key(self, key):
+        # Keys go to whichever window has the foreground: never type into
+        # another one, and never count its silence as a missed key.
+        if not self.focused():
+            raise FocusLost
         self._tap({"m": 0x4D, "pagedown": 0x22}[key])
 
     def ctrl_home(self):
@@ -715,7 +739,8 @@ class Mac:
         apps = [
             ("Text³", a.text3, ["--env", "TEXT3_CONFIG_DIR={profile}/t3c",
                                 "--env", "TEXT3_RECOVERY_DIR={profile}/t3r",
-                                "--env", "TEXT3_NO_SESSION=1", "--env", "TEXT3_LOCALE=en-US"], []),
+                                "--env", "TEXT3_NO_SESSION=1", "--env", "TEXT3_LOCALE=en-US",
+                                "--env", "TEXT3_MEASURE_STARTUP={profile}/" + PROBE], []),
             ("TextEdit", "/System/Applications/TextEdit.app", [],
              ["-ApplePersistenceIgnoreState", "YES"]),
             ("CotEditor", "/Applications/CotEditor.app", [],
@@ -831,6 +856,10 @@ class Mac:
 # ------------------------------------------------------------ measurement
 
 
+class FocusLost(Exception):
+    """The editor lost the keyboard to another window mid-measurement."""
+
+
 def wait_window(be, run, name, timeout):
     while now() - run["t0"] < timeout:
         w = be.find(run, name)
@@ -936,6 +965,9 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         if kind == "start":
             time.sleep(settle)
             out.update(be.memory(run))
+            marks = start_marks(profile / PROBE)
+            if marks:
+                out["marks_ms"] = marks
             return out, profile
         out["ready_ms"] = wait_quiet(be, run, OPEN_TIMEOUT_S)
         if out["ready_ms"] is None:
@@ -950,11 +982,20 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         be.ctrl_home()
         time.sleep(0.3)
         wait_quiet_after(be, run)
-        if hasattr(be, "latencies"):
-            lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
-        else:
-            lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+        try:
+            if hasattr(be, "latencies"):
+                lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
+            else:
+                lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+        except FocusLost:
+            out["error"] = "another window took the keyboard"
+            return out, profile
         out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
+        if missed * 2 > extra["count"]:
+            # Most keys changed nothing on screen: the measurement failed
+            # (keys went elsewhere, or the grab saw something else), and
+            # the few hits are noise, not latency.
+            out["error"] = "most keys not seen on screen"
         if SHOTS and hasattr(be, "grab"):
             save_ppm(be.grab(rect), rect, SHOTS / f"{ed['app']}-{name}-{extra['key']}.ppm")
         return out, profile
@@ -972,6 +1013,27 @@ def save_ppm(img, rect, path):
 
 
 SHOTS = None
+
+# Text³'s own start-up timings (crates/text3-app/src/startprobe.rs): where
+# its start time goes, next to the window time measured from outside.
+PROBE = "startprobe.txt"
+
+
+def start_marks(path):
+    """The in-process marks of the first start-up line in `path`, in ms."""
+    try:
+        line = path.read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    marks = {}
+    for part in line.split():
+        k, _, v = part.partition("=")
+        if k.endswith("_ms"):
+            try:
+                marks[k[:-3]] = float(v)
+            except ValueError:
+                pass
+    return marks or None
 
 
 def wait_quiet_after(be, run, limit=20):
@@ -1011,6 +1073,9 @@ def summarize(kind, runs):
     for k in ("rss_mib", "footprint_mib", "ws_mib", "private_mib"):
         if any(k in r for r in ok):
             s[k + "_median"] = med([r.get(k) for r in ok])
+    marks = [r["marks_ms"] for r in ok if "marks_ms" in r]
+    if marks:
+        s["marks_ms_median"] = {k: med([m.get(k) for m in marks]) for k in marks[0]}
     return s
 
 
@@ -1068,6 +1133,11 @@ def markdown(result):
                 row[0] += f" ({s['failed']} of {s['runs']} runs failed)"
             lines.append("| " + " | ".join(row) + " |")
         lines.append("")
+        for app in apps:
+            marks = data.get(app, {}).get("summary", {}).get("marks_ms_median")
+            if marks:
+                lines += [f"{app} inside, median ms since its main(): " + ", ".join(
+                    f"{k} {fmt(v)}" for k, v in marks.items()) + ".", ""]
     lines += ["| Editor | Version | Size |", "|---|---|---|"]
     for e in result["editors"]:
         lines.append(f"| {e['app']} | {e['version']} | {fmt(e['size_mib'], ' MiB')} "
