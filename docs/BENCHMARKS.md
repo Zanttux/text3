@@ -159,6 +159,57 @@ not touched (working set 63 MiB). Likely Direct3D's WARP rasteriser and
 wgpu's buffers; not investigated yet. As on Linux, a GPU-less VM is not a
 typical desktop; compare these numbers with each other only.
 
+## Page Down frame, headless and Linux VM (2026-12-01, #311)
+What the frame after a Page Down costs Text³ itself, in a 10 MB file (the
+`pagedown-10mb` file of `scripts/bench/workloads.py`, a .txt, so spelling
+is checked). main = e498100; branch = this change (per-line spelling
+results kept between frames).
+
+Headless, Apple M5, macOS 27.2.1, release: `cargo test -p text3-app
+--release --bin text3 pagedown_frame_times -- --ignored --nocapture`
+(crates/text3-app/src/shell/frame_bench.rs): the whole window's `ui`
+(both passes) and the tessellation of its shapes, 1000 × 700 pt at 2 px
+per point, no window or GPU; 200 frames each, five runs alternating the
+kept results switched off (main's behaviour, a temporary switch) and on,
+per-frame p50 / p95, median run:
+
+| Frame | main | branch |
+|---|---|---|
+| Page Down, `ui` | 0.63 / 0.80 ms | 0.43 / 0.58 ms |
+| Page Down, tessellation | 0.03 / 0.04 ms | 0.03 / 0.03 ms |
+| Pointer move, `ui` | 0.20 / 0.21 ms | 0.07 / 0.08 ms |
+| Typing a character, `ui` | 0.63 / 0.66 ms | 0.63 / 0.67 ms |
+
+Ubuntu 24.04 VM (4 cores, Mesa llvmpipe, glow), `xvfb-run
+scripts/bench/workloads.py --runs 3 --only pagedown-10mb type-10mb
+scroll-10mb`, two rounds alternating main and branch (both with the
+driver's focus fix below), medians of the rounds' medians:
+
+| Workload | `ui` p50 / p95, main → branch | frame p50 / p95, main → branch |
+|---|---|---|
+| pagedown-10mb (200 pages) | 0.66 / 0.72 → 0.47 / 0.53 ms | 3.87 / 4.63 → 3.77 / 4.48 ms |
+| type-10mb (200 characters) | 0.75 / 1.08 → 0.69 / 1.00 ms | 4.10 / 4.95 → 4.03 / 4.81 ms |
+| scroll-10mb (40 lines × 200) | 0.68 / 0.77 → 0.58 / 0.74 ms | 4.10 / 4.92 → 4.02 / 4.77 ms |
+
+Peak memory unchanged (144–148 MiB). Reading: Text³'s own work in the
+Page Down frame is about half a millisecond on an M5, so the 20 ms
+measured from key to screen on the M5 (editor comparison, 2026-11-30)
+is almost all event delivery, presenting and compositing. Where the
+frame still goes (`sample` of `pagedown_profile_loop`): laying out the
+new rows' text (about 40 %, mostly egui's shaping), the line numbers'
+text (10 %), the rest of the window. Before this change spell check read
+and checked every visible line (± 20) on every frame, two passes per
+Page Down: a third of the Page Down frame and most of an idle one.
+
+Driver fix found on the way: until this change the workload driver's
+keys and text never reached the editor where the window had no focus
+(Xvfb without a window manager, sessions started over ssh). The type and
+scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
+2026-12-01) and of the Linux and Windows VM runs of 2026-11-28 show
+`inserted` / `lines_moved` 0, i.e. they measured idle frames; macOS and
+windows-latest moved and typed. The driver now marks its frames
+focused.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

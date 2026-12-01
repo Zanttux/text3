@@ -19,6 +19,8 @@ Workloads (full set; --quick is the smaller CI set):
   type-50mb              type 200 characters into the middle, one per frame
   scroll-50mb            move down one screen (40 lines) per frame, 200 times
   type-1mb, type-10mb, scroll-1mb, scroll-10mb   the same at smaller sizes
+  pagedown-10mb          one Page Down per frame through 10 MB, 200 times
+                         (--quick: 50)
 
 Peak memory: macOS and Linux from the child's rusage (os.wait4), Windows
 from GetProcessMemoryInfo (ctypes); null where neither works.
@@ -69,6 +71,7 @@ def workloads(quick):
             "find-50mb": ("find", 50 * MIB, {"QUERY": FIND_WORD, "REGEX": FIND_REGEX}),
             "type-50mb": ("type", 50 * MIB, {"STEPS": "100"}),
             "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "100"}),
+            "pagedown-10mb": ("pagedown", 10 * MIB, {"STEPS": "50"}),
         }
     return {
         "open-10mb": ("open", 10 * MIB, {}),
@@ -297,6 +300,16 @@ def check(results, budgets):
         if name.startswith("_") or name not in results["workloads"]:
             continue
         got = results["workloads"][name]["summary"]
+        # A run whose keys never reached the editor measured idle frames
+        # (#311: a window without focus): fail instead of passing on them.
+        moved = {"type": "inserted", "scroll": "lines_moved",
+                 "pagedown": "lines_moved"}.get(name.split("-")[0])
+        if moved:
+            v = got.get(moved)
+            least = v.get("min") if isinstance(v, dict) else None
+            if not least:
+                print(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
+                over.append(f"{name}: {moved} {least} (no input reached the editor)")
         for metric, limit in limits.items():
             if metric.startswith("_"):
                 continue
