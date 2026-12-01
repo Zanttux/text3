@@ -33,12 +33,71 @@ todo = "warn"
 unwrap_used = "warn"
 
 [profile.release]
-lto = "thin"
+# Size (#310, D37): whole-program LTO and size optimization cut the
+# binary by about a fifth. Code on the start-up, typing, find and
+# highlighting paths stays at opt-level 3 (overrides below).
+lto = "fat"
 codegen-units = 1
 # Symbol table out of shipped binaries (D35): 12 % smaller (Linux 59.9 →
 # 52.4 MB); panic messages keep their file:line. Profilers want symbols:
 # build with `--profile profiling`.
 strip = "symbols"
+
+# Hot paths keep full optimization (#310): the text buffer, find and log
+# filter (regex, memchr), encodings, syntax highlighting (the Tree-sitter
+# runtime is C; its build script compiles with this level too) and egui's
+# layout and tessellation.
+[profile.release.package]
+"*".opt-level = "z"
+text3-markdown.opt-level = "z"
+text3-tools.opt-level = "z"
+text3-platform.opt-level = "z"
+text3-i18n.opt-level = "z"
+ropey.opt-level = 3
+memchr.opt-level = 3
+aho-corasick.opt-level = 3
+regex.opt-level = 3
+regex-automata.opt-level = 3
+encoding_rs.opt-level = 3
+simdutf8.opt-level = 3
+unicode-segmentation.opt-level = 3
+unicode-width.opt-level = 3
+tree-sitter.opt-level = 3
+tree-sitter-highlight.opt-level = 3
+egui.opt-level = 3
+epaint.opt-level = 3
+emath.opt-level = 3
+hashbrown.opt-level = 3
+# Grammar lexers (C, compiled by each crate's build script; their parse
+# tables are data and do not change with the level).
+tree-sitter-rust.opt-level = 3
+tree-sitter-python.opt-level = 3
+tree-sitter-javascript.opt-level = 3
+tree-sitter-json.opt-level = 3
+tree-sitter-bash.opt-level = 3
+tree-sitter-toml-ng.opt-level = 3
+tree-sitter-css.opt-level = 3
+tree-sitter-yaml.opt-level = 3
+tree-sitter-html.opt-level = 3
+tree-sitter-c.opt-level = 3
+tree-sitter-cpp.opt-level = 3
+tree-sitter-go.opt-level = 3
+tree-sitter-java.opt-level = 3
+tree-sitter-typescript.opt-level = 3
+tree-sitter-c-sharp.opt-level = 3
+tree-sitter-ruby.opt-level = 3
+tree-sitter-xml.opt-level = 3
+tree-sitter-php.opt-level = 3
+tree-sitter-lua.opt-level = 3
+tree-sitter-powershell.opt-level = 3
+tree-sitter-md.opt-level = 3
+tree-sitter-make.opt-level = 3
+tree-sitter-ini.opt-level = 3
+tree-sitter-diff.opt-level = 3
+tree-sitter-batch.opt-level = 3
+tree-sitter-r.opt-level = 3
+tree-sitter-zig.opt-level = 3
+tree-sitter-cmake.opt-level = 3
 
 [profile.profiling]
 inherits = "release"
