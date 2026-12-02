@@ -18,4 +18,7 @@
   waits five frames (`find_bar_ms`), then times both searches, and
   records frames and the longest frame per search. Apple M5, 10 runs:
   find_ms median 29.6 → 33.2 ms (p95 43.0 → 38.6), find_regex_ms 30.9 →
-  28.3 ms, find_bar_ms 69.3 ms. Budgets unchanged.
+  28.3 ms, find_bar_ms 69.3 ms. New find_bar_ms limits, about 3x the
+  medians: 210 ms shared (M5), Linux 380 (ubuntu 125.8), macOS 720 (M1
+  runners 232-242), Windows 2650 (WARP, 856-877); find_ms and
+  find_regex_ms limits unchanged.

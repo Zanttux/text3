@@ -30,6 +30,8 @@
       "peak_rss_mib": 830
     },
     "find-50mb": {
+      "_comment": "#371: find_bar_ms is opening the find bar and drawing 5 frames, which find_ms included until #371. About 3x the median: Apple M5 69.3 ms (10 runs), ubuntu CI 125.8, macOS M1 (Virtual) runners 232-242 per job (3 jobs; M2 Pro 145), windows-latest 856.1 and windows-11-arm 876.6 (one job each, WARP-bound at ~170 ms per frame). One to three CI jobs each: revisit after more runs.",
+      "find_bar_ms": 210,
       "find_ms": 110,
       "find_regex_ms": 110,
       "peak_rss_mib": 510
@@ -73,6 +75,7 @@
         "regex_ms": 2700
       },
       "find-50mb": {
+        "find_bar_ms": 2650,
         "find_ms": 1100,
         "find_regex_ms": 1100
       },
@@ -102,6 +105,7 @@
         "regex_ms": 1800
       },
       "find-50mb": {
+        "find_bar_ms": 720,
         "find_ms": 450,
         "find_regex_ms": 450
       },
@@ -128,6 +132,7 @@
         "regex_ms": 1400
       },
       "find-50mb": {
+        "find_bar_ms": 380,
         "find_ms": 180,
         "find_regex_ms": 180
       },
