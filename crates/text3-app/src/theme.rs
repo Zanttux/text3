@@ -300,12 +300,15 @@ pub fn title_bar_dark(ctx: &egui::Context) -> bool {
 }
 
 /// Where the Windows title bar report goes (#341): only
-/// `TEXT3_DEBUG_TITLEBAR=1` turns it on, and it is always Text³'s own file
+/// `TEXT3_DEBUG_TITLEBAR=1` turns it on (around ASCII spaces too: cmd's
+/// `set TEXT3_DEBUG_TITLEBAR=1 && text3` stores `1 `), and it is always
+/// Text³'s own file
 /// in the temporary folder, never a path from the environment (which
 /// could name a user's file to overwrite).
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn title_bar_report_path(value: Option<&str>) -> Option<std::path::PathBuf> {
-    (value == Some("1")).then(|| std::env::temp_dir().join("text3-titlebar.txt"))
+    (value.map(str::trim_ascii) == Some("1"))
+        .then(|| std::env::temp_dir().join("text3-titlebar.txt"))
 }
 
 /// Syntax colour for `style` in palette `p`. Variables use the text
@@ -365,18 +368,24 @@ mod tests {
         set_override(&ctx, None);
     }
 
-    /// #341: the title bar report is on for `1` only, always in Text³'s
-    /// own file in the temporary folder.
+    /// #341: the title bar report is on for `1` only (cmd's `set X=1 &&`
+    /// leaves `1 `), always in Text³'s own file in the temporary folder.
     #[test]
     fn title_bar_report_only_for_one() {
         let own = std::env::temp_dir().join("text3-titlebar.txt");
-        assert_eq!(title_bar_report_path(Some("1")), Some(own));
+        for v in ["1", "1 ", " 1", "\t1\r\n", "  1  "] {
+            assert_eq!(title_bar_report_path(Some(v)), Some(own.clone()), "{v:?}");
+        }
         for v in [
             None,
             Some(""),
+            Some(" "),
             Some("0"),
+            Some("1 1"),
+            Some("11"),
             Some("true"),
             Some(r"C:\notes.txt"),
+            Some(" C:\\1"),
         ] {
             assert_eq!(title_bar_report_path(v), None, "{v:?}");
         }
