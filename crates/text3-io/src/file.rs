@@ -286,6 +286,19 @@ pub fn save(
     encoding: TextEncoding,
     mode: SaveMode<'_>,
 ) -> Result<Fingerprint, SaveError> {
+    save_replacing(path, text, encoding, mode).map(|(fingerprint, _)| fingerprint)
+}
+
+/// [`save`], also returning the bytes the file held before the write
+/// (`None` if it did not exist). They were already read for the conflict
+/// check, so keeping them costs nothing extra; local history uses them to
+/// keep the version that was replaced.
+pub fn save_replacing(
+    path: &Path,
+    text: &str,
+    encoding: TextEncoding,
+    mode: SaveMode<'_>,
+) -> Result<(Fingerprint, Option<Vec<u8>>), SaveError> {
     let io_err = |source| SaveError::Io {
         path: path.to_owned(),
         source,
@@ -335,7 +348,7 @@ pub fn save(
         }
         _ => write_atomic(&target, &bytes, perms).map_err(io_err)?,
     };
-    Ok(Fingerprint::of(&bytes, &meta))
+    Ok((Fingerprint::of(&bytes, &meta), existing))
 }
 
 #[cfg(unix)]

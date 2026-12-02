@@ -166,6 +166,8 @@ pub struct Editor {
     syntax_folds: Option<(text3_core::Revision, Vec<std::ops::Range<usize>>)>,
     /// The bound file was not on disk when this buffer was restored.
     missing: bool,
+    /// What the last save replaced on disk, until [`Self::take_replaced`].
+    replaced: Option<Vec<u8>>,
 }
 
 impl Default for Editor {
@@ -190,6 +192,7 @@ impl Editor {
             fold_cache: None,
             syntax_folds: None,
             missing: false,
+            replaced: None,
         }
     }
 
@@ -312,6 +315,7 @@ impl Editor {
             fold_cache: None,
             syntax_folds: None,
             missing: false,
+            replaced: None,
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
             untitled_encoding: encoding,
@@ -1091,11 +1095,19 @@ impl Editor {
         self.write(path, enc, SaveMode::Overwrite)
     }
 
+    /// The bytes the last successful save replaced on disk (`None` for a
+    /// new file), handed over once. Local history keeps them, so the
+    /// version a file had before the first save is not lost.
+    pub fn take_replaced(&mut self) -> Option<Vec<u8>> {
+        self.replaced.take()
+    }
+
     fn write(&mut self, path: &Path, encoding: TextEncoding, mode: SaveMode<'_>) -> SaveOutcome {
-        match text3_io::save(path, &self.doc.text(), encoding, mode) {
-            Ok(fingerprint) => {
+        match text3_io::save_replacing(path, &self.doc.text(), encoding, mode) {
+            Ok((fingerprint, replaced)) => {
                 self.doc.mark_saved();
                 self.missing = false;
+                self.replaced = replaced;
                 self.file = Some(FileBinding {
                     path: path.to_owned(),
                     encoding,
@@ -1419,6 +1431,24 @@ mod tests {
         assert_eq!(ed.document().text(), "version one two\n");
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "version one two three\n");
+    }
+
+    /// A save hands over the exact bytes it replaced, once (#367).
+    #[test]
+    fn save_hands_over_replaced_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cp.txt");
+        let original = b"\xEF\xBB\xBF\xC3\xA4\r\nx"; // BOM, CRLF
+        fs::write(&path, original).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        ed.execute(Command::Insert("y".into()));
+        assert!(ed.save().is_saved());
+        assert_eq!(ed.take_replaced().as_deref(), Some(original.as_slice()));
+        assert_eq!(ed.take_replaced(), None, "handed over once");
+        let mut new = Editor::new();
+        new.execute(Command::Insert("z".into()));
+        assert!(new.save_as(&dir.path().join("new.txt")).is_saved());
+        assert_eq!(new.take_replaced(), None, "nothing replaced");
     }
 
     #[test]

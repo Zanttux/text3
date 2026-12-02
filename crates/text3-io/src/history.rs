@@ -101,34 +101,84 @@ impl HistoryStore {
     /// the newest recorded version or exceed [`MAX_FILE_BYTES`]. Then apply
     /// `retention`. Returns whether a version was added.
     pub fn record(&self, path: &Path, bytes: &[u8], retention: Retention) -> io::Result<bool> {
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Ok(false);
+        Ok(self.record_save(path, None, bytes, retention)? > 0)
+    }
+
+    /// Record a save: first `before`, the bytes the save replaced on disk,
+    /// then `after`, the saved bytes. Each is skipped when it equals the
+    /// version recorded just before it (or the newest stored one) or
+    /// exceeds [`MAX_FILE_BYTES`]. So the first save of a file keeps the
+    /// version it had when opened as well as the saved one, and later
+    /// saves, whose `before` is already stored, add one version each.
+    /// Applies `retention` once. Returns how many versions were added.
+    pub fn record_save(
+        &self,
+        path: &Path,
+        before: Option<&[u8]>,
+        after: &[u8],
+        retention: Retention,
+    ) -> io::Result<usize> {
+        let fits = |b: &[u8]| b.len() as u64 <= MAX_FILE_BYTES;
+        if !fits(after) && !before.is_some_and(fits) {
+            return Ok(0);
         }
         let dir = self.dir_for(path);
         fs::create_dir_all(&dir)?;
         private_dir(&dir)?;
-        if let Some(latest) = self.list(path)?.into_iter().next()
-            && latest.size == bytes.len() as u64
-            && latest.read()? == bytes
-        {
-            return Ok(false);
+        // The newest stored version, read only when a candidate could
+        // equal it (same length).
+        let newest = self.list(path)?.into_iter().next();
+        let mut newest_bytes: Option<Vec<u8>> = None;
+        let mut equals_newest = |b: &[u8]| -> io::Result<bool> {
+            match &newest {
+                Some(v) if v.size == b.len() as u64 => {
+                    if newest_bytes.is_none() {
+                        newest_bytes = Some(v.read()?);
+                    }
+                    Ok(newest_bytes.as_deref() == Some(b))
+                }
+                _ => Ok(false),
+            }
+        };
+        let mut added = 0;
+        let mut last: Option<&[u8]> = None;
+        for bytes in before.into_iter().chain([after]) {
+            let same = match last {
+                Some(prev) => prev == bytes,
+                None => equals_newest(bytes)?,
+            };
+            if fits(bytes) && !same {
+                if added == 0 {
+                    let name = path.canonicalize().unwrap_or_else(|_| path.to_owned());
+                    write_atomic(
+                        &dir.join("path"),
+                        name.to_string_lossy().as_bytes(),
+                        private_file(),
+                    )?;
+                }
+                self.write_version(&dir, bytes)?;
+                added += 1;
+            }
+            if fits(bytes) {
+                last = Some(bytes);
+            }
         }
-        let name = path.canonicalize().unwrap_or_else(|_| path.to_owned());
-        write_atomic(
-            &dir.join("path"),
-            name.to_string_lossy().as_bytes(),
-            private_file(),
-        )?;
+        if added > 0 {
+            self.prune(path, retention)?;
+        }
+        Ok(added)
+    }
+
+    fn write_version(&self, dir: &Path, bytes: &[u8]) -> io::Result<()> {
         let mut millis = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_millis());
-        // Two saves within the same millisecond get distinct names.
+        // Two versions within the same millisecond get distinct names, in
+        // order: a later one never sorts before an earlier one.
         while dir.join(format!("{millis}.v")).exists() {
             millis += 1;
         }
-        write_atomic(&dir.join(format!("{millis}.v")), bytes, private_file())?;
-        self.prune(path, retention)?;
-        Ok(true)
+        write_atomic(&dir.join(format!("{millis}.v")), bytes, private_file()).map(|_| ())
     }
 
     /// Versions of `path`, newest first.
@@ -216,6 +266,67 @@ mod tests {
         assert!(store.list(&other).unwrap().is_empty());
         store.purge_all().unwrap();
         assert!(store.list(&file).unwrap().is_empty());
+    }
+
+    /// The first save keeps the opened version and the saved one (#367).
+    #[test]
+    fn first_save_keeps_original_and_saved() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let original = b"\xEF\xBB\xBFold\r\nlatin \xE4\r\n";
+        let added = store
+            .record_save(&file, Some(original), b"new\n", Retention::default())
+            .unwrap();
+        assert_eq!(added, 2);
+        let list = store.list(&file).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].read().unwrap(), b"new\n");
+        assert_eq!(list[1].read().unwrap(), original, "byte-exact original");
+    }
+
+    /// Bytes equal to the newest stored version are not stored again.
+    #[test]
+    fn equal_bytes_are_not_duplicated() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        // Saving unchanged text: before and after are the same.
+        assert_eq!(store.record_save(&file, Some(b"a"), b"a", r).unwrap(), 1);
+        // Reopened later, unchanged on disk: nothing new.
+        assert_eq!(store.record_save(&file, Some(b"a"), b"a", r).unwrap(), 0);
+        assert_eq!(store.list(&file).unwrap().len(), 1);
+    }
+
+    /// A second save adds one version: what it replaced is stored already.
+    #[test]
+    fn second_save_records_one_entry() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        assert_eq!(store.record_save(&file, Some(b"v0"), b"v1", r).unwrap(), 2);
+        assert_eq!(store.record_save(&file, Some(b"v1"), b"v2", r).unwrap(), 1);
+        let list = store.list(&file).unwrap();
+        let got: Vec<_> = list.iter().map(|v| v.read().unwrap()).collect();
+        assert_eq!(got, [b"v2".to_vec(), b"v1".to_vec(), b"v0".to_vec()]);
+        // A new file (nothing replaced) adds just the saved version.
+        let other = d.path().join("new.txt");
+        assert_eq!(store.record_save(&other, None, b"x", r).unwrap(), 1);
+        // Retention still applies to the pair.
+        let keep1 = Retention {
+            max_versions: 1,
+            ..r
+        };
+        let third = d.path().join("third.txt");
+        assert_eq!(
+            store.record_save(&third, Some(b"a"), b"b", keep1).unwrap(),
+            2
+        );
+        let list = store.list(&third).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].read().unwrap(), b"b");
     }
 
     #[test]

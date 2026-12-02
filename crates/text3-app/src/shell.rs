@@ -1010,7 +1010,7 @@ impl Shell {
         let name = self.display_name();
         match outcome {
             SaveOutcome::Saved => {
-                self.record_history();
+                let _ = self.record_history();
                 if let Some(path) = self.editor().file().map(|f| f.path.clone()) {
                     self.note_recent(&path);
                 }
@@ -2935,24 +2935,33 @@ impl Shell {
         }
     }
 
-    /// Copy the just-saved file into local history (background thread).
-    fn record_history(&self) {
+    /// Copy the just-saved file into local history (background thread),
+    /// after the bytes the save replaced: the first save of a file keeps
+    /// the version it had when opened, later saves add one version each.
+    /// Returns the thread, so tests can wait for it.
+    fn record_history(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        // Always taken, so the old bytes are not kept in memory.
+        let before = self.editor_mut().take_replaced();
         let (Some(store), true) = (self.history.clone(), self.settings.local_history) else {
-            return;
+            return None;
         };
-        let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
-            return;
-        };
-        let _ = std::thread::Builder::new()
+        let path = self.editor().file().map(|f| f.path.clone())?;
+        std::thread::Builder::new()
             .name("text3-history".into())
             .spawn(move || {
-                if let Ok(bytes) = std::fs::read(&path)
-                    && let Err(e) =
-                        store.record(&path, &bytes, text3_io::history::Retention::default())
-                {
+                let saved = std::fs::read(&path).and_then(|after| {
+                    store.record_save(
+                        &path,
+                        before.as_deref(),
+                        &after,
+                        text3_io::history::Retention::default(),
+                    )
+                });
+                if let Err(e) = saved {
                     eprintln!("text3: local history not recorded: {e}");
                 }
-            });
+            })
+            .ok()
     }
 
     fn history_window(&mut self, ctx: &egui::Context) {
@@ -10823,5 +10832,57 @@ mod atlas_tests {
         // The same screen at the default size (14 pt, 108 x 70 cells).
         let (ratio, _) = fill_ratio(16384, 14.0, 108 * 70);
         assert!(ratio < 0.4, "atlas {ratio:.2} full at 14 pt");
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+
+    /// Saving an opened file keeps the version it had when opened and the
+    /// saved one; a second save adds one more (#367).
+    #[test]
+    fn save_then_history_lists_original_and_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let original = b"\xEF\xBB\xBFone\r\ntwo \xC3\xA4\r\n"; // BOM, CRLF
+        std::fs::write(&path, original).unwrap();
+        let store = text3_io::history::HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.set_history(Some(store.clone()));
+        shell.open(&path);
+        assert!(
+            store.list(&path).unwrap().is_empty(),
+            "opening records nothing"
+        );
+        let wait_for = |n: usize| {
+            for _ in 0..500 {
+                let list = store.list(&path).unwrap();
+                if list.len() >= n {
+                    return list;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            panic!("history did not reach {n} versions");
+        };
+        shell.editor_mut().execute(Command::Insert("A".into()));
+        assert!(shell.save());
+        let list = wait_for(2);
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].read().unwrap(), std::fs::read(&path).unwrap());
+        assert_eq!(list[1].read().unwrap(), original, "byte-exact original");
+        shell.editor_mut().execute(Command::Insert("B".into()));
+        assert!(shell.save());
+        let list = wait_for(3);
+        assert_eq!(list.len(), 3);
+        assert_eq!(list[0].read().unwrap(), std::fs::read(&path).unwrap());
     }
 }
