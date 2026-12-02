@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Check that the Windows installer and program carry the Text³ icon (#313).
+
+Without arguments (every CI run, any platform):
+  - packaging/windows/text3.iss sets SetupIconFile and UninstallDisplayIcon,
+    and SetupIconFile names an .ico that exists in the repository;
+  - packaging/windows/text3.rc embeds an .ico that exists;
+  - that .ico holds 16, 32, 48 and 256 px images, and every size below
+    256 px is a classic bitmap (DIB): Windows showed no icon for the
+    installer with PNG-compressed small sizes (#313).
+
+With paths (the Package workflow, after building): each .exe, or text3.exe
+inside each .zip, must hold an icon group with the same sizes, smaller
+ones as bitmaps. This reads the PE resources directly, so it runs anywhere.
+
+Usage: python3 scripts/check-windows-icon.py [setup.exe | portable.zip ...]
+"""
+import os
+import re
+import struct
+import sys
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
+RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
+SIZES = (16, 32, 48, 256)
+PNG = b"\x89PNG\r\n\x1a\n"
+RT_ICON, RT_GROUP_ICON = 3, 14
+
+
+def image_problems(images, where):
+    """images: [(size, data)] -> list of problems."""
+    out = []
+    have = {n for n, _ in images}
+    for n in SIZES:
+        if n not in have:
+            out.append(f"{where}: no {n} px image")
+    for n, data in images:
+        if n < 256 and data.startswith(PNG):
+            out.append(f"{where}: {n} px image is PNG-compressed, not a bitmap")
+        elif not data.startswith(PNG) and data[:4] != b"\x28\0\0\0":
+            out.append(f"{where}: {n} px image is neither a bitmap nor a PNG")
+    return out
+
+
+def ico_images(data):
+    reserved, kind, count = struct.unpack_from("<HHH", data, 0)
+    if reserved != 0 or kind != 1 or count == 0:
+        raise ValueError("not an icon file")
+    images = []
+    for i in range(count):
+        w, _h, _c, _r, _p, _b, size, off = struct.unpack_from("<BBBBHHII", data, 6 + 16 * i)
+        images.append((w or 256, data[off:off + size]))
+    return images
+
+
+def iss_setting(text, key):
+    m = re.search(rf"^\s*{key}\s*=\s*(.+?)\s*$", text, re.M)
+    return m.group(1) if m else None
+
+
+def check_sources():
+    problems = []
+    with open(ISS, encoding="utf-8-sig") as f:
+        iss = f.read()
+    icon = iss_setting(iss, "SetupIconFile")
+    if not icon:
+        problems.append("text3.iss: SetupIconFile is not set")
+    elif not icon.startswith("{#RepoRoot}"):
+        problems.append(f"text3.iss: SetupIconFile {icon} is not under {{#RepoRoot}}")
+    if not iss_setting(iss, "UninstallDisplayIcon"):
+        problems.append("text3.iss: UninstallDisplayIcon is not set")
+    paths = []
+    if icon and icon.startswith("{#RepoRoot}"):
+        paths.append(("text3.iss SetupIconFile",
+                      os.path.join(ROOT, *re.split(r"[\\/]+", icon[len("{#RepoRoot}"):].strip("\\/")))))
+    with open(RC, encoding="utf-8") as f:
+        m = re.search(r'^\s*\w+\s+ICON\s+"([^"]+)"', f.read(), re.M)
+    if not m:
+        problems.append("text3.rc: no ICON resource")
+    else:
+        paths.append(("text3.rc ICON", os.path.normpath(os.path.join(os.path.dirname(RC), m.group(1)))))
+    for where, path in paths:
+        if not os.path.isfile(path):
+            problems.append(f"{where}: {os.path.relpath(path, ROOT)} does not exist")
+            continue
+        with open(path, "rb") as f:
+            try:
+                problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT))
+            except (ValueError, struct.error) as e:
+                problems.append(f"{os.path.relpath(path, ROOT)}: {e}")
+    return problems
+
+
+def pe_resources(data):
+    """{(type, name): bytes} for the resources of a PE file (first language
+    of each). Types are integers; names are integers or strings (Inno
+    Setup's icon group is "MAINICON")."""
+    pe = struct.unpack_from("<I", data, 0x3C)[0]
+    if data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0":
+        raise ValueError("not a Windows executable")
+    sections, opt_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
+    opt = pe + 24
+    magic = struct.unpack_from("<H", data, opt)[0]
+    dirs = opt + (96 if magic == 0x10B else 112)
+    rsrc_rva, _ = struct.unpack_from("<II", data, dirs + 8 * 2)
+    table = [struct.unpack_from("<IIII", data, opt + opt_size + 40 * i + 8) for i in range(sections)]
+
+    def offset(rva):
+        for vsize, vaddr, rawsize, rawptr in table:
+            if vaddr <= rva < vaddr + max(vsize, rawsize):
+                return rva - vaddr + rawptr
+        raise ValueError("resource outside every section")
+
+    if not rsrc_rva:
+        return {}
+    base = offset(rsrc_rva)
+
+    def entries(off):
+        named, ids = struct.unpack_from("<HH", data, base + off + 12)
+        for i in range(named + ids):
+            name, target = struct.unpack_from("<II", data, base + off + 16 + 8 * i)
+            yield name, target
+
+    out = {}
+    for kind, t in entries(0):
+        if kind & 0x80000000 or not t & 0x80000000:
+            continue
+        for rid, n in entries(t & 0x7FFFFFFF):
+            if not n & 0x80000000:
+                continue
+            if rid & 0x80000000:
+                at = base + (rid & 0x7FFFFFFF)
+                length = struct.unpack_from("<H", data, at)[0]
+                rid = data[at + 2:at + 2 + 2 * length].decode("utf-16-le")
+            for _lang, leaf in entries(n & 0x7FFFFFFF):
+                if leaf & 0x80000000:
+                    continue
+                rva, size = struct.unpack_from("<II", data, base + leaf)
+                out[(kind, rid)] = data[offset(rva):offset(rva) + size]
+                break
+    return out
+
+
+def check_executable(data, where):
+    res = pe_resources(data)
+    # Explorer shows the first group: names in order, then numbers.
+    groups = [k for k in res if k[0] == RT_GROUP_ICON]
+    groups.sort(key=lambda k: (isinstance(k[1], int), str(k[1]).upper() if isinstance(k[1], str) else k[1]))
+    if not groups:
+        return [f"{where}: no icon"]
+    grp = res[groups[0]]
+    _, _, count = struct.unpack_from("<HHH", grp, 0)
+    images = []
+    for i in range(count):
+        w, *_rest, nid = struct.unpack_from("<BBBBHHIH", grp, 6 + 14 * i)
+        if (RT_ICON, nid) not in res:
+            return [f"{where}: icon image {nid} is missing"]
+        images.append((w or 256, res[(RT_ICON, nid)]))
+    return image_problems(images, where)
+
+
+def check_artifact(path):
+    name = os.path.basename(path)
+    if path.lower().endswith(".zip"):
+        with zipfile.ZipFile(path) as z:
+            exes = [n for n in z.namelist() if os.path.basename(n).lower() == "text3.exe"]
+            if not exes:
+                return [f"{name}: no text3.exe inside"]
+            return check_executable(z.read(exes[0]), f"{name}:{exes[0]}")
+    with open(path, "rb") as f:
+        return check_executable(f.read(), name)
+
+
+def main(args):
+    problems = check_sources()
+    for path in args:
+        try:
+            problems += check_artifact(path)
+        except (OSError, ValueError, struct.error, zipfile.BadZipFile) as e:
+            problems.append(f"{os.path.basename(path)}: {e}")
+    for p in problems:
+        print(f"error: {p}", file=sys.stderr)
+    if problems:
+        return 1
+    print(f"Windows icon: OK ({len(args)} built file(s) checked)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
