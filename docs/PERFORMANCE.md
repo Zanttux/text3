@@ -141,7 +141,7 @@ Measured on commit 0444bfd plus the perf/workloads branch (benchmark driver and 
 
 Streamed loading (#220): the editor builds its rope while the file is read instead of reading the whole file, copying it into a string and then building the rope from that. Before, same machine and set (commit `750e4bd`): open 100 MB peaked at 420 MiB and find in 100 MB at 627 MiB. The Linux and Windows rows below predate #220.
 
-CI runs a smaller set (`--quick`: 200 MB log, 50 MB find, 100 typed characters and scroll steps, 3 runs) on Linux under Xvfb, Windows and macOS, and fails when a median exceeds `bench/budgets.json`. Hosted runners paint in software, so their *on screen* times are not comparable with these. On the Windows runner (Direct3D's software adapter, about 200 ms per frame) the end of a find or filter is noticed a frame later, so it has its own looser limits (`workloads_by_os`).
+CI runs a smaller set (`--quick`: 200 MB log, 50 MB find, 100 typed characters and scroll steps, 3 runs) on Linux under Xvfb, Windows and macOS, and fails when a median exceeds `bench/budgets.json`. Hosted runners paint in software, so their *on screen* times are not comparable with these. On the Windows runner (Direct3D's software adapter, about 200 ms per frame) the end of a find or filter is noticed a frame later, so it has its own looser limits (`workloads_by_os`). The find workload opens the find bar and lets it draw five frames before the first search (`find_bar_ms`, reported without a limit), so `find_ms` and `find_regex_ms` both time a search from an open bar; `find_frame_max_ms` is the longest frame during a search, which shows a stalled frame apart from a slow search (#371).
 
 ### Per system
 
