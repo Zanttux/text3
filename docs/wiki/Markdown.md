@@ -1,0 +1,65 @@
+# Markdown
+
+Text³ edits Markdown as text and shows a formatted preview beside it.
+The text is always what gets saved: the preview never changes your
+file.
+
+## Source, split and preview
+
+For a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`), choose:
+
+- **View › Markdown Source**: the text only.
+- **View › Markdown Source and Preview**: the text and the preview side
+  by side (Ctrl+Shift+V, Cmd+Shift+V on macOS).
+- **View › Markdown Preview**: the preview only.
+
+Text³ remembers the choice for each tab.
+
+## Formatting commands
+
+**Edit › Markdown** has Bold (Ctrl+B), Italic (Ctrl+I), Inline Code
+(Ctrl+E), Link (Ctrl+K), Heading, Bulleted List, Numbered List, Task
+List and Quote. They add or remove the Markdown marks around the
+selection or on the selected lines. Use Cmd instead of Ctrl on macOS.
+
+## Find your way around
+
+- **Edit › Go to Heading…** (Ctrl+Shift+O) jumps to a heading by a few
+  letters of its text.
+- **View › Outline** shows all headings in a panel; click one to go
+  there.
+
+## What the preview shows
+
+- CommonMark with GitHub's additions: tables, task lists,
+  strikethrough and automatic links.
+- Code blocks coloured by the language named after the opening
+  ` ``` ` (see [[Languages]]).
+- Images from the document's folder (PNG, JPEG, GIF and WebP). An
+  image outside that folder is shown only after you choose
+  **Show images from this folder**. Images from the web are never
+  loaded; a note is shown instead.
+- Mermaid diagrams, drawn by Text³ itself: flowcharts (with
+  subgraphs), sequence, state, class and entity relationship diagrams,
+  Gantt charts, pie charts, quadrant charts, user journeys, timelines
+  and mind maps. Other diagram types, and diagrams Text³ cannot draw,
+  show their source with a short note.
+
+Documents larger than 2 MB are not previewed.
+
+## Links
+
+- Links to headings in the same document (`#heading`) scroll the
+  preview there.
+- Links to other files, relative to the document (`notes.md`), open
+  that file in Text³.
+- Links to web pages ask before opening them in your web browser.
+- Some kinds of links are never opened, for safety.
+
+Nothing in a Markdown document runs, and nothing is loaded from the
+network.
+
+## Spell check
+
+Spell check is on for Markdown files. Code blocks, inline code, front
+matter, link addresses and HTML are not checked. See [[Spell check]].

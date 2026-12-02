@@ -1,0 +1,113 @@
+# Settings
+
+Open Settings with **File › Settings…** on Windows and Linux, or
+**Text³ › Settings…** on macOS. The shortcut is Ctrl+, (Cmd+, on macOS).
+
+Settings has four sections. Changes take effect at once and are saved
+right away; only a new interface language waits until Text³ restarts.
+
+## General
+
+| Setting | Default | What it does |
+|---|---|---|
+| Language | Match system | The language of menus and windows. Takes effect after restarting Text³. See [[Languages]]. |
+| Reopen files from the last session | On | When you start Text³ without naming a file, the files that were open last time open again. |
+| Remember unsaved changes on exit | On | Quitting does not ask about each unsaved tab. Unsaved and untitled tabs come back with their text at the next start, even when reopening the last session's files is off. Closing a single tab still asks. |
+| Keep local history of saved files | On | Keeps up to 50 versions of each file for 30 days, on this computer only. Files over 10 MB are skipped. See **File › Local History › Local History…**. |
+| Check for updates | Off | Off, Stable releases or Nightly builds. When on, Text³ asks github.com once a day whether a newer build exists on that channel. Nothing else is sent, and Text³ never downloads or installs anything itself. |
+| Default apps | | **Choose file types…** lets you make Text³ the app that opens text, Markdown, code, data and web files when you double-click them. |
+
+The paths for these settings are **Settings › General › Language**,
+**Settings › General › Reopen files from the last session**,
+**Settings › General › Remember unsaved changes on exit**,
+**Settings › General › Keep local history of saved files** and
+**Settings › General › Check for updates**.
+
+Builds from an app store have no update check and no Default apps row:
+the store updates the app, and the system manages default apps.
+
+## Editor
+
+| Setting | Default | What it does |
+|---|---|---|
+| Tab width | 4 | Columns per indentation level, from 1 to 16. |
+| Insert spaces when pressing Tab | Off | The Tab key inserts spaces instead of a tab character. |
+| Wrap long lines | On | Long lines wrap to the window width. The same as **View › Word Wrap**. |
+| Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Minimap**. |
+| Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
+| Spelling language | Match interface language | The language spell check uses. See [[Spell check]]. |
+
+The paths are **Settings › Editor › Tab width**,
+**Settings › Editor › Insert spaces when pressing Tab**,
+**Settings › Editor › Wrap long lines**,
+**Settings › Editor › Show minimap**,
+**Settings › Editor › Show the character and word count in the status bar**
+and **Settings › Editor › Spelling language**.
+
+Tab width and spaces are the defaults for new and unconfigured files. A
+single file can use other indentation from **Tools › Indentation** or
+the status bar. If a folder has an `.editorconfig` file, its
+`indent_style`, `indent_size` and `tab_width` apply to the files in it.
+
+## Appearance
+
+| Setting | Default | What it does |
+|---|---|---|
+| Theme | Match system | One list with the Text³ themes (Match system, Light, Dark, High contrast light, High contrast dark), then the bundled colour themes, then your own themes. Arrow keys move through the open list; Return or a click chooses. |
+| Open Themes Folder | | Opens the folder for your own `.theme` files. Errors in those files are shown under this button. See [[Make your own theme]]. |
+| Font | Built-in monospace | The editor font. Recommended monospaced fonts come first, then every other monospaced font installed on your computer. Type to filter the list. |
+| Font size | 14 pt | From 8 to 40 points. |
+
+A preview under these settings shows the chosen theme, font and size
+together.
+
+The paths are **Settings › Appearance › Theme**,
+**Settings › Appearance › Open Themes Folder**,
+**Settings › Appearance › Font** and
+**Settings › Appearance › Font size**.
+
+Match system follows your system's light, dark and high-contrast
+settings. **View › Zoom › Zoom In** and
+**View › Zoom › Zoom Out** change
+the font size by one point, and **View › Zoom › Actual Size** sets it
+back to 14 pt.
+
+## Keyboard shortcuts
+
+Choose the Text³ or Notepad++ preset, import your Notepad++ shortcuts,
+and change any command's shortcut. See [[Keyboard shortcuts]].
+
+## Where settings are stored
+
+Settings are a small text file called `settings` in your settings
+folder:
+
+| System | Settings folder |
+|---|---|
+| Windows | `%APPDATA%\text3` |
+| macOS | `~/Library/Application Support/text3` |
+| Linux | `$XDG_CONFIG_HOME/text3`, usually `~/.config/text3` |
+
+The same folder holds your own themes (`themes`), your spell check
+words (`dictionary.txt`), saved macros (`macros`) and recent files
+(`recent`).
+
+Unsaved text kept for crash recovery and for the next start, the list
+of open files (`session`) and local history are in a separate data
+folder:
+
+| System | Data folder |
+|---|---|
+| Windows | `%LOCALAPPDATA%\text3` |
+| macOS | `~/Library/Application Support/text3` |
+| Linux | `$XDG_DATA_HOME/text3`, usually `~/.local/share/text3` |
+
+**Portable copies** keep everything in a `data` folder next to the
+program instead (see [[Install]]).
+
+To use another settings folder, set the environment variable
+`TEXT3_CONFIG_DIR` to its path before starting Text³. `TEXT3_RECOVERY_DIR`
+does the same for the recovery folder.
+
+Unknown or invalid lines in the settings file are ignored, so a hand
+edit never stops Text³ from starting; the default is used instead.

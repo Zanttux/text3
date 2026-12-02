@@ -1,0 +1,114 @@
+# Getting started
+
+Shortcuts on this page are written for Windows and Linux; on macOS use
+Cmd instead of Ctrl. All of them are listed on [[Keyboard shortcuts]].
+
+## The first start
+
+On the first start Text³ may show **Set Up Text³**. It asks once
+whether Text³ should check for updates (the box starts unticked) and
+offers to make Text³ the app that opens text files. You can change both
+later in [[Settings]].
+
+If you used an earlier version, Text³ copies its settings, themes,
+macros and other data on the first start and leaves the old folders
+unchanged.
+
+## Open files
+
+- **File › Open…** (Ctrl+O), or drag files onto the window.
+- **File › Open Recent…** (Ctrl+Shift+E) lists the files you opened
+  before. Type a few letters to filter.
+- **Edit › Go to Anything…** (Ctrl+P) finds a file among your tabs,
+  recent files and the open folder by a few letters of its name. Start
+  with `:` for a line (`:120`), `@` for a symbol such as a function,
+  or `#` for text in the current file.
+- **File › Open Folder…** shows a folder in the sidebar
+  (**View › Folder Sidebar**, Ctrl+Shift+B).
+- From a terminal: `text3 FILE…`. `text3 --help` lists all options.
+
+Text³ opens UTF-8 and UTF-16 files directly. For other encodings, such
+as Windows-1252 or Shift_JIS, it detects the encoding when it is sure,
+or suggests one and shows a preview before opening. Text³ only uses an
+encoding that reproduces the file exactly. See
+**File › Encoding › Reopen with Encoding…**.
+
+Files of 256 MB or more open in the log viewer; see
+[[Large files and logs]].
+
+## Tabs and panes
+
+- Each file opens in a tab. Drag tabs to reorder them.
+- **Window › Pin Tab** keeps a tab at the front.
+- **File › Close Tab** (Ctrl+W) and **File › Reopen Closed Tab**
+  (Ctrl+Shift+T).
+- Ctrl+Tab and Ctrl+Shift+Tab move between tabs.
+- **View › Panes › Split Right** and **View › Panes › Split Down** show
+  two files side by side.
+
+## Edit
+
+Text³ has the usual editing commands, plus:
+
+- Multiple cursors: **Edit › Multiple Cursors** (Alt+click adds a
+  cursor; Option+click on macOS), and
+  **Edit › Multiple Cursors › Select Next Occurrence** (Ctrl+D).
+- Line commands in **Edit › Lines**: duplicate, delete, move up and
+  down, indent and outdent.
+- **Edit › Toggle Line Comment** (Ctrl+/).
+- **Edit › Bookmarks** marks lines to come back to.
+- Keyboard macros in **Tools › Macros**.
+- Text tools in the **Tools** menu: sort and clean lines, change case,
+  line endings, indentation, and JSON, XML and YAML tools (see
+  [[Compare, JSON and XML|Compare-JSON-and-XML]]).
+- Code folding in **View › Folding**.
+
+Every change can be undone, including text tools and Replace All.
+
+## Find and replace
+
+- **Edit › Find…** (Ctrl+F) opens the find bar. Its buttons turn on
+  Match case, Whole word and Regular expression.
+- **Edit › Replace…** replaces matches. Replace All first shows a
+  preview of the changed lines.
+- **Edit › Find in Folder…** (Ctrl+Shift+F) searches every file in a
+  folder, and can replace in all of them after a confirmation. Files
+  open in a tab change there and can be undone; other files are saved,
+  and their previous contents are kept in local history when it is on.
+
+## The command palette
+
+**View › Command Palette…** (Ctrl+Shift+P) runs any menu command by
+name. Type a few letters and press Return.
+
+## The status bar
+
+The status bar at the bottom shows the cursor position, the character
+and word count, indentation, line endings, encoding and the file's
+language. Click an item to change it: for example click the line
+endings to convert them, or the language to choose how the file is
+highlighted.
+
+## Save
+
+- **File › Save** (Ctrl+S), **File › Save As…** and
+  **File › Save All**.
+- Text³ saves exactly what you see: an unchanged file is saved byte for
+  byte, and the encoding and line endings stay as they were unless you
+  change them.
+- If another program changed the file after you opened it, Text³ asks
+  before overwriting it.
+- If saving fails, for example because the disk is full, Text³ says why
+  and leaves the file on disk unchanged. Use Save As to save elsewhere.
+- **File › Revert to Saved** reloads the file from disk.
+- **File › Local History › Local History…** shows earlier saved
+  versions of the file. You can open or restore any of them.
+
+## Unsaved changes are kept
+
+Text³ keeps a copy of unsaved text while you work. If Text³ or your
+computer stops unexpectedly, the text comes back on the next start.
+
+When you quit, unsaved and untitled tabs are kept for the next start
+instead of Text³ asking about each one. You can turn this off with
+**Settings › General › Remember unsaved changes on exit**.
