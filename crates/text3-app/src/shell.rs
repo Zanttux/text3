@@ -2117,7 +2117,7 @@ impl Shell {
                                 egui::ScrollArea::vertical()
                                     .id_salt("settings-appearance")
                                     .show(ui, |ui| {
-                                        egui::Grid::new("settings-appearance")
+                                        egui::Grid::new("settings-appearance-grid")
                                             .num_columns(2)
                                             .spacing([16.0, 10.0])
                                             .show(ui, |ui| {
@@ -9947,7 +9947,7 @@ fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f3
                     ui,
                     Some(egui::TextWrapMode::Extend),
                     f32::INFINITY,
-                    egui::TextStyle::Body,
+                    egui::TextStyle::Button,
                 )
                 .size()
                 .x
@@ -10037,7 +10037,8 @@ fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f
             ..Default::default()
         })
         .show(ui, |ui| {
-            ui.set_max_width(440.0);
+            // Never wider than the column it is in (#362).
+            ui.set_max_width(ui.available_width().min(440.0));
             ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
         });
 }
@@ -10468,7 +10469,6 @@ mod settings_tests {
     /// is chosen with Down and Return; browsing alone changes nothing.
     #[test]
     fn appearance_controls_are_named_and_keyboard_usable() {
-        use egui::accesskit::{Action, ActionRequest, TreeId};
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut shell = shell();
@@ -10534,18 +10534,20 @@ mod settings_tests {
             let update = run(&mut shell, vec![key(egui::Key::Tab)]);
             assert_eq!(update.focus, *id, "Tab reaches {n} next");
         }
-        // Open the Theme list as a screen reader would, browse, then pick.
-        let click = vec![egui::Event::AccessKitActionRequest(ActionRequest {
-            action: Action::Click,
-            target_tree: TreeId::ROOT,
-            target_node: ids[0].0,
-            data: None,
-        })];
-        run(&mut shell, click);
+        // From the keyboard alone: Tab to Theme, Space opens the list,
+        // Down twice browses (nothing changes yet), Return picks Dark.
+        shell.settings_focus = true;
         run(&mut shell, Vec::new());
+        let update = run(&mut shell, vec![key(egui::Key::Tab)]);
+        assert_eq!(update.focus, ids[0].0, "Theme has the focus");
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx), "Space opens the list");
         run(&mut shell, vec![key(egui::Key::ArrowDown)]);
         run(&mut shell, vec![key(egui::Key::ArrowDown)]);
         assert_eq!(shell.settings.theme, ThemeChoice::System, "browsing");
+        let update = run(&mut shell, Vec::new());
+        assert_eq!(update.focus, ids[0].0, "the arrows keep the focus on Theme");
         run(&mut shell, vec![key(egui::Key::Enter)]);
         run(&mut shell, Vec::new());
         assert_eq!(shell.settings.theme, ThemeChoice::Dark);
@@ -10557,6 +10559,64 @@ mod settings_tests {
             node.value(),
             Some(shell.t("settings-theme-dark", &[]).as_str())
         );
+        // Escape closes the list and leaves the focus on Theme.
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx));
+        run(&mut shell, vec![key(egui::Key::Escape)]);
+        let update = run(&mut shell, Vec::new());
+        assert!(!egui::Popup::is_any_open(&ctx), "Escape closes the list");
+        assert!(shell.settings_open, "and not Settings");
+        assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
+    }
+
+    /// Appearance does not widen Settings in Greek (#362): with the widest
+    /// section list it ends where Keyboard Shortcuts ends, at the default
+    /// width, and the page is the narrowest the layout allows (440 px plus
+    /// the separator), where the shortcut table still lines up (#363).
+    /// General and Editor are not checked: their long check boxes do not
+    /// wrap yet.
+    #[test]
+    fn long_translations_do_not_widen_appearance() {
+        let mut edges = Vec::new();
+        for tab in [SettingsTab::Shortcuts, SettingsTab::Appearance] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell("el-GR");
+            shell.settings_open = true;
+            shell.settings_tab = tab;
+            shell.font_families = Some(text3_app::fonts::FontList {
+                recommended: vec!["Menlo".into()],
+                others: Vec::new(),
+            });
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let right = update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max);
+            // The page: from the section list to the right edge.
+            let list = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max);
+            edges.push((tab, right, right - list));
+        }
+        let (_, first, _) = edges[0];
+        for (tab, right, page) in &edges {
+            assert!(
+                (right - first).abs() < 0.5,
+                "{tab:?} ends at {right}, Shortcuts at {first}: {edges:?}"
+            );
+            assert!(*page < 500.0, "{tab:?}: the page is {page} px wide");
+        }
     }
 
     /// The Theme list has three groups (#362): the Text³ themes (Match
@@ -10887,6 +10947,16 @@ fn grouped_picker<V: PartialEq + Clone>(
     pick: &mut PickState,
     filter: Option<&FontPickLabels<'_>>,
 ) -> egui::Response {
+    // While the list is open, Return picks and Space does nothing: taken
+    // before the drop-down's button sees them as a click that would close
+    // the list (it keeps the focus when there is no filter field).
+    let enter = pick.open
+        && ui.input_mut(|i| {
+            if filter.is_none() {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+            }
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        });
     let r = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(current)
         .width(240.0)
@@ -10930,12 +11000,11 @@ fn grouped_picker<V: PartialEq + Clone>(
             if field.as_ref().is_some_and(egui::Response::changed) || at.is_none() {
                 at = (!shown.is_empty()).then_some(0);
             }
-            let (down, up, enter) = ui.input_mut(|i| {
+            let (down, up) = ui.input_mut(|i| {
                 use egui::{Key, Modifiers as M};
                 (
                     i.consume_key(M::NONE, Key::ArrowDown),
                     i.consume_key(M::NONE, Key::ArrowUp),
-                    i.consume_key(M::NONE, Key::Enter),
                 )
             });
             let mut scroll = opened;
@@ -11005,6 +11074,7 @@ fn grouped_picker<V: PartialEq + Clone>(
                 r.id,
                 egui::EventFilter {
                     vertical_arrows: true,
+                    escape: true,
                     ..Default::default()
                 },
             );
