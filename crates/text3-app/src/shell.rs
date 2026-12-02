@@ -285,14 +285,17 @@ const MIN_MD_COLUMN: f32 = 320.0;
 
 /// The mode a Markdown tab is shown in (#364). A mode the user picked for
 /// the tab stays. Otherwise source and preview side by side, except for a
-/// document above `DEFAULT_SPLIT_MAX_BYTES` (so never a "too large" pane
-/// on open) or in a pane too narrow for two readable columns, where it is the source
-/// until the pane is wide enough. `width` is `None` when it is not known.
-fn md_mode(chosen: Option<MdMode>, bytes: usize, width: Option<f32>) -> MdMode {
+/// `large` document (above `DEFAULT_SPLIT_MAX_BYTES` now or at any time
+/// since it opened, so never a "too large" pane on open and no preview
+/// turning off and on while editing at the limit) or in a pane too narrow
+/// for two readable columns, where it is the source until the pane is
+/// wide enough. `width` is what the two columns share (the pane less the
+/// gap between them), `None` when it is not known.
+fn md_mode(chosen: Option<MdMode>, large: bool, width: Option<f32>) -> MdMode {
     if let Some(mode) = chosen {
         return mode;
     }
-    if bytes > DEFAULT_SPLIT_MAX_BYTES || width.is_some_and(|w| w < 2.0 * MIN_MD_COLUMN) {
+    if large || width.is_some_and(|w| w < 2.0 * MIN_MD_COLUMN) {
         MdMode::Source
     } else {
         MdMode::Split
@@ -499,6 +502,12 @@ pub struct Shell {
     csv_grids: HashMap<TabId, crate::structured::GridState>,
     trees: HashMap<TabId, crate::structured::TreeState>,
     md_modes: HashMap<TabId, MdMode>,
+    /// Markdown tabs with no picked mode that went above
+    /// `DEFAULT_SPLIT_MAX_BYTES`: they stay the source (#364).
+    md_auto_source: std::collections::HashSet<TabId>,
+    /// Width the Markdown columns of the focused pane had when last drawn
+    /// (`md_mode`), for the View › Markdown check mark.
+    md_pane_width: Option<f32>,
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
@@ -811,6 +820,8 @@ impl Shell {
             csv_grids: HashMap::new(),
             trees: HashMap::new(),
             md_modes: HashMap::new(),
+            md_auto_source: std::collections::HashSet::new(),
+            md_pane_width: None,
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
             md_anchor: HashMap::new(),
@@ -1397,6 +1408,7 @@ impl Shell {
                     self.counts.forget(id);
                     self.md_cache.remove(&id);
                     self.md_modes.remove(&id);
+                    self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
                     self.md_anchor.remove(&id);
                     self.structured.remove(&id);
@@ -5182,18 +5194,31 @@ impl Shell {
         pane_content(structured, md)
     }
 
-    /// The Markdown mode of tab `id` in a pane `width` wide (`md_mode`).
+    /// The Markdown mode of tab `id` with `width` for its columns
+    /// (`md_mode`).
     fn tab_md_mode(&self, id: TabId, width: Option<f32>) -> MdMode {
-        let bytes = self.ws.position(id).map_or(0, |i| {
-            self.ws.tabs()[i].editor.document().rope().len_bytes()
-        });
-        md_mode(self.md_modes.get(&id).copied(), bytes, width)
+        let large = self.md_auto_source.contains(&id) || self.md_over_split_limit(id);
+        md_mode(self.md_modes.get(&id).copied(), large, width)
+    }
+
+    fn md_over_split_limit(&self, id: TabId) -> bool {
+        self.ws.position(id).is_some_and(|i| {
+            self.ws.tabs()[i].editor.document().rope().len_bytes() > DEFAULT_SPLIT_MAX_BYTES
+        })
     }
 
     /// The content of one pane: `pane` is its slot (0 in a single area).
     /// Returns whether its editor was interacted with.
     fn pane_area(&mut self, ui: &mut egui::Ui, id: TabId, pane: usize) -> bool {
-        match self.pane_mode(id, Some(ui.available_width())) {
+        // A Markdown tab that once goes above the limit stays the source.
+        if !self.md_modes.contains_key(&id) && self.md_over_split_limit(id) {
+            self.md_auto_source.insert(id);
+        }
+        let md_width = ui.available_width() - ui.spacing().item_spacing.x;
+        if self.split.as_ref().is_none_or(|s| s.focused().slot == pane) {
+            self.md_pane_width = Some(md_width);
+        }
+        match self.pane_mode(id, Some(md_width)) {
             PaneContent::Editor => self.editor_area(ui, id, pane),
             PaneContent::Preview => {
                 self.preview_area(ui, id, pane);
@@ -5969,8 +5994,11 @@ impl Shell {
         let id = self.ws.active().id;
         let ed = self.editor();
         let markdown = Self::is_markdown(ed);
-        // The window's width: close enough for the check mark in a split.
-        let md = self.tab_md_mode(id, Some(self.ctx.content_rect().width()));
+        // As the focused pane was last drawn, else the window's width.
+        let width = self
+            .md_pane_width
+            .unwrap_or_else(|| self.ctx.content_rect().width());
+        let md = self.tab_md_mode(id, Some(width));
         let (indent_tabs, indent_width) = self.indent_of(id);
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
@@ -6232,7 +6260,9 @@ impl Shell {
                         MenuAction::MarkdownPreview => MdMode::Preview,
                         _ => MdMode::Source,
                     };
-                    self.md_modes.insert(self.ws.active().id, mode);
+                    let id = self.ws.active().id;
+                    self.md_modes.insert(id, mode);
+                    self.md_auto_source.remove(&id);
                 }
                 None
             }
@@ -8615,33 +8645,25 @@ mod tests {
 
     #[test]
     fn markdown_opens_with_source_and_preview_side_by_side() {
-        assert_eq!(md_mode(None, 4096, Some(1200.0)), MdMode::Split);
+        assert_eq!(md_mode(None, false, Some(1200.0)), MdMode::Split);
         // Width not known yet (menus, focus): the default still applies.
-        assert_eq!(md_mode(None, 0, None), MdMode::Split);
-        assert_eq!(md_mode(None, DEFAULT_SPLIT_MAX_BYTES, None), MdMode::Split);
+        assert_eq!(md_mode(None, false, None), MdMode::Split);
     }
 
     #[test]
     fn large_markdown_opens_as_source() {
         // Never a "too large to preview" pane on open.
         const { assert!(DEFAULT_SPLIT_MAX_BYTES <= MAX_PREVIEW_BYTES) };
-        assert_eq!(
-            md_mode(None, DEFAULT_SPLIT_MAX_BYTES + 1, Some(1200.0)),
-            MdMode::Source
-        );
-        assert_eq!(
-            md_mode(None, MAX_PREVIEW_BYTES + 1, Some(1200.0)),
-            MdMode::Source
-        );
-        assert_eq!(md_mode(None, MAX_PREVIEW_BYTES + 1, None), MdMode::Source);
+        assert_eq!(md_mode(None, true, Some(1200.0)), MdMode::Source);
+        assert_eq!(md_mode(None, true, None), MdMode::Source);
     }
 
     #[test]
     fn narrow_pane_shows_markdown_source_until_wide_enough() {
         let narrow = 2.0 * MIN_MD_COLUMN - 1.0;
-        assert_eq!(md_mode(None, 4096, Some(narrow)), MdMode::Source);
+        assert_eq!(md_mode(None, false, Some(narrow)), MdMode::Source);
         assert_eq!(
-            md_mode(None, 4096, Some(2.0 * MIN_MD_COLUMN)),
+            md_mode(None, false, Some(2.0 * MIN_MD_COLUMN)),
             MdMode::Split
         );
     }
@@ -8649,9 +8671,9 @@ mod tests {
     #[test]
     fn markdown_mode_the_user_picked_is_kept() {
         for mode in [MdMode::Source, MdMode::Split, MdMode::Preview] {
-            assert_eq!(md_mode(Some(mode), 4096, Some(1200.0)), mode);
-            assert_eq!(md_mode(Some(mode), 4096, Some(100.0)), mode);
-            assert_eq!(md_mode(Some(mode), MAX_PREVIEW_BYTES + 1, None), mode);
+            assert_eq!(md_mode(Some(mode), false, Some(1200.0)), mode);
+            assert_eq!(md_mode(Some(mode), false, Some(100.0)), mode);
+            assert_eq!(md_mode(Some(mode), true, None), mode);
         }
     }
 
@@ -10568,8 +10590,8 @@ mod markdown_command_tests {
     }
 
     /// Markdown opens with source and preview side by side (#364); other
-    /// files, new tabs and Markdown too large to preview show the editor,
-    /// and a mode picked for a tab stays.
+    /// files, new tabs and Markdown above `DEFAULT_SPLIT_MAX_BYTES` show
+    /// the editor, and a mode picked for a tab stays.
     #[test]
     fn markdown_opens_split_unless_picked_or_too_large() {
         let ctx = egui::Context::default();
@@ -10618,6 +10640,104 @@ mod markdown_command_tests {
             s.pane_mode(big_id, Some(1200.0)),
             PaneContent::EditorAndPreview
         );
+    }
+
+    fn md_shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    /// Draws the active tab in one pane `width` points wide, in a window
+    /// 1400 points wide (as with the sidebar or outline open).
+    fn draw_pane(s: &mut Shell, ctx: &egui::Context, width: f32) {
+        let id = s.ws.active().id;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.allocate_ui(egui::vec2(width, 600.0), |ui| {
+                ui.set_max_width(width);
+                s.pane_area(ui, id, 0);
+            });
+        });
+        out.textures_delta.clear();
+    }
+
+    /// A Markdown file that grows past the split limit switches to the
+    /// source and stays there when it shrinks back, so the preview does not
+    /// turn off and on while editing at the limit; picking a mode clears it.
+    #[test]
+    fn markdown_past_the_split_limit_stays_source() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let body = "a\n".repeat(DEFAULT_SPLIT_MAX_BYTES / 2);
+        std::fs::write(&md, &body).unwrap();
+        let mut s = md_shell();
+        s.open(&md);
+        let id = s.ws.active().id;
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        let end = body.len();
+        s.editor_mut().replace_range(end..end, "b");
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        s.editor_mut().replace_range(end..end + 1, "");
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        // Picking a mode wins and forgets it.
+        s.dispatch(MenuAction::MarkdownSplit, &ctx);
+        assert!(!s.md_auto_source.contains(&id));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+    }
+
+    /// View › Markdown checks what the focused pane shows: the source in a
+    /// pane too narrow for two columns, though the window is wide.
+    #[test]
+    fn markdown_check_mark_follows_a_narrow_pane() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        std::fs::write(&md, "# Title\n").unwrap();
+        let mut s = md_shell();
+        s.open(&md);
+        draw_pane(&mut s, &ctx, 500.0);
+        assert!(s.item_state(MenuAction::MarkdownSource).checked);
+        assert!(!s.item_state(MenuAction::MarkdownSplit).checked);
+        // Two columns of 320 pt and the gap between them fit.
+        let gap = ctx.global_style().spacing.item_spacing.x;
+        draw_pane(&mut s, &ctx, 2.0 * MIN_MD_COLUMN + gap);
+        assert!(s.item_state(MenuAction::MarkdownSplit).checked);
+    }
+
+    /// Saving a file as Markdown shows the preview beside it; saving
+    /// Markdown as another type shows the editor alone.
+    #[test]
+    fn save_as_to_and_from_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let txt = dir.path().join("a.txt");
+        std::fs::write(&txt, "# Title\n").unwrap();
+        let mut s = md_shell();
+        s.open(&txt);
+        let id = s.ws.active().id;
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        let md = dir.path().join("a.md");
+        assert!(matches!(s.editor_mut().save_as(&md), SaveOutcome::Saved));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        let back = dir.path().join("b.txt");
+        assert!(matches!(s.editor_mut().save_as(&back), SaveOutcome::Saved));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
     }
 
     /// A tab's first preview waits a frame, so opening shows the text
