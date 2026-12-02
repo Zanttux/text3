@@ -47,11 +47,20 @@ enum Phase {
         t0: Instant,
         regex: bool,
     },
-    /// The find bar is counting matches since `t0`.
+    /// The find bar was opened at `t0`; `left` more frames before the
+    /// first search, so opening it is not part of `find_ms` (#371).
+    FindBar {
+        t0: Instant,
+        left: u32,
+    },
+    /// The find bar is counting matches since `t0`; `last` is the start
+    /// of the latest frame and `longest` the longest frame so far (ms).
     Find {
         t0: Instant,
         regex: bool,
         frames: u32,
+        last: Instant,
+        longest: f64,
     },
     /// Waiting `left` more frames before stepping.
     Settle {
@@ -266,7 +275,10 @@ impl Shell {
                     Scenario::Open => d.phase = Phase::Finished,
                     Scenario::Find => {
                         self.dispatch(MenuAction::Find, ctx);
-                        self.bench_find(d, false);
+                        d.phase = Phase::FindBar {
+                            t0: Instant::now(),
+                            left: SETTLE_FRAMES,
+                        };
                     }
                     Scenario::Type | Scenario::Scroll | Scenario::PageDown => {
                         let at = if cfg.scenario == Scenario::Type {
@@ -325,14 +337,38 @@ impl Shell {
                     d.phase = Phase::Finished;
                 }
             }
-            Phase::Find { t0, regex, frames } => {
+            Phase::FindBar { t0, left } => {
+                // A user opens the bar before typing: its first frames
+                // (layout, the focused text field) are timed on their
+                // own. Measured from the same open bar, find_ms and
+                // find_regex_ms compare the searches alone (#371).
+                if left > 0 {
+                    d.phase = Phase::FindBar { t0, left: left - 1 };
+                    return;
+                }
+                d.line = d.take_line().num("find_bar_ms", ms(t0.elapsed()));
+                self.bench_find(d, false);
+            }
+            Phase::Find {
+                t0,
+                regex,
+                frames,
+                last,
+                longest,
+            } => {
                 // The search starts in the frame that sets the query and
-                // its result is taken in by a later frame.
+                // its result is taken in by a later frame. The longest
+                // frame in between tells a stalled frame (a runner's
+                // window server, #371) from a slow search.
+                let now = Instant::now();
+                let longest = longest.max(ms(now - last));
                 if frames == 0 || self.find.searching() {
                     d.phase = Phase::Find {
                         t0,
                         regex,
                         frames: frames + 1,
+                        last: now,
+                        longest,
                     };
                     return;
                 }
@@ -348,7 +384,9 @@ impl Shell {
                         &format!("{key}_matches"),
                         self.find.matches.ranges.len() as u64,
                     )
-                    .flag(&format!("{key}_truncated"), self.find.matches.truncated);
+                    .flag(&format!("{key}_truncated"), self.find.matches.truncated)
+                    .int(&format!("{key}_frames"), u64::from(frames))
+                    .num(&format!("{key}_frame_max_ms"), longest);
                 if !regex && !cfg.regex.is_empty() {
                     self.bench_find(d, true);
                 } else {
@@ -430,10 +468,13 @@ impl Shell {
             case_sensitive: false,
             whole_word: false,
         };
+        let now = Instant::now();
         d.phase = Phase::Find {
-            t0: Instant::now(),
+            t0: now,
             regex,
             frames: 0,
+            last: now,
+            longest: 0.0,
         };
     }
 }

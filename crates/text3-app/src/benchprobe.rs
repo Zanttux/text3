@@ -19,8 +19,9 @@
 //! - `log`: open the file in the log viewer, wait until it is indexed,
 //!   then filter for `TEXT3_BENCH_QUERY` (plain) and `TEXT3_BENCH_REGEX`
 //!   (regular expression), each until the filter has finished.
-//! - `find`: open the file in an editor tab, open the find bar and count
-//!   every match of `TEXT3_BENCH_QUERY`, then of `TEXT3_BENCH_REGEX`.
+//! - `find`: open the file in an editor tab, open the find bar (timed on
+//!   its own as `find_bar_ms`, five frames) and count every match of
+//!   `TEXT3_BENCH_QUERY`, then of `TEXT3_BENCH_REGEX`.
 //! - `type`: open the file, put the caret in the middle and type
 //!   `TEXT3_BENCH_STEPS` characters, one per frame.
 //! - `scroll`: open the file and move down one screen per frame
