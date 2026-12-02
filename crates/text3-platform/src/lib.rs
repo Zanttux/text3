@@ -35,8 +35,8 @@ pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
 pub enum CaptionRepaint {
     /// The window is not visible yet: call again on a later frame.
     Hidden,
-    /// Another call is due on a later frame (ask for one).
-    More,
+    /// Another call is due this much later (ask for a frame then).
+    More(std::time::Duration),
     /// Done for this window: no need to call again.
     Done,
 }
@@ -47,7 +47,7 @@ pub fn keep_title_bar_theme(_hwnd: isize, _dark: bool, _follows_system: bool) {}
 
 /// 32-bit Windows (not shipped): the caption is left to the system.
 #[cfg(all(windows, not(target_pointer_width = "64")))]
-pub fn repaint_caption(_hwnd: isize) -> CaptionRepaint {
+pub fn repaint_caption(_hwnd: isize, _now: std::time::Instant) -> CaptionRepaint {
     CaptionRepaint::Done
 }
 

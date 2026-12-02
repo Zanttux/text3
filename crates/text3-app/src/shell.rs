@@ -1578,9 +1578,9 @@ impl Shell {
     /// (#341), also under "Match system": winit sets it back to the
     /// system's app mode on every system setting change, and its idea of
     /// that mode need not be the theme egui resolved. Does nothing unless
-    /// the drawn theme changed, apart from repainting the caption on the
-    /// first frames the window is visible (some PCs show no caption
-    /// buttons at start otherwise).
+    /// the drawn theme changed, apart from repainting the caption twice
+    /// once the window is shown (which should bring back caption buttons
+    /// missing at start on some PCs).
     #[cfg(windows)]
     fn keep_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1610,12 +1610,10 @@ impl Shell {
             self.title_bar_dark = Some(want);
         }
         if self.caption_pending {
-            match text3_platform::repaint_caption(hwnd) {
-                // Showing the window brings the next frame.
+            match text3_platform::repaint_caption(hwnd, std::time::Instant::now()) {
+                // Showing or restoring the window brings the next frame.
                 text3_platform::CaptionRepaint::Hidden => {}
-                text3_platform::CaptionRepaint::More => {
-                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                }
+                text3_platform::CaptionRepaint::More(wait) => ctx.request_repaint_after(wait),
                 text3_platform::CaptionRepaint::Done => self.caption_pending = false,
             }
         }
