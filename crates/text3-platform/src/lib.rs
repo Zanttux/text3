@@ -18,7 +18,8 @@
 //!   (security-scoped bookmarks, #79).
 //! - Windows: [`keep_title_bar_theme`] keeps the native title bar dark or
 //!   light as Text³ draws itself, also after system setting changes
-//!   (#341); [`debug_title_bar`] reports its state to a file.
+//!   (#341); [`repaint_caption`] repaints its caption buttons once the
+//!   window is shown; [`debug_title_bar`] reports its state to a file.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -26,11 +27,29 @@ use std::sync::Mutex;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
 #[cfg(all(windows, target_pointer_width = "64"))]
-pub use title_bar::{debug_title_bar, keep_title_bar_theme};
+pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+
+/// What [`repaint_caption`] did (Windows).
+#[cfg(windows)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CaptionRepaint {
+    /// The window is not visible yet: call again on a later frame.
+    Hidden,
+    /// Another call is due on a later frame (ask for one).
+    More,
+    /// Done for this window: no need to call again.
+    Done,
+}
 
 /// 32-bit Windows (not shipped): the title bar follows the system only.
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 pub fn keep_title_bar_theme(_hwnd: isize, _dark: bool, _follows_system: bool) {}
+
+/// 32-bit Windows (not shipped): the caption is left to the system.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn repaint_caption(_hwnd: isize) -> CaptionRepaint {
+    CaptionRepaint::Done
+}
 
 /// 32-bit Windows (not shipped): no title bar report.
 #[cfg(all(windows, not(target_pointer_width = "64")))]

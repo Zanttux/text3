@@ -21,6 +21,11 @@
 //! window). Only 64-bit Windows: `SetWindowLongPtrW` does not exist on
 //! 32-bit Windows, which Text³ does not ship for.
 //!
+//! [`repaint_caption`] repaints the caption once the window is shown and
+//! its first frame presented, and once more two frames later: on some PCs
+//! (seen with OpenGL at 125 % scaling) the caption buttons are missing at
+//! start until the window is deactivated and activated again.
+//!
 //! Hook order: AccessKit's adapter wraps the same procedure before us and,
 //! when dropped before the window is destroyed (at exit), puts back the
 //! procedure it saw, which drops our hook too; harmless at that point.
@@ -32,15 +37,16 @@
 
 use std::path::PathBuf;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, Ordering};
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, SetLastError, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::{RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow};
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, GWLP_WNDPROC, GetForegroundWindow, GetWindowLongPtrW, KillTimer, SendMessageW,
-    SetTimer, SetWindowLongPtrW, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE,
-    WM_TIMER, WNDPROC,
+    CallWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetForegroundWindow, GetWindowLongPtrW, KillTimer,
+    SendMessageW, SetTimer, SetWindowLongPtrW, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY,
+    WM_SETTINGCHANGE, WM_TIMER, WNDPROC, WS_VISIBLE,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -54,6 +60,14 @@ static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 static WANTED_DARK: AtomicBool = AtomicBool::new(false);
 /// Text³ follows the system's mode ("Match system").
 static FOLLOWS_SYSTEM: AtomicBool = AtomicBool::new(false);
+
+/// The window whose caption [`repaint_caption`] repaints, and how many of
+/// its visible frames it has seen.
+static CAPTION_WINDOW: AtomicIsize = AtomicIsize::new(0);
+static CAPTION_STEP: AtomicU8 = AtomicU8::new(0);
+/// Visible frames [`repaint_caption`] counts: it repaints on the first and
+/// the last, two frames later.
+const CAPTION_STEPS: u8 = 3;
 
 /// Our timer on the window (an id winit does not use): checks the title
 /// bar once a system setting change has settled under "Match system".
@@ -121,6 +135,71 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
     }
 }
 
+/// Repaint the caption of `hwnd` (Text³'s main window) on the first frame
+/// it is visible, and again two visible frames later; never more often for
+/// the same window. Call it on each frame after the first one was
+/// presented until it returns [`Done`](crate::CaptionRepaint::Done); on
+/// [`More`](crate::CaptionRepaint::More) ask for another frame. Showing
+/// the window brings a frame of its own, so nothing is needed while
+/// [`Hidden`](crate::CaptionRepaint::Hidden).
+///
+/// The repaint is what a deactivate and activate does to the frame (which
+/// is known to bring the missing caption buttons back, #341), without any
+/// change of focus or activation: the current activation state sent again
+/// (`WM_NCACTIVATE`), then the frame redrawn (`RDW_FRAME`).
+///
+/// Must be called on the thread that created `hwnd`.
+pub fn repaint_caption(hwnd: isize) -> crate::CaptionRepaint {
+    use crate::CaptionRepaint;
+    if hwnd == 0 {
+        return CaptionRepaint::Done;
+    }
+    if CAPTION_WINDOW.swap(hwnd, Ordering::AcqRel) != hwnd {
+        CAPTION_STEP.store(0, Ordering::Release);
+    }
+    let step = CAPTION_STEP.load(Ordering::Acquire);
+    if step >= CAPTION_STEPS {
+        return CaptionRepaint::Done;
+    }
+    // Shown: the window's own style (`IsWindowVisible` also asks the
+    // desktop, which is not visible in a session without one).
+    // SAFETY: a plain query of a window owned by this thread.
+    #[allow(unsafe_code)]
+    let style = unsafe { GetWindowLongPtrW(hwnd as HWND, GWL_STYLE) };
+    if style & WS_VISIBLE as isize == 0 {
+        return CaptionRepaint::Hidden;
+    }
+    if step == 0 || step == CAPTION_STEPS - 1 {
+        let hwnd = hwnd as HWND;
+        refresh_activation(hwnd);
+        // SAFETY: redraws the frame of a live window owned by this thread;
+        // null rectangle and region mean the whole window.
+        #[allow(unsafe_code)]
+        unsafe {
+            RedrawWindow(
+                hwnd,
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW,
+            )
+        };
+        debug::note(
+            hwnd,
+            if step == 0 {
+                "shown, caption repainted"
+            } else {
+                "caption repainted again"
+            },
+        );
+    }
+    CAPTION_STEP.store(step + 1, Ordering::Release);
+    if step + 1 >= CAPTION_STEPS {
+        CaptionRepaint::Done
+    } else {
+        CaptionRepaint::More
+    }
+}
+
 /// Write a report of the title bar's state to `path` from now on (see the
 /// module documentation; Text³ passes a file of its own in the temporary
 /// folder); `note` (e.g. the renderer) heads it.
@@ -178,8 +257,17 @@ fn set_dark(hwnd: HWND, dark: bool) {
         if DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const value).cast(), size) < 0 {
             DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR_1809, (&raw const value).cast(), size);
         }
-        // Windows repaints the caption buttons only when the activation
-        // state changes; repeat the current one (as egui-winit does).
+    }
+    refresh_activation(hwnd);
+}
+
+/// Windows repaints the caption buttons only when the activation state
+/// changes; repeat the current one (as egui-winit does). Only the frame is
+/// drawn: `WM_NCACTIVATE` changes neither focus nor activation.
+fn refresh_activation(hwnd: HWND) {
+    // SAFETY: plain messages to a live window owned by this thread.
+    #[allow(unsafe_code)]
+    unsafe {
         if GetForegroundWindow() == hwnd {
             SendMessageW(hwnd, WM_NCACTIVATE, 0, 0);
             SendMessageW(hwnd, WM_NCACTIVATE, 1, 0);
@@ -281,9 +369,7 @@ mod debug {
     use windows_sys::Win32::System::Registry::{
         HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
     };
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowRect,
-    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetClientRect, GetWindowRect};
 
     static LOG: Mutex<Option<(PathBuf, std::time::Instant)>> = Mutex::new(None);
 
@@ -580,9 +666,53 @@ mod debug {
 mod tests {
     use super::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, SW_SHOWNOACTIVATE,
+        ShowWindow, WM_ACTIVATE, WM_KILLFOCUS, WM_NCPAINT, WM_SETFOCUS, WNDCLASSW,
         WS_OVERLAPPEDWINDOW,
     };
+
+    /// A hidden top-level test window of a new class with procedure `proc`.
+    fn test_window(
+        class: &str,
+        proc: extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+    ) -> HWND {
+        let class: Vec<u16> = class.encode_utf16().chain([0]).collect();
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(proc),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: std::ptr::null_mut(),
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class.as_ptr(),
+        };
+        // SAFETY: registers a class whose procedure outlives the window
+        // (the system copies the name), then creates a hidden top-level
+        // window of it on this thread; the caller destroys it.
+        #[allow(unsafe_code)]
+        let hwnd = unsafe {
+            RegisterClassW(&wc);
+            CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                200,
+                100,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+            )
+        };
+        assert!(!hwnd.is_null());
+        hwnd
+    }
 
     /// Mirrors winit 0.30.13 `dark_mode::try_theme`: `SetWindowTheme`
     /// and the undocumented `SetWindowCompositionAttribute`
@@ -680,41 +810,8 @@ mod tests {
     /// module's global state.
     #[test]
     fn drawn_theme_survives_a_setting_change() {
-        let class: Vec<u16> = "Text3TitleBarTest\0".encode_utf16().collect();
-        let wc = WNDCLASSW {
-            style: 0,
-            lpfnWndProc: Some(like_winit),
-            cbClsExtra: 0,
-            cbWndExtra: 0,
-            hInstance: std::ptr::null_mut(),
-            hIcon: std::ptr::null_mut(),
-            hCursor: std::ptr::null_mut(),
-            hbrBackground: std::ptr::null_mut(),
-            lpszMenuName: std::ptr::null(),
-            lpszClassName: class.as_ptr(),
-        };
-        // SAFETY: registers a class whose name and procedure outlive the
-        // window, then creates a hidden top-level window of it on this
-        // thread; it is destroyed below before any assertion.
-        #[allow(unsafe_code)]
-        let hwnd = unsafe {
-            RegisterClassW(&wc);
-            CreateWindowExW(
-                0,
-                class.as_ptr(),
-                std::ptr::null(),
-                WS_OVERLAPPEDWINDOW,
-                0,
-                0,
-                200,
-                100,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null(),
-            )
-        };
-        assert!(!hwnd.is_null());
+        // Destroyed below before any assertion.
+        let hwnd = test_window("Text3TitleBarTest", like_winit);
 
         // The report, as `TEXT3_DEBUG_TITLEBAR=1` starts it.
         let log =
@@ -788,5 +885,91 @@ mod tests {
         ] {
             assert!(logged.contains(line), "{line} in {logged}");
         }
+    }
+
+    /// Caption messages and focus or activation changes the caption test
+    /// window got.
+    static CAPTION_NCACTIVATE: std::sync::atomic::AtomicUsize =
+        std::sync::atomic::AtomicUsize::new(0);
+    static CAPTION_NCPAINT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    static CAPTION_FOCUS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    extern "system" fn counting(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        match msg {
+            WM_NCACTIVATE => CAPTION_NCACTIVATE.fetch_add(1, Ordering::Relaxed),
+            WM_NCPAINT => CAPTION_NCPAINT.fetch_add(1, Ordering::Relaxed),
+            WM_ACTIVATE | WM_SETFOCUS | WM_KILLFOCUS => {
+                CAPTION_FOCUS.fetch_add(1, Ordering::Relaxed)
+            }
+            _ => 0,
+        };
+        // SAFETY: default handling for our own test window.
+        #[allow(unsafe_code)]
+        unsafe {
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+    }
+
+    /// #341: the caption is repainted on the first frame the window is
+    /// visible and once more two frames later, never again for the same
+    /// window, and without any change of focus or activation. The only
+    /// test touching the caption state.
+    #[test]
+    fn caption_repainted_twice_once_shown() {
+        use crate::CaptionRepaint::{Done, Hidden, More};
+        let hwnd = test_window("Text3CaptionTest", counting);
+        let counts = || {
+            (
+                CAPTION_NCACTIVATE.load(Ordering::Relaxed),
+                CAPTION_NCPAINT.load(Ordering::Relaxed),
+            )
+        };
+        // Not shown yet: nothing repainted, and no step used up. (Creating
+        // the window sent messages of its own.)
+        let created = counts();
+        let hidden: Vec<_> = (0..3).map(|_| repaint_caption(hwnd as isize)).collect();
+        let hidden_counts = counts();
+
+        // SAFETY: shows our own test window without activating it.
+        #[allow(unsafe_code)]
+        unsafe {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE)
+        };
+        // SAFETY: a plain query.
+        #[allow(unsafe_code)]
+        let foreground = unsafe { GetForegroundWindow() };
+        let focus = CAPTION_FOCUS.load(Ordering::Relaxed);
+        let mut frames = Vec::new();
+        for _ in 0..8 {
+            let before = counts();
+            let r = repaint_caption(hwnd as isize);
+            let after = counts();
+            frames.push((r, after.0 - before.0, after.1 - before.1));
+        }
+        let focus_changes = CAPTION_FOCUS.load(Ordering::Relaxed) - focus;
+        // SAFETY: a plain query.
+        #[allow(unsafe_code)]
+        let foreground_after = unsafe { GetForegroundWindow() };
+        // SAFETY: the window was created above on this thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            DestroyWindow(hwnd)
+        };
+
+        assert_eq!(hidden, [Hidden; 3]);
+        assert_eq!(hidden_counts, created, "nothing sent while hidden");
+        let results: Vec<_> = frames.iter().map(|f| f.0).collect();
+        assert_eq!(results, [More, More, Done, Done, Done, Done, Done, Done]);
+        // Repainted on the first and third visible frame only.
+        let activations: Vec<_> = frames.iter().map(|f| f.1).collect();
+        assert!(activations[0] >= 1, "{activations:?}");
+        assert_eq!(activations[1], 0, "{activations:?}");
+        assert!(activations[2] >= 1, "{activations:?}");
+        assert!(activations[3..].iter().all(|&n| n == 0), "{activations:?}");
+        let paints: Vec<_> = frames.iter().map(|f| f.2).collect();
+        assert_eq!(paints[1], 0, "{paints:?}");
+        assert!(paints[3..].iter().all(|&n| n == 0), "{paints:?}");
+        assert_eq!(focus_changes, 0, "no focus or activation change");
+        assert_eq!(foreground, foreground_after, "foreground window kept");
     }
 }
