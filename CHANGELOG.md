@@ -4,6 +4,56 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.2.3] — 2026-12-02
+
+### Security
+- Signed macOS and Mac App Store builds are compiled before the signing keys are put on the build machine, so no dependency's build script or proc macro runs next to them.
+
+### Packaging
+- Windows: every build now checks that the installer and text3.exe carry
+  the Text³ icon, so the installer cannot ship without one again.
+- The app icon (Windows .ico, installer and Store logos, Linux icons,
+  website favicon) now sits on a white rounded plate that fills the tile,
+  and from 48 px up shows the lynx's head, paw and document larger, so
+  it stays bold and readable on dark desktops and taskbars. The macOS
+  icon is unchanged.
+- The macOS disk image step retries `hdiutil convert` a few times when the runner reports the image as temporarily busy, instead of failing the release build.
+- Windows signing job withdrawn for now; it returns once the owner allows
+  SignPath's action for the repository (docs/RELEASE.md).
+- Microsoft Store package (MSIX) for x64 and arm64, built in CI with the
+  store flavour: no update check, no default-apps offer; Windows offers
+  Text³ in Open with for the same file types as the installer, and
+  `text3 FILE` works in terminals. Not in the store yet: the account,
+  identity and price are the owner's.
+
+### Documentation
+- The team now has an advisory marketing and launch role; all public posts
+  and spending stay the owner's decision.
+- docs/PERFORMANCE.md shows where Text³'s memory goes after start-up
+  (font atlas, spell checker, graphics driver, libraries), measured in the
+  Linux and Windows test machines, with the fixes to make next.
+- How the project is run is written down in docs/TEAM.md: a project
+  manager session assigns work to developer, designer, QA and reviewer
+  agents, with lightness and speed as the standing direction.
+- The README shows Text³'s rank against other editors in every measured test on Windows, macOS and Linux, generated from the latest results by `scripts/bench/report.py`.
+- Code signing policy (docs/CODE_SIGNING_POLICY.md): what gets signed, by
+  whom, and the privacy statement; owner steps for Windows signing through
+  SignPath Foundation in docs/RELEASE.md.
+- Roadmap: shell integration marked done (it shipped with #78 and #164).
+- Memory budget defined on the app's own memory, with RSS still reported
+  (docs/DECISIONS.md D34).
+- README and website screenshots retaken from the current build, with a
+  new high-contrast shot; the log viewer shot shows a filter.
+
+### Languages
+- Syntax highlighting for 17 more languages (39 in all): Batch, CMake,
+  Dart, Diff, Dockerfile, Elixir, Haskell, INI, Kotlin, Makefile,
+  Objective-C, Perl, R, Scala, SQL, Swift and Zig. They are detected from
+  file names (Makefile, Dockerfile, CMakeLists.txt, .editorconfig),
+  extensions, shebangs and Markdown code fences, and can be chosen from
+  the language menu in the status bar. Toggle Comment knows their comment
+  markers.
+
 ### Folder sidebar
 - View › Folder Sidebar (Cmd/Ctrl+Shift+B) shows the files of the project
   folder as a tree at the far left; File › Open Folder… chooses the folder.
@@ -17,6 +67,54 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   History and Clear Local History are now in a Local History submenu.
 
 ### Markdown
+- Preview: images taller or wider than 4096 pixels show at their full size
+  again; a tall narrow image no longer appears at half width.
+- Mermaid timelines, mind maps and quadrant charts are drawn in the
+  Markdown preview: periods with their events (and sections), a tree of
+  ideas around the root, and labelled points on a four-quadrant plot.
+  Screen readers hear the title or root and the counts, or each point
+  with its position.
+
+### Fixed
+- Local History keeps the version a file had when you opened it: the first
+  save stores that version as well as the saved one, so you can always go
+  back to how the file was before you edited it. Copies stay byte-exact;
+  how long versions are kept is unchanged.
+- Settings: the section names on the left are left-aligned, and the list
+  is as wide as the longest name in your language, so nothing is cut off.
+- Settings › Keyboard Shortcuts: the shortcut and button columns line up
+  across all menu groups and stay at the right edge; a long command name
+  wraps onto a second line instead of pushing the keys aside.
+- Windows: Open Windows Settings in the default-apps window opens
+  Settings › Default apps on Text³'s page again.
+- Windows: the title bar is repainted once the window is shown, which
+  should bring back the minimize, maximize and close buttons that some
+  PCs show only after switching to another window and back.
+- Windows: `set TEXT3_DEBUG_TITLEBAR=1 && text3` in Command Prompt turns
+  on the title bar report (the value `1 ` with a trailing space counts).
+- Windows: the title bar stays dark when Text³ is dark and light when it
+  is light. A change to any system setting turned it back to the
+  system's app mode, so a dark Text³ on a light system could show a light
+  title bar with nearly invisible title and window buttons.
+- Windows: the first window opens fully on small or scaled screens (1024×768, or 1366×768 at 150 %): it moves inside the screen's work area (not under the taskbar), and gets smaller only when moving is not enough. Larger screens are unchanged.
+- Linux: the Default apps window opens at once; checking which file types
+  Text³ already opens, and applying your choice, no longer pause the
+  window. `xdg-mime` is started from /usr/bin or /usr/local/bin only, and
+  without it the window says to install xdg-utils.
+- Settings: an explanation that wraps to several lines (such as the one
+  under “Remember unsaved changes on exit”, or longer translations)
+  pushes the next setting down instead of drawing over it.
+- Windows: the installer window and its taskbar button show the Text³
+  icon.
+- Windows: installing or uninstalling no longer flashes a command prompt
+  window for every file type Text³ registers, and "Open Windows
+  Settings" in the default-apps window opens Settings again.
+- Windows and Linux: Alt+F opens the File menu (Alt+E Edit, and so on, by
+  the first free letter of each translated menu name) instead of typing
+  "f"; an Alt+letter chord never types text. Shortcuts you assigned to
+  Alt+letter keep working, and AltGr characters such as € still type.
+- Solarized Light: body text on panels, toolbars and diagram cards is
+  slightly darker, so it meets the 4.5:1 contrast minimum.
 - Mermaid user journeys are drawn in the Markdown preview: the 1–5
   scores as a line over a scale, task cards with their score and actors,
   grouped under section headers with a coloured band.
@@ -82,6 +180,9 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   language's character forms, and open faster.
 
 ### Settings
+- Settings › General › Check for updates is now a choice: Off, Stable releases or Nightly builds (off by default; an earlier "once a day" setting becomes Stable releases). Nightly builds compares this build with the newest nightly and names its date. Text³ still only links to the download page and never downloads or installs anything by itself.
+- An update found by the daily check appears in the status bar instead of a dialog at start-up; click it (or reach it with F6 and Tab) to open the download dialog. Check for Updates… still shows the dialog.
+- First start asks once, in the "Set Up Text³" window, whether to check for updates once a day (unticked). People who already answered the default-apps question see it once; copies that cannot change default apps show only this question.
 - The editor font list has a filter field (#198): type part of a name
   (case and spaces ignored), move with the arrow keys and press Return.
   Escape closes the list without closing Settings.
@@ -215,6 +316,69 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   docs/UX.md.
 
 ### Performance
+- CI: the Windows limits for opening a 10 MB and a 100 MB file follow how much GitHub's software-painting Windows runners vary between runs, so a slow runner no longer fails a check that passes on rerun.
+- Spell check no longer reads the visible lines on every frame when no
+  dictionary matches the document language, or when the dictionary could
+  not be loaded.
+- Paging and moving the pointer in a text or Markdown file take less
+  work per frame: spell check keeps what it found on each line and
+  checks only the lines that come into view, instead of every visible
+  line again on every frame.
+- Smaller downloads and program file (macOS 46 → 41 MB), with the same features, languages and translations, and no slower.
+- The Windows editor comparison keeps the keyboard on the editor it
+  measures, reports a failed measurement instead of numbers when most
+  keys never reach the screen, and shows where Text³'s own start-up time
+  goes, with OpenGL and with wgpu (Direct3D).
+- An empty window no longer loads the spell checker: it is loaded once a spell-checked tab shows its first word (about 4 MiB less memory for an empty window on Linux).
+- Windows: registering Text³ with Explorer (by the installer, `text3
+  --register`, or Open Windows Settings in Default apps) writes the
+  registry directly instead of starting a program per key: about 80 ms
+  instead of 2 s, and removing it takes about 85 ms instead of 1 s.
+- Less memory for drawing text: the font atlas is at most 4096 pixels wide instead of as wide as the graphics card allows (about 3 MiB less on Linux). Preview images larger than that are scaled down to fit.
+- Where Text³ presents without waiting for the display (macOS, and Windows when it falls back to Direct3D), frames that no input asked for, such as animations and background progress, are held to at most 120 per second; typed keys and mouse input are still drawn at once.
+- CI: Windows gets its own limit for opening a 10 MB file, like its other frame-bound workloads: GitHub's Windows runners paint in software at about 200 ms per frame.
+- Workload results name the renderer and graphics adapter that drew the window, to explain CI runners that paint far slower than others.
+- The editor comparison now runs on macOS too, against TextEdit, CotEditor and Visual Studio Code: start-up, opening 10 MB and 100 MB files, typing and Page Down latency read back from the screen, and memory. The README scoreboard shows all three systems.
+- macOS: Text³ presents each frame without waiting for the display, so typed text and Page Down reach the screen about a refresh sooner (typing in a 10 MB file 20.2 → 9.7 ms, Page Down 22.1 → 13.4 ms on an Apple M5, ahead of TextEdit).
+- Typing in a spell-checked document no longer waits for the system's spell checker before the typed character is drawn: the word being typed is checked once the caret leaves it (it was never underlined while typing anyway).
+- `scripts/bench/run-windows.ps1` runs the editor comparison on any Windows PC with one command: it downloads the Text³ nightly, the harness at the same commit and the pinned Notepad++, Sublime Text and VS Code builds, each checked against a SHA-256, and keeps Notepad's restored tabs.
+- New editor comparison that goes beyond start-up: opening 10 MB and
+  100 MB files, typing and Page Down latency measured on screen, and
+  memory with the file open. It runs against Sublime Text, Visual Studio
+  Code, gedit, GNOME Text Editor, Mousepad, Geany and Kate on Linux, and
+  Notepad++, Sublime Text, Visual Studio Code and Notepad on Windows,
+  every week on GitHub's runners ("Editor comparison" workflow). Results
+  in docs/PERFORMANCE.md: Text³ opens files fastest or second fastest on
+  Linux and Windows; typing latency without a GPU is still behind the GTK
+  editors and Notepad (#292).
+- Page Down and Page Up show the new page in the same frame instead of
+  the next one (about 17 ms sooner at 60 Hz).
+- Key presses reach the screen up to a frame sooner: one frame is queued
+  for the display instead of two.
+- Linux: Text³ draws with OpenGL, falling back to wgpu if OpenGL is not
+  available. It starts sooner and uses less memory: in the test virtual
+  machine the window shows in 123 ms instead of 227 ms, with 40 MiB less.
+- Windows without a working graphics driver (virtual machines, remote
+  desktops): typing appears on screen about 20 ms sooner.
+- Opening a large file with word wrap on (the default) is finished much
+  sooner: the wrapped rows of a 100 MB file are ready in about a tenth of
+  the time.
+- After opening a file, Text³ finishes its start-up work sooner: the
+  spelling dictionary loads right after the first frame instead of half a
+  second later, which used to draw one more frame then.
+- Smaller downloads: release builds leave out the symbol table, about 12 %
+  smaller (Linux binary 59.9 → 52.4 MB).
+- Windows without OpenGL 2.0: after the first start Text³ remembers that it
+  needs the Direct3D renderer, so later starts skip the failed OpenGL
+  attempt (window about 30 ms sooner in the test VM). An update checks
+  OpenGL again.
+- Speed comparison on Windows with Notepad++ and Notepad
+  (docs/BENCHMARKS.md): first window at the median Notepad++ 211 ms,
+  Text³ 225 ms, Notepad 246 ms.
+- Speed comparison on Linux with gedit, GNOME Text Editor, Mousepad, Geany
+  and Kate (docs/BENCHMARKS.md): Text³ shows its window first (median
+  183 ms); its memory under software rendering (189 MiB) is the second
+  highest.
 - Speed and memory over time (#179): the large-file measurements of every
   CI run on main are collected per commit (`scripts/bench/history.py`)
   and drawn in docs/PERFORMANCE.md. The website shows the comparison with
@@ -269,16 +433,44 @@ All notable changes are listed here. Versions follow Semantic Versioning.
   (#206).
 
 ### Fixed
+- Windows: Text³ now starts on computers without OpenGL 2.0 (virtual
+  machines, remote desktops, missing graphics drivers). Before, it closed
+  without a window.
+- The default-apps offer and dialogs with buttons no longer show a large
+  empty area below their buttons.
 - Linux .deb: list the libraries the window system loads at run time
   (xkbcommon-x11, EGL, Wayland) as dependencies, so Text³ no longer stops
   at start on minimal installs (#211).
 
 ### Changed
+- Settings › Appearance is one short page: a Theme drop-down (the Text³
+  themes, the bundled themes and your own, each with a colour sample
+  except Match system),
+  the editor Font and Font size, moved there from Editor, and one preview
+  that shows the chosen theme, font and size together. Arrow keys move
+  through the open theme list, and the theme changes when you press
+  Return or click. Explanations under a setting no longer widen the
+  window in long translations.
+- Markdown files open with the source and the preview side by side. A file larger than 64 KiB, or a pane too narrow for two readable columns, shows the source alone; a file that grows past the limit while you edit switches to the source. A view you pick for a tab in View › Markdown stays for that tab.
+- Windows: the title bar is now set from the theme Text³ draws, also
+  under "Match system". Starting Text³ with `TEXT3_DEBUG_TITLEBAR=1`
+  writes a report of the title bar's state to `text3-titlebar.txt` in
+  the temporary folder, to help find why it looks wrong on some PCs.
+- Word wrap now works in documents of any size the editor opens; before,
+  documents over 1 million characters were shown unwrapped. Typing
+  re-flows only the lines it changes, and re-flowing a large document for
+  a new window width happens in the background.
 - README and website screenshots retaken from a Text³ build; they no
   longer show the old name. `scripts/screenshots/shoot.py` retakes them
   with an empty config and sample files (#205).
 
 ### Added
+- About window links to GitHub Sponsors ("Sponsor Text³ on GitHub"; not in
+  store builds); the README and the website footer link there too, and the
+  repository shows GitHub's Sponsor button.
+- Spell check on Windows, with the languages Windows itself offers for
+  spelling. Add to Dictionary adds the word to your Windows dictionary
+  as well. Nothing is downloaded or bundled.
 - Release builds: a `v*` tag also builds the Mac App Store package,
   signs it and uploads it to App Store Connect; a manual run of the
   Package workflow only validates it with Apple. Submitting for review

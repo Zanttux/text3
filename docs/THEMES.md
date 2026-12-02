@@ -1,7 +1,9 @@
 # Themes
 
-Settings › Appearance offers the Text³ themes (light, dark, high
-contrast, or following the system) and these bundled themes:
+Settings › Appearance › Theme is one list: the Text³ themes (light,
+dark, high contrast, or following the system), then these bundled
+themes, then your own. The page also has the editor font and size, and
+one preview shows the chosen theme, font and size together:
 
 | Theme | Based on | License of the original |
 |---|---|---|

@@ -44,7 +44,7 @@ first layout 6 ms; paint and present 30 ms. About 9 ms pass before
 Animation commit dominate; Text³'s own code is a few ms.
 
 Fixed on this branch:
-- The editor font setting (Settings › Editor › Font) read every system
+- The editor font setting (Settings › Appearance › Font) read every system
   font file in full to find the family: about 600 MB on macOS (Apple
   Color Emoji alone is 192 MB). With a font set, RSS went to about
   530 MB on every start and stayed there for several seconds; this is

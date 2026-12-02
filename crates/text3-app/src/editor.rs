@@ -115,6 +115,16 @@ impl FileBinding {
     }
 }
 
+/// Bytes a save replaced and wrote, for local history (see
+/// [`Editor::take_saved_bytes`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SavedBytes {
+    /// What the file held before (`None`: new file, or too large).
+    pub before: Option<Vec<u8>>,
+    /// What was written (`None`: too large).
+    pub after: Option<Vec<u8>>,
+}
+
 /// How a buffer restored from a recovery snapshot relates to its file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Restored {
@@ -166,6 +176,9 @@ pub struct Editor {
     syntax_folds: Option<(text3_core::Revision, Vec<std::ops::Range<usize>>)>,
     /// The bound file was not on disk when this buffer was restored.
     missing: bool,
+    /// What the last save replaced and wrote, for local history, until
+    /// [`Self::take_saved_bytes`].
+    saved_bytes: Option<SavedBytes>,
 }
 
 impl Default for Editor {
@@ -190,6 +203,7 @@ impl Editor {
             fold_cache: None,
             syntax_folds: None,
             missing: false,
+            saved_bytes: None,
         }
     }
 
@@ -312,6 +326,7 @@ impl Editor {
             fold_cache: None,
             syntax_folds: None,
             missing: false,
+            saved_bytes: None,
             doc: Document::from_saved_rope(rope),
             sels: Selections::single(Selection::cursor(0)),
             untitled_encoding: encoding,
@@ -1091,11 +1106,31 @@ impl Editor {
         self.write(path, enc, SaveMode::Overwrite)
     }
 
+    /// The bytes the last successful save replaced and wrote, handed over
+    /// once. Local history keeps them, so the version a file had before
+    /// the first save is not lost. Each is `None` if absent or larger than
+    /// [`text3_io::history::MAX_FILE_BYTES`].
+    pub fn take_saved_bytes(&mut self) -> Option<SavedBytes> {
+        self.saved_bytes.take()
+    }
+
     fn write(&mut self, path: &Path, encoding: TextEncoding, mode: SaveMode<'_>) -> SaveOutcome {
-        match text3_io::save(path, &self.doc.text(), encoding, mode) {
-            Ok(fingerprint) => {
+        match text3_io::save_replacing(path, &self.doc.text(), encoding, mode) {
+            Ok(text3_io::Written {
+                fingerprint,
+                before,
+                after,
+            }) => {
                 self.doc.mark_saved();
                 self.missing = false;
+                // Only what local history would keep outlives the save.
+                let fits = |b: &Vec<u8>| b.len() as u64 <= text3_io::history::MAX_FILE_BYTES;
+                let saved = SavedBytes {
+                    before: before.filter(fits),
+                    after: Some(after).filter(fits),
+                };
+                self.saved_bytes =
+                    (saved.before.is_some() || saved.after.is_some()).then_some(saved);
                 self.file = Some(FileBinding {
                     path: path.to_owned(),
                     encoding,
@@ -1419,6 +1454,53 @@ mod tests {
         assert_eq!(ed.document().text(), "version one two\n");
         ed.execute(Command::Undo);
         assert_eq!(ed.document().text(), "version one two three\n");
+    }
+
+    /// A save hands over the exact bytes it replaced and wrote, once (#367).
+    #[test]
+    fn save_hands_over_replaced_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("cp.txt");
+        let original = b"\xEF\xBB\xBF\xC3\xA4\r\nx"; // BOM, CRLF
+        fs::write(&path, original).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        ed.execute(Command::Insert("y".into()));
+        assert!(ed.save().is_saved());
+        let got = ed.take_saved_bytes().unwrap();
+        assert_eq!(got.before.as_deref(), Some(original.as_slice()));
+        assert_eq!(got.after, Some(fs::read(&path).unwrap()));
+        assert_eq!(ed.take_saved_bytes(), None, "handed over once");
+        let mut new = Editor::new();
+        new.execute(Command::Insert("z".into()));
+        assert!(new.save_as(&dir.path().join("new.txt")).is_saved());
+        let got = new.take_saved_bytes().unwrap();
+        assert_eq!((got.before, got.after), (None, Some(b"z".to_vec())));
+    }
+
+    /// Bytes above the history size limit are not kept after the save.
+    #[test]
+    fn oversized_save_bytes_are_dropped() {
+        let max = text3_io::history::MAX_FILE_BYTES as usize;
+        let dir = tempfile::tempdir().unwrap();
+        // Before too large, after fits.
+        let path = dir.path().join("big.txt");
+        fs::write(&path, vec![b'a'; max + 1]).unwrap();
+        let mut ed = Editor::open(&path).unwrap();
+        ed.select(0..ed.document().len_chars());
+        ed.execute(Command::Insert("small".into()));
+        assert!(ed.save().is_saved());
+        let got = ed.take_saved_bytes().unwrap();
+        assert_eq!((got.before, got.after), (None, Some(b"small".to_vec())));
+        // Before fits, after too large.
+        ed.select(0..ed.document().len_chars());
+        ed.execute(Command::Insert("b".repeat(max + 1)));
+        assert!(ed.save().is_saved());
+        let got = ed.take_saved_bytes().unwrap();
+        assert_eq!((got.before, got.after), (Some(b"small".to_vec()), None));
+        // Both too large: nothing kept.
+        ed.execute(Command::Insert("c".into()));
+        assert!(ed.save().is_saved());
+        assert_eq!(ed.take_saved_bytes(), None);
     }
 
     #[test]

@@ -273,6 +273,35 @@ const DIVIDER_HIT: f32 = 6.0;
 /// Smallest size dragging a divider leaves a pane, where it fits.
 const MIN_PANE_PX: f32 = 120.0;
 
+/// Largest Markdown document that opens with the preview beside the
+/// source (#364). The preview lays out every block each frame, about 4 ms
+/// at 64 KiB on an M-class Mac and ten times that at 1 MiB, which would
+/// slow opening and typing; larger files open as the source, and the
+/// preview is a menu choice away (up to `preview::MAX_PREVIEW_BYTES`).
+const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
+
+/// Narrowest width a Markdown source or preview column is readable at.
+const MIN_MD_COLUMN: f32 = 320.0;
+
+/// The mode a Markdown tab is shown in (#364). A mode the user picked for
+/// the tab stays. Otherwise source and preview side by side, except for a
+/// `large` document (above `DEFAULT_SPLIT_MAX_BYTES` now or at any time
+/// since it opened, so never a "too large" pane on open and no preview
+/// turning off and on while editing at the limit) or in a pane too narrow
+/// for two readable columns, where it is the source until the pane is
+/// wide enough. `width` is what the two columns share (the pane less the
+/// gap between them), `None` when it is not known.
+fn md_mode(chosen: Option<MdMode>, large: bool, width: Option<f32>) -> MdMode {
+    if let Some(mode) = chosen {
+        return mode;
+    }
+    if large || width.is_some_and(|w| w < 2.0 * MIN_MD_COLUMN) {
+        MdMode::Source
+    } else {
+        MdMode::Split
+    }
+}
+
 fn pane_content(structured: bool, md: Option<MdMode>) -> PaneContent {
     if structured {
         return PaneContent::Structured;
@@ -369,6 +398,8 @@ pub struct Shell {
     settings_dir: Option<std::path::PathBuf>,
     settings_open: bool,
     history: Option<text3_io::history::HistoryStore>,
+    /// The latest local-history thread; the next one waits for it.
+    history_job: Option<std::thread::JoinHandle<()>>,
     history_open: bool,
     /// The last recorded macro.
     macro_cmds: Vec<Command>,
@@ -465,7 +496,9 @@ pub struct Shell {
     floating_open: Vec<Floating>,
     ui_fonts: UiFonts,
     /// The font list's filter (#198).
-    font_pick: FontPick,
+    font_pick: PickState,
+    /// The Settings › Appearance theme list's highlighted row (#362).
+    theme_pick: PickState,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -473,6 +506,12 @@ pub struct Shell {
     csv_grids: HashMap<TabId, crate::structured::GridState>,
     trees: HashMap<TabId, crate::structured::TreeState>,
     md_modes: HashMap<TabId, MdMode>,
+    /// Markdown tabs with no picked mode that went above
+    /// `DEFAULT_SPLIT_MAX_BYTES`: they stay the source (#364).
+    md_auto_source: std::collections::HashSet<TabId>,
+    /// Width the Markdown columns of the focused pane had when last drawn
+    /// (`md_mode`), for the View › Markdown check mark.
+    md_pane_width: Option<f32>,
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
@@ -733,6 +772,7 @@ impl Shell {
             settings_dir,
             settings_open: false,
             history: None,
+            history_job: None,
             history_open: false,
             macro_cmds: Vec::new(),
             saved_macros,
@@ -777,7 +817,8 @@ impl Shell {
             floating_last: None,
             floating_open: Vec::new(),
             ui_fonts: UiFonts::default(),
-            font_pick: FontPick::default(),
+            font_pick: PickState::default(),
+            theme_pick: PickState::default(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -785,6 +826,8 @@ impl Shell {
             csv_grids: HashMap::new(),
             trees: HashMap::new(),
             md_modes: HashMap::new(),
+            md_auto_source: std::collections::HashSet::new(),
+            md_pane_width: None,
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
             md_anchor: HashMap::new(),
@@ -953,7 +996,7 @@ impl Shell {
 
     fn focus_active(&mut self) {
         let id = self.ws.active().id;
-        if self.pane_mode(id) == PaneContent::Structured {
+        if self.pane_mode(id, None) == PaneContent::Structured {
             // The grid or tree takes the keys, as the editor would.
             let ed = &self.ws.active().editor;
             let target = match Self::data_kind(ed) {
@@ -963,7 +1006,7 @@ impl Shell {
             self.ctx.memory_mut(|m| m.request_focus(target));
             return;
         }
-        if self.pane_mode(id) == PaneContent::Preview {
+        if self.pane_mode(id, None) == PaneContent::Preview {
             let slot = self.split.as_ref().map_or(0, |s| s.focused().slot);
             self.ctx
                 .memory_mut(|m| m.request_focus(preview_focus_id(id, slot)));
@@ -1371,6 +1414,7 @@ impl Shell {
                     self.counts.forget(id);
                     self.md_cache.remove(&id);
                     self.md_modes.remove(&id);
+                    self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
                     self.md_anchor.remove(&id);
                     self.structured.remove(&id);
@@ -1773,6 +1817,7 @@ impl Shell {
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
         let font_pick = &mut self.font_pick;
+        let theme_pick = &mut self.theme_pick;
         let families = self.font_families.clone();
         let scanning = self.font_rx.is_some();
         let mut scan_fonts = false;
@@ -1801,7 +1846,12 @@ impl Shell {
                         (SettingsTab::Shortcuts, "settings-shortcuts"),
                     ];
                     ui.vertical(|ui| {
-                        ui.set_width(150.0);
+                        // Left-aligned items, 8 px in from the selection
+                        // fill, as wide as the longest translated name
+                        // (#361); a longer one wraps.
+                        ui.spacing_mut().button_padding.x = 8.0;
+                        let w = settings_list_width(ui, SECTIONS.iter().map(|(_, id)| l(id)));
+                        ui.set_width(w);
                         ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                             n.set_role(egui::accesskit::Role::TabList);
                             n.set_label(l("a11y-settings-sections"));
@@ -1815,10 +1865,24 @@ impl Shell {
                             } else {
                                 egui::Sense::CLICK
                             };
-                            let r = ui.add_sized(
-                                [150.0, 26.0],
-                                egui::Button::selectable(selected, l(id)).sense(sense),
-                            );
+                            let r = ui
+                                .allocate_ui_with_layout(
+                                    egui::vec2(w, 26.0),
+                                    // `left_to_right` centres along the
+                                    // row; the text starts at the left.
+                                    egui::Layout::left_to_right(egui::Align::Center)
+                                        .with_main_align(egui::Align::Min)
+                                        .with_main_justify(true),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Button::selectable(selected, l(id))
+                                                .wrap()
+                                                .min_size(egui::vec2(0.0, 26.0))
+                                                .sense(sense),
+                                        )
+                                    },
+                                )
+                                .inner;
                             ui.ctx().accesskit_node_builder(r.id, |n| {
                                 n.set_role(egui::accesskit::Role::Tab);
                                 n.clear_toggled();
@@ -1885,7 +1949,7 @@ impl Shell {
                             n.set_label(section);
                         });
                         ui.set_min_height(ui.available_height());
-                        ui.set_min_width(480.0);
+                        ui.set_min_width(440.0);
                         match *tab {
                             SettingsTab::General => {
                                 egui::Grid::new("settings-general")
@@ -2004,63 +2068,6 @@ impl Shell {
                                     .num_columns(2)
                                     .spacing([16.0, 10.0])
                                     .show(ui, |ui| {
-                                        ui.label(l("settings-font"));
-                                        let default_name = l("settings-font-default");
-                                        let current = s
-                                            .editor_font
-                                            .clone()
-                                            .unwrap_or_else(|| default_name.clone());
-                                        match &families {
-                                            None => {
-                                                scan_fonts = !scanning;
-                                                ui.horizontal(|ui| {
-                                                    ui.spinner();
-                                                    ui.weak(l("settings-font-loading"));
-                                                });
-                                            }
-                                            Some(list) => {
-                                                let labels = FontPickLabels {
-                                                    default: default_name,
-                                                    filter: l("settings-font-filter"),
-                                                    none: l("settings-font-none"),
-                                                    count: &|n| {
-                                                        tr(
-                                                            l10n,
-                                                            "settings-font-count",
-                                                            &[("count", (n as i64).into())],
-                                                        )
-                                                    },
-                                                };
-                                                let _ = font_picker(
-                                                    ui,
-                                                    current,
-                                                    list,
-                                                    &mut s.editor_font,
-                                                    font_pick,
-                                                    &labels,
-                                                );
-                                            }
-                                        }
-                                        ui.end_row();
-                                        ui.label("");
-                                        ui.label(
-                                            egui::RichText::new(
-                                                "fn main() { let 0O = 1lI; } // äö → ≠",
-                                            )
-                                            .font(egui::FontId::monospace(s.font_size)),
-                                        );
-                                        ui.end_row();
-                                        ui.label(l("settings-font-size"));
-                                        ui.add(
-                                            egui::DragValue::new(&mut s.font_size)
-                                                .range(
-                                                    text3_app::settings::FONT_SIZE_MIN
-                                                        ..=text3_app::settings::FONT_SIZE_MAX,
-                                                )
-                                                .speed(0.25)
-                                                .suffix(" pt"),
-                                        );
-                                        ui.end_row();
                                         ui.label(l("settings-tab-width"));
                                         ui.add(
                                             egui::DragValue::new(&mut s.tab_width).range(1..=16),
@@ -2107,94 +2114,145 @@ impl Shell {
                                     });
                             }
                             SettingsTab::Appearance => {
-                                // One Theme choice (#190): the Text³ themes,
-                                // then the bundled and the user's own. The
-                                // pane scrolls, not the list.
+                                // One grid like General and Editor (#362):
+                                // Theme, then Font, then one preview of both.
+                                // The pane scrolls, not the list.
                                 egui::ScrollArea::vertical()
                                     .id_salt("settings-appearance")
                                     .show(ui, |ui| {
-                                        ui.strong(l("settings-theme"));
-                                        ui.add_space(4.0);
-                                        for (v, id) in [
-                                            (ThemeChoice::System, "settings-theme-system"),
-                                            (ThemeChoice::Light, "settings-theme-light"),
-                                            (ThemeChoice::Dark, "settings-theme-dark"),
-                                            (
-                                                ThemeChoice::HighContrastLight,
-                                                "settings-theme-high-contrast-light",
-                                            ),
-                                            (
-                                                ThemeChoice::HighContrast,
-                                                "settings-theme-high-contrast",
-                                            ),
-                                        ] {
-                                            let r = ui.radio(
-                                                s.color_theme.is_none() && s.theme == v,
-                                                l(id),
-                                            );
-                                            if r.clicked() {
-                                                s.theme = v;
-                                                s.color_theme = None;
-                                            }
-                                            if v == ThemeChoice::System {
-                                                let detail = l("settings-theme-system-detail");
-                                                detail_text(
+                                        egui::Grid::new("settings-appearance-grid")
+                                            .num_columns(2)
+                                            .spacing([16.0, 10.0])
+                                            .show(ui, |ui| {
+                                                let name = l("settings-theme");
+                                                ui.label(&name);
+                                                let rows = theme_rows(&theme_list, &l);
+                                                let was = match &s.color_theme {
+                                                    Some(id) => ThemePick::Color(id.clone()),
+                                                    None => ThemePick::Builtin(s.theme),
+                                                };
+                                                let current = rows
+                                                    .iter()
+                                                    .find(|r| r.value == was)
+                                                    .or_else(|| {
+                                                        let b = ThemePick::Builtin(s.theme);
+                                                        rows.iter().find(|r| r.value == b)
+                                                    })
+                                                    .map_or_else(String::new, |r| r.label.clone());
+                                                let mut chosen = was.clone();
+                                                let r = grouped_picker(
                                                     ui,
-                                                    &detail,
-                                                    theme::palette(ui.ctx()).muted,
+                                                    "settings-theme",
+                                                    &name,
+                                                    current,
+                                                    &rows,
+                                                    &mut chosen,
+                                                    theme_pick,
+                                                    None,
                                                 );
-                                                ui.ctx().accesskit_node_builder(r.id, |n| {
-                                                    n.set_description(detail);
-                                                });
-                                            }
-                                        }
-                                        ui.separator();
-                                        for t in &theme_list {
-                                            ui.horizontal(|ui| {
-                                                let sel = s.color_theme.as_deref() == Some(&t.id);
-                                                if ui.radio(sel, &t.name).clicked() {
-                                                    s.color_theme = Some(t.id.clone());
+                                                if chosen != was {
+                                                    match chosen {
+                                                        ThemePick::Builtin(v) => {
+                                                            s.theme = v;
+                                                            s.color_theme = None;
+                                                        }
+                                                        ThemePick::Color(id) => {
+                                                            s.color_theme = Some(id);
+                                                        }
+                                                    }
                                                 }
-                                                let (rect, _) = ui.allocate_exact_size(
-                                                    egui::vec2(54.0, 16.0),
-                                                    egui::Sense::hover(),
-                                                );
-                                                let p = t.palette;
-                                                let painter = ui.painter();
-                                                painter.rect_filled(rect, 3.0, p.canvas);
-                                                for (i, c) in [
-                                                    p.text,
-                                                    p.syntax.keyword,
-                                                    p.syntax.string,
-                                                    p.syntax.function,
-                                                ]
-                                                .into_iter()
-                                                .enumerate()
+                                                ui.end_row();
+                                                if s.color_theme.is_none()
+                                                    && s.theme == ThemeChoice::System
                                                 {
-                                                    let x = rect.left() + 6.0 + i as f32 * 12.0;
-                                                    painter.circle_filled(
-                                                        egui::pos2(x, rect.center().y),
-                                                        4.0,
-                                                        c,
+                                                    setting_detail_at(
+                                                        ui,
+                                                        &r,
+                                                        &l("settings-theme-system-detail"),
+                                                        0.0,
                                                     );
                                                 }
+                                                ui.label("");
+                                                ui.vertical(|ui| {
+                                                    let r =
+                                                        ui.button(l("settings-theme-open-folder"));
+                                                    let r = match &themes_dir {
+                                                        Some(d) => {
+                                                            r.on_hover_text(d.display().to_string())
+                                                        }
+                                                        None => r,
+                                                    };
+                                                    if r.clicked() {
+                                                        open_themes = true;
+                                                    }
+                                                    let warning = theme::palette(ui.ctx()).warning;
+                                                    for (file, err) in &theme_errors {
+                                                        detail_text_at(
+                                                            ui,
+                                                            &format!("{file}: {err}"),
+                                                            warning,
+                                                            0.0,
+                                                        );
+                                                    }
+                                                });
+                                                ui.end_row();
+                                                let name = l("settings-font");
+                                                ui.label(&name);
+                                                let default_name = l("settings-font-default");
+                                                let current = s
+                                                    .editor_font
+                                                    .clone()
+                                                    .unwrap_or_else(|| default_name.clone());
+                                                match &families {
+                                                    None => {
+                                                        scan_fonts = !scanning;
+                                                        ui.horizontal(|ui| {
+                                                            ui.spinner();
+                                                            ui.weak(l("settings-font-loading"));
+                                                        });
+                                                    }
+                                                    Some(list) => {
+                                                        let labels = FontPickLabels {
+                                                            name,
+                                                            default: default_name,
+                                                            filter: l("settings-font-filter"),
+                                                            none: l("settings-font-none"),
+                                                            count: &|n| {
+                                                                tr(
+                                                                    l10n,
+                                                                    "settings-font-count",
+                                                                    &[("count", (n as i64).into())],
+                                                                )
+                                                            },
+                                                        };
+                                                        font_picker(
+                                                            ui,
+                                                            current,
+                                                            list,
+                                                            &mut s.editor_font,
+                                                            font_pick,
+                                                            &labels,
+                                                        );
+                                                    }
+                                                }
+                                                ui.end_row();
+                                                let name = l("settings-font-size");
+                                                ui.label(&name);
+                                                ui.add(
+                                                    egui::DragValue::new(&mut s.font_size)
+                                                        .range(
+                                                            text3_app::settings::FONT_SIZE_MIN
+                                                                ..=text3_app::settings::FONT_SIZE_MAX,
+                                                        )
+                                                        .speed(0.25)
+                                                        .suffix(" pt"),
+                                                )
+                                                .accessible_name(name);
+                                                ui.end_row();
+                                                ui.label("");
+                                                font_preview(ui, s.font_size);
+                                                ui.end_row();
                                             });
-                                        }
-                                        ui.add_space(8.0);
-                                        let r = ui.button(l("settings-theme-open-folder"));
-                                        let r = match &themes_dir {
-                                            Some(d) => r.on_hover_text(d.display().to_string()),
-                                            None => r,
-                                        };
-                                        if r.clicked() {
-                                            open_themes = true;
-                                        }
-                                        for (file, err) in &theme_errors {
-                                            ui.colored_label(
-                                                theme::palette(ui.ctx()).warning,
-                                                format!("{file}: {err}"),
-                                            );
-                                        }
                                     });
                             }
                             SettingsTab::Shortcuts => {
@@ -2252,122 +2310,136 @@ impl Shell {
                                     crate::structured::announce(ui, r.id);
                                 }
                                 let needle = filter.to_lowercase();
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink(false)
-                                    .show(ui, |ui| {
-                                        // Grouped by menu, in menu order.
-                                        const GROUPS: [&str; 6] =
-                                            ["file", "edit", "view", "tools", "window", "app"];
-                                        for g in GROUPS {
-                                            let rows: Vec<(MenuAction, String, String)> =
-                                                MenuAction::ALL
-                                                    .into_iter()
-                                                    .filter(|a| {
-                                                        a.command_id().split('.').next() == Some(g)
-                                                    })
-                                                    .map(|a| {
-                                                        let label = l(a.label_id())
-                                                            .trim_end_matches('…')
-                                                            .to_owned();
-                                                        let keys = a
-                                                            .shortcut(&s.keymap)
-                                                            .map(|k| ctx.format_shortcut(&k))
-                                                            .unwrap_or_default();
-                                                        (a, label, keys)
-                                                    })
-                                                    .filter(|(_, label, keys)| {
-                                                        needle.is_empty()
-                                                            || label
-                                                                .to_lowercase()
-                                                                .contains(&needle)
-                                                            || keys.to_lowercase().contains(&needle)
-                                                    })
-                                                    .collect();
-                                            if rows.is_empty() {
-                                                continue;
-                                            }
-                                            ui.add_space(6.0);
-                                            ui.strong(match g {
-                                                "app" => "Text³".to_owned(),
-                                                other => l(&format!("menu-{other}")),
-                                            });
-                                            egui::Grid::new(("shortcuts", g))
-                                                .num_columns(3)
-                                                .striped(true)
-                                                .min_col_width(120.0)
-                                                .spacing([16.0, 4.0])
-                                                .show(ui, |ui| {
-                                                    for (a, label, keys) in rows {
-                                                        ui.label(&label);
-                                                        let waiting = *recording == Some(a);
-                                                        let text = if waiting {
-                                                            l("settings-shortcut-press")
-                                                        } else {
-                                                            keys.clone()
+                                // Grouped by menu, in menu order.
+                                const GROUPS: [&str; 6] =
+                                    ["file", "edit", "view", "tools", "window", "app"];
+                                let groups: Vec<(&str, Vec<ShortcutRow>)> = GROUPS
+                                    .into_iter()
+                                    .map(|g| {
+                                        let rows = MenuAction::ALL
+                                            .into_iter()
+                                            .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .map(|a| {
+                                                let label = l(a.label_id())
+                                                    .trim_end_matches('…')
+                                                    .to_owned();
+                                                let keys = a
+                                                    .shortcut(&s.keymap)
+                                                    .map(|k| ctx.format_shortcut(&k))
+                                                    .unwrap_or_default();
+                                                (a, label, keys)
+                                            })
+                                            .filter(|(_, label, keys)| {
+                                                needle.is_empty()
+                                                    || label.to_lowercase().contains(&needle)
+                                                    || keys.to_lowercase().contains(&needle)
+                                            })
+                                            .collect::<Vec<_>>();
+                                        (g, rows)
+                                    })
+                                    .filter(|(_, rows)| !rows.is_empty())
+                                    .collect();
+                                let change_l = l("settings-shortcut-change");
+                                let reset_l = l("settings-shortcut-reset");
+                                // Scrolls sideways only when the window is
+                                // too narrow even for wrapped names (#363).
+                                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                                    // One set of column widths for every
+                                    // group, so the columns line up (#363).
+                                    let cols = shortcut_columns(
+                                        ui,
+                                        groups.iter().flat_map(|(_, rows)| {
+                                            rows.iter().map(|(_, _, k)| k.as_str())
+                                        }),
+                                        &change_l,
+                                        &reset_l,
+                                    );
+                                    for (g, rows) in groups {
+                                        ui.add_space(6.0);
+                                        ui.strong(match g {
+                                            "app" => "Text³".to_owned(),
+                                            other => l(&format!("menu-{other}")),
+                                        });
+                                        egui::Grid::new(("shortcuts", g))
+                                            .num_columns(3)
+                                            .striped(true)
+                                            .spacing([SHORTCUT_COL_GAP, 4.0])
+                                            .show(ui, |ui| {
+                                                for (a, label, keys) in rows {
+                                                    // The command takes the
+                                                    // rest of the row and wraps.
+                                                    fixed_label(ui, cols.name, &label);
+                                                    let waiting = *recording == Some(a);
+                                                    let text = if waiting {
+                                                        l("settings-shortcut-press")
+                                                    } else {
+                                                        keys.clone()
+                                                    };
+                                                    // The prompt wraps inside the
+                                                    // column instead of widening it.
+                                                    fixed_label(
+                                                        ui,
+                                                        cols.keys,
+                                                        egui::RichText::new(text).monospace(),
+                                                    );
+                                                    // The buttons name their command for
+                                                    // screen readers; while waiting for a
+                                                    // chord, Change says so.
+                                                    let lt = |id: &str| {
+                                                        tr(
+                                                            l10n,
+                                                            id,
+                                                            &[("command", label.clone().into())],
+                                                        )
+                                                    };
+                                                    let change_name = if waiting {
+                                                        l("settings-shortcut-press")
+                                                    } else if keys.is_empty() {
+                                                        lt("a11y-shortcut-change")
+                                                    } else {
+                                                        tr(
+                                                            l10n,
+                                                            "a11y-shortcut-change-current",
+                                                            &[
+                                                                ("command", label.clone().into()),
+                                                                ("keys", keys.clone().into()),
+                                                            ],
+                                                        )
+                                                    };
+                                                    // The Reset slot is always kept,
+                                                    // so customising a shortcut does
+                                                    // not move the columns.
+                                                    ui.horizontal(|ui| {
+                                                        ui.set_min_width(cols.actions);
+                                                        let button = |t: &str| {
+                                                            egui::Button::new(t)
+                                                                .min_size(egui::vec2(0.0, 24.0))
                                                         };
-                                                        ui.monospace(text);
-                                                        // The buttons name their command for
-                                                        // screen readers; while waiting for a
-                                                        // chord, Change says so.
-                                                        let lt = |id: &str| {
-                                                            tr(
-                                                                l10n,
-                                                                id,
-                                                                &[(
-                                                                    "command",
-                                                                    label.clone().into(),
-                                                                )],
-                                                            )
-                                                        };
-                                                        let change_name = if waiting {
-                                                            l("settings-shortcut-press")
-                                                        } else if keys.is_empty() {
-                                                            lt("a11y-shortcut-change")
-                                                        } else {
-                                                            tr(
-                                                                l10n,
-                                                                "a11y-shortcut-change-current",
-                                                                &[
-                                                                    (
-                                                                        "command",
-                                                                        label.clone().into(),
-                                                                    ),
-                                                                    ("keys", keys.clone().into()),
-                                                                ],
-                                                            )
-                                                        };
-                                                        ui.horizontal(|ui| {
-                                                            if ui
-                                                                .small_button(l(
-                                                                    "settings-shortcut-change",
+                                                        if ui
+                                                            .add(button(&change_l))
+                                                            .accessible_name(change_name)
+                                                            .clicked()
+                                                        {
+                                                            *recording = Some(a);
+                                                        }
+                                                        if s.keymap
+                                                            .custom
+                                                            .contains_key(a.command_id())
+                                                            && ui
+                                                                .add(button(&reset_l))
+                                                                .accessible_name(lt(
+                                                                    "a11y-shortcut-reset",
                                                                 ))
-                                                                .accessible_name(change_name)
                                                                 .clicked()
-                                                            {
-                                                                *recording = Some(a);
-                                                            }
-                                                            if s.keymap
-                                                                .custom
-                                                                .contains_key(a.command_id())
-                                                                && ui
-                                                                    .small_button(l(
-                                                                        "settings-shortcut-reset",
-                                                                    ))
-                                                                    .accessible_name(lt(
-                                                                        "a11y-shortcut-reset",
-                                                                    ))
-                                                                    .clicked()
-                                                            {
-                                                                s.keymap
-                                                                    .custom
-                                                                    .remove(a.command_id());
-                                                            }
-                                                        });
-                                                        ui.end_row();
-                                                    }
-                                                });
-                                        }
-                                    });
+                                                        {
+                                                            s.keymap.custom.remove(a.command_id());
+                                                        }
+                                                    });
+                                                    ui.end_row();
+                                                }
+                                            });
+                                    }
+                                });
                             }
                         }
                     });
@@ -2935,24 +3007,39 @@ impl Shell {
         }
     }
 
-    /// Copy the just-saved file into local history (background thread).
-    fn record_history(&self) {
-        let (Some(store), true) = (self.history.clone(), self.settings.local_history) else {
+    /// Copy the just-saved file into local history on a background
+    /// thread, after the bytes the save replaced: the first save of a file
+    /// keeps the version it had when opened, later saves add one version
+    /// each. Each thread waits for the previous one, so versions are
+    /// stored in save order.
+    fn record_history(&mut self) {
+        // Always taken, so the bytes are not kept in memory.
+        let saved = self.editor_mut().take_saved_bytes();
+        let (Some(store), true, Some(saved)) =
+            (self.history.clone(), self.settings.local_history, saved)
+        else {
             return;
         };
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
-        let _ = std::thread::Builder::new()
+        let previous = self.history_job.take();
+        self.history_job = std::thread::Builder::new()
             .name("text3-history".into())
             .spawn(move || {
-                if let Ok(bytes) = std::fs::read(&path)
-                    && let Err(e) =
-                        store.record(&path, &bytes, text3_io::history::Retention::default())
-                {
+                if let Some(previous) = previous {
+                    let _ = previous.join();
+                }
+                if let Err(e) = store.record_save(
+                    &path,
+                    saved.before.as_deref(),
+                    saved.after.as_deref(),
+                    text3_io::history::Retention::default(),
+                ) {
                     eprintln!("text3: local history not recorded: {e}");
                 }
-            });
+            })
+            .ok();
     }
 
     fn history_window(&mut self, ctx: &egui::Context) {
@@ -5144,21 +5231,43 @@ impl Shell {
     }
 
     /// What a pane showing this tab draws, the same in either pane.
-    fn pane_mode(&self, id: TabId) -> PaneContent {
+    /// `width` is the pane's, when known: a narrow pane shows the source
+    /// alone by default.
+    fn pane_mode(&self, id: TabId, width: Option<f32>) -> PaneContent {
         let Some(i) = self.ws.position(id) else {
             return PaneContent::Editor;
         };
         let ed = &self.ws.tabs()[i].editor;
         let structured = Self::data_kind(ed).is_some() && self.structured.contains(&id);
-        let md = Self::is_markdown(ed)
-            .then(|| self.md_modes.get(&id).copied().unwrap_or(MdMode::Source));
+        let md = Self::is_markdown(ed).then(|| self.tab_md_mode(id, width));
         pane_content(structured, md)
+    }
+
+    /// The Markdown mode of tab `id` with `width` for its columns
+    /// (`md_mode`).
+    fn tab_md_mode(&self, id: TabId, width: Option<f32>) -> MdMode {
+        let large = self.md_auto_source.contains(&id) || self.md_over_split_limit(id);
+        md_mode(self.md_modes.get(&id).copied(), large, width)
+    }
+
+    fn md_over_split_limit(&self, id: TabId) -> bool {
+        self.ws.position(id).is_some_and(|i| {
+            self.ws.tabs()[i].editor.document().rope().len_bytes() > DEFAULT_SPLIT_MAX_BYTES
+        })
     }
 
     /// The content of one pane: `pane` is its slot (0 in a single area).
     /// Returns whether its editor was interacted with.
     fn pane_area(&mut self, ui: &mut egui::Ui, id: TabId, pane: usize) -> bool {
-        match self.pane_mode(id) {
+        // A Markdown tab that once goes above the limit stays the source.
+        if !self.md_modes.contains_key(&id) && self.md_over_split_limit(id) {
+            self.md_auto_source.insert(id);
+        }
+        let md_width = ui.available_width() - ui.spacing().item_spacing.x;
+        if self.split.as_ref().is_none_or(|s| s.focused().slot == pane) {
+            self.md_pane_width = Some(md_width);
+        }
+        match self.pane_mode(id, Some(md_width)) {
             PaneContent::Editor => self.editor_area(ui, id, pane),
             PaneContent::Preview => {
                 self.preview_area(ui, id, pane);
@@ -5202,7 +5311,7 @@ impl Shell {
 
     /// The widget that takes keyboard focus in a pane showing `id`.
     fn pane_entry(&self, id: TabId, slot: usize) -> Option<egui::Id> {
-        match self.pane_mode(id) {
+        match self.pane_mode(id, None) {
             PaneContent::Editor | PaneContent::EditorAndPreview => if slot == 0 {
                 self.views.get(&id)
             } else {
@@ -5706,6 +5815,18 @@ impl Shell {
             ui.colored_label(p.muted, self.t("preview-too-large", &[]));
             return;
         }
+        // The first preview of a tab waits one frame, so the text it opens
+        // with is on screen without the parse and layout (#364).
+        if !self.md_cache.contains_key(&id) {
+            let first = preview_focus_id(id, pane).with("deferred");
+            if ui.ctx().data_mut(|d| d.get_temp::<()>(first).is_none()) {
+                ui.ctx().data_mut(|d| d.insert_temp(first, ()));
+                ui.painter()
+                    .rect_filled(ui.available_rect_before_wrap(), 0.0, p.canvas);
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
         let fresh = self.md_cache.get(&id).is_some_and(|(r, _)| *r == rev);
         if !fresh {
             let blocks = text3_markdown::parse(&doc.text());
@@ -5922,7 +6043,11 @@ impl Shell {
         let id = self.ws.active().id;
         let ed = self.editor();
         let markdown = Self::is_markdown(ed);
-        let md = self.md_modes.get(&id).copied().unwrap_or(MdMode::Source);
+        // As the focused pane was last drawn, else the window's width.
+        let width = self
+            .md_pane_width
+            .unwrap_or_else(|| self.ctx.content_rect().width());
+        let md = self.tab_md_mode(id, Some(width));
         let (indent_tabs, indent_width) = self.indent_of(id);
         let checked = match action {
             MenuAction::WordWrap => self.settings.word_wrap,
@@ -6006,7 +6131,7 @@ impl Shell {
                 | MenuAction::PrevBookmark
                 | MenuAction::GoToBookmark
                 | MenuAction::ClearBookmarks => matches!(
-                    self.pane_mode(self.ws.active().id),
+                    self.pane_mode(self.ws.active().id, None),
                     PaneContent::Editor | PaneContent::EditorAndPreview
                 ),
                 // Markdown source only, not the preview on its own.
@@ -6020,7 +6145,7 @@ impl Shell {
                 | MenuAction::MdTask
                 | MenuAction::MdQuote => {
                     Self::is_markdown(self.editor())
-                        && self.md_modes.get(&self.ws.active().id).copied() != Some(MdMode::Preview)
+                        && self.tab_md_mode(self.ws.active().id, None) != MdMode::Preview
                 }
                 MenuAction::CompareSaved
                 | MenuAction::Revert
@@ -6184,7 +6309,9 @@ impl Shell {
                         MenuAction::MarkdownPreview => MdMode::Preview,
                         _ => MdMode::Source,
                     };
-                    self.md_modes.insert(self.ws.active().id, mode);
+                    let id = self.ws.active().id;
+                    self.md_modes.insert(id, mode);
+                    self.md_auto_source.remove(&id);
                 }
                 None
             }
@@ -8560,7 +8687,44 @@ fn fit_to_screen(ctx: &egui::Context) {
 
 #[cfg(test)]
 mod tests {
-    use super::{MdMode, PaneContent, pane_content};
+    use super::{
+        DEFAULT_SPLIT_MAX_BYTES, MIN_MD_COLUMN, MdMode, PaneContent, md_mode, pane_content,
+    };
+    use crate::preview::MAX_PREVIEW_BYTES;
+
+    #[test]
+    fn markdown_opens_with_source_and_preview_side_by_side() {
+        assert_eq!(md_mode(None, false, Some(1200.0)), MdMode::Split);
+        // Width not known yet (menus, focus): the default still applies.
+        assert_eq!(md_mode(None, false, None), MdMode::Split);
+    }
+
+    #[test]
+    fn large_markdown_opens_as_source() {
+        // Never a "too large to preview" pane on open.
+        const { assert!(DEFAULT_SPLIT_MAX_BYTES <= MAX_PREVIEW_BYTES) };
+        assert_eq!(md_mode(None, true, Some(1200.0)), MdMode::Source);
+        assert_eq!(md_mode(None, true, None), MdMode::Source);
+    }
+
+    #[test]
+    fn narrow_pane_shows_markdown_source_until_wide_enough() {
+        let narrow = 2.0 * MIN_MD_COLUMN - 1.0;
+        assert_eq!(md_mode(None, false, Some(narrow)), MdMode::Source);
+        assert_eq!(
+            md_mode(None, false, Some(2.0 * MIN_MD_COLUMN)),
+            MdMode::Split
+        );
+    }
+
+    #[test]
+    fn markdown_mode_the_user_picked_is_kept() {
+        for mode in [MdMode::Source, MdMode::Split, MdMode::Preview] {
+            assert_eq!(md_mode(Some(mode), false, Some(1200.0)), mode);
+            assert_eq!(md_mode(Some(mode), false, Some(100.0)), mode);
+            assert_eq!(md_mode(Some(mode), true, None), mode);
+        }
+    }
 
     #[test]
     fn pane_shows_the_markdown_mode_of_its_tab() {
@@ -9791,16 +9955,99 @@ mod floating_tests {
     }
 }
 
-/// Muted explanation text indented to a check box's or radio button's
-/// text, wrapped at 440 px. Laid out top-down so that every wrapped line
-/// counts toward the row's height and pushes the next row down (#318); a
-/// horizontal row centred the text on one line's height instead.
-fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
-    detail_text_at(ui, text, color, indent);
+/// The width of the Settings section list (#361): the widest name plus
+/// the 8 px padding on both sides, between 140 and 200 px.
+fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f32 {
+    let widest = names
+        .map(|n| {
+            egui::WidgetText::from(n)
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Button,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    (widest + 2.0 * 8.0).clamp(140.0, 200.0)
 }
 
-/// [`detail_text`] with its own indent (0 under a combo box).
+/// A shortcut table row: the command, its name and its formatted keys.
+type ShortcutRow = (MenuAction, String, String);
+
+/// The x gap between the shortcut table's columns.
+const SHORTCUT_COL_GAP: f32 = 16.0;
+
+/// The shortcut table's column widths, shared by every menu group (#363).
+#[derive(Debug, Clone, Copy)]
+struct ShortcutColumns {
+    name: f32,
+    keys: f32,
+    actions: f32,
+}
+
+/// Measure the shortcut table: the keys column fits the widest shortcut
+/// shown (at least 64 px), the actions column fits Change and Reset (Reset
+/// always reserved), and the command name takes the rest (at least
+/// 120 px), so the table fills the page at any width.
+fn shortcut_columns<'a>(
+    ui: &egui::Ui,
+    keys: impl Iterator<Item = &'a str>,
+    change: &str,
+    reset: &str,
+) -> ShortcutColumns {
+    let width = |t: egui::WidgetText, style: egui::TextStyle| {
+        t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
+            .size()
+            .x
+    };
+    let keys = keys
+        .filter(|k| !k.is_empty())
+        .map(|k| {
+            width(
+                egui::RichText::new(k).monospace().into(),
+                egui::TextStyle::Monospace,
+            )
+        })
+        .fold(64.0, f32::max)
+        .ceil();
+    let pad = 2.0 * ui.spacing().button_padding.x;
+    let button = |t: &str| width(t.into(), egui::TextStyle::Button) + pad;
+    let actions = (button(change) + ui.spacing().item_spacing.x + button(reset)).ceil();
+    let name = (ui.available_width() - keys - actions - 2.0 * SHORTCUT_COL_GAP)
+        .floor()
+        .max(120.0);
+    ShortcutColumns {
+        name,
+        keys,
+        actions,
+    }
+}
+
+/// Text in a grid cell exactly `w` wide, wrapped at `w`. Drawn without a
+/// child `Ui` per cell, which the shortcut table's rows would otherwise
+/// pay for every frame.
+fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let galley =
+        text.into()
+            .into_galley(ui, Some(egui::TextWrapMode::Wrap), w, egui::TextStyle::Body);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, galley.size().y), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let color = ui.visuals().text_color();
+        ui.painter().galley(rect.min, galley.clone(), color);
+    }
+    r.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Label, ui.is_enabled(), galley.text())
+    });
+    r
+}
+
+/// Explanation text indented by `indent` (a check box's text, or 0 under a
+/// combo box), wrapped at 440 px. Laid out top-down so that every wrapped
+/// line counts toward the row's height and pushes the next row down
+/// (#318); a horizontal row centred the text on one line's height instead.
 fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f32) {
     egui::Frame::NONE
         .inner_margin(egui::Margin {
@@ -9808,7 +10055,8 @@ fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f
             ..Default::default()
         })
         .show(ui, |ui| {
-            ui.set_max_width(440.0);
+            // Never wider than the column it is in (#362).
+            ui.set_max_width(ui.available_width().min(440.0));
             ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
         });
 }
@@ -10049,6 +10297,396 @@ mod settings_tests {
         assert!(detail.contains("not tested") && !detail.contains("sign"));
     }
 
+    /// One frame of Settings in `locale`; returns the AccessKit update and
+    /// the text drawn, as (text, rect).
+    fn frame_with_text(
+        ctx: &egui::Context,
+        shell: &mut Shell,
+    ) -> (egui::accesskit::TreeUpdate, Vec<(String, egui::Rect)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        let mut texts = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                texts.push((
+                    t.galley.text().to_owned(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                ));
+            }
+        }
+        (out.platform_output.accesskit_update.unwrap(), texts)
+    }
+
+    fn localized_shell(locale: &str) -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&[locale]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    /// The section list is left-aligned (#361): every tab starts at the
+    /// same left edge, its text sits 8 px in and vertically centred, and
+    /// the list is wide enough for the longest name (Greek), so no text
+    /// runs past its tab.
+    #[test]
+    fn section_list_is_left_aligned_and_fits_its_names() {
+        for locale in ["en-US", "el-GR", "fi-FI", "ja-JP"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.settings_open = true;
+            for _ in 0..2 {
+                frame_with_text(&ctx, &mut shell);
+            }
+            let (update, texts) = frame_with_text(&ctx, &mut shell);
+            let tabs: Vec<_> = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .map(|(_, n)| {
+                    let b = n.bounds().expect("laid out");
+                    let label = n.label().or(n.value()).unwrap_or_default().to_owned();
+                    (label, b)
+                })
+                .collect();
+            assert_eq!(tabs.len(), 4, "{locale}: four sections");
+            for (label, b) in &tabs {
+                assert!(
+                    (b.x0 - tabs[0].1.x0).abs() < 0.5,
+                    "{locale}: {label} shares the left edge"
+                );
+                assert!(
+                    b.height() >= 24.0,
+                    "{locale}: {label} row is {}",
+                    b.height()
+                );
+                let (_, text) = texts
+                    .iter()
+                    .find(|(t, _)| t == label)
+                    .unwrap_or_else(|| panic!("{locale}: {label} is drawn"));
+                let inset = f64::from(text.left()) - b.x0;
+                assert!(
+                    (inset - 8.0).abs() < 1.0,
+                    "{locale}: {label} text starts {inset} px in"
+                );
+                assert!(
+                    f64::from(text.right()) <= b.x1,
+                    "{locale}: {label} text ends inside its tab"
+                );
+                let dy = f64::from(text.center().y) - (b.y0 + b.y1) / 2.0;
+                assert!(dy.abs() < 2.0, "{locale}: {label} is centred ({dy})");
+            }
+        }
+    }
+
+    /// The shortcut table's columns line up across all menu groups and
+    /// the command names wrap instead of pushing the keys over (#363), in
+    /// the longest languages and with the narrowest page.
+    #[test]
+    fn shortcut_columns_line_up_and_names_wrap() {
+        for locale in ["en-US", "fi-FI", "el-GR", "uk-UA"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Shortcuts;
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let bounds = |text: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| n.role() == egui::accesskit::Role::Label)
+                    .find(|n| n.value() == Some(text) || n.label() == Some(text))
+                    .and_then(|n| n.bounds())
+            };
+            let mut keys_x = None;
+            let mut groups = std::collections::BTreeSet::new();
+            let mut wrapped = 0;
+            for a in MenuAction::ALL {
+                let Some(k) = a.shortcut(&shell.settings.keymap) else {
+                    continue;
+                };
+                let keys = ctx.format_shortcut(&k);
+                let label = shell.t(a.label_id(), &[]);
+                let label = label.trim_end_matches('…');
+                let key_b = bounds(&keys).unwrap_or_else(|| panic!("{locale}: {keys} shown"));
+                let name_b = bounds(label).unwrap_or_else(|| panic!("{locale}: {label} shown"));
+                let x = *keys_x.get_or_insert(key_b.x0);
+                assert!(
+                    (key_b.x0 - x).abs() < 0.5,
+                    "{locale}: {label}: keys at {} not {x}",
+                    key_b.x0
+                );
+                assert!(
+                    name_b.x1 + 15.5 <= key_b.x0,
+                    "{locale}: {label} ends at {} into the keys at {}",
+                    name_b.x1,
+                    key_b.x0
+                );
+                groups.insert(a.command_id().split('.').next().unwrap_or_default());
+                if name_b.height() > 24.0 {
+                    wrapped += 1;
+                }
+            }
+            assert!(groups.len() > 3, "{locale}: rows from several groups");
+            eprintln!("{locale}: {wrapped} names wrapped");
+            if locale == "fi-FI" {
+                assert!(wrapped > 0, "a long name wraps, or the test proves nothing");
+            }
+            // While a row waits for a chord, its prompt wraps inside the
+            // keys column instead of moving it.
+            shell.recording = Some(MenuAction::Save);
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let prompt = shell.t("settings-shortcut-press", &[]);
+            let find = |text: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| n.role() == egui::accesskit::Role::Label)
+                    .find(|n| n.value() == Some(text) || n.label() == Some(text))
+                    .and_then(|n| n.bounds())
+            };
+            let p = find(&prompt).expect("the prompt");
+            let x = keys_x.unwrap();
+            assert!(
+                (p.x0 - x).abs() < 0.5,
+                "{locale}: the prompt is in the column"
+            );
+            let other = MenuAction::Open.shortcut(&shell.settings.keymap).unwrap();
+            let other = find(&ctx.format_shortcut(&other)).unwrap();
+            assert!((other.x0 - x).abs() < 0.5, "{locale}: the column stays put");
+        }
+    }
+
+    /// Settings › Appearance (#362): Theme, Font and Font size are found by
+    /// their names in that focus order after the section tabs, Match
+    /// system's explanation is the Theme picker's description, and Dark
+    /// is chosen with Down and Return; browsing alone changes nothing.
+    #[test]
+    fn appearance_controls_are_named_and_keyboard_usable() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Appearance;
+        shell.font_families = Some(text3_app::fonts::FontList {
+            recommended: vec!["Menlo".into()],
+            others: Vec::new(),
+        });
+        let run = |shell: &mut Shell, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                shell.settings_window(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let find = |u: &egui::accesskit::TreeUpdate, label: &str| {
+            u.nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(id, n)| (*id, n.clone()))
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut shell, Vec::new());
+        let update = run(&mut shell, Vec::new());
+        let theme_l = shell.t("settings-theme", &[]);
+        let names = [
+            theme_l.clone(),
+            shell.t("settings-theme-open-folder", &[]),
+            shell.t("settings-font", &[]),
+            shell.t("settings-font-size", &[]),
+        ];
+        let ids: Vec<_> = names
+            .iter()
+            .map(|n| find(&update, n).unwrap_or_else(|| panic!("{n} by its name")))
+            .collect();
+        assert_eq!(ids[0].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(ids[2].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(
+            ids[0].1.description(),
+            Some(shell.t("settings-theme-system-detail", &[]).as_str())
+        );
+        // Tab order: the selected section tab, Theme, Open Themes Folder,
+        // Font, Font size.
+        shell.settings_focus = true;
+        run(&mut shell, Vec::new());
+        for (n, (id, _)) in names.iter().zip(&ids) {
+            let update = run(&mut shell, vec![key(egui::Key::Tab)]);
+            assert_eq!(update.focus, *id, "Tab reaches {n} next");
+        }
+        // From the keyboard alone: Tab to Theme, Space opens the list,
+        // Down twice browses (nothing changes yet), Return picks Dark.
+        shell.settings_focus = true;
+        run(&mut shell, Vec::new());
+        let update = run(&mut shell, vec![key(egui::Key::Tab)]);
+        assert_eq!(update.focus, ids[0].0, "Theme has the focus");
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx), "Space opens the list");
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        assert_eq!(shell.settings.theme, ThemeChoice::System, "browsing");
+        let update = run(&mut shell, Vec::new());
+        assert_eq!(update.focus, ids[0].0, "the arrows keep the focus on Theme");
+        run(&mut shell, vec![key(egui::Key::Enter)]);
+        run(&mut shell, Vec::new());
+        assert_eq!(shell.settings.theme, ThemeChoice::Dark);
+        assert_eq!(shell.settings.color_theme, None);
+        let update = run(&mut shell, Vec::new());
+        let (_, node) = find(&update, &theme_l).unwrap();
+        assert_eq!(node.description(), None, "the detail is Match system's");
+        assert_eq!(
+            node.value(),
+            Some(shell.t("settings-theme-dark", &[]).as_str())
+        );
+        // Escape closes the list and leaves the focus on Theme.
+        run(&mut shell, vec![key(egui::Key::Space)]);
+        run(&mut shell, Vec::new());
+        assert!(egui::Popup::is_any_open(&ctx));
+        run(&mut shell, vec![key(egui::Key::Escape)]);
+        let update = run(&mut shell, Vec::new());
+        assert!(!egui::Popup::is_any_open(&ctx), "Escape closes the list");
+        assert!(shell.settings_open, "and not Settings");
+        assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
+    }
+
+    /// Appearance does not widen Settings in Greek (#362): with the widest
+    /// section list it ends where Keyboard Shortcuts ends, at the default
+    /// width, and the page is the narrowest the layout allows (440 px plus
+    /// the separator), where the shortcut table still lines up (#363).
+    /// General and Editor are not checked: their long check boxes do not
+    /// wrap yet.
+    #[test]
+    fn long_translations_do_not_widen_appearance() {
+        let mut edges = Vec::new();
+        for tab in [SettingsTab::Shortcuts, SettingsTab::Appearance] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell("el-GR");
+            shell.settings_open = true;
+            shell.settings_tab = tab;
+            shell.font_families = Some(text3_app::fonts::FontList {
+                recommended: vec!["Menlo".into()],
+                others: Vec::new(),
+            });
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let right = update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max);
+            // The page: from the section list to the right edge.
+            let list = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max);
+            edges.push((tab, right, right - list));
+        }
+        let (_, first, _) = edges[0];
+        for (tab, right, page) in &edges {
+            assert!(
+                (right - first).abs() < 0.5,
+                "{tab:?} ends at {right}, Shortcuts at {first}: {edges:?}"
+            );
+            assert!(*page < 500.0, "{tab:?}: the page is {page} px wide");
+        }
+    }
+
+    /// The Theme list has three groups (#362): the Text³ themes (Match
+    /// system without a swatch), the bundled themes, then the user's own.
+    #[test]
+    fn theme_rows_are_grouped() {
+        let (themes, _) = crate::themes::all(None);
+        let mut with_user = themes.clone();
+        with_user.push(crate::themes::ThemeEntry {
+            id: "user:mine".into(),
+            name: "Mine".into(),
+            palette: &theme::DARK,
+        });
+        let rows = theme_rows(&with_user, &|id: &str| id.to_owned());
+        assert_eq!(rows.len(), 5 + themes.len() + 1);
+        assert_eq!(rows[0].value, ThemePick::Builtin(ThemeChoice::System));
+        assert!(rows[0].swatch.is_none());
+        assert!(rows[1..].iter().all(|r| r.swatch.is_some()));
+        let groups: Vec<u8> = rows.iter().map(|r| r.group).collect();
+        assert!(groups.is_sorted(), "groups follow each other: {groups:?}");
+        assert_eq!(groups[4..7], [0, 1, 1]);
+        assert_eq!(rows.last().unwrap().group, 2);
+    }
+
+    /// The preview is cut at its frame, so 40 pt does not widen Settings
+    /// (#362).
+    #[test]
+    fn large_font_preview_does_not_widen_the_page() {
+        let width = |size: f32| {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = shell();
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Appearance;
+            shell.settings.font_size = size;
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            // The right edge of everything drawn.
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max)
+        };
+        let normal = width(13.0);
+        let large = width(text3_app::settings::FONT_SIZE_MAX);
+        assert!(normal > 0.0 && large <= normal + 0.5, "{large} > {normal}");
+    }
+
     /// "Match system" follows the system's contrast setting (#190, #246).
     #[test]
     fn match_system_follows_system_contrast() {
@@ -10121,9 +10759,9 @@ mod ui_font_tests {
     }
 }
 
-/// The editor font list's filter and highlighted row (#198).
+/// A grouped picker's filter and highlighted row (#198, #362).
 #[derive(Debug, Default)]
-struct FontPick {
+struct PickState {
     query: String,
     highlight: usize,
     /// The list was open last frame (a new opening resets the filter).
@@ -10131,6 +10769,8 @@ struct FontPick {
 }
 
 struct FontPickLabels<'a> {
+    /// The drop-down's accessible name ("Font").
+    name: String,
     default: String,
     filter: String,
     none: String,
@@ -10149,27 +10789,193 @@ fn font_matches(name: &str, query: &str) -> bool {
     norm(name).contains(&norm(query))
 }
 
-/// Settings › Editor › Font (#198): a drop-down whose list starts with a
-/// filter field. Typing keeps the matching fonts in list order (Default,
-/// recommended, others); Up/Down move the highlight, Return picks it,
-/// Escape closes the list only.
+/// What the Theme picker chooses (#190, #362): a Text³ theme, or a
+/// colour theme that overrides it.
+#[derive(Debug, Clone, PartialEq)]
+enum ThemePick {
+    Builtin(ThemeChoice),
+    Color(String),
+}
+
+/// The Theme picker's rows: the Text³ themes, the bundled themes in
+/// THEMES.md order, then the user's own, each group after a separator.
+fn theme_rows(
+    themes: &[crate::themes::ThemeEntry],
+    l: &dyn Fn(&str) -> String,
+) -> Vec<PickRow<ThemePick>> {
+    let builtin: [(ThemeChoice, &str, Option<&'static theme::Palette>); 5] = [
+        (ThemeChoice::System, "settings-theme-system", None),
+        (
+            ThemeChoice::Light,
+            "settings-theme-light",
+            Some(&theme::LIGHT),
+        ),
+        (ThemeChoice::Dark, "settings-theme-dark", Some(&theme::DARK)),
+        (
+            ThemeChoice::HighContrastLight,
+            "settings-theme-high-contrast-light",
+            Some(&theme::LIGHT_HIGH_CONTRAST),
+        ),
+        (
+            ThemeChoice::HighContrast,
+            "settings-theme-high-contrast",
+            Some(&theme::HIGH_CONTRAST),
+        ),
+    ];
+    let mut rows: Vec<PickRow<ThemePick>> = builtin
+        .into_iter()
+        .map(|(v, id, swatch)| PickRow {
+            value: ThemePick::Builtin(v),
+            label: l(id),
+            group: 0,
+            swatch,
+        })
+        .collect();
+    rows.extend(themes.iter().map(|t| PickRow {
+        value: ThemePick::Color(t.id.clone()),
+        label: t.name.clone(),
+        group: if t.id.starts_with("user:") { 2 } else { 1 },
+        swatch: Some(t.palette),
+    }));
+    rows
+}
+
+/// Settings › Appearance's one preview (#362): a line of code in the
+/// chosen font and size, in the chosen theme's colours (Settings apply
+/// the theme live), cut at the frame's width so a large size does not
+/// widen the page. Not a Tab stop.
+fn font_preview(ui: &mut egui::Ui, size: f32) {
+    let p = theme::palette(ui.ctx());
+    let font = egui::FontId::monospace(size);
+    let x = &p.syntax;
+    let mut job = egui::text::LayoutJob::default();
+    for (t, c) in [
+        ("fn", x.keyword),
+        (" ", p.text),
+        ("main", x.function),
+        ("() { ", p.text),
+        ("let", x.keyword),
+        (" 0O = ", p.text),
+        ("1", x.number),
+        ("lI; } ", p.text),
+        ("// äö → ≠", x.comment),
+    ] {
+        job.append(t, 0.0, egui::TextFormat::simple(font.clone(), c));
+    }
+    egui::Frame::new()
+        .fill(p.canvas)
+        .stroke(egui::Stroke::new(
+            if p.high_contrast { 2.0 } else { 1.0 },
+            p.control,
+        ))
+        .inner_margin(8)
+        .corner_radius(ui.visuals().widgets.inactive.corner_radius)
+        .show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_width(w);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+            ui.painter().galley(rect.min, galley, p.text);
+        });
+}
+
+/// One row of a [`grouped_picker`].
+struct PickRow<V> {
+    value: V,
+    label: String,
+    /// Rows of one group follow each other; a separator divides groups.
+    group: u8,
+    /// A colour sample drawn right of the name (themes).
+    swatch: Option<&'static theme::Palette>,
+}
+
+/// A theme's colours as a 54×16 sample: its canvas with text, keyword,
+/// string and function dots, edged in the current `control` colour so a
+/// light sample shows on a light list. Decorative: no AccessKit node.
+fn theme_swatch(ui: &egui::Ui, rect: egui::Rect, p: &theme::Palette) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, 3.0, p.canvas);
+    painter.rect_stroke(
+        rect,
+        3.0,
+        egui::Stroke::new(1.0, theme::palette(ui.ctx()).control),
+        egui::StrokeKind::Inside,
+    );
+    for (i, c) in [p.text, p.syntax.keyword, p.syntax.string, p.syntax.function]
+        .into_iter()
+        .enumerate()
+    {
+        let x = rect.left() + 6.0 + i as f32 * 12.0;
+        painter.circle_filled(egui::pos2(x, rect.center().y), 4.0, c);
+    }
+}
+
+/// Settings › Appearance › Font (#198, #362): the font rows (Default,
+/// recommended, others) in a [`grouped_picker`] with a filter field.
 fn font_picker(
     ui: &mut egui::Ui,
     current: String,
     list: &text3_app::fonts::FontList,
     chosen: &mut Option<String>,
-    pick: &mut FontPick,
+    pick: &mut PickState,
     labels: &FontPickLabels<'_>,
 ) -> egui::Response {
-    // Rows: (value, label, group); group 0 Default, 1 recommended, 2 others.
-    let mut rows: Vec<(Option<String>, String, u8)> = vec![(None, labels.default.clone(), 0)];
+    let row = |value: Option<String>, label: String, group| PickRow {
+        value,
+        label,
+        group,
+        swatch: None,
+    };
+    let mut rows = vec![row(None, labels.default.clone(), 0)];
     rows.extend(
         list.recommended
             .iter()
-            .map(|f| (Some(f.clone()), f.clone(), 1)),
+            .map(|f| row(Some(f.clone()), f.clone(), 0)),
     );
-    rows.extend(list.others.iter().map(|f| (Some(f.clone()), f.clone(), 2)));
-    let r = egui::ComboBox::from_id_salt("settings-font")
+    rows.extend(
+        list.others
+            .iter()
+            .map(|f| row(Some(f.clone()), f.clone(), 1)),
+    );
+    grouped_picker(
+        ui,
+        "settings-font",
+        &labels.name,
+        current,
+        &rows,
+        chosen,
+        pick,
+        Some(labels),
+    )
+}
+
+/// A drop-down of grouped rows (#198, #362), optionally starting with a
+/// filter field. Typing keeps the matching rows in order; Up/Down move the
+/// highlight, Return or a click picks it (so browsing does not apply
+/// each row), Escape closes the list only. The drop-down is named `name`.
+#[allow(clippy::too_many_arguments)]
+fn grouped_picker<V: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    name: &str,
+    current: String,
+    rows: &[PickRow<V>],
+    chosen: &mut V,
+    pick: &mut PickState,
+    filter: Option<&FontPickLabels<'_>>,
+) -> egui::Response {
+    // While the list is open, Return picks and Space does nothing: taken
+    // before the drop-down's button sees them as a click that would close
+    // the list (it keeps the focus when there is no filter field).
+    let enter = pick.open
+        && ui.input_mut(|i| {
+            if filter.is_none() {
+                i.consume_key(egui::Modifiers::NONE, egui::Key::Space);
+            }
+            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
+        });
+    let r = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(current)
         .width(240.0)
         .height(320.0)
@@ -10177,42 +10983,46 @@ fn font_picker(
             let opened = !pick.open;
             if opened {
                 pick.query.clear();
-                pick.highlight = rows.iter().position(|r| r.0 == *chosen).unwrap_or(0);
+                pick.highlight = rows.iter().position(|r| r.value == *chosen).unwrap_or(0);
             }
             // Escape closes the list and goes no further (not Settings).
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 ui.close();
                 return;
             }
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut pick.query)
-                    .hint_text(labels.filter.as_str())
-                    .desired_width(f32::INFINITY),
-            );
-            if opened {
-                field.request_focus();
-            }
-            let shown: Vec<usize> = (0..rows.len())
-                .filter(|&i| font_matches(&rows[i].1, &pick.query))
-                .collect();
-            // Named, with the number of matches as its description.
-            let count = (labels.count)(shown.len());
-            let name = labels.filter.clone();
-            ui.ctx().accesskit_node_builder(field.id, |n| {
-                n.set_label(name);
-                n.set_description(count);
+            let field = filter.map(|labels| {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut pick.query)
+                        .hint_text(labels.filter.as_str())
+                        .desired_width(f32::INFINITY),
+                );
+                if opened {
+                    field.request_focus();
+                }
+                field
             });
+            let shown: Vec<usize> = (0..rows.len())
+                .filter(|&i| font_matches(&rows[i].label, &pick.query))
+                .collect();
+            if let (Some(field), Some(labels)) = (&field, filter) {
+                // Named, with the number of matches as its description.
+                let count = (labels.count)(shown.len());
+                let name = labels.filter.clone();
+                ui.ctx().accesskit_node_builder(field.id, |n| {
+                    n.set_label(name);
+                    n.set_description(count);
+                });
+            }
             // The highlight is a position in `shown`.
             let mut at = shown.iter().position(|&i| i == pick.highlight);
-            if field.changed() || at.is_none() {
+            if field.as_ref().is_some_and(egui::Response::changed) || at.is_none() {
                 at = (!shown.is_empty()).then_some(0);
             }
-            let (down, up, enter) = ui.input_mut(|i| {
+            let (down, up) = ui.input_mut(|i| {
                 use egui::{Key, Modifiers as M};
                 (
                     i.consume_key(M::NONE, Key::ArrowDown),
                     i.consume_key(M::NONE, Key::ArrowUp),
-                    i.consume_key(M::NONE, Key::Enter),
                 )
             });
             let mut scroll = opened;
@@ -10226,38 +11036,71 @@ fn font_picker(
                     scroll = true;
                 }
             }
-            if down || up || enter {
+            if let Some(field) = &field
+                && (down || up || enter)
+            {
                 field.request_focus();
             }
             pick.highlight = at.map_or(usize::MAX, |a| shown[a]);
             if enter && let Some(a) = at {
-                *chosen = rows[shown[a]].0.clone();
+                *chosen = rows[shown[a]].value.clone();
                 ui.close();
                 return;
             }
-            if shown.is_empty() {
+            if shown.is_empty()
+                && let Some(labels) = filter
+            {
                 let p = theme::palette(ui.ctx());
                 ui.colored_label(p.muted, &labels.none);
             }
             let mut last_group = None;
             for (k, &i) in shown.iter().enumerate() {
-                let (value, label, group) = &rows[i];
-                if last_group.is_some_and(|g| g != *group && *group == 2) {
+                let row = &rows[i];
+                if last_group.is_some_and(|g| g != row.group) {
                     ui.separator();
                 }
-                last_group = Some(*group);
-                let r = ui.selectable_label(at == Some(k), label);
-                if scroll && at == Some(k) {
+                last_group = Some(row.group);
+                let selected = at == Some(k);
+                let r = match row.swatch {
+                    None => ui.selectable_label(selected, &row.label),
+                    Some(p) => {
+                        let swatch = egui::Atom::paint(egui::vec2(54.0, 16.0), move |ui, a| {
+                            theme_swatch(ui, a.rect, p);
+                        });
+                        ui.add(egui::Button::selectable(
+                            selected,
+                            (row.label.as_str(), egui::Atom::grow(), swatch),
+                        ))
+                    }
+                };
+                if scroll && selected {
                     r.scroll_to_me(Some(egui::Align::Center));
                 }
                 if r.clicked() {
-                    *chosen = value.clone();
+                    *chosen = row.value.clone();
                     ui.close();
                 }
             }
         });
     pick.open = r.inner.is_some();
-    r.response
+    let r = r.response;
+    if pick.open && filter.is_none() && r.has_focus() {
+        // No filter field to hold the focus: the arrows move the
+        // highlight, not the focus to the next control.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                r.id,
+                egui::EventFilter {
+                    vertical_arrows: true,
+                    escape: true,
+                    ..Default::default()
+                },
+            );
+        });
+    }
+    let name = name.to_owned();
+    ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));
+    r
 }
 
 #[cfg(test)]
@@ -10283,9 +11126,10 @@ mod font_pick_tests {
             others: vec!["Menlo".into()],
         };
         let mut chosen: Option<String> = None;
-        let mut pick = FontPick::default();
+        let mut pick = PickState::default();
         let count = |n: usize| format!("{n} fonts");
         let labels = FontPickLabels {
+            name: "Font".into(),
             default: "Built-in monospace".into(),
             filter: "Filter fonts".into(),
             none: "No matching fonts".into(),
@@ -10295,7 +11139,7 @@ mod font_pick_tests {
         let mut last = None;
         let step = |events: Vec<egui::Event>,
                     chosen: &mut Option<String>,
-                    pick: &mut FontPick,
+                    pick: &mut PickState,
                     rect: &mut egui::Rect| {
             let input = egui::RawInput {
                 events,
@@ -10472,6 +11316,189 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+
+    /// Markdown opens with source and preview side by side (#364); other
+    /// files, new tabs and Markdown above `DEFAULT_SPLIT_MAX_BYTES` show
+    /// the editor, and a mode picked for a tab stays.
+    #[test]
+    fn markdown_opens_split_unless_picked_or_too_large() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.markdown");
+        let txt = dir.path().join("a.txt");
+        let big = dir.path().join("big.md");
+        std::fs::write(&md, "# Title\n").unwrap();
+        std::fs::write(&txt, "# Title\n").unwrap();
+        std::fs::write(&big, "a\n".repeat(DEFAULT_SPLIT_MAX_BYTES / 2 + 1)).unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let untitled = s.ws.active().id;
+        assert_eq!(s.pane_mode(untitled, None), PaneContent::Editor);
+        s.open(&md);
+        let id = s.ws.active().id;
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        assert!(s.item_state(MenuAction::MarkdownSplit).checked);
+        // Too narrow for two columns: the source until it is wider.
+        assert_eq!(s.pane_mode(id, Some(500.0)), PaneContent::Editor);
+        s.dispatch(MenuAction::MarkdownSource, &ctx);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        assert!(s.item_state(MenuAction::MarkdownSource).checked);
+        s.open(&txt);
+        assert_eq!(
+            s.pane_mode(s.ws.active().id, Some(1200.0)),
+            PaneContent::Editor
+        );
+        // The picked mode is still there on going back.
+        s.open(&md);
+        assert_eq!(s.ws.active().id, id);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        s.open(&big);
+        let big_id = s.ws.active().id;
+        assert_eq!(s.pane_mode(big_id, Some(1200.0)), PaneContent::Editor);
+        // Picked explicitly, it is shown.
+        s.dispatch(MenuAction::MarkdownSplit, &ctx);
+        assert_eq!(
+            s.pane_mode(big_id, Some(1200.0)),
+            PaneContent::EditorAndPreview
+        );
+    }
+
+    fn md_shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    /// Draws the active tab in one pane `width` points wide, in a window
+    /// 1400 points wide (as with the sidebar or outline open).
+    fn draw_pane(s: &mut Shell, ctx: &egui::Context, width: f32) {
+        let id = s.ws.active().id;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1400.0, 600.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            ui.allocate_ui(egui::vec2(width, 600.0), |ui| {
+                ui.set_max_width(width);
+                s.pane_area(ui, id, 0);
+            });
+        });
+        out.textures_delta.clear();
+    }
+
+    /// A Markdown file that grows past the split limit switches to the
+    /// source and stays there when it shrinks back, so the preview does not
+    /// turn off and on while editing at the limit; picking a mode clears it.
+    #[test]
+    fn markdown_past_the_split_limit_stays_source() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        let body = "a\n".repeat(DEFAULT_SPLIT_MAX_BYTES / 2);
+        std::fs::write(&md, &body).unwrap();
+        let mut s = md_shell();
+        s.open(&md);
+        let id = s.ws.active().id;
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        let end = body.len();
+        s.editor_mut().replace_range(end..end, "b");
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        s.editor_mut().replace_range(end..end + 1, "");
+        draw_pane(&mut s, &ctx, 1200.0);
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        // Picking a mode wins and forgets it.
+        s.dispatch(MenuAction::MarkdownSplit, &ctx);
+        assert!(!s.md_auto_source.contains(&id));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+    }
+
+    /// View › Markdown checks what the focused pane shows: the source in a
+    /// pane too narrow for two columns, though the window is wide.
+    #[test]
+    fn markdown_check_mark_follows_a_narrow_pane() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        std::fs::write(&md, "# Title\n").unwrap();
+        let mut s = md_shell();
+        s.open(&md);
+        draw_pane(&mut s, &ctx, 500.0);
+        assert!(s.item_state(MenuAction::MarkdownSource).checked);
+        assert!(!s.item_state(MenuAction::MarkdownSplit).checked);
+        // Two columns of 320 pt and the gap between them fit.
+        let gap = ctx.global_style().spacing.item_spacing.x;
+        draw_pane(&mut s, &ctx, 2.0 * MIN_MD_COLUMN + gap);
+        assert!(s.item_state(MenuAction::MarkdownSplit).checked);
+    }
+
+    /// Saving a file as Markdown shows the preview beside it; saving
+    /// Markdown as another type shows the editor alone.
+    #[test]
+    fn save_as_to_and_from_markdown() {
+        let dir = tempfile::tempdir().unwrap();
+        let txt = dir.path().join("a.txt");
+        std::fs::write(&txt, "# Title\n").unwrap();
+        let mut s = md_shell();
+        s.open(&txt);
+        let id = s.ws.active().id;
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+        let md = dir.path().join("a.md");
+        assert!(matches!(s.editor_mut().save_as(&md), SaveOutcome::Saved));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        let back = dir.path().join("b.txt");
+        assert!(matches!(s.editor_mut().save_as(&back), SaveOutcome::Saved));
+        assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::Editor);
+    }
+
+    /// A tab's first preview waits a frame, so opening shows the text
+    /// without the parse and layout; the next frame has it (#364).
+    #[test]
+    fn first_preview_of_a_tab_waits_one_frame() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("a.md");
+        std::fs::write(&md, "# Title\n\ntext\n").unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        s.open(&md);
+        let id = s.ws.active().id;
+        let frame = |s: &mut Shell| {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| s.preview_area(ui, id, 0));
+            out.textures_delta.clear();
+            out.viewport_output
+                .values()
+                .any(|v| v.repaint_delay.is_zero())
+        };
+        assert!(frame(&mut s), "asks for the next frame");
+        assert!(!s.md_cache.contains_key(&id));
+        frame(&mut s);
+        assert!(s.md_cache.contains_key(&id));
     }
 }
 
@@ -10823,5 +11850,111 @@ mod atlas_tests {
         // The same screen at the default size (14 pt, 108 x 70 cells).
         let (ratio, _) = fill_ratio(16384, 14.0, 108 * 70);
         assert!(ratio < 0.4, "atlas {ratio:.2} full at 14 pt");
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use text3_io::history::HistoryStore;
+
+    fn shell_with(store: &HistoryStore) -> Shell {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.set_history(Some(store.clone()));
+        shell
+    }
+
+    /// Wait for the history threads started so far.
+    fn settle(shell: &mut Shell) {
+        if let Some(job) = shell.history_job.take() {
+            job.join().unwrap();
+        }
+    }
+
+    fn contents(store: &HistoryStore, path: &Path) -> Vec<Vec<u8>> {
+        let list = store.list(path).unwrap();
+        list.iter().map(|v| v.read().unwrap()).collect()
+    }
+
+    /// Saving an opened file keeps the version it had when opened and the
+    /// saved one; a second save adds one more (#367).
+    #[test]
+    fn save_then_history_lists_original_and_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let original = b"\xEF\xBB\xBFone\r\ntwo \xC3\xA4\r\n"; // BOM, CRLF
+        std::fs::write(&path, original).unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        assert!(
+            store.list(&path).unwrap().is_empty(),
+            "opening records nothing"
+        );
+        shell.editor_mut().execute(Command::Insert("A".into()));
+        assert!(shell.save());
+        let first = std::fs::read(&path).unwrap();
+        shell.editor_mut().execute(Command::Insert("B".into()));
+        // Saved again before the first record finished: order is kept.
+        assert!(shell.save());
+        settle(&mut shell);
+        let second = std::fs::read(&path).unwrap();
+        assert_eq!(
+            contents(&store, &path),
+            [second, first, original.to_vec()],
+            "newest first, byte-exact"
+        );
+    }
+
+    /// Overwriting after an external change keeps the external version.
+    #[test]
+    fn overwrite_keeps_external_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "mine\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        shell.editor_mut().execute(Command::Insert("edit ".into()));
+        std::fs::write(&path, "theirs, longer\n").unwrap();
+        let outcome = shell.editor_mut().save();
+        assert!(matches!(outcome, SaveOutcome::Conflict));
+        let outcome = shell.editor_mut().save_overwrite();
+        assert!(shell.handle_save(outcome));
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &path),
+            [b"edit mine\n".to_vec(), b"theirs, longer\n".to_vec()]
+        );
+    }
+
+    /// Save As over another existing file keeps that file's old contents
+    /// in its own history.
+    #[test]
+    fn save_as_over_existing_file_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let other = dir.path().join("b.txt");
+        std::fs::write(&path, "a\n").unwrap();
+        std::fs::write(&other, "old b\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let outcome = shell.editor_mut().save_as(&other);
+        assert!(shell.handle_save(outcome));
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &other),
+            [b"a\n".to_vec(), b"old b\n".to_vec()]
+        );
+        assert!(store.list(&path).unwrap().is_empty(), "a.txt was not saved");
     }
 }

@@ -286,6 +286,30 @@ pub fn save(
     encoding: TextEncoding,
     mode: SaveMode<'_>,
 ) -> Result<Fingerprint, SaveError> {
+    save_replacing(path, text, encoding, mode).map(|w| w.fingerprint)
+}
+
+/// What [`save_replacing`] wrote and replaced.
+#[derive(Debug)]
+pub struct Written {
+    /// The new file's fingerprint, as [`save`] returns.
+    pub fingerprint: Fingerprint,
+    /// The bytes the file held before the write (`None` if it did not
+    /// exist). Already read for the conflict check.
+    pub before: Option<Vec<u8>>,
+    /// The bytes written.
+    pub after: Vec<u8>,
+}
+
+/// [`save`], also returning the bytes it replaced and wrote, which it
+/// holds anyway, so keeping them costs no extra I/O. Local history uses
+/// them to keep the version that was replaced and the saved one.
+pub fn save_replacing(
+    path: &Path,
+    text: &str,
+    encoding: TextEncoding,
+    mode: SaveMode<'_>,
+) -> Result<Written, SaveError> {
     let io_err = |source| SaveError::Io {
         path: path.to_owned(),
         source,
@@ -335,7 +359,11 @@ pub fn save(
         }
         _ => write_atomic(&target, &bytes, perms).map_err(io_err)?,
     };
-    Ok(Fingerprint::of(&bytes, &meta))
+    Ok(Written {
+        fingerprint: Fingerprint::of(&bytes, &meta),
+        before: existing,
+        after: bytes,
+    })
 }
 
 #[cfg(unix)]
@@ -443,6 +471,47 @@ pub fn write_atomic(
     tmp.persist(target)?;
     sync_dir(dir);
     Ok(meta)
+}
+
+/// Write `bytes` to the first of `names` (paths in `dir`) that does not
+/// exist yet, never replacing a file: a synced temporary file is hard-linked
+/// to the name, which fails if another writer took it first. Where hard
+/// links are not supported the temporary file is renamed instead, after
+/// checking the name is free (not atomic against other processes). Returns
+/// the path written.
+pub fn write_new(
+    dir: &Path,
+    bytes: &[u8],
+    permissions: Option<fs::Permissions>,
+    names: impl IntoIterator<Item = PathBuf>,
+) -> io::Result<PathBuf> {
+    let tmp = TempFile::create_in(dir)?;
+    let mut file = &tmp.file;
+    file.write_all(bytes)?;
+    if let Some(perms) = permissions {
+        fs::set_permissions(&tmp.path, perms)?;
+    }
+    tmp.file.sync_all()?;
+    for target in names {
+        match fs::hard_link(&tmp.path, &target) {
+            Ok(()) => {
+                drop(tmp);
+                sync_dir(dir);
+                return Ok(target);
+            }
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(_) if fs::symlink_metadata(&target).is_ok() => continue,
+            Err(_) => {
+                tmp.persist(&target)?;
+                sync_dir(dir);
+                return Ok(target);
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        "every name was taken",
+    ))
 }
 
 /// A temporary file next to the target, removed on drop unless persisted.
