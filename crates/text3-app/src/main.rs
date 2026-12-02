@@ -183,10 +183,18 @@ fn main() -> eframe::Result {
         .as_ref()
         .and_then(|d| d.parent())
         .map(|d| d.join("session"));
+    // Local history lives next to the recovery directory too.
     let history = recovery_dir
         .as_ref()
         .and_then(|d| d.parent())
-        .and_then(|d| text3_io::history::HistoryStore::open(d.join("History")).ok());
+        .and_then(|d| {
+            let dir = d.join("History");
+            text3_io::history::HistoryStore::open(&dir)
+                .inspect_err(|e| {
+                    eprintln!("text3: local history disabled ({}): {e}", dir.display())
+                })
+                .ok()
+        });
     let store = recovery_dir.and_then(|dir| match RecoveryStore::open(&dir) {
         Ok(s) => Some(s),
         Err(e) => {
