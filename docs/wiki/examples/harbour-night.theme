@@ -1,0 +1,26 @@
+# Harbour Night: an example Text³ theme.
+# Save it as harbour-night.theme in the themes folder.
+name = Harbour Night
+dark = true
+
+# Window and text
+canvas = #1b2430      # editor background
+surface = #222d3b     # menus, panels, tab bar and status bar
+text = #dce3ea        # body text
+muted = #8b9bb0       # line numbers, hints, operators
+accent = #6cb6ff      # selection (tinted) and links
+border = #33404f      # separators and panel edges
+control = #6b7a8c     # edges of buttons and fields
+error = #ff8a80
+warning = #f2c46d
+
+# Syntax
+keyword = #c792ea
+string = #a5d6a7
+escape = #ffcb8b
+comment = #8a9aad
+number = #f78c6c
+function = #82aaff
+type = #ffd479
+tag = #ff9e9e
+attribute = #9fd8e8

@@ -53,3 +53,7 @@ attribute = #9cdcfe
 the light one with `dark = false`). Files over 64 KB, unknown keys and
 colours that are not `#RRGGBB` are reported in Settings and the file is
 skipped. Themes are read when Settings opens the Appearance page.
+
+The user guide, with what every key colours, contrast advice, the error
+messages and a complete example that a test loads: the wiki page
+[Make your own theme](wiki/Make-your-own-theme.md).

@@ -1,0 +1,170 @@
+# Make your own theme
+
+A theme is a small text file that sets Text³'s colours. You can write
+one in any text editor, Text³ included, and pick it in
+**Settings › Appearance › Theme** like the bundled themes.
+
+## Quick start
+
+1. Open **Settings › Appearance** and click **Open Themes Folder**.
+   Text³ creates the folder if it does not exist yet and opens it in
+   your file manager.
+2. In that folder, create a file whose name ends in `.theme`, for
+   example `harbour-night.theme`.
+3. Copy the [complete example](#complete-example) below into it and
+   save it.
+4. Go back to Text³. With **Settings › Appearance** open, Text³ reads
+   the themes folder again each time its window becomes active. Your
+   theme appears at the end of the **Settings › Appearance › Theme**
+   list, under its `name`.
+5. Choose it. Then change colours in the file and save it; to see the
+   new colours, choose another theme and then yours again, or restart
+   Text³.
+
+## Where the themes folder is
+
+The themes folder is `themes` inside your settings folder:
+
+| System | Themes folder |
+|---|---|
+| Windows | `%APPDATA%\text3\themes` |
+| macOS | `~/Library/Application Support/text3/themes` |
+| Linux | `~/.config/text3/themes` (or `$XDG_CONFIG_HOME/text3/themes`) |
+| Portable copy | `data\settings\themes` next to the program |
+
+Hover over **Open Themes Folder** to see the exact path on your
+computer. If you set `TEXT3_CONFIG_DIR`, the folder is `themes` inside
+that folder.
+
+## File format
+
+- One setting per line: `key = value`. Spaces around `=` are optional.
+- A line that starts with `#` is a comment. A comment can also follow a
+  value after a space: `canvas = #1b2430   # editor background`.
+- Colours are written `#RRGGBB`, six hexadecimal digits, for example
+  `#1b2430`. Upper and lower case both work. Other forms, such as
+  `#abc`, `rgb(…)` or colour names, are not accepted.
+- `name` is required. Every other key is optional.
+- The file must be UTF-8 text and at most 64 KB.
+- Text³ reads up to 100 `.theme` files from the folder, in file name
+  order.
+
+| Key | Value | Meaning |
+|---|---|---|
+| `name` | text | The name shown in the theme list (up to 60 characters). Required. |
+| `dark` | `true` or `false` | Whether the theme is dark. It decides which Text³ theme fills in the colours you leave out (Dark or Light), and whether controls, and the window title bar on Windows, are drawn for a dark or light background. Without this line the theme is dark. |
+
+### Colour keys
+
+| Key | What it colours |
+|---|---|
+| `canvas` | The editor background, and the background of text fields. |
+| `surface` | Menus, panels, dialogs, the tab bar and the status bar. |
+| `text` | Body text everywhere, and variables in code. |
+| `muted` | Line numbers, hints and secondary text, and operators and punctuation in code. |
+| `accent` | Links, and the selection (drawn as a see-through tint of this colour). |
+| `border` | Separators, panel edges and window edges. |
+| `control` | The edges of buttons, text fields and other controls. Without it, the theme uses `border` if you set one. |
+| `error` | Error messages. |
+| `warning` | Warnings, such as errors in theme files. |
+| `keyword` | Keywords such as `if`, `fn` or `class`. |
+| `string` | Strings. |
+| `escape` | Escape sequences inside strings, such as `\n`. |
+| `comment` | Comments. |
+| `number` | Numbers and constants. |
+| `function` | Function and method names. |
+| `type` | Type and class names. |
+| `tag` | Tags in HTML and XML. |
+| `attribute` | Attributes in HTML and XML, and properties. |
+
+Any other key makes the file invalid.
+
+## Readable colours
+
+Text³ does not stop you from choosing colours that are hard to read, so
+check the contrast of your colours with any WCAG contrast checker. The
+bundled themes, and the example below, follow these rules, and we
+recommend them for your own:
+
+- `text` on `canvas` and on `surface`: at least 4.5:1.
+- `muted` on `canvas`: at least 3:1.
+- Every syntax colour (`keyword` to `attribute`) on `canvas`: at least
+  3:1.
+- `control` on `canvas` and on `surface`: at least 3:1, so buttons and
+  fields stay visible.
+- `dark = true` only when `canvas` really is dark.
+
+If you need more contrast than that, the Text³ themes High contrast
+light and High contrast dark are made for it.
+
+## Complete example
+
+This theme sets every key. It is also in the repository as
+[docs/wiki/examples/harbour-night.theme](https://github.com/Zanttux/text3/blob/main/docs/wiki/examples/harbour-night.theme),
+and a test loads it with the same code Text³ uses, so it always works.
+
+```ini
+# Harbour Night: an example Text³ theme.
+# Save it as harbour-night.theme in the themes folder.
+name = Harbour Night
+dark = true
+
+# Window and text
+canvas = #1b2430      # editor background
+surface = #222d3b     # menus, panels, tab bar and status bar
+text = #dce3ea        # body text
+muted = #8b9bb0       # line numbers, hints, operators
+accent = #6cb6ff      # selection (tinted) and links
+border = #33404f      # separators and panel edges
+control = #6b7a8c     # edges of buttons and fields
+error = #ff8a80
+warning = #f2c46d
+
+# Syntax
+keyword = #c792ea
+string = #a5d6a7
+escape = #ffcb8b
+comment = #8a9aad
+number = #f78c6c
+function = #82aaff
+type = #ffd479
+tag = #ff9e9e
+attribute = #9fd8e8
+```
+
+## A short theme
+
+You only need the colours you want to change. This light theme keeps
+the Text³ Light colours and changes the background and two syntax
+colours:
+
+```ini
+name = Paper Blue
+dark = false
+canvas = #f7f9fc
+keyword = #1d4ed8
+comment = #5b6573
+```
+
+## When a theme does not appear
+
+If a file cannot be read, Text³ skips it and shows its name and the
+reason under **Open Themes Folder**. The reason names the first line
+with a problem:
+
+| Message | What to fix |
+|---|---|
+| `missing name` | Add a `name = …` line. |
+| `line 7: expected key = value` | Line 7 has no `=`. Make it a `key = value` line, or start it with `#`. |
+| `line 7: canvas is not a #RRGGBB colour` | Write the colour as `#` and six hexadecimal digits. |
+| `unknown key backgrund` | Check the spelling against the tables above. |
+| `file too large` | Keep the file under 64 KB. |
+
+Also check that the file name ends in `.theme` (not `.theme.txt`; some
+systems hide the last part of a file name).
+
+## Share a theme
+
+A theme is one small text file, so you can share it as it is. If you
+base a theme on someone else's colour scheme, check its licence and
+credit its author in a comment at the top of the file.
