@@ -26,6 +26,7 @@ pub mod panes;
 pub mod recent;
 pub mod recovery;
 pub mod replacefiles;
+pub mod screenfit;
 pub mod session;
 pub mod settings;
 pub mod shellreg;
