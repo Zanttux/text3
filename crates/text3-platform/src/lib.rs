@@ -287,6 +287,41 @@ pub fn high_contrast_is_light() -> Option<bool> {
     None
 }
 
+/// The work area (the screen without the taskbar) of the monitor that
+/// holds most of `rect`, or the nearest one, as `[left, top, right,
+/// bottom]` in physical pixels of the virtual desktop (#342). Windows only.
+#[cfg(windows)]
+pub fn work_area(rect: [i32; 4]) -> Option<[i32; 4]> {
+    use windows_sys::Win32::Foundation::RECT;
+    use windows_sys::Win32::Graphics::Gdi::{
+        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
+    };
+    let r = RECT {
+        left: rect[0],
+        top: rect[1],
+        right: rect[2],
+        bottom: rect[3],
+    };
+    // SAFETY: MonitorFromRect only reads the RECT passed by reference; with
+    // MONITOR_DEFAULTTONEAREST it returns a monitor handle, never null
+    // while a display is attached (null is checked anyway).
+    #[allow(unsafe_code)]
+    let monitor = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return None;
+    }
+    // SAFETY: zeroed is a valid MONITORINFO (integers and RECTs only).
+    #[allow(unsafe_code)]
+    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+    // SAFETY: `monitor` came from MonitorFromRect above; GetMonitorInfoW
+    // fills the MONITORINFO whose size is in `cbSize` and keeps nothing.
+    #[allow(unsafe_code)]
+    let ok = unsafe { GetMonitorInfoW(monitor, &mut info) };
+    let w = info.rcWork;
+    (ok != 0 && w.right > w.left && w.bottom > w.top).then_some([w.left, w.top, w.right, w.bottom])
+}
+
 #[cfg(windows)]
 fn windows_high_contrast() -> bool {
     use windows_sys::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};

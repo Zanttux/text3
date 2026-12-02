@@ -7843,6 +7843,10 @@ impl eframe::App for Shell {
         if self.menu_pending && ctx.cumulative_frame_nr() > 0 {
             self.build_pending_menu(&ctx);
         }
+        #[cfg(target_os = "windows")]
+        if ctx.cumulative_frame_nr() == 0 {
+            fit_to_screen(&ctx);
+        }
         self.poll_fonts(&ctx);
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
@@ -8411,6 +8415,59 @@ pub fn describe_load_error(l10n: &Localizer, path: &Path, e: &LoadError) -> Stri
     };
     l10n.format(id, Some(&args))
         .replace(['\u{2068}', '\u{2069}'], "")
+}
+
+/// Windows, first frame: move the window back inside its monitor's work
+/// area (small or scaled screens, where Windows cascades it partly off the
+/// screen) and shrink it only if moving is not enough (#342). eframe keeps
+/// the window hidden until the first frame is drawn, so the change does not
+/// show. If the window's place is not known yet, nothing is done.
+#[cfg(target_os = "windows")]
+fn fit_to_screen(ctx: &egui::Context) {
+    let (outer, inner, full) = ctx.input(|i| {
+        let v = i.viewport();
+        (
+            v.outer_rect,
+            v.inner_rect,
+            v.maximized == Some(true) || v.fullscreen == Some(true),
+        )
+    });
+    let (Some(outer), Some(inner)) = (outer, inner) else {
+        return;
+    };
+    if full {
+        return;
+    }
+    // The same factor egui converts the window's place with (the system's
+    // scale times the zoom).
+    let ppp = ctx.pixels_per_point();
+    let px = |v: f32| (v * ppp).round() as i32;
+    let Some([l, t, r, b]) = text3_platform::work_area([
+        px(outer.min.x),
+        px(outer.min.y),
+        px(outer.max.x),
+        px(outer.max.y),
+    ]) else {
+        return;
+    };
+    let work = text3_app::screenfit::Area {
+        pos: [l as f32 / ppp, t as f32 / ppp],
+        size: [(r - l) as f32 / ppp, (b - t) as f32 / ppp],
+    };
+    let window = text3_app::screenfit::Window {
+        outer_pos: outer.min.into(),
+        outer_size: outer.size().into(),
+        inner_size: inner.size().into(),
+    };
+    let Some(fit) = text3_app::screenfit::fit(window, work) else {
+        return;
+    };
+    if let Some(size) = fit.inner_size {
+        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+    }
+    if let Some(pos) = fit.outer_pos {
+        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+    }
 }
 
 #[cfg(test)]
