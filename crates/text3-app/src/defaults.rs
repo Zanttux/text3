@@ -368,15 +368,29 @@ pub fn windows_settings_uri() -> String {
     format!("ms-settings:defaultapps?registeredAppUser={WINDOWS_REGISTERED_NAME}")
 }
 
+/// The System32 program that opens [`windows_settings_uri`]: the shell's
+/// URL handler (ShellExecute), as Win+R would. explorer.exe opens nothing
+/// for an ms-settings URI with a query (`?registeredAppUser=`), checked on
+/// Windows 11 (#316).
+pub const WINDOWS_SETTINGS_OPENER: &str = "rundll32.exe";
+
+/// The arguments for [`WINDOWS_SETTINGS_OPENER`]. rundll32 hands the rest
+/// of its command line to `FileProtocolHandler` unparsed, so neither
+/// argument may need quoting (a quoted URI would arrive with its quotes).
+pub fn windows_settings_args() -> [String; 2] {
+    [
+        "url.dll,FileProtocolHandler".to_owned(),
+        windows_settings_uri(),
+    ]
+}
+
 fn open_windows_settings() -> std::io::Result<()> {
-    // Through the shell's URL handler (ShellExecute), as Win+R would:
-    // explorer.exe opens nothing for an ms-settings URI with a query
-    // (`?registeredAppUser=`), checked on Windows 11 (#316). By full path:
-    // a bare name is looked up next to text3.exe first.
-    let rundll = text3_platform::system_program("rundll32.exe", text3_platform::SystemDir::System)
-        .ok_or_else(|| std::io::Error::other("the Windows system folder was not found"))?;
-    std::process::Command::new(rundll)
-        .args(["url.dll,FileProtocolHandler", &windows_settings_uri()])
+    // By full path: a bare name is looked up next to text3.exe first (G6).
+    let opener =
+        text3_platform::system_program(WINDOWS_SETTINGS_OPENER, text3_platform::SystemDir::System)
+            .ok_or_else(|| std::io::Error::other("the Windows system folder was not found"))?;
+    std::process::Command::new(opener)
+        .args(windows_settings_args())
         .spawn()
         .map(|_| ())
 }
@@ -580,6 +594,34 @@ mod tests {
         assert_eq!(
             windows_settings_uri(),
             "ms-settings:defaultapps?registeredAppUser=Text3"
+        );
+    }
+
+    /// Open Windows Settings goes through the shell's URL handler, not
+    /// explorer.exe, which ignores the query (#316); the arguments reach
+    /// rundll32 verbatim.
+    #[test]
+    fn windows_settings_open_through_the_url_handler() {
+        assert_eq!(WINDOWS_SETTINGS_OPENER, "rundll32.exe");
+        let args = windows_settings_args();
+        assert_eq!(
+            args,
+            [
+                "url.dll,FileProtocolHandler".to_owned(),
+                "ms-settings:defaultapps?registeredAppUser=Text3".to_owned(),
+            ]
+        );
+        // Rust quotes an argument with a space, tab or quote, or an empty
+        // one; rundll32 would pass such quotes on to the handler.
+        for a in &args {
+            assert!(!a.is_empty());
+            assert!(!a.contains([' ', '\t', '"']), "{a:?}");
+        }
+        // The registered name is the URI's last part, unescaped.
+        assert!(
+            WINDOWS_REGISTERED_NAME
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric())
         );
     }
 
