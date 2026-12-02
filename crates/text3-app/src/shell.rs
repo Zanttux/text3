@@ -1839,7 +1839,12 @@ impl Shell {
                         (SettingsTab::Shortcuts, "settings-shortcuts"),
                     ];
                     ui.vertical(|ui| {
-                        ui.set_width(150.0);
+                        // Left-aligned items, 8 px in from the selection
+                        // fill, as wide as the longest translated name
+                        // (#361); a longer one wraps.
+                        ui.spacing_mut().button_padding.x = 8.0;
+                        let w = settings_list_width(ui, SECTIONS.iter().map(|(_, id)| l(id)));
+                        ui.set_width(w);
                         ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                             n.set_role(egui::accesskit::Role::TabList);
                             n.set_label(l("a11y-settings-sections"));
@@ -1853,10 +1858,24 @@ impl Shell {
                             } else {
                                 egui::Sense::CLICK
                             };
-                            let r = ui.add_sized(
-                                [150.0, 26.0],
-                                egui::Button::selectable(selected, l(id)).sense(sense),
-                            );
+                            let r = ui
+                                .allocate_ui_with_layout(
+                                    egui::vec2(w, 26.0),
+                                    // `left_to_right` centres along the
+                                    // row; the text starts at the left.
+                                    egui::Layout::left_to_right(egui::Align::Center)
+                                        .with_main_align(egui::Align::Min)
+                                        .with_main_justify(true),
+                                    |ui| {
+                                        ui.add(
+                                            egui::Button::selectable(selected, l(id))
+                                                .wrap()
+                                                .min_size(egui::vec2(0.0, 26.0))
+                                                .sense(sense),
+                                        )
+                                    },
+                                )
+                                .inner;
                             ui.ctx().accesskit_node_builder(r.id, |n| {
                                 n.set_role(egui::accesskit::Role::Tab);
                                 n.clear_toggled();
@@ -1923,7 +1942,7 @@ impl Shell {
                             n.set_label(section);
                         });
                         ui.set_min_height(ui.available_height());
-                        ui.set_min_width(480.0);
+                        ui.set_min_width(440.0);
                         match *tab {
                             SettingsTab::General => {
                                 egui::Grid::new("settings-general")
@@ -2290,122 +2309,136 @@ impl Shell {
                                     crate::structured::announce(ui, r.id);
                                 }
                                 let needle = filter.to_lowercase();
-                                egui::ScrollArea::vertical()
-                                    .auto_shrink(false)
-                                    .show(ui, |ui| {
-                                        // Grouped by menu, in menu order.
-                                        const GROUPS: [&str; 6] =
-                                            ["file", "edit", "view", "tools", "window", "app"];
-                                        for g in GROUPS {
-                                            let rows: Vec<(MenuAction, String, String)> =
-                                                MenuAction::ALL
-                                                    .into_iter()
-                                                    .filter(|a| {
-                                                        a.command_id().split('.').next() == Some(g)
-                                                    })
-                                                    .map(|a| {
-                                                        let label = l(a.label_id())
-                                                            .trim_end_matches('…')
-                                                            .to_owned();
-                                                        let keys = a
-                                                            .shortcut(&s.keymap)
-                                                            .map(|k| ctx.format_shortcut(&k))
-                                                            .unwrap_or_default();
-                                                        (a, label, keys)
-                                                    })
-                                                    .filter(|(_, label, keys)| {
-                                                        needle.is_empty()
-                                                            || label
-                                                                .to_lowercase()
-                                                                .contains(&needle)
-                                                            || keys.to_lowercase().contains(&needle)
-                                                    })
-                                                    .collect();
-                                            if rows.is_empty() {
-                                                continue;
-                                            }
-                                            ui.add_space(6.0);
-                                            ui.strong(match g {
-                                                "app" => "Text³".to_owned(),
-                                                other => l(&format!("menu-{other}")),
-                                            });
-                                            egui::Grid::new(("shortcuts", g))
-                                                .num_columns(3)
-                                                .striped(true)
-                                                .min_col_width(120.0)
-                                                .spacing([16.0, 4.0])
-                                                .show(ui, |ui| {
-                                                    for (a, label, keys) in rows {
-                                                        ui.label(&label);
-                                                        let waiting = *recording == Some(a);
-                                                        let text = if waiting {
-                                                            l("settings-shortcut-press")
-                                                        } else {
-                                                            keys.clone()
+                                // Grouped by menu, in menu order.
+                                const GROUPS: [&str; 6] =
+                                    ["file", "edit", "view", "tools", "window", "app"];
+                                let groups: Vec<(&str, Vec<ShortcutRow>)> = GROUPS
+                                    .into_iter()
+                                    .map(|g| {
+                                        let rows = MenuAction::ALL
+                                            .into_iter()
+                                            .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .map(|a| {
+                                                let label = l(a.label_id())
+                                                    .trim_end_matches('…')
+                                                    .to_owned();
+                                                let keys = a
+                                                    .shortcut(&s.keymap)
+                                                    .map(|k| ctx.format_shortcut(&k))
+                                                    .unwrap_or_default();
+                                                (a, label, keys)
+                                            })
+                                            .filter(|(_, label, keys)| {
+                                                needle.is_empty()
+                                                    || label.to_lowercase().contains(&needle)
+                                                    || keys.to_lowercase().contains(&needle)
+                                            })
+                                            .collect::<Vec<_>>();
+                                        (g, rows)
+                                    })
+                                    .filter(|(_, rows)| !rows.is_empty())
+                                    .collect();
+                                let change_l = l("settings-shortcut-change");
+                                let reset_l = l("settings-shortcut-reset");
+                                // Scrolls sideways only when the window is
+                                // too narrow even for wrapped names (#363).
+                                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                                    // One set of column widths for every
+                                    // group, so the columns line up (#363).
+                                    let cols = shortcut_columns(
+                                        ui,
+                                        groups.iter().flat_map(|(_, rows)| {
+                                            rows.iter().map(|(_, _, k)| k.as_str())
+                                        }),
+                                        &change_l,
+                                        &reset_l,
+                                    );
+                                    for (g, rows) in groups {
+                                        ui.add_space(6.0);
+                                        ui.strong(match g {
+                                            "app" => "Text³".to_owned(),
+                                            other => l(&format!("menu-{other}")),
+                                        });
+                                        egui::Grid::new(("shortcuts", g))
+                                            .num_columns(3)
+                                            .striped(true)
+                                            .spacing([SHORTCUT_COL_GAP, 4.0])
+                                            .show(ui, |ui| {
+                                                for (a, label, keys) in rows {
+                                                    // The command takes the
+                                                    // rest of the row and wraps.
+                                                    fixed_label(ui, cols.name, &label);
+                                                    let waiting = *recording == Some(a);
+                                                    let text = if waiting {
+                                                        l("settings-shortcut-press")
+                                                    } else {
+                                                        keys.clone()
+                                                    };
+                                                    // The prompt wraps inside the
+                                                    // column instead of widening it.
+                                                    fixed_label(
+                                                        ui,
+                                                        cols.keys,
+                                                        egui::RichText::new(text).monospace(),
+                                                    );
+                                                    // The buttons name their command for
+                                                    // screen readers; while waiting for a
+                                                    // chord, Change says so.
+                                                    let lt = |id: &str| {
+                                                        tr(
+                                                            l10n,
+                                                            id,
+                                                            &[("command", label.clone().into())],
+                                                        )
+                                                    };
+                                                    let change_name = if waiting {
+                                                        l("settings-shortcut-press")
+                                                    } else if keys.is_empty() {
+                                                        lt("a11y-shortcut-change")
+                                                    } else {
+                                                        tr(
+                                                            l10n,
+                                                            "a11y-shortcut-change-current",
+                                                            &[
+                                                                ("command", label.clone().into()),
+                                                                ("keys", keys.clone().into()),
+                                                            ],
+                                                        )
+                                                    };
+                                                    // The Reset slot is always kept,
+                                                    // so customising a shortcut does
+                                                    // not move the columns.
+                                                    ui.horizontal(|ui| {
+                                                        ui.set_min_width(cols.actions);
+                                                        let button = |t: &str| {
+                                                            egui::Button::new(t)
+                                                                .min_size(egui::vec2(0.0, 24.0))
                                                         };
-                                                        ui.monospace(text);
-                                                        // The buttons name their command for
-                                                        // screen readers; while waiting for a
-                                                        // chord, Change says so.
-                                                        let lt = |id: &str| {
-                                                            tr(
-                                                                l10n,
-                                                                id,
-                                                                &[(
-                                                                    "command",
-                                                                    label.clone().into(),
-                                                                )],
-                                                            )
-                                                        };
-                                                        let change_name = if waiting {
-                                                            l("settings-shortcut-press")
-                                                        } else if keys.is_empty() {
-                                                            lt("a11y-shortcut-change")
-                                                        } else {
-                                                            tr(
-                                                                l10n,
-                                                                "a11y-shortcut-change-current",
-                                                                &[
-                                                                    (
-                                                                        "command",
-                                                                        label.clone().into(),
-                                                                    ),
-                                                                    ("keys", keys.clone().into()),
-                                                                ],
-                                                            )
-                                                        };
-                                                        ui.horizontal(|ui| {
-                                                            if ui
-                                                                .small_button(l(
-                                                                    "settings-shortcut-change",
+                                                        if ui
+                                                            .add(button(&change_l))
+                                                            .accessible_name(change_name)
+                                                            .clicked()
+                                                        {
+                                                            *recording = Some(a);
+                                                        }
+                                                        if s.keymap
+                                                            .custom
+                                                            .contains_key(a.command_id())
+                                                            && ui
+                                                                .add(button(&reset_l))
+                                                                .accessible_name(lt(
+                                                                    "a11y-shortcut-reset",
                                                                 ))
-                                                                .accessible_name(change_name)
                                                                 .clicked()
-                                                            {
-                                                                *recording = Some(a);
-                                                            }
-                                                            if s.keymap
-                                                                .custom
-                                                                .contains_key(a.command_id())
-                                                                && ui
-                                                                    .small_button(l(
-                                                                        "settings-shortcut-reset",
-                                                                    ))
-                                                                    .accessible_name(lt(
-                                                                        "a11y-shortcut-reset",
-                                                                    ))
-                                                                    .clicked()
-                                                            {
-                                                                s.keymap
-                                                                    .custom
-                                                                    .remove(a.command_id());
-                                                            }
-                                                        });
-                                                        ui.end_row();
-                                                    }
-                                                });
-                                        }
-                                    });
+                                                        {
+                                                            s.keymap.custom.remove(a.command_id());
+                                                        }
+                                                    });
+                                                    ui.end_row();
+                                                }
+                                            });
+                                    }
+                                });
                             }
                         }
                     });
@@ -9915,6 +9948,95 @@ fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     detail_text_at(ui, text, color, indent);
 }
 
+/// The width of the Settings section list (#361): the widest name plus
+/// the 8 px padding on both sides, between 140 and 200 px.
+fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f32 {
+    let widest = names
+        .map(|n| {
+            egui::WidgetText::from(n)
+                .into_galley(
+                    ui,
+                    Some(egui::TextWrapMode::Extend),
+                    f32::INFINITY,
+                    egui::TextStyle::Body,
+                )
+                .size()
+                .x
+        })
+        .fold(0.0, f32::max);
+    (widest + 2.0 * 8.0).clamp(140.0, 200.0)
+}
+
+/// A shortcut table row: the command, its name and its formatted keys.
+type ShortcutRow = (MenuAction, String, String);
+
+/// The x gap between the shortcut table's columns.
+const SHORTCUT_COL_GAP: f32 = 16.0;
+
+/// The shortcut table's column widths, shared by every menu group (#363).
+#[derive(Debug, Clone, Copy)]
+struct ShortcutColumns {
+    name: f32,
+    keys: f32,
+    actions: f32,
+}
+
+/// Measure the shortcut table: the keys column fits the widest shortcut
+/// shown (at least 64 px), the actions column fits Change and Reset (Reset
+/// always reserved), and the command name takes the rest (at least
+/// 120 px), so the table fills the page at any width.
+fn shortcut_columns<'a>(
+    ui: &egui::Ui,
+    keys: impl Iterator<Item = &'a str>,
+    change: &str,
+    reset: &str,
+) -> ShortcutColumns {
+    let width = |t: egui::WidgetText, style: egui::TextStyle| {
+        t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
+            .size()
+            .x
+    };
+    let keys = keys
+        .filter(|k| !k.is_empty())
+        .map(|k| {
+            width(
+                egui::RichText::new(k).monospace().into(),
+                egui::TextStyle::Monospace,
+            )
+        })
+        .fold(64.0, f32::max)
+        .ceil();
+    let pad = 2.0 * ui.spacing().button_padding.x;
+    let button = |t: &str| width(t.into(), egui::TextStyle::Button) + pad;
+    let actions = (button(change) + ui.spacing().item_spacing.x + button(reset)).ceil();
+    let name = (ui.available_width() - keys - actions - 2.0 * SHORTCUT_COL_GAP)
+        .floor()
+        .max(120.0);
+    ShortcutColumns {
+        name,
+        keys,
+        actions,
+    }
+}
+
+/// Text in a grid cell exactly `w` wide, wrapped at `w`. Drawn without a
+/// child `Ui` per cell, which the shortcut table's rows would otherwise
+/// pay for every frame.
+fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> egui::Response {
+    let galley =
+        text.into()
+            .into_galley(ui, Some(egui::TextWrapMode::Wrap), w, egui::TextStyle::Body);
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(w, galley.size().y), egui::Sense::hover());
+    if ui.is_rect_visible(rect) {
+        let color = ui.visuals().text_color();
+        ui.painter().galley(rect.min, galley.clone(), color);
+    }
+    r.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::accesskit::Role::Label, ui.is_enabled(), galley.text())
+    });
+    r
+}
+
 /// [`detail_text`] with its own indent (0 under a combo box).
 fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f32) {
     egui::Frame::NONE
@@ -10162,6 +10284,190 @@ mod settings_tests {
         let detail = shell.t("settings-updates-nightly-detail", &[]);
         assert_eq!(node.description(), Some(detail.as_str()));
         assert!(detail.contains("not tested") && !detail.contains("sign"));
+    }
+
+    /// One frame of Settings in `locale`; returns the AccessKit update and
+    /// the text drawn, as (text, rect).
+    fn frame_with_text(
+        ctx: &egui::Context,
+        shell: &mut Shell,
+    ) -> (egui::accesskit::TreeUpdate, Vec<(String, egui::Rect)>) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 700.0),
+            )),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            let ctx = ui.ctx().clone();
+            shell.settings_window(&ctx);
+        });
+        out.textures_delta.clear();
+        let mut texts = Vec::new();
+        for c in &out.shapes {
+            if let egui::Shape::Text(t) = &c.shape {
+                texts.push((
+                    t.galley.text().to_owned(),
+                    t.galley.rect.translate(t.pos.to_vec2()),
+                ));
+            }
+        }
+        (out.platform_output.accesskit_update.unwrap(), texts)
+    }
+
+    fn localized_shell(locale: &str) -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&[locale]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    /// The section list is left-aligned (#361): every tab starts at the
+    /// same left edge, its text sits 8 px in and vertically centred, and
+    /// the list is wide enough for the longest name (Greek), so no text
+    /// runs past its tab.
+    #[test]
+    fn section_list_is_left_aligned_and_fits_its_names() {
+        for locale in ["en-US", "el-GR", "fi-FI", "ja-JP"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.settings_open = true;
+            for _ in 0..2 {
+                frame_with_text(&ctx, &mut shell);
+            }
+            let (update, texts) = frame_with_text(&ctx, &mut shell);
+            let tabs: Vec<_> = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .map(|(_, n)| {
+                    let b = n.bounds().expect("laid out");
+                    let label = n.label().or(n.value()).unwrap_or_default().to_owned();
+                    (label, b)
+                })
+                .collect();
+            assert_eq!(tabs.len(), 4, "{locale}: four sections");
+            for (label, b) in &tabs {
+                assert!(
+                    (b.x0 - tabs[0].1.x0).abs() < 0.5,
+                    "{locale}: {label} shares the left edge"
+                );
+                assert!(
+                    b.height() >= 24.0,
+                    "{locale}: {label} row is {}",
+                    b.height()
+                );
+                let (_, text) = texts
+                    .iter()
+                    .find(|(t, _)| t == label)
+                    .unwrap_or_else(|| panic!("{locale}: {label} is drawn"));
+                let inset = f64::from(text.left()) - b.x0;
+                assert!(
+                    (inset - 8.0).abs() < 1.0,
+                    "{locale}: {label} text starts {inset} px in"
+                );
+                assert!(
+                    f64::from(text.right()) <= b.x1,
+                    "{locale}: {label} text ends inside its tab"
+                );
+                let dy = f64::from(text.center().y) - (b.y0 + b.y1) / 2.0;
+                assert!(dy.abs() < 2.0, "{locale}: {label} is centred ({dy})");
+            }
+        }
+    }
+
+    /// The shortcut table's columns line up across all menu groups and
+    /// the command names wrap instead of pushing the keys over (#363), in
+    /// the longest languages and with the narrowest page.
+    #[test]
+    fn shortcut_columns_line_up_and_names_wrap() {
+        for locale in ["en-US", "fi-FI", "el-GR", "uk-UA"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Shortcuts;
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let bounds = |text: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| n.role() == egui::accesskit::Role::Label)
+                    .find(|n| n.value() == Some(text) || n.label() == Some(text))
+                    .and_then(|n| n.bounds())
+            };
+            let mut keys_x = None;
+            let mut groups = std::collections::BTreeSet::new();
+            let mut wrapped = 0;
+            for a in MenuAction::ALL {
+                let Some(k) = a.shortcut(&shell.settings.keymap) else {
+                    continue;
+                };
+                let keys = ctx.format_shortcut(&k);
+                let label = shell.t(a.label_id(), &[]);
+                let label = label.trim_end_matches('…');
+                let key_b = bounds(&keys).unwrap_or_else(|| panic!("{locale}: {keys} shown"));
+                let name_b = bounds(label).unwrap_or_else(|| panic!("{locale}: {label} shown"));
+                let x = *keys_x.get_or_insert(key_b.x0);
+                assert!(
+                    (key_b.x0 - x).abs() < 0.5,
+                    "{locale}: {label}: keys at {} not {x}",
+                    key_b.x0
+                );
+                assert!(
+                    name_b.x1 + 15.5 <= key_b.x0,
+                    "{locale}: {label} ends at {} into the keys at {}",
+                    name_b.x1,
+                    key_b.x0
+                );
+                groups.insert(a.command_id().split('.').next().unwrap_or_default());
+                if name_b.height() > 24.0 {
+                    wrapped += 1;
+                }
+            }
+            assert!(groups.len() > 3, "{locale}: rows from several groups");
+            eprintln!("{locale}: {wrapped} names wrapped");
+            if locale == "fi-FI" {
+                assert!(wrapped > 0, "a long name wraps, or the test proves nothing");
+            }
+            // While a row waits for a chord, its prompt wraps inside the
+            // keys column instead of moving it.
+            shell.recording = Some(MenuAction::Save);
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            let prompt = shell.t("settings-shortcut-press", &[]);
+            let find = |text: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| n.role() == egui::accesskit::Role::Label)
+                    .find(|n| n.value() == Some(text) || n.label() == Some(text))
+                    .and_then(|n| n.bounds())
+            };
+            let p = find(&prompt).expect("the prompt");
+            let x = keys_x.unwrap();
+            assert!(
+                (p.x0 - x).abs() < 0.5,
+                "{locale}: the prompt is in the column"
+            );
+            let other = MenuAction::Open.shortcut(&shell.settings.keymap).unwrap();
+            let other = find(&ctx.format_shortcut(&other)).unwrap();
+            assert!((other.x0 - x).abs() < 0.5, "{locale}: the column stays put");
+        }
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).
