@@ -12,6 +12,11 @@ scratch profile, never the user's own settings or recovery folder:
   small-warm   a 4 KB Rust file opened from the command line
   font-warm    empty window with an editor font set (Settings › Editor ›
                Font), which scans the system fonts in the background
+  md-warm      a synthetic 16 KiB Markdown file, which opens with source
+               and preview side by side (#364); the preview is drawn from
+               the second frame, so the first frame is the source alone
+  md1mb-warm   a synthetic 1 MiB Markdown file, above the 64 KiB split
+               limit, so it opens as the source alone
   1mb, 100mb   synthetic plain-text files (fixed generator, no randomness)
 
 Per run it reports launch-to-first-frame (from just before the process is
@@ -209,7 +214,23 @@ def write_datasets(data):
                 f.write(line)
                 written += len(line)
                 n += 1
-    return small, data / "1mb.txt", data / "100mb.txt"
+    for name, size in {"16kb.md": 16 << 10, "1mb.md": 1 << 20}.items():
+        path = data / name
+        if path.exists() and path.stat().st_size == size:
+            continue
+        section = (
+            "## Section {n}\n\nSome *emphasis*, **strong** text, `code` and a "
+            "[link](https://example.org/{n}).\n\n- item one\n- item two\n"
+            "  - nested {n}\n\n```rust\nfn f{n}() -> u32 {{ {n} }}\n```\n\n"
+            "| a | b |\n|---|---|\n| {n} | x |\n\n> quoted {n}\n\n"
+        )
+        text = "# Benchmark document\n\n"
+        n = 0
+        while len(text) < size:
+            text += section.format(n=n)
+            n += 1
+        path.write_text(text[:size], encoding="ascii", newline="\n")
+    return small, data / "1mb.txt", data / "100mb.txt", data / "16kb.md", data / "1mb.md"
 
 
 def summarize(name, runs):
@@ -330,7 +351,7 @@ def main():
     builds = {"candidate": (args.binary or REPO / "target" / "release" / "text3").resolve()}
     if args.baseline:
         builds = {"baseline": args.baseline.resolve(), **builds}
-    small, one_mb, hundred_mb = write_datasets(scratch / "data")
+    small, one_mb, hundred_mb, md, md_1mb = write_datasets(scratch / "data")
     results = {"machine": machine(), "load_before": os.getloadavg()}
     print(f"machine: {json.dumps(results['machine'])}")
     print(f"load average: {results['load_before']}")
@@ -397,6 +418,8 @@ def main():
         font=True,
     )
     warm("small-warm", "4 KB Rust file, warm", [small], args.runs)
+    warm("md-warm", "16 KB Markdown file, warm", [md], args.runs)
+    warm("md1mb-warm", "1 MB Markdown file, warm", [md_1mb], args.runs)
     warm("1mb-warm", "1 MB text file, warm", [one_mb], args.runs)
     warm("100mb-warm", "100 MB text file, warm", [hundred_mb], args.big_runs)
 
