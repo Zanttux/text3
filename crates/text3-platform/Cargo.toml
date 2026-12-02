@@ -19,6 +19,10 @@ windows-sys = { version = "0.59", default-features = false, features = ["Win32_S
 # windows-sys does not wrap. Same version as already in the tree (wgpu).
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
 
+# Tests only: the stand-in for winit looks up SetWindowCompositionAttribute.
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_LibraryLoader"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "objc2-core-services"] }

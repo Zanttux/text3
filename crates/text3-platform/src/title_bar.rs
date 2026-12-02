@@ -17,6 +17,10 @@
 //! The state is global: one wrapped window per process (Text³'s main
 //! window). Only 64-bit Windows: `SetWindowLongPtrW` does not exist on
 //! 32-bit Windows, which Text³ does not ship for.
+//!
+//! Hook order: AccessKit's adapter wraps the same procedure before us and,
+//! when dropped before the window is destroyed (at exit), puts back the
+//! procedure it saw, which drops our hook too; harmless at that point.
 
 use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 
@@ -165,6 +169,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
             }
         }
         WINDOW.store(0, Ordering::Release);
+        PREVIOUS.store(0, Ordering::Release);
     }
     // SAFETY: `previous` is the procedure this window had before (or 0,
     // which CallWindowProcW treats as none); a WNDPROC is a nullable
@@ -188,22 +193,52 @@ mod tests {
         WS_OVERLAPPEDWINDOW,
     };
 
-    fn set_attr(hwnd: HWND, v: i32) {
-        // SAFETY: reads one BOOL from `v`, whose size is passed.
+    /// Mirrors winit 0.30.13 `dark_mode::try_theme`: `SetWindowTheme`
+    /// and the undocumented `SetWindowCompositionAttribute`
+    /// (`WCA_USEDARKMODECOLORS`), never the DWM attribute itself.
+    fn winit_try_theme(hwnd: HWND, dark: bool) {
+        use std::ffi::c_void;
+        use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryA};
+        #[repr(C)]
+        struct Data {
+            attrib: u32,
+            data: *mut c_void,
+            size: usize,
+        }
+        type SetWca = unsafe extern "system" fn(HWND, *mut Data) -> i32;
+        const WCA_USEDARKMODECOLORS: u32 = 26;
+        let name: Vec<u16> = if dark { "DarkMode_Explorer" } else { "" }
+            .encode_utf16()
+            .chain([0])
+            .collect();
+        let mut on: i32 = i32::from(dark);
+        // SAFETY: as in winit: user32 is loaded in every GUI process, the
+        // export has the signature above, and `Data` points at `on`, whose
+        // size is passed; the window is our own test window.
         #[allow(unsafe_code)]
         unsafe {
-            DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const v).cast(), 4)
-        };
+            SetWindowTheme(hwnd, name.as_ptr(), std::ptr::null());
+            let user32 = LoadLibraryA(c"user32.dll".as_ptr().cast());
+            let f = GetProcAddress(user32, c"SetWindowCompositionAttribute".as_ptr().cast())
+                .expect("SetWindowCompositionAttribute");
+            let f: SetWca = std::mem::transmute(f);
+            let mut data = Data {
+                attrib: WCA_USEDARKMODECOLORS,
+                data: (&raw mut on).cast(),
+                size: size_of::<i32>(),
+            };
+            assert_ne!(f(hwnd, &mut data), 0, "SetWindowCompositionAttribute");
+        }
     }
 
-    /// The "system" app mode the stand-in for winit applies: 1 dark.
-    static SYSTEM_DARK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+    /// The "system" app mode the stand-in for winit applies.
+    static SYSTEM_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
     /// Stands in for winit: sets the title bar to the system's mode on
-    /// WM_SETTINGCHANGE.
+    /// WM_SETTINGCHANGE, the way winit does.
     extern "system" fn like_winit(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg == WM_SETTINGCHANGE {
-            set_attr(hwnd, SYSTEM_DARK.load(Ordering::Relaxed));
+            winit_try_theme(hwnd, SYSTEM_DARK.load(Ordering::Relaxed));
             return 0;
         }
         // SAFETY: default handling for our own test window.
@@ -271,7 +306,7 @@ mod tests {
         setting_change(hwnd);
         let system_after_change = dark_attr(hwnd);
         keep_title_bar_theme(hwnd as isize, Some(false));
-        SYSTEM_DARK.store(1, Ordering::Relaxed);
+        SYSTEM_DARK.store(true, Ordering::Relaxed);
         setting_change(hwnd);
         let light_after_change = dark_attr(hwnd);
         // SAFETY: the window was created above on this thread.
