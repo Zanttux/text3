@@ -2146,3 +2146,9 @@ mod in_window_tests {
         );
     }
 }
+
+/// The user wiki (docs/wiki) checked against the menus, shortcuts and
+/// settings (#358).
+#[cfg(test)]
+#[path = "wiki_check.rs"]
+mod wiki_check;

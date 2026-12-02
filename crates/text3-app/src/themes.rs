@@ -9,11 +9,10 @@
 //! Notepad++'s default colours (no Notepad++ files are used).
 //!
 //! User theme format, one `key = value` per line (`#` starts a comment):
-//! `name`, `dark` (true/false), and colours as `#RRGGBB` for `canvas`,
-//! `surface`, `text`, `muted`, `accent`, `border`, `error`, `warning`,
-//! `keyword`, `string`, `escape`, `comment`, `number`, `function`, `type`,
-//! `tag`, `attribute`. Missing colours come from the Text³ light or dark
-//! theme.
+//! `name`, `dark` (true/false), and colours as `#RRGGBB` for the keys in
+//! [`COLOUR_KEYS`]. Missing colours come from the Text³ light or dark
+//! theme. The wiki page docs/wiki/Make-your-own-theme.md documents the
+//! format; tests check its key table and example against this parser.
 
 use std::path::Path;
 
@@ -203,6 +202,53 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
     ("tomorrow-night", "Tomorrow Night", &TOMORROW_NIGHT),
 ];
 
+/// Every colour key a user theme may set, in the order the wiki lists them.
+pub const COLOUR_KEYS: [&str; 18] = [
+    "canvas",
+    "surface",
+    "text",
+    "muted",
+    "accent",
+    "border",
+    "control",
+    "error",
+    "warning",
+    "keyword",
+    "string",
+    "escape",
+    "comment",
+    "number",
+    "function",
+    "type",
+    "tag",
+    "attribute",
+];
+
+/// The palette colour a key sets.
+fn slot<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Color32> {
+    Some(match key {
+        "canvas" => &mut p.canvas,
+        "surface" => &mut p.surface,
+        "text" => &mut p.text,
+        "muted" => &mut p.muted,
+        "accent" => &mut p.accent,
+        "border" => &mut p.border,
+        "control" => &mut p.control,
+        "error" => &mut p.error,
+        "warning" => &mut p.warning,
+        "keyword" => &mut p.syntax.keyword,
+        "string" => &mut p.syntax.string,
+        "escape" => &mut p.syntax.escape,
+        "comment" => &mut p.syntax.comment,
+        "number" => &mut p.syntax.number,
+        "function" => &mut p.syntax.function,
+        "type" => &mut p.syntax.type_,
+        "tag" => &mut p.syntax.tag,
+        "attribute" => &mut p.syntax.attribute,
+        _ => return None,
+    })
+}
+
 fn parse_hex(v: &str) -> Option<Color32> {
     let v = v.strip_prefix('#')?;
     (v.len() == 6 && v.is_ascii())
@@ -242,26 +288,11 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
     let mut p = if dark { DARK } else { LIGHT };
     let colours_set: Vec<String> = colours.iter().map(|(k, _)| k.clone()).collect();
     for (k, c) in colours {
-        let slot = match k.as_str() {
-            "canvas" => &mut p.canvas,
-            "surface" => &mut p.surface,
-            "text" => &mut p.text,
-            "muted" => &mut p.muted,
-            "accent" => &mut p.accent,
-            "border" => &mut p.border,
-            "control" => &mut p.control,
-            "error" => &mut p.error,
-            "warning" => &mut p.warning,
-            "keyword" => &mut p.syntax.keyword,
-            "string" => &mut p.syntax.string,
-            "escape" => &mut p.syntax.escape,
-            "comment" => &mut p.syntax.comment,
-            "number" => &mut p.syntax.number,
-            "function" => &mut p.syntax.function,
-            "type" => &mut p.syntax.type_,
-            "tag" => &mut p.syntax.tag,
-            "attribute" => &mut p.syntax.attribute,
-            other => return Err(format!("unknown key {other}")),
+        if !COLOUR_KEYS.contains(&k.as_str()) {
+            return Err(format!("unknown key {k}"));
+        }
+        let Some(slot) = slot(&mut p, &k) else {
+            return Err(format!("unknown key {k}"));
         };
         *slot = c;
     }
@@ -401,5 +432,107 @@ mod tests {
         assert_eq!(list.last().unwrap().id, "user:ocean");
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].0, "bad.theme");
+    }
+
+    /// The wiki's theme page (docs/wiki/Make-your-own-theme.md, #358).
+    const WIKI_PAGE: &str = include_str!("../../../docs/wiki/Make-your-own-theme.md");
+    /// Its complete example, also shown on the page.
+    const WIKI_EXAMPLE: &str = include_str!("../../../docs/wiki/examples/harbour-night.theme");
+
+    #[test]
+    fn colour_keys_all_set_a_colour() {
+        for k in COLOUR_KEYS {
+            let mut p = DARK;
+            assert!(slot(&mut p, k).is_some(), "{k}");
+            let (_, p) = parse(&format!("name = X\n{k} = #123456\n")).unwrap();
+            let mut q = p;
+            assert_eq!(*slot(&mut q, k).unwrap(), hex(0x123456), "{k}");
+        }
+        assert_eq!(
+            parse("name = X\nbogus = #000000\n").unwrap_err(),
+            "unknown key bogus"
+        );
+    }
+
+    /// The example on the wiki loads with the real parser, sets every
+    /// colour itself and meets the contrast rules the page asks for.
+    #[test]
+    fn wiki_example_theme_loads_and_is_readable() {
+        let (name, p) = parse(WIKI_EXAMPLE).expect("the wiki example parses");
+        assert_eq!(name, "Harbour Night");
+        assert!(p.dark);
+        let set: Vec<&str> = WIKI_EXAMPLE
+            .lines()
+            .filter_map(|l| l.split_once('='))
+            .map(|(k, _)| k.trim())
+            .collect();
+        for k in COLOUR_KEYS {
+            assert!(set.contains(&k), "example does not set {k}");
+        }
+        assert!(contrast(p.text, p.canvas) >= 4.5, "text");
+        assert!(contrast(p.text, p.surface) >= 4.5, "text on surface");
+        assert!(contrast(p.muted, p.canvas) >= 3.0, "muted");
+        assert!(contrast(p.control, p.canvas) >= 3.0, "control");
+        assert!(contrast(p.control, p.surface) >= 3.0, "control on surface");
+        let s = p.syntax;
+        for (k, c) in [
+            ("keyword", s.keyword),
+            ("string", s.string),
+            ("escape", s.escape),
+            ("comment", s.comment),
+            ("number", s.number),
+            ("function", s.function),
+            ("type", s.type_),
+            ("tag", s.tag),
+            ("attribute", s.attribute),
+        ] {
+            assert!(contrast(c, p.canvas) >= 3.0, "{k}");
+        }
+        assert_eq!(p.dark, lum(p.canvas) < 0.2, "dark flag");
+        // It loads from a themes folder like a user's file.
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        std::fs::write(d.path().join("themes/harbour-night.theme"), WIKI_EXAMPLE).unwrap();
+        let (list, errors) = all(Some(d.path()));
+        assert!(errors.is_empty(), "{errors:?}");
+        let last = list.last().unwrap();
+        assert_eq!(
+            (last.id.as_str(), last.name.as_str()),
+            ("user:harbour-night", "Harbour Night")
+        );
+    }
+
+    /// The page shows the example file unchanged, lists exactly the keys
+    /// the parser knows, and every theme snippet on it parses.
+    #[test]
+    fn wiki_theme_page_matches_the_parser() {
+        let normalized = WIKI_PAGE.replace("\r\n", "\n");
+        assert!(
+            normalized.contains(&WIKI_EXAMPLE.replace("\r\n", "\n")),
+            "the page must show docs/wiki/examples/harbour-night.theme unchanged"
+        );
+        let table = normalized
+            .split_once("### Colour keys")
+            .and_then(|(_, rest)| rest.split("\n## ").next())
+            .expect("a Colour keys section");
+        let listed: Vec<&str> = table
+            .lines()
+            .filter_map(|l| l.strip_prefix("| `"))
+            .filter_map(|l| l.split_once('`'))
+            .map(|(k, _)| k)
+            .filter(|k| *k != "name" && *k != "dark")
+            .collect();
+        assert_eq!(listed, COLOUR_KEYS, "colour key table on the wiki page");
+        let mut blocks = 0;
+        let mut lines = normalized.lines();
+        while let Some(l) = lines.next() {
+            if l.trim() == "```ini" {
+                let block: Vec<&str> = lines.by_ref().take_while(|l| l.trim() != "```").collect();
+                let text = block.join("\n");
+                parse(&text).unwrap_or_else(|e| panic!("snippet does not parse ({e}):\n{text}"));
+                blocks += 1;
+            }
+        }
+        assert!(blocks >= 2, "theme snippets on the page: {blocks}");
     }
 }
