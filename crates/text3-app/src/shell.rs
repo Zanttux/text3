@@ -480,6 +480,9 @@ pub struct Shell {
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
     applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
+    /// The title bar theme handed to Windows (#341), once it has been.
+    #[cfg(windows)]
+    title_bar_dark: Option<Option<bool>>,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -782,6 +785,8 @@ impl Shell {
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
+            #[cfg(windows)]
+            title_bar_dark: None,
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: (Vec::new(), Vec::new()),
@@ -1560,6 +1565,26 @@ impl Shell {
             });
         }
         self.applied_theme = Some(key);
+    }
+
+    /// Keep the Windows title bar dark or light with the theme (#341):
+    /// winit sets it back to the system's app mode on every system setting
+    /// change. Does nothing unless the theme preference changed.
+    #[cfg(windows)]
+    fn keep_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        let want = theme::title_bar_dark(ctx.options(|o| o.theme_preference));
+        if self.title_bar_dark == Some(want) {
+            return;
+        }
+        let Ok(handle) = frame.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::Win32(h) = handle.as_raw() else {
+            return;
+        };
+        text3_platform::keep_title_bar_theme(h.hwnd.get(), want);
+        self.title_bar_dark = Some(want);
     }
 
     /// Remember which floating window has keyboard focus this frame: Close
@@ -8183,6 +8208,11 @@ impl eframe::App for Shell {
         }
         self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);
+        // After the first frame: egui has set the window theme for it.
+        #[cfg(windows)]
+        if ctx.cumulative_frame_nr() > 0 {
+            self.keep_title_bar(&ctx, _frame);
+        }
         self.focus.end_frame(&ctx);
 
         let (wait, error) = self.ws.tick(std::time::Instant::now());

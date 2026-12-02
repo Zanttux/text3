@@ -16,9 +16,16 @@
 //! - macOS: [`bookmark`] and [`open_bookmark`] keep access to files the
 //!   user chose, across restarts, inside the App Store sandbox
 //!   (security-scoped bookmarks, #79).
+//! - Windows: [`keep_title_bar_theme`] keeps the native title bar dark or
+//!   light as the user chose after system setting changes (#341).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+#[cfg(windows)]
+mod title_bar;
+#[cfg(windows)]
+pub use title_bar::keep_title_bar_theme;
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
