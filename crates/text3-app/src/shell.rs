@@ -494,7 +494,9 @@ pub struct Shell {
     floating_open: Vec<Floating>,
     ui_fonts: UiFonts,
     /// The font list's filter (#198).
-    font_pick: FontPick,
+    font_pick: PickState,
+    /// The Settings › Appearance theme list's highlighted row (#362).
+    theme_pick: PickState,
     encoding_pick: Option<EncodingPick>,
     structured: std::collections::HashSet<TabId>,
     structured_cache: HashMap<TabId, (Revision, Option<char>, Structured)>,
@@ -812,7 +814,8 @@ impl Shell {
             floating_last: None,
             floating_open: Vec::new(),
             ui_fonts: UiFonts::default(),
-            font_pick: FontPick::default(),
+            font_pick: PickState::default(),
+            theme_pick: PickState::default(),
             encoding_pick: None,
             structured: Default::default(),
             structured_cache: HashMap::new(),
@@ -1811,6 +1814,7 @@ impl Shell {
         let tab = &mut self.settings_tab;
         let filter = &mut self.shortcut_filter;
         let font_pick = &mut self.font_pick;
+        let theme_pick = &mut self.theme_pick;
         let families = self.font_families.clone();
         let scanning = self.font_rx.is_some();
         let mut scan_fonts = false;
@@ -2061,63 +2065,6 @@ impl Shell {
                                     .num_columns(2)
                                     .spacing([16.0, 10.0])
                                     .show(ui, |ui| {
-                                        ui.label(l("settings-font"));
-                                        let default_name = l("settings-font-default");
-                                        let current = s
-                                            .editor_font
-                                            .clone()
-                                            .unwrap_or_else(|| default_name.clone());
-                                        match &families {
-                                            None => {
-                                                scan_fonts = !scanning;
-                                                ui.horizontal(|ui| {
-                                                    ui.spinner();
-                                                    ui.weak(l("settings-font-loading"));
-                                                });
-                                            }
-                                            Some(list) => {
-                                                let labels = FontPickLabels {
-                                                    default: default_name,
-                                                    filter: l("settings-font-filter"),
-                                                    none: l("settings-font-none"),
-                                                    count: &|n| {
-                                                        tr(
-                                                            l10n,
-                                                            "settings-font-count",
-                                                            &[("count", (n as i64).into())],
-                                                        )
-                                                    },
-                                                };
-                                                let _ = font_picker(
-                                                    ui,
-                                                    current,
-                                                    list,
-                                                    &mut s.editor_font,
-                                                    font_pick,
-                                                    &labels,
-                                                );
-                                            }
-                                        }
-                                        ui.end_row();
-                                        ui.label("");
-                                        ui.label(
-                                            egui::RichText::new(
-                                                "fn main() { let 0O = 1lI; } // äö → ≠",
-                                            )
-                                            .font(egui::FontId::monospace(s.font_size)),
-                                        );
-                                        ui.end_row();
-                                        ui.label(l("settings-font-size"));
-                                        ui.add(
-                                            egui::DragValue::new(&mut s.font_size)
-                                                .range(
-                                                    text3_app::settings::FONT_SIZE_MIN
-                                                        ..=text3_app::settings::FONT_SIZE_MAX,
-                                                )
-                                                .speed(0.25)
-                                                .suffix(" pt"),
-                                        );
-                                        ui.end_row();
                                         ui.label(l("settings-tab-width"));
                                         ui.add(
                                             egui::DragValue::new(&mut s.tab_width).range(1..=16),
@@ -2164,94 +2111,145 @@ impl Shell {
                                     });
                             }
                             SettingsTab::Appearance => {
-                                // One Theme choice (#190): the Text³ themes,
-                                // then the bundled and the user's own. The
-                                // pane scrolls, not the list.
+                                // One grid like General and Editor (#362):
+                                // Theme, then Font, then one preview of both.
+                                // The pane scrolls, not the list.
                                 egui::ScrollArea::vertical()
                                     .id_salt("settings-appearance")
                                     .show(ui, |ui| {
-                                        ui.strong(l("settings-theme"));
-                                        ui.add_space(4.0);
-                                        for (v, id) in [
-                                            (ThemeChoice::System, "settings-theme-system"),
-                                            (ThemeChoice::Light, "settings-theme-light"),
-                                            (ThemeChoice::Dark, "settings-theme-dark"),
-                                            (
-                                                ThemeChoice::HighContrastLight,
-                                                "settings-theme-high-contrast-light",
-                                            ),
-                                            (
-                                                ThemeChoice::HighContrast,
-                                                "settings-theme-high-contrast",
-                                            ),
-                                        ] {
-                                            let r = ui.radio(
-                                                s.color_theme.is_none() && s.theme == v,
-                                                l(id),
-                                            );
-                                            if r.clicked() {
-                                                s.theme = v;
-                                                s.color_theme = None;
-                                            }
-                                            if v == ThemeChoice::System {
-                                                let detail = l("settings-theme-system-detail");
-                                                detail_text(
+                                        egui::Grid::new("settings-appearance")
+                                            .num_columns(2)
+                                            .spacing([16.0, 10.0])
+                                            .show(ui, |ui| {
+                                                let name = l("settings-theme");
+                                                ui.label(&name);
+                                                let rows = theme_rows(&theme_list, &l);
+                                                let was = match &s.color_theme {
+                                                    Some(id) => ThemePick::Color(id.clone()),
+                                                    None => ThemePick::Builtin(s.theme),
+                                                };
+                                                let current = rows
+                                                    .iter()
+                                                    .find(|r| r.value == was)
+                                                    .or_else(|| {
+                                                        let b = ThemePick::Builtin(s.theme);
+                                                        rows.iter().find(|r| r.value == b)
+                                                    })
+                                                    .map_or_else(String::new, |r| r.label.clone());
+                                                let mut chosen = was.clone();
+                                                let r = grouped_picker(
                                                     ui,
-                                                    &detail,
-                                                    theme::palette(ui.ctx()).muted,
+                                                    "settings-theme",
+                                                    &name,
+                                                    current,
+                                                    &rows,
+                                                    &mut chosen,
+                                                    theme_pick,
+                                                    None,
                                                 );
-                                                ui.ctx().accesskit_node_builder(r.id, |n| {
-                                                    n.set_description(detail);
-                                                });
-                                            }
-                                        }
-                                        ui.separator();
-                                        for t in &theme_list {
-                                            ui.horizontal(|ui| {
-                                                let sel = s.color_theme.as_deref() == Some(&t.id);
-                                                if ui.radio(sel, &t.name).clicked() {
-                                                    s.color_theme = Some(t.id.clone());
+                                                if chosen != was {
+                                                    match chosen {
+                                                        ThemePick::Builtin(v) => {
+                                                            s.theme = v;
+                                                            s.color_theme = None;
+                                                        }
+                                                        ThemePick::Color(id) => {
+                                                            s.color_theme = Some(id);
+                                                        }
+                                                    }
                                                 }
-                                                let (rect, _) = ui.allocate_exact_size(
-                                                    egui::vec2(54.0, 16.0),
-                                                    egui::Sense::hover(),
-                                                );
-                                                let p = t.palette;
-                                                let painter = ui.painter();
-                                                painter.rect_filled(rect, 3.0, p.canvas);
-                                                for (i, c) in [
-                                                    p.text,
-                                                    p.syntax.keyword,
-                                                    p.syntax.string,
-                                                    p.syntax.function,
-                                                ]
-                                                .into_iter()
-                                                .enumerate()
+                                                ui.end_row();
+                                                if s.color_theme.is_none()
+                                                    && s.theme == ThemeChoice::System
                                                 {
-                                                    let x = rect.left() + 6.0 + i as f32 * 12.0;
-                                                    painter.circle_filled(
-                                                        egui::pos2(x, rect.center().y),
-                                                        4.0,
-                                                        c,
+                                                    setting_detail_at(
+                                                        ui,
+                                                        &r,
+                                                        &l("settings-theme-system-detail"),
+                                                        0.0,
                                                     );
                                                 }
+                                                ui.label("");
+                                                ui.vertical(|ui| {
+                                                    let r =
+                                                        ui.button(l("settings-theme-open-folder"));
+                                                    let r = match &themes_dir {
+                                                        Some(d) => {
+                                                            r.on_hover_text(d.display().to_string())
+                                                        }
+                                                        None => r,
+                                                    };
+                                                    if r.clicked() {
+                                                        open_themes = true;
+                                                    }
+                                                    let warning = theme::palette(ui.ctx()).warning;
+                                                    for (file, err) in &theme_errors {
+                                                        detail_text_at(
+                                                            ui,
+                                                            &format!("{file}: {err}"),
+                                                            warning,
+                                                            0.0,
+                                                        );
+                                                    }
+                                                });
+                                                ui.end_row();
+                                                let name = l("settings-font");
+                                                ui.label(&name);
+                                                let default_name = l("settings-font-default");
+                                                let current = s
+                                                    .editor_font
+                                                    .clone()
+                                                    .unwrap_or_else(|| default_name.clone());
+                                                match &families {
+                                                    None => {
+                                                        scan_fonts = !scanning;
+                                                        ui.horizontal(|ui| {
+                                                            ui.spinner();
+                                                            ui.weak(l("settings-font-loading"));
+                                                        });
+                                                    }
+                                                    Some(list) => {
+                                                        let labels = FontPickLabels {
+                                                            name,
+                                                            default: default_name,
+                                                            filter: l("settings-font-filter"),
+                                                            none: l("settings-font-none"),
+                                                            count: &|n| {
+                                                                tr(
+                                                                    l10n,
+                                                                    "settings-font-count",
+                                                                    &[("count", (n as i64).into())],
+                                                                )
+                                                            },
+                                                        };
+                                                        font_picker(
+                                                            ui,
+                                                            current,
+                                                            list,
+                                                            &mut s.editor_font,
+                                                            font_pick,
+                                                            &labels,
+                                                        );
+                                                    }
+                                                }
+                                                ui.end_row();
+                                                let name = l("settings-font-size");
+                                                ui.label(&name);
+                                                ui.add(
+                                                    egui::DragValue::new(&mut s.font_size)
+                                                        .range(
+                                                            text3_app::settings::FONT_SIZE_MIN
+                                                                ..=text3_app::settings::FONT_SIZE_MAX,
+                                                        )
+                                                        .speed(0.25)
+                                                        .suffix(" pt"),
+                                                )
+                                                .accessible_name(name);
+                                                ui.end_row();
+                                                ui.label("");
+                                                font_preview(ui, s.font_size);
+                                                ui.end_row();
                                             });
-                                        }
-                                        ui.add_space(8.0);
-                                        let r = ui.button(l("settings-theme-open-folder"));
-                                        let r = match &themes_dir {
-                                            Some(d) => r.on_hover_text(d.display().to_string()),
-                                            None => r,
-                                        };
-                                        if r.clicked() {
-                                            open_themes = true;
-                                        }
-                                        for (file, err) in &theme_errors {
-                                            ui.colored_label(
-                                                theme::palette(ui.ctx()).warning,
-                                                format!("{file}: {err}"),
-                                            );
-                                        }
                                     });
                             }
                             SettingsTab::Shortcuts => {
@@ -9939,15 +9937,6 @@ mod floating_tests {
     }
 }
 
-/// Muted explanation text indented to a check box's or radio button's
-/// text, wrapped at 440 px. Laid out top-down so that every wrapped line
-/// counts toward the row's height and pushes the next row down (#318); a
-/// horizontal row centred the text on one line's height instead.
-fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
-    detail_text_at(ui, text, color, indent);
-}
-
 /// The width of the Settings section list (#361): the widest name plus
 /// the 8 px padding on both sides, between 140 and 200 px.
 fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f32 {
@@ -10037,7 +10026,10 @@ fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> 
     r
 }
 
-/// [`detail_text`] with its own indent (0 under a combo box).
+/// Explanation text indented by `indent` (a check box's text, or 0 under a
+/// combo box), wrapped at 440 px. Laid out top-down so that every wrapped
+/// line counts toward the row's height and pushes the next row down
+/// (#318); a horizontal row centred the text on one line's height instead.
 fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f32) {
     egui::Frame::NONE
         .inner_margin(egui::Margin {
@@ -10470,6 +10462,153 @@ mod settings_tests {
         }
     }
 
+    /// Settings › Appearance (#362): Theme, Font and Font size are found by
+    /// their names in that focus order after the section tabs, Match
+    /// system's explanation is the Theme picker's description, and Dark
+    /// is chosen with Down and Return; browsing alone changes nothing.
+    #[test]
+    fn appearance_controls_are_named_and_keyboard_usable() {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Appearance;
+        shell.font_families = Some(text3_app::fonts::FontList {
+            recommended: vec!["Menlo".into()],
+            others: Vec::new(),
+        });
+        let run = |shell: &mut Shell, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                shell.settings_window(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        let find = |u: &egui::accesskit::TreeUpdate, label: &str| {
+            u.nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(id, n)| (*id, n.clone()))
+        };
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run(&mut shell, Vec::new());
+        let update = run(&mut shell, Vec::new());
+        let theme_l = shell.t("settings-theme", &[]);
+        let names = [
+            theme_l.clone(),
+            shell.t("settings-theme-open-folder", &[]),
+            shell.t("settings-font", &[]),
+            shell.t("settings-font-size", &[]),
+        ];
+        let ids: Vec<_> = names
+            .iter()
+            .map(|n| find(&update, n).unwrap_or_else(|| panic!("{n} by its name")))
+            .collect();
+        assert_eq!(ids[0].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(ids[2].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(
+            ids[0].1.description(),
+            Some(shell.t("settings-theme-system-detail", &[]).as_str())
+        );
+        // Tab order: the selected section tab, Theme, Open Themes Folder,
+        // Font, Font size.
+        shell.settings_focus = true;
+        run(&mut shell, Vec::new());
+        for (n, (id, _)) in names.iter().zip(&ids) {
+            let update = run(&mut shell, vec![key(egui::Key::Tab)]);
+            assert_eq!(update.focus, *id, "Tab reaches {n} next");
+        }
+        // Open the Theme list as a screen reader would, browse, then pick.
+        let click = vec![egui::Event::AccessKitActionRequest(ActionRequest {
+            action: Action::Click,
+            target_tree: TreeId::ROOT,
+            target_node: ids[0].0,
+            data: None,
+        })];
+        run(&mut shell, click);
+        run(&mut shell, Vec::new());
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        run(&mut shell, vec![key(egui::Key::ArrowDown)]);
+        assert_eq!(shell.settings.theme, ThemeChoice::System, "browsing");
+        run(&mut shell, vec![key(egui::Key::Enter)]);
+        run(&mut shell, Vec::new());
+        assert_eq!(shell.settings.theme, ThemeChoice::Dark);
+        assert_eq!(shell.settings.color_theme, None);
+        let update = run(&mut shell, Vec::new());
+        let (_, node) = find(&update, &theme_l).unwrap();
+        assert_eq!(node.description(), None, "the detail is Match system's");
+        assert_eq!(
+            node.value(),
+            Some(shell.t("settings-theme-dark", &[]).as_str())
+        );
+    }
+
+    /// The Theme list has three groups (#362): the Text³ themes (Match
+    /// system without a swatch), the bundled themes, then the user's own.
+    #[test]
+    fn theme_rows_are_grouped() {
+        let (themes, _) = crate::themes::all(None);
+        let mut with_user = themes.clone();
+        with_user.push(crate::themes::ThemeEntry {
+            id: "user:mine".into(),
+            name: "Mine".into(),
+            palette: &theme::DARK,
+        });
+        let rows = theme_rows(&with_user, &|id: &str| id.to_owned());
+        assert_eq!(rows.len(), 5 + themes.len() + 1);
+        assert_eq!(rows[0].value, ThemePick::Builtin(ThemeChoice::System));
+        assert!(rows[0].swatch.is_none());
+        assert!(rows[1..].iter().all(|r| r.swatch.is_some()));
+        let groups: Vec<u8> = rows.iter().map(|r| r.group).collect();
+        assert!(groups.is_sorted(), "groups follow each other: {groups:?}");
+        assert_eq!(groups[4..7], [0, 1, 1]);
+        assert_eq!(rows.last().unwrap().group, 2);
+    }
+
+    /// The preview is cut at its frame, so 40 pt does not widen Settings
+    /// (#362).
+    #[test]
+    fn large_font_preview_does_not_widen_the_page() {
+        let width = |size: f32| {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = shell();
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Appearance;
+            shell.settings.font_size = size;
+            for _ in 0..3 {
+                frame(&ctx, &mut shell, None);
+            }
+            let update = frame(&ctx, &mut shell, None);
+            // The right edge of everything drawn.
+            update
+                .nodes
+                .iter()
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max)
+        };
+        let normal = width(13.0);
+        let large = width(text3_app::settings::FONT_SIZE_MAX);
+        assert!(normal > 0.0 && large <= normal + 0.5, "{large} > {normal}");
+    }
+
     /// "Match system" follows the system's contrast setting (#190, #246).
     #[test]
     fn match_system_follows_system_contrast() {
@@ -10542,9 +10681,9 @@ mod ui_font_tests {
     }
 }
 
-/// The editor font list's filter and highlighted row (#198).
+/// A grouped picker's filter and highlighted row (#198, #362).
 #[derive(Debug, Default)]
-struct FontPick {
+struct PickState {
     query: String,
     highlight: usize,
     /// The list was open last frame (a new opening resets the filter).
@@ -10552,6 +10691,8 @@ struct FontPick {
 }
 
 struct FontPickLabels<'a> {
+    /// The drop-down's accessible name ("Font").
+    name: String,
     default: String,
     filter: String,
     none: String,
@@ -10570,27 +10711,183 @@ fn font_matches(name: &str, query: &str) -> bool {
     norm(name).contains(&norm(query))
 }
 
-/// Settings › Editor › Font (#198): a drop-down whose list starts with a
-/// filter field. Typing keeps the matching fonts in list order (Default,
-/// recommended, others); Up/Down move the highlight, Return picks it,
-/// Escape closes the list only.
+/// What the Theme picker chooses (#190, #362): a Text³ theme, or a
+/// colour theme that overrides it.
+#[derive(Debug, Clone, PartialEq)]
+enum ThemePick {
+    Builtin(ThemeChoice),
+    Color(String),
+}
+
+/// The Theme picker's rows: the Text³ themes, the bundled themes in
+/// THEMES.md order, then the user's own, each group after a separator.
+fn theme_rows(
+    themes: &[crate::themes::ThemeEntry],
+    l: &dyn Fn(&str) -> String,
+) -> Vec<PickRow<ThemePick>> {
+    let builtin: [(ThemeChoice, &str, Option<&'static theme::Palette>); 5] = [
+        (ThemeChoice::System, "settings-theme-system", None),
+        (
+            ThemeChoice::Light,
+            "settings-theme-light",
+            Some(&theme::LIGHT),
+        ),
+        (ThemeChoice::Dark, "settings-theme-dark", Some(&theme::DARK)),
+        (
+            ThemeChoice::HighContrastLight,
+            "settings-theme-high-contrast-light",
+            Some(&theme::LIGHT_HIGH_CONTRAST),
+        ),
+        (
+            ThemeChoice::HighContrast,
+            "settings-theme-high-contrast",
+            Some(&theme::HIGH_CONTRAST),
+        ),
+    ];
+    let mut rows: Vec<PickRow<ThemePick>> = builtin
+        .into_iter()
+        .map(|(v, id, swatch)| PickRow {
+            value: ThemePick::Builtin(v),
+            label: l(id),
+            group: 0,
+            swatch,
+        })
+        .collect();
+    rows.extend(themes.iter().map(|t| PickRow {
+        value: ThemePick::Color(t.id.clone()),
+        label: t.name.clone(),
+        group: if t.id.starts_with("user:") { 2 } else { 1 },
+        swatch: Some(t.palette),
+    }));
+    rows
+}
+
+/// Settings › Appearance's one preview (#362): a line of code in the
+/// chosen font and size, in the chosen theme's colours (Settings apply
+/// the theme live), cut at the frame's width so a large size does not
+/// widen the page. Not a Tab stop.
+fn font_preview(ui: &mut egui::Ui, size: f32) {
+    let p = theme::palette(ui.ctx());
+    let font = egui::FontId::monospace(size);
+    let x = &p.syntax;
+    let mut job = egui::text::LayoutJob::default();
+    for (t, c) in [
+        ("fn", x.keyword),
+        (" ", p.text),
+        ("main", x.function),
+        ("() { ", p.text),
+        ("let", x.keyword),
+        (" 0O = ", p.text),
+        ("1", x.number),
+        ("lI; } ", p.text),
+        ("// äö → ≠", x.comment),
+    ] {
+        job.append(t, 0.0, egui::TextFormat::simple(font.clone(), c));
+    }
+    egui::Frame::new()
+        .fill(p.canvas)
+        .stroke(egui::Stroke::new(
+            if p.high_contrast { 2.0 } else { 1.0 },
+            p.control,
+        ))
+        .inner_margin(8)
+        .corner_radius(ui.visuals().widgets.inactive.corner_radius)
+        .show(ui, |ui| {
+            let w = ui.available_width();
+            ui.set_width(w);
+            job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+            let galley = ui.fonts_mut(|f| f.layout_job(job));
+            let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+            ui.painter().galley(rect.min, galley, p.text);
+        });
+}
+
+/// One row of a [`grouped_picker`].
+struct PickRow<V> {
+    value: V,
+    label: String,
+    /// Rows of one group follow each other; a separator divides groups.
+    group: u8,
+    /// A colour sample drawn right of the name (themes).
+    swatch: Option<&'static theme::Palette>,
+}
+
+/// A theme's colours as a 54×16 sample: its canvas with text, keyword,
+/// string and function dots, edged in the current `control` colour so a
+/// light sample shows on a light list. Decorative: no AccessKit node.
+fn theme_swatch(ui: &egui::Ui, rect: egui::Rect, p: &theme::Palette) {
+    let painter = ui.painter();
+    painter.rect_filled(rect, 3.0, p.canvas);
+    painter.rect_stroke(
+        rect,
+        3.0,
+        egui::Stroke::new(1.0, theme::palette(ui.ctx()).control),
+        egui::StrokeKind::Inside,
+    );
+    for (i, c) in [p.text, p.syntax.keyword, p.syntax.string, p.syntax.function]
+        .into_iter()
+        .enumerate()
+    {
+        let x = rect.left() + 6.0 + i as f32 * 12.0;
+        painter.circle_filled(egui::pos2(x, rect.center().y), 4.0, c);
+    }
+}
+
+/// Settings › Appearance › Font (#198, #362): the font rows (Default,
+/// recommended, others) in a [`grouped_picker`] with a filter field.
 fn font_picker(
     ui: &mut egui::Ui,
     current: String,
     list: &text3_app::fonts::FontList,
     chosen: &mut Option<String>,
-    pick: &mut FontPick,
+    pick: &mut PickState,
     labels: &FontPickLabels<'_>,
 ) -> egui::Response {
-    // Rows: (value, label, group); group 0 Default, 1 recommended, 2 others.
-    let mut rows: Vec<(Option<String>, String, u8)> = vec![(None, labels.default.clone(), 0)];
+    let row = |value: Option<String>, label: String, group| PickRow {
+        value,
+        label,
+        group,
+        swatch: None,
+    };
+    let mut rows = vec![row(None, labels.default.clone(), 0)];
     rows.extend(
         list.recommended
             .iter()
-            .map(|f| (Some(f.clone()), f.clone(), 1)),
+            .map(|f| row(Some(f.clone()), f.clone(), 0)),
     );
-    rows.extend(list.others.iter().map(|f| (Some(f.clone()), f.clone(), 2)));
-    let r = egui::ComboBox::from_id_salt("settings-font")
+    rows.extend(
+        list.others
+            .iter()
+            .map(|f| row(Some(f.clone()), f.clone(), 1)),
+    );
+    grouped_picker(
+        ui,
+        "settings-font",
+        &labels.name,
+        current,
+        &rows,
+        chosen,
+        pick,
+        Some(labels),
+    )
+}
+
+/// A drop-down of grouped rows (#198, #362), optionally starting with a
+/// filter field. Typing keeps the matching rows in order; Up/Down move the
+/// highlight, Return or a click picks it (so browsing does not apply
+/// each row), Escape closes the list only. The drop-down is named `name`.
+#[allow(clippy::too_many_arguments)]
+fn grouped_picker<V: PartialEq + Clone>(
+    ui: &mut egui::Ui,
+    id_salt: &str,
+    name: &str,
+    current: String,
+    rows: &[PickRow<V>],
+    chosen: &mut V,
+    pick: &mut PickState,
+    filter: Option<&FontPickLabels<'_>>,
+) -> egui::Response {
+    let r = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(current)
         .width(240.0)
         .height(320.0)
@@ -10598,34 +10895,39 @@ fn font_picker(
             let opened = !pick.open;
             if opened {
                 pick.query.clear();
-                pick.highlight = rows.iter().position(|r| r.0 == *chosen).unwrap_or(0);
+                pick.highlight = rows.iter().position(|r| r.value == *chosen).unwrap_or(0);
             }
             // Escape closes the list and goes no further (not Settings).
             if ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
                 ui.close();
                 return;
             }
-            let field = ui.add(
-                egui::TextEdit::singleline(&mut pick.query)
-                    .hint_text(labels.filter.as_str())
-                    .desired_width(f32::INFINITY),
-            );
-            if opened {
-                field.request_focus();
-            }
-            let shown: Vec<usize> = (0..rows.len())
-                .filter(|&i| font_matches(&rows[i].1, &pick.query))
-                .collect();
-            // Named, with the number of matches as its description.
-            let count = (labels.count)(shown.len());
-            let name = labels.filter.clone();
-            ui.ctx().accesskit_node_builder(field.id, |n| {
-                n.set_label(name);
-                n.set_description(count);
+            let field = filter.map(|labels| {
+                let field = ui.add(
+                    egui::TextEdit::singleline(&mut pick.query)
+                        .hint_text(labels.filter.as_str())
+                        .desired_width(f32::INFINITY),
+                );
+                if opened {
+                    field.request_focus();
+                }
+                field
             });
+            let shown: Vec<usize> = (0..rows.len())
+                .filter(|&i| font_matches(&rows[i].label, &pick.query))
+                .collect();
+            if let (Some(field), Some(labels)) = (&field, filter) {
+                // Named, with the number of matches as its description.
+                let count = (labels.count)(shown.len());
+                let name = labels.filter.clone();
+                ui.ctx().accesskit_node_builder(field.id, |n| {
+                    n.set_label(name);
+                    n.set_description(count);
+                });
+            }
             // The highlight is a position in `shown`.
             let mut at = shown.iter().position(|&i| i == pick.highlight);
-            if field.changed() || at.is_none() {
+            if field.as_ref().is_some_and(egui::Response::changed) || at.is_none() {
                 at = (!shown.is_empty()).then_some(0);
             }
             let (down, up, enter) = ui.input_mut(|i| {
@@ -10647,38 +10949,70 @@ fn font_picker(
                     scroll = true;
                 }
             }
-            if down || up || enter {
+            if let Some(field) = &field
+                && (down || up || enter)
+            {
                 field.request_focus();
             }
             pick.highlight = at.map_or(usize::MAX, |a| shown[a]);
             if enter && let Some(a) = at {
-                *chosen = rows[shown[a]].0.clone();
+                *chosen = rows[shown[a]].value.clone();
                 ui.close();
                 return;
             }
-            if shown.is_empty() {
+            if shown.is_empty()
+                && let Some(labels) = filter
+            {
                 let p = theme::palette(ui.ctx());
                 ui.colored_label(p.muted, &labels.none);
             }
             let mut last_group = None;
             for (k, &i) in shown.iter().enumerate() {
-                let (value, label, group) = &rows[i];
-                if last_group.is_some_and(|g| g != *group && *group == 2) {
+                let row = &rows[i];
+                if last_group.is_some_and(|g| g != row.group) {
                     ui.separator();
                 }
-                last_group = Some(*group);
-                let r = ui.selectable_label(at == Some(k), label);
-                if scroll && at == Some(k) {
+                last_group = Some(row.group);
+                let selected = at == Some(k);
+                let r = match row.swatch {
+                    None => ui.selectable_label(selected, &row.label),
+                    Some(p) => {
+                        let swatch = egui::Atom::paint(egui::vec2(54.0, 16.0), move |ui, a| {
+                            theme_swatch(ui, a.rect, p);
+                        });
+                        ui.add(egui::Button::selectable(
+                            selected,
+                            (row.label.as_str(), egui::Atom::grow(), swatch),
+                        ))
+                    }
+                };
+                if scroll && selected {
                     r.scroll_to_me(Some(egui::Align::Center));
                 }
                 if r.clicked() {
-                    *chosen = value.clone();
+                    *chosen = row.value.clone();
                     ui.close();
                 }
             }
         });
     pick.open = r.inner.is_some();
-    r.response
+    let r = r.response;
+    if pick.open && filter.is_none() && r.has_focus() {
+        // No filter field to hold the focus: the arrows move the
+        // highlight, not the focus to the next control.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                r.id,
+                egui::EventFilter {
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+    }
+    let name = name.to_owned();
+    ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));
+    r
 }
 
 #[cfg(test)]
@@ -10704,9 +11038,10 @@ mod font_pick_tests {
             others: vec!["Menlo".into()],
         };
         let mut chosen: Option<String> = None;
-        let mut pick = FontPick::default();
+        let mut pick = PickState::default();
         let count = |n: usize| format!("{n} fonts");
         let labels = FontPickLabels {
+            name: "Font".into(),
             default: "Built-in monospace".into(),
             filter: "Filter fonts".into(),
             none: "No matching fonts".into(),
@@ -10716,7 +11051,7 @@ mod font_pick_tests {
         let mut last = None;
         let step = |events: Vec<egui::Event>,
                     chosen: &mut Option<String>,
-                    pick: &mut FontPick,
+                    pick: &mut PickState,
                     rect: &mut egui::Rect| {
             let input = egui::RawInput {
                 events,
