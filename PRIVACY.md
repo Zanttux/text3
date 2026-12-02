@@ -20,7 +20,10 @@ unchanged. Nothing is sent anywhere; delete the old folders yourself once
 you no longer need the earlier version.
 
 Update checks: Text³ contacts the network only when you choose "Check
-for Updates" or turn on "Check for updates once a day" in Settings (off by
-default). It then sends one HTTPS request to api.github.com for the latest
-Text³ release, identifying itself as `Text3/<version>`; nothing about you
-or your files is sent. GitHub's own privacy policy applies to that request. GitHub and sponsor platforms have their own privacy policies. This is a design commitment, not a claim about unimplemented software.
+for Updates", or choose Stable releases or Nightly builds under "Check for
+updates" in Settings › General (Off by default; on first start you are
+asked once, with the box unticked). It then sends one HTTPS request to
+api.github.com, at most once a day for the automatic check: for the
+newest Text³ release, or with Nightly builds for the `nightly` build,
+identifying itself as `Text3/<version>`; nothing about you or your files
+is sent. Text³ does not download or install anything by itself. GitHub's own privacy policy applies to that request. GitHub and sponsor platforms have their own privacy policies. This is a design commitment, not a claim about unimplemented software.

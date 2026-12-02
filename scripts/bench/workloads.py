@@ -148,7 +148,7 @@ def fresh_profile(path):
     # Settings format: crates/text3-app/src/settings.rs. No first-start
     # offer and no update check over the network.
     (path / "config" / "settings").write_text(
-        "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\n"
+        "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\n"
         + "".join(f"{kv}\n" for kv in EXTRA_SETTINGS)
     )
 

@@ -205,7 +205,7 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             f"text3-settings 1\nfont_size={font}\ntab_width=4\ninsert_spaces=true\n"
             f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
             "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
-            "show_counts=false\ndefault_apps_asked=true\n"
+            "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
         )
         if sess:
             (tmp / "state/session").write_text(sess)
