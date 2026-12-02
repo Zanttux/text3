@@ -484,6 +484,10 @@ pub struct Shell {
     /// dark, and whether Text³ follows the system.
     #[cfg(windows)]
     title_bar_dark: Option<(bool, bool)>,
+    /// The caption still has to be repainted once the window is shown
+    /// (#341, [`text3_platform::repaint_caption`]).
+    #[cfg(windows)]
+    caption_pending: bool,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -788,6 +792,8 @@ impl Shell {
             applied_theme: None,
             #[cfg(windows)]
             title_bar_dark: None,
+            #[cfg(windows)]
+            caption_pending: true,
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
             themes: (Vec::new(), Vec::new()),
@@ -1572,7 +1578,9 @@ impl Shell {
     /// (#341), also under "Match system": winit sets it back to the
     /// system's app mode on every system setting change, and its idea of
     /// that mode need not be the theme egui resolved. Does nothing unless
-    /// the drawn theme changed.
+    /// the drawn theme changed, apart from repainting the caption twice
+    /// once the window is shown (which should bring back caption buttons
+    /// missing at start on some PCs).
     #[cfg(windows)]
     fn keep_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
@@ -1580,7 +1588,7 @@ impl Shell {
             theme::title_bar_dark(ctx),
             ctx.options(|o| o.theme_preference) == egui::ThemePreference::System,
         );
-        if self.title_bar_dark == Some(want) {
+        if self.title_bar_dark == Some(want) && !self.caption_pending {
             return;
         }
         let Ok(handle) = frame.window_handle() else {
@@ -1589,14 +1597,26 @@ impl Shell {
         let RawWindowHandle::Win32(h) = handle.as_raw() else {
             return;
         };
-        if self.title_bar_dark.is_none()
-            && let Some(path) =
-                theme::title_bar_report_path(text3_app::migrate::var("DEBUG_TITLEBAR").as_deref())
-        {
-            self.debug_title_bar(ctx, frame, path);
+        let hwnd = h.hwnd.get();
+        if self.title_bar_dark != Some(want) {
+            if self.title_bar_dark.is_none()
+                && let Some(path) = theme::title_bar_report_path(
+                    text3_app::migrate::var("DEBUG_TITLEBAR").as_deref(),
+                )
+            {
+                self.debug_title_bar(ctx, frame, path);
+            }
+            text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
+            self.title_bar_dark = Some(want);
         }
-        text3_platform::keep_title_bar_theme(h.hwnd.get(), want.0, want.1);
-        self.title_bar_dark = Some(want);
+        if self.caption_pending {
+            match text3_platform::repaint_caption(hwnd, std::time::Instant::now()) {
+                // Showing or restoring the window brings the next frame.
+                text3_platform::CaptionRepaint::Hidden => {}
+                text3_platform::CaptionRepaint::More(wait) => ctx.request_repaint_after(wait),
+                text3_platform::CaptionRepaint::Done => self.caption_pending = false,
+            }
+        }
     }
 
     /// Start the title bar report (#341, `TEXT3_DEBUG_TITLEBAR=1`).
@@ -1615,9 +1635,10 @@ impl Shell {
             None => "glow (OpenGL)".to_owned(),
         };
         let note = format!(
-            "Text³ {}, renderer {renderer}, theme {:?}, preference {:?}, system theme {:?}",
+            "Text³ {}, renderer {renderer}, theme {:?}, colour theme {:?}, preference {:?}, system theme {:?}",
             env!("CARGO_PKG_VERSION"),
             self.settings.theme,
+            self.settings.color_theme,
             ctx.options(|o| o.theme_preference),
             ctx.system_theme(),
         );
