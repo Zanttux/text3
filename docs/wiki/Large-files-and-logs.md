@@ -2,9 +2,9 @@
 
 ## The log viewer
 
-The log viewer shows a file without loading all of it into memory, so
-it opens files of any size quickly. It is read-only: it never changes
-the file.
+The log viewer reads a file from disk as you scroll, without loading
+all of it into memory, so it can open files of any size. It is
+read-only: it never changes the file.
 
 - **File › Open in Log Viewer…** opens any file there.
 - Files of 256 MB or more open in the log viewer automatically, and
@@ -40,4 +40,4 @@ Some features have their own size limits:
 | CSV grid | The first 200,000 rows are shown |
 
 To see a large file that is not a log, you can still use the log viewer:
-it is read-only, but opens quickly.
+it is read-only, but does not load the whole file into memory.

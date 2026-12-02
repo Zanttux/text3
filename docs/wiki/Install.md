@@ -1,7 +1,10 @@
 # Install
 
-Text³ is in early development (pre-alpha). Every build is free, with
-every feature included.
+Text³ is in early development (pre-alpha). The downloads here are free,
+with every feature included.
+
+This wiki describes the latest nightly build. A release may not have
+everything described here yet.
 
 ## Nightly builds and releases
 
@@ -29,7 +32,8 @@ The version number is part of each file name (shown here as `…`).
 | Linux (x86-64) | `text3_…_amd64.deb` | `text3-…-linux-x86_64-portable.tar.gz` |
 
 Other systems, such as Intel Macs, Windows on ARM and 64-bit ARM
-Linux, have no download yet; you can [[build Text³ from source|Build-from-source]].
+Linux, have no download yet; you can
+[[build Text³ from source|Build-from-source]].
 
 ## Windows
 

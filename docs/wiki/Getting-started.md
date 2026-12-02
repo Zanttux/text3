@@ -21,7 +21,8 @@ unchanged.
   before. Type a few letters to filter.
 - **Edit › Go to Anything…** (Ctrl+P) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
-  with `:` for a line (`:120`), `@` for a symbol such as a function, or `#` for text in the current file.
+  with `:` for a line (`:120`), `@` for a symbol such as a function,
+  or `#` for text in the current file.
 - **File › Open Folder…** shows a folder in the sidebar
   (**View › Folder Sidebar**, Ctrl+Shift+B).
 - From a terminal: `text3 FILE…`. `text3 --help` lists all options.

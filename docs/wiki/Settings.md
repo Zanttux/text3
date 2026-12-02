@@ -63,10 +63,12 @@ together.
 
 The paths are **Settings › Appearance › Theme**,
 **Settings › Appearance › Open Themes Folder**,
-**Settings › Appearance › Font** and **Settings › Appearance › Font size**.
+**Settings › Appearance › Font** and
+**Settings › Appearance › Font size**.
 
 Match system follows your system's light, dark and high-contrast
-settings. **View › Zoom › Zoom In** and **View › Zoom › Zoom Out** change
+settings. **View › Zoom › Zoom In** and
+**View › Zoom › Zoom Out** change
 the font size by one point, and **View › Zoom › Actual Size** sets it
 back to 14 pt.
 

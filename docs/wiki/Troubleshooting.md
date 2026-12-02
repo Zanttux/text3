@@ -70,7 +70,7 @@ The report contains Text³'s version and renderer, your Windows version
 and colour settings, the graphics files Text³ has loaded, your theme
 choice and what Windows reported about the window at each step. It
 contains no text from your files. Only the value `1` turns the report
-on.
+on; spaces around it are ignored.
 
 ## Logs and error messages
 
@@ -125,7 +125,8 @@ The Windows downloads are not signed yet. Choose **More info**, then
 Open an issue on [GitHub](https://github.com/Zanttux/text3/issues/new/choose).
 Please include:
 
-- The version: **Help › About Text³** (on macOS, **Text³ › About Text³**),
+- The version: **Help › About Text³** (on macOS,
+  **Text³ › About Text³**),
   or `text3 --version`.
 - Your operating system and its version.
 - What you did, what you expected and what happened.

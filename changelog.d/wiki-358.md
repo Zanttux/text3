@@ -4,7 +4,7 @@
   example), languages, Markdown, large files and logs, comparison and
   data files, spell check, troubleshooting, building from source,
   contributing and translating, and an FAQ. The pages are written in
-  `docs/wiki` and published to the GitHub wiki.
+  `docs/wiki`, and the GitHub wiki is updated from there.
 
 ## Status
 - #358 wiki content (2026-12-02): 15 pages plus `_Sidebar.md` and
@@ -17,11 +17,11 @@
   `Settings › Section › Setting` paths must exist (menu tree, settings
   sections, `settings-*` labels that shell.rs uses); `[[links]]` must
   resolve and every page be in the sidebar; no previous name (D32).
-  `themes::COLOUR_KEYS` and `themes::slot` replace the parser's match
-  (same behaviour); tests load `docs/wiki/examples/harbour-night.theme`
+  `themes::slot` replaces the parser's match (same behaviour), and the
+  test-only `COLOUR_KEYS` lists its keys; tests load `docs/wiki/examples/harbour-night.theme`
   with the real parser and the themes folder, check the contrast rules
   the page recommends, that the page shows the file unchanged, that its
   key table equals `COLOUR_KEYS`, and that every `ini` snippet parses.
   Not checked: which section a setting sits in (moves between sections
-  pass as long as the label exists). The PM publishes the pages to
-  text3.wiki.git after merge.
+  pass as long as the label exists), and prose outside bold paths and
+  the shortcut tables. The PM copies the pages to text3.wiki.git.

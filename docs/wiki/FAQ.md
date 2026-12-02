@@ -18,8 +18,8 @@ privacy policy is in
 ## Which systems does Text³ run on?
 
 Windows 10 and 11 (x64), macOS 11 or later on Apple Silicon, and Linux
-on x86-64. See [[Install]]. Text³ is tested by hand on macOS; the
-Windows and Linux builds are built and tested automatically.
+on x86-64. See [[Install]]. Every change is built and tested
+automatically on all three.
 
 ## Why not VS Code, Notepad++, Sublime Text or Zed?
 
@@ -30,18 +30,21 @@ for people who want something different:
   with an extension platform. Text³ is a native file editor: you open a
   file and edit it. In our measurements on a Mac, Text³ showed its
   window in about a third of the time VS Code took and used about a
-  seventh of its memory with a 100 MB file open. The method and all
-  numbers are in
+  seventh of its memory with a 100 MB file open. VS Code was faster in
+  other tests: typing (19 ms against 22 ms from key press to screen)
+  and Page Down in a 10 MB file (7.4 ms against 20 ms). The method and
+  all numbers are in
   [docs/PERFORMANCE.md](https://github.com/Zanttux/text3/blob/main/docs/PERFORMANCE.md).
-- **Notepad++** runs only on Windows. Text³ runs on Windows, macOS and
-  Linux, has a Notepad++ shortcut preset, and can import your Notepad++
-  shortcuts (see [[Keyboard shortcuts]]).
+- **Notepad++** runs only on Windows
+  ([notepad-plus-plus.org](https://notepad-plus-plus.org)). Text³ runs
+  on Windows, macOS and Linux, has a Notepad++ shortcut preset, and can
+  import your Notepad++ shortcuts (see [[Keyboard shortcuts]]).
 - **Sublime Text** is closed source and needs a paid licence for
-  continued use. Text³ is open source and free, with every feature
-  included.
+  continued use ([sublimetext.com/buy](https://www.sublimetext.com/buy)).
+  Text³ is open source and free, with every feature included.
 - **Zed** is built for working on code projects, with built-in AI and
-  collaboration features. Text³ is file-first, has no built-in AI
-  features, and never needs an account.
+  collaboration features ([zed.dev](https://zed.dev)). Text³ is
+  file-first, has no built-in AI features and has no accounts at all.
 
 What Text³ adds for everyday files: Markdown preview with diagrams, a
 log viewer for files of any size, tree and grid views for JSON, XML,
@@ -71,11 +74,19 @@ played by a separate Claude agent:
 
 Every change is a public pull request on GitHub. Before it is merged it
 must pass the automated tests on Windows, macOS and Linux, and changes
-beyond small fixes get a review from the separate reviewer agent.
-Under the project's
-[AI policy](https://github.com/Zanttux/text3/blob/main/AI_POLICY.md),
-the founder reviews architecture, tests, security and releases. Text³ discloses AI involvement openly, in the
-README and in **Help › About Text³**.
+beyond small fixes get a review from the separate reviewer agent. The
+project manager agent merges routine changes once the tests and the
+reviewer agent pass.
+
+The founder sets the direction, decides the questions reserved for
+the owner, and approves signed and app store releases. Nightly builds
+and pre-releases are published automatically by the build system. The
+rules are in
+[AI_POLICY.md](https://github.com/Zanttux/text3/blob/main/AI_POLICY.md)
+and
+[docs/AUTONOMY.md](https://github.com/Zanttux/text3/blob/main/docs/AUTONOMY.md).
+Text³ discloses AI involvement openly, in the README and in
+**Help › About Text³**.
 
 Human contributions are welcome and go through the same review (see
 [[Contributing and translating]]).

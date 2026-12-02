@@ -121,6 +121,9 @@ The same shortcut starts and stops recording.
 
 ## Notepad++ preset
 
+Text³ is not affiliated with Notepad++. The preset only offers
+familiar shortcuts.
+
 Choose **Settings › Keyboard shortcuts › Preset** and then Notepad++.
 The preset changes only these commands; all others keep the shortcuts
 above. "—" means the command has no shortcut in the preset (Ctrl+D

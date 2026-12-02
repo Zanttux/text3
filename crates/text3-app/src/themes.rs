@@ -9,8 +9,8 @@
 //! Notepad++'s default colours (no Notepad++ files are used).
 //!
 //! User theme format, one `key = value` per line (`#` starts a comment):
-//! `name`, `dark` (true/false), and colours as `#RRGGBB` for the keys in
-//! [`COLOUR_KEYS`]. Missing colours come from the Text³ light or dark
+//! `name`, `dark` (true/false), and colours as `#RRGGBB` for the keys
+//! [`slot`] accepts. Missing colours come from the Text³ light or dark
 //! theme. The wiki page docs/wiki/Make-your-own-theme.md documents the
 //! format; tests check its key table and example against this parser.
 
@@ -202,8 +202,10 @@ pub const BUNDLED: [(&str, &str, &Palette); 8] = [
     ("tomorrow-night", "Tomorrow Night", &TOMORROW_NIGHT),
 ];
 
-/// Every colour key a user theme may set, in the order the wiki lists them.
-pub const COLOUR_KEYS: [&str; 18] = [
+/// Every colour key [`slot`] accepts, in the order the wiki lists them
+/// (the tests check this list against the parser and the wiki page).
+#[cfg(test)]
+const COLOUR_KEYS: [&str; 18] = [
     "canvas",
     "surface",
     "text",
@@ -288,9 +290,6 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
     let mut p = if dark { DARK } else { LIGHT };
     let colours_set: Vec<String> = colours.iter().map(|(k, _)| k.clone()).collect();
     for (k, c) in colours {
-        if !COLOUR_KEYS.contains(&k.as_str()) {
-            return Err(format!("unknown key {k}"));
-        }
         let Some(slot) = slot(&mut p, &k) else {
             return Err(format!("unknown key {k}"));
         };

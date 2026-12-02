@@ -52,8 +52,9 @@ for the Windows installer. Please open an issue first.
 
 The wiki pages are written in the repository, in `docs/wiki`, and
 changed through pull requests like the code. Editing on the wiki itself
-is limited to the maintainers. The tests check that shortcuts, menu paths, settings
-and theme examples on these pages match the application.
+is restricted to collaborators. The tests check that shortcuts, menu
+paths, settings and theme examples on these pages match the
+application.
 
 ## Contribute code
 
