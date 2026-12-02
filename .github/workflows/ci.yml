@@ -140,6 +140,9 @@ jobs:
         run: python3 scripts/check-secrets.py
       - name: Change fragments are well-formed
         run: python3 scripts/collate-changes.py --check
+      # The installer's icon settings and the .ico they name (#313).
+      - name: Windows icon check
+        run: python3 scripts/check-windows-icon.py
       # Mac App Store listing texts: every language, every file, within
       # App Store Connect's limits (#225, docs/APP_STORE.md).
       - name: store metadata check
