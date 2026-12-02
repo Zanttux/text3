@@ -1,13 +1,20 @@
-//! Default apps window (#164): offered once on first start and from
-//! Settings › General. The platform work is in [`text3_app::defaults`].
+//! The Set Up Text³ window: offered once on first start (#164, #295) and,
+//! for the default apps alone, from Settings › General. On first start it
+//! also asks, with one unticked check box, whether to check for updates
+//! once a day. The platform work is in [`text3_app::defaults`].
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
 use text3_app::defaults::{self, Applied, Group, Support};
+use text3_app::settings::UpdateChannel;
 
 use super::{Shell, egui};
 
 pub(super) struct DefaultApps {
+    /// The default-apps part is shown.
+    apps: bool,
+    /// The first-start update question is shown.
+    updates: bool,
     support: Support,
     /// Ticked groups, in [`Group::ALL`] order.
     chosen: [bool; 5],
@@ -90,37 +97,52 @@ fn wait_for_apply() {
 }
 
 impl Shell {
-    /// First start: offer once, unless this copy cannot change defaults.
+    /// First start: ask each question once. The default apps only where
+    /// this copy can change them; the update question everywhere but the
+    /// App Store build. A copy that cannot change defaults shows only the
+    /// update question.
     pub fn offer_default_apps(&mut self) {
-        if self.settings.default_apps_asked {
-            return;
+        let updates = !text3_app::STORE && !self.settings.updates_asked;
+        let apps = !self.settings.default_apps_asked
+            && defaults::current_exe()
+                .is_ok_and(|exe| defaults::support(&exe) != Support::Unavailable);
+        if apps || updates {
+            self.open_setup(apps, updates);
         }
-        let Ok(exe) = defaults::current_exe() else {
-            return;
-        };
-        if defaults::support(&exe) == Support::Unavailable {
-            return;
-        }
-        self.open_default_apps();
     }
 
+    /// Settings › General › Default apps.
     pub(super) fn open_default_apps(&mut self) {
-        let exe = defaults::current_exe().ok();
-        let support = exe
-            .as_deref()
-            .map_or(Support::Unavailable, defaults::support);
-        let needs_xdg_utils = support == Support::Unavailable
-            && exe.as_deref().is_some_and(defaults::needs_xdg_utils);
-        // Asking whether Text³ is already the default starts xdg-mime on
-        // Linux: off the UI thread, so the window opens at once (#319).
-        let pending = match exe {
-            Some(exe) if support == Support::Direct => Some(off_ui_thread(move || {
-                wait_for_apply();
-                Done::Current(defaults::current_defaults(&exe))
-            })),
-            _ => None,
+        self.open_setup(true, false);
+    }
+
+    fn open_setup(&mut self, apps: bool, updates: bool) {
+        // Only the update question: no platform queries (on Linux they
+        // start xdg-mime) at all.
+        let (support, needs_xdg_utils, pending) = if apps {
+            let exe = defaults::current_exe().ok();
+            let support = exe
+                .as_deref()
+                .map_or(Support::Unavailable, defaults::support);
+            let needs_xdg_utils = support == Support::Unavailable
+                && exe.as_deref().is_some_and(defaults::needs_xdg_utils);
+            // Asking whether Text³ is already the default starts xdg-mime
+            // on Linux: off the UI thread, so the window opens at once
+            // (#319).
+            let pending = match exe {
+                Some(exe) if support == Support::Direct => Some(off_ui_thread(move || {
+                    wait_for_apply();
+                    Done::Current(defaults::current_defaults(&exe))
+                })),
+                _ => None,
+            };
+            (support, needs_xdg_utils, pending)
+        } else {
+            (Support::Unavailable, false, None)
         };
         self.default_apps = Some(DefaultApps {
+            apps,
+            updates,
             support,
             chosen: Group::ALL.map(Group::preselected),
             current: [None; 5],
@@ -188,11 +210,34 @@ impl Shell {
     }
 
     /// Answering in any way (even closing) counts as asked.
-    pub(super) fn mark_default_apps_asked(&mut self) {
+    fn mark_default_apps_asked(&mut self) {
         if !self.settings.default_apps_asked {
             self.settings.default_apps_asked = true;
             self.save_settings();
         }
+    }
+
+    /// The window closed: each question it showed is answered.
+    pub(super) fn setup_answered(&mut self, state: &DefaultApps) {
+        if state.apps {
+            self.mark_default_apps_asked();
+        }
+        if state.updates && !self.settings.updates_asked {
+            self.settings.updates_asked = true;
+            self.save_settings();
+        }
+    }
+
+    /// The first-start check box: ticked turns daily checks on, on the
+    /// channel this build came from; saved at once.
+    fn set_check_updates(&mut self, on: bool) {
+        self.settings.update_channel = if on {
+            self.default_channel()
+        } else {
+            UpdateChannel::Off
+        };
+        self.settings.updates_asked = true;
+        self.save_settings();
     }
 
     pub(super) fn default_apps_window(&mut self, ctx: &egui::Context) {
@@ -202,7 +247,13 @@ impl Shell {
         self.poll_default_apps(&mut state, ctx);
         let busy = state.pending.is_some();
         let l = |id: &str| self.t(id, &[]);
-        let title = l("default-apps-title");
+        // "Set Up Text³" when it asks about updates too; from Settings ›
+        // Default apps it keeps its own title.
+        let title = l(if state.updates {
+            "setup-title"
+        } else {
+            "default-apps-title"
+        });
         let body = match state.support {
             Support::Direct => l("default-apps-body"),
             Support::SystemSettings => l("default-apps-body-windows"),
@@ -225,6 +276,16 @@ impl Shell {
         };
         let not_now = l("default-apps-not-now");
         let close_label = l("default-apps-close");
+        let updates_label = l("first-run-check-updates");
+        // A nightly build checks for nightlies: say so.
+        let updates_detail = l(if self.default_channel() == UpdateChannel::Nightly {
+            "first-run-check-updates-nightly-detail"
+        } else {
+            "first-run-check-updates-detail"
+        });
+        let updates_was = self.settings.update_channel != UpdateChannel::Off;
+        let mut updates_on = updates_was;
+        let muted = crate::theme::palette(ctx).muted;
         let mut open = true;
         let mut apply = false;
         let mut dismiss = false;
@@ -239,9 +300,11 @@ impl Shell {
             true,
             |ui| {
                 ui.set_max_width(460.0);
-                ui.label(body);
-                ui.add_space(8.0);
-                if state.support == Support::Direct {
+                if state.apps {
+                    ui.label(body);
+                    ui.add_space(8.0);
+                }
+                if state.apps && state.support == Support::Direct {
                     for (i, (label, examples)) in labels.iter().enumerate() {
                         ui.horizontal(|ui| {
                             if ui.checkbox(&mut state.chosen[i], label).changed() {
@@ -263,6 +326,25 @@ impl Shell {
                     }
                     ui.add_space(4.0);
                 }
+                // The update question (#295): unticked, saved on toggle.
+                if state.updates {
+                    if state.apps {
+                        ui.add_space(4.0);
+                    }
+                    let r = ui.checkbox(&mut updates_on, &updates_label);
+                    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+                    ui.horizontal(|ui| {
+                        ui.add_space(indent);
+                        ui.add(
+                            egui::Label::new(egui::RichText::new(&updates_detail).color(muted))
+                                .wrap(),
+                        );
+                    });
+                    let detail = updates_detail.clone();
+                    ui.ctx()
+                        .accesskit_node_builder(r.id, |n| n.set_description(detail));
+                    ui.add_space(8.0);
+                }
                 // One row tall: a right-to-left layout on its own would take
                 // all the height the window could grow to.
                 let row = egui::vec2(ui.available_width(), ui.spacing().interact_size.y);
@@ -270,7 +352,7 @@ impl Shell {
                     row,
                     egui::Layout::right_to_left(egui::Align::Center),
                     |ui| {
-                        if state.support != Support::Unavailable {
+                        if state.apps && state.support != Support::Unavailable {
                             let any = !busy
                                 && (state.support != Support::Direct
                                     || state.chosen.contains(&true));
@@ -282,7 +364,8 @@ impl Shell {
                             }
                         }
                         let done = state.outcome.as_ref().is_some_and(|(_, err)| !err);
-                        let label = if done || state.support == Support::Unavailable {
+                        let label = if done || !state.apps || state.support == Support::Unavailable
+                        {
                             &close_label
                         } else {
                             &not_now
@@ -319,9 +402,12 @@ impl Shell {
             ctx.request_repaint();
             self.mark_default_apps_asked();
         }
+        if updates_on != updates_was {
+            self.set_check_updates(updates_on);
+        }
         self.note_floating(super::Floating::DefaultApps, shown);
         if dismiss || !open {
-            self.mark_default_apps_asked();
+            self.setup_answered(&state);
             self.focus_active();
         } else {
             self.default_apps = Some(state);
@@ -433,7 +519,10 @@ mod tests {
             h.click(&label);
             assert!(h.shell.default_apps.is_none(), "{support:?}: closed");
             assert!(h.shell.settings.default_apps_asked, "{support:?}");
+            // Opened from Settings: the update question was not asked.
+            assert!(!h.shell.settings.updates_asked, "{support:?}");
             // An answered offer is not made again.
+            h.shell.settings.updates_asked = true;
             h.shell.offer_default_apps();
             assert!(h.shell.default_apps.is_none());
             // Settings › General still opens it.
@@ -578,6 +667,110 @@ mod tests {
         assert!(h.find(&close).is_some());
         let apply = h.shell.t("default-apps-apply", &[]);
         assert!(h.find(&apply).is_none(), "nothing to apply");
+    }
+
+    /// The first-start window as each platform shows it, with both
+    /// questions.
+    fn first_run(support: Support) -> Harness {
+        let mut h = Harness::new();
+        h.shell.build = None;
+        h.shell.open_setup(true, true);
+        h.shell.default_apps.as_mut().unwrap().support = support;
+        h
+    }
+
+    /// First start (#295): one unticked check box under the file types,
+    /// saved as soon as it is toggled; a nightly build turns on the
+    /// nightly channel. Settings › Default apps does not ask it.
+    #[test]
+    fn first_run_asks_about_update_checks() {
+        let mut h = first_run(Support::Direct);
+        let title = h.shell.t("setup-title", &[]);
+        assert_eq!(title, "Set Up Text³");
+        assert!(h.find(&title).is_some(), "titled Set Up Text³");
+        let stable_detail = h.shell.t("first-run-check-updates-detail", &[]);
+        assert!(h.find(&stable_detail).is_some());
+        let label = h.shell.t("first-run-check-updates", &[]);
+        let md = h.shell.t(Group::Markdown.label_id(), &[]);
+        assert!(h.find(&md).is_some(), "the default apps too");
+        assert!(h.find(&label).is_some(), "found by its name");
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Off);
+        h.click(&label);
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Stable);
+        assert!(h.shell.settings.updates_asked, "saved on toggle");
+        h.click(&label);
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Off);
+        h.shell.build = Some(text3_app::update::Build {
+            commit: "b34ca490123456789abcdef0123456789abcdef0",
+            time: 0,
+            nightly: true,
+        });
+        // A nightly build says it checks for untested nightlies.
+        let nightly_detail = h.shell.t("first-run-check-updates-nightly-detail", &[]);
+        assert!(nightly_detail.contains("nightly") && nightly_detail.contains("not tested"));
+        assert!(h.find(&nightly_detail).is_some());
+        assert!(h.find(&stable_detail).is_none());
+        h.click(&label);
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Nightly);
+        let not_now = h.shell.t("default-apps-not-now", &[]);
+        h.click(&not_now);
+        assert!(h.shell.default_apps.is_none());
+        assert!(h.shell.settings.default_apps_asked && h.shell.settings.updates_asked);
+        // Settings › Default apps: only the default apps, under their own
+        // title.
+        h.shell.open_default_apps();
+        assert!(h.find(&label).is_none());
+        let apps_title = h.shell.t("default-apps-title", &[]);
+        assert_eq!(apps_title, "Open files with Text³");
+        assert!(h.find(&apps_title).is_some());
+        assert!(h.find(&title).is_none());
+    }
+
+    /// Closing without touching the check box answers both questions and
+    /// leaves checks off.
+    #[test]
+    fn closing_answers_both_questions() {
+        let mut h = first_run(Support::SystemSettings);
+        let close = h.shell.t("window-close", &[]);
+        h.click(&close);
+        assert!(h.shell.default_apps.is_none());
+        assert!(h.shell.settings.default_apps_asked && h.shell.settings.updates_asked);
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Off);
+    }
+
+    /// People who answered the default-apps offer before #295, and copies
+    /// that cannot change defaults, see only the update question and Close.
+    #[test]
+    fn update_question_alone_is_asked_once() {
+        if text3_app::STORE {
+            return;
+        }
+        let mut h = Harness::new();
+        h.shell.settings.default_apps_asked = true;
+        h.shell.offer_default_apps();
+        let s = h.shell.default_apps.as_ref().expect("asked once");
+        assert!(!s.apps && s.updates);
+        // No platform queries for a window without the default apps.
+        assert_eq!(s.support, Support::Unavailable);
+        assert_eq!(s.current, [None; 5]);
+        let label = h.shell.t("first-run-check-updates", &[]);
+        assert!(h.find(&label).is_some());
+        for hidden in [
+            h.shell.t("default-apps-body", &[]),
+            h.shell.t("default-apps-unavailable", &[]),
+            h.shell.t("default-apps-apply", &[]),
+            h.shell.t("default-apps-not-now", &[]),
+            h.shell.t(Group::Markdown.label_id(), &[]),
+        ] {
+            assert!(h.find(&hidden).is_none(), "{hidden}");
+        }
+        let close = h.shell.t("default-apps-close", &[]);
+        h.click(&close);
+        assert!(h.shell.default_apps.is_none());
+        assert!(h.shell.settings.updates_asked);
+        assert_eq!(h.shell.settings.update_channel, UpdateChannel::Off);
+        h.shell.offer_default_apps();
+        assert!(h.shell.default_apps.is_none(), "not asked again");
     }
 
     #[test]

@@ -3,9 +3,11 @@
 //! a binary run outside the app bundle (e.g. `cargo run`) still has the
 //! bundle name "Text³" in the menu bar instead of the file name. Inside
 //! Text³.app the bundle's own Info.plist applies.
+//! All platforms: record which published build this is (#295, D38).
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    build_info();
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         // Icon shown by Explorer, the taskbar pin and the installer.
@@ -42,4 +44,42 @@ fn main() {
         "cargo:rustc-link-arg-bins=-Wl,-sectcreate,__TEXT,__info_plist,{}",
         path.display()
     );
+}
+
+/// Builds that GitHub Actions makes from a push to Zanttux/text3 (the ones
+/// the Package workflow publishes) carry their commit and build time;
+/// pushes to main, which replace the `nightly` pre-release, are marked
+/// nightly. The update check compares them with the `nightly` release.
+/// Local and pull-request builds carry nothing.
+fn build_info() {
+    for k in [
+        "GITHUB_ACTIONS",
+        "GITHUB_EVENT_NAME",
+        "GITHUB_REPOSITORY",
+        "GITHUB_REF",
+        "GITHUB_SHA",
+        "SOURCE_DATE_EPOCH",
+    ] {
+        println!("cargo:rerun-if-env-changed={k}");
+    }
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let sha = var("GITHUB_SHA");
+    if var("GITHUB_ACTIONS") != "true"
+        || var("GITHUB_EVENT_NAME") != "push"
+        || var("GITHUB_REPOSITORY") != "Zanttux/text3"
+        || sha.len() != 40
+        || !sha.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return;
+    }
+    let time = var("SOURCE_DATE_EPOCH").parse::<u64>().unwrap_or_else(|_| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs())
+    });
+    println!("cargo:rustc-env=TEXT3_BUILD_COMMIT={sha}");
+    println!("cargo:rustc-env=TEXT3_BUILD_TIME={time}");
+    if var("GITHUB_REF") == "refs/heads/main" {
+        println!("cargo:rustc-env=TEXT3_BUILD_NIGHTLY=1");
+    }
 }

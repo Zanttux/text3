@@ -24,7 +24,7 @@ use crate::theme;
 use crate::view::{ContextLabels, EditorView, ViewOptions};
 use text3_app::macros::{MacroError, MacroStore};
 use text3_app::panes::{Direction, MAX_PANES, Panes};
-use text3_app::settings::{FONT_SIZE_DEFAULT, Settings, ThemeChoice};
+use text3_app::settings::{FONT_SIZE_DEFAULT, Settings, ThemeChoice, UpdateChannel};
 use text3_app::update::{Status as UpdateStatus, UpdateError};
 
 /// Background font work for the editor font setting.
@@ -102,6 +102,8 @@ const MACRO_TIMES_MAX: usize = 10_000;
 
 mod bench;
 mod default_apps;
+#[cfg(test)]
+mod frame_bench;
 mod goto_anything;
 mod pacing;
 mod spelling;
@@ -307,6 +309,23 @@ enum Action {
 /// same address as the store listing in docs/APP_STORE.md.
 const PRIVACY_POLICY_URL: &str = "https://github.com/Zanttux/text3/blob/main/PRIVACY.md";
 
+/// A newer build the update check found (#295).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum FoundUpdate {
+    /// A versioned release: (version, release page).
+    Release(String, String),
+    /// The nightly build: (its date, release page).
+    Nightly(String, String),
+}
+
+impl FoundUpdate {
+    fn page(&self) -> &str {
+        match self {
+            Self::Release(_, page) | Self::Nightly(_, page) => page,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 enum Dialog {
     Unsaved(Then),
@@ -317,8 +336,8 @@ enum Dialog {
     Error(String),
     /// Confirm opening a web link in the system browser.
     OpenLink(String),
-    /// A newer release exists: (version, release page).
-    Update(String, String),
+    /// A newer release or nightly build exists.
+    Update(FoundUpdate),
     /// Confirm Replace in Files: (matches, files).
     ConfirmReplaceFiles(usize, usize),
     /// Confirm deleting all local history.
@@ -413,6 +432,12 @@ pub struct Shell {
         std::sync::mpsc::Receiver<Result<UpdateStatus, UpdateError>>,
         bool,
     )>,
+    /// What an automatic check found: a status-bar notice until it is
+    /// clicked or Text³ quits (#295).
+    update_notice: Option<FoundUpdate>,
+    /// This executable's commit and build time, if it is a published
+    /// build (tests set it by hand).
+    build: Option<text3_app::update::Build>,
     /// Command whose new shortcut is being recorded in Settings.
     recording: Option<MenuAction>,
     /// Commands that lost their shortcut to the last recorded one.
@@ -729,6 +754,8 @@ impl Shell {
             pane_ax: None,
             refocus: false,
             update: None,
+            update_notice: None,
+            build: text3_app::update::this_build(),
             recording: None,
             shortcut_moved: Vec::new(),
             shortcut_import: None,
@@ -1591,8 +1618,8 @@ impl Shell {
             Floating::About => self.about_open = false,
             Floating::ReplacePreview => self.replace_preview = None,
             Floating::DefaultApps => {
-                if self.default_apps.take().is_some() {
-                    self.mark_default_apps_asked();
+                if let Some(state) = self.default_apps.take() {
+                    self.setup_answered(&state);
                 }
             }
         }
@@ -1838,17 +1865,46 @@ impl Shell {
                                         // The App Store build: updates come from the
                                         // store; the sandbox cannot change defaults.
                                         if !text3_app::STORE {
-                                            ui.label("");
-                                            let r = ui.checkbox(
-                                                &mut s.check_updates,
-                                                l("settings-check-updates"),
-                                            );
+                                            // One choice: Off, stable or
+                                            // nightly (#295).
+                                            let name = l("settings-check-updates");
+                                            ui.label(&name);
+                                            let label = |c: UpdateChannel| {
+                                                l(match c {
+                                                    UpdateChannel::Off => "settings-updates-off",
+                                                    UpdateChannel::Stable => {
+                                                        "settings-updates-stable"
+                                                    }
+                                                    UpdateChannel::Nightly => {
+                                                        "settings-updates-nightly"
+                                                    }
+                                                })
+                                            };
+                                            let r = egui::ComboBox::from_id_salt(
+                                                "settings-check-updates",
+                                            )
+                                            .selected_text(label(s.update_channel))
+                                            .show_ui(ui, |ui| {
+                                                for c in UpdateChannel::ALL {
+                                                    ui.selectable_value(
+                                                        &mut s.update_channel,
+                                                        c,
+                                                        label(c),
+                                                    );
+                                                }
+                                            })
+                                            .response;
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name.clone())
+                                            });
                                             ui.end_row();
-                                            setting_detail(
-                                                ui,
-                                                &r,
-                                                &l("settings-check-updates-detail"),
-                                            );
+                                            let detail =
+                                                if s.update_channel == UpdateChannel::Nightly {
+                                                    l("settings-updates-nightly-detail")
+                                                } else {
+                                                    l("settings-check-updates-detail")
+                                                };
+                                            setting_detail_at(ui, &r, &detail, 0.0);
                                             ui.label(l("settings-default-apps"));
                                             if ui
                                                 .button(l("settings-default-apps-button"))
@@ -2682,12 +2738,18 @@ impl Shell {
         if self.update.is_some() {
             return;
         }
+        let channel = self.check_channel();
+        let build = self.build;
         let (tx, rx) = std::sync::mpsc::channel();
         let ctx = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-update".into())
             .spawn(move || {
-                let _ = tx.send(text3_app::update::check(env!("CARGO_PKG_VERSION")));
+                let _ = tx.send(text3_app::update::check(
+                    env!("CARGO_PKG_VERSION"),
+                    channel,
+                    build,
+                ));
                 ctx.request_repaint();
             });
         if spawned.is_ok() {
@@ -2698,6 +2760,25 @@ impl Shell {
         }
     }
 
+    /// The channel a check asks about: the chosen one, or for a manual
+    /// check with automatic checks off, the one this build came from.
+    fn check_channel(&self) -> UpdateChannel {
+        match self.settings.update_channel {
+            UpdateChannel::Off => self.default_channel(),
+            c => c,
+        }
+    }
+
+    /// The channel turning update checks on picks: nightly builds keep to
+    /// nightlies, so they are never offered an older stable release.
+    fn default_channel(&self) -> UpdateChannel {
+        if self.build.is_some_and(|b| b.nightly) {
+            UpdateChannel::Nightly
+        } else {
+            UpdateChannel::Stable
+        }
+    }
+
     fn poll_update(&mut self) {
         let Some((rx, manual)) = &self.update else {
             return;
@@ -2705,14 +2786,36 @@ impl Shell {
         let Ok(result) = rx.try_recv() else { return };
         let manual = *manual;
         self.update = None;
-        match result {
-            Ok(UpdateStatus::Available(r)) => {
-                let version = format!(
+        self.update_found(result, manual);
+    }
+
+    /// Report a finished check. Asked for: a dialog for a newer build and
+    /// a status message otherwise. Automatic: only a newer build, as a
+    /// status-bar notice instead of a dialog (#295).
+    fn update_found(&mut self, result: Result<UpdateStatus, UpdateError>, manual: bool) {
+        let found = match &result {
+            Ok(UpdateStatus::Available(r)) => Some(FoundUpdate::Release(
+                format!(
                     "{}.{}.{}",
                     r.version.major, r.version.minor, r.version.patch
-                );
-                self.dialog = Some(Dialog::Update(version, r.page));
+                ),
+                r.page.clone(),
+            )),
+            Ok(UpdateStatus::NightlyAvailable(n)) => {
+                Some(FoundUpdate::Nightly(n.date(), n.page.clone()))
             }
+            _ => None,
+        };
+        if let Some(found) = found {
+            if manual {
+                self.update_notice = None;
+                self.dialog = Some(Dialog::Update(found));
+            } else {
+                self.update_notice = Some(found);
+            }
+            return;
+        }
+        match result {
             Ok(UpdateStatus::UpToDate) if manual => {
                 let msg = self.t(
                     "update-up-to-date",
@@ -2740,7 +2843,7 @@ impl Shell {
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
         if !text3_app::STORE
-            && self.settings.check_updates
+            && self.settings.update_channel != UpdateChannel::Off
             && now.saturating_sub(self.settings.last_update_check) >= 24 * 3600
         {
             self.settings.last_update_check = now;
@@ -7189,6 +7292,8 @@ impl Shell {
         let editor = self.editor();
         // Keyboard stops, created right to left (absent ones `None`).
         let mut stops: Vec<Option<egui::Id>> = Vec::new();
+        let mut notice_stop = None;
+        let mut open_notice = false;
         ui.horizontal(|ui| {
             if editor.is_recording() {
                 ui.colored_label(p.error, "●");
@@ -7199,6 +7304,7 @@ impl Shell {
                 // Spoken when it appears or changes (saved, refused, ...).
                 crate::structured::announce(ui, r.id);
             }
+            notice_stop = self.update_notice_button(ui, &mut open_notice);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let muted = |t: String| egui::RichText::new(t).color(p.muted);
                 // Encoding: reopen or save with another one.
@@ -7371,8 +7477,13 @@ impl Shell {
                 stops.push(Some(r.id));
             });
         });
+        // The update notice is the leftmost stop.
+        stops.push(notice_stop);
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
+        if open_notice {
+            self.open_update_notice();
+        }
         if let Some(a) = action {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
@@ -7412,18 +7523,55 @@ impl Shell {
         } else {
             Vec::new()
         };
+        let mut open_notice = false;
+        let mut notice_stop = None;
         ui.horizontal(|ui| {
             if let Some((msg, is_error)) = &self.status {
                 let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
                 crate::structured::announce(ui, r.id);
             }
+            notice_stop = self.update_notice_button(ui, &mut open_notice);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 for item in &items {
                     ui.colored_label(p.muted, item);
                 }
             });
         });
-        self.focus.now.status = Vec::new();
+        self.focus.now.status = notice_stop.into_iter().collect();
+        if open_notice {
+            self.open_update_notice();
+        }
+    }
+
+    /// The update notice in the status bar (#295): a button that opens the
+    /// Update dialog, announced politely when it appears. Returns its
+    /// keyboard stop.
+    fn update_notice_button(&self, ui: &mut egui::Ui, clicked: &mut bool) -> Option<egui::Id> {
+        let found = self.update_notice.as_ref()?;
+        let text = match found {
+            FoundUpdate::Release(version, _) => self.t(
+                "update-status-available",
+                &[("version", version.clone().into())],
+            ),
+            FoundUpdate::Nightly(date, _) => {
+                self.t("update-status-nightly", &[("date", date.clone().into())])
+            }
+        };
+        let p = theme::palette(ui.ctx());
+        let r = ui.add(egui::Button::new(egui::RichText::new(&text).color(p.text)));
+        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
+        crate::structured::announce(ui, r.id);
+        if r.clicked() {
+            *clicked = true;
+        }
+        Some(r.id)
+    }
+
+    /// Clicking the notice: the Update dialog, and the notice is gone.
+    fn open_update_notice(&mut self) {
+        if let Some(found) = self.update_notice.take() {
+            self.dialog = Some(Dialog::Update(found));
+        }
     }
 
     fn dialogs(&mut self, ctx: &egui::Context) {
@@ -7476,12 +7624,16 @@ impl Shell {
                     ),
                     self.t("replace-files-body", &[]),
                 ),
-                Dialog::Update(version, _) => (
+                Dialog::Update(FoundUpdate::Release(version, _)) => (
                     self.t(
                         "update-available-title",
                         &[("version", version.clone().into())],
                     ),
                     self.t("update-available-body", &[]),
+                ),
+                Dialog::Update(FoundUpdate::Nightly(date, _)) => (
+                    self.t("update-nightly-title", &[]),
+                    self.t("update-nightly-body", &[("date", date.clone().into())]),
                 ),
             };
             let body = match &dialog {
@@ -7583,12 +7735,12 @@ impl Shell {
                     vec![Then::Close(Some(Action::PurgeHistory)), Then::Close(None)],
                     1,
                 ),
-                Dialog::Update(_, page) => (
+                Dialog::Update(found) => (
                     vec![
                         b(self.t("update-open-page", &[]), Role::Primary),
                         b(self.t("update-later", &[]), Role::Cancel),
                     ],
-                    vec![Then::Open(page.clone()), Then::Close(None)],
+                    vec![Then::Open(found.page().to_owned()), Then::Close(None)],
                     0,
                 ),
                 // The address comes from a document: a stray Return must
@@ -8693,6 +8845,98 @@ mod count_tests {
         assert_eq!(h.shell.palette.mode, crate::palette::Mode::GoToLine);
     }
 
+    fn nightly_found() -> Result<UpdateStatus, UpdateError> {
+        Ok(UpdateStatus::NightlyAvailable(text3_app::update::Nightly {
+            commit: "b34ca490123456789abcdef0123456789abcdef0".into(),
+            published: 1_796_120_430,
+            page: "https://github.com/Zanttux/text3/releases/tag/nightly".into(),
+        }))
+    }
+
+    /// An automatic check that finds a newer build shows a status-bar
+    /// notice, not a dialog (#295): the first keyboard stop, a button
+    /// announced politely, naming the nightly's date; clicking it opens
+    /// the Update dialog and removes it.
+    #[test]
+    fn automatic_update_check_shows_a_status_notice() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.update_found(nightly_found(), false);
+        assert!(h.shell.dialog.is_none(), "no dialog at start-up");
+        h.frame(Vec::new());
+        let id = h.shell.focus.last.status[0];
+        let node = h.frame(Vec::new()).and_then(|u| {
+            u.nodes
+                .into_iter()
+                .find(|(n, _)| *n == id.accesskit_id())
+                .map(|(_, n)| n)
+        });
+        let node = node.expect("the notice is in the accessibility tree");
+        assert_eq!(node.role(), egui::accesskit::Role::Button);
+        assert_eq!(
+            node.label(),
+            Some("A newer nightly build is available (2026-12-01)")
+        );
+        assert_eq!(node.live(), Some(egui::accesskit::Live::Polite));
+        // Ln/Col, count, language, line endings, indentation, encoding
+        // and the notice.
+        assert_eq!(h.shell.focus.last.status.len(), 7);
+        click(&mut h, id);
+        assert!(h.shell.update_notice.is_none(), "gone once clicked");
+        assert!(matches!(
+            h.shell.dialog,
+            Some(Dialog::Update(FoundUpdate::Nightly(ref d, _))) if d == "2026-12-01"
+        ));
+    }
+
+    /// Check for Updates… keeps the dialog, and a release names its version.
+    #[test]
+    fn manual_update_check_opens_the_dialog() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.update_found(nightly_found(), false);
+        h.shell.update_found(nightly_found(), true);
+        assert!(h.shell.update_notice.is_none());
+        assert!(matches!(h.shell.dialog, Some(Dialog::Update(_))));
+        let mut h = Harness::new(Settings::default());
+        let release = text3_app::update::parse_release(
+            r#"{"tag_name":"v9.1.0","html_url":"https://github.com/Zanttux/text3/releases/tag/v9.1.0"}"#,
+        )
+        .unwrap();
+        h.shell
+            .update_found(Ok(UpdateStatus::Available(release)), false);
+        h.frame(Vec::new());
+        let label = h
+            .shell
+            .t("update-status-available", &[("version", "9.1.0".into())]);
+        let shown = h
+            .frame(Vec::new())
+            .is_some_and(|u| u.nodes.iter().any(|(_, n)| n.label() == Some(&label)));
+        assert!(shown, "{label}");
+        // Nothing found on an automatic check: nothing shown.
+        let mut h = Harness::new(Settings::default());
+        h.shell.update_found(Ok(UpdateStatus::UpToDate), false);
+        h.shell
+            .update_found(Err(UpdateError::Network("offline".into())), false);
+        assert!(h.shell.update_notice.is_none() && h.shell.status.is_none());
+        assert!(h.shell.dialog.is_none());
+    }
+
+    /// A manual check with automatic checks off asks about the channel the
+    /// build came from.
+    #[test]
+    fn check_channel_follows_the_build() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.build = None;
+        assert_eq!(h.shell.check_channel(), UpdateChannel::Stable);
+        h.shell.build = Some(text3_app::update::Build {
+            commit: "b34ca490123456789abcdef0123456789abcdef0",
+            time: 0,
+            nightly: true,
+        });
+        assert_eq!(h.shell.check_channel(), UpdateChannel::Nightly);
+        h.shell.settings.update_channel = UpdateChannel::Stable;
+        assert_eq!(h.shell.check_channel(), UpdateChannel::Stable);
+    }
+
     #[test]
     fn indentation_menu_overrides_this_tab_only() {
         let mut h = Harness::new(Settings::default());
@@ -9465,6 +9709,11 @@ mod floating_tests {
 /// horizontal row centred the text on one line's height instead.
 fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
     let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    detail_text_at(ui, text, color, indent);
+}
+
+/// [`detail_text`] with its own indent (0 under a combo box).
+fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f32) {
     egui::Frame::NONE
         .inner_margin(egui::Margin {
             left: indent.round() as i8,
@@ -9480,9 +9729,15 @@ fn detail_text(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
 /// settings grid's second column: muted, wrapped, indented to the check
 /// box's text, and the control's accessible description.
 fn setting_detail(ui: &mut egui::Ui, control: &egui::Response, text: &str) {
+    let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
+    setting_detail_at(ui, control, text, indent);
+}
+
+/// [`setting_detail`] with its own indent (0 under a combo box).
+fn setting_detail_at(ui: &mut egui::Ui, control: &egui::Response, text: &str, indent: f32) {
     let p = theme::palette(ui.ctx());
     ui.label("");
-    detail_text(ui, text, p.muted);
+    detail_text_at(ui, text, p.muted, indent);
     ui.end_row();
     let text = text.to_owned();
     ui.ctx()
@@ -9631,6 +9886,79 @@ mod settings_tests {
                 "{locale}: some detail wraps, or the test proves nothing"
             );
         }
+    }
+
+    /// Settings › General: one combo box named "Check for updates" (#295),
+    /// whose description follows the channel; nightly says untested (and
+    /// nothing about signing). Choosing an item from the keyboard or a screen reader
+    /// sets the channel.
+    #[test]
+    fn update_channel_combo_box() {
+        if text3_app::STORE {
+            return;
+        }
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        let name = shell.t("settings-check-updates", &[]);
+        let find = |u: &egui::accesskit::TreeUpdate, label: &str| {
+            u.nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(id, n)| (*id, n.clone()))
+        };
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let (combo, node) = find(&update, &name).expect("the combo box, by its name");
+        assert_eq!(node.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(
+            node.description(),
+            Some(shell.t("settings-check-updates-detail", &[]).as_str())
+        );
+        assert_eq!(
+            node.value(),
+            Some(shell.t("settings-updates-off", &[]).as_str())
+        );
+        // Open it as a screen reader would, then pick Nightly builds.
+        let click = |target_node| {
+            vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node,
+                    data: None,
+                },
+            )]
+        };
+        let run = |shell: &mut Shell, events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 700.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                shell.settings_window(&ctx);
+            });
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        };
+        run(&mut shell, click(combo));
+        let update = run(&mut shell, Vec::new());
+        let nightly = shell.t("settings-updates-nightly", &[]);
+        let (item, _) = find(&update, &nightly).expect("the open list");
+        run(&mut shell, click(item));
+        run(&mut shell, Vec::new());
+        assert_eq!(shell.settings.update_channel, UpdateChannel::Nightly);
+        let update = run(&mut shell, Vec::new());
+        let (_, node) = find(&update, &name).unwrap();
+        let detail = shell.t("settings-updates-nightly-detail", &[]);
+        assert_eq!(node.description(), Some(detail.as_str()));
+        assert!(detail.contains("not tested") && !detail.contains("sign"));
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).

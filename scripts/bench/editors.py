@@ -952,7 +952,7 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
     (profile / "t3c").mkdir()
     # Text³'s first-start offer would be a second window: answered already.
     (profile / "t3c" / "settings").write_text(
-        "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\n")
+        "text3-settings 1\ncheck_updates=false\ndefault_apps_asked=true\nupdates_asked=true\n")
     if profile_seed:  # remembered renderer choice, as on a user's second start
         (profile / "t3c" / "renderer").write_text(profile_seed)
     name = file.name

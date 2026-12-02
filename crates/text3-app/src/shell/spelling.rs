@@ -21,6 +21,8 @@ use crate::view::{SpellAction, SpellMenu};
 const BUDGET: Duration = Duration::from_millis(4);
 /// Lines checked above and below the visible ones.
 const MARGIN: usize = 20;
+/// Lines whose misspellings are kept per tab.
+const LINES_KEPT: usize = 4096;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
@@ -45,6 +47,28 @@ pub(super) struct SpellState {
     suggest: Option<(String, Vec<String>)>,
     /// The languages the engine offers, listed in Settings.
     pub langs: Option<Vec<String>>,
+    /// The misspellings found per line of the tabs shown (one per pane,
+    /// most recent last), so a frame checks only the lines that came into
+    /// view (#311).
+    lines: Vec<SpellLines>,
+    /// Lines read and checked by `spell_view` (tests).
+    #[cfg(test)]
+    lines_read: usize,
+    /// Lines `spell_has_words` has read (tests).
+    #[cfg(test)]
+    words_scanned: usize,
+    /// The languages the system offers, instead of asking it (tests).
+    #[cfg(test)]
+    system_langs: Option<Vec<String>>,
+}
+
+/// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
+/// read as Markdown or not.
+struct SpellLines {
+    id: TabId,
+    rev: Revision,
+    markdown: bool,
+    by_line: HashMap<usize, Vec<Range<usize>>>,
 }
 
 impl std::fmt::Debug for SpellState {
@@ -82,6 +106,11 @@ impl Shell {
 
     /// The engine language: the setting, else the interface language.
     pub(super) fn spell_languages(&mut self) -> &[String] {
+        #[cfg(test)]
+        if let Some(fake) = &self.spell.system_langs {
+            let fake = fake.clone();
+            return self.spell.langs.get_or_insert(fake);
+        }
         self.spell
             .langs
             .get_or_insert_with(spell::available_languages)
@@ -92,8 +121,22 @@ impl Shell {
             return Some(l);
         }
         let locale = self.l10n.locale();
-        let avail = self.spell_languages().to_vec();
-        spell::match_language(&locale, &avail)
+        spell::match_language(&locale, self.spell_languages())
+    }
+
+    /// Whether spell check is known to have nothing to check with: no
+    /// dictionary matches the language, or its engine could not be made.
+    /// Answered only once the language is known without asking the system
+    /// (set, or the languages already listed), so an empty window still
+    /// asks nothing (#325); then no frame reads the visible lines (#332).
+    fn spell_unavailable(&mut self) -> bool {
+        if self.settings.spelling_language.is_none() && self.spell.langs.is_none() {
+            return false;
+        }
+        match self.spell_language() {
+            None => true,
+            Some(lang) => self.spell.failed.as_ref().is_some_and(|(l, _)| *l == lang),
+        }
     }
 
     /// Whether the engine for the current language is ready; starts
@@ -108,7 +151,6 @@ impl Shell {
             && !wait
             && self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && self.spell.failed.is_none()
             && ctx.input(|i| {
                 i.events.iter().any(|e| {
                     matches!(
@@ -140,6 +182,7 @@ impl Shell {
                 if let Some((l, result)) = got {
                     self.spell.loading = None;
                     self.spell.cache.clear();
+                    self.spell.lines.clear();
                     match result {
                         Ok(e) => {
                             self.spell.engine = Some((l, e));
@@ -166,6 +209,7 @@ impl Shell {
             match spell::engine_for(&lang) {
                 Ok(e) => {
                     self.spell.cache.clear();
+                    self.spell.lines.clear();
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
@@ -260,6 +304,10 @@ impl Shell {
         let to = (lines.end + MARGIN).min(n_lines);
         let mut skips = None;
         for l in from..to {
+            #[cfg(test)]
+            {
+                self.spell.words_scanned += 1;
+            }
             let (start, text) = {
                 let rope = self.ws.tabs()[i].editor.document().rope();
                 let text: String = rope
@@ -292,11 +340,11 @@ impl Shell {
             return (Vec::new(), None);
         }
         // No engine (nor the list of languages) until there is a word to
-        // check: an empty window never loads one (#325).
+        // check: an empty window never loads one (#325). Nor are the lines
+        // read when there is nothing to check them with (#332).
         if self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && self.spell.failed.is_none()
-            && !self.spell_has_words(id, lines.clone())
+            && (self.spell_unavailable() || !self.spell_has_words(id, lines.clone()))
         {
             return (Vec::new(), None);
         }
@@ -330,7 +378,32 @@ impl Shell {
         let deadline = Instant::now() + BUDGET;
         let mut out = Vec::new();
         let mut pending = false;
+        // Lines checked at this revision are reused: after a Page Down only
+        // the lines that came into view are read and checked (#311).
+        let markdown = Self::is_markdown(&self.ws.tabs()[i].editor);
+        let mut marks = match self.spell.lines.iter().position(|m| m.id == id) {
+            Some(k) => self.spell.lines.remove(k),
+            None => SpellLines {
+                id,
+                rev,
+                markdown,
+                by_line: HashMap::new(),
+            },
+        };
+        if marks.rev != rev || marks.markdown != markdown || marks.by_line.len() >= LINES_KEPT {
+            marks.rev = rev;
+            marks.markdown = markdown;
+            marks.by_line.clear();
+        }
         for l in from..to {
+            if let Some(found) = marks.by_line.get(&l) {
+                out.extend(found.iter().cloned());
+                continue;
+            }
+            #[cfg(test)]
+            {
+                self.spell.lines_read += 1;
+            }
             let (start, text) = {
                 let rope = self.ws.tabs()[i].editor.document().rope();
                 let start = rope.line_to_char(l);
@@ -342,6 +415,8 @@ impl Shell {
                 (start, text)
             };
             let chars: Vec<char> = text.chars().collect();
+            let mut found = Vec::new();
+            let mut complete = true;
             for r in spell::words(&text) {
                 let abs = start + r.start..start + r.end;
                 if spell::skipped(&skips, &abs) {
@@ -351,15 +426,29 @@ impl Shell {
                 // not checked either: a new word would make every keystroke
                 // wait for the system's checker before the frame is drawn.
                 if typing && abs.start <= caret && caret <= abs.end {
+                    complete = false;
                     continue;
                 }
                 let word: String = chars[r].iter().collect();
                 match self.spell_ok(id, &word, Some(deadline)) {
                     Some(true) => {}
-                    Some(false) => out.push(abs),
-                    None => pending = true,
+                    Some(false) => found.push(abs),
+                    None => {
+                        pending = true;
+                        complete = false;
+                    }
                 }
             }
+            out.extend(found.iter().cloned());
+            // Kept only when every word was checked (not the word being
+            // typed, nor words past this frame's engine time).
+            if complete {
+                marks.by_line.insert(l, found);
+            }
+        }
+        self.spell.lines.push(marks);
+        if self.spell.lines.len() > text3_app::panes::MAX_PANES {
+            self.spell.lines.remove(0);
         }
         if pending {
             ctx.request_repaint();
@@ -410,6 +499,7 @@ impl Shell {
 
     /// Act on Add to Dictionary / Ignore in This Document.
     pub(super) fn spell_action(&mut self, id: TabId, action: SpellAction) {
+        self.spell.lines.clear();
         match action {
             SpellAction::Add(word) => {
                 if let Some((_, e)) = self.spell.engine.as_mut() {
@@ -541,7 +631,13 @@ impl Shell {
     /// Use `engine` for `lang` (tests).
     pub(super) fn set_spell_engine(&mut self, lang: &str, engine: Box<dyn Engine + Send>) {
         self.settings.spelling_language = Some(lang.to_owned());
+        self.spell.lines.clear();
         self.spell.engine = Some((lang.to_owned(), engine));
+    }
+
+    /// Lines `spell_view` has read and checked so far (tests).
+    pub(super) fn spell_lines_read(&self) -> usize {
+        self.spell.lines_read
     }
 }
 
@@ -669,6 +765,41 @@ mod tests {
         assert!(engine_requested(&s));
     }
 
+    /// The same after a failure for another language: switched to a
+    /// language that loads, the first word typed does not make its
+    /// checker in the key-press frame.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_system_checker_waits_for_typing_after_another_language_failed() {
+        let (mut s, ctx) = unloaded();
+        s.spell.failed = Some(("zz_YY".into(), "no dictionary".into()));
+        let id = s.ws.active().id;
+        s.editor_mut().replace_range(0..0, "Hello ");
+        let typed = egui::RawInput {
+            events: vec![egui::Event::Text(" ".into())],
+            ..Default::default()
+        };
+        ctx.run_ui(typed, |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(s.spell.engine.is_none() && s.spell.loading.is_none());
+        assert_eq!(
+            s.spell.failed.as_ref().map(|(l, _)| l.as_str()),
+            Some("zz_YY"),
+            "the checker was made in a key-press frame"
+        );
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(
+            s.spell.engine.is_some() || s.spell.failed.as_ref().is_some_and(|(l, _)| l == "zz_ZZ")
+        );
+    }
+
     #[test]
     fn markdown_code_alone_loads_no_engine() {
         let dir = tempfile::tempdir().unwrap();
@@ -702,6 +833,41 @@ mod tests {
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
         assert!(s.spell_view(&ctx, id, 0..2).0.is_empty());
+    }
+
+    /// A frame without an edit reads only the lines that came into view;
+    /// an edit or Ignore makes it read them again (#311).
+    #[test]
+    fn only_lines_new_in_view_are_read_again() {
+        let ctx = egui::Context::default();
+        let text: String = (0..200).map(|n| format!("this is wrnog {n}\n")).collect();
+        let mut s = shell(&text);
+        let id = s.ws.active().id;
+        let line = |n: usize| {
+            (0..n)
+                .map(|k| format!("this is wrnog {k}\n").len())
+                .sum::<usize>()
+        };
+        let (bad, _) = s.spell_view(&ctx, id, 0..40);
+        assert_eq!(s.spell.lines_read, 40 + MARGIN);
+        assert_eq!(bad.len(), 40 + MARGIN);
+        assert_eq!(bad[1], line(1) + 8..line(1) + 13);
+        // The same lines again (a second pass, a pointer move): none read.
+        let (again, _) = s.spell_view(&ctx, id, 0..40);
+        assert_eq!(again, bad);
+        assert_eq!(s.spell.lines_read, 40 + MARGIN);
+        // Page Down: only the lines below the old margin.
+        let (paged, _) = s.spell_view(&ctx, id, 39..79);
+        assert_eq!(s.spell.lines_read, 79 + MARGIN);
+        assert_eq!(paged.len(), 40 + 2 * MARGIN);
+        assert_eq!(paged[0], line(19) + 8..line(19) + 13);
+        // An edit moves every range: all lines in view are read again.
+        s.editor_mut().replace_range(0..0, "x");
+        let (edited, _) = s.spell_view(&ctx, id, 39..79);
+        assert_eq!(s.spell.lines_read, 79 + MARGIN + 40 + 2 * MARGIN);
+        assert_eq!(edited[0], line(19) + 9..line(19) + 14);
+        s.spell_action(id, SpellAction::Ignore("wrnog".into()));
+        assert!(s.spell_view(&ctx, id, 39..79).0.is_empty());
     }
 
     /// Counts the words it is asked about.
@@ -738,5 +904,75 @@ mod tests {
         s.editor_mut().select(9..9);
         s.spell_view(&ctx, id, 0..1);
         assert!(asked.lock().unwrap().iter().any(|w| w == "mline"));
+    }
+
+    #[test]
+    fn no_dictionary_reads_no_lines() {
+        // The interface language (en-US) has no dictionary on this system.
+        let (mut s, ctx) = unloaded();
+        s.settings.spelling_language = None;
+        s.spell.system_langs = Some(vec!["fi_FI".into()]);
+        let id = s.ws.active().id;
+        let text = "Hello wrold\n".repeat(200);
+        s.editor_mut().replace_range(0..0, &text);
+        // The first frame with a word lists the languages.
+        let (marks, menu) = s.spell_view(&ctx, id, 0..60);
+        assert!(marks.is_empty() && menu.is_none());
+        assert!(s.spell.langs.is_some(), "languages not listed");
+        let scanned = s.spell.words_scanned;
+        assert!(scanned > 0);
+        for _ in 0..4 {
+            let (marks, menu) = s.spell_view(&ctx, id, 0..60);
+            assert!(marks.is_empty() && menu.is_none());
+        }
+        assert_eq!(
+            s.spell.words_scanned, scanned,
+            "lines read with no dictionary"
+        );
+        // Guards future changes: nothing is kept per line either.
+        assert!(s.spell.lines.is_empty(), "lines kept with no dictionary");
+        assert!(!engine_requested(&s));
+        // A language set in Settings is checked again.
+        s.settings.spelling_language = Some("zz_ZZ".into());
+        s.spell_view(&ctx, id, 0..60);
+        assert!(engine_requested(&s));
+    }
+
+    #[test]
+    fn a_language_that_failed_reads_no_lines() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        s.editor_mut()
+            .replace_range(0..0, &"Hello wrold\n".repeat(200));
+        s.spell.failed = Some(("zz_ZZ".into(), "no dictionary".into()));
+        for _ in 0..5 {
+            s.spell_view(&ctx, id, 0..60);
+        }
+        assert_eq!(s.spell.words_scanned, 0);
+        assert!(s.spell.lines.is_empty());
+    }
+
+    #[test]
+    fn switching_from_a_failed_language_still_waits_for_a_word() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        s.spell.failed = Some(("zz_ZZ".into(), "no dictionary".into()));
+        s.settings.spelling_language = Some("zz_YY".into());
+        s.spell_view(&ctx, id, 0..60);
+        assert!(
+            s.spell.engine.is_none() && s.spell.loading.is_none(),
+            "an empty tab made an engine"
+        );
+        assert_eq!(
+            s.spell.failed.as_ref().map(|(l, _)| l.as_str()),
+            Some("zz_ZZ")
+        );
+        s.editor_mut().replace_range(0..0, "Hello");
+        s.spell_view(&ctx, id, 0..60);
+        assert!(
+            s.spell.loading.is_some()
+                || s.spell.failed.as_ref().is_some_and(|(l, _)| l == "zz_YY")
+                || s.spell.engine.is_some()
+        );
     }
 }

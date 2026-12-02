@@ -114,6 +114,11 @@ impl Driver {
         }
         self.frame_t0 = Some(now);
         self.injected = false;
+        // A window that never got focus (Xvfb without a window manager, CI
+        // runners, a session started over ssh) still takes the scenario's
+        // keys: without this the typed text and Page Down never reached
+        // the editor there, and those runs measured idle frames.
+        raw.focused = true;
         let Phase::Steps { done } = self.phase else {
             return;
         };

@@ -6,13 +6,21 @@
 //!
 //! Network use is opt-in or user-initiated (PRIVACY.md). The request sends
 //! no identifying data beyond a generic `Text3/<version>` user agent.
+//!
+//! Two channels (#295, D38): stable compares version numbers with the
+//! newest versioned release; nightly compares this build's commit and
+//! build time with the rolling `nightly` pre-release.
 
 use std::time::Duration;
+
+use crate::settings::UpdateChannel;
 
 /// All releases, newest first. Not `/releases/latest`: GitHub leaves
 /// pre-releases out of it, and every release so far is a pre-release, so
 /// it answered 404 ("no releases") forever.
 pub const RELEASES_API: &str = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30";
+/// The rolling pre-release that every push to main replaces (D23).
+pub const NIGHTLY_API: &str = "https://api.github.com/repos/Zanttux/text3/releases/tags/nightly";
 /// Release pages we are willing to send the user to.
 const RELEASE_PAGE_PREFIXES: [&str; 1] = ["https://github.com/Zanttux/text3/releases/"];
 const MAX_RESPONSE: u64 = 1024 * 1024;
@@ -75,8 +83,142 @@ pub struct Release {
 pub enum Status {
     UpToDate,
     Available(Release),
+    /// A nightly build newer than this one.
+    NightlyAvailable(Nightly),
     /// The project has not published a release yet.
     NoReleases,
+}
+
+/// What a published build knows about itself (set by build.rs for builds
+/// that GitHub Actions makes from a push; local builds have none).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Build {
+    /// The full commit hash it was built from.
+    pub commit: &'static str,
+    /// Unix time of the build.
+    pub time: u64,
+    /// Built from main for the `nightly` pre-release.
+    pub nightly: bool,
+}
+
+/// This executable's [`Build`], if it is a published one.
+pub fn this_build() -> Option<Build> {
+    Some(Build {
+        commit: option_env!("TEXT3_BUILD_COMMIT")?,
+        time: option_env!("TEXT3_BUILD_TIME")?.parse().ok()?,
+        nightly: option_env!("TEXT3_BUILD_NIGHTLY") == Some("1"),
+    })
+}
+
+/// The `nightly` pre-release as GitHub describes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Nightly {
+    /// The commit it was built from (`target_commitish`).
+    pub commit: String,
+    /// Unix time it was published.
+    pub published: u64,
+    /// The release page on github.com (validated prefix).
+    pub page: String,
+}
+
+impl Nightly {
+    /// The publishing date, `YYYY-MM-DD` (UTC): nightly builds have no
+    /// meaningful version, so notices name the date.
+    pub fn date(&self) -> String {
+        let (y, m, d) = civil_from_days((self.published / 86_400) as i64);
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+}
+
+/// Parse GitHub's description of the `nightly` release.
+pub fn parse_nightly(json: &str) -> Result<Nightly, UpdateError> {
+    use text3_tools::json::{Node, tree};
+    let root = tree(json).map_err(|_| UpdateError::Invalid)?;
+    let Node::Object(members) = &root else {
+        return Err(UpdateError::Invalid);
+    };
+    let string = |key: &str| {
+        members.iter().find_map(|(k, v)| match v {
+            Node::Scalar(s) if k == &format!("\"{key}\"") && s.starts_with('"') => {
+                Some(s.trim_matches('"').to_owned())
+            }
+            _ => None,
+        })
+    };
+    if string("tag_name").as_deref() != Some("nightly") {
+        return Err(UpdateError::Invalid);
+    }
+    let commit = string("target_commitish").ok_or(UpdateError::Invalid)?;
+    if commit.len() != 40 || !commit.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(UpdateError::Invalid);
+    }
+    let published = string("published_at")
+        .or_else(|| string("created_at"))
+        .as_deref()
+        .and_then(parse_utc)
+        .ok_or(UpdateError::Invalid)?;
+    let page = string("html_url").ok_or(UpdateError::Invalid)?;
+    if !RELEASE_PAGE_PREFIXES.iter().any(|p| page.starts_with(p)) || page.contains(['"', '\\', ' '])
+    {
+        return Err(UpdateError::Invalid);
+    }
+    Ok(Nightly {
+        commit: commit.to_ascii_lowercase(),
+        published,
+        page,
+    })
+}
+
+/// Compare the `nightly` release with this build. The same commit is up
+/// to date; another one is newer when it was published after this build
+/// was made. A build that does not know its commit (local builds) is
+/// told about any nightly.
+pub fn nightly_status(build: Option<Build>, nightly: Nightly) -> Status {
+    match build {
+        Some(b) if b.commit.eq_ignore_ascii_case(&nightly.commit) => Status::UpToDate,
+        Some(b) if nightly.published <= b.time => Status::UpToDate,
+        _ => Status::NightlyAvailable(nightly),
+    }
+}
+
+/// `2026-12-01T10:20:30Z` → Unix time. Only the UTC form GitHub sends.
+fn parse_utc(s: &str) -> Option<u64> {
+    let b = s.as_bytes();
+    if b.len() != 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' || b[19] != b'Z' {
+        return None;
+    }
+    let num = |r: std::ops::Range<usize>| s.get(r)?.parse::<u32>().ok();
+    let (y, mo, d) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (h, mi, sec) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    let days = days_from_civil(y as i64, mo, d);
+    u64::try_from(days * 86_400 + i64::from(h * 3600 + mi * 60 + sec)).ok()
+}
+
+/// Days since 1970-01-01 (H. Hinnant's civil calendar algorithm).
+fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = i64::from((m + 9) % 12);
+    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The inverse of [`days_from_civil`].
+fn civil_from_days(z: i64) -> (i64, u32, u32) {
+    let z = z + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
+    (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,33 +300,58 @@ pub fn status(current: &str, release: Release) -> Status {
     }
 }
 
-/// Ask GitHub for the latest release (blocking; call off the UI thread).
-pub fn check(current: &str) -> Result<Status, UpdateError> {
+/// Ask GitHub for the newest build on `channel` (blocking; call off the UI
+/// thread). [`UpdateChannel::Off`] asks for stable releases: a manual
+/// check with automatic checks turned off.
+pub fn check(
+    current: &str,
+    channel: UpdateChannel,
+    build: Option<Build>,
+) -> Result<Status, UpdateError> {
+    match channel {
+        // No `nightly` release is a gap while main's Package run replaces
+        // it (delete, then create): a network-style error, so a manual
+        // check says to try again rather than "no releases".
+        UpdateChannel::Nightly => {
+            let body = fetch(NIGHTLY_API, current)?
+                .ok_or_else(|| UpdateError::Network("HTTP 404".into()))?;
+            Ok(nightly_status(build, parse_nightly(&body)?))
+        }
+        UpdateChannel::Stable | UpdateChannel::Off => {
+            let body = fetch(RELEASES_API, current)?
+                .ok_or_else(|| UpdateError::Network("HTTP 404".into()))?;
+            Ok(match parse_releases(&body)? {
+                Some(release) => status(current, release),
+                None => Status::NoReleases,
+            })
+        }
+    }
+}
+
+/// One GET with a 15 s limit and a 1 MiB response limit; `None` for 404.
+fn fetch(url: &str, current: &str) -> Result<Option<String>, UpdateError> {
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .timeout_global(Some(Duration::from_secs(15)))
         .http_status_as_error(false)
         .build()
         .into();
     let mut resp = agent
-        .get(RELEASES_API)
+        .get(url)
         .header("User-Agent", &format!("Text3/{current}"))
         .header("Accept", "application/vnd.github+json")
         .call()
         .map_err(|e| UpdateError::Network(e.to_string()))?;
     match resp.status().as_u16() {
         200 => {}
+        404 => return Ok(None),
         code => return Err(UpdateError::Network(format!("HTTP {code}"))),
     }
-    let body = resp
-        .body_mut()
+    resp.body_mut()
         .with_config()
         .limit(MAX_RESPONSE)
         .read_to_string()
-        .map_err(|e| UpdateError::Network(e.to_string()))?;
-    Ok(match parse_releases(&body)? {
-        Some(release) => status(current, release),
-        None => Status::NoReleases,
-    })
+        .map(Some)
+        .map_err(|e| UpdateError::Network(e.to_string()))
 }
 
 #[cfg(test)]
@@ -256,6 +423,88 @@ mod tests {
             r.page,
             "https://github.com/Zanttux/text3/releases/tag/v0.3.0"
         );
+    }
+
+    const SHA_A: &str = "45a251b0123456789abcdef0123456789abcdef0";
+    const SHA_B: &str = "b34ca490123456789abcdef0123456789abcdef0";
+
+    fn nightly_json(sha: &str, published: &str) -> String {
+        format!(
+            r#"{{"tag_name":"nightly","target_commitish":"{sha}","prerelease":true,"created_at":"2026-11-30T23:50:00Z","published_at":"{published}","html_url":"https://github.com/Zanttux/text3/releases/tag/nightly","assets":[]}}"#
+        )
+    }
+
+    #[test]
+    fn utc_times_and_dates() {
+        assert_eq!(parse_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_utc("2026-12-01T10:20:30Z"), Some(1_796_120_430));
+        assert_eq!(parse_utc("2024-02-29T00:00:00Z"), Some(1_709_164_800));
+        for bad in [
+            "",
+            "2026-12-01",
+            "2026-13-01T00:00:00Z",
+            "2026-12-01T10:20:30+02:00",
+        ] {
+            assert_eq!(parse_utc(bad), None, "{bad}");
+        }
+        for days in [0, 59, 60, 365, 11_016, 20_788, 20_423] {
+            let (y, m, d) = civil_from_days(days);
+            assert_eq!(days_from_civil(y, m, d), days);
+        }
+    }
+
+    /// Nightly: the same commit is current; another commit published after
+    /// this build was made is newer, and the notice names its date.
+    #[test]
+    fn nightly_comparison() {
+        let n = parse_nightly(&nightly_json(SHA_B, "2026-12-01T10:20:30Z")).unwrap();
+        assert_eq!(n.commit, SHA_B);
+        assert_eq!(n.date(), "2026-12-01");
+        let build = |commit, time| {
+            Some(Build {
+                commit,
+                time,
+                nightly: true,
+            })
+        };
+        let built_before = 1_796_120_430 - 3600;
+        assert_eq!(
+            nightly_status(build(SHA_A, built_before), n.clone()),
+            Status::NightlyAvailable(n.clone())
+        );
+        // This build is that nightly (GitHub may send capitals).
+        let upper = SHA_B.to_ascii_uppercase().leak();
+        assert_eq!(
+            nightly_status(build(upper, built_before), n.clone()),
+            Status::UpToDate
+        );
+        // Built after the published nightly: nothing newer to get.
+        assert_eq!(
+            nightly_status(build(SHA_A, 1_796_120_430 + 60), n.clone()),
+            Status::UpToDate
+        );
+        // A local build knows no commit: any nightly is offered.
+        assert!(matches!(
+            nightly_status(None, n),
+            Status::NightlyAvailable(_)
+        ));
+    }
+
+    #[test]
+    fn rejects_unexpected_nightly_responses() {
+        let ok = nightly_json(SHA_A, "2026-12-01T10:20:30Z");
+        assert!(parse_nightly(&ok).is_ok());
+        for bad in [
+            "not json".to_owned(),
+            "[]".to_owned(),
+            ok.replace(r#""tag_name":"nightly""#, r#""tag_name":"v1.0.0""#),
+            ok.replace(SHA_A, "main"),
+            ok.replace("2026-12-01T10:20:30Z", "yesterday")
+                .replace("2026-11-30T23:50:00Z", "yesterday"),
+            ok.replace("https://github.com/Zanttux/text3/", "https://evil.example/"),
+        ] {
+            assert_eq!(parse_nightly(&bad), Err(UpdateError::Invalid), "{bad}");
+        }
     }
 
     #[test]
