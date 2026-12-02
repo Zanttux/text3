@@ -40,7 +40,7 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
   portable tar.gz) against the 18 MB budget in bench/budgets.json: 1.6 MB
   left. All six stay; Inconsolata is the variable font (347 KB) and its
   static Regular would save about 250 KB if room gets tight.
-- Settings › Editor › Font lists the recommended fonts that are available
+- Settings › Appearance › Font lists the recommended fonts that are available
   first (`text3_app::fonts::RECOMMENDED`), then every other installed
   monospaced font.
 - Not bundled: Consolas, Menlo, Monaco, SF Mono, Lucida Console (system
