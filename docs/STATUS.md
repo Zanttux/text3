@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-11-29. Version 0.2.2 (pre-alpha, M2 done; tagged v0.2.2, first release named Text³). Unsigned `nightly`
+Updated 2026-12-02. Version 0.2.3 (pre-alpha, M2 done; tagged v0.2.3). Unsigned `nightly`
 pre-release published automatically from main (D23).
 M0 complete except trademark search. M1 and M2 done; next
 are cross-platform verification and release readiness.
@@ -31,6 +31,579 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- #367 Local History keeps the opened version (2026-12-02):
+  `text3_io::save_replacing` returns `Written { before, after }`, the
+  bytes the save replaced (already read for the conflict check) and
+  wrote, so the save path does no extra I/O and history no longer
+  re-reads the file. `Editor` keeps them only up to
+  `history::MAX_FILE_BYTES` and hands them over once
+  (`take_saved_bytes`). `record_history` starts a background thread that
+  first joins the previous one, so versions land in save order;
+  `HistoryStore::record_save(before, after)` skips each side when it
+  equals the version stored just before it or is too large, so the first
+  save adds two entries and later saves one. Writes are serialized per
+  store (shared mutex), named after the newest stored version, and never
+  replace a version file (`text3_io::write_new`: hard link of a synced
+  temporary file, retrying the next millisecond). Retention and purge
+  unchanged. `main.rs` now prints a stderr warning when the History
+  folder cannot be opened. Store path on Windows:
+  `%LOCALAPPDATA%\text3\History` (next to `Recovery`). Tests: store
+  (original + saved, no duplicates, second save one entry, retention,
+  size limit on each side, concurrent records, no clobber), editor
+  hand-over and size limit, shell save/overwrite/Save As then history
+  list.
+- #362 Settings › Appearance redesign (2026-12-02): a 2-column grid
+  (Theme, Match system detail, Open Themes Folder with wrapped file
+  errors, Font, Font size, preview). `font_picker` is generalised into
+  `grouped_picker` (rows of value, label, group and an optional swatch,
+  separators between groups, an optional filter field, Up/Down/Return/
+  Escape, and an accessible name), and the 16 theme radios become one
+  Theme picker (`theme_rows`, `theme_swatch` with a 1 px control edge).
+  `font_preview` draws the sample in the theme's syntax colours and is
+  cut at the frame's width. The Theme, Font and Font size controls are
+  named. While the list is open, Return and Space are taken before the
+  drop-down's button sees them as a click (which closed the list
+  unchanged), and Escape keeps the focus on the drop-down.
+  `detail_text_at` wraps at the column's width, at most 440 px (el-GR
+  Appearance had widened Settings to 818 px). The section list is
+  measured in the button text style. Docs: FONTS.md, BENCHMARKS.md, THEMES.md. No new setting
+  (no line spacing) and no new strings. Tests: names, focus order, Match
+  system description, Tab to Theme then Space, Down, Down, Return
+  chooses Dark (browsing alone changes nothing, Escape keeps the focus),
+  theme groups, 40 pt preview does not widen the page, el-GR Appearance
+  as wide as Shortcuts at the narrowest page. Not fixed here: in el-GR
+  General and Editor still widen Settings through long check boxes and
+  the unwrapped language note.
+  G1 review on the issue.
+- #361, #363 Settings list and shortcut table (2026-12-02): the section
+  list's items are laid out left to right with the text 8 px in and
+  vertically centred, its width measured from the widest translated name
+  (140–200 px, wrapping beyond); the page's minimum width is 440 px. The
+  shortcut table measures one set of columns per frame across all groups
+  (`shortcut_columns`: widest shortcut ≥ 64 px, Change + Reset always
+  reserved, the name takes the rest ≥ 120 px), names and the recording
+  prompt wrap inside their columns, the buttons are 24 px tall, and the
+  page scrolls sideways only below the minimum. Tests: tab text inset and
+  centring in en-US, el-GR, fi-FI and ja-JP; keys column x shared by
+  every row, names never reach the keys, the prompt does not move the
+  column, in en-US, fi-FI, el-GR and uk-UA. G1 review on the issues.
+- #364 Markdown split by default (2026-12-02): `md_mode` in shell.rs gives an untouched Markdown tab `MdMode::Split`, and `Source` above `DEFAULT_SPLIT_MAX_BYTES` (64 KiB, below `preview::MAX_PREVIEW_BYTES`, so no "too large" pane on open) or when the pane's two columns and the gap between them do not fit 2 × 320 pt (`MIN_MD_COLUMN`, split again once wider). A tab that goes past the limit is remembered in `md_auto_source` and stays the source when it shrinks back, so the preview does not turn off and on while editing at the limit; picking a mode or closing the tab clears it. A mode picked from the menu is kept per tab and wins over both. The View › Markdown check mark uses the width the focused pane was last drawn at (`md_pane_width`), falling back to the window's. The cap is there because the preview lays out every block each frame: a headless run on a loaded M5 took about 4 ms per frame at 64 KiB, 30 ms at 256 KiB and 110 to 180 ms at 1 MiB, and the first try (cap at 2 MiB) put a 1 MiB Markdown file at 558 ms to the first frame against 218 ms on main. A tab's first preview waits one frame, so the opening frame has no parse or layout; the first-frame numbers below therefore exclude the preview, which appears on frame 2. `scripts/measure-startup.py` against main, M5, 20 warm runs, medians: 16 KiB Markdown launch to first frame 145.7 → 144.4 ms, 1 MiB Markdown 146.3 → 149.0 ms (opens as source), 4 KB Rust 130.4 → 130.4 ms, empty window 124.9 → 122.8 ms; idle resident size for the 16 KiB Markdown file 118.4 → 124.8 MiB (+6.4 MiB, the preview's laid-out text, the same as choosing the split on main), accepted as the cost of showing the preview. Markdown modes are not saved in the session today, so a restored Markdown tab opens with the default. No setting and no new strings. `scripts/measure-startup.py` gains `md-warm` (16 KiB) and `md1mb-warm` (1 MiB) Markdown runs. Follow-up: lay out only the visible part of the preview, then raise the cap. Tests: `markdown_opens_with_source_and_preview_side_by_side`, `large_markdown_opens_as_source`, `narrow_pane_shows_markdown_source_until_wide_enough`, `markdown_mode_the_user_picked_is_kept`, `markdown_opens_split_unless_picked_or_too_large`, `markdown_past_the_split_limit_stays_source`, `markdown_check_mark_follows_a_narrow_pane`, `save_as_to_and_from_markdown`, `first_preview_of_a_tab_waits_one_frame`.
+- #313 Windows installer icon check (2026-12-02): text3.iss already set
+  SetupIconFile and UninstallDisplayIcon; the missing icon came from the
+  PNG-compressed small sizes, fixed by #320. New
+  `scripts/check-windows-icon.py` (stdlib only) checks that text3.iss
+  sets both, that the .ico named by SetupIconFile and text3.rc exists,
+  and that it holds 16/32/48/256 px with sizes below 256 as bitmaps; given
+  built files it reads the PE icon resources of the setup .exe and of
+  text3.exe in the portable zip. Runs in CI (sources) and in the Package
+  workflow's Windows job (built files). Verified on CI artifacts: the
+  build of run 46853898100 (after #320) passes; the build of run
+  46551624002 (before #320) fails with "PNG-compressed" for 16-128 px in
+  both the installer and text3.exe. Not checked by eye on Windows:
+  shortcuts and Apps & features use text3.exe's icon, which the check
+  covers. No UI change, so no G1 review.
+- #316 Open Windows Settings (2026-12-02): the opener (System32
+  `rundll32.exe url.dll,FileProtocolHandler`, from #315) and its
+  arguments are now named in `defaults::WINDOWS_SETTINGS_OPENER` and
+  `defaults::windows_settings_args`, with a unit test that keeps
+  explorer.exe out and the arguments free of anything Rust would quote
+  (rundll32 passes such quotes on to the handler).
+- #341 caption repaint after first present (2026-12-02, PR #359), not
+  yet confirmed on the owner's PC. Owner's report (nightly cc13324, x64
+  PC, AMD `atio6axx.dll`, glow, 125 %): at install the caption was dark
+  (#0a0a0a) with DWM dark attribute 1 but the close button row light
+  (#f1f4f4), a stale non-client paint; a focus flip fixed it.
+  `text3_platform::repaint_caption(hwnd, now)` runs from `keep_title_bar`
+  on the first frame after the first present on which the window is
+  shown (`WS_VISIBLE`, not minimized; `IsWindowVisible` also asks the
+  desktop, false in a session without one), and again at least 200 ms
+  later (a frame is requested for then); never again for the window.
+  Each repaint has the default window procedure draw the frame inactive
+  and then as it is (`DefWindowProcW(WM_NCACTIVATE)`, not `SendMessageW`:
+  through winit's procedure that would emit `Focused(false/true)` and
+  clear egui's keys and modifiers), then `RedrawWindow` on the
+  non-client region only (`RDW_FRAME | RDW_INVALIDATE | RDW_UPDATENOW |
+  RDW_NOCHILDREN`, window less client rectangle). Winit's procedure gets
+  no activation or focus message. Each repaint writes a report entry
+  ("shown, caption repainted", "caption repainted again").
+  `title_bar_report_path` trims ASCII whitespace (cmd's `set X=1 &&`
+  stores `1 `). The report head now names the colour theme: the owner's
+  report said theme System yet preference Dark on a light system; the
+  only paths to that are a chosen bundled dark colour theme
+  (`set_override` sets the preference from the palette's darkness while
+  `settings.theme` stays System) or Windows high contrast (reported
+  false). No feedback loop: winit's `set_theme` changes neither
+  `current_theme` nor `ThemeChanged`, and egui's system theme comes from
+  `should_use_dark_mode` (reported Light).
+  Tests: report path trimming; Windows test window: hidden and
+  minimized give `Hidden` and send nothing; shown, repaints at the first
+  call and at +200 ms only (`More` with the remaining wait between,
+  `Done` after), no `WM_NCACTIVATE`, `WM_ACTIVATE`, `WM_SETFOCUS` or
+  `WM_KILLFOCUS` to the window's procedure (also for the foreground
+  branch), foreground window kept, `WM_NCPAINT` on each repaint where
+  the desktop is visible. Verified in the Windows 11 ARM VM (gnullvm):
+  `text3-platform` and `text3-app` clippy pass; `text3-platform` tests
+  pass over SSH and, with the `WM_NCPAINT` check forced on, in the
+  desktop session.
+- #355 Team (2026-12-02): owner asked for a marketing expert in the team.
+  New advisory `marketing-strategist` agent (.claude/agents) and a row in
+  docs/TEAM.md. It drafts launch plans and texts from measured facts; all
+  posting, publishing and spending stay owner decisions.
+- #341 reopened, title bar under "Match system" (2026-12-02, PR #352).
+  NOT fixed: the owner's case (x64 PC, vendor GPU driver, default glow
+  renderer) still shows nearly invisible caption buttons even with an
+  explicit Dark theme, while `TEXT3_RENDERER=wgpu` is fine; it does not
+  reproduce in the VM, and the report is for that PC.
+  What changed: #346 kept only an explicit Light or Dark and left "Match
+  system" to winit, whose system mode (`ShouldAppsUseDarkMode`) need not
+  be the theme egui resolved, and winit sets only the undocumented
+  `WCA_USEDARKMODECOLORS`, never `DWMWA_USE_IMMERSIVE_DARK_MODE`. Now
+  `theme::title_bar_dark(ctx)` is `ctx.theme() == Dark` for every
+  preference, and `keep_title_bar_theme(hwnd, dark, follows_system)`
+  sets the DWM attribute at install (second frame) and when the drawn
+  theme changes. With an explicit theme it is put back right after
+  winit's `WM_SETTINGCHANGE`; under "Match system" winit's switch is
+  left alone (no flash back to the old theme) and a one-shot 300 ms
+  window timer checks once the change has settled. Under Windows high
+  contrast the attribute is not touched. Compare before set,
+  `WM_NCACTIVATE` only on a change, same thread contract and unhook.
+  Report (`TEXT3_DEBUG_TITLEBAR=1` only, always
+  `%TEMP%\text3-titlebar.txt`, never a path from the environment):
+  Windows build, colour registry values, high contrast, composition,
+  loaded GL/DXGI driver DLLs; at install, theme change, setting change,
+  settle and (de)activation the styles, DWM attributes, pixel format and
+  on-screen colours of the caption and close button. Two windows-sys
+  features, no new crate, nothing per frame.
+  Verified in the Windows 11 ARM VM (build 26300.9974) with OpenGL via
+  Microsoft's OpenCL/OpenGL Compatibility Pack (GLOn12), default glow
+  renderer: "Match system" × AppsUseLightTheme 0/1 ×
+  SystemUsesLightTheme 0/1 × ColorPrevalence 0/1 (8 runs, registry
+  restored): attribute 20 and caption always matched the drawn theme;
+  explicit Dark (glow, wgpu) on a light system and Light (glow) on a
+  dark one matched; a raw Win32 OpenGL window kept DWM non-client
+  rendering and a dark caption. Tests: title bar follows the resolved
+  theme; report only for `1`; Windows hook test (install, put back,
+  refresh only on change, follow then settle, report lines).
+- #348 Windows open budgets (2026-12-02): 105 windows-latest workload jobs of 2026-11-30 to 2026-12-02 split by runner kind (90 WARP, 15 faster adapter). open-10mb shown_ms medians: WARP 239.9 ms (p95 348.7, max 587.8), faster 84.4 ms; open-100mb: WARP 446.1 ms (p95 529.0, max 693.9), faster 332.7 ms. Open call unchanged (23.5 / 217 ms) and WARP medians equal before and after #323 (238.7 vs 241.9 ms): runner variance, not a regression; both over-limit commits passed on rerun. Windows limits: open-10mb 450 -> 720 ms (about 3x the WARP median), open-100mb 600 -> 900 ms (about 2x, half of it is CPU time); new Windows open_call_ms limits 75 / 660 ms (about 3x the WARP medians) keep the CPU part guarded. PM decision (D37) in PR #349; tighten after a warm-up run is added.
+- #341 title bar theme (2026-12-02): root cause in winit 0.30. egui sends
+  the window theme (`ViewportCommand::SetTheme`, `sync_window_theme`),
+  but winit's `set_theme` on Windows does not store it, and its
+  `WM_SETTINGCHANGE` handler (sent for many unrelated changes) sets the
+  title bar back to the system's app mode. `text3-platform::
+  keep_title_bar_theme` wraps the main window's procedure once (from the
+  second frame) and, after winit, reads `DWMWA_USE_IMMERSIVE_DARK_MODE`
+  (20, 19 on 1809–1909); only when winit changed it away from Light or
+  Dark does it set the attribute and `SetWindowTheme` back and refresh
+  the caption. "Match system" stays with winit. The window procedure is
+  restored on `WM_NCDESTROY`; 64-bit Windows only. No new crate (`raw-window-handle` was already in the tree),
+  no per-frame work. Windows regression test (a test window whose own
+  procedure resets the attribute on `WM_SETTINGCHANGE`, like winit) and
+  a preference-mapping test. Upstream tracking issue: see #347. Verified in
+  the Windows 11 ARM VM (build 26300, wgpu): apps mode Light/Dark ×
+  Text³ System/Light/Dark, before and after a broadcast setting change;
+  main went light (attribute 0) under a dark Text³ and dark under a light
+  one, the fix kept the chosen theme in all six cases. Not tested: glow
+  renderer (no OpenGL in the VM), Windows 10. Left: with "Match system",
+  winit reads the system mode one setting change late, so title bar and
+  window both switch on the next one (unchanged, consistent).
+- First window on small screens (2026-12-01, #342): Windows only. On the first frame (window still hidden) the window is moved inside its monitor's work area (`text3_platform::work_area`: MonitorFromRect + GetMonitorInfoW rcWork, any taskbar edge, any monitor) and shrunk only if it does not fit (never below 360×240); pure function `text3_app::screenfit::fit` with unit tests. macOS and Linux unchanged (their window managers place the window). Verification: the rcWork version is not verified in a VM (Windows Arm VM clippy clean; its GUI run was not repeated); the earlier monitor-size estimate version was verified in the Windows 11 Arm VM at 1024×768, 100 % (four cascaded windows all inside the 1024×720 work area).
+- #332 no scan without a dictionary (2026-12-02): `spell_view` asks
+  `spell_unavailable` before `spell_has_words`; once the language is known
+  without asking the system (set in Settings, or the languages already
+  listed), no matching dictionary or a failed engine for that language
+  returns at once, so no line is read or cached. A failed engine for
+  another language no longer skips the word check (an empty tab after a
+  language switch loads nothing), and the macOS/Windows key-press guard no
+  longer depends on `failed`, so a switch away from a failed language does
+  not make the system checker in a typing frame. `spell_language` reuses
+  `spell_languages` instead of copying the list. Tests: no dictionary
+  reads no lines and keeps none after the first frame lists the languages
+  (a test-only `system_langs` stands in for the system); a failed language
+  reads no lines; the key-press guard after another language failed;
+  switching from a failed language waits for a word. G2: removes per-frame
+  work only; no start-up or open path changed.
+- Update channel (#295, D38, ADR 0004): `UpdateChannel` setting (migrates `check_updates`), nightly check against `releases/tags/nightly` by commit and publish time (build.rs records `GITHUB_SHA` and build time for push builds of Zanttux/text3, nightly for main), status-bar notice for automatic checks, `updates_asked` first-run flag in the Set Up Text³ window. G1 review on #295 ("build with changes"); CODE_SIGNING_POLICY.md no longer claims nightlies are signed on every platform. No auto-install until #174. PM decisions on #317: the nightly detail drops the signing clause (the UI does not mention signing; macOS nightlies are signed); preselecting Nightly applies to the first-start box and manual checks, the Settings combo box stays explicit; the first automatic check after ticking the first-start box runs at the next start. Settings detail-row overlap seen in the screenshots: #318. Review fixes: no default-apps queries when only the update question is shown; "Set Up Text³" title only with the update question; nightly-specific first-start detail; nightly 404 reported as a network error; measure-startup.py seeds both asked flags.
+- #311 Page Down frame, first slice (2026-12-01): `spell_view` keeps the
+  misspellings per line for each tab shown and its revision
+  (`SpellLines`, cleared on an edit, a change to or from Markdown,
+  Add/Ignore or a new engine; lines with a word left unchecked are not
+  kept), so a frame reads and checks only lines new in view. Headless
+  measurement `shell/frame_bench.rs` (whole window `ui`, both passes,
+  plus tessellation, 1000 × 700 pt at 2×, the `pagedown-10mb` file;
+  Apple M5, release): Page Down frame `ui` p50 / p95 0.63 / 0.80 →
+  0.43 / 0.58 ms, pointer move 0.20 → 0.07 ms, typing 0.63 → 0.63 ms.
+  Linux VM workloads (llvmpipe): pagedown-10mb `ui` 0.66 / 0.72 →
+  0.47 / 0.53 ms, type-10mb 0.75 / 1.08 → 0.69 / 1.00 ms. The frame's
+  own work is about 0.5 ms of the 20 ms key to screen on the M5; the
+  rest is event delivery, presenting and compositing (next slice).
+  Workload driver fix: its keys and text never reached the editor in a
+  window without focus (Xvfb without a window manager, ssh sessions):
+  the type and scroll workloads of CI's ubuntu and windows-11-arm jobs
+  and of the Linux and Windows VM runs measured idle frames (`inserted`,
+  `lines_moved` 0; macOS and windows-latest were real); it now marks its
+  frames focused, and `workloads.py --check` fails a type, scroll or
+  Page Down run that inserted or moved nothing. `pagedown-10mb` joins
+  the CI `--quick` set; type, scroll and Page Down limits per OS are
+  about 3x the first real CI medians (bench/budgets.json); Windows
+  scroll and Page Down `ui` limits (30 / 24 ms) are set from the
+  windows-latest runners with a fast adapter (11-16 ms frames), whose
+  app time has a one-frame tail on main as well. Regression tests `frames_after_page_down_read_only_new_lines`
+  and `only_lines_new_in_view_are_read_again`. docs/BENCHMARKS.md.
+- Binary size (2026-12-01, #310, D39): fat LTO, dependencies at opt-level "z" except the hot paths (kept at 3 with the application crate, whose level the whole-program pass uses), wgpu with one backend per platform (fallback checked at run time: Vulkan/lavapipe in the Linux VM, Direct3D 12/WARP in the Windows VM). Breakdown and every profile tried in docs/PERFORMANCE.md "Binary size" (`docs/performance/binary-size.md`, included by `scripts/bench/report.py`). Hot paths within ±2 % in a headless benchmark on the M5; budgets in bench/budgets.json lowered to 53 MB binary, 15 MB download. Not reached: the issue's 20 % (Tree-sitter parse tables are 24 of 46 MB). Clean release build 64 → 103 s on the M5.
+- #331 tall preview images (2026-12-01): `images::Rgba` carries the file's
+  natural size through `fit`, `ImageView::Ready` passes it on and
+  `preview::image_size` lays the image out from it instead of the
+  (possibly downscaled) texture size. No new texture memory: the texture
+  stays capped at 4096 px; an oversized image is shown slightly softer at
+  its real size. Layout-only fix, no new UI, so no G1 review.
+- #306 Editor comparison on a real Windows PC (2026-12-01): typing and
+  Page Down read ~285 ms for every editor with 80 % of keys missed: the
+  harness, started from a terminal, could not take the foreground, so
+  keys went to the terminal. `Win.prepare` now lifts the foreground lock
+  with AttachThreadInput, `Win.key` refuses to type when another window
+  has the keyboard (run fails: "another window took the keyboard"), and a
+  run where more than half the keys changed nothing fails ("most keys not
+  seen on screen"). Every Text³ run sets TEXT3_MEASURE_STARTUP; start
+  rows gain the in-process marks (settings, window, first_frame...);
+  `--text3-wgpu` (run-windows.ps1 passes it) adds "Text³ (wgpu)": the VM
+  started in 294 ms with wgpu/WARP, the PC 661 ms with OpenGL. The
+  same PC: start 661 ms (4th of 5), open 10 MB 352 ms (1st), 100 MB
+  876 ms (2nd, Notepad++ 606 ms), start memory 92 MiB (3rd).
+- #325 lazy spell checker (2026-12-01): `spell_view` asks for the engine (and the list of languages) only once the visible lines (± margin) of a checked tab hold a word outside Markdown code and markup; on macOS and Windows the system checker is made in the next frame without a key press, so the first typed word does not wait for it. Linux VM (glow, llvmpipe), anonymous memory 8 s after start, medians of 5: empty window 43.5 → 39.4 MiB (−4.2 MiB); 2000-line .txt 45.9 → 46.0 MiB (unchanged: the dictionary is needed there). Windows and macOS not measured in this change (#309 measured −1.4 MiB on Windows by turning the checker off). Tests: `an_empty_window_loads_no_engine_until_a_word_is_typed`, `a_code_file_loads_no_engine_and_a_text_file_does`, `markdown_code_alone_loads_no_engine`, `the_system_checker_waits_for_a_frame_without_typing` (macOS and Windows only).
+- #319 xdg-mime by full path, off the UI thread (2026-12-01):
+  `defaults::xdg_mime` looks in `XDG_MIME_DIRS` (/usr/bin, then
+  /usr/local/bin; never PATH, G6); absent → `Support::Unavailable` and the
+  new `default-apps-unavailable-xdg` message (26 locales, wording from a
+  G1 designer review). `open_default_apps` runs `current_defaults` and the
+  Apply button runs `apply` on a `text3-default-apps` thread; the window
+  polls a channel (Apply disabled while busy; a late status ticks
+  groups only if the user has not changed ticks). Tests: lookup order and
+  absence, late status, closed channel, the xdg-utils message. Verified
+  in the Linux VM: a planted `xdg-mime` first on PATH is not run;
+  without /usr/bin/xdg-mime `--default-apps` reports unavailable.
+  `update-desktop-database` the same way (#337, skipped when absent).
+  Review fixes: an apply whose worker is lost reports
+  `default-apps-failed`; a process-wide apply flag (`ApplyRunning`,
+  Condvar) makes a reopened window's status query wait for a running
+  apply.
+- #314 follow-up, registry API (2026-12-01): `text3_platform::registry`
+  (HKCU `set` REG_SZ/REG_NONE, `delete_key` via RegDeleteTreeW,
+  `delete_value`, `get_string`, `key_exists`; audited unsafe with SAFETY
+  notes; Unsupported elsewhere). `shellreg::windows_apply` reads the
+  unchanged `reg.exe`-style lists through `reg_op` and applies them with
+  no child process (deletions best effort, additions must succeed; a
+  malformed list changes nothing). Windows 11 ARM VM, 5 runs each:
+  `--register` 1.87–1.96 s → 76–91 ms, `--unregister` 0.97–1.08 s →
+  78–94 ms; a process-start trace saw 282 reg.exe + 282 conhost.exe for
+  three registers on main and none on the branch. Finding: main already
+  stored "Text³" (U+00B3) in the registry; only `reg query` in a
+  non-UTF-8 console shows "Text3". CI round-trip test now reads
+  FriendlyAppName, ApplicationName and the menu text back as "Text³" and
+  checks every key is gone after unregister; a source test keeps process
+  starts out of the apply path.
+- #318 Settings detail rows (2026-12-01): `setting_detail` and the "Match
+  system" theme detail share `detail_text`, which lays the muted text out
+  top-down in a frame indented to the check box's text (no horizontal
+  row, which centred several lines on one line's height). The indent now
+  applies too. Headless test `wrapped_details_push_the_next_row_down`
+  lays out General and Appearance in en-US, fi-FI and de-DE and checks
+  that each detail ends above the next row. Screenshots before/after
+  from the Linux VM (Xvfb).
+- #324 glyph atlas width (2026-12-01): `raw_input_hook` caps `max_texture_side` at 4096 px (`ATLAS_SIDE_MAX`), so egui's font atlas starts 4096 px wide instead of 16384 (two copies: image and texture). 2048 px was rejected: a headless test filling a 1512 × 982 pt window at 2× with distinct glyphs at the largest font size (40 pt) left a 2048 px atlas 65 % full, near the 80 % at which egui clears it every frame; at 4096 px it is 15 %. Markdown preview images above the cap are scaled to fit (`images::fit`, on the decode thread), as egui expects. Linux VM (glow, llvmpipe), anonymous memory 8 s after start, medians of 5: empty window 43.5 → 40.5 MiB (−3.0 MiB), 2000-line .txt 45.9 → 43.0 MiB (−3.0 MiB). Windows and macOS not measured in this change. Tests: `atlas_width_is_capped`, `capped_atlas_holds_a_screen_of_large_glyphs`, `large_images_are_scaled_to_the_texture_limit`.
+- #309 step 1 (2026-12-01): idle memory breakdown on 45a251b in the Linux
+  VM (smaps, valgrind massif at idle, A/B builds) and the Windows VM
+  (working set by module with the new `scripts/bench/wsmap.ps1`); macOS
+  estimated, not measured. Text³'s own heap is small; the glyph atlas
+  (16384 px wide, CPU and GPU copies) and the spell checker loaded for an
+  empty window are the measurable app-side items (−3.5 and −4.2 MiB
+  anonymous on Linux). Fix issues: #324 atlas, #325 spell checker,
+  #326 macOS drawables, #327 Windows PC renderer. `report.py` includes
+  the hand-written `docs/performance/idle-memory.md`.
+- #321 app icon on a plate (2026-12-01): `app_icon` in
+  scripts/make-icons.py draws the mascot on a #FFFFFF plate with a
+  #D4D4D4 rim (no recolouring); face at 16/24 px, head at 32 px, a new
+  BUST crop (head, paw, document top, cut by the plate edge) from 48 px;
+  the white HALO filter is gone. Chosen from five rendered variants
+  (fuller crop with halo, plate, ink outline, crop plus outline, plate
+  plus bust) on #1F1F1F and #F3F3F3. Changes text3-*.png, text3.ico, the
+  MSIX logos, favicon-32 and icon-192; text3.icns, document icons, wizard
+  and DMG art unchanged; write_ico untouched (#313). Not yet checked on a
+  real Windows desktop at 100/150/200 % scaling.
+- #313 (2026-12-01): text3.ico stored every size PNG-compressed; the Inno
+  Setup wizard's window/taskbar icon stayed empty (Explorer showed the
+  icon). scripts/make-icons.py now writes 16–128 px as 32-bit DIBs with
+  an AND mask and only 256 px as PNG (decoded with a small PNG reader, no
+  new dependency); pixels checked against the source PNGs.
+- #314 (2026-12-01): `shellreg::windows_apply` starts reg.exe with
+  CREATE_NO_WINDOW; text3.exe has no console, so each of the ~50 reg.exe
+  runs of `--register`/`--unregister` opened one. Follow-up in #314: one
+  `reg import` instead of a process per key.
+- #316 (2026-12-01): explorer.exe opened nothing for
+  `ms-settings:defaultapps?registeredAppUser=Text3` (checked in the
+  Windows 11 VM); opened through rundll32 url.dll,FileProtocolHandler
+  (ShellExecute) instead. Left for #314's follow-up: reg.exe turns "Text³"
+  into "Text3" in the registry (Settings shows "Text3").
+- D37 team model (2026-12-01): docs/TEAM.md and `.claude/agents/`
+  (senior-developer, ui-ux-designer, qa-performance, code-reviewer); the
+  main session is project manager and keeps at least five `ready` issues.
+- hdiutil flake (2026-12-01): main b34ca49 Package (macOS, signed) failed with "hdiutil: convert failed - Resource temporarily unavailable"; a re-run passed. `package.py` `run_retrying` (4 tries, 2/4/6 s apart, `-ov`).
+- Frame pacing (2026-12-01, #300 follow-up to #301): `shell/pacing.rs`, a non-input frame waits until 8.3 ms after the previous one started. On an Apple M5 no difference (log workload CPU 0.61-0.63 s either way); CI macOS log-filter times rose after #301 (medians ~750 → ~1400 ms on shared paravirtual runners, noisy), which this is meant to rule in or out.
+- #300 (2026-12-01): renderer logging (#302) shows every Windows CI run uses wgpu on Direct3D 12 WARP ("Microsoft Basic Render Driver"), with ~200 ms frames already on 2026-11-29 (40495e5: frame_ms_p50 236 ms), so not a regression from #293. open-10mb shown_ms medians 213-251 ms sat at the shared 250 ms limit and failed main; Windows limit 450 ms (about 2x the median), decision in PR.
+- #300 step 1 (2026-12-01): `benchprobe::set_renderer` from the app creator (wgpu backend, adapter and device type, or OpenGL's renderer string); `workloads.py` prints it per workload. CI history: Windows open-10mb shown_ms is bimodal on the same commits (≈70 ms or ≈220 ms; slow runs also have ≈200 ms frames), so the 250 ms budget fails on slow runners.
+- macOS editor comparison (2026-11-30): `scripts/bench/editors.py` Mac backend through `scripts/bench/mac-helper.swift` (line-based server: window list, process list and rusage through libproc, AX window placement, CGEvent keys, ScreenCaptureKit frames with display times for the Typometer loop). Needs Screen Recording and Accessibility. Each file is opened from an APFS clone in the scratch profile (TextEdit saves typed text in place). Sublime Text is skipped on macOS (no separate profile). Results on an Apple M5 (Text³ 7a74a97, with #298 and #301): 1st in start-up (287 ms), 10 MB open (279 ms), 100 MB open (566 vs TextEdit 571 ms) and typing in 10 MB (16.5 ms); 2nd in memory and Page Down (VS Code 7.4 ms with 12 of 90 keys missed); 4th in small-file typing (22.0 vs TextEdit 16.8 ms, within run-to-run noise).
+- D36 amended (2026-11-30): `wgpu_present_mode()` is AutoNoVsync on macOS as on Windows. Measured with the new macOS editor comparison (`--candidate`); idle CPU unchanged.
+- Spell check while typing (2026-11-30): found by the new macOS editor comparison, where typing in a 2000-line .txt file (spell-checked) was slower than in a 10 MB .log file (not checked). `spell_view` skips the word at the caret while typing; test `the_word_being_typed_is_not_checked`.
+- README scoreboard (2026-11-30): `docs/performance/scoreboard.svg`, one row per test (start-up, memory small/100 MB, open 10/100 MB, typing, typing 10 MB, Page Down), one column per system; ranks from the latest `editors` results (Linux, Windows) and the macOS `compare` result. macOS rows past start-up and memory are "not measured yet" until editors.py has a macOS backend.
+- Editor comparison: can be run on the owner's own Windows PC (scripts/bench/run-windows.ps1).
+- #174 hardening (2026-11-30): package.yml builds in a step without secrets; `package.py --no-build` and `TEXT3_NO_BUILD=1` (macos-bundle.sh, package-mas.sh) keep cargo out of the signing steps. Repo audit the same day: gitleaks over 365 commits and the tracked tree, no leaks; Apple secrets only in the `signing` environment (main and v* tags); fork PRs get no secrets; Actions pinned by SHA, default token read-only.
+- #290 editor comparison harness (2026-11-30): `scripts/bench/editors.py`,
+  one script for Linux (X11: python3-xlib, XTEST) and Windows (ctypes:
+  EnumWindows, SendInput, BitBlt). Workloads start, open-10mb, open-100mb
+  (ready = last moment over 30 % of one CPU per 0.1 s before 1 s under
+  5 %), type, type-10mb, pagedown-10mb (key → first screen change larger
+  than the caret-blink noise floor, Typometer method). `--shots` saves the
+  window after each key run, to check what the keys did. Workflow
+  `.github/workflows/editors.yml`: weekly, manual, and on PRs touching
+  the harness. Downloads checked: Notepad++ against its release SHA-256,
+  VS Code against Microsoft's update-service SHA-256, Sublime Text from
+  its signed apt repository (Linux) or a pinned SHA-256 of the portable
+  build 4215 (Windows; no published checksum). VS Code and Sublime get
+  fresh profiles with telemetry, updates and hot exit off.
+  `scripts/bench/report.py` writes a section per platform from
+  `kind: editors` results. Found on the way: the old compare-linux.py and
+  compare-windows.ps1 wrote Text³'s settings without the header line, so
+  Text³ showed its default-apps offer during those runs.
+- #290 results (2026-11-30, Text³ cecd493, test VMs without GPU): Linux,
+  8 editors: Text³ 1st in start (127 ms), 100 MB ready (0.52 s) and
+  100 MB memory, 2nd in 10 MB ready; 6th in typing (10 ms against 5 ms)
+  and Page Down, 5th in small-file memory (llvmpipe's libLLVM 57 MB).
+  Windows, 4 editors: 2nd in start and open, 1st in 100 MB memory and
+  10 MB typing, 3rd in small-file typing, 4th in Page Down. The harness
+  takes the time at the grab (a full image diff had added ~12 ms to every
+  latency). Old compare-linux.py and compare-windows.ps1 removed.
+- #290 fixes from the editor comparison (2026-11-30):
+  - Page Up/Down: `EditorView::page_offset` sets the new offset when the
+    scroll area starts and `request_discard` reruns the pass. Before,
+    `scroll_with_delta` landed two passes later, so the page showed in the
+    next frame. Test `page_down_shows_the_new_page_in_the_same_frame`.
+  - Spell engine: no 0.5 s warm-up. Hunspell (Linux) loads at once in
+    the background; the macOS and Windows engines load in the second pass.
+  - wgpu `SurfaceConfig::LOW_LATENCY` (frame latency 1); Windows wgpu
+    (the OpenGL-failure path) `AutoNoVsync` (D36).
+  - `wrap::RowMap::build`: one pass over `rope.lines()` instead of a
+    lookup per line, and lines that are ASCII, tab-free and no wider than
+    the window get their single row without wrapping char by char. 100 MB
+    log in the Linux VM: 900 → 90 ms on the wrap thread. Test
+    `build_matches_wrapping_every_line_char_by_char`.
+  - Linux renders with glow by default, restarting into wgpu after an
+    OpenGL failure as on Windows (D36). Linux VM: start window 227 →
+    123 ms, idle RSS 191 → 151 MiB, open 10 MB ready 412 → 316 ms.
+  - Bench driver: `pagedown` scenario (`workloads.py pagedown-10mb`); a
+    discarded pass is not counted as a frame.
+  - Linux VM (Xvfb, llvmpipe), 2000-line file: last CPU burst after
+    start 1085 → 209 ms, main-thread CPU 390 → 70 ms.
+- #288 reverted (2026-11-30): the repository's Actions policy allows only
+  GitHub-owned actions, so naming SignPath's action, even in a job that
+  would be skipped, made GitHub refuse to start the package workflow
+  (startup_failure on main 70a6091; no nightly). The owner steps in
+  docs/RELEASE.md now include allowing the action; the job (#288's diff)
+  is added again after that. Not changed by Claude: the repository's
+  allowed-actions setting (a permission setting, owner's call).
+- #174 Windows signing (2026-11-30): prepared what the SignPath Foundation
+  application needs (policy page with team roles and privacy statement;
+  exact owner steps; the official action and its commit to pin). The
+  application itself is made in the owner's name. The CI job waits for
+  acceptance so it can be tested against the real project.
+- #88 donations (2026-11-30): the owner's Sponsors page is public
+  (`hasSponsorsListing` true). `.github/FUNDING.yml` (`github:
+  [Zanttux]`, the example file removed), README "Support Text³", website
+  footer "Sponsor", About link `about-sponsor` (26 locales) gated by
+  `!STORE` (App Review 3.1.1/3.2.1), opened through the usual leave-the-app
+  confirmation; the About test covers the link and its address. G1
+  designer review: approve with changes, all done (wording, plain link
+  style, store gate, website footer). Replaces PR #93 (made before the
+  rename).
+- MSIX (2026-11-30, #79): `scripts/make-msix.py` (store feature build,
+  logos from `make-icons.py --msix`, manifest template
+  `packaging/windows/msix/AppxManifest.xml` with placeholder identity until
+  the owner's Partner Center values are set as repository variables,
+  `makepri` + `makeappx`, optional `--test-sign` with a throwaway
+  certificate). CI job "package (MSIX, x64/arm64)" uploads
+  `text3-msix-*` artifacts, kept out of the nightly release. Packaged
+  builds keep settings and recovery in the package's `LocalState`
+  (`settings::package_root`, `text3_platform::package_family_name`), since
+  Windows hides redirected `%APPDATA%` writes from Explorer. The folder
+  access grant (`bookmarks::needs_grant`) is now macOS-only. `--register` in
+  a Windows store build prints `cli-register-store-windows` (26 locales).
+- #282 Alt+letter menus (2026-11-30): `menu::in_window` takes Alt+letter
+  key events (Alt without Ctrl, not bound to a command) out of the frame
+  before the editor sees them, drops the chord's text event and opens the
+  menu through `Popup::open_id`; access keys from `access_keys` (first
+  free letter of the localized title). Tests for access keys, consumed
+  chords, bound chords, AltGr (Ctrl+Alt) text and Alt+arrows. Verified in
+  the Windows 11 ARM VM (SendKeys %f opens File; file bytes unchanged
+  after %q and Ctrl+S) and the Linux VM (xdotool alt+f). Not done: no
+  underlined letters in the menu titles, Alt alone or F10 to focus the
+  menu bar. Keyboard convention fix with no visual change, so no G1
+  review.
+- D35 (2026-11-30): `strip = "symbols"` in the release profile, new
+  `profiling` profile with symbols. Cause: main's package job had failed
+  since batch 4 (a076462): Linux binary 61.52 MB over the 60 MB budget
+  after 17 more languages, so no nightly was published from a076462 to
+  5e0859a. The batch PRs had not run the package workflow (its path filter
+  skips code-only changes). Measured with `strip` on the aarch64 VM build:
+  59.9 → 52.4 MB, gzip 15.6 → 14.4 MB.
+- Package workflow now also runs on pull requests that change Cargo.toml,
+  Cargo.lock, a crate manifest, the size budget or its script, so a size
+  regression fails the PR instead of main.
+- Roadmap "Requested by the owner": shell integration (#78, closed
+  2026-11-26) had no Done marker; marked with its evidence (installer
+  task, Info.plist document types, `.desktop` MIME types, default apps).
+- Mermaid timeline, mindmap and quadrantChart (2026-11-30, STATUS
+  "Smaller"): parsers in `text3-markdown::mermaid::{timeline, mindmap,
+  quadrant}` (caps: 60 periods / 200 events / 20 sections; 150 nodes,
+  depth 8; 100 points with x and y in 0–1). Point styles, `classDef`,
+  `:::class` and `::icon()` are ignored; `timeline LR` and other options
+  show the source. Mind map layout (`mindmap::layout`) is a deterministic
+  two-sided tidy tree (tested for no overlaps). Drawing in preview.rs
+  (`draw_timeline`, `draw_mindmap`, `draw_quadrant`); quadrant labels
+  avoid each other (right, left, above, below). Accessible names via
+  `chart_args` (5 new strings in 26 locales).
+- G1 designer review: approve with changes, all done (section names cut
+  to one row with "…", full text on hover for cut chips, cards, section
+  names and mind map labels; quadrant label backgrounds match their
+  quadrant; label fallback stays inside the plot; quadrant labels muted
+  only where 4.5:1, else text colour, tested in every theme; event text
+  centred; strokes scaled). Neutral surfaces, colour only as accents from
+  the 3:1 syntax set, labels and position carry the meaning. Checked on
+  screen (macOS, debug build, 100 %) in dark, light and high-contrast;
+  not checked at 200 % or on Windows/Linux.
+- Fixed: Solarized Light's text on its surface colour was 4.39:1 (under
+  4.5) everywhere the surface carries text; text #586e75 → #556a71
+  (4.65:1 on the surface, 5.28:1 on the canvas). The bundled-themes test now
+  also checks text on the surface (only Solarized Light failed), and the
+  diagram colour test asks 4.5:1 on both backgrounds again.
+- Incremental word wrap (2026-11-30): `RowMap::update` (text3-core::wrap)
+  re-wraps only the lines an edit touched, using the new
+  `Document::edits_since` (the edit log behind `map_since`); folds next to
+  the edit are taken in, folds changed elsewhere fall back to a full
+  build. Rows are packed into 12 bytes (u32 line/start/end, last-row bit)
+  and the line index into u32. A fresh wrap (first wrap, new width, folds
+  toggled) of a document over 2 M characters runs on a background thread;
+  meanwhile the rows already there (older width) or plain lines are shown.
+  The 1 M-character limit is gone (cap: `wrap::MAX_CHARS`, 2^31 chars).
+- Core timing (release, Apple M5, 50 MB of 108-char lines at 80 columns):
+  full build 274–334 ms (925 925 rows); a keystroke's update 34 µs, an
+  Enter 0.24 ms. Tests: 1 200 random edits incl. undo/redo and following
+  folds equal a full build (15 000 in a one-off stress run); the view
+  wraps 1.5 M and 2.5 M character documents (the latter in the
+  background) and updates them in place.
+- Workloads (`scripts/bench/workloads.py`, new type/scroll 1 MB and 10 MB
+  in the full set), release builds of main 874fc53 and this branch built
+  the same way, 2 rounds × 3 runs, medians. Wrap off: unchanged (ui p95
+  and peak RSS within ±0.3 ms / ±0.5 MiB at 1, 10 and 50 MB). Wrap on
+  (main left these files unwrapped, so this is the cost of wrapping them):
+  ui p95 type 0.6→0.7 / 4.3→4.6 / 4.9→5.1 ms and scroll 3.0→3.6 /
+  3.3→4.1 / 3.3→4.2 ms at 1 / 10 / 50 MB; peak RSS +0.2 / +14 / +20 MiB
+  (type) and +2 / +4 / +12 MiB (scroll); 1 MB first text shown 37→57 ms
+  (one 6 ms wrap at open plus run-to-run noise of about ±10 ms). Binary
+  +38 KB.
+- Not done: re-wrapping incrementally when only folds change (a fold
+  toggle re-wraps the document, in the background above 2 M characters);
+  no on-screen check of the background switch in a 50 MB file beyond the
+  workloads.
+- D34 (2026-11-30): the idle memory budget (100 MiB) is judged on the app's
+  own memory (macOS private footprint 59 MiB, Linux anonymous, Windows
+  working set) on a GPU desktop; RSS stays reported. The roadmap start-up
+  line is Done: Linux and Windows runs and typing p95 exist
+  (BENCHMARKS.md, PERFORMANCE.md); a true cold start remains unmeasured.
+- #197 screenshots (2026-11-30): `scripts/screenshots/shoot.py` on a
+  release bundle of main after batch 4: 8 scenes (new `contrast`, theme
+  high-contrast); the log scene types "ERROR" into the filter (Cmd+F in a
+  log tab); after resizing the window the script presses Left then Right so
+  restored carets are in view (they were below the window in the old
+  shots). README gains the high-contrast row; the website copies its four
+  shots from docs/screenshots on publish. No old name in any shot.
+- Windows renderer fallback (2026-11-30): the Windows runtime smoke test in
+  the Windows 11 ARM VM (UTM, no GPU driver, OpenGL 1.1 only) showed the
+  nightly exiting at once with `egui_glow requires opengl 2.0+`. When glow
+  fails to start and `TEXT3_RENDERER` is not set, main.rs starts the same
+  executable again with `TEXT3_RENDERER=wgpu` (Direct3D, software adapter
+  if needed); winit allows one event loop per process, so it can't retry
+  in place. The owner lock is released before the restart.
+- Verified in the VM with a release build (aarch64-pc-windows-gnullvm): the
+  restarted process opens the window, typing and Ctrl+S keep CRLF, Ctrl+Q
+  quits with no process left. The x86-64 nightly under emulation was the
+  failing case.
+- Remembered renderer fallback (2026-11-30): the #268 fallback cost about
+  24 ms per start (median 216 vs 192 ms with `TEXT3_RENDERER=wgpu`, 11 runs
+  each, Windows 11 ARM VM). The fallback now writes `renderer` ("wgpu
+  <version>") in the settings folder before restarting; `renderer()` uses
+  wgpu when it matches the running version and no `TEXT3_RENDERER` is set.
+  Verified in the VM: file written on the first start, then one process per
+  start, median 186 ms over 11 starts. Windows clippy clean.
+- More highlighted languages (roadmap "Could", 2026-11-30): 22 → 39.
+  Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig (static
+  libraries 8 KB–690 KB; folds for INI sections, diff hunks, Make rules,
+  CMake blocks, R braces; symbols for Zig and CMake functions). The large
+  grammars (SQL 13 MB, Objective-C 5.2, Scala 4.6, Swift 4.1, Haskell 3.8,
+  Kotlin 3.4, Dart 1.5, Elixir 1.4 MB of compiled parser) would have taken
+  the binary over the G2 5 % line, so `text3-language::lexer` colours them
+  and Perl and Dockerfile with a table-driven lexer: keywords, strings
+  (triple-quoted, doubled-quote and raw), nested comments, numbers,
+  annotations, sigils, atoms, POD, bracket or `do … end` folds. No symbols
+  or injected languages for those ten; the whole text is lexed again after
+  an edit (about 70 MB/s on SQL, `lexer_throughput`). Perl's grammar crate
+  pulls in a second tree-sitter (0.26) and Dockerfile's needs tree-sitter
+  0.20, so both use the lexer too.
+- Measured (release, Apple M5): binary 47,658,752 → 49,357,744 bytes
+  (+1.68 MB, +3.6 %); warm start empty window median 130 → 128 ms, idle
+  RSS 110.8 MiB both; cold-ish start within noise (two A/B rounds: +25 ms
+  and −37 ms median). The highlighting path of the existing 22 languages
+  is unchanged (one `lexer()` match before it). cargo deny: licences and
+  bans ok (MIT, Apache-2.0).
+- The status-bar language list was already a scrolling list (320 px), so
+  the longer list needed no layout change (no G1 review).
+- Linux runtime smoke test (STATUS "Next", 2026-11-30): `scripts/smoke/linux.sh`
+  in the Ubuntu 24.04 ARM VM under Xvfb + openbox, release build of batch 3:
+  window opens, typing "äö€ test" on a Finnish layout (setxkbmap fi) is
+  saved as UTF-8, a CRLF file keeps CRLF, Ctrl+S saves ("Saved a.txt"),
+  Ctrl+Q quits. Found and fixed: right-to-left button rows took the whole
+  available height (default-apps window and `dialogbuttons::row`); now one
+  row tall. Not covered: IME composition, in-window menu navigation by mouse
+  (the first-start default-apps offer was in front), Wayland.
+- #179 Windows comparison (2026-11-30): `scripts/bench/compare-windows.ps1`
+  (EnumWindows polled every 1 ms; working set and private bytes of the
+  window's process). Run in the Windows 11 ARM VM (no GPU driver, so Text³
+  goes through the #268 fallback), 10 rounds; table in BENCHMARKS.md, data
+  in bench/results/2026-11-30-compare-windows-vm.json. Follow-up: Text³
+  private bytes 276 MiB under WARP (working set 63 MiB) not investigated.
+  Comparisons now exist for macOS, Linux and Windows; #179 stays open for
+  the CI history part already running (performance chart on the website).
+- Spell check slice 2, Windows (2026-11-30): `text3-platform` wraps the
+  Windows Spell Checking API (ISpellCheckerFactory/ISpellChecker through
+  the `windows` 0.62 crate already in the tree; every unsafe block has a
+  SAFETY note). Made and used on the UI thread like NSSpellChecker; COM
+  initialised there if winit has not. Languages come from
+  `SupportedLanguages` ("en-US", "fi-FI"), matched to the interface
+  language as before; Add to Dictionary calls `ISpellChecker::Add`.
+  Without a spelling language the toggle says to add one in Windows
+  Settings (`spell-needs-windows-language`, 26 locales). Verified in the
+  Windows 11 ARM VM (aarch64-pc-windows-gnullvm): clippy -D warnings,
+  text3-platform and text3-app tests including the new
+  `windows_engine_when_installed`, and a release build that underlines
+  "recieve", "teh" and "tomorow" in a .txt file (wgpu renderer forced,
+  since the glow fallback, #268, was not on this branch). Not verified:
+  x86-64 Windows, suggestions in the right-click menu by hand, languages
+  other than English.
+- #179 Linux comparison (2026-11-30): `scripts/bench/compare-linux.py`
+  (X11, python3-xlib; spawn → first window naming the file, idle RSS of
+  the editor's sessions incl. detaching ones like Kate, dpkg sizes). Run in
+  the Ubuntu ARM VM under Xvfb, 10 rounds; table in BENCHMARKS.md, data in
+  bench/results/2026-11-30-compare-linux-vm.json. Text³ idle RSS 189 MiB
+  under llvmpipe: about 52 MB anonymous, the rest mostly shared Mesa
+  (libLLVM) and Vulkan driver pages (smaps breakdown in BENCHMARKS.md). Windows
+  comparison not run yet.
 - Minimap (roadmap Could): `view.rs` `minimap_blocks` (rows from the rope
   through `Rows`, so folds and wrapping hold; ≤80 columns; tabs to the
   next stop; colours from `CharSpan`s, text colour beyond them; test) and
