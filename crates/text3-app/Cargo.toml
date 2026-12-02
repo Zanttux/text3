@@ -77,6 +77,9 @@ wgpu = { version = "30", default-features = false, features = ["std", "parking_l
 # Direct3D 12, which includes the software adapter (WARP).
 [target.'cfg(windows)'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "dx12"] }
+# The window's HWND for the title bar theme (#341); already in the tree
+# through eframe and winit, which hand it out through its traits.
+raw-window-handle = "0.6"
 
 # Windows: embed the icon in text3.exe (build.rs).
 [target.'cfg(windows)'.build-dependencies]

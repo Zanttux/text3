@@ -291,6 +291,18 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
     }
 }
 
+/// The native title bar to keep (#341): dark or light when Text³ is set
+/// to one of them, `None` when it follows the system (the window library
+/// then follows it too). Used on Windows only.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn title_bar_dark(p: egui::ThemePreference) -> Option<bool> {
+    match p {
+        egui::ThemePreference::Dark => Some(true),
+        egui::ThemePreference::Light => Some(false),
+        egui::ThemePreference::System => None,
+    }
+}
+
 /// Syntax colour for `style` in palette `p`. Variables use the text
 /// colour, operators and punctuation the muted colour.
 pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
@@ -315,6 +327,34 @@ pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
 mod tests {
     use super::*;
     use crate::dialogbuttons::contrast;
+
+    /// #341: the title bar keeps a chosen theme, and "Match system" (also
+    /// what high contrast and bundled themes resolve through) follows the
+    /// system.
+    #[test]
+    fn title_bar_follows_the_resolved_preference() {
+        let ctx = egui::Context::default();
+        for (pref, want) in [
+            (egui::ThemePreference::Dark, Some(true)),
+            (egui::ThemePreference::Light, Some(false)),
+            (egui::ThemePreference::System, None),
+        ] {
+            ctx.set_theme(pref);
+            assert_eq!(title_bar_dark(ctx.options(|o| o.theme_preference)), want);
+        }
+        // A bundled theme sets the preference from its own darkness.
+        set_override(&ctx, Some(&LIGHT));
+        assert_eq!(
+            title_bar_dark(ctx.options(|o| o.theme_preference)),
+            Some(false)
+        );
+        set_override(&ctx, Some(&DARK));
+        assert_eq!(
+            title_bar_dark(ctx.options(|o| o.theme_preference)),
+            Some(true)
+        );
+        set_override(&ctx, None);
+    }
 
     /// The high-contrast palettes (#246): text, muted, error, warning and
     /// syntax 7:1 on canvas and surface; edges and accent 3:1; on the
