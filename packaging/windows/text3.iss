@@ -20,6 +20,7 @@ PrivilegesRequired=lowest
 ShowLanguageDialog=auto
 OutputDir={#OutputDir}
 OutputBaseFilename={#OutputName}
+; Checked by scripts/check-windows-icon.py in CI (#313).
 SetupIconFile={#RepoRoot}\packaging\icons\text3.ico
 UninstallDisplayIcon={app}\text3.exe
 LicenseFile={#SourceDir}\LICENSE
