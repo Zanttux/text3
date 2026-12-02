@@ -10,8 +10,12 @@
   listed), no matching dictionary or a failed engine for that language
   returns at once, so no line is read or cached. A failed engine for
   another language no longer skips the word check (an empty tab after a
-  language switch loads nothing). `spell_language` borrows the language
-  list instead of copying it. Tests: no dictionary reads no lines and
-  keeps none; a failed language reads no lines; switching from a failed
-  language waits for a word. G2: removes per-frame work only; no start-up
-  or open path changed.
+  language switch loads nothing), and the macOS/Windows key-press guard no
+  longer depends on `failed`, so a switch away from a failed language does
+  not make the system checker in a typing frame. `spell_language` reuses
+  `spell_languages` instead of copying the list. Tests: no dictionary
+  reads no lines and keeps none after the first frame lists the languages
+  (a test-only `system_langs` stands in for the system); a failed language
+  reads no lines; the key-press guard after another language failed;
+  switching from a failed language waits for a word. G2: removes per-frame
+  work only; no start-up or open path changed.

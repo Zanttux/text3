@@ -57,6 +57,9 @@ pub(super) struct SpellState {
     /// Lines `spell_has_words` has read (tests).
     #[cfg(test)]
     words_scanned: usize,
+    /// The languages the system offers, instead of asking it (tests).
+    #[cfg(test)]
+    system_langs: Option<Vec<String>>,
 }
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
@@ -103,6 +106,11 @@ impl Shell {
 
     /// The engine language: the setting, else the interface language.
     pub(super) fn spell_languages(&mut self) -> &[String] {
+        #[cfg(test)]
+        if let Some(fake) = &self.spell.system_langs {
+            let fake = fake.clone();
+            return self.spell.langs.get_or_insert(fake);
+        }
         self.spell
             .langs
             .get_or_insert_with(spell::available_languages)
@@ -113,11 +121,7 @@ impl Shell {
             return Some(l);
         }
         let locale = self.l10n.locale();
-        let avail = self
-            .spell
-            .langs
-            .get_or_insert_with(spell::available_languages);
-        spell::match_language(&locale, avail)
+        spell::match_language(&locale, self.spell_languages())
     }
 
     /// Whether spell check is known to have nothing to check with: no
@@ -147,7 +151,6 @@ impl Shell {
             && !wait
             && self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && self.spell.failed.is_none()
             && ctx.input(|i| {
                 i.events.iter().any(|e| {
                     matches!(
@@ -762,6 +765,41 @@ mod tests {
         assert!(engine_requested(&s));
     }
 
+    /// The same after a failure for another language: switched to a
+    /// language that loads, the first word typed does not make its
+    /// checker in the key-press frame.
+    #[cfg(any(target_os = "macos", windows))]
+    #[test]
+    fn the_system_checker_waits_for_typing_after_another_language_failed() {
+        let (mut s, ctx) = unloaded();
+        s.spell.failed = Some(("zz_YY".into(), "no dictionary".into()));
+        let id = s.ws.active().id;
+        s.editor_mut().replace_range(0..0, "Hello ");
+        let typed = egui::RawInput {
+            events: vec![egui::Event::Text(" ".into())],
+            ..Default::default()
+        };
+        ctx.run_ui(typed, |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(s.spell.engine.is_none() && s.spell.loading.is_none());
+        assert_eq!(
+            s.spell.failed.as_ref().map(|(l, _)| l.as_str()),
+            Some("zz_YY"),
+            "the checker was made in a key-press frame"
+        );
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            s.spell_view(ui.ctx(), id, 0..60);
+        })
+        .textures_delta
+        .clear();
+        assert!(
+            s.spell.engine.is_some() || s.spell.failed.as_ref().is_some_and(|(l, _)| l == "zz_ZZ")
+        );
+    }
+
     #[test]
     fn markdown_code_alone_loads_no_engine() {
         let dir = tempfile::tempdir().unwrap();
@@ -873,15 +911,25 @@ mod tests {
         // The interface language (en-US) has no dictionary on this system.
         let (mut s, ctx) = unloaded();
         s.settings.spelling_language = None;
-        s.spell.langs = Some(Vec::new());
+        s.spell.system_langs = Some(vec!["fi_FI".into()]);
         let id = s.ws.active().id;
         let text = "Hello wrold\n".repeat(200);
         s.editor_mut().replace_range(0..0, &text);
-        for _ in 0..5 {
+        // The first frame with a word lists the languages.
+        let (marks, menu) = s.spell_view(&ctx, id, 0..60);
+        assert!(marks.is_empty() && menu.is_none());
+        assert!(s.spell.langs.is_some(), "languages not listed");
+        let scanned = s.spell.words_scanned;
+        assert!(scanned > 0);
+        for _ in 0..4 {
             let (marks, menu) = s.spell_view(&ctx, id, 0..60);
             assert!(marks.is_empty() && menu.is_none());
         }
-        assert_eq!(s.spell.words_scanned, 0, "lines read with no dictionary");
+        assert_eq!(
+            s.spell.words_scanned, scanned,
+            "lines read with no dictionary"
+        );
+        // Guards future changes: nothing is kept per line either.
         assert!(s.spell.lines.is_empty(), "lines kept with no dictionary");
         assert!(!engine_requested(&s));
         // A language set in Settings is checked again.
