@@ -5,14 +5,17 @@
 //! 0.30 makes the title bar dark or light for it. But winit does not keep
 //! that choice: on every `WM_SETTINGCHANGE` (sent to all windows for many
 //! unrelated system changes) it sets the title bar back to the system's
-//! app mode. A dark Text³ on a light system then got a light title bar,
-//! with caption buttons still drawn for a dark one, until it was restarted.
+//! app mode. For "Match system" egui hands the choice to winit, whose
+//! idea of the system mode (`ShouldAppsUseDarkMode`) need not be the theme
+//! egui resolved. And winit never sets the documented DWM attribute
+//! itself, only the undocumented `WCA_USEDARKMODECOLORS`.
 //!
-//! [`keep_title_bar_theme`] wraps the window procedure once and, after
-//! winit has handled `WM_SETTINGCHANGE`, puts the chosen theme back when
-//! winit changed it and the user chose Light or Dark. "Match system" is
-//! left to winit, which then follows the system as before. Nothing runs
-//! per frame.
+//! [`keep_title_bar_theme`] is handed the theme Text³ actually draws
+//! (dark or light, whatever the preference), sets
+//! `DWMWA_USE_IMMERSIVE_DARK_MODE` to it when the title bar shows the
+//! other one, and wraps the window procedure once so that, after winit has
+//! handled `WM_SETTINGCHANGE`, the theme is put back when winit changed
+//! it. Nothing runs per frame.
 //!
 //! The state is global: one wrapped window per process (Text³'s main
 //! window). Only 64-bit Windows: `SetWindowLongPtrW` does not exist on
@@ -21,15 +24,23 @@
 //! Hook order: AccessKit's adapter wraps the same procedure before us and,
 //! when dropped before the window is destroyed (at exit), puts back the
 //! procedure it saw, which drops our hook too; harmless at that point.
+//!
+//! [`debug_title_bar`] (`TEXT3_DEBUG_TITLEBAR=1`) writes what the window
+//! and DWM report at each of those moments, and when the window is
+//! activated, to a text file: the facts to compare where the title bar
+//! looks wrong on one PC and right in the test VM.
 
-use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
+use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 
 use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, SetLastError, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute};
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, GWLP_WNDPROC, GetForegroundWindow, GetWindowLongPtrW, SendMessageW,
-    SetWindowLongPtrW, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDPROC,
+    CallWindowProcW, GWLP_WNDPROC, GetForegroundWindow, GetWindowLongPtrW, KillTimer, SendMessageW,
+    SetTimer, SetWindowLongPtrW, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE,
+    WM_TIMER, WNDPROC,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -37,32 +48,41 @@ const DARK_MODE_ATTR: u32 = 20;
 /// The same attribute's number in Windows 10 1809–1909.
 const DARK_MODE_ATTR_1809: u32 = 19;
 
-const FOLLOW_SYSTEM: u8 = 0;
-const LIGHT: u8 = 1;
-const DARK: u8 = 2;
-
 /// The wrapped window, its previous window procedure and the wanted theme.
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
-static WANTED: AtomicU8 = AtomicU8::new(FOLLOW_SYSTEM);
+static WANTED_DARK: AtomicBool = AtomicBool::new(false);
+/// Text³ follows the system's mode ("Match system").
+static FOLLOWS_SYSTEM: AtomicBool = AtomicBool::new(false);
 
-/// Keep the title bar of `hwnd` (Text³'s main window) dark
-/// (`Some(true)`), light (`Some(false)`) or following the system (`None`)
-/// from now on. Cheap; call it when the theme changes.
+/// Our timer on the window (an id winit does not use): checks the title
+/// bar once a system setting change has settled under "Match system".
+const SETTLE_TIMER: usize = 0x7E73_0341;
+/// How long after a setting change: the drawn theme follows within a
+/// frame or two of winit's theme event.
+const SETTLE_MS: u32 = 300;
+
+/// Keep the title bar of `hwnd` (Text³'s main window) dark or light, as
+/// Text³ draws itself, from now on. Cheap; call it when the drawn theme
+/// changes (also when the system's mode flips under "Match system") or
+/// `follows_system` does.
+///
+/// When Text³ follows the system, a setting change is left to winit at
+/// first (it switches the title bar with the system, as Text³ will on the
+/// next frame; putting the old theme back would flash it), and checked
+/// once the change has settled. Under Windows high contrast the system
+/// draws the title bar and it is left alone.
 ///
 /// Must be called on the thread that created `hwnd` (the UI thread), with
 /// a live top-level window. Only the first window passed is wrapped, until
 /// it is destroyed.
-pub fn keep_title_bar_theme(hwnd: isize, dark: Option<bool>) {
-    let wanted = match dark {
-        None => FOLLOW_SYSTEM,
-        Some(false) => LIGHT,
-        Some(true) => DARK,
-    };
-    WANTED.store(wanted, Ordering::Relaxed);
+pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
+    WANTED_DARK.store(dark, Ordering::Relaxed);
+    FOLLOWS_SYSTEM.store(follows_system, Ordering::Relaxed);
     if hwnd == 0 {
         return;
     }
+    let mut installed = false;
     if WINDOW
         .compare_exchange(0, hwnd, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
@@ -84,13 +104,28 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: Option<bool>) {
         };
         if failed {
             WINDOW.store(0, Ordering::Release);
+            debug::note(hwnd as HWND, "hook failed");
             return;
         }
         PREVIOUS.store(previous, Ordering::Release);
+        installed = true;
     }
     if WINDOW.load(Ordering::Acquire) == hwnd {
-        ensure(hwnd as HWND);
+        let changed = ensure(hwnd as HWND);
+        let event = match (installed, changed) {
+            (true, _) => "installed",
+            (false, true) => "theme changed, title bar set",
+            (false, false) => "theme changed, title bar already matched",
+        };
+        debug::note(hwnd as HWND, event);
     }
+}
+
+/// Write a report of the title bar's state to `path` from now on (see the
+/// module documentation; Text³ passes a file of its own in the temporary
+/// folder); `note` (e.g. the renderer) heads it.
+pub fn debug_title_bar(path: PathBuf, note: &str) {
+    debug::start(path, note);
 }
 
 /// The title bar's dark mode attribute, if DWM reports it.
@@ -109,19 +144,19 @@ fn dark_attr(hwnd: HWND) -> Option<bool> {
     None
 }
 
-/// Put the wanted theme back if it is Light or Dark and the title bar
-/// shows the other one. Does nothing (in particular, no activation
-/// messages to the window) when it already matches.
-fn ensure(hwnd: HWND) {
-    let dark = match WANTED.load(Ordering::Relaxed) {
-        LIGHT => false,
-        DARK => true,
-        _ => return,
-    };
+/// Put the wanted theme on the title bar if it shows the other one; true
+/// when it did. Does nothing (in particular, no activation messages to the
+/// window) when it already matches, or under high contrast.
+fn ensure(hwnd: HWND) -> bool {
+    if crate::high_contrast() {
+        return false;
+    }
+    let dark = WANTED_DARK.load(Ordering::Relaxed);
     if dark_attr(hwnd) == Some(dark) {
-        return;
+        return false;
     }
     set_dark(hwnd, dark);
+    true
 }
 
 /// Set the title bar dark or light and redraw it, as winit and egui-winit
@@ -171,6 +206,24 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         WINDOW.store(0, Ordering::Release);
         PREVIOUS.store(0, Ordering::Release);
     }
+    if msg == WM_TIMER && wp == SETTLE_TIMER {
+        // Ours alone: not handed on to winit.
+        // SAFETY: stops the timer this procedure started on this window.
+        #[allow(unsafe_code)]
+        unsafe {
+            KillTimer(hwnd, SETTLE_TIMER)
+        };
+        let changed = ensure(hwnd);
+        debug::note(
+            hwnd,
+            if changed {
+                "settled, title bar set"
+            } else {
+                "settled, title bar matched"
+            },
+        );
+        return 0;
+    }
     // SAFETY: `previous` is the procedure this window had before (or 0,
     // which CallWindowProcW treats as none); a WNDPROC is a nullable
     // function pointer of the same size as `isize`.
@@ -180,9 +233,347 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         CallWindowProcW(previous, hwnd, msg, wp, lp)
     };
     if msg == WM_SETTINGCHANGE {
-        ensure(hwnd);
+        if FOLLOWS_SYSTEM.load(Ordering::Relaxed) {
+            // SAFETY: a one-shot timer on this live window, by an id
+            // winit does not use; restarting it only delays the check.
+            #[allow(unsafe_code)]
+            unsafe {
+                SetTimer(hwnd, SETTLE_TIMER, SETTLE_MS, None)
+            };
+            debug::note(hwnd, "setting change, following the system");
+        } else {
+            let changed = ensure(hwnd);
+            debug::note(
+                hwnd,
+                if changed {
+                    "setting change, title bar put back"
+                } else {
+                    "setting change, title bar kept"
+                },
+            );
+        }
+    } else if msg == WM_ACTIVATE {
+        debug::note(
+            hwnd,
+            if wp & 0xFFFF == 0 {
+                "deactivated"
+            } else {
+                "activated"
+            },
+        );
     }
     result
+}
+
+/// The title bar report (`TEXT3_DEBUG_TITLEBAR`). Off unless started;
+/// then a few dozen system calls per noted event, never per frame.
+mod debug {
+    use super::*;
+    use std::fmt::Write as _;
+    use std::io::Write as _;
+    use windows_sys::Win32::Foundation::{BOOL, RECT};
+    use windows_sys::Win32::Graphics::Dwm::DwmIsCompositionEnabled;
+    use windows_sys::Win32::Graphics::Gdi::{CLR_INVALID, GetDC, GetPixel, ReleaseDC};
+    use windows_sys::Win32::Graphics::OpenGL::{
+        DescribePixelFormat, GetPixelFormat, PIXELFORMATDESCRIPTOR,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GWL_STYLE, GetClientRect, GetWindowRect,
+    };
+
+    static LOG: Mutex<Option<(PathBuf, std::time::Instant)>> = Mutex::new(None);
+
+    /// DLLs whose presence tells which drivers and presentation paths the
+    /// process uses (vendor OpenGL drivers; DXGI under OpenGL means the
+    /// driver presents through a DXGI swap chain).
+    const MODULES: &[&str] = &[
+        "opengl32.dll",
+        "nvoglv64.dll",
+        "atio6axx.dll",
+        "amdxc64.dll",
+        "ig9icd64.dll",
+        "ig11icd64.dll",
+        "ig12icd64.dll",
+        "igxelpicd64.dll",
+        "OpenGLOn12.dll",
+        "dxgi.dll",
+        "d3d11.dll",
+        "d3d12.dll",
+        "dcomp.dll",
+    ];
+
+    pub(super) fn start(path: PathBuf, note: &str) {
+        let mut head = format!("Text³ title bar report (#341)\n{note}\n");
+        system(&mut head);
+        let written = std::fs::write(&path, head).is_ok();
+        if let Ok(mut log) = LOG.lock()
+            && written
+        {
+            *log = Some((path, std::time::Instant::now()));
+        }
+    }
+
+    pub(super) fn note(hwnd: HWND, event: &str) {
+        let Ok(log) = LOG.lock() else { return };
+        let Some((path, start)) = log.as_ref() else {
+            return;
+        };
+        let mut s = format!("\n[{} ms] {event}\n", start.elapsed().as_millis());
+        window(hwnd, &mut s);
+        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
+            let _ = f.write_all(s.as_bytes());
+        }
+    }
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain([0]).collect()
+    }
+
+    fn reg_dword(root: HKEY, key: &str, name: &str) -> Option<u32> {
+        let (key, name) = (wide(key), wide(name));
+        let mut v: u32 = 0;
+        let mut size = size_of::<u32>() as u32;
+        // SAFETY: NUL-terminated strings; writes at most `size` bytes into `v`.
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_DWORD,
+                std::ptr::null_mut(),
+                (&raw mut v).cast(),
+                &mut size,
+            )
+        };
+        (rc == 0).then_some(v)
+    }
+
+    fn reg_sz(root: HKEY, key: &str, name: &str) -> Option<String> {
+        let (key, name) = (wide(key), wide(name));
+        let mut buf = [0u16; 128];
+        let mut size = (buf.len() * 2) as u32;
+        // SAFETY: NUL-terminated strings; writes at most `size` bytes into
+        // `buf`, NUL-terminated.
+        #[allow(unsafe_code)]
+        let rc = unsafe {
+            RegGetValueW(
+                root,
+                key.as_ptr(),
+                name.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                buf.as_mut_ptr().cast(),
+                &mut size,
+            )
+        };
+        let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+        (rc == 0).then(|| String::from_utf16_lossy(&buf[..end]))
+    }
+
+    /// Windows build, the user's colour settings and loaded DLLs.
+    fn system(s: &mut String) {
+        const NT: &str = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion";
+        const PERSONALIZE: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
+        const DWM: &str = r"Software\Microsoft\Windows\DWM";
+        let _ = writeln!(
+            s,
+            "windows build {}.{} ({})",
+            reg_sz(HKEY_LOCAL_MACHINE, NT, "CurrentBuild").unwrap_or_default(),
+            reg_dword(HKEY_LOCAL_MACHINE, NT, "UBR").unwrap_or_default(),
+            reg_sz(HKEY_LOCAL_MACHINE, NT, "DisplayVersion").unwrap_or_default(),
+        );
+        for (root, key, name) in [
+            (HKEY_CURRENT_USER, PERSONALIZE, "AppsUseLightTheme"),
+            (HKEY_CURRENT_USER, PERSONALIZE, "SystemUsesLightTheme"),
+            (HKEY_CURRENT_USER, PERSONALIZE, "EnableTransparency"),
+            (HKEY_CURRENT_USER, PERSONALIZE, "ColorPrevalence"),
+            (HKEY_CURRENT_USER, DWM, "ColorPrevalence"),
+            (HKEY_CURRENT_USER, DWM, "AccentColor"),
+        ] {
+            let _ = writeln!(s, "{name} ({key}) = {:?}", reg_dword(root, key, name));
+        }
+        let _ = writeln!(s, "high contrast = {}", crate::high_contrast());
+        let mut composition: BOOL = 0;
+        // SAFETY: writes one BOOL.
+        #[allow(unsafe_code)]
+        let hr = unsafe { DwmIsCompositionEnabled(&mut composition) };
+        let _ = writeln!(s, "composition = {composition} (hr {hr:#x})");
+        let loaded: Vec<&str> = MODULES
+            .iter()
+            .copied()
+            .filter(|m| {
+                let w = wide(m);
+                // SAFETY: NUL-terminated name; only looks up a module
+                // already loaded, without loading or referencing it.
+                #[allow(unsafe_code)]
+                let h = unsafe { GetModuleHandleW(w.as_ptr()) };
+                !h.is_null()
+            })
+            .collect();
+        let _ = writeln!(s, "loaded: {}", loaded.join(" "));
+    }
+
+    fn attr_i32(hwnd: HWND, attr: u32) -> String {
+        let mut v: i32 = 0;
+        // SAFETY: writes one 32-bit value into `v`, whose size is passed.
+        #[allow(unsafe_code)]
+        let hr = unsafe {
+            DwmGetWindowAttribute(hwnd, attr, (&raw mut v).cast(), size_of::<i32>() as u32)
+        };
+        if hr >= 0 {
+            v.to_string()
+        } else {
+            format!("err {hr:#x}")
+        }
+    }
+
+    fn attr_rect(hwnd: HWND, attr: u32) -> Option<RECT> {
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: writes one RECT into `r`, whose size is passed.
+        #[allow(unsafe_code)]
+        let hr = unsafe {
+            DwmGetWindowAttribute(hwnd, attr, (&raw mut r).cast(), size_of::<RECT>() as u32)
+        };
+        (hr >= 0).then_some(r)
+    }
+
+    fn rect(r: &RECT) -> String {
+        format!(
+            "{},{} {}x{}",
+            r.left,
+            r.top,
+            r.right - r.left,
+            r.bottom - r.top
+        )
+    }
+
+    /// The window's styles, DWM attributes, pixel format and the colours
+    /// on screen where its caption and close button are.
+    fn window(hwnd: HWND, s: &mut String) {
+        let mut wr = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        let mut cr = wr;
+        // SAFETY: plain queries of a live window owned by this thread;
+        // each writes only the out value passed.
+        #[allow(unsafe_code)]
+        let (style, ex, fg) = unsafe {
+            GetWindowRect(hwnd, &mut wr);
+            GetClientRect(hwnd, &mut cr);
+            (
+                GetWindowLongPtrW(hwnd, GWL_STYLE),
+                GetWindowLongPtrW(hwnd, GWL_EXSTYLE),
+                GetForegroundWindow() == hwnd,
+            )
+        };
+        let _ = writeln!(
+            s,
+            "wanted dark = {}; style {style:#x} exstyle {ex:#x}; window {} client {}; foreground {fg}",
+            WANTED_DARK.load(Ordering::Relaxed),
+            rect(&wr),
+            rect(&cr),
+        );
+        // NCRENDERING_ENABLED, dark mode (20 and 19), cloaked, corner
+        // preference, system backdrop.
+        let _ = writeln!(
+            s,
+            "dwm: nc rendering {} dark {} dark-1809 {} cloaked {} corners {} backdrop {}",
+            attr_i32(hwnd, 1),
+            attr_i32(hwnd, DARK_MODE_ATTR),
+            attr_i32(hwnd, DARK_MODE_ATTR_1809),
+            attr_i32(hwnd, 14),
+            attr_i32(hwnd, 33),
+            attr_i32(hwnd, 38),
+        );
+        // SAFETY: the window's DC is released below; DescribePixelFormat
+        // writes at most the size passed.
+        #[allow(unsafe_code)]
+        unsafe {
+            let dc = GetDC(hwnd);
+            let i = GetPixelFormat(dc);
+            let mut pfd: PIXELFORMATDESCRIPTOR = std::mem::zeroed();
+            let described = i > 0
+                && DescribePixelFormat(dc, i, size_of::<PIXELFORMATDESCRIPTOR>() as u32, &mut pfd)
+                    != 0;
+            ReleaseDC(hwnd, dc);
+            let _ = if described {
+                writeln!(
+                    s,
+                    "pixel format {i}: flags {:#x} color {} alpha {}",
+                    pfd.dwFlags, pfd.cColorBits, pfd.cAlphaBits
+                )
+            } else {
+                writeln!(s, "pixel format {i}: not described")
+            };
+        }
+        // Caption button bounds (5) are relative to the window; extended
+        // frame bounds (9) are the visible window on screen.
+        let frame = attr_rect(hwnd, 9).unwrap_or(wr);
+        let buttons = attr_rect(hwnd, 5);
+        let _ = writeln!(
+            s,
+            "frame {} buttons {}",
+            rect(&frame),
+            buttons.as_ref().map(rect).unwrap_or_default()
+        );
+        let Some(b) = buttons else { return };
+        // SAFETY: the screen DC is released below; GetPixel only reads.
+        #[allow(unsafe_code)]
+        unsafe {
+            let dc = GetDC(std::ptr::null_mut());
+            let px = |x: i32, y: i32| {
+                let c = GetPixel(dc, x, y);
+                if c == CLR_INVALID {
+                    return "n/a".to_owned();
+                }
+                format!(
+                    "#{:02x}{:02x}{:02x}",
+                    c & 0xFF,
+                    (c >> 8) & 0xFF,
+                    (c >> 16) & 0xFF
+                )
+            };
+            let (left, top) = (wr.left, wr.top);
+            let mid = top + (b.top + b.bottom) / 2;
+            let _ = writeln!(
+                s,
+                "on-screen colours (whatever is visible there now): caption {} | close button row: {}",
+                // Just left of the caption buttons.
+                px(left + b.left - 8, mid),
+                // A row across the close button (the rightmost third).
+                (0..=12)
+                    .map(|k| {
+                        let x = left + b.right - (b.right - b.left) / 3
+                            + k * (b.right - b.left) / 3 / 12;
+                        px(x.min(left + b.right - 1), mid)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+            ReleaseDC(std::ptr::null_mut(), dc);
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn report(hwnd: HWND) -> String {
+        let mut s = String::new();
+        system(&mut s);
+        window(hwnd, &mut s);
+        s
+    }
 }
 
 #[cfg(test)]
@@ -233,10 +624,15 @@ mod tests {
 
     /// The "system" app mode the stand-in for winit applies.
     static SYSTEM_DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    /// Activation messages the window got (caption refreshes).
+    static NCACTIVATE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
     /// Stands in for winit: sets the title bar to the system's mode on
     /// WM_SETTINGCHANGE, the way winit does.
     extern "system" fn like_winit(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_NCACTIVATE {
+            NCACTIVATE.fetch_add(1, Ordering::Relaxed);
+        }
         if msg == WM_SETTINGCHANGE {
             winit_try_theme(hwnd, SYSTEM_DARK.load(Ordering::Relaxed));
             return 0;
@@ -248,6 +644,26 @@ mod tests {
         }
     }
 
+    /// Dispatch this thread's messages (timers) for `ms` milliseconds.
+    fn pump(ms: u64) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+        };
+        let end = std::time::Instant::now() + std::time::Duration::from_millis(ms);
+        while std::time::Instant::now() < end {
+            // SAFETY: a zeroed MSG is valid; PeekMessageW fills it and
+            // DispatchMessageW hands it to this thread's own window.
+            #[allow(unsafe_code)]
+            unsafe {
+                let mut msg: MSG = std::mem::zeroed();
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+    }
+
     fn setting_change(hwnd: HWND) {
         // SAFETY: a plain message to our own window on this thread.
         #[allow(unsafe_code)]
@@ -256,11 +672,14 @@ mod tests {
         };
     }
 
-    /// The regression for #341: the window's own procedure (winit) resets
-    /// the title bar on WM_SETTINGCHANGE, and the chosen theme comes back
-    /// after it. The only test touching the module's global state.
+    /// The regression for #341: the title bar is set to the theme Text³
+    /// draws when the hook is installed (whatever the window library
+    /// chose), and the window's own procedure (winit) resetting it to the
+    /// system's mode on WM_SETTINGCHANGE does not stick. The caption is
+    /// refreshed only when something changed. The only test touching the
+    /// module's global state.
     #[test]
-    fn chosen_theme_survives_a_setting_change() {
+    fn drawn_theme_survives_a_setting_change() {
         let class: Vec<u16> = "Text3TitleBarTest\0".encode_utf16().collect();
         let wc = WNDCLASSW {
             style: 0,
@@ -297,31 +716,77 @@ mod tests {
         };
         assert!(!hwnd.is_null());
 
-        keep_title_bar_theme(hwnd as isize, Some(true));
-        let start = dark_attr(hwnd);
+        // The report, as `TEXT3_DEBUG_TITLEBAR=1` starts it.
+        let log =
+            std::env::temp_dir().join(format!("text3-titlebar-test-{}.txt", std::process::id()));
+        debug_title_bar(log.clone(), "test");
+
+        // As winit leaves a new window on a light system: light.
+        winit_try_theme(hwnd, false);
+        let before = dark_attr(hwnd);
+        keep_title_bar_theme(hwnd as isize, true, false);
+        let installed = dark_attr(hwnd);
+        // The system is light; winit puts the light title bar back.
         setting_change(hwnd);
         let dark_after_change = dark_attr(hwnd);
-        // "Match system" leaves the title bar to the window's procedure.
-        keep_title_bar_theme(hwnd as isize, None);
-        setting_change(hwnd);
-        let system_after_change = dark_attr(hwnd);
-        keep_title_bar_theme(hwnd as isize, Some(false));
+        // Nothing changes: no caption refresh.
+        let refreshes = NCACTIVATE.load(Ordering::Relaxed);
+        keep_title_bar_theme(hwnd as isize, true, false);
+        let same_again = NCACTIVATE.load(Ordering::Relaxed) - refreshes;
+        // Text³ turns light while the system turns dark: refreshed.
+        keep_title_bar_theme(hwnd as isize, false, false);
+        let refreshed = NCACTIVATE.load(Ordering::Relaxed) - refreshes;
+        let light = dark_attr(hwnd);
         SYSTEM_DARK.store(true, Ordering::Relaxed);
         setting_change(hwnd);
         let light_after_change = dark_attr(hwnd);
+
+        // "Match system": winit switches the title bar with the system at
+        // once (no flash back to the old theme) ...
+        keep_title_bar_theme(hwnd as isize, false, true);
+        setting_change(hwnd);
+        let followed = dark_attr(hwnd);
+        // ... and if Text³ did not follow (it still draws light), the
+        // title bar is corrected once the change has settled.
+        pump(u64::from(SETTLE_MS) * 3);
+        let settled = dark_attr(hwnd);
+
+        let report = debug::report(hwnd);
         // SAFETY: the window was created above on this thread.
         #[allow(unsafe_code)]
         unsafe {
             DestroyWindow(hwnd)
         };
         let unwrapped = WINDOW.load(Ordering::Acquire) == 0;
+        let logged = std::fs::read_to_string(&log).unwrap_or_default();
+        let _ = std::fs::remove_file(&log);
 
         assert!(unwrapped, "the window is forgotten when destroyed");
+        if crate::high_contrast() {
+            // The system draws the title bar; nothing to compare.
+            return;
+        }
         // No DWM attribute at all would be a session without composition;
         // every supported Windows has it, so this fails rather than skips.
-        assert_eq!(start, Some(true));
+        assert_eq!(before, Some(false));
+        assert_eq!(installed, Some(true));
         assert_eq!(dark_after_change, Some(true));
-        assert_eq!(system_after_change, Some(false));
+        assert_eq!(same_again, 0, "no caption refresh when nothing changed");
+        assert!(refreshed >= 1, "the caption is refreshed when it changed");
+        assert_eq!(light, Some(false));
         assert_eq!(light_after_change, Some(false));
+        assert_eq!(followed, Some(true), "left to the system at first");
+        assert_eq!(settled, Some(false), "corrected once settled");
+        assert!(report.contains("dwm: nc rendering"), "{report}");
+        assert!(report.contains("windows build"), "{report}");
+        assert!(logged.starts_with("Text³ title bar report"), "{logged}");
+        for line in [
+            "] installed",
+            "] setting change, title bar put back",
+            "] setting change, following the system",
+            "] settled, title bar set",
+        ] {
+            assert!(logged.contains(line), "{line} in {logged}");
+        }
     }
 }

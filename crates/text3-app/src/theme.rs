@@ -291,16 +291,21 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
     }
 }
 
-/// The native title bar to keep (#341): dark or light when Text³ is set
-/// to one of them, `None` when it follows the system (the window library
-/// then follows it too). Used on Windows only.
+/// Whether the native title bar should be dark (#341): the theme Text³
+/// draws, whatever the preference ("Match system" as egui resolves it,
+/// high contrast and bundled themes included). Used on Windows only.
 #[cfg_attr(not(windows), allow(dead_code))]
-pub fn title_bar_dark(p: egui::ThemePreference) -> Option<bool> {
-    match p {
-        egui::ThemePreference::Dark => Some(true),
-        egui::ThemePreference::Light => Some(false),
-        egui::ThemePreference::System => None,
-    }
+pub fn title_bar_dark(ctx: &egui::Context) -> bool {
+    ctx.theme() == Theme::Dark
+}
+
+/// Where the Windows title bar report goes (#341): only
+/// `TEXT3_DEBUG_TITLEBAR=1` turns it on, and it is always Text³'s own file
+/// in the temporary folder, never a path from the environment (which
+/// could name a user's file to overwrite).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn title_bar_report_path(value: Option<&str>) -> Option<std::path::PathBuf> {
+    (value == Some("1")).then(|| std::env::temp_dir().join("text3-titlebar.txt"))
 }
 
 /// Syntax colour for `style` in palette `p`. Variables use the text
@@ -328,32 +333,53 @@ mod tests {
     use super::*;
     use crate::dialogbuttons::contrast;
 
-    /// #341: the title bar keeps a chosen theme, and "Match system" (also
-    /// what high contrast and bundled themes resolve through) follows the
-    /// system.
+    /// #341: the title bar follows the theme Text³ draws: a chosen theme,
+    /// the system's under "Match system" (as egui resolves it, so it flips
+    /// with the system), and a bundled theme's own darkness.
     #[test]
     fn title_bar_follows_the_resolved_preference() {
         let ctx = egui::Context::default();
-        for (pref, want) in [
-            (egui::ThemePreference::Dark, Some(true)),
-            (egui::ThemePreference::Light, Some(false)),
-            (egui::ThemePreference::System, None),
+        let frame = |system: Option<Theme>| {
+            let input = egui::RawInput {
+                system_theme: system,
+                ..Default::default()
+            };
+            ctx.run_ui(input, |_| {}).textures_delta.clear();
+            title_bar_dark(&ctx)
+        };
+        for (pref, system, want) in [
+            (egui::ThemePreference::Dark, Some(Theme::Light), true),
+            (egui::ThemePreference::Light, Some(Theme::Dark), false),
+            (egui::ThemePreference::System, Some(Theme::Dark), true),
+            (egui::ThemePreference::System, Some(Theme::Light), false),
         ] {
             ctx.set_theme(pref);
-            assert_eq!(title_bar_dark(ctx.options(|o| o.theme_preference)), want);
+            assert_eq!(frame(system), want, "{pref:?} on a {system:?} system");
         }
         // A bundled theme sets the preference from its own darkness.
+        ctx.set_theme(egui::ThemePreference::System);
         set_override(&ctx, Some(&LIGHT));
-        assert_eq!(
-            title_bar_dark(ctx.options(|o| o.theme_preference)),
-            Some(false)
-        );
+        assert!(!frame(Some(Theme::Dark)));
         set_override(&ctx, Some(&DARK));
-        assert_eq!(
-            title_bar_dark(ctx.options(|o| o.theme_preference)),
-            Some(true)
-        );
+        assert!(frame(Some(Theme::Light)));
         set_override(&ctx, None);
+    }
+
+    /// #341: the title bar report is on for `1` only, always in Text³'s
+    /// own file in the temporary folder.
+    #[test]
+    fn title_bar_report_only_for_one() {
+        let own = std::env::temp_dir().join("text3-titlebar.txt");
+        assert_eq!(title_bar_report_path(Some("1")), Some(own));
+        for v in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("true"),
+            Some(r"C:\notes.txt"),
+        ] {
+            assert_eq!(title_bar_report_path(v), None, "{v:?}");
+        }
     }
 
     /// The high-contrast palettes (#246): text, muted, error, warning and

@@ -480,9 +480,10 @@ pub struct Shell {
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
     applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
-    /// The title bar theme handed to Windows (#341), once it has been.
+    /// The title bar theme handed to Windows (#341), once it has been:
+    /// dark, and whether Text³ follows the system.
     #[cfg(windows)]
-    title_bar_dark: Option<Option<bool>>,
+    title_bar_dark: Option<(bool, bool)>,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -1567,13 +1568,18 @@ impl Shell {
         self.applied_theme = Some(key);
     }
 
-    /// Keep the Windows title bar dark or light with the theme (#341):
-    /// winit sets it back to the system's app mode on every system setting
-    /// change. Does nothing unless the theme preference changed.
+    /// Keep the Windows title bar dark or light as Text³ draws itself
+    /// (#341), also under "Match system": winit sets it back to the
+    /// system's app mode on every system setting change, and its idea of
+    /// that mode need not be the theme egui resolved. Does nothing unless
+    /// the drawn theme changed.
     #[cfg(windows)]
     fn keep_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let want = theme::title_bar_dark(ctx.options(|o| o.theme_preference));
+        let want = (
+            theme::title_bar_dark(ctx),
+            ctx.options(|o| o.theme_preference) == egui::ThemePreference::System,
+        );
         if self.title_bar_dark == Some(want) {
             return;
         }
@@ -1583,8 +1589,39 @@ impl Shell {
         let RawWindowHandle::Win32(h) = handle.as_raw() else {
             return;
         };
-        text3_platform::keep_title_bar_theme(h.hwnd.get(), want);
+        if self.title_bar_dark.is_none()
+            && let Some(path) =
+                theme::title_bar_report_path(text3_app::migrate::var("DEBUG_TITLEBAR").as_deref())
+        {
+            self.debug_title_bar(ctx, frame, path);
+        }
+        text3_platform::keep_title_bar_theme(h.hwnd.get(), want.0, want.1);
         self.title_bar_dark = Some(want);
+    }
+
+    /// Start the title bar report (#341, `TEXT3_DEBUG_TITLEBAR=1`).
+    #[cfg(windows)]
+    fn debug_title_bar(
+        &self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+        path: std::path::PathBuf,
+    ) {
+        let renderer = match frame.wgpu_render_state() {
+            Some(rs) => {
+                let i = rs.adapter.get_info();
+                format!("wgpu {:?} {} ({:?})", i.backend, i.name, i.device_type)
+            }
+            None => "glow (OpenGL)".to_owned(),
+        };
+        let note = format!(
+            "Text³ {}, renderer {renderer}, theme {:?}, preference {:?}, system theme {:?}",
+            env!("CARGO_PKG_VERSION"),
+            self.settings.theme,
+            ctx.options(|o| o.theme_preference),
+            ctx.system_theme(),
+        );
+        text3_platform::debug_title_bar(path, &note);
     }
 
     /// Remember which floating window has keyboard focus this frame: Close
