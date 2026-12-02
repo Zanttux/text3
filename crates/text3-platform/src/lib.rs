@@ -30,7 +30,7 @@ pub use title_bar::{debug_title_bar, keep_title_bar_theme};
 
 /// 32-bit Windows (not shipped): the title bar follows the system only.
 #[cfg(all(windows, not(target_pointer_width = "64")))]
-pub fn keep_title_bar_theme(_hwnd: isize, _dark: bool) {}
+pub fn keep_title_bar_theme(_hwnd: isize, _dark: bool, _follows_system: bool) {}
 
 /// 32-bit Windows (not shipped): no title bar report.
 #[cfg(all(windows, not(target_pointer_width = "64")))]

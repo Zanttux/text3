@@ -299,6 +299,15 @@ pub fn title_bar_dark(ctx: &egui::Context) -> bool {
     ctx.theme() == Theme::Dark
 }
 
+/// Where the Windows title bar report goes (#341): only
+/// `TEXT3_DEBUG_TITLEBAR=1` turns it on, and it is always Text³'s own file
+/// in the temporary folder, never a path from the environment (which
+/// could name a user's file to overwrite).
+#[cfg_attr(not(windows), allow(dead_code))]
+pub fn title_bar_report_path(value: Option<&str>) -> Option<std::path::PathBuf> {
+    (value == Some("1")).then(|| std::env::temp_dir().join("text3-titlebar.txt"))
+}
+
 /// Syntax colour for `style` in palette `p`. Variables use the text
 /// colour, operators and punctuation the muted colour.
 pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
@@ -354,6 +363,23 @@ mod tests {
         set_override(&ctx, Some(&DARK));
         assert!(frame(Some(Theme::Light)));
         set_override(&ctx, None);
+    }
+
+    /// #341: the title bar report is on for `1` only, always in Text³'s
+    /// own file in the temporary folder.
+    #[test]
+    fn title_bar_report_only_for_one() {
+        let own = std::env::temp_dir().join("text3-titlebar.txt");
+        assert_eq!(title_bar_report_path(Some("1")), Some(own));
+        for v in [
+            None,
+            Some(""),
+            Some("0"),
+            Some("true"),
+            Some(r"C:\notes.txt"),
+        ] {
+            assert_eq!(title_bar_report_path(v), None, "{v:?}");
+        }
     }
 
     /// The high-contrast palettes (#246): text, muted, error, warning and

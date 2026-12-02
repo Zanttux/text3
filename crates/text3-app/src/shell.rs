@@ -480,9 +480,10 @@ pub struct Shell {
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
     applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
-    /// The title bar theme handed to Windows (#341), once it has been.
+    /// The title bar theme handed to Windows (#341), once it has been:
+    /// dark, and whether Text³ follows the system.
     #[cfg(windows)]
-    title_bar_dark: Option<bool>,
+    title_bar_dark: Option<(bool, bool)>,
     /// The system asks for more contrast (#190), read at start, when the
     /// window regains focus and when the system theme changes.
     os_high_contrast: bool,
@@ -1575,7 +1576,10 @@ impl Shell {
     #[cfg(windows)]
     fn keep_title_bar(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-        let want = theme::title_bar_dark(ctx);
+        let want = (
+            theme::title_bar_dark(ctx),
+            ctx.options(|o| o.theme_preference) == egui::ThemePreference::System,
+        );
         if self.title_bar_dark == Some(want) {
             return;
         }
@@ -1586,24 +1590,23 @@ impl Shell {
             return;
         };
         if self.title_bar_dark.is_none()
-            && let Some(v) = text3_app::migrate::var("DEBUG_TITLEBAR").filter(|v| v != "0")
+            && let Some(path) =
+                theme::title_bar_report_path(text3_app::migrate::var("DEBUG_TITLEBAR").as_deref())
         {
-            self.debug_title_bar(ctx, frame, v);
+            self.debug_title_bar(ctx, frame, path);
         }
-        text3_platform::keep_title_bar_theme(h.hwnd.get(), want);
+        text3_platform::keep_title_bar_theme(h.hwnd.get(), want.0, want.1);
         self.title_bar_dark = Some(want);
     }
 
-    /// Start the title bar report (#341, `TEXT3_DEBUG_TITLEBAR`): `1`
-    /// writes `text3-titlebar.txt` in the temporary folder, anything else
-    /// is the file's path.
+    /// Start the title bar report (#341, `TEXT3_DEBUG_TITLEBAR=1`).
     #[cfg(windows)]
-    fn debug_title_bar(&self, ctx: &egui::Context, frame: &eframe::Frame, v: String) {
-        let path = if v == "1" {
-            std::env::temp_dir().join("text3-titlebar.txt")
-        } else {
-            std::path::PathBuf::from(v)
-        };
+    fn debug_title_bar(
+        &self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+        path: std::path::PathBuf,
+    ) {
         let renderer = match frame.wgpu_render_state() {
             Some(rs) => {
                 let i = rs.adapter.get_info();
