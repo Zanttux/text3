@@ -22,10 +22,14 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-#[cfg(windows)]
+#[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
-#[cfg(windows)]
+#[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::keep_title_bar_theme;
+
+/// 32-bit Windows (not shipped): the title bar follows the system only.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn keep_title_bar_theme(_hwnd: isize, _dark: Option<bool>) {}
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);

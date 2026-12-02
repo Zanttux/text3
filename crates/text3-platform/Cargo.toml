@@ -14,7 +14,7 @@ publish.workspace = true
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security"] }
+windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_UI_Controls", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security"] }
 # Spell check (roadmap): the Windows Spell Checking API is COM, which
 # windows-sys does not wrap. Same version as already in the tree (wgpu).
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }

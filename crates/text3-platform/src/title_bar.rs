@@ -9,17 +9,23 @@
 //! with caption buttons still drawn for a dark one, until it was restarted.
 //!
 //! [`keep_title_bar_theme`] wraps the window procedure once and, after
-//! winit has handled `WM_SETTINGCHANGE`, sets the documented DWM attribute
-//! again when the user chose Light or Dark. "Match system" is left to
-//! winit, which then follows the system as before. Nothing runs per frame.
+//! winit has handled `WM_SETTINGCHANGE`, puts the chosen theme back when
+//! winit changed it and the user chose Light or Dark. "Match system" is
+//! left to winit, which then follows the system as before. Nothing runs
+//! per frame.
+//!
+//! The state is global: one wrapped window per process (Text³'s main
+//! window). Only 64-bit Windows: `SetWindowLongPtrW` does not exist on
+//! 32-bit Windows, which Text³ does not ship for.
 
 use std::sync::atomic::{AtomicIsize, AtomicU8, Ordering};
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::Graphics::Dwm::DwmSetWindowAttribute;
+use windows_sys::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, SetLastError, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DwmSetWindowAttribute};
+use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, GWLP_WNDPROC, GetForegroundWindow, SendMessageW, SetWindowLongPtrW,
-    WM_NCACTIVATE, WM_SETTINGCHANGE, WNDPROC,
+    CallWindowProcW, GWLP_WNDPROC, GetForegroundWindow, GetWindowLongPtrW, SendMessageW,
+    SetWindowLongPtrW, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WNDPROC,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -38,8 +44,11 @@ static WANTED: AtomicU8 = AtomicU8::new(FOLLOW_SYSTEM);
 
 /// Keep the title bar of `hwnd` (Text³'s main window) dark
 /// (`Some(true)`), light (`Some(false)`) or following the system (`None`)
-/// from now on. Cheap; call it when the theme changes. Only the first
-/// window passed is wrapped.
+/// from now on. Cheap; call it when the theme changes.
+///
+/// Must be called on the thread that created `hwnd` (the UI thread), with
+/// a live top-level window. Only the first window passed is wrapped, until
+/// it is destroyed.
 pub fn keep_title_bar_theme(hwnd: isize, dark: Option<bool>) {
     let wanted = match dark {
         None => FOLLOW_SYSTEM,
@@ -54,34 +63,79 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: Option<bool>) {
         .compare_exchange(0, hwnd, Ordering::AcqRel, Ordering::Acquire)
         .is_ok()
     {
-        // PREVIOUS is set before the new procedure can run: both happen on
-        // the window's thread, which is the caller's (the UI thread), and
-        // no message is dispatched in between.
+        // PREVIOUS is stored before the new procedure can run: both happen
+        // on the window's thread (the caller's), and no message is
+        // dispatched in between.
         let proc: extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT = window_proc;
-        // SAFETY: `hwnd` is the live top-level window owned by this thread
-        // (the caller got it from the window library); GWLP_WNDPROC
-        // replaces its procedure with `window_proc`, which hands every
-        // message on to the previous one returned here.
+        // SAFETY: `hwnd` is a live top-level window owned by this thread
+        // (documented above; the caller got it from the window library).
+        // GWLP_WNDPROC replaces its procedure with `window_proc`, which
+        // hands every message on to the previous one returned here. A zero
+        // result with an error set means nothing was replaced.
         #[allow(unsafe_code)]
-        let previous =
-            unsafe { SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, proc as usize as isize) };
+        let (previous, failed) = unsafe {
+            SetLastError(0);
+            let previous = SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, proc as usize as isize);
+            (previous, previous == 0 && GetLastError() != 0)
+        };
+        if failed {
+            WINDOW.store(0, Ordering::Release);
+            return;
+        }
         PREVIOUS.store(previous, Ordering::Release);
     }
-    if WINDOW.load(Ordering::Acquire) == hwnd
-        && let Some(dark) = dark
-    {
-        set_dark(hwnd as HWND, dark);
+    if WINDOW.load(Ordering::Acquire) == hwnd {
+        ensure(hwnd as HWND);
     }
 }
 
-/// Set the title bar dark or light and redraw it.
+/// The title bar's dark mode attribute, if DWM reports it.
+fn dark_attr(hwnd: HWND) -> Option<bool> {
+    for attr in [DARK_MODE_ATTR, DARK_MODE_ATTR_1809] {
+        let mut v: i32 = 0;
+        // SAFETY: writes one BOOL (`i32`) into `v`, whose size is passed.
+        #[allow(unsafe_code)]
+        let hr = unsafe {
+            DwmGetWindowAttribute(hwnd, attr, (&raw mut v).cast(), size_of::<i32>() as u32)
+        };
+        if hr >= 0 {
+            return Some(v != 0);
+        }
+    }
+    None
+}
+
+/// Put the wanted theme back if it is Light or Dark and the title bar
+/// shows the other one. Does nothing (in particular, no activation
+/// messages to the window) when it already matches.
+fn ensure(hwnd: HWND) {
+    let dark = match WANTED.load(Ordering::Relaxed) {
+        LIGHT => false,
+        DARK => true,
+        _ => return,
+    };
+    if dark_attr(hwnd) == Some(dark) {
+        return;
+    }
+    set_dark(hwnd, dark);
+}
+
+/// Set the title bar dark or light and redraw it, as winit and egui-winit
+/// do (theme of the window's controls, DWM attribute, caption refresh).
 fn set_dark(hwnd: HWND, dark: bool) {
     let value: i32 = i32::from(dark);
-    let size = std::mem::size_of::<i32>() as u32;
-    // SAFETY: the attribute takes a BOOL (`i32`) read from `value`, whose
-    // size is passed; the window is alive while its procedure runs.
+    let size = size_of::<i32>() as u32;
+    let theme: Vec<u16> = if dark { "DarkMode_Explorer" } else { "" }
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: `theme` is a NUL-terminated UTF-16 string and the second
+    // list may be null; the attribute takes a BOOL (`i32`) read from
+    // `value`, whose size is passed; the window is alive while its
+    // procedure runs or its owner thread calls in.
     #[allow(unsafe_code)]
     unsafe {
+        SetWindowTheme(hwnd, theme.as_ptr(), std::ptr::null());
         if DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const value).cast(), size) < 0 {
             DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR_1809, (&raw const value).cast(), size);
         }
@@ -98,6 +152,20 @@ fn set_dark(hwnd: HWND, dark: bool) {
 
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     let previous = PREVIOUS.load(Ordering::Acquire);
+    if msg == WM_NCDESTROY {
+        // The last message: hand the window back to its own procedure, if
+        // nobody wrapped it after us, and forget it.
+        let ours = window_proc as extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT;
+        // SAFETY: the window is alive until this message returns; the
+        // previous procedure is restored only while ours is installed.
+        #[allow(unsafe_code)]
+        unsafe {
+            if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == ours as usize as isize {
+                SetWindowLongPtrW(hwnd, GWLP_WNDPROC, previous);
+            }
+        }
+        WINDOW.store(0, Ordering::Release);
+    }
     // SAFETY: `previous` is the procedure this window had before (or 0,
     // which CallWindowProcW treats as none); a WNDPROC is a nullable
     // function pointer of the same size as `isize`.
@@ -107,11 +175,7 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         CallWindowProcW(previous, hwnd, msg, wp, lp)
     };
     if msg == WM_SETTINGCHANGE {
-        match WANTED.load(Ordering::Relaxed) {
-            LIGHT => set_dark(hwnd, false),
-            DARK => set_dark(hwnd, true),
-            _ => {}
-        }
+        ensure(hwnd);
     }
     result
 }
@@ -119,28 +183,68 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows_sys::Win32::Graphics::Dwm::DwmGetWindowAttribute;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, WS_OVERLAPPEDWINDOW,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassW, WNDCLASSW,
+        WS_OVERLAPPEDWINDOW,
     };
 
-    fn dark_attr(hwnd: HWND) -> Option<i32> {
-        let mut v: i32 = -1;
-        // SAFETY: writes one BOOL into `v`, whose size is passed.
+    fn set_attr(hwnd: HWND, v: i32) {
+        // SAFETY: reads one BOOL from `v`, whose size is passed.
         #[allow(unsafe_code)]
-        let hr = unsafe { DwmGetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw mut v).cast(), 4) };
-        (hr >= 0).then_some(v)
+        unsafe {
+            DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const v).cast(), 4)
+        };
     }
 
-    /// The regression for #341: something resets the attribute (winit on
-    /// WM_SETTINGCHANGE) and the chosen theme comes back.
+    /// The "system" app mode the stand-in for winit applies: 1 dark.
+    static SYSTEM_DARK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+    /// Stands in for winit: sets the title bar to the system's mode on
+    /// WM_SETTINGCHANGE.
+    extern "system" fn like_winit(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+        if msg == WM_SETTINGCHANGE {
+            set_attr(hwnd, SYSTEM_DARK.load(Ordering::Relaxed));
+            return 0;
+        }
+        // SAFETY: default handling for our own test window.
+        #[allow(unsafe_code)]
+        unsafe {
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
+    }
+
+    fn setting_change(hwnd: HWND) {
+        // SAFETY: a plain message to our own window on this thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            SendMessageW(hwnd, WM_SETTINGCHANGE, 0, 0)
+        };
+    }
+
+    /// The regression for #341: the window's own procedure (winit) resets
+    /// the title bar on WM_SETTINGCHANGE, and the chosen theme comes back
+    /// after it. The only test touching the module's global state.
     #[test]
     fn chosen_theme_survives_a_setting_change() {
-        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
-        // SAFETY: creates a hidden top-level window of a system class on
-        // this thread; it is destroyed at the end of the test.
+        let class: Vec<u16> = "Text3TitleBarTest\0".encode_utf16().collect();
+        let wc = WNDCLASSW {
+            style: 0,
+            lpfnWndProc: Some(like_winit),
+            cbClsExtra: 0,
+            cbWndExtra: 0,
+            hInstance: std::ptr::null_mut(),
+            hIcon: std::ptr::null_mut(),
+            hCursor: std::ptr::null_mut(),
+            hbrBackground: std::ptr::null_mut(),
+            lpszMenuName: std::ptr::null(),
+            lpszClassName: class.as_ptr(),
+        };
+        // SAFETY: registers a class whose name and procedure outlive the
+        // window, then creates a hidden top-level window of it on this
+        // thread; it is destroyed below before any assertion.
         #[allow(unsafe_code)]
         let hwnd = unsafe {
+            RegisterClassW(&wc);
             CreateWindowExW(
                 0,
                 class.as_ptr(),
@@ -157,42 +261,32 @@ mod tests {
             )
         };
         assert!(!hwnd.is_null());
+
         keep_title_bar_theme(hwnd as isize, Some(true));
-        if dark_attr(hwnd).is_none() {
-            // No DWM (e.g. a service session without composition).
-            eprintln!("title bar test skipped: DWM attribute not readable");
-            return;
-        }
-        assert_eq!(dark_attr(hwnd), Some(1));
-        set_dark_raw(hwnd, 0);
-        assert_eq!(dark_attr(hwnd), Some(0));
-        // SAFETY: a plain message to our own window.
-        #[allow(unsafe_code)]
-        unsafe {
-            SendMessageW(hwnd, WM_SETTINGCHANGE, 0, 0)
-        };
-        assert_eq!(dark_attr(hwnd), Some(1));
-        // "Match system" leaves the attribute to the window library.
+        let start = dark_attr(hwnd);
+        setting_change(hwnd);
+        let dark_after_change = dark_attr(hwnd);
+        // "Match system" leaves the title bar to the window's procedure.
         keep_title_bar_theme(hwnd as isize, None);
-        set_dark_raw(hwnd, 0);
-        // SAFETY: as above.
-        #[allow(unsafe_code)]
-        unsafe {
-            SendMessageW(hwnd, WM_SETTINGCHANGE, 0, 0)
-        };
-        assert_eq!(dark_attr(hwnd), Some(0));
+        setting_change(hwnd);
+        let system_after_change = dark_attr(hwnd);
+        keep_title_bar_theme(hwnd as isize, Some(false));
+        SYSTEM_DARK.store(1, Ordering::Relaxed);
+        setting_change(hwnd);
+        let light_after_change = dark_attr(hwnd);
         // SAFETY: the window was created above on this thread.
         #[allow(unsafe_code)]
         unsafe {
             DestroyWindow(hwnd)
         };
-    }
+        let unwrapped = WINDOW.load(Ordering::Acquire) == 0;
 
-    fn set_dark_raw(hwnd: HWND, v: i32) {
-        // SAFETY: reads one BOOL from `v`, whose size is passed.
-        #[allow(unsafe_code)]
-        unsafe {
-            DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const v).cast(), 4)
-        };
+        assert!(unwrapped, "the window is forgotten when destroyed");
+        // No DWM attribute at all would be a session without composition;
+        // every supported Windows has it, so this fails rather than skips.
+        assert_eq!(start, Some(true));
+        assert_eq!(dark_after_change, Some(true));
+        assert_eq!(system_after_change, Some(false));
+        assert_eq!(light_after_change, Some(false));
     }
 }
