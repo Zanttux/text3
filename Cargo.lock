@@ -3730,7 +3730,7 @@ dependencies = [
 
 [[package]]
 name = "text3-app"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "arboard",
  "eframe",
@@ -3762,7 +3762,7 @@ dependencies = [
 
 [[package]]
 name = "text3-core"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proptest",
  "regex",
@@ -3775,7 +3775,7 @@ dependencies = [
 
 [[package]]
 name = "text3-i18n"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
@@ -3784,7 +3784,7 @@ dependencies = [
 
 [[package]]
 name = "text3-io"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "chardetng",
  "encoding_rs",
@@ -3796,7 +3796,7 @@ dependencies = [
 
 [[package]]
 name = "text3-language"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "thiserror 2.0.21",
  "tree-sitter",
@@ -3834,14 +3834,14 @@ dependencies = [
 
 [[package]]
 name = "text3-markdown"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "comrak",
 ]
 
 [[package]]
 name = "text3-platform"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "memmap2",
  "objc2 0.6.5",
@@ -3852,7 +3852,7 @@ dependencies = [
 
 [[package]]
 name = "text3-tools"
-version = "0.2.2"
+version = "0.2.3"
 dependencies = [
  "proptest",
  "quick-xml 0.42.0",

@@ -398,6 +398,8 @@ pub struct Shell {
     settings_dir: Option<std::path::PathBuf>,
     settings_open: bool,
     history: Option<text3_io::history::HistoryStore>,
+    /// The latest local-history thread; the next one waits for it.
+    history_job: Option<std::thread::JoinHandle<()>>,
     history_open: bool,
     /// The last recorded macro.
     macro_cmds: Vec<Command>,
@@ -770,6 +772,7 @@ impl Shell {
             settings_dir,
             settings_open: false,
             history: None,
+            history_job: None,
             history_open: false,
             macro_cmds: Vec::new(),
             saved_macros,
@@ -3004,24 +3007,39 @@ impl Shell {
         }
     }
 
-    /// Copy the just-saved file into local history (background thread).
-    fn record_history(&self) {
-        let (Some(store), true) = (self.history.clone(), self.settings.local_history) else {
+    /// Copy the just-saved file into local history on a background
+    /// thread, after the bytes the save replaced: the first save of a file
+    /// keeps the version it had when opened, later saves add one version
+    /// each. Each thread waits for the previous one, so versions are
+    /// stored in save order.
+    fn record_history(&mut self) {
+        // Always taken, so the bytes are not kept in memory.
+        let saved = self.editor_mut().take_saved_bytes();
+        let (Some(store), true, Some(saved)) =
+            (self.history.clone(), self.settings.local_history, saved)
+        else {
             return;
         };
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
-        let _ = std::thread::Builder::new()
+        let previous = self.history_job.take();
+        self.history_job = std::thread::Builder::new()
             .name("text3-history".into())
             .spawn(move || {
-                if let Ok(bytes) = std::fs::read(&path)
-                    && let Err(e) =
-                        store.record(&path, &bytes, text3_io::history::Retention::default())
-                {
+                if let Some(previous) = previous {
+                    let _ = previous.join();
+                }
+                if let Err(e) = store.record_save(
+                    &path,
+                    saved.before.as_deref(),
+                    saved.after.as_deref(),
+                    text3_io::history::Retention::default(),
+                ) {
                     eprintln!("text3: local history not recorded: {e}");
                 }
-            });
+            })
+            .ok();
     }
 
     fn history_window(&mut self, ctx: &egui::Context) {
@@ -11832,5 +11850,111 @@ mod atlas_tests {
         // The same screen at the default size (14 pt, 108 x 70 cells).
         let (ratio, _) = fill_ratio(16384, 14.0, 108 * 70);
         assert!(ratio < 0.4, "atlas {ratio:.2} full at 14 pt");
+    }
+}
+
+#[cfg(test)]
+mod history_tests {
+    use super::*;
+    use text3_io::history::HistoryStore;
+
+    fn shell_with(store: &HistoryStore) -> Shell {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.set_history(Some(store.clone()));
+        shell
+    }
+
+    /// Wait for the history threads started so far.
+    fn settle(shell: &mut Shell) {
+        if let Some(job) = shell.history_job.take() {
+            job.join().unwrap();
+        }
+    }
+
+    fn contents(store: &HistoryStore, path: &Path) -> Vec<Vec<u8>> {
+        let list = store.list(path).unwrap();
+        list.iter().map(|v| v.read().unwrap()).collect()
+    }
+
+    /// Saving an opened file keeps the version it had when opened and the
+    /// saved one; a second save adds one more (#367).
+    #[test]
+    fn save_then_history_lists_original_and_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let original = b"\xEF\xBB\xBFone\r\ntwo \xC3\xA4\r\n"; // BOM, CRLF
+        std::fs::write(&path, original).unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        assert!(
+            store.list(&path).unwrap().is_empty(),
+            "opening records nothing"
+        );
+        shell.editor_mut().execute(Command::Insert("A".into()));
+        assert!(shell.save());
+        let first = std::fs::read(&path).unwrap();
+        shell.editor_mut().execute(Command::Insert("B".into()));
+        // Saved again before the first record finished: order is kept.
+        assert!(shell.save());
+        settle(&mut shell);
+        let second = std::fs::read(&path).unwrap();
+        assert_eq!(
+            contents(&store, &path),
+            [second, first, original.to_vec()],
+            "newest first, byte-exact"
+        );
+    }
+
+    /// Overwriting after an external change keeps the external version.
+    #[test]
+    fn overwrite_keeps_external_change() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "mine\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        shell.editor_mut().execute(Command::Insert("edit ".into()));
+        std::fs::write(&path, "theirs, longer\n").unwrap();
+        let outcome = shell.editor_mut().save();
+        assert!(matches!(outcome, SaveOutcome::Conflict));
+        let outcome = shell.editor_mut().save_overwrite();
+        assert!(shell.handle_save(outcome));
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &path),
+            [b"edit mine\n".to_vec(), b"theirs, longer\n".to_vec()]
+        );
+    }
+
+    /// Save As over another existing file keeps that file's old contents
+    /// in its own history.
+    #[test]
+    fn save_as_over_existing_file_keeps_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.txt");
+        let other = dir.path().join("b.txt");
+        std::fs::write(&path, "a\n").unwrap();
+        std::fs::write(&other, "old b\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let outcome = shell.editor_mut().save_as(&other);
+        assert!(shell.handle_save(outcome));
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &other),
+            [b"a\n".to_vec(), b"old b\n".to_vec()]
+        );
+        assert!(store.list(&path).unwrap().is_empty(), "a.txt was not saved");
     }
 }

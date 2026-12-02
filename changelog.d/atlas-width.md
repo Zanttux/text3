@@ -1,5 +1,0 @@
-### Performance
-- Less memory for drawing text: the font atlas is at most 4096 pixels wide instead of as wide as the graphics card allows (about 3 MiB less on Linux). Preview images larger than that are scaled down to fit.
-
-## Status
-- #324 glyph atlas width (2026-12-01): `raw_input_hook` caps `max_texture_side` at 4096 px (`ATLAS_SIDE_MAX`), so egui's font atlas starts 4096 px wide instead of 16384 (two copies: image and texture). 2048 px was rejected: a headless test filling a 1512 × 982 pt window at 2× with distinct glyphs at the largest font size (40 pt) left a 2048 px atlas 65 % full, near the 80 % at which egui clears it every frame; at 4096 px it is 15 %. Markdown preview images above the cap are scaled to fit (`images::fit`, on the decode thread), as egui expects. Linux VM (glow, llvmpipe), anonymous memory 8 s after start, medians of 5: empty window 43.5 → 40.5 MiB (−3.0 MiB), 2000-line .txt 45.9 → 43.0 MiB (−3.0 MiB). Windows and macOS not measured in this change. Tests: `atlas_width_is_capped`, `capped_atlas_holds_a_screen_of_large_glyphs`, `large_images_are_scaled_to_the_texture_limit`.
