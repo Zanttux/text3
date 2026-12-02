@@ -54,6 +54,9 @@ pub(super) struct SpellState {
     /// Lines read and checked by `spell_view` (tests).
     #[cfg(test)]
     lines_read: usize,
+    /// Lines `spell_has_words` has read (tests).
+    #[cfg(test)]
+    words_scanned: usize,
 }
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
@@ -110,8 +113,26 @@ impl Shell {
             return Some(l);
         }
         let locale = self.l10n.locale();
-        let avail = self.spell_languages().to_vec();
-        spell::match_language(&locale, &avail)
+        let avail = self
+            .spell
+            .langs
+            .get_or_insert_with(spell::available_languages);
+        spell::match_language(&locale, avail)
+    }
+
+    /// Whether spell check is known to have nothing to check with: no
+    /// dictionary matches the language, or its engine could not be made.
+    /// Answered only once the language is known without asking the system
+    /// (set, or the languages already listed), so an empty window still
+    /// asks nothing (#325); then no frame reads the visible lines (#332).
+    fn spell_unavailable(&mut self) -> bool {
+        if self.settings.spelling_language.is_none() && self.spell.langs.is_none() {
+            return false;
+        }
+        match self.spell_language() {
+            None => true,
+            Some(lang) => self.spell.failed.as_ref().is_some_and(|(l, _)| *l == lang),
+        }
     }
 
     /// Whether the engine for the current language is ready; starts
@@ -280,6 +301,10 @@ impl Shell {
         let to = (lines.end + MARGIN).min(n_lines);
         let mut skips = None;
         for l in from..to {
+            #[cfg(test)]
+            {
+                self.spell.words_scanned += 1;
+            }
             let (start, text) = {
                 let rope = self.ws.tabs()[i].editor.document().rope();
                 let text: String = rope
@@ -312,11 +337,11 @@ impl Shell {
             return (Vec::new(), None);
         }
         // No engine (nor the list of languages) until there is a word to
-        // check: an empty window never loads one (#325).
+        // check: an empty window never loads one (#325). Nor are the lines
+        // read when there is nothing to check them with (#332).
         if self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && self.spell.failed.is_none()
-            && !self.spell_has_words(id, lines.clone())
+            && (self.spell_unavailable() || !self.spell_has_words(id, lines.clone()))
         {
             return (Vec::new(), None);
         }
@@ -841,5 +866,65 @@ mod tests {
         s.editor_mut().select(9..9);
         s.spell_view(&ctx, id, 0..1);
         assert!(asked.lock().unwrap().iter().any(|w| w == "mline"));
+    }
+
+    #[test]
+    fn no_dictionary_reads_no_lines() {
+        // The interface language (en-US) has no dictionary on this system.
+        let (mut s, ctx) = unloaded();
+        s.settings.spelling_language = None;
+        s.spell.langs = Some(Vec::new());
+        let id = s.ws.active().id;
+        let text = "Hello wrold\n".repeat(200);
+        s.editor_mut().replace_range(0..0, &text);
+        for _ in 0..5 {
+            let (marks, menu) = s.spell_view(&ctx, id, 0..60);
+            assert!(marks.is_empty() && menu.is_none());
+        }
+        assert_eq!(s.spell.words_scanned, 0, "lines read with no dictionary");
+        assert!(s.spell.lines.is_empty(), "lines kept with no dictionary");
+        assert!(!engine_requested(&s));
+        // A language set in Settings is checked again.
+        s.settings.spelling_language = Some("zz_ZZ".into());
+        s.spell_view(&ctx, id, 0..60);
+        assert!(engine_requested(&s));
+    }
+
+    #[test]
+    fn a_language_that_failed_reads_no_lines() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        s.editor_mut()
+            .replace_range(0..0, &"Hello wrold\n".repeat(200));
+        s.spell.failed = Some(("zz_ZZ".into(), "no dictionary".into()));
+        for _ in 0..5 {
+            s.spell_view(&ctx, id, 0..60);
+        }
+        assert_eq!(s.spell.words_scanned, 0);
+        assert!(s.spell.lines.is_empty());
+    }
+
+    #[test]
+    fn switching_from_a_failed_language_still_waits_for_a_word() {
+        let (mut s, ctx) = unloaded();
+        let id = s.ws.active().id;
+        s.spell.failed = Some(("zz_ZZ".into(), "no dictionary".into()));
+        s.settings.spelling_language = Some("zz_YY".into());
+        s.spell_view(&ctx, id, 0..60);
+        assert!(
+            s.spell.engine.is_none() && s.spell.loading.is_none(),
+            "an empty tab made an engine"
+        );
+        assert_eq!(
+            s.spell.failed.as_ref().map(|(l, _)| l.as_str()),
+            Some("zz_ZZ")
+        );
+        s.editor_mut().replace_range(0..0, "Hello");
+        s.spell_view(&ctx, id, 0..60);
+        assert!(
+            s.spell.loading.is_some()
+                || s.spell.failed.as_ref().is_some_and(|(l, _)| l == "zz_YY")
+                || s.spell.engine.is_some()
+        );
     }
 }
