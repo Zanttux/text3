@@ -71,6 +71,22 @@ ssh -p 2222 -i $K text3@127.0.0.1 'mkdir -p text3 && tar xzf src.tgz -C text3 &&
 - Memory is slow in this VM (touching 400 MB takes about 280 ms), which
   dominates opening large files; compare Windows VM numbers with each
   other, not with the Mac.
+- Renderers: since 2026-12-02 (#341, #353) the VM has OpenGL through
+  Microsoft's OpenCL/OpenGL Compatibility Pack (GLOn12, Store package
+  `Microsoft.D3DMappingLayers`, 1.2608.3.0), so Text³'s default glow
+  renderer starts there. It is OpenGL mapped onto Direct3D 12, still on
+  the WARP software adapter: the VM has no GPU driver either way. Before
+  that the VM had only OpenGL 1.1, glow failed and Text³ restarted into
+  wgpu on Direct3D 12 WARP (#268). `scripts/bench/workloads.py` sets
+  `TEXT3_RENDERER=wgpu` on Windows unless it is set, so its VM results
+  are wgpu/WARP before and after; `scripts/bench/editors.py` uses Text³'s
+  default, which is glow since 2026-12-02. State the renderer with every
+  VM result (workloads.py prints it as `renderer:`). The pack stays
+  installed: it is the default path of a PC with an OpenGL driver, and
+  `TEXT3_RENDERER=wgpu` gives the old path. To remove it:
+  `Get-AppxPackage Microsoft.D3DMappingLayers | Remove-AppxPackage`.
+  In the VM glow paints 11.7–13.0 ms slower per frame than wgpu and peaks
+  higher in memory (docs/BENCHMARKS.md, 2026-12-03, #353).
 
 ### Microsoft Store package hand check (#407, 2026-12-03)
 
