@@ -106,6 +106,8 @@ mod default_apps;
 mod frame_bench;
 mod goto_anything;
 mod pacing;
+#[cfg(test)]
+mod preview_bench;
 mod spelling;
 
 /// Markdown outline (level, title, line) for a tab at a revision.
@@ -274,10 +276,11 @@ const DIVIDER_HIT: f32 = 6.0;
 const MIN_PANE_PX: f32 = 120.0;
 
 /// Largest Markdown document that opens with the preview beside the
-/// source (#364). The preview lays out every block each frame, about 4 ms
-/// at 64 KiB on an M-class Mac and ten times that at 1 MiB, which would
-/// slow opening and typing; larger files open as the source, and the
-/// preview is a menu choice away (up to `preview::MAX_PREVIEW_BYTES`).
+/// source (#364); larger files open as the source, and the preview is a
+/// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
+/// out only the blocks in view (#387), but it parses the whole document
+/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
+/// Mac.
 const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
@@ -515,6 +518,8 @@ pub struct Shell {
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
+    /// Block heights of the preview, per tab and pane (#387).
+    md_layout: HashMap<(TabId, usize), preview::Layout>,
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
@@ -830,6 +835,7 @@ impl Shell {
             md_pane_width: None,
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
+            md_layout: HashMap::new(),
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
@@ -1416,6 +1422,7 @@ impl Shell {
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
+                    self.md_layout.retain(|(t, _), _| *t != id);
                     self.md_anchor.remove(&id);
                     self.structured.remove(&id);
                     self.structured_cache.remove(&id);
@@ -5406,6 +5413,7 @@ impl Shell {
         {
             self.pane_views.retain(|(s, _), _| *s != closed.slot);
             self.md_synced.retain(|(_, s), _| *s != closed.slot);
+            self.md_layout.retain(|(_, s), _| *s != closed.slot);
         }
         self.activate_focused_pane();
         if self.split.as_ref().is_some_and(|s| !s.is_split()) {
@@ -5895,10 +5903,11 @@ impl Shell {
                 .fill(p.canvas)
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
+                    let layout = self.md_layout.entry((id, pane)).or_default();
                     let _scrolled = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
                         .auto_shrink(false)
-                        .show(ui, |ui| {
+                        .show_viewport(ui, |ui, viewport| {
                             ui.set_max_width(760.0_f32.min(ui.available_width()));
                             // Page keys with the preview or a link in it
                             // focused (#216), judged by last frame's
@@ -5928,6 +5937,8 @@ impl Shell {
                             event = preview::show(
                                 ui,
                                 &blocks,
+                                layout,
+                                viewport,
                                 &style,
                                 caret_line,
                                 scroll,
@@ -9570,6 +9581,179 @@ mod page_key_tests {
             content_top(&ctx, id)
         };
         assert_eq!(top, start);
+    }
+
+    /// A focused link keeps focus when Page Down scrolls it out of view,
+    /// although the preview lays out only the blocks in view (#387), so
+    /// paging goes on.
+    #[test]
+    fn focused_preview_link_keeps_focus_out_of_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let mut text = String::from("[A link](https://example.org/)\n\n");
+        text.extend((1..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        shell.editor_mut().replace_range(0..0, &text);
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        // The link is the preview's only focusable widget.
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0), "Tab moved to the link");
+        let mut tops = vec![content_top(&ctx, id)];
+        for _ in 0..3 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::PageDown, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            tops.push(content_top(&ctx, id));
+            assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        }
+        for w in tops.windows(2) {
+            assert!(w[0] - w[1] > 200.0, "pages moved {tops:?}");
+        }
+    }
+
+    /// Sections whose heights are far from any estimate: one-line
+    /// paragraphs that wrap many times and code blocks of up to 24 lines.
+    fn uneven_markdown() -> String {
+        let mut s = String::new();
+        for k in 0..300 {
+            s.push_str(&format!("## Heading {k}\n\n"));
+            s.push_str(&"word ".repeat(20 + (k * 37) % 400));
+            s.push_str("\n\n");
+            if k % 3 == 0 {
+                s.push_str("```\n");
+                for l in 0..k % 25 {
+                    s.push_str(&format!("line {l}\n"));
+                }
+                s.push_str("```\n\n");
+            }
+        }
+        s
+    }
+
+    /// Where heading `k` is drawn, if it is.
+    fn heading_y(update: &egui::accesskit::TreeUpdate, k: usize) -> Option<f64> {
+        let want = format!("Heading {k}");
+        let (_, node) = update.nodes.iter().find(|(_, n)| {
+            n.role() == egui::accesskit::Role::Label && n.value() == Some(want.as_str())
+        })?;
+        Some(node.bounds()?.y0)
+    }
+
+    /// Heading `k` is the first thing in the preview's view: where the
+    /// first heading is with the preview at its top (`top`, give or take
+    /// the item spacing a scroll to the heading leaves above it), and the
+    /// heading before it is not in view.
+    fn assert_heading_on_top(update: &egui::accesskit::TreeUpdate, k: usize, top: f64) {
+        let y = heading_y(update, k).unwrap_or_else(|| panic!("Heading {k} not drawn"));
+        assert!(
+            (top..top + 8.0).contains(&y),
+            "Heading {k} at {y}, top {top}"
+        );
+        if let Some(prev) = heading_y(update, k - 1) {
+            assert!(prev < top, "Heading {} is in view at {prev}", k - 1);
+        }
+    }
+
+    /// The caret sync (as after an outline jump) and heading links put
+    /// their block at the top of the view although the preview lays out
+    /// only the blocks in view and the blocks above it were never drawn
+    /// (#387); once measured, a frame lays out only a screenful.
+    #[test]
+    fn preview_scrolls_to_far_blocks_laying_out_only_the_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let text = uneven_markdown();
+        shell.editor_mut().replace_range(0..0, &text);
+        let line = |k: usize| {
+            let want = format!("## Heading {k}");
+            text.lines().position(|l| l == want).unwrap()
+        };
+        // As an outline jump does: the caret to the heading's line, here
+        // before the preview was ever drawn.
+        shell.editor_mut().go_to(line(200), 0);
+        let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
+            let mut update = preview_frame(shell, ctx, time, Vec::new());
+            for _ in 0..20 {
+                update = preview_frame(shell, ctx, time, Vec::new());
+            }
+            update
+        };
+        // Where the top of the view is: the first heading in a preview
+        // that has not scrolled.
+        let top = {
+            let mut fresh = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            fresh.editor_mut().replace_range(0..0, &text);
+            fresh.editor_mut().set_selection(0, 0);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            heading_y(&settle(&mut fresh, &ctx, &mut 0.0), 0).unwrap()
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+
+        // Every block gets measured a few at a time; then a frame lays
+        // out only the blocks in view.
+        let blocks = shell.md_cache[&id].1.len();
+        assert!(blocks > 500, "{blocks} blocks");
+        let few = (0..2000).any(|_| {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            shell.md_layout[&(id, 0)].laid_out < 20
+        });
+        assert!(
+            few,
+            "{} blocks laid out",
+            shell.md_layout[&(id, 0)].laid_out
+        );
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+
+        shell.editor_mut().go_to(line(50), 0);
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 50, top);
+        shell.md_anchor.insert(id, "heading-250".to_owned());
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
     }
 
     /// The row area is a named keyboard stop for screen readers.
