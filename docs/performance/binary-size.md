@@ -8,7 +8,7 @@ Where the bytes of the release binary go, and what the release profile does abou
 | Machine code | 15.6 MB | Rust and C, by crate (MiB): std 2.6, Text³'s own crates 1.9, C code (grammar lexers and scanners, Tree-sitter runtime) 1.8, egui and epaint 1.1, font shaping (harfrust, skrifa, read-fonts) 1.0, image codecs (WebP, JPEG, TIFF for clipboard images on macOS, PNG) 1.0, naga 0.9, wgpu 0.8, rustls and ring 0.5, regex 0.4, comrak 0.2, winit 0.2, the rest in about 190 smaller crates. |
 | Unwind tables | 1.8 MB | `__eh_frame`, `__gcc_except_tab`, `__unwind_info`: needed for panics to unwind (see below). |
 | egui's built-in fonts | 1.4 MB | Ubuntu Light, Hack, Noto Emoji, emoji icon font. |
-| Locales | 1.0 MB | 26 Fluent files, compiled in; deflated since 2026-12-03 (0.26 MB, see below). |
+| Locales | 1.0 MB | 26 Fluent files, compiled in; deflated since 2026-12-03 (0.32 MB, see below). |
 | Other | 2.1 MB | Constants, strings, relocations, symbol stubs; icons 0.06 MB. |
 
 Release profiles tried, macOS arm64 binary (same commit, clean build on an Apple M5). CPU times from a headless benchmark of the hot paths on the same machine (index and filter a 200 MB log, find in 50 MB, Tree-sitter highlighting of a 450 KB Rust file, Windows-1252 decoding, egui's first frame), medians of 3 alternating runs of 7, against main:
@@ -47,11 +47,22 @@ Main `11264d8`; macOS numbers from the release build on the Apple M5, the dmg an
 | macOS dmg | 12.82 MB | 8.40 MB | −34 % (−42 % from 14.57 MB before #323) |
 | macOS portable zip | 11.34 MB | 11.28 MB | −0.5 % |
 
-- Locales: `crates/text3-i18n/build.rs` deflates every `locales/*/main.ftl` (miniz_oxide, already in the build for PNG); only the chosen locale and en-US are inflated, when the localizer is built. 1.0 → 0.26 MB in the binary. Building a localizer takes about 0.1 ms longer (en-US 0.06–0.12 → 0.16 ms, fi, ja, el about 0.12 → 0.21–0.25 ms; medians of 200 runs on the M5). Downloads hardly change, as they were compressed already.
+Per platform, from the Package workflow (main `7bc020b` → this slice on top of it, PR #488), and against the sizes before #323 (main `45a251b`, first table above):
+
+| Platform | Binary | Downloads |
+|---|---|---|
+| macOS arm64 | 41.37 → 40.61 MB (−1.8 %; −11.8 % from 46.05) | dmg 12.95 → 8.48 MB (−34.5 %; −41.8 % from 14.57), zip 11.45 → 11.39 MB (−0.5 %; −11.4 % from 12.86) |
+| Windows x86-64 | 46.79 → 46.02 MB (−1.6 %; −11.1 % from 51.76) | portable zip 12.31 → 12.24 MB (−0.6 %; −13.9 % from 14.22), setup 10.73 → 10.80 MB (+0.7 %; −8.8 % from 11.84) |
+| Linux x86-64 | 49.26 → 48.51 MB (−1.5 %; −14.0 % from 56.39) | portable tar.gz 13.94 → tar.xz 10.09 MB (−27.6 %; −38.6 % from 16.43), deb 11.15 → 10.13 MB (−9.1 %; −20.2 % from 12.69) |
+
+Main has grown with features since #323, so the second figures understate what the two slices cut. The Windows setup was already LZMA2; with `lzma2/ultra64` (a dictionary larger than the program) it is 0.06 MB smaller than with `lzma2/max`, but the deflated locales make it 0.07 MB larger than main (see the next point).
+
+- Locales: `crates/text3-i18n/build.rs` deflates every `locales/*/main.ftl` (miniz_oxide, already in the build for PNG); only the chosen locale and en-US are inflated, when the localizer is built. 1.07 → 0.32 MB in the binary (323,823 bytes). Building a localizer takes about 0.1 ms longer (en-US 0.06–0.12 → 0.16 ms, fi, ja, el about 0.12 → 0.21–0.25 ms; medians of 200 runs on the M5). Downloads compressed with deflate (zips, gzip) hardly change, as the text was compressed there already; LZMA compresses the plain text better than deflate does, so the LZMA downloads (dmg, setup, deb, tar.xz) are about 0.12 MB larger than with plain locales (the macOS binary alone with xz -9: 7.10 MB on main, 7.22 MB with deflated locales). The 0.74 MB less on disk was kept over that.
 - macOS dmg: LZMA (`ULMO`, macOS 10.15 and later; Text³ needs 11) instead of zlib (`UDZO`). The parse tables compress far better with LZMA (the binary alone: zlib 11.4 MB, LZMA 7.6 MB). Mounting the image and copying Text³ to a folder takes about 1 s instead of 0.3 s on the M5, once per install.
 - Linux: the deb is built with `dpkg-deb -Zxz -z9` (Ubuntu's dpkg-deb defaults to zstd), and the portable archive is `.tar.xz` (preset 9) instead of `.tar.gz`; GNU tar unpacks it with `tar xf`. The binary alone: gzip -9 10.3 MB, zstd -3 10.0 MB, xz -9 7.1 MB.
 - Zips (macOS and Windows portable) at deflate level 9 instead of 6: about 0.6 % smaller.
-- Windows: the setup is already LZMA2 (Inno Setup's `lzma2`, maximum); the portable zip stays a zip, which Windows opens without other tools.
+- Windows: the setup was already LZMA2 (Inno Setup's `lzma2/max`) and is now `lzma2/ultra64`; the portable zip stays a zip, which Windows opens without other tools.
+- Speed (G2), Linux VM (aarch64, Xvfb): `scripts/measure-startup.py`, 10 alternating rounds against main (rounds of 10 runs, then 20), median of the round medians, launch to first frame: empty window cold 50.1 → 51.4 ms, warm 56.7 → 57.3 ms, 4 KB file 62.3 → 61.6 ms, 16 KiB Markdown 65.2 → 67.4 ms, 1 MB 66.2 → 67.3 ms, 100 MB 242.5 → 238.7 ms; the in-process part that builds the localizer (`files_ms`) +0.1 ms; peak memory unchanged (120.3 → 120.2 MiB empty). The spread between rounds of the same build is larger (empty window warm, main: 52.2–67.4 ms). `scripts/bench/workloads.py --quick`, 2 alternating rounds of 3 runs: log index, filter, find, open, scroll, Page Down and typing medians within the spread of the rounds (typing app time p95 4.0/3.4 → 3.5/3.7 ms, find 21.5/21.5 → 22.0/23.5 ms, log filter 208/226 → 217/224 ms).
 - Tried and not kept: the 28 grammars' C code (lexers and scanners) at opt-level "z" instead of 3: 41.17 → 41.01 MB (−0.16 MB), too little for the risk to highlighting speed.
 
 Not done:
@@ -59,5 +70,5 @@ Not done:
 - The parse tables are half the binary and only fewer languages, or grammars loaded from files beside the binary, would shrink them; neither is a build setting. Their zero-heavy tables compress well, so downloads are about a quarter of the binary.
 - Duplicate crate versions (`cargo tree -d`: objc2 0.5/0.6, bitflags 1/2, hashbrown 0.15/0.16/0.17, windows-sys 0.52/0.59/0.61 and others) all come from egui, winit, glutin and AccessKit's own requirements; quick-xml 0.41 is a build-time macro only.
 - egui's built-in fonts (1.4 MB): the interface uses them as fallbacks, so leaving them out changes how text looks. Storing them deflated would save about 0.6 MB of binary but nothing in the downloads, and inflating 1.4 MB on the first frame costs a few milliseconds of start-up; as files beside the program they would be read on the first frame anyway.
-- The 20 % of #310 for the binary: after both slices the macOS binary is 12 % smaller than before #323. What is left is mostly the parse tables (24 MB of 40), which no build setting changes; only grammars outside the binary (loaded at run time, which needs native libraries per grammar or a WebAssembly runtime) or fewer languages would shrink them. The downloads, which users wait for, are 25–42 % smaller.
+- The 20 % of #310 for the binary: after both slices the macOS binary is 12 % smaller than before #323. What is left is mostly the parse tables (24 MB of 40), which no build setting changes; only grammars outside the binary (loaded at run time, which needs native libraries per grammar or a WebAssembly runtime) or fewer languages would shrink them. The downloads are smaller by format as in the table above: dmg −42 %, Linux portable −39 %, deb −20 %, Windows portable zip −14 %, macOS zip −11 %, Windows setup −9 % against the sizes before #323.
 - Build time: a clean release build takes about 40 s longer on the M5 (on the hosted runners, whose times vary: Windows 4.8 → 9.2 min, macOS 3.7 → 5.4 min, Linux 5.3 → 6.7 min per package job).
