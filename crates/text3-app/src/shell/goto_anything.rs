@@ -252,7 +252,7 @@ impl Shell {
         }
         let lang = self.language(id, self.editor());
         let symbols: Symbols = if Self::is_markdown(self.editor()) || lang == Some(Lang::Markdown) {
-            self.outline()
+            self.outline(false)
                 .into_iter()
                 .map(|(level, title, line)| {
                     (
