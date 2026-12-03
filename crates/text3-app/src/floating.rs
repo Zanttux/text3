@@ -14,32 +14,42 @@ pub struct Size {
     pub width: f32,
     pub height: Option<f32>,
     pub resizable: bool,
+    /// The narrowest a person can drag its body (the frame comes on
+    /// top), or what the main window leaves when that is less (#445),
+    /// less a margin on both sides.
+    pub min_width: Option<f32>,
 }
 
 pub const SETTINGS: Size = Size {
     width: 680.0,
     height: Some(480.0),
     resizable: true,
+    // Set from its layout by `Shell::settings_window`.
+    min_width: None,
 };
 pub const INSPECTOR: Size = Size {
     width: 640.0,
     height: None,
     resizable: true,
+    min_width: None,
 };
 pub const ENCODING: Size = Size {
     width: 520.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 pub const ABOUT: Size = Size {
     width: 380.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 pub const NOTICE: Size = Size {
     width: 460.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 
 /// What happened to the window this frame.
@@ -72,6 +82,7 @@ pub fn window<R>(
     }
     let mut close = false;
     let center = ctx.content_rect().center();
+    let frame = egui::Frame::window(&ctx.global_style()).inner_margin(12);
     let mut w = egui::Window::new(title)
         .id(egui::Id::unique(id))
         .title_bar(false)
@@ -80,9 +91,17 @@ pub fn window<R>(
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(center)
         .default_width(size.width)
-        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(12));
+        .frame(frame);
     if let Some(h) = size.height {
         w = w.default_height(h);
+    }
+    // egui keeps the window's size within the main window; a minimum
+    // larger than that would push it past the edges again (#445). It
+    // keeps a margin's width clear of the main window's edges.
+    if let Some(m) = size.min_width {
+        let outer = m + frame.total_margin().sum().x;
+        let room = ctx.content_rect().width() - 2.0 * f32::from(frame.inner_margin.left);
+        w = w.min_width(outer.min(room));
     }
     let r = w.show(ctx, |ui| {
         let label = title.to_owned();
