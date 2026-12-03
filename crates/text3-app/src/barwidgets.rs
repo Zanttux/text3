@@ -56,37 +56,61 @@ pub fn check_box(ui: &mut Ui, checked: &mut bool, text: impl Into<egui::WidgetTe
     r.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), on, &name));
     if ui.is_rect_visible(rect) {
         let v = ui.style().interact(&r);
-        let boxed = egui::Rect::from_center_size(
-            egui::pos2(rect.left() + icon / 2.0, rect.top() + row / 2.0),
-            egui::Vec2::splat(icon),
-        );
-        let radius = v.corner_radius.at_most((0.3 * icon).round() as u8);
+        let center = egui::pos2(rect.left() + icon / 2.0, rect.top() + row / 2.0);
         let painter = ui.painter();
-        painter.rect(
-            boxed,
-            radius,
-            v.bg_fill,
-            v.bg_stroke,
-            egui::StrokeKind::Inside,
-        );
-        if on {
-            let s = egui::Rect::from_center_size(
-                boxed.center(),
-                egui::Vec2::splat(ui.spacing().icon_width_inner),
-            );
-            painter.line(
-                vec![
-                    egui::pos2(s.left(), s.center().y),
-                    egui::pos2(s.center().x, s.bottom()),
-                    egui::pos2(s.right(), s.top()),
-                ],
-                v.fg_stroke,
-            );
-        }
+        paint_check_box(painter, center, icon, on, v, ui.spacing());
         let at = egui::pos2(rect.left() + icon + gap, rect.top() + text_top);
         painter.galley(at, galley, v.text_color());
     }
     r
+}
+
+/// Paint a check box `side` wide at `center`, checked or not, in the
+/// colours of `v`: the one box drawing of the app (#453), used by
+/// [`check_box`] and by the Markdown preview's task items. A box larger
+/// than `icon_width` scales its check mark and corners with it, and its
+/// lines too, never thinner than at `icon_width`.
+pub fn paint_check_box(
+    painter: &egui::Painter,
+    center: egui::Pos2,
+    side: f32,
+    on: bool,
+    v: &egui::style::WidgetVisuals,
+    sp: &egui::style::Spacing,
+) {
+    let icon = sp.icon_width;
+    let k = side / icon;
+    let boxed = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
+    let scale = |r: u8| (f32::from(r) * k).round() as u8;
+    let radius = v.corner_radius.at_most((0.3 * icon).round() as u8);
+    let radius = egui::CornerRadius {
+        nw: scale(radius.nw),
+        ne: scale(radius.ne),
+        sw: scale(radius.sw),
+        se: scale(radius.se),
+    };
+    let thick = |s: egui::Stroke| egui::Stroke::new(s.width * k.max(1.0), s.color);
+    painter.rect(
+        boxed,
+        radius,
+        v.bg_fill,
+        thick(v.bg_stroke),
+        egui::StrokeKind::Inside,
+    );
+    if on {
+        let s = egui::Rect::from_center_size(
+            boxed.center(),
+            egui::Vec2::splat(sp.icon_width_inner * k),
+        );
+        painter.line(
+            vec![
+                egui::pos2(s.left(), s.center().y),
+                egui::pos2(s.center().x, s.bottom()),
+                egui::pos2(s.right(), s.top()),
+            ],
+            thick(v.fg_stroke),
+        );
+    }
 }
 
 /// A glyph button ("↑", "↓", "×") announced as `name`. The tooltip adds the
