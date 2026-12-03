@@ -79,6 +79,7 @@ pub enum MenuAction {
     OpenLog,
     PinTab,
     UnpinTab,
+    OpenLanguagesFolder,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -141,7 +142,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 131] = [
+    pub const ALL: [MenuAction; 132] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -214,6 +215,7 @@ impl MenuAction {
         Self::OpenLog,
         Self::PinTab,
         Self::UnpinTab,
+        Self::OpenLanguagesFolder,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -350,6 +352,7 @@ impl MenuAction {
             Self::OpenLog => "file.open-log",
             Self::PinTab => "window.pin-tab",
             Self::UnpinTab => "window.unpin-tab",
+            Self::OpenLanguagesFolder => "view.open-languages-folder",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -493,6 +496,7 @@ impl MenuAction {
             Self::OpenLog => "file-open-log",
             Self::PinTab => "tab-pin",
             Self::UnpinTab => "tab-unpin",
+            Self::OpenLanguagesFolder => "language-open-folder",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -698,6 +702,7 @@ impl MenuAction {
             | Self::OpenLog
             | Self::PinTab
             | Self::UnpinTab
+            | Self::OpenLanguagesFolder
             | Self::WordWrap
             | Self::Minimap
             | Self::About
@@ -1517,6 +1522,7 @@ mod native {
             | MenuAction::OpenLog
             | MenuAction::PinTab
             | MenuAction::UnpinTab
+            | MenuAction::OpenLanguagesFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::About

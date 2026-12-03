@@ -734,3 +734,16 @@ sidebar-failed = Không đọc được thư mục này: { $reason }
 sidebar-open = Mở
 sidebar-open-other-pane = Mở trong khung còn lại
 goto-anything-no-folder = Lưu tệp hoặc mở một thư mục để liệt kê các tệp.
+
+language-open-folder = Mở thư mục định nghĩa ngôn ngữ
+language-folder-failed = Không thể mở thư mục định nghĩa ngôn ngữ: { $reason }
+language-loaded = Đã tải ngôn ngữ “{ $name }”.
+language-error-line = { $file }, dòng { $line }: { $reason }
+language-error-format = cần dạng khóa = giá trị
+language-error-key = khóa không xác định “{ $key }”
+language-error-value = “{ $key }” có giá trị không được phép
+language-error-limit = “{ $key }” có hơn { $max } mục
+language-error-name = { $file }: thiếu tên hoặc tên đã được ngôn ngữ khác sử dụng
+language-error-size = { $file } lớn hơn { $max } KB
+language-error-read = Không thể đọc { $file }: { $reason }
+language-error-skipped = { $error }. Tệp này chưa được tải; các ngôn ngữ khác vẫn hoạt động. Hãy sửa rồi lưu lại.

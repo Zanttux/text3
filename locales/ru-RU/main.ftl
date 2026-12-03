@@ -813,3 +813,16 @@ sidebar-failed = Не удалось прочитать папку: { $reason }
 sidebar-open = Открыть
 sidebar-open-other-pane = Открыть в другой панели
 goto-anything-no-folder = Сохраните файл или откройте папку, чтобы увидеть её файлы.
+
+language-open-folder = Открыть папку определений языков
+language-folder-failed = Не удалось открыть папку определений языков: { $reason }
+language-loaded = Язык «{ $name }» загружен.
+language-error-line = { $file }, строка { $line }: { $reason }
+language-error-format = ожидается ключ = значение
+language-error-key = неизвестный ключ «{ $key }»
+language-error-value = у «{ $key }» недопустимое значение
+language-error-limit = у «{ $key }» больше { $max } элементов
+language-error-name = { $file }: имя не указано или уже используется другим языком
+language-error-size = { $file } больше { $max } КБ
+language-error-read = Не удалось прочитать { $file }: { $reason }
+language-error-skipped = { $error }. Этот файл не загружен; остальные языки по-прежнему работают. Исправьте его и сохраните снова.

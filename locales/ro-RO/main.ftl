@@ -786,3 +786,16 @@ sidebar-failed = Dosarul nu a putut fi citit: { $reason }
 sidebar-open = Deschide
 sidebar-open-other-pane = Deschide în celălalt panou
 goto-anything-no-folder = Salvează fișierul sau deschide un dosar pentru a-i lista fișierele.
+
+language-open-folder = Deschide dosarul de definiții de limbaje
+language-folder-failed = Dosarul de definiții de limbaje nu a putut fi deschis: { $reason }
+language-loaded = Limbajul „{ $name }” a fost încărcat.
+language-error-line = { $file }, linia { $line }: { $reason }
+language-error-format = se aștepta cheie = valoare
+language-error-key = cheie necunoscută „{ $key }”
+language-error-value = „{ $key }” are o valoare nepermisă
+language-error-limit = „{ $key }” are mai mult de { $max } intrări
+language-error-name = { $file }: numele lipsește sau este deja folosit de alt limbaj
+language-error-size = { $file } depășește { $max } KB
+language-error-read = { $file } nu a putut fi citit: { $reason }
+language-error-skipped = { $error }. Acest fișier nu a fost încărcat; celelalte limbaje funcționează în continuare. Corectează-l și salvează din nou.

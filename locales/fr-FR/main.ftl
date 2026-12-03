@@ -785,3 +785,16 @@ sidebar-failed = Impossible de lire ce dossier : { $reason }
 sidebar-open = Ouvrir
 sidebar-open-other-pane = Ouvrir dans l’autre volet
 goto-anything-no-folder = Enregistrez le fichier ou ouvrez un dossier pour lister ses fichiers.
+
+language-open-folder = Ouvrir le dossier des définitions de langages
+language-folder-failed = Impossible d’ouvrir le dossier des définitions de langages : { $reason }
+language-loaded = Langage « { $name } » chargé.
+language-error-line = { $file }, ligne { $line } : { $reason }
+language-error-format = clé = valeur attendu
+language-error-key = clé inconnue « { $key } »
+language-error-value = « { $key } » a une valeur non autorisée
+language-error-limit = « { $key } » a plus de { $max } entrées
+language-error-name = { $file } : le nom manque ou est déjà utilisé par un autre langage
+language-error-size = { $file } dépasse { $max } Ko
+language-error-read = Impossible de lire { $file } : { $reason }
+language-error-skipped = { $error }. Ce fichier n’a pas été chargé ; les autres langages fonctionnent toujours. Corrigez-le et enregistrez-le à nouveau.

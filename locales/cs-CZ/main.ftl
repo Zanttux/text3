@@ -813,3 +813,16 @@ sidebar-failed = Složku nelze přečíst: { $reason }
 sidebar-open = Otevřít
 sidebar-open-other-pane = Otevřít v druhém podokně
 goto-anything-no-folder = Uložte soubor nebo otevřete složku, abyste viděli její soubory.
+
+language-open-folder = Otevřít složku definic jazyků
+language-folder-failed = Složku definic jazyků nelze otevřít: { $reason }
+language-loaded = Jazyk „{ $name }“ byl načten.
+language-error-line = { $file }, řádek { $line }: { $reason }
+language-error-format = očekáváno klíč = hodnota
+language-error-key = neznámý klíč „{ $key }“
+language-error-value = „{ $key }“ má nepovolenou hodnotu
+language-error-limit = „{ $key }“ má více než { $max } položek
+language-error-name = { $file }: název chybí nebo jej již používá jiný jazyk
+language-error-size = { $file } je větší než { $max } KB
+language-error-read = { $file } nelze přečíst: { $reason }
+language-error-skipped = { $error }. Tento soubor nebyl načten; ostatní jazyky fungují dál. Opravte jej a uložte znovu.

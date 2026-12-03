@@ -761,3 +761,16 @@ sidebar-failed = Impossibile leggere questa cartella: { $reason }
 sidebar-open = Apri
 sidebar-open-other-pane = Apri nell’altro riquadro
 goto-anything-no-folder = Salva il file o apri una cartella per elencarne i file.
+
+language-open-folder = Apri cartella definizioni dei linguaggi
+language-folder-failed = Impossibile aprire la cartella delle definizioni dei linguaggi: { $reason }
+language-loaded = Linguaggio «{ $name }» caricato.
+language-error-line = { $file }, riga { $line }: { $reason }
+language-error-format = previsto chiave = valore
+language-error-key = chiave sconosciuta «{ $key }»
+language-error-value = «{ $key }» ha un valore non consentito
+language-error-limit = «{ $key }» ha più di { $max } voci
+language-error-name = { $file }: il nome manca o è già usato da un altro linguaggio
+language-error-size = { $file } supera { $max } KB
+language-error-read = Impossibile leggere { $file }: { $reason }
+language-error-skipped = { $error }. Questo file non è stato caricato; gli altri linguaggi funzionano ancora. Correggilo e salva di nuovo.

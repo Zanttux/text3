@@ -761,3 +761,16 @@ sidebar-failed = Der Ordner konnte nicht gelesen werden: { $reason }
 sidebar-open = Öffnen
 sidebar-open-other-pane = Im anderen Bereich öffnen
 goto-anything-no-folder = Speichere die Datei oder öffne einen Ordner, um seine Dateien aufzulisten.
+
+language-open-folder = Ordner für Sprachdefinitionen öffnen
+language-folder-failed = Der Ordner für Sprachdefinitionen konnte nicht geöffnet werden: { $reason }
+language-loaded = Sprache „{ $name }“ geladen.
+language-error-line = { $file }, Zeile { $line }: { $reason }
+language-error-format = Schlüssel = Wert erwartet
+language-error-key = unbekannter Schlüssel „{ $key }“
+language-error-value = „{ $key }“ hat einen unzulässigen Wert
+language-error-limit = „{ $key }“ hat mehr als { $max } Einträge
+language-error-name = { $file }: Der Name fehlt oder wird schon von einer anderen Sprache verwendet
+language-error-size = { $file } ist größer als { $max } KB
+language-error-read = { $file } konnte nicht gelesen werden: { $reason }
+language-error-skipped = { $error }. Diese Datei wurde nicht geladen; andere Sprachen funktionieren weiterhin. Korrigiere sie und speichere erneut.

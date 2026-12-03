@@ -761,3 +761,16 @@ sidebar-failed = Mappen kunde inte läsas: { $reason }
 sidebar-open = Öppna
 sidebar-open-other-pane = Öppna i den andra rutan
 goto-anything-no-folder = Spara filen eller öppna en mapp för att lista dess filer.
+
+language-open-folder = Öppna mappen med språkdefinitioner
+language-folder-failed = Mappen med språkdefinitioner kunde inte öppnas: { $reason }
+language-loaded = Språket ”{ $name }” har lästs in.
+language-error-line = { $file }, rad { $line }: { $reason }
+language-error-format = förväntade nyckel = värde
+language-error-key = okänd nyckel ”{ $key }”
+language-error-value = ”{ $key }” har ett värde som inte är tillåtet
+language-error-limit = ”{ $key }” har fler än { $max } poster
+language-error-name = { $file }: namnet saknas eller används redan av ett annat språk
+language-error-size = { $file } är större än { $max } kB
+language-error-read = { $file } kunde inte läsas: { $reason }
+language-error-skipped = { $error }. Filen lästes inte in; andra språk fungerar fortfarande. Rätta den och spara igen.

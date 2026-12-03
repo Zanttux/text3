@@ -734,3 +734,16 @@ sidebar-failed = Folder ini tidak dapat dibaca: { $reason }
 sidebar-open = Buka
 sidebar-open-other-pane = Buka di Panel Lain
 goto-anything-no-folder = Simpan file atau buka folder untuk menampilkan filenya.
+
+language-open-folder = Buka Folder Definisi Bahasa
+language-folder-failed = Folder definisi bahasa tidak dapat dibuka: { $reason }
+language-loaded = Bahasa “{ $name }” dimuat.
+language-error-line = { $file }, baris { $line }: { $reason }
+language-error-format = diharapkan kunci = nilai
+language-error-key = kunci tidak dikenal “{ $key }”
+language-error-value = “{ $key }” memiliki nilai yang tidak diizinkan
+language-error-limit = “{ $key }” memiliki lebih dari { $max } entri
+language-error-name = { $file }: nama tidak ada atau sudah dipakai bahasa lain
+language-error-size = { $file } lebih besar dari { $max } KB
+language-error-read = { $file } tidak dapat dibaca: { $reason }
+language-error-skipped = { $error }. File ini tidak dimuat; bahasa lain tetap berfungsi. Perbaiki lalu simpan lagi.

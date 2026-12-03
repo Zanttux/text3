@@ -16,10 +16,12 @@ mod incremental;
 mod layers;
 mod lexer;
 mod symbols;
+pub mod user;
 
 pub use incremental::Syntax;
 use layers::{Grammar, LangConfig};
 pub use symbols::{MAX_SYMBOLS, Symbol, SymbolKind};
+pub use user::UserLanguage;
 
 /// PHP's own injections plus the HTML around `<?php … ?>`, highlighted as
 /// one combined HTML document.
@@ -404,7 +406,7 @@ impl Lang {
     /// The lightweight lexer of a language whose Tree-sitter grammar is
     /// too large to bundle: no syntax tree, so no symbols and no languages
     /// injected into it.
-    fn lexer(self) -> Option<&'static lexer::Spec> {
+    fn lexer(self) -> Option<&'static lexer::Spec<'static>> {
         Some(match self {
             Lang::Dart => &lexer::DART,
             Lang::Dockerfile => &lexer::DOCKERFILE,
@@ -562,6 +564,60 @@ impl Lang {
             | Lang::Swift => return None,
         };
         Some((l, q.into()))
+    }
+}
+
+/// The language a document is highlighted as: a bundled one, or one
+/// from the user's `.language` files ([`user`]). Two user languages are
+/// equal only when they are the same loaded file: a file read again is a
+/// new language, so documents are highlighted again with its rules.
+#[derive(Debug, Clone)]
+pub enum Language {
+    Builtin(Lang),
+    User(Arc<UserLanguage>),
+}
+
+impl PartialEq for Language {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Builtin(a), Self::Builtin(b)) => a == b,
+            (Self::User(a), Self::User(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Language {}
+
+impl From<Lang> for Language {
+    fn from(l: Lang) -> Self {
+        Self::Builtin(l)
+    }
+}
+
+impl Language {
+    /// Display name (a user language's own `name`).
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Builtin(l) => l.name(),
+            Self::User(u) => u.name(),
+        }
+    }
+
+    /// The line comment prefix Toggle Line Comment uses, if any.
+    pub fn line_comment(&self) -> Option<&str> {
+        match self {
+            Self::Builtin(l) => l.line_comment(),
+            Self::User(u) => u.line_comment(),
+        }
+    }
+
+    /// The bundled language, if it is one.
+    pub fn builtin(&self) -> Option<Lang> {
+        match self {
+            Self::Builtin(l) => Some(*l),
+            Self::User(_) => None,
+        }
     }
 }
 
