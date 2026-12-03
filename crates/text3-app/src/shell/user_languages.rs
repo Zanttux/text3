@@ -277,11 +277,15 @@ impl Shell {
         }
         let warning = theme::palette(ui.ctx()).warning;
         // Wrapped at the menu text width, never cut short.
+        // Left-aligned: the menu's justified layout would stretch the
+        // spaces of wrapped lines.
         ui.set_max_width(crate::view::MENU_TEXT_MAX_WIDTH);
-        for e in &self.user_langs.errors {
-            let text = egui::RichText::new(self.user_language_error(e)).color(warning);
-            ui.add(egui::Label::new(text).wrap());
-        }
+        ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+            for e in &self.user_langs.errors {
+                let text = egui::RichText::new(self.user_language_error(e)).color(warning);
+                ui.add(egui::Label::new(text).wrap());
+            }
+        });
     }
 }
 
