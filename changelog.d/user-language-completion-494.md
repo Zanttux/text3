@@ -1,0 +1,5 @@
+### Added
+- Word completion suggests the keywords, types, constants and functions of user-defined languages (`.language` files), and picks up their new words when the language is read again.
+
+## Status
+- User-language keywords in word completion (#494). `Job::lang` is now a `Language` (bundled or user, the `Arc<UserLanguage>` shared, never copied); the indexer thread builds a language's keyword `WordIndex` once and caches user languages by `Weak` (the cache never keeps reloaded rules alive; dead entries dropped on the next lookup). `UserLanguage::words()` borrows keywords (fold words included), constants, types and functions. After user languages are read again, only the indexed tabs whose language changed are sent again. G2: the per-keystroke lookup (`candidates`, cached sources) is unchanged; the send per revision adds an `Arc` clone and a map insert of an existing key, no index building on the UI thread. Tests: completion cache (offered, built once, reload gives new words, old rules freed, bundled unchanged) and shell (list in a `.pas` user language, new keywords after a reload; fails without the reload hook).

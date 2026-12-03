@@ -16,7 +16,7 @@ use text3_app::completion::{Indexer, Job, MAX_OTHER_WORDS, WordIndex};
 use text3_app::syntax::MAX_BYTES;
 use text3_app::workspace::TabId;
 use text3_core::Revision;
-use text3_language::Lang;
+use text3_language::{Lang, Language};
 
 use super::Shell;
 use crate::wordlist::WordSources;
@@ -36,6 +36,9 @@ pub(super) struct WordState {
     keywords: HashMap<TabId, Arc<WordIndex>>,
     /// The revision last sent to the indexer, per tab.
     requested: HashMap<TabId, Revision>,
+    /// The language last sent with it, per tab: a tab whose language
+    /// changes when user languages are read again is sent again (#494).
+    langs: HashMap<TabId, Option<Language>>,
     /// When each indexed tab was last the active one (a frame count).
     used: HashMap<TabId, u64>,
     tick: u64,
@@ -59,6 +62,7 @@ impl WordState {
         self.indexes.remove(&id);
         self.keywords.remove(&id);
         self.requested.remove(&id);
+        self.langs.remove(&id);
         self.used.remove(&id);
         self.sources.remove(&id);
         self.generation += 1;
@@ -284,12 +288,13 @@ impl Shell {
                 return;
             };
             let ed = &s.ws.tabs()[i].editor;
+            // Bundled or user-defined (#494): an `Arc`, never a copy.
+            let lang = s.language(id, ed);
             let job = Job {
                 tab: id,
                 revision,
                 rope: ed.document().rope().clone(),
-                // Keywords to complete come from bundled languages only.
-                lang: s.language(id, ed).and_then(|l| l.builtin()),
+                lang: lang.clone(),
                 now: s.words.pending == Some(id) || s.words.now == Some(id),
                 skip: caret_words(ed),
             };
@@ -297,6 +302,7 @@ impl Shell {
                 indexer.submit(job);
             }
             s.words.requested.insert(id, revision);
+            s.words.langs.insert(id, lang);
         };
         if let Some(i) = self.ws.position(active)
             && let Some((id, rev)) = wanted(self, i)
@@ -315,6 +321,27 @@ impl Shell {
             if let Some((id, rev)) = next {
                 send(self, id, rev);
             }
+        }
+    }
+
+    /// User languages were read again (#494): send again the indexed
+    /// tabs whose language is now another one (new rules, or a language
+    /// added or removed), so their keywords follow; the others keep
+    /// theirs. Nothing to do before indexing has started.
+    pub(super) fn words_languages_changed(&mut self) {
+        let changed: Vec<TabId> = self
+            .words
+            .langs
+            .iter()
+            .filter(|(id, sent)| {
+                self.ws
+                    .position(**id)
+                    .is_some_and(|i| self.language(**id, &self.ws.tabs()[i].editor) != **sent)
+            })
+            .map(|(id, _)| *id)
+            .collect();
+        for id in changed {
+            self.words.requested.remove(&id);
         }
     }
 
@@ -365,6 +392,17 @@ mod tests {
 
     impl H {
         fn new(settings: Settings) -> Self {
+            Self::make(settings, false)
+        }
+
+        /// With the temporary folder as the settings folder (its
+        /// `languages` folder holds user languages).
+        fn with_settings_dir() -> Self {
+            Self::make(Settings::default(), true)
+        }
+
+        fn make(settings: Settings, settings_dir: bool) -> Self {
+            let dir = tempfile::tempdir().unwrap();
             let shell = Shell::new(
                 Workspace::new(None),
                 Localizer::new(&["en-US"]).unwrap(),
@@ -372,7 +410,7 @@ mod tests {
                 0,
                 None,
                 settings,
-                None,
+                settings_dir.then(|| dir.path().to_path_buf()),
             );
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
@@ -381,7 +419,7 @@ mod tests {
                 ctx,
                 frame: eframe::Frame::_new_kittest(),
                 time: 0.0,
-                dir: tempfile::tempdir().unwrap(),
+                dir,
             };
             h.frame(Vec::new());
             h
@@ -637,6 +675,44 @@ mod tests {
         h.frame(vec![text(" ")]);
         h.frame(vec![text("zeb")]);
         assert_eq!(h.list(), ["zebra_crossing"], "not the half-typed zebr");
+    }
+
+    /// A tab in a user-defined language gets that language's words as
+    /// keywords (#494), and new ones once the language is read again.
+    #[test]
+    fn user_language_keywords_are_suggested_and_follow_a_reload() {
+        let mut h = H::with_settings_dir();
+        let folder = h.dir.path().join(text3_app::languages::FOLDER);
+        std::fs::create_dir_all(&folder).unwrap();
+        let def = folder.join("pascal.language");
+        let pascal =
+            |kw: &str| format!("name = Pascal\nextensions = pas\nkeywords = begin end {kw}\n");
+        std::fs::write(&def, pascal("procedure")).unwrap();
+        let ctx = h.ctx.clone();
+        h.shell.start_user_languages(&ctx);
+        h.until("the languages", |h| !h.shell.user_langs.list.is_empty());
+        h.open("demo.pas", "begin\nend\n");
+        assert!(h.auto(), "the list opens by itself in a user language");
+        h.frame(vec![text("\n")]);
+        let id = h.shell.ws.active().id;
+        h.until("the index", |h| h.shell.words.indexes.contains_key(&id));
+        h.frame(vec![text("pro")]);
+        assert_eq!(h.list(), ["procedure"]);
+        h.frame(vec![esc()]);
+        // Edited elsewhere; the language menu reads the folder again.
+        let before = h.shell.words.keywords[&id].clone();
+        std::fs::write(&def, pascal("program")).unwrap();
+        h.shell.refresh_user_languages();
+        h.until("the new keywords", |h| {
+            h.shell
+                .words
+                .keywords
+                .get(&id)
+                .is_some_and(|k| !Arc::ptr_eq(k, &before))
+        });
+        h.frame(vec![text(" ")]);
+        h.frame(vec![text("pro")]);
+        assert_eq!(h.list(), ["program"]);
     }
 
     /// Other tabs' indexes stay under the budget: the least recently
