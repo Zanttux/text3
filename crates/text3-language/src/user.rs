@@ -383,12 +383,21 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
                         _ => return Err(value()),
                     }
                 }
-                lang.strings.push(UserStr {
-                    open: open.to_owned(),
-                    close: close.to_owned(),
-                    escape: escape.unwrap_or(Escape::None),
-                    multiline,
-                });
+                // Longer openers first (`"""` before `"`), else in file order.
+                let at = lang
+                    .strings
+                    .iter()
+                    .position(|s| s.open.len() < open.len())
+                    .unwrap_or(lang.strings.len());
+                lang.strings.insert(
+                    at,
+                    UserStr {
+                        open: open.to_owned(),
+                        close: close.to_owned(),
+                        escape: escape.unwrap_or(Escape::None),
+                        multiline,
+                    },
+                );
             }
             "keywords" | "types" | "constants" | "functions" => {
                 let list = words.iter().map(|w| (*w).to_owned()).collect();
@@ -500,8 +509,6 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
         }
         close.make_ascii_lowercase();
     }
-    lang.strings
-        .sort_by_key(|s| std::cmp::Reverse(s.open.len()));
     Ok(lang)
 }
 

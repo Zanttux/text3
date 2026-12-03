@@ -304,7 +304,17 @@ impl Highlighter {
         prev: Option<&Syntax>,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Syntax, HighlightError> {
-        let lang: Language = lang.into();
+        self.analyze_language(lang.into(), text, prev, cancel)
+    }
+
+    /// [`Self::analyze`], not generic (one copy in the binary).
+    fn analyze_language(
+        &mut self,
+        lang: Language,
+        text: String,
+        prev: Option<&Syntax>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Syntax, HighlightError> {
         let prev = prev.filter(|p| p.lang == lang);
         let change = match prev {
             Some(p) => match diff(&p.text, &text) {
