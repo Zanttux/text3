@@ -38,7 +38,11 @@ mark `unsafe`.
 - Windows: `attach_parent_console` calls `AttachConsole(ATTACH_PARENT_PROCESS)`
   only for CLI paths that print and exit, never for normal GUI launches.
   It returns whether attachment succeeded (false on non-Windows), without
-  allocating a console. Bindings: Windows-only `windows-sys` 0.59, already
+  allocating a console. `AttachConsole` replaces standard handles the
+  shell redirected; stdout and stderr handles that were valid before and
+  are not the console afterwards (`GetConsoleMode` fails: a file, pipe or
+  `NUL`) are put back with `SetStdHandle` (#369). Rust's standard library
+  then writes UTF-8 bytes to them and `WriteConsoleW` to the console. Bindings: Windows-only `windows-sys` 0.59, already
   locked, with only `Win32_System_Console` and `Win32_Foundation` enabled
   directly (MIT OR Apache-2.0).
 
