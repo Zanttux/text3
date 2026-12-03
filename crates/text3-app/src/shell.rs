@@ -1729,9 +1729,7 @@ impl Shell {
             theme::title_bar_dark(ctx),
             ctx.options(|o| o.theme_preference) == egui::ThemePreference::System,
         );
-        if self.title_bar_dark == Some(want)
-            && !(self.caption_pending && ctx.cumulative_frame_nr() > 0)
-        {
+        if self.title_bar_dark == Some(want) && !self.caption_pending {
             return;
         }
         let Ok(handle) = frame.window_handle() else {
@@ -1752,8 +1750,12 @@ impl Shell {
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);
         }
-        // The caption repaints wait for the first frame to be presented.
-        if self.caption_pending && ctx.cumulative_frame_nr() > 0 {
+        if self.caption_pending && ctx.cumulative_frame_nr() == 0 {
+            // The caption repaints wait for the window, which is shown
+            // once this frame is presented; nothing else need bring the
+            // next frame.
+            ctx.request_repaint();
+        } else if self.caption_pending {
             match text3_platform::repaint_caption(hwnd, std::time::Instant::now()) {
                 // Showing or restoring the window brings the next frame.
                 text3_platform::CaptionRepaint::Hidden => {}
