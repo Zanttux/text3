@@ -242,7 +242,9 @@ fn preview_frame_times() {
             (0..N)
                 .map(|i| {
                     h.width = 1200.0 - (i % 20) as f32;
-                    sum(h.frame(Vec::new()))
+                    // An event, so frame pacing does not hold the frame
+                    // (its sleep would be counted as the frame's time).
+                    sum(h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]))
                 })
                 .collect(),
         );

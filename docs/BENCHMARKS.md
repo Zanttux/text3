@@ -228,13 +228,18 @@ size shows the preview; 60 frames each, p50 (p95):
 | Wheel scroll | 3.00 (3.04) → 0.15 (0.28) ms | 17.79 (18.88) → 0.13 (0.28) ms | 79.65 (84.19) → 0.30 (0.66) ms | 165.17 (169.05) → 0.31 (0.76) ms |
 | Typing a character | 5.04 → 1.99 ms | 27.48 → 7.47 ms | 109.92 → 29.00 ms | 223.05 → 58.84 ms |
 | First preview frame | 42.8 → 26.9 ms | 77.2 → 18.0 ms | 285.7 → 28.1 ms | 582.4 → 56.0 ms |
-| Resize, a third of the way down | 9.86 → 10.11 ms | 20.15 → 10.39 ms | 90.93 → 10.17 ms | 189.58 → 9.83 ms |
 
-Resize: the window narrowed a point a frame, 60 frames, run on
-2026-12-03 against main 8c5f6fc (two alternating runs, first shown; the
-second gave 10.03 → 10.81, 21.96 → 10.76, 90.92 → 10.48 and 214.10 →
-10.13 ms). Each new width keeps old heights as estimates and the first
-block in view in place, and measures 3 ms of blocks a frame.
+Resize (the window narrowed a point a frame, 60 frames, a third of the
+way down; each frame carries a pointer move so frame pacing does not
+sleep and the work is what is measured). Before that event was added,
+both sides were held at about 8.3 ms by pacing and the numbers above
+were not comparable. 64 KiB, five alternating runs against main
+91176aa on a quiet machine (load average under 2.3), median of the
+p50s, main → branch: resize 4.14 → 0.18 ms, pointer move 3.20 → 0.12
+ms, wheel scroll 3.40 → 0.14 ms, typing 5.74 → 2.11 ms. A new width
+keeps old heights as estimates and the first block in view in place;
+blocks are measured again once the width stops changing. At 2 MiB the
+branch's resize frame is 1.59 ms (one run).
 
 Besides the blocks in view, each frame lays out the nearest block with
 links above and below the view (so Tab reaches them) and the focused
@@ -249,9 +254,11 @@ after each edit, which is most of what remains (about 20 ms at 1 MiB).
 
 With the accessibility tree built each frame (`TEXT3_FRAME_ACCESSKIT=1`,
 as with a screen reader on), blocks out of view are plain-text nodes
-without layout: pointer move p50 0.38 ms at 64 KiB, 1.10 ms at 256 KiB,
-4.73 ms at 1 MiB and 10.95 ms at 2 MiB (about 55 000 nodes); typing 37 ms
-at 1 MiB, 76 ms at 2 MiB. Without it, nothing of this runs.
+without layout. At 2 MiB (about 55 000 nodes, three runs, load average
+2.5 to 3.8): pointer move p50 11.4 to 12.0 ms, wheel scroll 11.8 to 12.4
+ms, resize 12.8 to 13.4 ms, typing 82 to 89 ms. Earlier, on a15b644:
+0.38 ms at 64 KiB, 1.10 ms at 256 KiB, 4.73 ms at 1 MiB. Without it,
+nothing of this runs.
 
 `scripts/measure-startup.py --runs 10 --big-runs 3` against main
 (alternating launches, medians): launch to first frame unchanged within
