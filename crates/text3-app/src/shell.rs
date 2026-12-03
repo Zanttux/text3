@@ -1961,182 +1961,203 @@ impl Shell {
                         ui.set_min_width(440.0);
                         match *tab {
                             SettingsTab::General => {
-                                egui::Grid::new("settings-general")
-                                    .num_columns(2)
-                                    .spacing([16.0, 10.0])
+                                // A long page scrolls; the window keeps its
+                                // size (#390).
+                                egui::ScrollArea::vertical()
+                                    .id_salt("settings-general")
                                     .show(ui, |ui| {
-                                        ui.label(l("settings-language"));
-                                        let current = s
-                                            .locale
-                                            .as_deref()
-                                            .and_then(|t| {
-                                                text3_i18n::LANGUAGES
-                                                    .iter()
-                                                    .find(|(tag, _)| *tag == t)
-                                            })
-                                            .map_or_else(
-                                                || l("settings-language-system"),
-                                                |(_, name)| (*name).to_owned(),
-                                            );
-                                        let lang = egui::ComboBox::from_id_salt("settings-language")
-                                            .selected_text(current)
-                                            .show_ui(ui, |ui| {
-                                                ui.selectable_value(
-                                                    &mut s.locale,
-                                                    None,
-                                                    l("settings-language-system"),
+                                        egui::Grid::new("settings-general")
+                                            .num_columns(2)
+                                            .spacing([16.0, 10.0])
+                                            .show(ui, |ui| {
+                                                ui.label(l("settings-language"));
+                                                let current = s
+                                                    .locale
+                                                    .as_deref()
+                                                    .and_then(|t| {
+                                                        text3_i18n::LANGUAGES
+                                                            .iter()
+                                                            .find(|(tag, _)| *tag == t)
+                                                    })
+                                                    .map_or_else(
+                                                        || l("settings-language-system"),
+                                                        |(_, name)| (*name).to_owned(),
+                                                    );
+                                                let id = "settings-language";
+                                                let lang = egui::ComboBox::from_id_salt(id)
+                                                    .selected_text(current)
+                                                    .show_ui(ui, |ui| {
+                                                        ui.selectable_value(
+                                                            &mut s.locale,
+                                                            None,
+                                                            l("settings-language-system"),
+                                                        );
+                                                        // Language names in their own language.
+                                                        for (tag, name) in text3_i18n::LANGUAGES {
+                                                            ui.selectable_value(
+                                                                &mut s.locale,
+                                                                Some((*tag).to_owned()),
+                                                                *name,
+                                                            );
+                                                        }
+                                                    })
+                                                    .response;
+                                                ui.end_row();
+                                                setting_detail_at(
+                                                    ui,
+                                                    &lang,
+                                                    &l("settings-language-note"),
+                                                    0.0,
                                                 );
-                                                // Language names in their own language.
-                                                for (tag, name) in text3_i18n::LANGUAGES {
-                                                    ui.selectable_value(
-                                                        &mut s.locale,
-                                                        Some((*tag).to_owned()),
-                                                        *name,
-                                                    );
-                                                }
-                                            })
-                                            .response;
-                                        ui.end_row();
-                                        setting_detail_at(
-                                            ui,
-                                            &lang,
-                                            &l("settings-language-note"),
-                                            0.0,
-                                        );
-                                        ui.label("");
-                                        setting_check(
-                                            ui,
-                                            &mut s.restore_session,
-                                            l("settings-restore-session"),
-                                        );
-                                        ui.end_row();
-                                        ui.label("");
-                                        let r = setting_check(
-                                            ui,
-                                            &mut s.hot_exit,
-                                            l("settings-hot-exit"),
-                                        );
-                                        ui.end_row();
-                                        setting_detail(ui, &r, &l("settings-hot-exit-detail"));
-                                        ui.label("");
-                                        let r = setting_check(
-                                            ui,
-                                            &mut s.local_history,
-                                            l("settings-local-history"),
-                                        );
-                                        ui.end_row();
-                                        setting_detail(ui, &r, &l("settings-local-history-detail"));
-                                        // The App Store build: updates come from the
-                                        // store; the sandbox cannot change defaults.
-                                        if !text3_app::STORE {
-                                            // One choice: Off, stable or
-                                            // nightly (#295).
-                                            let name = l("settings-check-updates");
-                                            ui.label(&name);
-                                            let label = |c: UpdateChannel| {
-                                                l(match c {
-                                                    UpdateChannel::Off => "settings-updates-off",
-                                                    UpdateChannel::Stable => {
-                                                        "settings-updates-stable"
+                                                ui.label("");
+                                                setting_check(
+                                                    ui,
+                                                    &mut s.restore_session,
+                                                    l("settings-restore-session"),
+                                                );
+                                                ui.end_row();
+                                                ui.label("");
+                                                let r = setting_check(
+                                                    ui,
+                                                    &mut s.hot_exit,
+                                                    l("settings-hot-exit"),
+                                                );
+                                                ui.end_row();
+                                                let detail = l("settings-hot-exit-detail");
+                                                setting_detail(ui, &r, &detail);
+                                                ui.label("");
+                                                let r = setting_check(
+                                                    ui,
+                                                    &mut s.local_history,
+                                                    l("settings-local-history"),
+                                                );
+                                                ui.end_row();
+                                                let detail = l("settings-local-history-detail");
+                                                setting_detail(ui, &r, &detail);
+                                                // The App Store build: updates come from the
+                                                // store; the sandbox cannot change defaults.
+                                                if !text3_app::STORE {
+                                                    // One choice: Off, stable or
+                                                    // nightly (#295).
+                                                    let name = l("settings-check-updates");
+                                                    ui.label(&name);
+                                                    let label = |c: UpdateChannel| {
+                                                        l(match c {
+                                                            UpdateChannel::Off => {
+                                                                "settings-updates-off"
+                                                            }
+                                                            UpdateChannel::Stable => {
+                                                                "settings-updates-stable"
+                                                            }
+                                                            UpdateChannel::Nightly => {
+                                                                "settings-updates-nightly"
+                                                            }
+                                                        })
+                                                    };
+                                                    let r = egui::ComboBox::from_id_salt(
+                                                        "settings-check-updates",
+                                                    )
+                                                    .selected_text(label(s.update_channel))
+                                                    .show_ui(ui, |ui| {
+                                                        for c in UpdateChannel::ALL {
+                                                            ui.selectable_value(
+                                                                &mut s.update_channel,
+                                                                c,
+                                                                label(c),
+                                                            );
+                                                        }
+                                                    })
+                                                    .response;
+                                                    ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                        n.set_label(name.clone())
+                                                    });
+                                                    ui.end_row();
+                                                    let nightly =
+                                                        s.update_channel == UpdateChannel::Nightly;
+                                                    let detail = if nightly {
+                                                        l("settings-updates-nightly-detail")
+                                                    } else {
+                                                        l("settings-check-updates-detail")
+                                                    };
+                                                    setting_detail_at(ui, &r, &detail, 0.0);
+                                                    ui.label(l("settings-default-apps"));
+                                                    if ui
+                                                        .button(l("settings-default-apps-button"))
+                                                        .clicked()
+                                                    {
+                                                        open_default_apps = true;
                                                     }
-                                                    UpdateChannel::Nightly => {
-                                                        "settings-updates-nightly"
-                                                    }
-                                                })
-                                            };
-                                            let r = egui::ComboBox::from_id_salt(
-                                                "settings-check-updates",
-                                            )
-                                            .selected_text(label(s.update_channel))
-                                            .show_ui(ui, |ui| {
-                                                for c in UpdateChannel::ALL {
-                                                    ui.selectable_value(
-                                                        &mut s.update_channel,
-                                                        c,
-                                                        label(c),
-                                                    );
+                                                    ui.end_row();
                                                 }
-                                            })
-                                            .response;
-                                            ui.ctx().accesskit_node_builder(r.id, |n| {
-                                                n.set_label(name.clone())
                                             });
-                                            ui.end_row();
-                                            let detail =
-                                                if s.update_channel == UpdateChannel::Nightly {
-                                                    l("settings-updates-nightly-detail")
-                                                } else {
-                                                    l("settings-check-updates-detail")
-                                                };
-                                            setting_detail_at(ui, &r, &detail, 0.0);
-                                            ui.label(l("settings-default-apps"));
-                                            if ui
-                                                .button(l("settings-default-apps-button"))
-                                                .clicked()
-                                            {
-                                                open_default_apps = true;
-                                            }
-                                            ui.end_row();
-                                        }
                                     });
                             }
                             SettingsTab::Editor => {
-                                egui::Grid::new("settings-editor")
-                                    .num_columns(2)
-                                    .spacing([16.0, 10.0])
+                                egui::ScrollArea::vertical()
+                                    .id_salt("settings-editor")
                                     .show(ui, |ui| {
-                                        ui.label(l("settings-tab-width"));
-                                        ui.add(
-                                            egui::DragValue::new(&mut s.tab_width).range(1..=16),
-                                        );
-                                        ui.end_row();
-                                        ui.label("");
-                                        setting_check(
-                                            ui,
-                                            &mut s.insert_spaces,
-                                            l("settings-insert-spaces"),
-                                        );
-                                        ui.end_row();
-                                        ui.label("");
-                                        setting_check(
-                                            ui,
-                                            &mut s.word_wrap,
-                                            l("settings-word-wrap"),
-                                        );
-                                        ui.end_row();
-                                        ui.label("");
-                                        setting_check(ui, &mut s.minimap, l("settings-minimap"));
-                                        ui.end_row();
-                                        ui.label("");
-                                        setting_check(
-                                            ui,
-                                            &mut s.show_counts,
-                                            l("settings-show-counts"),
-                                        );
-                                        ui.end_row();
-                                        ui.label(l("settings-spelling-language"));
-                                        let match_l = l("settings-spelling-match");
-                                        egui::ComboBox::from_id_salt("settings-spelling")
-                                            .selected_text(
-                                                s.spelling_language
-                                                    .clone()
-                                                    .unwrap_or_else(|| match_l.clone()),
-                                            )
-                                            .show_ui(ui, |ui| {
-                                                ui.selectable_value(
-                                                    &mut s.spelling_language,
-                                                    None,
-                                                    match_l,
+                                        egui::Grid::new("settings-editor")
+                                            .num_columns(2)
+                                            .spacing([16.0, 10.0])
+                                            .show(ui, |ui| {
+                                                ui.label(l("settings-tab-width"));
+                                                ui.add(
+                                                    egui::DragValue::new(&mut s.tab_width)
+                                                        .range(1..=16),
                                                 );
-                                                for lang in &spell_langs {
-                                                    ui.selectable_value(
-                                                        &mut s.spelling_language,
-                                                        Some(lang.clone()),
-                                                        lang,
-                                                    );
-                                                }
+                                                ui.end_row();
+                                                ui.label("");
+                                                setting_check(
+                                                    ui,
+                                                    &mut s.insert_spaces,
+                                                    l("settings-insert-spaces"),
+                                                );
+                                                ui.end_row();
+                                                ui.label("");
+                                                setting_check(
+                                                    ui,
+                                                    &mut s.word_wrap,
+                                                    l("settings-word-wrap"),
+                                                );
+                                                ui.end_row();
+                                                ui.label("");
+                                                setting_check(
+                                                    ui,
+                                                    &mut s.minimap,
+                                                    l("settings-minimap"),
+                                                );
+                                                ui.end_row();
+                                                ui.label("");
+                                                setting_check(
+                                                    ui,
+                                                    &mut s.show_counts,
+                                                    l("settings-show-counts"),
+                                                );
+                                                ui.end_row();
+                                                ui.label(l("settings-spelling-language"));
+                                                let match_l = l("settings-spelling-match");
+                                                egui::ComboBox::from_id_salt("settings-spelling")
+                                                    .selected_text(
+                                                        s.spelling_language
+                                                            .clone()
+                                                            .unwrap_or_else(|| match_l.clone()),
+                                                    )
+                                                    .show_ui(ui, |ui| {
+                                                        ui.selectable_value(
+                                                            &mut s.spelling_language,
+                                                            None,
+                                                            match_l,
+                                                        );
+                                                        for lang in &spell_langs {
+                                                            ui.selectable_value(
+                                                                &mut s.spelling_language,
+                                                                Some(lang.clone()),
+                                                                lang,
+                                                            );
+                                                        }
+                                                    });
+                                                ui.end_row();
                                             });
-                                        ui.end_row();
                                     });
                             }
                             SettingsTab::Appearance => {
@@ -10087,7 +10108,8 @@ fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f
             .show(ui, |ui| {
                 // Never wider than the column it is in (#362).
                 ui.set_max_width(ui.available_width().min(440.0));
-                ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
+                let label = egui::Label::new(egui::RichText::new(text).color(color));
+                ui.add(label.wrap_mode(settings_wrap(ui)));
             });
     });
 }
@@ -10099,10 +10121,21 @@ fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f
 fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_max_width(ui.available_width().min(440.0));
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.style_mut().wrap_mode = Some(settings_wrap(ui));
         ui.checkbox(checked, text)
     })
     .inner
+}
+
+/// Wrap, except in a new grid's sizing pass: egui 0.37 gives the last
+/// column only the width of its widest cell so far there, and text
+/// wrapped that narrow would make Settings tall for good (#390).
+fn settings_wrap(ui: &egui::Ui) -> egui::TextWrapMode {
+    if ui.is_sizing_pass() {
+        egui::TextWrapMode::Truncate
+    } else {
+        egui::TextWrapMode::Wrap
+    }
 }
 
 /// The explanation under a setting (#190), in a row of its own in the
@@ -10669,9 +10702,11 @@ mod settings_tests {
         assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
     }
 
-    /// No translation widens Settings (#362, #390): on every page and in
-    /// every language the window ends where English Keyboard Shortcuts
-    /// ends, at the default width. With Greek's widest section list the
+    /// No translation widens or lengthens Settings (#362, #390): on every
+    /// page and in every language, opened there or reached from Keyboard
+    /// Shortcuts, the window ends where English Keyboard Shortcuts ends
+    /// and is as tall, its default size; a long page scrolls. With
+    /// Greek's widest section list the
     /// page is the narrowest the layout allows (440 px plus the
     /// separator), where the shortcut table still lines up (#363). Long
     /// check boxes and the language note wrap instead: in Greek, Restore
@@ -10680,34 +10715,57 @@ mod settings_tests {
     #[test]
     fn long_translations_do_not_widen_settings() {
         use egui::accesskit::Role;
+        let locales: std::collections::BTreeSet<&str> =
+            text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
-        let mut locales: Vec<String> = std::fs::read_dir(dir)
+        let folders: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
             .unwrap()
-            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .map(|p| p.file_name().unwrap().to_str().unwrap().to_owned())
             .collect();
-        locales.sort();
-        assert_eq!(locales.len(), text3_i18n::RESOURCES.len(), "{locales:?}");
+        assert!(
+            folders
+                .iter()
+                .map(String::as_str)
+                .eq(locales.iter().copied()),
+            "locales/ {folders:?} is not RESOURCES {locales:?}"
+        );
         let tabs = [
             SettingsTab::Shortcuts,
             SettingsTab::General,
             SettingsTab::Editor,
             SettingsTab::Appearance,
         ];
-        let render = |locale: &str, tab: SettingsTab| {
+        // Settings opened on the first page, then each next page shown.
+        let visit = |locale: &str, pages: &[SettingsTab]| {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let mut shell = localized_shell(locale);
             shell.settings_open = true;
-            shell.settings_tab = tab;
             // No font scan: Editor and Appearance list these.
             shell.font_families = Some(text3_app::fonts::FontList {
                 recommended: vec!["Menlo".into()],
                 others: Vec::new(),
             });
-            for _ in 0..3 {
-                frame(&ctx, &mut shell, None);
+            let mut update = None;
+            for &tab in pages {
+                shell.settings_tab = tab;
+                for _ in 0..4 {
+                    update = Some(frame(&ctx, &mut shell, None));
+                }
             }
-            (frame(&ctx, &mut shell, None), shell)
+            (update.unwrap(), shell)
+        };
+        let render = |locale: &str, tab: SettingsTab| visit(locale, &[tab]);
+        let height = |update: &egui::accesskit::TreeUpdate| {
+            let b = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == Role::Window)
+                .find_map(|(_, n)| n.bounds())
+                .expect("the Settings window");
+            b.y1 - b.y0
         };
         let edges = |update: &egui::accesskit::TreeUpdate| {
             let right = update
@@ -10728,22 +10786,52 @@ mod settings_tests {
         };
         let (en_shortcuts, _) = render("en-US", SettingsTab::Shortcuts);
         let (first, _) = edges(&en_shortcuts);
-        let mut wide = Vec::new();
-        for locale in &locales {
+        let tall = height(&en_shortcuts);
+        let mut wrong = Vec::new();
+        for &locale in &locales {
             for tab in tabs {
-                let (update, _) = render(locale, tab);
-                let (right, page) = edges(&update);
-                // Greek has the widest section list, so the narrowest page.
-                let narrow = locale.as_str() != "el-GR" || page < 500.0;
-                if (right - first).abs() >= 0.5 || !narrow {
-                    wide.push(format!("{locale} {tab:?}: ends at {right}, page {page}"));
+                for (how, pages) in [
+                    ("opened", &[tab][..]),
+                    ("from Shortcuts", &[SettingsTab::Shortcuts, tab][..]),
+                ] {
+                    let (update, _) = visit(locale, pages);
+                    let (right, page) = edges(&update);
+                    let h = height(&update);
+                    // Greek has the widest section list, so the narrowest page.
+                    let narrow = locale != "el-GR" || page < 500.0;
+                    if (right - first).abs() >= 0.5 || (h - tall).abs() >= 0.5 || !narrow {
+                        wrong.push(format!(
+                            "{locale} {tab:?} {how}: ends at {right}, {h} px tall, page {page}"
+                        ));
+                    }
                 }
             }
         }
         assert!(
-            wide.is_empty(),
-            "en-US Shortcuts ends at {first}; wider: {wide:#?}"
+            wrong.is_empty(),
+            "en-US Shortcuts ends at {first} and is {tall} px tall; not so: {wrong:#?}"
         );
+
+        // English needs no scrolling: the first layout pass of a page does
+        // not wrap at a narrow column and leave it tall.
+        for tab in [SettingsTab::General, SettingsTab::Editor] {
+            let (update, _) = render("en-US", tab);
+            let window = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == Role::Window)
+                .find_map(|(_, n)| n.bounds())
+                .unwrap();
+            let bottom = update
+                .nodes
+                .iter()
+                // The window and its resize handles are not content.
+                .filter(|(_, n)| !matches!(n.role(), Role::Window | Role::Splitter))
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.y1)
+                .fold(0.0, f64::max);
+            assert!(bottom <= window.y1, "{tab:?} ends at {bottom}: {window:?}");
+        }
 
         // Wrapped, not cut: the Greek check box is taller and named in full.
         let restore = |locale: &str| {
