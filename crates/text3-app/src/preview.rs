@@ -3833,7 +3833,8 @@ mod tests {
     /// the text colour in high contrast; its edge is 3:1 on the preview in
     /// the Text³ palettes. Bundled themes edge every control in their
     /// border colour, below 3:1 (#191 covered the Text³ palettes only):
-    /// the box keeps that edge, as their buttons and settings boxes do.
+    /// the box keeps that edge, as their buttons and settings boxes do
+    /// (#457).
     #[test]
     fn task_boxes_are_readable_in_every_theme() {
         use crate::dialogbuttons::contrast;
