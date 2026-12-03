@@ -884,16 +884,23 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
         BlockKind::List { start, items } => {
             for (n, item) in items.iter().enumerate() {
                 ui.horizontal_top(|ui| {
+                    // Bullets, numbers and task boxes share one column.
+                    let column = [st.size * 1.6, st.size * 1.3];
                     let marker = match (item.task, start) {
-                        (Some(true), _) => "☑".to_owned(),
-                        (Some(false), _) => "☐".to_owned(),
-                        (None, Some(s)) => format!("{}.", s + n),
-                        (None, None) => "•".to_owned(),
+                        (Some(on), _) => {
+                            let (id, rect) = ui.allocate_space(column.into());
+                            task_box(ui, id, rect, on, item, st);
+                            None
+                        }
+                        (None, Some(s)) => Some(format!("{}.", s + n)),
+                        (None, None) => Some("•".to_owned()),
                     };
-                    ui.add_sized(
-                        [st.size * 1.6, st.size * 1.3],
-                        egui::Label::new(RichText::new(marker).size(st.size).color(p.muted)),
-                    );
+                    if let Some(marker) = marker {
+                        ui.add_sized(
+                            column,
+                            egui::Label::new(RichText::new(marker).size(st.size).color(p.muted)),
+                        );
+                    }
                     ui.vertical(|ui| {
                         for c in &item.blocks {
                             block(ui, c, st, depth + 1, ev);
@@ -948,6 +955,70 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
         BlockKind::Html(raw) => code_frame(ui, raw.trim_end(), st),
         BlockKind::FrontMatter(fm) => code_frame(ui, fm, st),
     }
+}
+
+/// A task item's box (#453), drawn as the settings check box is, sized
+/// from the preview text, centred in the marker `column` and on the
+/// item's first line. Read-only: the resting look, no hover or pointer,
+/// and a check box node named by the item's text that is not focusable
+/// and has no click action.
+fn task_box(
+    ui: &mut egui::Ui,
+    id: egui::Id,
+    column: egui::Rect,
+    on: bool,
+    item: &text3_markdown::Item,
+    st: &Style<'_>,
+) {
+    use egui::emath::GuiRounding as _;
+    let ppp = ui.ctx().pixels_per_point();
+    let side = task_box_side(ui.spacing().icon_width, st.size, ppp);
+    let line = ui
+        .ctx()
+        .fonts_mut(|f| f.row_height(&FontId::proportional(st.size)));
+    let center = egui::pos2(column.center().x, column.top() + line / 2.0);
+    // Whole pixels keep the one-pixel edge sharp.
+    let boxed = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
+    let center = center + (boxed.min.round_to_pixels(ppp) - boxed.min);
+    let r = ui.interact(
+        egui::Rect::from_center_size(center, egui::Vec2::splat(side)),
+        id,
+        Sense::hover(),
+    );
+    r.widget_info(|| {
+        egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, item_text(item))
+    });
+    ui.ctx().accesskit_node_builder(id, |n| n.set_read_only());
+    if ui.is_rect_visible(r.rect) {
+        let v = &ui.style().visuals.widgets.inactive;
+        crate::barwidgets::paint_check_box(ui.painter(), center, side, on, v, ui.spacing());
+    }
+}
+
+/// A task box's side (#453): the settings check box at the default
+/// preview text size, larger or smaller with it, in whole pixels.
+fn task_box_side(icon_width: f32, size: f32, ppp: f32) -> f32 {
+    let side = icon_width * size / (text3_app::settings::FONT_SIZE_DEFAULT + 1.0);
+    (side * ppp).round().max(1.0) / ppp
+}
+
+/// A list item's own plain text (as `block_text` reads it, nested lists
+/// left out), naming its task box for a screen reader.
+fn item_text(item: &text3_markdown::Item) -> String {
+    let mut out = String::new();
+    for b in &item.blocks {
+        if matches!(b.kind, BlockKind::List { .. }) {
+            continue;
+        }
+        let (_, text) = block_text(b);
+        if !text.is_empty() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(&text);
+        }
+    }
+    out
 }
 
 /// A wrapped text block whose link spans are clickable.
@@ -3620,6 +3691,212 @@ fn body(p: &Palette) -> Color32 {
 
 #[cfg(test)]
 mod tests {
+    use eframe::egui;
+
+    /// Lay out `md` as the preview does at text `size` in a pane `width`
+    /// wide (accessibility on) and return the frame's output.
+    fn preview_frame(md: &str, size: f32, width: f32) -> egui::FullOutput {
+        let blocks = text3_markdown::parse(md);
+        let untranslated = |s: &str| s.to_owned();
+        let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
+        let image = |_: &str| crate::imagecache::ImageView::Note("image-remote");
+        let st = super::Style {
+            p: &crate::theme::LIGHT,
+            size,
+            untranslated: &untranslated,
+            format: &format,
+            image: &image,
+            generation: 0,
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                ui.allocate_ui(egui::vec2(width, 4000.0), |ui| {
+                    ui.set_max_width(width);
+                    for b in &blocks {
+                        super::block(ui, b, &st, 0, &mut None);
+                    }
+                });
+            });
+        });
+        out.textures_delta.clear();
+        out
+    }
+
+    /// Text shapes: position, text and first row's height.
+    fn text_shapes(out: &egui::FullOutput) -> Vec<(egui::Pos2, String, f32, usize)> {
+        out.shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some((
+                    t.pos,
+                    t.galley.job.text.clone(),
+                    t.galley.rows[0].rect().center().y,
+                    t.galley.rows.len(),
+                )),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const TASKS: &str = "- [x] Release notes written\n\
+        - [ ] Translations checked in every language before the release is tagged and published\n\
+        \x20 - [x] Finnish\n";
+
+    /// #453: task boxes are the settings check box's shapes, no glyphs;
+    /// checked and unchecked are the same size, which follows the preview
+    /// text size; each sits centred in the marker column and on its item's
+    /// first line, also for a wrapped and a nested item; item text stays
+    /// where a bullet item's text is.
+    #[test]
+    fn task_boxes_follow_the_text_size_and_first_line() {
+        let sp = egui::Style::default().spacing;
+        assert_eq!(
+            super::task_box_side(sp.icon_width, 15.0, 1.0),
+            sp.icon_width
+        );
+        for size in [15.0, 24.0] {
+            let side = super::task_box_side(sp.icon_width, size, 1.0);
+            assert_eq!(side, (sp.icon_width * size / 15.0).round());
+            let out = preview_frame(TASKS, size, 260.0);
+            let boxes: Vec<egui::Rect> = out
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Rect(r) if r.rect.width() < 100.0 => Some(r.rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(boxes.len(), 3, "{boxes:?}");
+            for b in &boxes {
+                assert_eq!(b.size(), egui::Vec2::splat(side), "{size}");
+            }
+            // Two check marks, no task glyphs.
+            let marks = out
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Path(_)))
+                .count();
+            assert_eq!(marks, 2);
+            let texts = text_shapes(&out);
+            assert!(
+                texts
+                    .iter()
+                    .all(|(_, t, ..)| !t.contains('☐') && !t.contains('☑')),
+                "{texts:?}"
+            );
+            for (b, label) in boxes.iter().zip(["Release", "Translations", "Finnish"]) {
+                let (pos, _, first, rows) = texts
+                    .iter()
+                    .find(|(_, t, ..)| t.starts_with(label))
+                    .unwrap();
+                if label == "Translations" {
+                    assert!(*rows > 1, "the item wraps");
+                }
+                let line = pos.y + first;
+                assert!(
+                    (b.center().y - line).abs() <= 0.5,
+                    "{label} at {size}: box {} line {line}",
+                    b.center().y
+                );
+                let column = pos.x - sp.item_spacing.x - size * 0.8;
+                assert!(
+                    (b.center().x - column).abs() <= 0.5,
+                    "{label} at {size}: box {} column {column}",
+                    b.center().x
+                );
+            }
+            // The nested item is indented by one column.
+            assert!(boxes[2].left() > boxes[1].left() + size);
+            // Item text starts where a bullet item's text starts.
+            let bullet = preview_frame("- Release notes written\n", size, 260.0);
+            let x = |out: &egui::FullOutput| {
+                text_shapes(out)
+                    .into_iter()
+                    .find(|(_, t, ..)| t.starts_with("Release"))
+                    .unwrap()
+                    .0
+            };
+            assert_eq!(x(&out), x(&bullet));
+        }
+    }
+
+    /// #453: one read-only check box node per task item, named by the
+    /// item's text, with its state; not focusable, no click action, and no
+    /// glyph label nodes.
+    #[test]
+    fn task_boxes_are_read_only_check_box_nodes() {
+        use egui::accesskit::{Action, Role, Toggled};
+        let out = preview_frame(TASKS, 15.0, 260.0);
+        let update = out.platform_output.accesskit_update.unwrap();
+        let boxes: Vec<_> = update
+            .nodes
+            .iter()
+            .map(|(_, n)| n)
+            .filter(|n| n.role() == Role::CheckBox)
+            .collect();
+        assert_eq!(boxes.len(), 3);
+        for (name, on) in [
+            ("Release notes written", true),
+            (
+                "Translations checked in every language before the release is tagged and published",
+                false,
+            ),
+            ("Finnish", true),
+        ] {
+            let n = boxes.iter().find(|n| n.label() == Some(name)).unwrap();
+            let state = if on { Toggled::True } else { Toggled::False };
+            assert_eq!(n.toggled(), Some(state), "{name}");
+            assert!(n.is_read_only(), "{name}");
+            assert!(!n.supports_action(Action::Focus), "{name}");
+            assert!(!n.supports_action(Action::Click), "{name}");
+        }
+        assert!(update.nodes.iter().all(|(_, n)| {
+            let v = n.value().unwrap_or_default();
+            !v.contains('☐') && !v.contains('☑')
+        }));
+    }
+
+    /// #453: a task box's check mark is 3:1 on the box in the Text³
+    /// palettes (both high-contrast ones too) and every bundled theme, in
+    /// the text colour in high contrast; its edge is 3:1 on the preview in
+    /// the Text³ palettes. Bundled themes edge every control in their
+    /// border colour, below 3:1 (#191 covered the Text³ palettes only):
+    /// the box keeps that edge, as their buttons and settings boxes do
+    /// (#457).
+    #[test]
+    fn task_boxes_are_readable_in_every_theme() {
+        use crate::dialogbuttons::contrast;
+        let named = [
+            ("light", &crate::theme::LIGHT),
+            ("dark", &crate::theme::DARK),
+            ("high contrast", &crate::theme::HIGH_CONTRAST),
+            ("high contrast light", &crate::theme::LIGHT_HIGH_CONTRAST),
+        ];
+        let bundled = crate::themes::BUNDLED.map(|(id, _, p)| (id, p));
+        for (n, (name, p)) in named.into_iter().chain(bundled).enumerate() {
+            let ctx = egui::Context::default();
+            let theme = if p.dark {
+                egui::Theme::Dark
+            } else {
+                egui::Theme::Light
+            };
+            crate::theme::apply(&ctx, theme, p);
+            let v = ctx.style_of(theme).visuals.widgets.inactive;
+            assert_eq!(v.bg_stroke.color, p.control, "{name}: the control edge");
+            if n < named.len() {
+                let edge = contrast(v.bg_stroke.color, p.canvas);
+                assert!(edge >= 3.0, "{name}: edge {edge:.2}:1 on {:?}", p.canvas);
+            }
+            let mark = contrast(v.fg_stroke.color, v.bg_fill);
+            assert!(mark >= 3.0, "{name}: mark {mark:.2}:1 on {:?}", v.bg_fill);
+            if p.high_contrast {
+                assert_eq!(v.fg_stroke.color, p.text, "{name}");
+            }
+        }
+    }
+
     /// #331: a tall narrow image keeps its natural width even though its
     /// texture is scaled to the 4096 px limit; wide images still narrow.
     #[test]
