@@ -39,7 +39,7 @@ def windows_notes(text: str) -> str:
     """The notes for the Windows shots: no other store named on screen."""
     old = "| macOS    | DMG, App Store   | yes    |"
     assert old in text, old
-    return text.replace(old, "| macOS    | DMG, tarball     | yes    |")
+    return text.replace(old, "| macOS    | DMG, zip         | yes    |")
 
 
 def notes_with_diagram(text: str) -> str:
