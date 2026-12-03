@@ -10,8 +10,9 @@ store releases, Windows verification and the public launch.
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
   https://github.com/Zanttux/text3/wiki.
-- 242 pull requests merged, each with CI on Linux, Windows and macOS and
-  an independent code review; 783 automated tests pass.
+- 242 pull requests merged, each with CI on Linux, Windows and macOS;
+  independent code review on every PR since 2026-11-28 (G8); 783
+  automated tests pass on macOS (fewer apply on Linux and Windows).
 - Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
   bar buttons in every theme (#341), Local History, Markdown split view,
   minimap drag (#402), installer icon in Explorer (#405).
@@ -21,13 +22,13 @@ store releases, Windows verification and the public launch.
   Center account 2026-12-03. Next: name reservation and first submission
   (Claude, in the owner's browser) after the owner fills in the payout
   and tax profile. Listing texts #406, screenshots #408, package hand
-  check passed (#407). Later updates by API (#417).
+  check done, all items passed (#407, results #414). Later updates by API (#417).
 - Windows signing: SignPath Foundation declined (2026-12-03: project too
   new, too little visibility); reapply after the launch (#174, #366).
-  Microsoft Store builds are signed by Microsoft meanwhile.
+  Once listed, Microsoft Store builds are signed by Microsoft.
 - Not verified by a person yet: Linux at runtime, screen readers, IME.
 - Waiting on the owner: Microsoft Store payout and tax profile; launch
-  posts (#366); GitHub Sponsors page (#93).
+  posts (#366).
 
 ## Done
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
