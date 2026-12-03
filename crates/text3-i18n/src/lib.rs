@@ -100,7 +100,11 @@ pub fn tags() -> impl Iterator<Item = &'static str> {
 /// The FTL source of an embedded locale, inflated; `None` for a tag that
 /// is not shipped.
 pub fn source(tag: &str) -> Option<String> {
-    let (_, packed) = RESOURCES.iter().find(|(t, _)| *t == tag)?;
+    inflate(RESOURCES, tag)
+}
+
+fn inflate(resources: &[(&str, &[u8])], tag: &str) -> Option<String> {
+    let (_, packed) = resources.iter().find(|(t, _)| *t == tag)?;
     let bytes = miniz_oxide::inflate::decompress_to_vec(packed).ok()?;
     String::from_utf8(bytes).ok()
 }
@@ -152,24 +156,32 @@ impl std::fmt::Debug for Localizer {
 impl Localizer {
     /// Build a localizer for the first supported entry of `requested`
     /// (e.g. OS preferences or the user's explicit choice).
+    ///
+    /// A requested locale that does not inflate or parse is left out, so
+    /// the interface falls back to en-US; only a broken en-US is an error.
     pub fn new(requested: &[&str]) -> Result<Self, ResourceError> {
-        let mut order: Vec<&str> = Vec::new();
-        if let Some(tag) = negotiate(requested) {
-            order.push(tag);
+        Self::with_resources(requested, RESOURCES)
+    }
+
+    fn with_resources(
+        requested: &[&str],
+        resources: &[(&str, &[u8])],
+    ) -> Result<Self, ResourceError> {
+        let load = |tag: &str| {
+            let text = inflate(resources, tag).ok_or_else(|| ResourceError {
+                locale: tag.to_owned(),
+                message: "embedded resource does not inflate".to_owned(),
+            })?;
+            build_bundle(tag, text)
+        };
+        let mut chain = Vec::new();
+        if let Some(tag) = negotiate(requested).filter(|t| *t != FALLBACK) {
+            match load(tag) {
+                Ok(bundle) => chain.push(bundle),
+                Err(e) => eprintln!("text3: {e:?}; using {FALLBACK}"),
+            }
         }
-        if !order.contains(&FALLBACK) {
-            order.push(FALLBACK);
-        }
-        let chain = order
-            .into_iter()
-            .map(|tag| {
-                let text = source(tag).ok_or_else(|| ResourceError {
-                    locale: tag.to_owned(),
-                    message: "embedded resource does not inflate".to_owned(),
-                })?;
-                build_bundle(tag, text)
-            })
-            .collect::<Result<_, _>>()?;
+        chain.push(load(FALLBACK)?);
         Ok(Self { chain })
     }
 
@@ -259,6 +271,21 @@ mod tests {
     /// Fluent wraps placeables in Unicode isolation marks; strip for asserts.
     fn plain(s: String) -> String {
         s.replace(['\u{2068}', '\u{2069}'], "")
+    }
+
+    /// A locale whose embedded bytes do not inflate falls back to en-US
+    /// (#310); a broken en-US is an error.
+    #[test]
+    fn broken_locale_falls_back_and_broken_en_us_fails() {
+        let en = miniz_oxide::deflate::compress_to_vec(b"hello = Hello\n", 6);
+        let broken: &[u8] = b"not deflate data";
+        let resources: &[(&str, &[u8])] = &[("en-US", &en), ("fi-FI", broken)];
+        let l = Localizer::with_resources(&["fi-FI"], resources).unwrap();
+        assert_eq!(l.locale(), "en-US");
+        assert_eq!(l.get("hello"), "Hello");
+        let resources: &[(&str, &[u8])] = &[("en-US", broken), ("fi-FI", &en)];
+        let err = Localizer::with_resources(&["fi-FI"], resources).unwrap_err();
+        assert_eq!(err.locale, "en-US");
     }
 
     #[test]
