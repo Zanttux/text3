@@ -18,8 +18,9 @@ localization:
 The interface language comes from TEXT3_LOCALE; menu items are clicked by
 their translated names from locales/<locale>/main.ftl. The sample files
 are English in every language, so spell check uses English too (#429).
-Each --mas image is flattened by flatten.swift to opaque sRGB RGB without
-an alpha channel, as App Store Connect wants (#430).
+flatten.swift converts each image to sRGB (not the display's profile);
+--mas images also become opaque RGB without an alpha channel, as App
+Store Connect wants (#430).
 
 Every scene starts Text³ with an empty config and recovery folder, so the
 user's own settings and files are never shown or touched. The sample
@@ -104,11 +105,20 @@ def key_code(code: int) -> None:
 
 def menu(top: str, item: str) -> None:
     top, item = tr(top), tr(item)
-    front()
-    osa(
-        f'tell application "System Events" to tell process "{PROC}" to '
-        f'click menu item "{item}" of menu "{top}" of menu bar 1'
-    )
+    # The menu bar is sometimes not ready for System Events yet just after
+    # the window moved: try again a few times.
+    for attempt in range(4):
+        front()
+        try:
+            osa(
+                f'tell application "System Events" to tell process "{PROC}" to '
+                f'click menu item "{item}" of menu "{top}" of menu bar 1'
+            )
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 3:
+                raise
+            time.sleep(1.0)
     time.sleep(0.6)
 
 
@@ -251,11 +261,13 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             got = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(out)],
                                  check=True, capture_output=True, text=True).stdout.split()
             px = (int(got[-3]), int(got[-1]))
-            if size != SIZE and px != (size[0] * 2, size[1] * 2):
+            if px != (size[0] * 2, size[1] * 2):
                 raise SystemExit(f"{out}: {px[0]}×{px[1]} pixels, want {size[0] * 2}×{size[1] * 2} "
                                  "(needs a Retina screen of at least 1440×900 points)")
-            if size != SIZE:
-                subprocess.run([str(FLATTEN), str(out)], check=True)  # no alpha (#430)
+            # sRGB instead of the display's profile; the store's images
+            # also lose the alpha channel (#430).
+            subprocess.run([str(FLATTEN), *(["--keep-alpha"] if size == SIZE else []), str(out)],
+                           check=True)
             print(f"{name}: {out.relative_to(ROOT)} ({px[0]}×{px[1]})")
         finally:
             p.terminate()

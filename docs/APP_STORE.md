@@ -134,9 +134,11 @@ check uses English in every language so the samples are not underlined
 channel (`scripts/screenshots/flatten.swift`; the window's transparent
 rounded corners take its edge colour), and `check_metadata.py` checks
 every screenshot's size (1280×800, 1440×900, 2560×1600 or 2880×1800),
-that it has no alpha channel and that a language has at most ten (#430).
-All 26 were taken successfully on 2026-11-28 (MacBook Pro, macOS 27.2, 5K
-display).
+that it is an 8-bit still PNG without an alpha channel, and that a
+language has at most ten (#430). en-US and fi, the sets kept here, were
+retaken this way on 2026-12-03 (MacBook Pro, macOS 27.2, 5K display); the
+other 24 were last taken on 2026-11-28, before these fixes, so take them
+again before an upload.
 
 ### App Store Connect answers
 - **Category:** primary Developer Tools, secondary Productivity.

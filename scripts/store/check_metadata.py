@@ -5,8 +5,9 @@ Every interface language in locales/ has an App Store localization folder
 (LOCALES below maps them), every folder has every file, and each text is
 within App Store Connect's limits. Lengths are counted in Unicode code
 points, as App Store Connect does. Screenshots (`<code>/screenshots/`,
-optional per localization) are PNG files of a Mac App Store size, without
-an alpha channel, at most ten per localization (#430). Standard library
+optional per localization) are still 8-bit PNG files (not animated) of a
+Mac App Store size, without an alpha channel, at most ten per
+localization (#430). Standard library
 only; runs in CI.
 
     python3 scripts/store/check_metadata.py
@@ -50,21 +51,26 @@ SHOTS_MAX = 10
 
 
 def png_info(data: bytes):
-    """(width, height, has alpha) of a PNG, or None when it is not one.
-    Alpha: a colour type with an alpha sample (4, 6) or a tRNS chunk."""
+    """(width, height, bit depth, has alpha, animated) of a PNG, or None
+    when it is not one. Alpha: a colour type with an alpha sample (4, 6)
+    or a tRNS chunk; animated: an acTL chunk (APNG), which comes before
+    the first IDAT."""
     if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
         return None
-    width, height, _depth, colour = struct.unpack(">IIBB", data[16:26])
+    width, height, depth, colour = struct.unpack(">IIBB", data[16:26])
     alpha = colour in (4, 6)
+    animated = False
     pos = 8
     while pos + 8 <= len(data):
         length, kind = struct.unpack(">I4s", data[pos:pos + 8])
         if kind == b"tRNS":
             alpha = True
+        if kind == b"acTL":
+            animated = True
         if kind in (b"IDAT", b"IEND"):
             break
         pos += 12 + length
-    return width, height, alpha
+    return width, height, depth, alpha, animated
 
 
 def check_shots(d: Path) -> list:
@@ -81,12 +87,16 @@ def check_shots(d: Path) -> list:
         if info is None:
             errors.append(f"{rel}: not a PNG file")
             continue
-        width, height, alpha = info
+        width, height, depth, alpha, animated = info
         if (width, height) not in SHOT_SIZES:
             sizes = ", ".join(f"{w}×{h}" for w, h in sorted(SHOT_SIZES))
             errors.append(f"{rel}: {width}×{height} pixels, not a Mac App Store size ({sizes})")
+        if depth != 8:
+            errors.append(f"{rel}: {depth} bits per sample, want 8")
         if alpha:
             errors.append(f"{rel}: has an alpha channel (flatten it: scripts/screenshots/shoot.py --mas)")
+        if animated:
+            errors.append(f"{rel}: animated PNG, want a still image")
     return errors
 
 
