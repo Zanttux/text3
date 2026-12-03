@@ -6002,7 +6002,7 @@ impl Shell {
             })
     }
 
-    /// Ask for highlighting of the tab in every pane (the active tab
+    /// Ask for highlighting of the tab in every shown pane (the active tab
     /// without a split) if its text changed, and collect finished results.
     fn update_syntax(&mut self, ctx: &egui::Context) {
         for h in self.syntax.poll() {
@@ -6011,14 +6011,21 @@ impl Shell {
             }
             self.spans.insert(h.tab, (h.revision, h.spans));
         }
-        // The active tab first, then the other panes' tabs: a pane that
-        // never had focus, as after a restored split, is coloured too
-        // (#426). Their requests are made once per revision, like the
-        // active tab's, so typing in one pane costs the others nothing.
+        // The active tab and, while the split is shown, the other panes'
+        // tabs: a pane that never had focus, as after a restored split, is
+        // coloured too (#426). Each tab is requested once per revision, so
+        // typing in one pane costs the others nothing. The worker takes
+        // the requests in no particular order.
         let mut shown = [self.ws.active().id; MAX_PANES + 1];
         let mut count = 1;
-        for pane in self.split.iter().flat_map(|s| s.panes()) {
-            if !shown[..count].contains(&pane.tab) && count < shown.len() {
+        let split_shown = self.focus_mode.is_none() && !self.ws.active().viewer;
+        for pane in self
+            .split
+            .iter()
+            .filter(|_| split_shown)
+            .flat_map(|s| s.panes())
+        {
+            if !shown[..count].contains(&pane.tab) {
                 shown[count] = pane.tab;
                 count += 1;
             }
@@ -6035,33 +6042,34 @@ impl Shell {
     }
 
     /// Ask for highlighting of tab `id` if its text changed since the last
-    /// request. Whether it is waiting for spans of its current text.
+    /// request. Whether it is waiting for spans of its current text: never
+    /// without a language or above [`MAX_BYTES`], which stay plain.
     fn request_syntax(&mut self, id: TabId) -> bool {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
         let tab = &self.ws.tabs()[i];
         let rev = tab.editor.document().revision();
-        let lang = self.language(id, &tab.editor);
-        // Without a syntax tree, folding goes by indentation.
-        if (lang.is_none() || tab.editor.document().rope().len_bytes() > MAX_BYTES)
-            && let Some(t) = self.ws.tab_mut(i)
-        {
-            t.editor.clear_syntax_folds();
-        }
-        let tab = &self.ws.tabs()[i];
-        match lang {
-            Some(lang) if self.requested.get(&id) != Some(&rev) => {
-                self.syntax
-                    .submit(id, rev, lang, tab.editor.document().rope().clone());
-                self.requested.insert(id, rev);
+        let too_big = tab.editor.document().rope().len_bytes() > MAX_BYTES;
+        let lang = if too_big {
+            None
+        } else {
+            self.language(id, &tab.editor)
+        };
+        let Some(lang) = lang else {
+            // Without a syntax tree, folding goes by indentation.
+            if let Some(t) = self.ws.tab_mut(i) {
+                t.editor.clear_syntax_folds();
             }
-            None => {
-                self.spans.remove(&id);
-            }
-            _ => {}
+            self.spans.remove(&id);
+            return false;
+        };
+        if self.requested.get(&id) != Some(&rev) {
+            let rope = self.ws.tabs()[i].editor.document().rope().clone();
+            self.syntax.submit(id, rev, lang, rope);
+            self.requested.insert(id, rev);
         }
-        lang.is_some() && !self.spans.get(&id).is_some_and(|(r, _)| *r == rev)
+        !self.spans.get(&id).is_some_and(|(r, _)| *r == rev)
     }
 
     /// What the menus show for `action` this frame (#188).
@@ -12003,6 +12011,96 @@ mod split_syntax_tests {
         };
         let mut out = ctx.run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
         out.textures_delta.clear();
+    }
+
+    /// A shell with `left.rs` and `right.rs` (`right_bytes` long) side by
+    /// side, the left pane focused.
+    fn split_shell(dir: &std::path::Path, right_bytes: usize) -> (Shell, [TabId; 2]) {
+        let left = dir.join("left.rs");
+        let right = dir.join("right.rs");
+        std::fs::write(&left, "fn main() {}\n").unwrap();
+        let mut big = "// x\n".repeat(right_bytes / 5 + 1);
+        big.truncate(right_bytes);
+        std::fs::write(&right, big).unwrap();
+        let mut ws = Workspace::new(None);
+        let r = ws.open(&right).unwrap();
+        let r = ws.tabs()[r].id;
+        let l = ws.open(&left).unwrap();
+        let l = ws.tabs()[l].id;
+        let mut shell = Shell::new(
+            ws,
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let mut split = Panes::new(l);
+        split.split(Direction::Right, r);
+        split.set_focus(0);
+        shell.set_split(Some(split));
+        assert_eq!(shell.ws.active().id, l);
+        (shell, [l, r])
+    }
+
+    /// Runs only the highlighting step; whether it asked for a repaint.
+    fn syntax_frame(shell: &mut Shell, ctx: &egui::Context) -> bool {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            shell.update_syntax(ui.ctx());
+        });
+        out.textures_delta.clear();
+        out.viewport_output
+            .values()
+            .any(|v| v.repaint_delay != std::time::Duration::MAX)
+    }
+
+    /// A file too large to highlight stays plain without keeping the
+    /// window drawing frames, in an unfocused pane or the focused one.
+    #[test]
+    fn a_pane_too_large_to_highlight_lets_the_window_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
+        let ctx = egui::Context::default();
+        for focus in [left, right] {
+            let i = shell.ws.position(focus).unwrap();
+            shell.ws.activate(i);
+            let pane = (focus == right) as usize;
+            shell.split.as_mut().unwrap().set_focus(pane);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while syntax_frame(&mut shell, &ctx) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "still asking for frames"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!syntax_frame(&mut shell, &ctx));
+            assert!(shell.spans.get(&left).is_some_and(|(_, s)| !s.is_empty()));
+            assert!(!shell.spans.contains_key(&right));
+            assert!(!shell.requested.contains_key(&right));
+        }
+    }
+
+    /// Panes hidden by distraction-free mode or a log viewer or
+    /// comparison in front are not highlighted until they are shown.
+    #[test]
+    fn hidden_panes_wait_until_the_split_is_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), 100);
+        let ctx = egui::Context::default();
+        shell.focus_mode = Some(false);
+        syntax_frame(&mut shell, &ctx);
+        assert!(shell.requested.contains_key(&left));
+        assert!(!shell.requested.contains_key(&right));
+        shell.focus_mode = None;
+        let i = shell.ws.position(left).unwrap();
+        shell.ws.tab_mut(i).unwrap().viewer = true;
+        syntax_frame(&mut shell, &ctx);
+        assert!(!shell.requested.contains_key(&right));
+        shell.ws.tab_mut(i).unwrap().viewer = false;
+        syntax_frame(&mut shell, &ctx);
+        assert!(shell.requested.contains_key(&right));
     }
 
     /// A split session restored at start-up highlights the tab in every
