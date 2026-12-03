@@ -11,7 +11,8 @@ sponsors get no special influence over the project.
 
 No. Text³ works offline, has no accounts, ads or telemetry, and your
 files never leave your computer. The only network use is the update
-check, which is off until you turn it on (see [[Install]]). The full
+check, which is off until you turn it on (see [[Install]]); the store
+versions have none. The full
 privacy policy is in
 [PRIVACY.md](https://github.com/Zanttux/text3/blob/main/PRIVACY.md).
 

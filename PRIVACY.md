@@ -1,29 +1,83 @@
-# Privacy commitments
-Text³ is designed for offline use. No advertising, analytics, mandatory accounts or telemetry. File contents remain local unless a user explicitly invokes a future network feature with informed consent. Remote Markdown resources are never loaded (images from the web are shown as a note; local images only from the document's folder); do not execute embedded scripts. Unsaved text is checkpointed locally for crash recovery: macOS
-`~/Library/Application Support/text3/Recovery`, Windows
-`%LOCALAPPDATA%\text3\Recovery`, Linux `$XDG_DATA_HOME/text3/recovery`
-(set `TEXT3_RECOVERY_DIR` to change it; the earlier variable name still works). Files are plain text, readable
-only by your user account on macOS and Linux, and deleted when the document
-is saved or its changes are discarded. They are not encrypted. Settings are stored in `settings` in the same per-user folder (Windows:
-`%APPDATA%\text3`, Linux: `$XDG_CONFIG_HOME/text3`; `TEXT3_CONFIG_DIR` overrides it). The list of open file paths is stored next to
-that folder (`session`) to reopen them on the next launch. Crash reports stay local and require explicit review before sharing. Local history: when you save, Text³ keeps a copy of the saved file in
-its data folder (next to crash recovery), readable only by your user
-account on macOS and Linux, unencrypted. Up to 50 versions per file are
-kept for 30 days; files over 10 MB are skipped. Turn it off in Settings;
-File > Clear Local History deletes all copies.
+# Privacy
 
-Earlier versions (published under the previous name): on its first start
-Text³ copies their folders (settings, macros, themes, recent files, crash
-recovery, session and local history) into its own folders, without
-overwriting anything already there, and leaves the earlier folders
-unchanged. Nothing is sent anywhere; delete the old folders yourself once
-you no longer need the earlier version.
+This policy covers every Text³ build: the free downloads (installer,
+portable copy, Linux package), the Microsoft Store version and the Mac App
+Store version.
 
-Update checks: Text³ contacts the network only when you choose "Check
-for Updates", or choose Stable releases or Nightly builds under "Check for
-updates" in Settings › General (Off by default; on first start you are
-asked once, with the box unticked). It then sends one HTTPS request to
-api.github.com, at most once a day for the automatic check: for the
-newest Text³ release, or with Nightly builds for the `nightly` build,
-identifying itself as `Text3/<version>`; nothing about you or your files
-is sent. Text³ does not download or install anything by itself. GitHub's own privacy policy applies to that request. GitHub and sponsor platforms have their own privacy policies. This is a design commitment, not a claim about unimplemented software.
+## What Text³ collects
+
+Nothing. Text³ has no advertising, analytics, telemetry or accounts, and
+it does not create or send crash reports. Your files stay on your
+computer. Remote Markdown resources are never loaded (images from the web
+are shown as a note; local images only from the document's folder), and
+nothing in a document is run. Links you click open in your browser only
+after you confirm.
+
+## Network use
+
+The Microsoft Store and Mac App Store versions make no network
+connections at all; the store delivers their updates.
+
+The free downloads contact the network only for update checks: when you
+choose "Check for Updates", or when you choose Stable releases or Nightly
+builds under "Check for updates" in Settings › General (Off by default; on
+first start you are asked once, with the box unticked). Text³ then sends
+one HTTPS request to api.github.com, at most once a day for the automatic
+check, for the newest Text³ release or, with Nightly builds, the
+`nightly` build. It identifies itself as `Text3/<version>`; nothing about
+you or your files is sent. Text³ does not download or install anything by
+itself. GitHub's privacy policy applies to that request.
+
+## What Text³ keeps on your computer
+
+- **Settings** (`settings`), your themes, spell check words, macros and
+  recent files.
+- **Crash recovery**: unsaved text, checkpointed so it survives a crash
+  or a quit with hot exit. A copy is deleted when the document is saved
+  or its changes are discarded.
+- **Session**: the list of open files (`session`), to reopen them on the
+  next start.
+- **Local history**: when you save, a copy of the saved file; up to 50
+  versions per file for 30 days, files over 10 MB skipped. Turn it off in
+  Settings; File › Clear Local History deletes all copies.
+- **File access** (Mac App Store version only): the sandbox lets Text³
+  open only files and folders you chose, so it keeps a record of them
+  (`bookmarks` in the settings folder) to reopen them after a restart.
+
+These are plain, unencrypted files. On macOS and Linux the recovery and
+history folders are readable only by your user account.
+
+## Where it is kept
+
+| Build | Settings | Recovery, session, local history |
+|---|---|---|
+| Windows download | `%APPDATA%\text3` | `%LOCALAPPDATA%\text3` |
+| macOS download | `~/Library/Application Support/text3` | same folder |
+| Linux | `$XDG_CONFIG_HOME/text3` (usually `~/.config/text3`) | `$XDG_DATA_HOME/text3` (usually `~/.local/share/text3`) |
+| Portable copy | `data\settings` next to the program | `data` next to the program |
+| Microsoft Store | `%LOCALAPPDATA%\Packages\<package>\LocalState\settings` | that `LocalState` folder |
+| Mac App Store | `~/Library/Containers/io.github.zanttux.text3/Data/Library/Application Support/text3` | same folder |
+
+`TEXT3_CONFIG_DIR` and `TEXT3_RECOVERY_DIR` move the settings and the
+recovery folder (the session and local history sit next to the recovery
+folder).
+
+## Removing it
+
+Uninstalling the Microsoft Store version removes its `LocalState` folder
+with everything in it. The other builds leave your data when the app is
+removed: delete the folders above yourself (for the Mac App Store
+version, its folder under `~/Library/Containers`). A portable copy keeps
+everything in its own folder.
+
+## Earlier versions
+
+Versions published under the previous name kept their data in their own
+folders. On its first start Text³ copies them (settings, macros, themes,
+recent files, crash recovery, session and local history) into its own
+folders, without overwriting anything already there, and leaves the
+earlier folders unchanged. Nothing is sent anywhere; delete the old
+folders yourself once you no longer need the earlier version. Portable
+copies and the Mac App Store version skip this.
+
+GitHub and sponsor platforms have their own privacy policies.
