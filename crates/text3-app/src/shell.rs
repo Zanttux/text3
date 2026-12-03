@@ -2594,7 +2594,7 @@ impl Shell {
                                     let cols = shortcut_columns(
                                         ui,
                                         groups.iter().flat_map(|(_, rows)| {
-                                            rows.iter().map(|(_, _, k)| k.as_str())
+                                            rows.iter().map(|(_, n, k)| (n.as_str(), k.as_str()))
                                         }),
                                         &change_l,
                                         &reset_l,
@@ -2656,52 +2656,28 @@ impl Shell {
                                                             ],
                                                         )
                                                     };
-                                                    // The Reset slot is always kept,
-                                                    // so customising a shortcut does
-                                                    // not move the columns. Change
-                                                    // ends at the content edge and
-                                                    // Reset comes to its left, or
-                                                    // under it in a narrow page (#450).
-                                                    let layout = if cols.stacked {
-                                                        egui::Layout::top_down(egui::Align::Max)
-                                                    } else {
-                                                        egui::Layout::right_to_left(
-                                                            egui::Align::Center,
+                                                    let custom = s
+                                                        .keymap
+                                                        .custom
+                                                        .contains_key(a.command_id());
+                                                    let reset = custom.then(|| {
+                                                        (
+                                                            reset_l.as_str(),
+                                                            lt("a11y-shortcut-reset"),
                                                         )
-                                                    };
-                                                    let cell = egui::vec2(cols.actions, 24.0);
-                                                    ui.allocate_ui_with_layout(
-                                                        cell,
-                                                        layout,
-                                                        |ui| {
-                                                            ui.set_min_width(cols.actions);
-                                                            let button = |t: &str| {
-                                                                egui::Button::new(t)
-                                                                    .min_size(egui::vec2(0.0, 24.0))
-                                                            };
-                                                            if ui
-                                                                .add(button(&change_l))
-                                                                .accessible_name(change_name)
-                                                                .clicked()
-                                                            {
-                                                                *recording = Some(a);
-                                                            }
-                                                            if s.keymap
-                                                                .custom
-                                                                .contains_key(a.command_id())
-                                                                && ui
-                                                                    .add(button(&reset_l))
-                                                                    .accessible_name(lt(
-                                                                        "a11y-shortcut-reset",
-                                                                    ))
-                                                                    .clicked()
-                                                            {
-                                                                s.keymap
-                                                                    .custom
-                                                                    .remove(a.command_id());
-                                                            }
-                                                        },
+                                                    });
+                                                    let (change, reset) = shortcut_buttons(
+                                                        ui,
+                                                        &cols,
+                                                        (&change_l, change_name),
+                                                        reset,
                                                     );
+                                                    if change {
+                                                        *recording = Some(a);
+                                                    }
+                                                    if reset {
+                                                        s.keymap.custom.remove(a.command_id());
+                                                    }
                                                     ui.end_row();
                                                 }
                                             });
@@ -11595,6 +11571,9 @@ struct ShortcutColumns {
     stacked: bool,
     /// The gap between the columns.
     gap: f32,
+    /// The Change and Reset buttons' widths side by side.
+    change: f32,
+    reset: f32,
 }
 
 impl ShortcutColumns {
@@ -11604,55 +11583,146 @@ impl ShortcutColumns {
     }
 }
 
-/// Measure the shortcut table: the keys column fits the widest shortcut
-/// shown (at least 64 px), the actions column fits Change and Reset (Reset
-/// always reserved), and the command name takes the rest (at least
-/// 64 px, in a narrow main window, #445), so the table fills the page at
-/// any width. Where the name would get less than 64 px with Change and
-/// Reset side by side, Reset goes under Change, the column fits the
-/// wider of the two and the gaps halve (#450). The actions column takes the part of a pixel
-/// the name's whole-pixel width leaves, so Change ends right at the edge.
+/// Measure the shortcut table from the rows shown, each a command name
+/// and its keys: the keys column fits the widest shortcut (at least
+/// 64 px), the actions column fits Change and Reset (Reset always
+/// reserved), and the command name takes the rest, so the table fills
+/// the page at any width (#363, #445).
+///
+/// In a narrow page (#450): where Change and Reset side by side would
+/// leave the name less than 8 em of body text or half the longest name
+/// (more than two lines), Reset goes under Change, the column fits the
+/// wider of the two and the gaps halve. The name is never narrower than
+/// its widest word, so no word breaks; when that leaves too little room,
+/// the keys column gives way and long shortcuts wrap after "+" instead.
+/// Only the smallest main window still scrolls sideways (64 px names).
+/// The actions column takes the part of a pixel the name's whole-pixel
+/// width leaves, so Change ends right at the edge.
 fn shortcut_columns<'a>(
     ui: &egui::Ui,
-    keys: impl Iterator<Item = &'a str>,
+    rows: impl Iterator<Item = (&'a str, &'a str)>,
     change: &str,
     reset: &str,
 ) -> ShortcutColumns {
-    let width = |t: egui::WidgetText, style: egui::TextStyle| {
+    let galley = |t: egui::WidgetText, style: egui::TextStyle| {
         t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
-            .size()
-            .x
     };
-    let keys = keys
-        .filter(|k| !k.is_empty())
-        .map(|k| {
-            width(
+    let width = |t: egui::WidgetText, style: egui::TextStyle| galley(t, style).size().x;
+    // The widest piece between break points: spaces, and after `after`.
+    let widest_piece = |g: &egui::Galley, after: &[char]| {
+        let mut widest = 0.0_f32;
+        let mut start = 0.0;
+        for row in &g.rows {
+            for gl in &row.glyphs {
+                if gl.chr.is_whitespace() {
+                    start = gl.max_x();
+                } else {
+                    widest = widest.max(gl.max_x() - start);
+                    if after.contains(&gl.chr) {
+                        start = gl.max_x();
+                    }
+                }
+            }
+        }
+        widest
+    };
+    let (mut keys, mut key_piece, mut longest, mut word) = (64.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+    for (name, k) in rows {
+        let g = galley(name.into(), egui::TextStyle::Body);
+        longest = longest.max(g.size().x);
+        word = word.max(widest_piece(&g, &['-']));
+        if !k.is_empty() {
+            let g = galley(
                 egui::RichText::new(k).monospace().into(),
                 egui::TextStyle::Monospace,
-            )
-        })
-        .fold(64.0, f32::max)
-        .ceil();
+            );
+            keys = keys.max(g.size().x);
+            key_piece = key_piece.max(widest_piece(&g, &['+']));
+        }
+    }
+    let keys = keys.ceil();
     let pad = 2.0 * ui.spacing().button_padding.x;
     let button = |t: &str| width(t.into(), egui::TextStyle::Button) + pad;
     let (change, reset) = (button(change), button(reset));
-    let room = |gap: f32| ui.available_width() - keys - 2.0 * gap;
+    let room = |gap: f32| ui.available_width() - 2.0 * gap;
     let side_by_side = (change + ui.spacing().item_spacing.x + reset).ceil();
-    let stacked = room(SHORTCUT_COL_GAP) - side_by_side < 64.0;
+    let em = egui::TextStyle::Body.resolve(ui.style()).size;
+    let word = word.ceil();
+    let want = (8.0 * em).max(longest / 2.0).max(word);
+    let stacked = room(SHORTCUT_COL_GAP) - keys - side_by_side < want;
     let (actions, gap) = if stacked {
         (change.max(reset).ceil(), SHORTCUT_COL_GAP / 2.0)
     } else {
         (side_by_side, SHORTCUT_COL_GAP)
     };
     let room = room(gap);
-    let name = (room - actions).floor().max(64.0);
-    let actions = actions.max(room - name);
+    // The keys give way to the name's widest word, down to their own
+    // widest piece between "+"s.
+    let keys = keys.min((room - actions - word).max(key_piece.ceil()));
+    let name = (room - keys - actions).floor().max(64.0);
+    let actions = actions.max(room - keys - name);
     ShortcutColumns {
         name,
         keys,
         actions,
         stacked,
         gap,
+        change,
+        reset,
+    }
+}
+
+/// A shortcut row's Change button and, for a customised shortcut, its
+/// Reset button, in the actions column; returns which was clicked. The
+/// Reset slot is always kept, so customising a shortcut does not move
+/// the columns (#363). Change ends at the content edge with Reset to its
+/// left, or under it at the column's width in a narrow page (#450). Tab
+/// follows the order on screen. `change` and `reset` are each a button's
+/// text and accessible name.
+fn shortcut_buttons(
+    ui: &mut egui::Ui,
+    cols: &ShortcutColumns,
+    change: (&str, String),
+    reset: Option<(&str, String)>,
+) -> (bool, bool) {
+    const H: f32 = 24.0;
+    let sp = ui.spacing().item_spacing;
+    let tall = cols.stacked && reset.is_some();
+    let h = if tall { 2.0 * H + sp.y } else { H };
+    let (cell, _) = ui.allocate_exact_size(egui::vec2(cols.actions, h), egui::Sense::hover());
+    let row = |y: f32, x0: f32, x1: f32| {
+        egui::Rect::from_min_max(egui::pos2(x0, y), egui::pos2(x1, y + H))
+    };
+    let (change_at, reset_at) = if cols.stacked {
+        let x = (cell.min.x, cell.max.x);
+        (
+            row(cell.min.y, x.0, x.1),
+            row(cell.min.y + H + sp.y, x.0, x.1),
+        )
+    } else {
+        let c = cell.max.x - cols.change;
+        let r = c - sp.x;
+        (
+            row(cell.min.y, c, cell.max.x),
+            row(cell.min.y, r - cols.reset, r),
+        )
+    };
+    let button = |ui: &mut egui::Ui, at: egui::Rect, (text, name): (&str, String)| {
+        let r = ui.put(at, egui::Button::new(text)).accessible_name(name);
+        reveal(&r);
+        r.clicked()
+    };
+    match reset {
+        // Side by side, Reset comes first on screen and in Tab order.
+        Some(reset) if !cols.stacked => {
+            let reset = button(ui, reset_at, reset);
+            (button(ui, change_at, change), reset)
+        }
+        Some(reset) => {
+            let change = button(ui, change_at, change);
+            (change, button(ui, reset_at, reset))
+        }
+        None => (button(ui, change_at, change), false),
     }
 }
 
@@ -12131,7 +12201,9 @@ mod settings_tests {
 
     /// The shortcut table's columns line up across all menu groups and
     /// the command names wrap instead of pushing the keys over (#363), in
-    /// the longest languages and with the narrowest page.
+    /// the longest languages and with the narrowest page. The names keep
+    /// one column gap from the keys: 16 px, or 8 px where Reset stacks
+    /// under Change (#450).
     #[test]
     fn shortcut_columns_line_up_and_names_wrap() {
         for locale in ["en-US", "fi-FI", "el-GR", "uk-UA"] {
@@ -12140,10 +12212,44 @@ mod settings_tests {
             let mut shell = localized_shell(locale);
             shell.settings_open = true;
             shell.settings_tab = SettingsTab::Shortcuts;
+            // One customised row without keys shows where Reset goes.
+            let custom = MenuAction::ALL
+                .into_iter()
+                .find(|a| a.shortcut(&shell.settings.keymap).is_none())
+                .unwrap();
+            shell
+                .settings
+                .keymap
+                .custom
+                .insert(custom.command_id().to_owned(), None);
             for _ in 0..3 {
                 frame(&ctx, &mut shell, None);
             }
             let update = frame(&ctx, &mut shell, None);
+            let command = shell.t(custom.label_id(), &[]);
+            let command = command.trim_end_matches('…').to_owned();
+            let button = |id: &str| {
+                let name = shell.t(id, &[("command", command.clone().into())]);
+                update
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| {
+                        n.role() == egui::accesskit::Role::Button && n.label() == Some(&name)
+                    })
+                    .and_then(|(_, n)| n.bounds())
+                    .unwrap_or_else(|| panic!("{locale}: {name}"))
+            };
+            let (change, reset) = (
+                button("a11y-shortcut-change"),
+                button("a11y-shortcut-reset"),
+            );
+            let stacked = reset.y0 >= change.y1;
+            let gap = if stacked {
+                SHORTCUT_COL_GAP / 2.0
+            } else {
+                SHORTCUT_COL_GAP
+            };
+            eprintln!("{locale}: stacked {stacked}");
             let bounds = |text: &str| {
                 update
                     .nodes
@@ -12172,7 +12278,7 @@ mod settings_tests {
                     key_b.x0
                 );
                 assert!(
-                    name_b.x1 + 15.5 <= key_b.x0,
+                    name_b.x1 + f64::from(gap) - 0.5 <= key_b.x0,
                     "{locale}: {label} ends at {} into the keys at {}",
                     name_b.x1,
                     key_b.x0
@@ -13014,7 +13120,8 @@ mod settings_tests {
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
                 let change_names: Vec<String> = rows
-                    .into_iter()
+                    .iter()
+                    .copied()
                     .map(|a| {
                         let label = shell.t(a.label_id(), &[]);
                         let label = label.trim_end_matches('…').to_owned();
@@ -13149,13 +13256,186 @@ mod settings_tests {
                     wrong.push(format!("{at}: Change and Reset of a customised row"));
                     continue;
                 };
-                let apart = r.x1 <= c.x0 || r.y0 >= c.y1;
-                if !apart
-                    || (c.x1 - search.x1).abs() > 0.5
-                    || r.x1 > search.x1 + 0.5
-                    || r.y1 > bar.y1 - 10.0 + 0.5
-                {
+                // Under Change at the same width in a narrow page, beside
+                // it otherwise. The headless context spells modifiers out,
+                // like Windows and Linux (Ctrl+Shift+PageDown), and there
+                // Hungarian stacks at 960 pt too, which keeps its longest
+                // names to two lines.
+                let narrow = size.x < 600.0;
+                let stacked = narrow || locale == "hu-HU";
+                let placed = if stacked {
+                    r.y0 >= c.y1 && (r.x0 - c.x0).abs() < 0.5 && (r.x1 - c.x1).abs() < 0.5
+                } else {
+                    r.x1 <= c.x0 && (r.y0 - c.y0).abs() < 0.5
+                };
+                if !placed || (c.x1 - search.x1).abs() > 0.5 || r.y1 > bar.y1 - 10.0 + 0.5 {
                     wrong.push(format!("{at}: Change {c:?}, Reset {r:?}, page {bar:?}"));
+                }
+                // PM decision on PR #469: at 960 pt names wrap to two lines
+                // at most; at 560 pt more lines of a long name are accepted
+                // (the narrow edge case; keys wrapping in every row would
+                // be worse). At any size names break only between words or
+                // after a hyphen, shortcuts only after "+", and every row's
+                // text stays in its own cell.
+                let label_at = |text: &str| {
+                    update
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::Label && n.value() == Some(text))
+                        .filter_map(|(_, n)| n.bounds())
+                        .find(|b| b.x0 >= search.x0 - 0.5)
+                };
+                let body = egui::TextStyle::Body.resolve(&ctx.global_style());
+                let line = ctx.fonts_mut(|f| {
+                    f.layout_no_wrap("Ag".into(), body.clone(), egui::Color32::PLACEHOLDER)
+                        .size()
+                        .y
+                });
+                let mut prev: Option<(egui::accesskit::Rect, egui::accesskit::Rect)> = None;
+                for &a in &rows {
+                    let name = shell.t(a.label_id(), &[]);
+                    let name = name.trim_end_matches('…').to_owned();
+                    let keys = a
+                        .shortcut(&shell.settings.keymap)
+                        .map(|k| ctx.format_shortcut(&k))
+                        .unwrap_or_default();
+                    let change_name = if keys.is_empty() {
+                        shell.t("a11y-shortcut-change", &[("command", name.clone().into())])
+                    } else {
+                        shell.t(
+                            "a11y-shortcut-change-current",
+                            &[
+                                ("command", name.clone().into()),
+                                ("keys", keys.clone().into()),
+                            ],
+                        )
+                    };
+                    let (Some(n), Some(c)) = (
+                        label_at(&name),
+                        find(&update, Role::Button, Some(&change_name)),
+                    ) else {
+                        wrong.push(format!("{at}: row {name} not found"));
+                        continue;
+                    };
+                    if !narrow && n.height() > 2.0 * f64::from(line) + 0.5 {
+                        wrong.push(format!(
+                            "{at}: {name} is {} tall, one line {line}",
+                            n.height()
+                        ));
+                    }
+                    // Laid out at the column's width: each line ends at a
+                    // break point, and nothing is wider than the column.
+                    let breaks_well = |text: &str, w: f64, style: egui::TextStyle, after: char| {
+                        let font = style.resolve(&ctx.global_style());
+                        let g = ctx.fonts_mut(|f| {
+                            f.layout(text.to_owned(), font, egui::Color32::PLACEHOLDER, w as f32)
+                        });
+                        let chars: Vec<char> = text.chars().collect();
+                        let mut i: usize = 0;
+                        let mut ok = g.size().x <= w as f32 + 0.5;
+                        for row in &g.rows[..g.rows.len().saturating_sub(1)] {
+                            i += row.char_count_including_newline().0;
+                            let before = chars.get(i.wrapping_sub(1));
+                            let next = chars.get(i);
+                            ok &= before.is_some_and(|c| c.is_whitespace() || *c == after)
+                                || next.is_some_and(|c| c.is_whitespace());
+                        }
+                        ok
+                    };
+                    if !breaks_well(&name, n.width(), egui::TextStyle::Body, '-') {
+                        wrong.push(format!(
+                            "{at}: {name} breaks inside a word at {}",
+                            n.width()
+                        ));
+                    }
+                    // In its cell: the name ends before the keys, the keys
+                    // before the buttons; rows do not overlap.
+                    let right = if keys.is_empty() {
+                        c.x0
+                    } else {
+                        let Some(k) = label_at(&keys) else {
+                            wrong.push(format!("{at}: keys {keys} not found"));
+                            continue;
+                        };
+                        if !breaks_well(&keys, k.width(), egui::TextStyle::Monospace, '+') {
+                            wrong.push(format!("{at}: {keys} breaks inside a key"));
+                        }
+                        if k.x1 > c.x0 + 0.5 || k.x0 < n.x1 - 0.5 {
+                            wrong.push(format!("{at}: keys {k:?} overlap {n:?} or {c:?}"));
+                        }
+                        k.x0
+                    };
+                    if n.x1 > right + 0.5 {
+                        wrong.push(format!("{at}: {name} {n:?} runs into {right}"));
+                    }
+                    if let Some((pn, pc)) = prev
+                        && (n.y0 < pn.y1 - 0.5 || c.y0 < pc.y1 - 0.5)
+                        && n.y0 > pn.y0
+                    {
+                        wrong.push(format!("{at}: {name} overlaps the row above"));
+                    }
+                    prev = Some((n, c));
+                }
+                // Tab from the top of the list reaches both buttons in the
+                // order they are on screen and scrolls each into view.
+                let id_of = |u: &egui::accesskit::TreeUpdate, name: &str| {
+                    u.nodes
+                        .iter()
+                        .find(|(_, n)| n.role() == Role::Button && n.label() == Some(name))
+                        .map(|(id, _)| *id)
+                };
+                let order = if stacked {
+                    [change.clone(), reset.clone()]
+                } else {
+                    [reset.clone(), change.clone()]
+                };
+                let up = egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 1.0e5),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                };
+                step(&mut shell, vec![egui::Event::PointerMoved(over), up]);
+                shell.settings_focus = true;
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let tab = egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                let mut next = 0;
+                for _ in 0..400 {
+                    let (u, _) = step(&mut shell, vec![tab.clone()]);
+                    if id_of(&u, &order[next]) == Some(u.focus) {
+                        let mut u = u;
+                        for _ in 0..6 {
+                            u = step(&mut shell, Vec::new()).0;
+                        }
+                        let b = find(&u, Role::Button, Some(&order[next])).unwrap();
+                        let bar = bars(&u).0.expect("the bar");
+                        if b.y0 < bar.y0 - 0.5 || b.y1 > bar.y1 + 0.5 {
+                            wrong.push(format!("{at}: Tab to {} left it at {b:?}", order[next]));
+                        }
+                        next += 1;
+                        if next == order.len() {
+                            break;
+                        }
+                    } else if order[next..]
+                        .iter()
+                        .skip(1)
+                        .any(|n| id_of(&u, n) == Some(u.focus))
+                    {
+                        wrong.push(format!("{at}: Tab out of order"));
+                        break;
+                    }
+                }
+                if next < order.len() {
+                    wrong.push(format!("{at}: Tab did not reach {}", order[next]));
                 }
             }
         }
