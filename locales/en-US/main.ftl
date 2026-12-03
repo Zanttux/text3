@@ -713,6 +713,7 @@ a11y-mermaid-mindmap = Mind map, { $root }. Ideas: { $ideas }.
 a11y-mermaid-quadrant = Quadrant chart, { $title }. Points: { $list }.
 a11y-mermaid-quadrant-untitled = Quadrant chart. Points: { $list }.
 preview-mermaid-pie-ignored = Slices with zero or negative values are not shown.
+a11y-task-empty = Empty task
 a11y-shortcut-change = Change shortcut for { $command }
 a11y-shortcut-change-current = Change shortcut for { $command }, now { $keys }
 a11y-shortcut-reset = Reset shortcut for { $command }

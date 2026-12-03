@@ -736,6 +736,7 @@ a11y-mermaid-mindmap = Hartă mentală, { $root }. Idei: { $ideas }.
 a11y-mermaid-quadrant = Diagramă pe cadrane, { $title }. Puncte: { $list }.
 a11y-mermaid-quadrant-untitled = Diagramă pe cadrane. Puncte: { $list }.
 preview-mermaid-pie-ignored = Felii cu valori zero sau negative nu sunt afișate.
+a11y-task-empty = Sarcină goală
 a11y-shortcut-change = Schimbă scurtătura pentru { $command }
 a11y-shortcut-change-current = Schimbă scurtătura pentru { $command }, acum { $keys }
 a11y-shortcut-reset = Resetează scurtătura pentru { $command }

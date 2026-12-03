@@ -711,6 +711,7 @@ a11y-mermaid-mindmap = Νοητικός χάρτης, { $root }. Ιδέες: { $
 a11y-mermaid-quadrant = Διάγραμμα τεταρτημορίων, { $title }. Σημεία: { $list }.
 a11y-mermaid-quadrant-untitled = Διάγραμμα τεταρτημορίων. Σημεία: { $list }.
 preview-mermaid-pie-ignored = Τα τμήματα με μηδενική ή αρνητική τιμή δεν εμφανίζονται.
+a11y-task-empty = Κενή εργασία
 a11y-shortcut-change = Αλλαγή συντόμευσης για { $command }
 a11y-shortcut-change-current = Αλλαγή συντόμευσης για { $command }, τώρα { $keys }
 a11y-shortcut-reset = Επαναφορά συντόμευσης για { $command }

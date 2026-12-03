@@ -711,6 +711,7 @@ a11y-mermaid-mindmap = Mindmap, { $root }. Ideen: { $ideas }.
 a11y-mermaid-quadrant = Quadrantendiagramm, { $title }. Punkte: { $list }.
 a11y-mermaid-quadrant-untitled = Quadrantendiagramm. Punkte: { $list }.
 preview-mermaid-pie-ignored = Segmente mit null oder negativen Werten werden nicht angezeigt.
+a11y-task-empty = Leere Aufgabe
 a11y-shortcut-change = Tastenkürzel für { $command } ändern
 a11y-shortcut-change-current = Tastenkürzel für { $command } ändern, derzeit { $keys }
 a11y-shortcut-reset = Tastenkürzel für { $command } zurücksetzen

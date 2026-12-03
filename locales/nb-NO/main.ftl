@@ -711,6 +711,7 @@ a11y-mermaid-mindmap = Tankekart, { $root }. Ideer: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantdiagram, { $title }. Punkter: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantdiagram. Punkter: { $list }.
 preview-mermaid-pie-ignored = Sektorer med null eller negative verdier vises ikke.
+a11y-task-empty = Tom oppgave
 a11y-shortcut-change = Endre hurtigtast for { $command }
 a11y-shortcut-change-current = Endre hurtigtast for { $command }, nå { $keys }
 a11y-shortcut-reset = Tilbakestill hurtigtast for { $command }

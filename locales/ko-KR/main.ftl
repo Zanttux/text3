@@ -684,6 +684,7 @@ a11y-mermaid-mindmap = 마인드맵, { $root }. 아이디어: { $ideas }.
 a11y-mermaid-quadrant = 사분면 차트, { $title }. 점: { $list }.
 a11y-mermaid-quadrant-untitled = 사분면 차트. 점: { $list }.
 preview-mermaid-pie-ignored = 0 또는 음수 값인 조각은 표시되지 않습니다.
+a11y-task-empty = 빈 작업
 a11y-shortcut-change = { $command } 단축키 변경
 a11y-shortcut-change-current = { $command } 단축키 변경, 현재 { $keys }
 a11y-shortcut-reset = { $command } 단축키 초기화

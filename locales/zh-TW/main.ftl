@@ -684,6 +684,7 @@ a11y-mermaid-mindmap = 心智圖，{ $root }。想法：{ $ideas }。
 a11y-mermaid-quadrant = 象限圖，{ $title }。點：{ $list }。
 a11y-mermaid-quadrant-untitled = 象限圖。點：{ $list }。
 preview-mermaid-pie-ignored = 不顯示值為零或負數的扇區。
+a11y-task-empty = 空白任務
 a11y-shortcut-change = 變更「{ $command }」的快速鍵
 a11y-shortcut-change-current = 變更「{ $command }」的快速鍵，目前為 { $keys }
 a11y-shortcut-reset = 重設「{ $command }」的快速鍵

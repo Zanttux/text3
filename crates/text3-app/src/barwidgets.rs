@@ -69,7 +69,9 @@ pub fn check_box(ui: &mut Ui, checked: &mut bool, text: impl Into<egui::WidgetTe
 /// colours of `v`: the one box drawing of the app (#453), used by
 /// [`check_box`] and by the Markdown preview's task items. A box larger
 /// than `icon_width` scales its check mark and corners with it, and its
-/// lines too, never thinner than at `icon_width`.
+/// lines too, never thinner than at `icon_width` and in whole physical
+/// pixels so their edges stay sharp (#460). At `icon_width` the lines are
+/// the theme's, unchanged.
 pub fn paint_check_box(
     painter: &egui::Painter,
     center: egui::Pos2,
@@ -89,7 +91,8 @@ pub fn paint_check_box(
         sw: scale(radius.sw),
         se: scale(radius.se),
     };
-    let thick = |s: egui::Stroke| egui::Stroke::new(s.width * k.max(1.0), s.color);
+    let ppp = painter.pixels_per_point();
+    let thick = |s: egui::Stroke| egui::Stroke::new(scaled_width(s.width, k, ppp), s.color);
     painter.rect(
         boxed,
         radius,
@@ -111,6 +114,19 @@ pub fn paint_check_box(
             thick(v.fg_stroke),
         );
     }
+}
+
+/// A line `width` wide in a box `k` times the default size: as is up to
+/// the default size, wider above it in whole physical pixels (#460),
+/// never thinner.
+fn scaled_width(width: f32, k: f32, pixels_per_point: f32) -> f32 {
+    if k <= 1.0 || width <= 0.0 {
+        return width;
+    }
+    let px = (width * k * pixels_per_point)
+        .round()
+        .max((width * pixels_per_point).ceil());
+    px / pixels_per_point
 }
 
 /// A glyph button ("↑", "↓", "×") announced as `name`. The tooltip adds the
@@ -399,5 +415,61 @@ mod check_box_tests {
         assert_eq!(node.role(), Role::CheckBox);
         assert_eq!(node.label(), Some(label));
         assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+    }
+
+    /// #460: a box above the default size draws its edge and check mark
+    /// in whole physical pixels, never thinner than the theme's lines; at
+    /// the default size (the settings box) the theme's widths are kept
+    /// exactly, at every display scale.
+    #[test]
+    fn scaled_box_lines_are_whole_physical_pixels() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx, egui::Theme::Light, &crate::theme::LIGHT);
+        let style = ctx.style_of(egui::Theme::Light);
+        let (theme, sp) = (style.visuals.widgets.inactive, style.spacing.clone());
+        assert!(theme.bg_stroke.width > 0.0 && theme.fg_stroke.width > 0.0);
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            let ctx = egui::Context::default();
+            ctx.set_pixels_per_point(ppp);
+            for side in [sp.icon_width, sp.icon_width * 24.0 / 15.0, 30.0] {
+                let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                    paint_check_box(
+                        ui.painter(),
+                        egui::pos2(40.0, 40.0),
+                        side,
+                        true,
+                        &theme,
+                        &sp,
+                    );
+                });
+                out.textures_delta.clear();
+                assert_eq!(out.pixels_per_point, ppp);
+                let mut lines = Vec::new();
+                for s in &out.shapes {
+                    match &s.shape {
+                        egui::Shape::Rect(r) => lines.push((r.stroke.width, theme.bg_stroke)),
+                        egui::Shape::Path(p) => {
+                            let egui::epaint::PathStroke { width, .. } = p.stroke;
+                            lines.push((width, theme.fg_stroke));
+                        }
+                        _ => {}
+                    }
+                }
+                assert_eq!(lines.len(), 2, "{side} at {ppp}");
+                for (width, base) in lines {
+                    if side == sp.icon_width {
+                        assert_eq!(width, base.width, "default size at {ppp}");
+                    } else {
+                        let px = width * ppp;
+                        assert!((px - px.round()).abs() < 1e-4, "{side} at {ppp}: {px} px");
+                        assert!(width >= base.width, "{side} at {ppp}: {width}");
+                    }
+                }
+            }
+        }
+        assert_eq!(scaled_width(0.0, 2.0, 1.5), 0.0, "no line stays none");
+        assert_eq!(scaled_width(1.0, 1.0, 1.5), 1.0);
+        assert_eq!(scaled_width(1.0, 1.6, 1.0), 2.0);
+        assert_eq!(scaled_width(1.0, 1.1, 1.25), 1.6, "never thinner");
     }
 }

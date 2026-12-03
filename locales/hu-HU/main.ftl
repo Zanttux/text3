@@ -711,6 +711,7 @@ a11y-mermaid-mindmap = Gondolattérkép, { $root }. Ötletek: { $ideas }.
 a11y-mermaid-quadrant = Kvadránsdiagram, { $title }. Pontok: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadránsdiagram. Pontok: { $list }.
 preview-mermaid-pie-ignored = A nulla vagy negatív értékű szeletek nem látszanak.
+a11y-task-empty = Üres feladat
 a11y-shortcut-change = Billentyűparancs módosítása: { $command }
 a11y-shortcut-change-current = Billentyűparancs módosítása: { $command }, jelenleg { $keys }
 a11y-shortcut-reset = Billentyűparancs visszaállítása: { $command }
