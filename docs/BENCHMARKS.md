@@ -356,6 +356,70 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## macOS key to screen in the window: three Metal drawables (2026-12-03, #492)
+Where the time between a key and the screen goes after Text³'s own frame
+(about 0.4 ms headless, #311), and what the number of Metal drawables
+does to it. Apple M5, macOS 27.2.1, release builds, wgpu Metal,
+`AutoNoVsync`. Load average 3–9 during the runs (other agents building).
+
+Method (no synthetic system input, no screen capture): a throwaway build
+of main b147e47 with a patched wgpu-hal writes, for each present, the
+drawable's `presentedTime` (the time it reached the display, from
+`-[MTLDrawable addPresentedHandler:]`) and the command buffer's GPU
+times; `scripts/bench/workloads.py --quick --only pagedown-10mb` drives
+50 Page Downs with 300 ms between keys (a person pressing keys, display
+idle in between) or 33 ms (key repeat). *Key to screen* is from the frame
+start that takes the key to the first drawable presented after it that
+reached the screen. It leaves out the system's own event delivery (about
+3.4 ms in the owner's trace in #311), so it is lower than the editor
+comparison's numbers. The window was placed on each display; the two
+settings were alternated run by run in the same binary
+(`desired_maximum_frame_latency` 1 = two drawables, main; 2 = three
+drawables, CAMetalLayer's own default, this change).
+
+| Display, keys 300 ms apart | 2 drawables (main), median / p95 per run | 3 drawables, median / p95 per run |
+|---|---|---|
+| LG 4K external, 60 Hz, 5 runs | 60.4 / 68.5, 61.6 / 68.4, 57.9 / 67.7, 58.2 / 69.7, 58.0 / 66.7 ms | 42.8 / 51.6, 40.4 / 51.6, 41.3 / 51.0, 35.9 / 50.3, 26.7 / 47.2 ms |
+| Built-in ProMotion, up to 120 Hz, 5 runs | 3.9 / 7.9, 3.8 / 8.3, 4.9 / 12.1, 3.6 / 12.0, 3.8 / 9.3 ms | 3.3 / 15.1, 3.2 / 10.0, 3.1 / 7.0, 3.2 / 8.8, 3.1 / 11.8 ms |
+
+Why: with two drawables one is on screen and the other is often still
+held by the window server, so the next frame waits in `nextDrawable`
+(up to 20 ms; never with three). After every key egui draws one more
+frame (any input asks for an immediate repaint); with two drawables that
+frame waited for the key's frame to be taken, then replaced it before it
+was shown, a refresh or more later (60 Hz display: the key's own frame
+reached the screen for only 11–20 of 50 keys per run; with three
+drawables for 20–31).
+
+Key repeat (33 ms apart), median per run: LG 60 Hz 8.7, 49.4, 13.3,
+58.3, 58.3, 60.6 ms (main) against 37.5, 41.2, 40.7, 58.2, 65.3, 46.2 ms
+(three drawables), bimodal on both, no clear difference; built-in 3.4,
+3.5, 3.4 against 3.4, 3.3, 3.0 ms.
+
+Cost and checks, main against this change (real builds, no tracing):
+- Memory: the third drawable exists once a frame needs it, i.e. after
+  the first key or pointer move. Footprint while pressing keys, 960 ×
+  680 pt window at 2×: 148 → 157–158 MB (IOSurface 20 → 30 MB, two
+  runs each). It is width × height × 4 bytes in pixels, so a full-screen
+  window on a 5K-backed display would hold about 56 MiB more. An empty
+  window that was never typed in is unchanged (52–53 MB, 3 runs each).
+- Idle CPU, empty window, 30 s from 5 s after start: 0.00–0.01 s on
+  both, 3 runs each, alternating.
+- `workloads.py --quick --runs 3`, two rounds in the order main, branch,
+  branch, main (load 7.7–9.8): open, log, find, scroll and Page Down
+  within noise or faster; peak memory within 1 %. In the typing
+  workloads (one character per frame, back to back) the frame-to-frame
+  time p50 is 4.6 → 16.6 ms and p95 18.3 → 16.9 ms: with three drawables
+  frames typed faster than the display follow its refresh instead of
+  being drawn and thrown away; the `ui` time per frame is unchanged
+  (type-50mb p95 3.41 → 3.42 ms).
+- Tearing: none possible; the window server composites the window
+  either way (`AutoNoVsync` is unchanged).
+
+Not measured: the editor comparison (`scripts/bench/editors.py`, which
+posts system key events and reads the screen back) needs the owner's
+go-ahead for GUI automation.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

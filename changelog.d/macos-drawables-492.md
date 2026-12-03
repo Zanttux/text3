@@ -1,0 +1,5 @@
+### Changed
+- macOS: a key press reaches the screen sooner, most of all on external 60 Hz displays (Page Down: about a third faster there), because Text³ no longer waits for a free drawing buffer after each key.
+
+## Status
+- macOS key to screen (#492, part of): wgpu queues two frames on macOS (three Metal drawables, CAMetalLayer's default) instead of one (`wgpu_frame_latency()` in main.rs, D36 amended); Windows and Linux keep one. Measured in the window with a traced build (drawable `presentedTime`, no synthetic system input): Page Down 300 ms apart, 5 runs alternating, median per run on a 60 Hz external display 58–62 → 27–43 ms, on the built-in ProMotion display 3.6–4.9 → 3.1–3.3 ms; with two drawables `nextDrawable` blocked up to 20 ms and egui's follow-up frame replaced the key's frame before it was shown. Cost: one more drawable once a frame needs it (+10 MB footprint for a 960 × 680 pt window at 2×, more for larger windows; empty window unchanged); idle CPU unchanged; quick workloads within noise. Details in docs/BENCHMARKS.md. Not run: the editor comparison (needs the owner's go-ahead for GUI automation). Event delivery (about 3.4 ms) is not changed.
