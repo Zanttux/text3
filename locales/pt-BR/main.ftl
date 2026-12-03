@@ -388,7 +388,7 @@ edit-add-cursor-above = Adicionar cursor acima
 edit-add-cursor-below = Adicionar cursor abaixo
 view-word-wrap = Quebra automática de linha
 view-check-spelling = Verificar ortografia
-menu-spelling = Ortografia
+menu-go-to = Ir para
 edit-next-spelling-error = Próximo erro de ortografia
 edit-prev-spelling-error = Erro de ortografia anterior
 spell-no-suggestions = Nenhuma sugestão
@@ -407,6 +407,8 @@ status-wrap-on = As linhas longas agora são quebradas na largura da janela.
 status-wrap-off = As linhas longas não são mais quebradas.
 settings-word-wrap = Quebrar linhas longas
 settings-minimap = Mostrar minimapa
+settings-suggest-words = Sugerir palavras ao digitar código
+settings-suggest-words-detail = Mostra, após três letras, palavras correspondentes das suas abas abertas e as palavras-chave da linguagem. Em Markdown e texto simples, use Completar palavra no menu Editar.
 edit-go-to-line = Ir para a linha…
 edit-go-to-heading = Ir para o título…
 goto-line-hint = Linha ou linha:coluna
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } arquivos salvos.
     }
 edit-toggle-comment = Alternar comentário de linha
+edit-complete-word = Completar palavra
 menu-bookmarks = Marcadores
 edit-toggle-bookmark = Alternar marcador
 edit-next-bookmark = Próximo marcador
@@ -523,6 +526,13 @@ md-heading-removed = Título removido.
 edit-indent = Recuar linhas
 edit-outdent = Remover recuo das linhas
 comment-unsupported = Este tipo de arquivo não tem comentários de linha.
+completion-list = Sugestões
+completion-count = { $count ->
+    [one] Uma sugestão
+    [many] { $count } sugestões
+   *[other] { $count } sugestões
+    }
+completion-none = Nenhuma sugestão
 tab-close-others = Fechar outras abas
 tab-close-all = Fechar todas as abas
 file-copy-path = Copiar caminho do arquivo
@@ -786,3 +796,18 @@ sidebar-failed = Não foi possível ler esta pasta: { $reason }
 sidebar-open = Abrir
 sidebar-open-other-pane = Abrir no outro painel
 goto-anything-no-folder = Salve o arquivo ou abra uma pasta para listar os arquivos.
+
+language-open-folder = Abrir pasta de definições de linguagem
+language-folder-failed = Não foi possível abrir a pasta de definições de linguagem: { $reason }
+language-loaded = Linguagem “{ $name }” carregada.
+language-error-line = { $file }, linha { $line }: { $reason }
+language-error-format = esperado chave = valor
+language-error-key = chave desconhecida “{ $key }”
+language-error-value = “{ $key }” tem um valor não permitido
+language-error-limit = “{ $key }” tem mais de { $max } entradas
+language-error-name = { $file }: o nome está faltando ou já é usado por outra linguagem
+language-error-size = { $file } é maior que { $max } KB
+language-error-read = Não foi possível ler { $file }: { $reason }
+language-error-encoding = { $file } não é texto UTF-8
+language-error-too-many = { $file } não foi lido: só os primeiros { $max } arquivos de linguagem são lidos
+language-error-skipped = { $error }. Este arquivo não foi carregado; as outras linguagens continuam funcionando. Corrija-o e salve novamente.

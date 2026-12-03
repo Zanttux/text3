@@ -375,7 +375,7 @@ edit-add-cursor-above = Cursor oberhalb hinzufügen
 edit-add-cursor-below = Cursor unterhalb hinzufügen
 view-word-wrap = Zeilenumbruch
 view-check-spelling = Rechtschreibung prüfen
-menu-spelling = Rechtschreibung
+menu-go-to = Gehe zu
 edit-next-spelling-error = Nächster Rechtschreibfehler
 edit-prev-spelling-error = Vorheriger Rechtschreibfehler
 spell-no-suggestions = Keine Vorschläge
@@ -394,6 +394,8 @@ status-wrap-on = Lange Zeilen werden jetzt an der Fensterbreite umbrochen.
 status-wrap-off = Lange Zeilen werden nicht mehr umbrochen.
 settings-word-wrap = Lange Zeilen umbrechen
 settings-minimap = Minikarte anzeigen
+settings-suggest-words = Beim Schreiben von Code Wörter vorschlagen
+settings-suggest-words-detail = Zeigt nach drei Buchstaben passende Wörter aus deinen offenen Tabs und die Schlüsselwörter der Sprache. In Markdown und reinem Text nutze „Wort vervollständigen“ im Menü „Bearbeiten“.
 edit-go-to-line = Gehe zu Zeile…
 edit-go-to-heading = Gehe zu Überschrift…
 goto-line-hint = Zeile oder Zeile:Spalte
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } Dateien gesichert.
     }
 edit-toggle-comment = Zeilenkommentar umschalten
+edit-complete-word = Wort vervollständigen
 menu-bookmarks = Lesezeichen
 edit-toggle-bookmark = Lesezeichen umschalten
 edit-next-bookmark = Nächstes Lesezeichen
@@ -505,6 +508,12 @@ md-heading-removed = Überschrift entfernt.
 edit-indent = Zeilen einrücken
 edit-outdent = Zeileneinzug verringern
 comment-unsupported = Dieser Dateityp hat keine Zeilenkommentare.
+completion-list = Vorschläge
+completion-count = { $count ->
+    [one] Ein Vorschlag
+   *[other] { $count } Vorschläge
+    }
+completion-none = Keine Vorschläge
 tab-close-others = Andere Tabs schließen
 tab-close-all = Alle Tabs schließen
 file-copy-path = Dateipfad kopieren
@@ -762,3 +771,18 @@ sidebar-failed = Der Ordner konnte nicht gelesen werden: { $reason }
 sidebar-open = Öffnen
 sidebar-open-other-pane = Im anderen Bereich öffnen
 goto-anything-no-folder = Speichere die Datei oder öffne einen Ordner, um seine Dateien aufzulisten.
+
+language-open-folder = Ordner für Sprachdefinitionen öffnen
+language-folder-failed = Der Ordner für Sprachdefinitionen konnte nicht geöffnet werden: { $reason }
+language-loaded = Sprache „{ $name }“ geladen.
+language-error-line = { $file }, Zeile { $line }: { $reason }
+language-error-format = Schlüssel = Wert erwartet
+language-error-key = unbekannter Schlüssel „{ $key }“
+language-error-value = „{ $key }“ hat einen unzulässigen Wert
+language-error-limit = „{ $key }“ hat mehr als { $max } Einträge
+language-error-name = { $file }: Der Name fehlt oder wird schon von einer anderen Sprache verwendet
+language-error-size = { $file } ist größer als { $max } KB
+language-error-read = { $file } konnte nicht gelesen werden: { $reason }
+language-error-encoding = { $file } ist kein UTF-8-Text
+language-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Sprachdateien werden gelesen
+language-error-skipped = { $error }. Diese Datei wurde nicht geladen; andere Sprachen funktionieren weiterhin. Korrigiere sie und speichere erneut.

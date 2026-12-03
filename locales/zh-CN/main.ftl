@@ -362,7 +362,7 @@ edit-add-cursor-above = 在上方添加光标
 edit-add-cursor-below = 在下方添加光标
 view-word-wrap = 自动换行
 view-check-spelling = 检查拼写
-menu-spelling = 拼写
+menu-go-to = 转到
 edit-next-spelling-error = 下一个拼写错误
 edit-prev-spelling-error = 上一个拼写错误
 spell-no-suggestions = 没有建议
@@ -381,6 +381,8 @@ status-wrap-on = 长行现在会按窗口宽度自动换行。
 status-wrap-off = 长行不再自动换行。
 settings-word-wrap = 长行自动换行
 settings-minimap = 显示小地图
+settings-suggest-words = 输入代码时建议单词
+settings-suggest-words-detail = 输入三个字母后，显示已打开标签页中匹配的单词和语言的关键字。在 Markdown 和纯文本中，请使用“编辑”菜单中的“补全单词”。
 edit-go-to-line = 转到行…
 edit-go-to-heading = 转到标题…
 goto-line-hint = 行 或 行:列
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] 已存储 { $count } 个文件。
     }
 edit-toggle-comment = 切换行注释
+edit-complete-word = 补全单词
 menu-bookmarks = 书签
 edit-toggle-bookmark = 切换书签
 edit-next-bookmark = 下一个书签
@@ -487,6 +490,11 @@ md-heading-removed = 已移除标题。
 edit-indent = 缩进行
 edit-outdent = 减少行缩进
 comment-unsupported = 此文件类型不支持行注释。
+completion-list = 建议
+completion-count = { $count ->
+   *[other] { $count } 个建议
+    }
+completion-none = 没有建议
 tab-close-others = 关闭其他标签页
 tab-close-all = 关闭所有标签页
 file-copy-path = 复制文件路径
@@ -735,3 +743,18 @@ sidebar-failed = 无法读取此文件夹：{ $reason }
 sidebar-open = 打开
 sidebar-open-other-pane = 在另一窗格中打开
 goto-anything-no-folder = 保存文件或打开文件夹以列出其中的文件。
+
+language-open-folder = 打开语言定义文件夹
+language-folder-failed = 无法打开语言定义文件夹：{ $reason }
+language-loaded = 已加载语言“{ $name }”。
+language-error-line = { $file }，第 { $line } 行：{ $reason }
+language-error-format = 应为“键 = 值”
+language-error-key = 未知的键“{ $key }”
+language-error-value = “{ $key }”的值不允许
+language-error-limit = “{ $key }”的条目超过 { $max } 个
+language-error-name = { $file }：缺少名称，或名称已被其他语言使用
+language-error-size = { $file } 大于 { $max } KB
+language-error-read = 无法读取 { $file }：{ $reason }
+language-error-encoding = { $file } 不是 UTF-8 文本
+language-error-too-many = 未读取 { $file }：只读取前 { $max } 个语言文件
+language-error-skipped = { $error }。此文件未加载；其他语言仍可正常使用。请修正后重新保存。

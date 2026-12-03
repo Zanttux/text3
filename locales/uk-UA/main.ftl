@@ -401,7 +401,7 @@ edit-add-cursor-above = Додати курсор вище
 edit-add-cursor-below = Додати курсор нижче
 view-word-wrap = Перенесення слів
 view-check-spelling = Перевіряти правопис
-menu-spelling = Правопис
+menu-go-to = Перехід
 edit-next-spelling-error = Наступна помилка
 edit-prev-spelling-error = Попередня помилка
 spell-no-suggestions = Немає варіантів
@@ -420,6 +420,8 @@ status-wrap-on = Довгі рядки тепер переносяться за 
 status-wrap-off = Довгі рядки більше не переносяться.
 settings-word-wrap = Переносити довгі рядки
 settings-minimap = Показувати мінікарту
+settings-suggest-words = Пропонувати слова під час введення коду
+settings-suggest-words-detail = Після трьох літер показує відповідні слова з відкритих вкладок і ключові слова мови. У Markdown і звичайному тексті використовуйте «Доповнити слово» в меню «Редагування».
 edit-go-to-line = Перейти до рядка…
 edit-go-to-heading = Перейти до заголовка…
 goto-line-hint = Рядок або рядок:стовпець
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Збережено { $count } файлу.
     }
 edit-toggle-comment = Закоментувати/розкоментувати рядки
+edit-complete-word = Доповнити слово
 menu-bookmarks = Закладки
 edit-toggle-bookmark = Перемкнути закладку
 edit-next-bookmark = Наступна закладка
@@ -541,6 +544,14 @@ md-heading-removed = Заголовок прибрано.
 edit-indent = Збільшити відступ рядків
 edit-outdent = Зменшити відступ рядків
 comment-unsupported = Цей тип файлів не підтримує рядкові коментарі.
+completion-list = Підказки
+completion-count = { $count ->
+    [one] { $count } підказка
+    [few] { $count } підказки
+    [many] { $count } підказок
+   *[other] { $count } підказки
+    }
+completion-none = Немає підказок
 tab-close-others = Закрити інші вкладки
 tab-close-all = Закрити всі вкладки
 file-copy-path = Копіювати шлях до файлу
@@ -814,3 +825,18 @@ sidebar-failed = Не вдалося прочитати теку: { $reason }
 sidebar-open = Відкрити
 sidebar-open-other-pane = Відкрити в іншій панелі
 goto-anything-no-folder = Збережіть файл або відкрийте теку, щоб побачити її файли.
+
+language-open-folder = Відкрити теку визначень мов
+language-folder-failed = Не вдалося відкрити теку визначень мов: { $reason }
+language-loaded = Мову «{ $name }» завантажено.
+language-error-line = { $file }, рядок { $line }: { $reason }
+language-error-format = очікується ключ = значення
+language-error-key = невідомий ключ «{ $key }»
+language-error-value = «{ $key }» має недопустиме значення
+language-error-limit = «{ $key }» має понад { $max } елементів
+language-error-name = { $file }: назва відсутня або вже використовується іншою мовою
+language-error-size = { $file } більший за { $max } КБ
+language-error-read = Не вдалося прочитати { $file }: { $reason }
+language-error-encoding = { $file } — не текст у UTF-8
+language-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів мов
+language-error-skipped = { $error }. Цей файл не завантажено; інші мови й далі працюють. Виправте його та збережіть знову.

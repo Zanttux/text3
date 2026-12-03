@@ -362,7 +362,7 @@ edit-add-cursor-above = 上にカーソルを追加
 edit-add-cursor-below = 下にカーソルを追加
 view-word-wrap = 折り返し
 view-check-spelling = スペルチェック
-menu-spelling = スペル
+menu-go-to = 移動
 edit-next-spelling-error = 次のスペルミス
 edit-prev-spelling-error = 前のスペルミス
 spell-no-suggestions = 候補はありません
@@ -381,6 +381,8 @@ status-wrap-on = 長い行をウィンドウの幅で折り返すようになり
 status-wrap-off = 長い行を折り返さなくなりました。
 settings-word-wrap = 長い行を折り返す
 settings-minimap = ミニマップを表示
+settings-suggest-words = コードの入力中に単語を候補表示
+settings-suggest-words-detail = 3 文字入力すると、開いているタブの一致する単語と言語のキーワードを表示します。Markdown とプレーンテキストでは、編集メニューの「単語を補完」を使います。
 edit-go-to-line = 行へ移動…
 edit-go-to-heading = 見出しへ移動…
 goto-line-hint = 行 または 行:列
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] { $count } 個のファイルを保存しました。
     }
 edit-toggle-comment = 行コメントの切り替え
+edit-complete-word = 単語を補完
 menu-bookmarks = ブックマーク
 edit-toggle-bookmark = ブックマークの切り替え
 edit-next-bookmark = 次のブックマーク
@@ -487,6 +490,11 @@ md-heading-removed = 見出しを解除しました。
 edit-indent = 行のインデント
 edit-outdent = 行のインデント解除
 comment-unsupported = このファイル形式には行コメントがありません。
+completion-list = 候補
+completion-count = { $count ->
+   *[other] { $count } 件の候補
+    }
+completion-none = 候補はありません
 tab-close-others = 他のタブを閉じる
 tab-close-all = すべてのタブを閉じる
 file-copy-path = ファイルパスをコピー
@@ -735,3 +743,18 @@ sidebar-failed = このフォルダを読み込めませんでした: { $reason 
 sidebar-open = 開く
 sidebar-open-other-pane = もう一方のペインで開く
 goto-anything-no-folder = ファイルを保存するか、フォルダを開くとファイルが一覧表示されます。
+
+language-open-folder = 言語定義フォルダを開く
+language-folder-failed = 言語定義フォルダを開けませんでした: { $reason }
+language-loaded = 言語「{ $name }」を読み込みました。
+language-error-line = { $file }、{ $line } 行目: { $reason }
+language-error-format = 「キー = 値」の形式が必要です
+language-error-key = 不明なキー「{ $key }」
+language-error-value = 「{ $key }」の値は使用できません
+language-error-limit = 「{ $key }」の項目が { $max } 個を超えています
+language-error-name = { $file }: 名前がないか、ほかの言語ですでに使われています
+language-error-size = { $file } が { $max } KB を超えています
+language-error-read = { $file } を読み込めませんでした: { $reason }
+language-error-encoding = { $file } は UTF-8 テキストではありません
+language-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個の言語ファイルだけです
+language-error-skipped = { $error }。このファイルは読み込まれませんでした。ほかの言語は引き続き使えます。修正して保存し直してください。

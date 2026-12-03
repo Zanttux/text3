@@ -375,7 +375,7 @@ edit-add-cursor-above = Lägg till markör ovanför
 edit-add-cursor-below = Lägg till markör nedanför
 view-word-wrap = Radbrytning
 view-check-spelling = Kontrollera stavning
-menu-spelling = Stavning
+menu-go-to = Gå till
 edit-next-spelling-error = Nästa stavfel
 edit-prev-spelling-error = Föregående stavfel
 spell-no-suggestions = Inga förslag
@@ -394,6 +394,8 @@ status-wrap-on = Långa rader bryts nu vid fönsterbredden.
 status-wrap-off = Långa rader bryts inte längre.
 settings-word-wrap = Bryt långa rader
 settings-minimap = Visa minikarta
+settings-suggest-words = Föreslå ord när du skriver kod
+settings-suggest-words-detail = Visar matchande ord från dina öppna flikar och språkets nyckelord efter tre bokstäver. I Markdown och vanlig text använder du Komplettera ord i menyn Redigera.
 edit-go-to-line = Gå till rad…
 edit-go-to-heading = Gå till rubrik…
 goto-line-hint = Rad eller rad:kolumn
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } filer har sparats.
     }
 edit-toggle-comment = Växla radkommentar
+edit-complete-word = Komplettera ord
 menu-bookmarks = Bokmärken
 edit-toggle-bookmark = Växla bokmärke
 edit-next-bookmark = Nästa bokmärke
@@ -505,6 +508,12 @@ md-heading-removed = Rubriken togs bort.
 edit-indent = Öka indrag för rader
 edit-outdent = Minska indrag för rader
 comment-unsupported = Den här filtypen har inga radkommentarer.
+completion-list = Förslag
+completion-count = { $count ->
+    [one] Ett förslag
+   *[other] { $count } förslag
+    }
+completion-none = Inga förslag
 tab-close-others = Stäng andra flikar
 tab-close-all = Stäng alla flikar
 file-copy-path = Kopiera filsökväg
@@ -762,3 +771,18 @@ sidebar-failed = Mappen kunde inte läsas: { $reason }
 sidebar-open = Öppna
 sidebar-open-other-pane = Öppna i den andra rutan
 goto-anything-no-folder = Spara filen eller öppna en mapp för att lista dess filer.
+
+language-open-folder = Öppna mappen med språkdefinitioner
+language-folder-failed = Mappen med språkdefinitioner kunde inte öppnas: { $reason }
+language-loaded = Språket ”{ $name }” har lästs in.
+language-error-line = { $file }, rad { $line }: { $reason }
+language-error-format = förväntade nyckel = värde
+language-error-key = okänd nyckel ”{ $key }”
+language-error-value = ”{ $key }” har ett värde som inte är tillåtet
+language-error-limit = ”{ $key }” har fler än { $max } poster
+language-error-name = { $file }: namnet saknas eller används redan av ett annat språk
+language-error-size = { $file } är större än { $max } kB
+language-error-read = { $file } kunde inte läsas: { $reason }
+language-error-encoding = { $file } är inte UTF-8-text
+language-error-too-many = { $file } lästes inte: bara de första { $max } språkfilerna läses
+language-error-skipped = { $error }. Filen lästes inte in; andra språk fungerar fortfarande. Rätta den och spara igen.

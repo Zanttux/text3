@@ -32,7 +32,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Range as TsRange, Tree};
 
 use crate::layers::{self, Ctx, Layer, whole_lines};
-use crate::{HighlightError, Highlighter, Lang, Span, folds};
+use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 
 /// When the region to highlight again exceeds this share of the document
 /// (1/n), the whole document is highlighted instead.
@@ -42,7 +42,7 @@ const FULL_FRACTION: usize = 2;
 /// spans and folds. Pass it back to [`Highlighter::analyze`] with the next
 /// snapshot to update it incrementally.
 pub struct Syntax {
-    lang: Lang,
+    lang: Language,
     text: String,
     /// The syntax trees; `None` for a language coloured by a lexer.
     top: Option<Layer>,
@@ -65,8 +65,21 @@ impl std::fmt::Debug for Syntax {
 }
 
 impl Syntax {
-    pub fn lang(&self) -> Lang {
-        self.lang
+    pub fn lang(&self) -> &Language {
+        &self.lang
+    }
+
+    /// The result of a lexer: no trees, everything (re)highlighted.
+    fn lexed(lang: Language, text: String, (spans, folds): (Vec<Span>, Vec<Range<usize>>)) -> Self {
+        Self {
+            lang,
+            rehighlighted: 0..text.len(),
+            text,
+            top: None,
+            spans,
+            folds,
+            incremental: false,
+        }
     }
 
     /// The analysed text.
@@ -286,7 +299,18 @@ impl Highlighter {
     /// is left untouched either way.
     pub fn analyze(
         &mut self,
-        lang: Lang,
+        lang: impl Into<Language>,
+        text: String,
+        prev: Option<&Syntax>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Syntax, HighlightError> {
+        self.analyze_language(lang.into(), text, prev, cancel)
+    }
+
+    /// [`Self::analyze`], not generic (one copy in the binary).
+    fn analyze_language(
+        &mut self,
+        lang: Language,
         text: String,
         prev: Option<&Syntax>,
         cancel: Option<&AtomicUsize>,
@@ -311,22 +335,21 @@ impl Highlighter {
         };
         let source = text.as_bytes();
         // Lexed languages have no tree to update: lex the whole text.
-        if let Some(spec) = lang.lexer() {
-            let (spans, folds) = crate::lexer::lex(spec, source, cancel)?;
-            return Ok(Syntax {
-                lang,
-                rehighlighted: 0..text.len(),
-                text,
-                top: None,
-                spans,
-                folds,
-                incremental: false,
-            });
+        let builtin = match &lang {
+            Language::Builtin(l) => *l,
+            Language::User(u) => {
+                let lexed = u.with_spec(|spec| crate::lexer::lex(spec, source, cancel))?;
+                return Ok(Syntax::lexed(lang, text, lexed));
+            }
+        };
+        if let Some(spec) = builtin.lexer() {
+            let lexed = crate::lexer::lex(spec, source, cancel)?;
+            return Ok(Syntax::lexed(lang, text, lexed));
         }
         let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
         else {
-            let (top, spans) = self.analyze_fresh(lang, source, cancel)?;
-            let folds = folds::collect(lang, top.tree.root_node(), source);
+            let (top, spans) = self.analyze_fresh(builtin, source, cancel)?;
+            let folds = folds::collect(builtin, top.tree.root_node(), source);
             return Ok(Syntax {
                 lang,
                 rehighlighted: 0..text.len(),
@@ -341,12 +364,12 @@ impl Highlighter {
             hl: self,
             source,
             cancel,
-            host_name: lang.name(),
+            host_name: builtin.name(),
             spots: Vec::new(),
         };
         ctx.update_top(&mut top, &edit)?;
         let spots = std::mem::take(&mut ctx.spots);
-        let folds = folds::collect(lang, top.tree.root_node(), source);
+        let folds = folds::collect(builtin, top.tree.root_node(), source);
         let mut region = edit.start_byte..edit.new_end_byte;
         for s in spots {
             region.start = region.start.min(s.start);

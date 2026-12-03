@@ -514,7 +514,7 @@ fn class_at(rope: &Rope, idx: usize) -> CharClass {
             CharClass::LineBreak
         }
         c if c.is_whitespace() => CharClass::Space,
-        c if c.is_alphanumeric() || c == '_' => CharClass::Word,
+        c if crate::words::is_word_char(c) => CharClass::Word,
         _ => CharClass::Punct,
     }
 }

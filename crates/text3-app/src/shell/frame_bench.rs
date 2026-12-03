@@ -83,11 +83,11 @@ impl Harness {
     /// builds the accessibility tree each frame, as when a screen reader
     /// (or the editor comparison's window lookup) is active.
     fn new(bytes: usize) -> Self {
-        Self::with("pagedown.txt", text(bytes), Settings::default())
+        Self::with_file("pagedown.txt", &text(bytes), Settings::default())
     }
 
-    /// The same with `contents` open as `name`, with these settings.
-    fn with(name: &str, contents: String, settings: Settings) -> Self {
+    /// The same with `contents` in a file called `name`.
+    fn with_file(name: &str, contents: &str, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(name);
         std::fs::write(&path, contents).unwrap();
@@ -317,7 +317,7 @@ fn long_line_frame_times() {
             word_wrap: false,
             ..Settings::default()
         };
-        let mut h = Harness::with("one-line.log", one, settings);
+        let mut h = Harness::with_file("one-line.log", &one, settings);
         assert_eq!(h.shell.editor().document().rope().len_lines(), 3);
         report(
             &format!("{mib} MB line, pointer move ui"),
@@ -327,6 +327,79 @@ fn long_line_frame_times() {
             &format!("{mib} MB line, Page Down ui"),
             (0..50).map(|_| h.key(Key::PageDown).ui).collect(),
         );
+    }
+}
+
+/// Block `n` of the generated Rust file, as `rust_block` in
+/// `scripts/bench/workloads.py` (type-4mb-rs).
+fn rust_block(n: usize) -> String {
+    format!(
+        "/// Handles request {n}.\n\
+         pub fn handle_request_{n}(config: &Config, value_{v}: u32) -> Result<(), Error> {{\n\
+         \x20   let timeout_{t} = config.timeout_ms * {m};\n\
+         \x20   request_handler.process(value_{v}, timeout_{t})?;\n\
+         \x20   Ok(())\n}}\n\n",
+        v = n % 5000,
+        t = n % 3000,
+        m = n % 977
+    )
+}
+
+/// What type-4mb-rs types.
+const RUST_TEXT: &str = "request_handler.process(value_42, timeout_17)?;\n    let config = ";
+
+/// Typing words into 4 MB of Rust in the middle (#465 G2): per-frame `ui`
+/// with word completion on (its index built first, the list opening and
+/// narrowing) and off (`suggest_words=false`). Run with `--release
+/// --ignored --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn typing_with_word_list_frame_times() {
+    let mut code = String::new();
+    for n in 0.. {
+        let b = rust_block(n);
+        if code.len() + b.len() > 4 << 20 {
+            break;
+        }
+        code.push_str(&b);
+    }
+    for on in [true, false] {
+        let settings = Settings {
+            suggest_words: on,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("big.rs", &code, settings);
+        let mid = h.shell.editor().document().len_chars() / 2;
+        h.shell
+            .editor_mut()
+            .execute(text3_app::Command::PlaceCaret {
+                at: mid,
+                extend: false,
+            });
+        h.shell.focus_active();
+        if on {
+            h.shell.index_words_now();
+            let t0 = Instant::now();
+            while !h.shell.words_ready() {
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                h.frame(Vec::new());
+            }
+            println!("index ready after {:?}", t0.elapsed());
+        }
+        h.settle();
+        let mut open = 0;
+        let ui: Vec<f64> = RUST_TEXT
+            .chars()
+            .cycle()
+            .take(200)
+            .map(|c| {
+                let t = h.frame(vec![Event::Text(c.to_string())]).ui;
+                open += usize::from(h.shell.words_list_open(&h.ctx));
+                t
+            })
+            .collect();
+        println!("suggest_words={on}: list open in {open} of 200 frames");
+        report(&format!("typing words ui (suggest_words={on})"), ui);
     }
 }
 
