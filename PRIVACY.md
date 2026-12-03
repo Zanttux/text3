@@ -9,7 +9,8 @@ Store version.
 Nothing. Text³ has no advertising, analytics, telemetry or accounts, and
 it does not create or send crash reports. Your files stay on your
 computer. Remote Markdown resources are never loaded (images from the web
-are shown as a note; local images only from the document's folder), and
+are shown as a note; local images from the document's folder, or from another folder after you
+allow it), and
 nothing in a document is run. Links you click open in your browser only
 after you confirm.
 
@@ -54,7 +55,7 @@ history folders are readable only by your user account.
 | Windows download | `%APPDATA%\text3` | `%LOCALAPPDATA%\text3` |
 | macOS download | `~/Library/Application Support/text3` | same folder |
 | Linux | `$XDG_CONFIG_HOME/text3` (usually `~/.config/text3`) | `$XDG_DATA_HOME/text3` (usually `~/.local/share/text3`) |
-| Portable copy | `data\settings` next to the program | `data` next to the program |
+| Portable copy | `data/settings` (`data\settings` on Windows) next to the program | `data` next to the program |
 | Microsoft Store | `%LOCALAPPDATA%\Packages\<package>\LocalState\settings` | that `LocalState` folder |
 | Mac App Store | `~/Library/Containers/io.github.zanttux.text3/Data/Library/Application Support/text3` | same folder |
 
@@ -64,8 +65,8 @@ folder).
 
 ## Removing it
 
-Uninstalling the Microsoft Store version removes its `LocalState` folder
-with everything in it. The other builds leave your data when the app is
+Uninstalling the Microsoft Store version removes all of its data (its
+folder under `%LOCALAPPDATA%\Packages`). The other builds leave your data when the app is
 removed: delete the folders above yourself (for the Mac App Store
 version, its folder under `~/Library/Containers`). A portable copy keeps
 everything in its own folder.
@@ -78,6 +79,6 @@ recent files, crash recovery, session and local history) into its own
 folders, without overwriting anything already there, and leaves the
 earlier folders unchanged. Nothing is sent anywhere; delete the old
 folders yourself once you no longer need the earlier version. Portable
-copies and the Mac App Store version skip this.
+copies and the store versions skip this.
 
 GitHub and sponsor platforms have their own privacy policies.
