@@ -1963,7 +1963,11 @@ impl Shell {
                         // fill, as wide as the longest translated name
                         // (#361); a longer one wraps.
                         ui.spacing_mut().button_padding.x = 8.0;
-                        let w = settings_list_width(ui, SECTIONS.iter().map(|(_, id)| l(id)));
+                        let w = settings_list_width(
+                            ui,
+                            SECTIONS.iter().map(|(_, id)| l(id)),
+                            ui.available_width(),
+                        );
                         ui.set_width(w);
                         ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                             n.set_role(egui::accesskit::Role::TabList);
@@ -2062,7 +2066,10 @@ impl Shell {
                             n.set_label(section);
                         });
                         ui.set_min_height(ui.available_height());
-                        ui.set_min_width(440.0);
+                        // 440 px, or what a narrow main window leaves
+                        // (#445): the page wraps and scrolls instead of
+                        // pushing Settings past the window's edges.
+                        ui.set_min_width(ui.available_width().min(440.0));
                         match *tab {
                             SettingsTab::General => {
                                 // A long page scrolls; the window keeps its
@@ -2406,7 +2413,8 @@ impl Shell {
                                 });
                             }
                             SettingsTab::Shortcuts => {
-                                ui.horizontal(|ui| {
+                                // Wraps in a narrow main window (#445).
+                                ui.horizontal_wrapped(|ui| {
                                     ui.label(l("settings-keymap-preset"));
                                     use text3_app::keymap::Preset;
                                     for (p, id) in [
@@ -10966,8 +10974,11 @@ mod floating_tests {
 }
 
 /// The width of the Settings section list (#361): the widest name plus
-/// the 8 px padding on both sides, between 140 and 200 px.
-fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f32 {
+/// the 8 px padding on both sides, between 140 and 200 px. In a narrow
+/// main window, where `room` (the window's body) leaves the page less
+/// than 440 px, the list gives way down to 140 px and its names wrap
+/// (#445).
+fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>, room: f32) -> f32 {
     let widest = names
         .map(|n| {
             egui::WidgetText::from(n)
@@ -10981,7 +10992,11 @@ fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>) -> f3
                 .x
         })
         .fold(0.0, f32::max);
-    (widest + 2.0 * 8.0).clamp(140.0, 200.0)
+    // The separator's 6 px and the spacing on both sides of it.
+    let separator = ui.spacing().item_spacing.x * 2.0 + 6.0;
+    (widest + 2.0 * 8.0)
+        .clamp(140.0, 200.0)
+        .min((room - 440.0 - separator).max(140.0))
 }
 
 /// A shortcut table row: the command, its name and its formatted keys.
@@ -11102,16 +11117,18 @@ fn reveal(r: &egui::Response) {
 }
 
 /// A settings page (#390): it scrolls when it is longer than the window,
-/// which keeps its size. The floating scroll bar's thin handle stays
-/// visible while the page overflows, so the rows below are not hidden
-/// without a cue; a page that fits shows no bar. The text keeps clear of
-/// the handle, always, so nothing reflows when it appears, and the last
-/// row keeps one row gap from the bottom.
+/// which keeps its size, and sideways only when a narrow main window
+/// leaves less room than a row needs even wrapped (#445). The floating
+/// scroll bar's thin handle stays visible while the page overflows, so
+/// the rows below are not hidden without a cue; a page that fits shows
+/// no bar. The text keeps clear of the handle, always, so nothing
+/// reflows when it appears, and the last row keeps one row gap from the
+/// bottom.
 fn settings_page(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
     ui.scope(|ui| {
         let scroll = &mut ui.spacing_mut().scroll;
         scroll.dormant_handle_opacity = scroll.active_handle_opacity;
-        egui::ScrollArea::vertical()
+        egui::ScrollArea::both()
             .id_salt(id)
             .content_margin(egui::Margin {
                 right: 8,
@@ -12003,6 +12020,86 @@ mod settings_tests {
         assert!(normal > 0.0 && large <= normal + 0.5, "{large} > {normal}");
     }
 
+    /// Settings stays inside a narrow main window (#445): at 560 × 400 pt
+    /// and at the smallest main window, on every page in English and in
+    /// Greek (the widest section list), the window is inside the screen.
+    /// At 560 pt nothing on a page runs past the window either: the
+    /// section list gives way, names and rows wrap, drop-downs narrow and
+    /// long pages scroll; only the smallest window scrolls sideways.
+    #[test]
+    fn settings_fits_a_narrow_main_window() {
+        use egui::accesskit::Role;
+        let mut wrong = Vec::new();
+        for size in [
+            egui::vec2(560.0, 400.0),
+            egui::Vec2::from(text3_app::screenfit::MIN_INNER),
+        ] {
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+            for locale in ["en-US", "el-GR"] {
+                for tab in [
+                    SettingsTab::General,
+                    SettingsTab::Editor,
+                    SettingsTab::Appearance,
+                    SettingsTab::Shortcuts,
+                ] {
+                    let ctx = egui::Context::default();
+                    ctx.enable_accesskit();
+                    let mut shell = localized_shell(locale);
+                    shell.settings_open = true;
+                    shell.settings_tab = tab;
+                    shell.font_families = Some(text3_app::fonts::FontList {
+                        recommended: vec!["Menlo".into()],
+                        others: Vec::new(),
+                    });
+                    let mut update = None;
+                    for _ in 0..4 {
+                        let input = egui::RawInput {
+                            screen_rect: Some(screen),
+                            ..Default::default()
+                        };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            let ctx = ui.ctx().clone();
+                            shell.settings_window(&ctx);
+                        });
+                        out.textures_delta.clear();
+                        update = out.platform_output.accesskit_update;
+                    }
+                    let update = update.unwrap();
+                    let window = update
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::Window)
+                        .find_map(|(_, n)| n.bounds())
+                        .expect("the Settings window");
+                    let inside = |b: egui::accesskit::Rect| {
+                        b.x0 >= -0.5
+                            && b.y0 >= -0.5
+                            && b.x1 <= f64::from(size.x) + 0.5
+                            && b.y1 <= f64::from(size.y) + 0.5
+                    };
+                    if !inside(window) {
+                        wrong.push(format!("{size:?} {locale} {tab:?}: window {window:?}"));
+                    }
+                    let right = update
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| !matches!(n.role(), Role::Window | Role::Splitter))
+                        .filter_map(|(_, n)| n.bounds())
+                        .map(|b| b.x1)
+                        .fold(0.0, f64::max);
+                    // At 560 pt every page fits without sideways
+                    // scrolling: nothing runs past the window.
+                    if size.x >= 560.0 && right > window.x1 + 0.5 {
+                        wrong.push(format!(
+                            "{size:?} {locale} {tab:?}: content to {right}, window {window:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "outside: {wrong:#?}");
+    }
+
     /// "Match system" follows the system's contrast setting (#190, #246).
     #[test]
     fn match_system_follows_system_contrast() {
@@ -12291,9 +12388,18 @@ fn grouped_picker<V: PartialEq + Clone>(
             }
             i.consume_key(egui::Modifiers::NONE, egui::Key::Enter)
         });
+    // 240 px, or the rest of the row in a narrow main window (#445), where
+    // a long name is cut with "…" (its whole name is the value read out);
+    // the full width in a grid's sizing pass, which offers only a guess.
+    let width = if ui.is_sizing_pass() {
+        240.0
+    } else {
+        ui.available_width().clamp(120.0, 240.0)
+    };
     let r = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(current)
-        .width(240.0)
+        .width(width)
+        .truncate()
         .height(320.0)
         .show_ui(ui, |ui| {
             let opened = !pick.open;

@@ -14,32 +14,40 @@ pub struct Size {
     pub width: f32,
     pub height: Option<f32>,
     pub resizable: bool,
+    /// The narrowest a person can drag it, or what the main window
+    /// leaves when that is less (#445).
+    pub min_width: Option<f32>,
 }
 
 pub const SETTINGS: Size = Size {
     width: 680.0,
     height: Some(480.0),
     resizable: true,
+    min_width: Some(480.0),
 };
 pub const INSPECTOR: Size = Size {
     width: 640.0,
     height: None,
     resizable: true,
+    min_width: None,
 };
 pub const ENCODING: Size = Size {
     width: 520.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 pub const ABOUT: Size = Size {
     width: 380.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 pub const NOTICE: Size = Size {
     width: 460.0,
     height: None,
     resizable: false,
+    min_width: None,
 };
 
 /// What happened to the window this frame.
@@ -83,6 +91,11 @@ pub fn window<R>(
         .frame(egui::Frame::window(&ctx.global_style()).inner_margin(12));
     if let Some(h) = size.height {
         w = w.default_height(h);
+    }
+    // egui keeps the window's size within the main window; a minimum
+    // larger than that would push it past the edges again (#445).
+    if let Some(m) = size.min_width {
+        w = w.min_width(m.min(ctx.content_rect().width()));
     }
     let r = w.show(ctx, |ui| {
         let label = title.to_owned();
