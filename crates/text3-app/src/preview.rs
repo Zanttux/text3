@@ -1035,12 +1035,13 @@ impl TaskBox {
         st: &Style<'_>,
     ) {
         let r = ui.interact(self.rect(ui, column, None), id, Sense::hover());
-        let mut name = item_text(item);
-        if name.is_empty() {
-            name = (st.untranslated)("a11y-task-empty");
-        }
+        // Named only when a screen reader asks (AccessKit on).
         r.widget_info(|| {
-            egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, &name)
+            let mut name = item_text(item);
+            if name.is_empty() {
+                name = (st.untranslated)("a11y-task-empty");
+            }
+            egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, name)
         });
         ui.ctx().accesskit_node_builder(id, |n| n.set_read_only());
     }
@@ -1088,6 +1089,8 @@ fn task_box_side(icon_width: f32, size: f32, ppp: f32) -> f32 {
 /// A list item's own plain text (as `block_text` reads it, nested lists
 /// left out), naming its task box for a screen reader.
 fn item_text(item: &text3_markdown::Item) -> String {
+    #[cfg(test)]
+    tests::ITEM_NAMES.with(|n| n.set(n.get() + 1));
     let mut out = String::new();
     for b in &item.blocks {
         if matches!(b.kind, BlockKind::List { .. }) {
@@ -1122,7 +1125,9 @@ fn text(
     };
     if links.is_empty() {
         // Laid out as `Label` does here (a block or a table cell), so the
-        // galley and its first line are known.
+        // galley and its first line are known. `Label` lays out text in a
+        // wrapping row differently; the preview has none around text.
+        debug_assert!(!ui.layout().main_wrap(), "text in a wrapping row");
         let mut job = job;
         job.halign = ui.layout().horizontal_placement();
         job.justify = ui.layout().horizontal_justify();
@@ -3797,15 +3802,16 @@ mod tests {
     /// Lay out `md` as the preview does at text `size` in a pane `width`
     /// wide (accessibility on) and return the frame's output.
     fn preview_frame(md: &str, size: f32, width: f32) -> egui::FullOutput {
-        preview_frame_with(md, size, width, None)
+        preview_frame_with(md, size, width, None, true)
     }
 
-    /// [`preview_frame`] with other fonts.
+    /// [`preview_frame`] with other fonts, or accessibility off.
     fn preview_frame_with(
         md: &str,
         size: f32,
         width: f32,
         fonts: Option<egui::FontDefinitions>,
+        accesskit: bool,
     ) -> egui::FullOutput {
         let blocks = text3_markdown::parse(md);
         let untranslated = |s: &str| s.to_owned();
@@ -3820,7 +3826,9 @@ mod tests {
             generation: 0,
         };
         let ctx = egui::Context::default();
-        ctx.enable_accesskit();
+        if accesskit {
+            ctx.enable_accesskit();
+        }
         if let Some(fonts) = fonts {
             ctx.set_fonts(fonts);
         }
@@ -3948,6 +3956,9 @@ mod tests {
         /// How many lists measured their task boxes (#460).
         pub(super) static TASK_BOX_MEASURES: std::cell::Cell<usize> =
             const { std::cell::Cell::new(0) };
+        /// How many task box names were built (#460).
+        pub(super) static ITEM_NAMES: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
     }
 
     /// #460: an item whose first line is taller than body text (here
@@ -3980,7 +3991,7 @@ mod tests {
             ("- [x] [`docs`](https://example.org) linked\n", "docs"),
             ("- [ ] Plain first line  \n`code` on the second\n", "Plain"),
         ] {
-            let out = preview_frame_with(md, 24.0, 400.0, Some(fonts.clone()));
+            let out = preview_frame_with(md, 24.0, 400.0, Some(fonts.clone()), true);
             let boxes = task_boxes(&out);
             assert_eq!(boxes.len(), 1, "{md}: {boxes:?}");
             let (pos, _, first, _) = text_shapes(&out)
@@ -4023,7 +4034,8 @@ mod tests {
     }
 
     /// #460: a list measures its task boxes once, however many items it
-    /// has; a list without task items does not measure them.
+    /// has; a list without task items does not measure them; their names
+    /// are built only for a screen reader (AccessKit on).
     #[test]
     fn task_boxes_are_measured_once_per_list() {
         let count = |md: &str| {
@@ -4034,9 +4046,17 @@ mod tests {
         assert_eq!(count(TASKS), 2, "the list and its nested list");
         assert_eq!(count("- [ ] a\n- [x] b\n- [ ] c\n- [x] d\n"), 1);
         assert_eq!(count("- a\n- b\n\n1. c\n2. d\n"), 0);
+        let names = |accesskit: bool| {
+            ITEM_NAMES.with(|n| n.set(0));
+            preview_frame_with(TASKS, 15.0, 260.0, None, accesskit);
+            ITEM_NAMES.with(|n| n.get())
+        };
+        assert_eq!(names(false), 0);
+        assert!(names(true) >= 3);
     }
 
-    /// #460: a task item without text still has a named check box node.
+    /// #460: a task item without text still has a named check box node,
+    /// in every locale.
     #[test]
     fn an_empty_task_item_has_a_named_box() {
         use egui::accesskit::Role;
@@ -4052,6 +4072,15 @@ mod tests {
             .collect();
         names.sort();
         assert_eq!(names, ["Done", "a11y-task-empty"]);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).expect("locales") {
+            let path = entry.expect("entry").path().join("main.ftl");
+            let ftl = std::fs::read_to_string(&path).expect("main.ftl");
+            assert!(ftl.contains("\na11y-task-empty = "), "{path:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 26);
     }
 
     /// #453: one read-only check box node per task item, named by the
@@ -4394,7 +4423,6 @@ mod tests {
                 "preview-mermaid-unsupported-type",
                 "preview-mermaid-unsupported-syntax",
                 "preview-mermaid-too-large",
-                "a11y-task-empty",
             ] {
                 assert!(ftl.contains(&format!("\n{id} = ")), "{id} in {path:?}");
             }
