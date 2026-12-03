@@ -822,6 +822,19 @@ impl EditorView {
             let (_, rect) = ui.allocate_space(size);
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let response = response.on_hover_cursor(CursorIcon::Text);
+            // A press or click on the suggestion list (drawn above the
+            // text) is not "elsewhere": the editor keeps its focus, so the
+            // list is still there when the click lands on a row.
+            let on_list = self.words.is_some()
+                && self.words_rect.is_some_and(|r| {
+                    ui.input(|i| {
+                        (i.pointer.any_pressed() || i.pointer.any_released())
+                            && i.pointer.interact_pos().is_some_and(|p| r.contains(p))
+                    })
+                });
+            if on_list && !response.has_focus() {
+                response.request_focus();
+            }
             // The caret shows focus here: no ring (#438).
             crate::theme::focus_ring_at(ui.ctx(), id, crate::theme::RingAt::None);
             response.widget_info(|| {
@@ -1147,18 +1160,33 @@ impl EditorView {
                     if self.preedit.is_empty()
                         && let Some(list) = &mut self.words
                     {
-                        match list.key(&event) {
+                        let mut key = list.key(&event);
+                        // An earlier event of this frame changed the text
+                        // or moved the caret: the list no longer fits, and
+                        // the key does what it does without a list.
+                        if key == ListKey::Accept && !list.fits(editor) {
+                            key = ListKey::Close;
+                        }
+                        match key {
                             ListKey::Pass => {}
-                            ListKey::Close => close_words = true,
+                            ListKey::Close => {
+                                close_words = true;
+                                self.words = None;
+                            }
                             used => {
-                                ui.input_mut(|i| i.events.retain(|e| e != &event));
+                                // Only this key press, not a repeat of it
+                                // later in the frame.
+                                ui.input_mut(|i| {
+                                    if let Some(at) = i.events.iter().position(|e| e == &event) {
+                                        i.events.remove(at);
+                                    }
+                                });
                                 match used {
                                     ListKey::Accept => {
                                         if let Some(word) = list.selected_word().map(str::to_owned)
                                         {
                                             let prefix = list.prefix.clone();
-                                            editor.complete_word(&prefix, &word);
-                                            changed = true;
+                                            changed |= editor.complete_word(&prefix, &word);
                                             moved_by_keyboard = true;
                                             self.goal_x = None;
                                         }
@@ -1185,6 +1213,7 @@ impl EditorView {
                         Some(Typed::Other) => {
                             typed = Some(Typed::Other);
                             close_words = true;
+                            self.words = None;
                         }
                         None => {}
                     }
@@ -1734,7 +1763,9 @@ impl EditorView {
                     palette,
                 );
                 self.words_rect = Some(r);
-                if let Some(word) = clicked.and_then(|i| list.items.get(i).cloned()) {
+                if let Some(word) = clicked.and_then(|i| list.items.get(i).cloned())
+                    && list.fits(editor)
+                {
                     clicked_word = Some((list.prefix.clone(), word));
                 }
             }
@@ -1821,8 +1852,7 @@ impl EditorView {
             if let Some((prefix, word)) = clicked_word {
                 self.words = None;
                 self.words_announce.clear();
-                editor.complete_word(&prefix, &word);
-                changed = true;
+                changed |= editor.complete_word(&prefix, &word);
                 response.request_focus();
                 ui.ctx().request_repaint();
             }
@@ -1877,7 +1907,31 @@ impl EditorView {
                             && prefix.chars().count() >= min
                     })
                     .map(|(start, prefix)| {
-                        let items = src.lookup(&prefix, list.on_demand);
+                        // A longer word on demand: prefix matches looked
+                        // up again, fuzzy ones narrowed from the list (no
+                        // new scan of every word per keystroke).
+                        let narrow = list.on_demand
+                            && f.typed == Some(Typed::Word)
+                            && prefix.starts_with(&list.prefix);
+                        let items = if narrow {
+                            let mut items = src.lookup(&prefix, false);
+                            let n = prefix.chars().count();
+                            let more: Vec<String> = list
+                                .items
+                                .iter()
+                                .filter(|w| {
+                                    w.chars().count() > n
+                                        && !items.contains(w)
+                                        && text3_app::fuzzy::matches(&prefix, w)
+                                })
+                                .cloned()
+                                .collect();
+                            items.extend(more);
+                            items.truncate(text3_app::completion::MAX_ITEMS);
+                            items
+                        } else {
+                            src.lookup(&prefix, list.on_demand)
+                        };
                         (start, prefix, items)
                     })
                     .filter(|(_, _, items)| !items.is_empty());
@@ -1922,8 +1976,7 @@ impl EditorView {
             self.words = None;
             match found {
                 Some((_, prefix)) if items.len() == 1 => {
-                    editor.complete_word(&prefix, &items[0]);
-                    changed = true;
+                    changed |= editor.complete_word(&prefix, &items[0]);
                 }
                 Some((start, prefix)) if items.len() > 1 => {
                     self.words_opened = Some(items.len());
@@ -3358,6 +3411,44 @@ mod tests {
         assert_eq!(p.editor.selections().len(), 2);
         p.frame(vec![key_event(Key::Escape, NONE)]);
         assert_eq!(p.editor.selections().len(), 1);
+    }
+
+    /// Keys in the same frame as the edit before them (#476 review): the
+    /// list made for the old word never accepts into the new text; the
+    /// key does what it does without a list.
+    #[test]
+    fn a_list_made_for_an_earlier_word_never_accepts() {
+        // Backspace and Tab together: Tab indents, nothing is replaced.
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        assert!(open(&p));
+        p.frame(vec![
+            key_event(Key::Backspace, NONE),
+            key_event(Key::Tab, NONE),
+        ]);
+        assert_eq!(p.editor.document().text(), "x con    ");
+        // The case-changing path (it used to replace the space).
+        let mut p = words_probe("x ", "Config Configure", true);
+        p.frame(vec![text("conf")]);
+        assert!(open(&p));
+        p.frame(vec![
+            key_event(Key::Backspace, NONE),
+            key_event(Key::Tab, NONE),
+        ]);
+        assert_eq!(p.editor.document().text(), "x con    ");
+        // Typing then Tab, and a caret move then Return after Down.
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        p.frame(vec![text("i"), key_event(Key::Tab, NONE)]);
+        assert_eq!(p.editor.document().text(), "x confi    ");
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        p.frame(vec![key_event(Key::ArrowDown, NONE)]);
+        p.frame(vec![
+            key_event(Key::ArrowLeft, NONE),
+            key_event(Key::Enter, NONE),
+        ]);
+        assert_eq!(p.editor.document().text(), "x con\nf");
     }
 
     #[test]

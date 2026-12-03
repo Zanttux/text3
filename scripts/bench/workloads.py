@@ -353,6 +353,16 @@ def check(results, budgets):
             if not least:
                 print(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
                 over.append(f"{name}: {moved} {least} (no input reached the editor)")
+        # Typing words (type-4mb-rs): the suggestion list must really be
+        # open in a good part of the frames, or the run measured no list.
+        env = results["workloads"][name].get("env", {})
+        if env.get("TEXT"):
+            steps = int(env.get("STEPS", "200"))
+            v = got.get("list_open_steps")
+            least = v.get("min") if isinstance(v, dict) else None
+            if least is None or least < 0.4 * steps:
+                print(f"  OVER {name:13} {'list_open_steps':24} {least}  (want >= 40 % of {steps})")
+                over.append(f"{name}: list_open_steps {least} < 40 % of {steps}")
         for metric, limit in limits.items():
             if metric.startswith("_"):
                 continue

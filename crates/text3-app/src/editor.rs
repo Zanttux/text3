@@ -769,27 +769,36 @@ impl Editor {
     /// undoable edit; text after the carets stays. A macro records the
     /// inserted text (the rest of the word, or Delete Word Backward and
     /// the word when the case changes), so replaying needs no list.
-    pub fn complete_word(&mut self, prefix: &str, word: &str) {
-        if let Some(rest) = word.strip_prefix(prefix) {
-            if !rest.is_empty() {
-                self.execute(Command::Insert(rest.to_owned()));
-            }
-            return;
-        }
+    /// Nothing changes, and `false` is returned, unless every caret has
+    /// exactly `prefix` before it with nothing selected.
+    pub fn complete_word(&mut self, prefix: &str, word: &str) -> bool {
         let n = prefix.chars().count();
+        let rope = self.doc.rope();
+        let fits = n > 0
+            && self.sels.iter().all(|s| {
+                s.is_empty()
+                    && s.head >= n
+                    && rope.slice(s.head - n..s.head) == prefix
+                    && text3_core::words::start_before(rope, s.head, n) == Some(s.head - n)
+            });
+        if !fits {
+            return false;
+        }
+        if let Some(rest) = word.strip_prefix(prefix) {
+            if rest.is_empty() {
+                return false;
+            }
+            self.execute(Command::Insert(rest.to_owned()));
+            return true;
+        }
         let primary = self.sels.primary();
         let mut pairs: Vec<(usize, usize)> = self
             .sels
             .iter()
             .filter(|s| **s != primary)
-            .map(|s| (s.head.saturating_sub(n), s.head))
+            .map(|s| (s.head - n, s.head))
             .collect();
-        pairs.push((primary.head.saturating_sub(n), primary.head));
-        debug_assert!(
-            pairs
-                .iter()
-                .all(|&(a, b)| self.doc.rope().slice(a..b) == prefix)
-        );
+        pairs.push((primary.head - n, primary.head));
         let rec = self.macro_rec.take();
         self.execute(Command::SetSelections(pairs));
         self.execute(Command::Insert(word.to_owned()));
@@ -798,6 +807,7 @@ impl Editor {
             r.push(Command::DeleteWordBackward);
             r.push(Command::Insert(word.to_owned()));
         }
+        true
     }
 
     /// Insert `texts[k]` at the k-th selection in document order, replacing
@@ -1365,6 +1375,17 @@ mod tests {
         other.execute(Command::Insert("conf".into()));
         other.play(&m);
         assert_eq!(other.document().text(), "Config");
+        // Not the word before the caret (stale list): no edit at all.
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("x conf".into()));
+        assert!(!ed.complete_word("cof", "Config"));
+        assert!(!ed.complete_word("onf", "Config"), "a longer word");
+        ed.execute(Command::Insert(" ".into()));
+        assert!(
+            !ed.complete_word("conf", "Config"),
+            "a space before the caret"
+        );
+        assert_eq!(ed.document().text(), "x conf ");
     }
 
     #[test]

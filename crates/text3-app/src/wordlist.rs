@@ -116,6 +116,15 @@ impl WordList {
         self.scroll_to = Some(0);
     }
 
+    /// Whether the list still fits the text: the same word before the
+    /// same caret as when it was last made (no edit since).
+    pub fn fits(&self, editor: &Editor) -> bool {
+        editor.document().revision() == self.revision
+            && editor.selections().primary().head == self.head
+            && typed_word(editor)
+                .is_some_and(|(start, prefix)| start == self.start && prefix == self.prefix)
+    }
+
     /// Up/Down wrap, Page Up/Down move a page, Tab accepts, Return accepts
     /// only on demand or after Up/Down (#465 G1 finding 2), Esc closes.
     pub fn key(&mut self, event: &Event) -> ListKey {
@@ -307,7 +316,9 @@ pub fn show(
                     for i in rows {
                         let (rect, _) = ui.allocate_exact_size(vec2(w, row_h), Sense::hover());
                         let rid = row_id(editor, i);
-                        let r = ui.interact(rect, rid, Sense::CLICK);
+                        // Hover only: the row never takes the pointer or
+                        // focus from the editor; a click over it accepts.
+                        let r = ui.interact(rect, rid, Sense::hover());
                         let selected = i == list.selected;
                         if selected {
                             ui.painter().rect_filled(rect, 0.0, palette.selection());
@@ -328,8 +339,14 @@ pub fn show(
                             node.set_selected(selected);
                             node.set_position_in_set(i + 1);
                             node.set_size_of_set(n);
+                            node.set_bounds(egui::accesskit::Rect {
+                                x0: rect.min.x.into(),
+                                y0: rect.min.y.into(),
+                                x1: rect.max.x.into(),
+                                y1: rect.max.y.into(),
+                            });
                         });
-                        if r.clicked() {
+                        if r.contains_pointer() && ui.input(|i| i.pointer.primary_clicked()) {
                             clicked = Some(i);
                         }
                     }

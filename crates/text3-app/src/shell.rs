@@ -11791,11 +11791,9 @@ mod settings_tests {
         out.platform_output.accesskit_update.unwrap()
     }
 
-    /// The explanation under a setting is visible and is the check box's
-    /// accessible description (#190).
     /// Settings › Editor › "Suggest words while typing in code" (#465):
     /// a check box after Show minimap, on by default, its detail as its
-    /// description; unticking it is saved.
+    /// description.
     #[test]
     fn suggest_words_check_box_is_on_and_described() {
         let ctx = egui::Context::default();
@@ -11823,6 +11821,8 @@ mod settings_tests {
         assert!(b.y0 > m.y0, "after Show minimap");
     }
 
+    /// The explanation under a setting is visible and is the check box's
+    /// accessible description (#190).
     #[test]
     fn setting_details_are_shown_and_described() {
         let ctx = egui::Context::default();

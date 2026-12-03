@@ -47,8 +47,8 @@
       "peak_rss_mib": 820
     },
     "type-4mb-rs": {
-      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames. Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.64 ms (main 0.63), ui_ms_p50 0.35 (main 0.31), frame_ms_p95 20 ms, peak memory 464 MiB (main 463: the 4 MB syntax tree). The list is open in 101 of 200 typed frames. ui about 3x the M5 p95 elsewhere; per-OS limits as type-50mb's until CI has numbers; frame as type-50mb; memory about 2x.",
-      "ui_ms_p95": 3,
+      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames (workloads.py fails a run whose list was open in fewer than 40 % of the typed frames). Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.64 ms (main 0.63), ui_ms_p50 0.35 (main 0.31), frame_ms_p95 20 ms, peak memory 464 MiB (main 463: the 4 MB syntax tree). Provisional until CI has numbers: ui about 3x the M5 p95 scaled by each runner's type-50mb ratio to the M5 (ubuntu 3.8x, macOS 4.7x, Windows 7.8x); frame as type-50mb (painting, not the file); memory about 2x.",
+      "ui_ms_p95": 2,
       "frame_ms_p95": 100,
       "peak_rss_mib": 950
     },
@@ -90,7 +90,7 @@
         "frame_ms_p95": 650
       },
       "type-4mb-rs": {
-        "ui_ms_p95": 70,
+        "ui_ms_p95": 15,
         "frame_ms_p95": 650
       },
       "scroll-50mb": {
@@ -124,7 +124,7 @@
         "frame_ms_p95": 150
       },
       "type-4mb-rs": {
-        "ui_ms_p95": 45,
+        "ui_ms_p95": 10,
         "frame_ms_p95": 150
       },
       "scroll-50mb": {
@@ -155,7 +155,7 @@
         "frame_ms_p95": 51
       },
       "type-4mb-rs": {
-        "ui_ms_p95": 35,
+        "ui_ms_p95": 8,
         "frame_ms_p95": 51
       },
       "scroll-50mb": {

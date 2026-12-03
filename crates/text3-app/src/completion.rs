@@ -57,6 +57,11 @@ pub struct WordIndex {
     words: Vec<Word>,
     lower_text: String,
     lower: Vec<Lower>,
+    /// Word indices by count (most first), then alphabetically: the
+    /// order suggestions come in, for prefixes that match many words.
+    by_count: Vec<u32>,
+    /// Each word's position in `lower`.
+    lower_of: Vec<u32>,
 }
 
 impl WordIndex {
@@ -78,8 +83,10 @@ impl WordIndex {
         Self::from_counts(counts.into_iter())
     }
 
-    /// The words of a rope, line by line (words never span lines).
-    pub fn build_rope(rope: &ropey::Rope, cap: usize) -> Self {
+    /// The words of a rope, line by line (words never span lines),
+    /// leaving out the words at the byte ranges `skip` (the ones being
+    /// typed at the carets: a half-typed word is never suggested back).
+    pub fn build_rope(rope: &ropey::Rope, cap: usize, skip: &[std::ops::Range<usize>]) -> Self {
         let mut counts: HashMap<Box<str>, u32> = HashMap::new();
         let mut add = |w: &str| {
             if !suggestible(w) {
@@ -91,11 +98,28 @@ impl WordIndex {
                 counts.insert(w.into(), 1);
             }
         };
+        let mut at = 0;
         for line in rope.lines() {
-            match line.as_str() {
-                Some(s) => words::for_each(s, &mut add),
-                None => words::for_each(&line.to_string(), &mut add),
-            }
+            let len = line.len_bytes();
+            let owned;
+            let text = match line.as_str() {
+                Some(t) => t,
+                None => {
+                    owned = line.to_string();
+                    &owned
+                }
+            };
+            let skipped = |w: &str| {
+                let from = at + (w.as_ptr() as usize - text.as_ptr() as usize);
+                skip.iter()
+                    .any(|r| r.start < from + w.len() && from < r.end)
+            };
+            words::for_each(text, |w| {
+                if skip.is_empty() || !skipped(w) {
+                    add(w);
+                }
+            });
+            at += len;
         }
         Self::from_counts(counts.iter().map(|(w, &n)| (&**w, n)))
     }
@@ -136,11 +160,24 @@ impl WordIndex {
         }
         let lt = &lower_text;
         lower.sort_by(|a, b| slice(lt, a.at, a.len).cmp(slice(lt, b.at, b.len)));
+        let mut lower_of = vec![0; words.len()];
+        for (pos, l) in lower.iter().enumerate() {
+            lower_of[l.word as usize] = pos as u32;
+        }
+        let mut by_count: Vec<u32> = (0..words.len() as u32).collect();
+        by_count.sort_by(|&a, &b| {
+            words[b as usize]
+                .count
+                .cmp(&words[a as usize].count)
+                .then(a.cmp(&b))
+        });
         Self {
             text,
             words,
             lower_text,
             lower,
+            by_count,
+            lower_of,
         }
     }
 
@@ -198,10 +235,11 @@ pub fn completes(prefix: &str) -> bool {
 /// Up to [`MAX_ITEMS`] words longer than `prefix` that complete it, from
 /// `sources` (the current document, the other open tabs, the language's
 /// keywords): words starting with `prefix` as typed first, then ignoring
-/// case, then (with `fuzzy`) words holding its characters in order. Within
+/// case, then (with `fuzzy`) the current document's words holding its
+/// characters in order. Within
 /// each group by source, then how often the word occurs, then
 /// alphabetically; a word is listed once.
-pub fn candidates(sources: &[&WordIndex], prefix: &str, fuzzy: bool) -> Vec<String> {
+pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> Vec<String> {
     let n = prefix.chars().count() as u32;
     if !completes(prefix) {
         return Vec::new();
@@ -210,12 +248,44 @@ pub fn candidates(sources: &[&WordIndex], prefix: &str, fuzzy: bool) -> Vec<Stri
     let mut out: Vec<&str> = Vec::new();
     let mut taken: HashSet<&str> = HashSet::new();
     // One group of one source: its words by count, then alphabetically.
-    fn take<'a>(
-        mut bucket: Vec<(u32, &'a str)>,
-        out: &mut Vec<&'a str>,
-        taken: &mut HashSet<&'a str>,
-    ) {
+    // `range` holds the group's words (word indices, or positions in the
+    // case-folded order with `folded`). A large range is not collected:
+    // the source's words by count are walked until the list is full.
+    let group = |src: &'a WordIndex,
+                 range: std::ops::Range<usize>,
+                 folded: bool,
+                 out: &mut Vec<&'a str>,
+                 taken: &mut HashSet<&'a str>| {
         let room = MAX_ITEMS - out.len();
+        let word_of = |i: usize| {
+            if folded {
+                src.lower[i].word as usize
+            } else {
+                i
+            }
+        };
+        let fits = |w: usize, taken: &HashSet<&str>| {
+            src.words[w].chars > n && !taken.contains(src.word(w))
+        };
+        if range.len() > 8 * room {
+            for &w in &src.by_count {
+                if out.len() >= MAX_ITEMS {
+                    break;
+                }
+                let w = w as usize;
+                let pos = if folded { src.lower_of[w] as usize } else { w };
+                if range.contains(&pos) && fits(w, taken) {
+                    taken.insert(src.word(w));
+                    out.push(src.word(w));
+                }
+            }
+            return;
+        }
+        let mut bucket: Vec<(u32, &str)> = range
+            .map(word_of)
+            .filter(|&w| fits(w, taken))
+            .map(|w| (src.words[w].count, src.word(w)))
+            .collect();
         let order = |a: &(u32, &str), b: &(u32, &str)| b.0.cmp(&a.0).then(a.1.cmp(b.1));
         if bucket.len() > room {
             bucket.select_nth_unstable_by(room - 1, order);
@@ -226,46 +296,35 @@ pub fn candidates(sources: &[&WordIndex], prefix: &str, fuzzy: bool) -> Vec<Stri
             taken.insert(w);
             out.push(w);
         }
+    };
+    for src in sources {
+        if out.len() >= MAX_ITEMS {
+            break;
+        }
+        group(src, src.exact(prefix), false, &mut out, &mut taken);
     }
     for src in sources {
         if out.len() >= MAX_ITEMS {
             break;
         }
-        let bucket = src
-            .exact(prefix)
-            .map(|i| (src.words[i], src.word(i)))
-            .filter(|(w, s)| w.chars > n && !taken.contains(s))
-            .map(|(w, s)| (w.count, s))
-            .collect();
-        take(bucket, &mut out, &mut taken);
+        group(src, src.folded(&lower), true, &mut out, &mut taken);
     }
-    for src in sources {
-        if out.len() >= MAX_ITEMS {
-            break;
-        }
-        let bucket = src
-            .folded(&lower)
-            .map(|i| src.lower[i].word as usize)
-            .map(|i| (src.words[i], src.word(i)))
-            .filter(|(w, s)| w.chars > n && !taken.contains(s))
-            .map(|(w, s)| (w.count, s))
+    // Fuzzy (on demand): the current document only, so Complete Word
+    // stays quick with many tabs open.
+    if fuzzy && let Some(src) = sources.first() {
+        let mut bucket: Vec<(u32, &str)> = (0..src.len())
+            .filter(|&w| src.words[w].chars > n && !taken.contains(src.word(w)))
+            .filter(|&w| crate::fuzzy::matches(prefix, src.word(w)))
+            .map(|w| (src.words[w].count, src.word(w)))
             .collect();
-        take(bucket, &mut out, &mut taken);
-    }
-    if fuzzy {
-        for src in sources {
-            if out.len() >= MAX_ITEMS {
-                break;
-            }
-            let bucket = (0..src.len())
-                .map(|i| (src.words[i], src.word(i)))
-                .filter(|(w, s)| {
-                    w.chars > n && !taken.contains(s) && crate::fuzzy::matches(prefix, s)
-                })
-                .map(|(w, s)| (w.count, s))
-                .collect();
-            take(bucket, &mut out, &mut taken);
+        let room = MAX_ITEMS - out.len();
+        let order = |a: &(u32, &str), b: &(u32, &str)| b.0.cmp(&a.0).then(a.1.cmp(b.1));
+        if bucket.len() > room && room > 0 {
+            bucket.select_nth_unstable_by(room - 1, order);
         }
+        bucket.truncate(room);
+        bucket.sort_unstable_by(order);
+        out.extend(bucket.into_iter().map(|(_, w)| w));
     }
     out.into_iter().map(str::to_owned).collect()
 }
@@ -280,6 +339,8 @@ pub struct Job {
     pub lang: Option<Lang>,
     /// Complete Word is waiting for it: do not wait for typing to pause.
     pub now: bool,
+    /// Byte ranges of the words at the carets, left out.
+    pub skip: Vec<std::ops::Range<usize>>,
 }
 
 /// A finished index.
@@ -359,7 +420,7 @@ fn run(jobs: Receiver<Job>, out: Sender<Indexed>, wake: impl Fn()) {
         let mut batch: Vec<Job> = pending.drain().map(|(_, j)| j).collect();
         batch.sort_by_key(|j| !j.now);
         for job in batch {
-            let words = Arc::new(WordIndex::build_rope(&job.rope, MAX_DOC_WORDS));
+            let words = Arc::new(WordIndex::build_rope(&job.rope, MAX_DOC_WORDS, &job.skip));
             let keywords = match job.lang {
                 Some(lang) => keywords
                     .entry(lang)
@@ -405,7 +466,7 @@ mod tests {
             "byte order, counted; `x`, `1` and `2nd` left out"
         );
         let rope = ropey::Rope::from_str("let value = value + 1; x 2nd Value _tmp");
-        let r = WordIndex::build_rope(&rope, MAX_DOC_WORDS);
+        let r = WordIndex::build_rope(&rope, MAX_DOC_WORDS, &[]);
         assert_eq!(r.text, idx.text, "rope and text agree");
     }
 
@@ -483,6 +544,7 @@ mod tests {
             rope: rope.clone(),
             lang: Some(Lang::Rust),
             now: true,
+            skip: Vec::new(),
         });
         woke_rx
             .recv_timeout(Duration::from_secs(10))
@@ -499,6 +561,7 @@ mod tests {
             rope,
             lang: None,
             now: false,
+            skip: Vec::new(),
         });
         let t0 = std::time::Instant::now();
         let got = loop {

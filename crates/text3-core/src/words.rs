@@ -37,6 +37,22 @@ pub fn start_before(rope: &Rope, at: usize, limit: usize) -> Option<usize> {
     Some(start)
 }
 
+/// The end of the run of word graphemes that starts at `at` (`at` itself
+/// when no word character follows), or `None` past `limit` graphemes.
+pub fn end_after(rope: &Rope, at: usize, limit: usize) -> Option<usize> {
+    let len = rope.len_chars();
+    let mut end = at.min(len);
+    let mut n = 0;
+    while end < len && word_at(rope, end) {
+        if n == limit {
+            return None;
+        }
+        n += 1;
+        end = grapheme::next_boundary(rope, end);
+    }
+    Some(end)
+}
+
 /// Whether a word grapheme starts at `at`: a caret there sits inside or
 /// at the start of a word.
 pub fn continues_at(rope: &Rope, at: usize) -> bool {
@@ -152,6 +168,9 @@ mod tests {
         assert_eq!(start_before(&rope, 0, 99), Some(0));
         assert_eq!(start_before(&rope, 8, 6), Some(2), "exactly the limit");
         assert_eq!(start_before(&rope, 8, 5), None, "longer than the limit");
+        assert_eq!(end_after(&rope, 5, 99), Some(8), "the rest of fooBar");
+        assert_eq!(end_after(&rope, 8, 99), Some(8));
+        assert_eq!(end_after(&rope, 2, 3), None, "longer than the limit");
         assert!(continues_at(&rope, 5));
         assert!(!continues_at(&rope, 8));
         assert!(!continues_at(&rope, 12), "end of text");
