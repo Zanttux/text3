@@ -774,6 +774,7 @@ a11y-mermaid-mindmap = Myšlenková mapa, { $root }. Nápady: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantový graf, { $title }. Body: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantový graf. Body: { $list }.
 preview-mermaid-pie-ignored = Výseče s nulovou nebo zápornou hodnotou se nezobrazují.
+a11y-task-empty = Prázdný úkol
 a11y-shortcut-change = Změnit klávesovou zkratku pro { $command }
 a11y-shortcut-change-current = Změnit klávesovou zkratku pro { $command }, nyní { $keys }
 a11y-shortcut-reset = Obnovit klávesovou zkratku pro { $command }

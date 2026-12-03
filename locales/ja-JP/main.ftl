@@ -692,6 +692,7 @@ a11y-mermaid-mindmap = マインドマップ、{ $root }。アイデア: { $idea
 a11y-mermaid-quadrant = 四象限チャート、{ $title }。点: { $list }。
 a11y-mermaid-quadrant-untitled = 四象限チャート。点: { $list }。
 preview-mermaid-pie-ignored = 値が 0 以下の項目は表示されません。
+a11y-task-empty = 空のタスク
 a11y-shortcut-change = { $command } のショートカットを変更
 a11y-shortcut-change-current = { $command } のショートカットを変更、現在 { $keys }
 a11y-shortcut-reset = { $command } のショートカットをリセット

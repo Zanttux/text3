@@ -720,6 +720,7 @@ a11y-mermaid-mindmap = Mindmap, { $root }. Idéer: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantdiagram, { $title }. Punkter: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantdiagram. Punkter: { $list }.
 preview-mermaid-pie-ignored = Udsnit med nul eller negative værdier vises ikke.
+a11y-task-empty = Tom opgave
 a11y-shortcut-change = Skift genvej for { $command }
 a11y-shortcut-change-current = Skift genvej for { $command }, nu { $keys }
 a11y-shortcut-reset = Nulstil genvej for { $command }

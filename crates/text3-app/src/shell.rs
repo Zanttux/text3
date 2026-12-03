@@ -547,6 +547,9 @@ pub struct Shell {
     md_parser: Option<crate::mdparse::MdParser>,
     /// The worker died (a parser panic): everything parses in place.
     md_parser_lost: bool,
+    /// Accessibility was on for the preview drawn last: the worker makes
+    /// the blocks' screen reader text with each model (#443).
+    md_speaks: bool,
     /// Revision last handed to `md_parser`, per tab, and whether for the
     /// headings only.
     md_requested: HashMap<TabId, (Revision, bool)>,
@@ -953,6 +956,7 @@ impl Shell {
             md_cache: HashMap::new(),
             md_parser: None,
             md_parser_lost: false,
+            md_speaks: false,
             md_requested: HashMap::new(),
             md_synced: HashMap::new(),
             md_layout: HashMap::new(),
@@ -1945,9 +1949,9 @@ impl Shell {
             self.reload_themes();
         }
         // Spelling languages, asked of the system once Settings › Editor
-        // is shown.
-        let spell_langs: Vec<String> = if self.settings_tab == SettingsTab::Editor {
-            self.spell_languages().to_vec()
+        // is shown, with their names (#451); the setting keeps the code.
+        let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
+            self.spell_language_names().to_vec()
         } else {
             Vec::new()
         };
@@ -2301,30 +2305,50 @@ impl Shell {
                                                 l("settings-show-counts"),
                                             );
                                             ui.end_row();
-                                            ui.label(l("settings-spelling-language"));
+                                            let name = l("settings-spelling-language");
+                                            ui.label(&name);
                                             let match_l = l("settings-spelling-match");
+                                            // A code not on this system (set
+                                            // elsewhere) is named among the
+                                            // system's, so it keeps its region.
+                                            let selected = match &s.spelling_language {
+                                                None => match_l.clone(),
+                                                Some(code) => spell_langs
+                                                    .iter()
+                                                    .find(|(c, _)| c == code)
+                                                    .map(|(_, n)| n.clone())
+                                                    .unwrap_or_else(|| {
+                                                        let mut codes: Vec<String> = spell_langs
+                                                            .iter()
+                                                            .map(|(c, _)| c.clone())
+                                                            .collect();
+                                                        codes.push(code.clone());
+                                                        text3_i18n::dictionary_names(&codes)
+                                                            .pop()
+                                                            .unwrap_or_default()
+                                                    }),
+                                            };
                                             let r =
                                                 egui::ComboBox::from_id_salt("settings-spelling")
-                                                    .selected_text(
-                                                        s.spelling_language
-                                                            .clone()
-                                                            .unwrap_or_else(|| match_l.clone()),
-                                                    )
+                                                    .selected_text(selected)
                                                     .show_ui(ui, |ui| {
                                                         ui.selectable_value(
                                                             &mut s.spelling_language,
                                                             None,
                                                             match_l,
                                                         );
-                                                        for lang in &spell_langs {
+                                                        for (code, lang) in &spell_langs {
                                                             ui.selectable_value(
                                                                 &mut s.spelling_language,
-                                                                Some(lang.clone()),
+                                                                Some(code.clone()),
                                                                 lang,
                                                             );
                                                         }
                                                     })
                                                     .response;
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name)
+                                            });
                                             reveal(&r);
                                             ui.end_row();
                                         });
@@ -6153,7 +6177,7 @@ impl Shell {
         };
         // A model the outline parsed has no digest yet.
         let digest = digest.unwrap_or_else(|| {
-            let d = std::sync::Arc::new(preview::digest(&blocks));
+            let d = std::sync::Arc::new(preview::digest(&blocks, false));
             if let Some(m) = self.md_cache.get_mut(&id)
                 && std::sync::Arc::ptr_eq(&m.1, &blocks)
             {
@@ -6284,6 +6308,10 @@ impl Shell {
                     });
                 });
         });
+        self.md_speaks = self
+            .md_layout
+            .get(&(id, pane))
+            .is_some_and(preview::Layout::speaks);
         // The whole preview is one stop: its ring goes inside the pane.
         theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
         if event.is_some() {
@@ -6326,6 +6354,7 @@ impl Shell {
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
+                    parser.speak(self.md_speaks);
                     if self.md_requested.get(&id) == Some(&(rev, false))
                         || parser.submit(id, rev, doc.rope().clone(), false)
                     {
@@ -6341,7 +6370,7 @@ impl Shell {
         }
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let blocks = text3_markdown::parse(&doc.text());
-        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks)));
+        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks, false)));
         let model = (rev, std::sync::Arc::new(blocks), digest);
         self.keep_model(id, model.clone());
         Some(model)
@@ -10442,6 +10471,14 @@ mod page_key_tests {
             .iter()
             .any(|(_, n)| n.value() == Some("Edited title"));
         assert!(drawn, "the new heading is not drawn");
+        // With accessibility on, the worker also made the blocks' screen
+        // reader text (#443).
+        let digest = shell.md_cache[&id].2.as_ref().unwrap();
+        assert!(
+            digest
+                .spoken()
+                .is_some_and(|t| t.starts_with("Edited title\n"))
+        );
         // A small document is parsed in place, with the keystroke.
         let mut small = shell_with("# One\n\ntext\n");
         for _ in 0..3 {
@@ -10451,6 +10488,98 @@ mod page_key_tests {
         preview_frame(&mut small, &ctx, &mut time, Vec::new());
         let (model, text) = model_and_text(&small);
         assert_eq!(model, text);
+    }
+
+    /// Screen reader nodes of the preview out of view: (role, label) in
+    /// tree order.
+    fn text_nodes_of(update: &egui::accesskit::TreeUpdate) -> Vec<(egui::accesskit::Role, String)> {
+        use egui::accesskit::Role;
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut out = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = nodes.get(&id) {
+                if matches!(n.role(), Role::Heading | Role::Paragraph)
+                    && let Some(l) = n.label()
+                {
+                    out.push((n.role(), l.to_owned()));
+                }
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        out
+    }
+
+    /// With accessibility off no screen reader text is made, neither for
+    /// the first model nor by the worker after an edit (#443).
+    #[test]
+    fn no_screen_reader_text_without_accessibility() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut frame = |shell: &mut Shell| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let id = shell.ws.active().id;
+                    shell.preview_area(ui, id, 0);
+                });
+            });
+            out.textures_delta.clear();
+            assert!(out.platform_output.accesskit_update.is_none());
+        };
+        for _ in 0..3 {
+            frame(&mut shell);
+        }
+        let id = shell.ws.active().id;
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        let rev = shell.editor().document().revision();
+        let start = std::time::Instant::now();
+        while shell.md_cache[&id].0 != rev {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            frame(&mut shell);
+        }
+        frame(&mut shell);
+        assert!(shell.md_parser.is_some(), "not parsed by the worker");
+        assert_eq!(shell.md_cache[&id].2.as_ref().unwrap().spoken(), None);
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+    }
+
+    /// The screen reader nodes are the same whether their text was made
+    /// on the UI thread (the first, in-place parse) or by the worker with
+    /// the model (#443).
+    #[test]
+    fn screen_reader_text_from_the_worker_matches_the_ui_threads() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut update = None;
+        for _ in 0..3 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let id = shell.ws.active().id;
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_none());
+        let lazy = text_nodes_of(&update.unwrap());
+        assert!(lazy.len() > 100, "{} nodes", lazy.len());
+        // An edit undone in the same frame: the same text, now parsed by
+        // the worker.
+        shell.editor_mut().replace_range(0..0, "x");
+        shell.editor_mut().replace_range(0..1, "");
+        until_current(&mut shell, &ctx, &mut time);
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_some());
+        assert_eq!(text_nodes_of(&update), lazy);
     }
 
     /// A result of the worker older than the model shown is dropped: here
@@ -10976,7 +11105,8 @@ mod page_key_tests {
 
     /// A screen reader reads the whole preview in document order with only
     /// heading `shown` laid out among headings 0, `shown` and 299: far
-    /// blocks have plain-text nodes (#387).
+    /// blocks have plain-text nodes (#387), a heading's own and one for
+    /// the blocks up to the next heading (#443).
     fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
         use egui::accesskit::Role;
         let find = |role: Role, k: usize| {
@@ -11000,6 +11130,13 @@ mod page_key_tests {
             n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
         });
         assert!(words, "no paragraph text out of view");
+        // A section's blocks out of view are one node (#443).
+        let section = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph
+                && n.label()
+                    .is_some_and(|l| l.starts_with("word word") && l.contains("\nline 0\nline 1"))
+        });
+        assert!(section, "a section out of view is more than one node");
         // Depth-first order of the tree.
         let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
         let mut order = Vec::new();
@@ -12790,6 +12927,105 @@ mod settings_tests {
                 .and_then(|(_, n)| n.bounds())
                 .expect("the Preset label");
             assert!(label.y1 - label.y0 < 18.0, "{locale}: Preset is {label:?}");
+        }
+    }
+
+    /// Settings › Editor names the spelling dictionaries, not their codes
+    /// (#451): the combo box is named "Spelling language" and shows the
+    /// chosen dictionary's name, the list names each one (with the region
+    /// where two share a language), and choosing one keeps its code.
+    #[test]
+    fn spelling_languages_are_named() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+        const UK: &str = "English (United Kingdom)";
+        const US: &str = "English (United States)";
+        for locale in ["en-US", "fi-FI"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.spell.langs = Some(vec!["en_US".into(), "en_GB".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Editor;
+            let run = |shell: &mut Shell, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 1000.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let click = |target_node| {
+                vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                    action: Action::Click,
+                    target_tree: TreeId::ROOT,
+                    target_node,
+                    data: None,
+                })]
+            };
+            let find = |u: &TreeUpdate, label: &str| {
+                u.nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(id, n)| (*id, n.clone()))
+            };
+            let no_codes = |u: &TreeUpdate| {
+                for (_, n) in &u.nodes {
+                    for text in [n.label(), n.value()].into_iter().flatten() {
+                        for code in ["en_US", "en_GB", "fi_FI"] {
+                            assert!(!text.contains(code), "{locale}: {code} shown in {text:?}");
+                        }
+                    }
+                }
+            };
+            let name = shell.t("settings-spelling-language", &[]);
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (combo, node) =
+                find(&update, &name).unwrap_or_else(|| panic!("{locale}: the combo box"));
+            assert_eq!(node.role(), Role::ComboBox);
+            assert_eq!(node.value(), Some(UK), "{locale}: the selected text");
+            no_codes(&update);
+            run(&mut shell, click(combo));
+            let update = run(&mut shell, Vec::new());
+            no_codes(&update);
+            let match_l = shell.t("settings-spelling-match", &[]);
+            for item in [match_l.as_str(), US, UK, "Suomi"] {
+                assert!(find(&update, item).is_some(), "{locale}: {item} listed");
+            }
+            let (suomi, _) = find(&update, "Suomi").unwrap();
+            run(&mut shell, click(suomi));
+            run(&mut shell, Vec::new());
+            assert_eq!(
+                shell.settings.spelling_language.as_deref(),
+                Some("fi_FI"),
+                "{locale}: the setting keeps the code"
+            );
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some("Suomi"), "{locale}");
+            // A stored dictionary this system lacks keeps its region, and
+            // a new list is named again.
+            shell.spell.langs = Some(vec!["en_US".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some(UK), "{locale}: a missing code");
+            let named: Vec<&str> = shell
+                .spell_language_names()
+                .iter()
+                .map(|(_, n)| n.as_str())
+                .collect();
+            assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
     }
 

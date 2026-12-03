@@ -720,6 +720,7 @@ a11y-mermaid-mindmap = Mindmap, { $root }. Ideeën: { $ideas }.
 a11y-mermaid-quadrant = Kwadrantdiagram, { $title }. Punten: { $list }.
 a11y-mermaid-quadrant-untitled = Kwadrantdiagram. Punten: { $list }.
 preview-mermaid-pie-ignored = Segmenten met nul of negatieve waarden worden niet getoond.
+a11y-task-empty = Lege taak
 a11y-shortcut-change = Sneltoets voor { $command } wijzigen
 a11y-shortcut-change-current = Sneltoets voor { $command } wijzigen, nu { $keys }
 a11y-shortcut-reset = Sneltoets voor { $command } herstellen

@@ -774,6 +774,7 @@ a11y-mermaid-mindmap = Інтелект-карта, { $root }. Ідеї: { $idea
 a11y-mermaid-quadrant = Квадрантна діаграма, { $title }. Точки: { $list }.
 a11y-mermaid-quadrant-untitled = Квадрантна діаграма. Точки: { $list }.
 preview-mermaid-pie-ignored = Сектори з нульовими або відʼємними значеннями не показано.
+a11y-task-empty = Порожнє завдання
 a11y-shortcut-change = Змінити сполучення клавіш для «{ $command }»
 a11y-shortcut-change-current = Змінити сполучення клавіш для «{ $command }», зараз { $keys }
 a11y-shortcut-reset = Скинути сполучення клавіш для «{ $command }»

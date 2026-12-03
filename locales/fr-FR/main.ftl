@@ -745,6 +745,7 @@ a11y-mermaid-mindmap = Carte mentale, { $root }. Idées : { $ideas }.
 a11y-mermaid-quadrant = Graphique en quadrants, { $title }. Points : { $list }.
 a11y-mermaid-quadrant-untitled = Graphique en quadrants. Points : { $list }.
 preview-mermaid-pie-ignored = Les parts de valeur nulle ou négative ne sont pas affichées.
+a11y-task-empty = Tâche vide
 a11y-shortcut-change = Modifier le raccourci de { $command }
 a11y-shortcut-change-current = Modifier le raccourci de { $command }, actuellement { $keys }
 a11y-shortcut-reset = Réinitialiser le raccourci de { $command }

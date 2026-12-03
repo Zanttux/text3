@@ -692,6 +692,7 @@ a11y-mermaid-mindmap = Peta pikiran, { $root }. Gagasan: { $ideas }.
 a11y-mermaid-quadrant = Diagram kuadran, { $title }. Titik: { $list }.
 a11y-mermaid-quadrant-untitled = Diagram kuadran. Titik: { $list }.
 preview-mermaid-pie-ignored = Irisan dengan nilai nol atau negatif tidak ditampilkan.
+a11y-task-empty = Tugas kosong
 a11y-shortcut-change = Ubah pintasan untuk { $command }
 a11y-shortcut-change-current = Ubah pintasan untuk { $command }, saat ini { $keys }
 a11y-shortcut-reset = Atur ulang pintasan untuk { $command }

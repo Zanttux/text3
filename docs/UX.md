@@ -117,3 +117,13 @@ Markdown preview (the preview or a link in it focused): Page Up/Down
 scroll a screen less one line; Ctrl+Home/End (macOS also Cmd+Up/Down) go
 to the top or bottom. The editor's caret does not move, and the preview
 stays where it was until the caret moves.
+
+Markdown preview with a screen reader (#443): only the blocks in view
+are laid out; the rest of the document is plain text in reading order.
+There, every heading is its own heading node (so moving by heading
+reaches the whole document), and the blocks between two headings are
+read as paragraphs of up to 32 blocks or about 4 KB of text each, split
+between blocks (one longer block stays whole). Moving by paragraph is
+coarser out of view than in view: a node per block made a 2 MiB
+document cost over 11 ms a frame. Scrolled into view, every block is
+its own node again, with links and task boxes.

@@ -692,6 +692,7 @@ a11y-mermaid-mindmap = Sơ đồ tư duy, { $root }. Ý tưởng: { $ideas }.
 a11y-mermaid-quadrant = Biểu đồ góc phần tư, { $title }. Điểm: { $list }.
 a11y-mermaid-quadrant-untitled = Biểu đồ góc phần tư. Điểm: { $list }.
 preview-mermaid-pie-ignored = Không hiển thị các phần có giá trị bằng 0 hoặc âm.
+a11y-task-empty = Nhiệm vụ trống
 a11y-shortcut-change = Đổi phím tắt cho { $command }
 a11y-shortcut-change-current = Đổi phím tắt cho { $command }, hiện tại { $keys }
 a11y-shortcut-reset = Đặt lại phím tắt cho { $command }
