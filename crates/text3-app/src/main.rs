@@ -629,7 +629,7 @@ fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
 /// With two drawables one is on screen and the other often still held by
 /// the window server, so the next frame waited for a drawable (up to
 /// 20 ms) and egui's frame after a key press replaced the key's frame
-/// before it was shown. Measured in the window on an Apple M5 (#492): on a
+/// before it was shown (D44). Measured in the window on an Apple M5 (#492): on a
 /// 60 Hz external display key to screen fell from about 60 to 27–43 ms
 /// (median), on the built-in ProMotion display from 3.6–4.9 to 3.1–3.3 ms.
 fn wgpu_frame_latency() -> u32 {
