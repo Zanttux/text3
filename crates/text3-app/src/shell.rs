@@ -4118,6 +4118,8 @@ impl Shell {
                                 ui.horizontal(|ui| {
                                     ui.add_space(f32::from(level.saturating_sub(1)) * 12.0);
                                     let r = ui.selectable_label(Some(i) == current, text);
+                                    // A list row: the ring goes inside.
+                                    theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
                                     if Some(i) == current && self.outline_follow {
                                         r.scroll_to_me(None);
                                     }
@@ -4560,7 +4562,7 @@ impl Shell {
                     ui.colored_label(p.muted, m);
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.checkbox(&mut log.follow, follow_l);
+                    crate::barwidgets::check_box(ui, &mut log.follow, follow_l);
                     if let Some(pr) = &progress {
                         ui.colored_label(p.muted, pr);
                     }
@@ -4592,14 +4594,7 @@ impl Shell {
             n.set_role(egui::accesskit::Role::Log);
             n.set_label(rows_label);
         });
-        if rows_focus.has_focus() {
-            ui.painter().rect_stroke(
-                rows_rect.shrink(1.0),
-                2.0,
-                egui::Stroke::new(2.0, p.accent),
-                egui::StrokeKind::Inside,
-            );
-        }
+        crate::theme::own_focus_ring(ui, rows_focus.id, rows_rect);
         let mut area = egui::ScrollArea::both().auto_shrink(false);
         if let Some(line) = log.jump.take() {
             log.follow = false;
@@ -5358,7 +5353,11 @@ impl Shell {
         // (#187); closing is the tab's.
         crate::barwidgets::toolbar(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.checkbox(&mut ignore_ws, self.t("compare-ignore-whitespace", &[]));
+                crate::barwidgets::check_box(
+                    ui,
+                    &mut ignore_ws,
+                    self.t("compare-ignore-whitespace", &[]),
+                );
             });
         });
         let labels = crate::diffview::Labels {
@@ -6118,7 +6117,7 @@ impl Shell {
             .sense(egui::Sense::focusable_noninteractive())
             .accessibility_role(egui::accesskit::Role::Document)
             .accessibility_label(tr(l10n, "view-markdown-preview", &[]));
-        ui.scope_builder(region, |ui| {
+        let shown = ui.scope_builder(region, |ui| {
             egui::Frame::NONE
                 .fill(p.canvas)
                 .inner_margin(egui::Margin::symmetric(24, 16))
@@ -6179,6 +6178,8 @@ impl Shell {
                     });
                 });
         });
+        // The whole preview is one stop: its ring goes inside the pane.
+        theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
         if event.is_some() {
             // Links resolve against the active tab: the clicked pane's.
             self.focus_pane(pane);
@@ -7474,6 +7475,7 @@ impl Shell {
                                 n.set_selected(is_active);
                                 n.add_action(egui::accesskit::Action::Click);
                             });
+                            theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
                             tab_stops.push((r.id, close_id));
                             if is_active {
                                 active_stop = Some(r.id);
@@ -7578,16 +7580,9 @@ impl Shell {
                 let arm = 5.0;
                 painter.line_segment([c - egui::vec2(arm, 0.0), c + egui::vec2(arm, 0.0)], stroke);
                 painter.line_segment([c - egui::vec2(0.0, arm), c + egui::vec2(0.0, arm)], stroke);
-                if r.has_focus() {
-                    let ring = ui.visuals().selection.stroke;
-                    painter.rect_stroke(
-                        rect.shrink(2.0),
-                        2.0,
-                        egui::Stroke::new(ring.width.max(1.5), ring.color),
-                        egui::StrokeKind::Inside,
-                    );
-                }
             }
+            // A strip widget: the ring goes inside (#438).
+            theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
             if r.clicked() {
                 new_tab = true;
             }
@@ -7979,6 +7974,10 @@ impl Shell {
         });
         // The update notice is the leftmost stop.
         stops.push(notice_stop);
+        // Status-bar items fill the bar's row: their rings go inside.
+        for id in stops.iter().flatten() {
+            theme::focus_ring_at(ui.ctx(), *id, theme::RingAt::Inside);
+        }
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
         if open_notice {
@@ -8682,6 +8681,8 @@ impl eframe::App for Shell {
         if ctx.cumulative_frame_nr() > 0 {
             self.keep_title_bar(&ctx, _frame);
         }
+        // Last of all drawing: the keyboard focus ring (#438).
+        theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);
 
         let (wait, error) = self.ws.tick(std::time::Instant::now());
@@ -11079,11 +11080,12 @@ fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f
 /// the column's width, 440 px at most like [`detail_text_at`], so a long
 /// translation never widens Settings (#390). Only the check box wraps:
 /// a combo box would wrap its selected text too.
+/// The box stays on the label's first line (#438).
 fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
     ui.vertical(|ui| {
         ui.set_max_width(ui.available_width().min(440.0));
         ui.style_mut().wrap_mode = Some(settings_wrap(ui));
-        let r = ui.checkbox(checked, text);
+        let r = crate::barwidgets::check_box(ui, checked, text);
         reveal(&r);
         r
     })

@@ -18,6 +18,72 @@ pub fn toggle(ui: &mut Ui, on: &mut bool, glyph: &str, name: &str) -> Response {
     }
     let state = *on;
     r.widget_info(|| WidgetInfo::selected(Role::Button, true, state, name));
+    // Tool-bar glyphs fill their 30 px row: the ring goes inside (#438).
+    crate::theme::focus_ring_at(ui.ctx(), r.id, crate::theme::RingAt::Inside);
+    r
+}
+
+/// A check box whose label may wrap (#438): the box sits on the first
+/// line, as on macOS and Windows, and wrapped lines start at the label's
+/// left edge. Otherwise egui's check box: its look, the whole label as the
+/// click target, and one `CheckBox` node named by the label.
+pub fn check_box(ui: &mut Ui, checked: &mut bool, text: impl Into<egui::WidgetText>) -> Response {
+    let text: egui::WidgetText = text.into();
+    let name = text.text().to_owned();
+    let sp = ui.spacing();
+    let (icon, gap, row) = (sp.icon_width, sp.icon_spacing, sp.interact_size.y);
+    let galley = text.into_galley(
+        ui,
+        None,
+        (ui.available_width() - icon - gap).max(0.0),
+        egui::TextStyle::Body,
+    );
+    // The first line centred in the box's row.
+    let first = galley.rows.first().map_or(row, |r| r.height());
+    let text_top = ((row - first) / 2.0).max(0.0);
+    let size = egui::vec2(
+        icon + gap + galley.size().x,
+        row.max(text_top + galley.size().y),
+    );
+    let (rect, mut r) = ui.allocate_exact_size(size, egui::Sense::click());
+    if r.clicked() {
+        *checked = !*checked;
+        r.mark_changed();
+    }
+    let on = *checked;
+    r.widget_info(|| WidgetInfo::selected(Role::CheckBox, ui.is_enabled(), on, &name));
+    if ui.is_rect_visible(rect) {
+        let v = ui.style().interact(&r);
+        let boxed = egui::Rect::from_center_size(
+            egui::pos2(rect.left() + icon / 2.0, rect.top() + row / 2.0),
+            egui::Vec2::splat(icon),
+        );
+        let radius = v.corner_radius.at_most((0.3 * icon).round() as u8);
+        let painter = ui.painter();
+        painter.rect(
+            boxed,
+            radius,
+            v.bg_fill,
+            v.bg_stroke,
+            egui::StrokeKind::Inside,
+        );
+        if on {
+            let s = egui::Rect::from_center_size(
+                boxed.center(),
+                egui::Vec2::splat(ui.spacing().icon_width_inner),
+            );
+            painter.line(
+                vec![
+                    egui::pos2(s.left(), s.center().y),
+                    egui::pos2(s.center().x, s.bottom()),
+                    egui::pos2(s.right(), s.top()),
+                ],
+                v.fg_stroke,
+            );
+        }
+        let at = egui::pos2(rect.left() + icon + gap, rect.top() + text_top);
+        painter.galley(at, galley, v.text_color());
+    }
     r
 }
 
@@ -36,6 +102,7 @@ pub fn glyph_button(
     };
     let r = ui.button(glyph).on_hover_text(tip);
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    crate::theme::focus_ring_at(ui.ctx(), r.id, crate::theme::RingAt::Inside);
     if let Some(k) = keys {
         ui.ctx()
             .accesskit_node_builder(r.id, |n| n.set_keyboard_shortcut(k));
@@ -99,6 +166,7 @@ pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>)
         );
     }
     r.widget_info(|| WidgetInfo::labeled(Role::Button, true, name));
+    crate::theme::focus_ring_at(ui.ctx(), r.id, crate::theme::RingAt::Inside);
     if let Some(k) = keys {
         ui.ctx()
             .accesskit_node_builder(r.id, |n| n.set_keyboard_shortcut(k));
@@ -247,5 +315,63 @@ mod toolbar_tests {
         });
         out.textures_delta.clear();
         assert_eq!(height, 30.0);
+    }
+}
+
+#[cfg(test)]
+mod check_box_tests {
+    use super::*;
+
+    /// #438: a wrapped label keeps the box on its first line, its other
+    /// lines at the label's left edge, and one check box node named by the
+    /// whole label; a single line looks as egui's check box does.
+    #[test]
+    fn a_wrapped_label_keeps_the_box_on_the_first_line() {
+        let label = "Muista tallentamattomat muutokset, kun Text³ suljetaan";
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut on = true;
+        let (mut wide, mut narrow) = (None, None);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            egui::CentralPanel::default().show(ui, |ui| {
+                wide = Some(check_box(ui, &mut on, label).rect);
+                ui.allocate_ui(egui::vec2(160.0, 200.0), |ui| {
+                    narrow = Some(check_box(ui, &mut on, label));
+                });
+            });
+        });
+        out.textures_delta.clear();
+        let (wide, narrow) = (wide.unwrap(), narrow.unwrap());
+        let sp = egui::Style::default().spacing;
+        let row = sp.interact_size.y;
+        assert_eq!(wide.height(), row, "one line: one row");
+        assert!(narrow.rect.height() > 2.0 * row, "wraps: {:?}", narrow.rect);
+        assert!(narrow.rect.width() <= 160.0);
+
+        let mut boxes = Vec::new();
+        let mut texts = Vec::new();
+        for s in &out.shapes {
+            match &s.shape {
+                egui::Shape::Rect(r) if r.rect.width() == sp.icon_width => boxes.push(r.rect),
+                egui::Shape::Text(t) => texts.push((t.pos, t.galley.rows.len())),
+                _ => {}
+            }
+        }
+        let n = narrow.rect;
+        let b = boxes.iter().find(|b| n.contains_rect(**b)).unwrap();
+        assert_eq!(b.center().y, n.top() + row / 2.0, "box on the first line");
+        let (pos, rows) = texts.iter().find(|(p, _)| n.contains(*p)).unwrap();
+        assert!(*rows >= 3);
+        assert_eq!(pos.x, n.left() + sp.icon_width + sp.icon_spacing);
+
+        let update = out.platform_output.accesskit_update.unwrap();
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == narrow.id.accesskit_id())
+            .unwrap();
+        assert_eq!(node.role(), Role::CheckBox);
+        assert_eq!(node.label(), Some(label));
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
     }
 }

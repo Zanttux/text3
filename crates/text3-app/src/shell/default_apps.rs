@@ -307,7 +307,9 @@ impl Shell {
                 if state.apps && state.support == Support::Direct {
                     for (i, (label, examples)) in labels.iter().enumerate() {
                         ui.horizontal(|ui| {
-                            if ui.checkbox(&mut state.chosen[i], label).changed() {
+                            if crate::barwidgets::check_box(ui, &mut state.chosen[i], label)
+                                .changed()
+                            {
                                 state.touched = true;
                             }
                             ui.weak(examples);
@@ -331,7 +333,7 @@ impl Shell {
                     if state.apps {
                         ui.add_space(4.0);
                     }
-                    let r = ui.checkbox(&mut updates_on, &updates_label);
+                    let r = crate::barwidgets::check_box(ui, &mut updates_on, &updates_label);
                     let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
                     ui.horizontal(|ui| {
                         ui.add_space(indent);

@@ -220,7 +220,8 @@ pub fn set_high_contrast(ctx: &egui::Context, on: bool) {
             for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
                 v.bg_stroke.width = stroke;
             }
-            // A clearly visible keyboard focus ring.
+            // A clearly visible edge on a focused text field (the
+            // focus ring itself is `paint_focus_ring`).
             s.visuals.selection.stroke.width = if on { 2.0 } else { 1.0 };
         });
     }
@@ -260,11 +261,7 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             v.window_fill = p.surface;
             v.extreme_bg_color = p.canvas;
             v.override_text_color = Some(p.text);
-            v.selection.bg_fill = if p.high_contrast {
-                p.selection()
-            } else {
-                p.accent.gamma_multiply(0.35)
-            };
+            v.selection.bg_fill = p.selection_fill();
             v.selection.stroke.color = p.text;
             v.hyperlink_color = p.accent;
             v.error_fg_color = p.error;
@@ -287,8 +284,229 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             style.spacing.item_spacing = egui::vec2(8.0, 4.0);
             style.spacing.button_padding = egui::vec2(8.0, 4.0);
             style.animation_time = 0.0;
+            // High contrast (#438): check marks and scroll handles in the
+            // text colour, the handle fully opaque (egui's gray at 60 %
+            // was #858585 on black); egui's own values otherwise.
+            let base = if p.dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            };
+            let w = &mut v.widgets;
+            for (now, was) in [
+                (&mut w.inactive, base.widgets.inactive),
+                (&mut w.hovered, base.widgets.hovered),
+                (&mut w.active, base.widgets.active),
+            ] {
+                now.fg_stroke.color = if p.high_contrast {
+                    p.text
+                } else {
+                    was.fg_stroke.color
+                };
+            }
+            style.spacing.scroll.active_handle_opacity = if p.high_contrast {
+                1.0
+            } else {
+                egui::style::ScrollStyle::default().active_handle_opacity
+            };
         });
     }
+}
+
+/// Width of the keyboard focus ring (#438).
+pub const FOCUS_RING_WIDTH: f32 = 2.0;
+/// The gap between a widget and a ring drawn outside it.
+const FOCUS_RING_GAP: f32 = 1.0;
+
+impl Palette {
+    /// egui's selection fill (selected buttons, rows and text fields'
+    /// text): the accent at 35 %, or [`Self::selection`] in high contrast.
+    pub fn selection_fill(&self) -> Color32 {
+        if self.high_contrast {
+            self.selection()
+        } else {
+            self.accent.gamma_multiply(0.35)
+        }
+    }
+
+    /// The keyboard focus ring (#438): 2 px in the accent. A theme whose
+    /// accent is below 3:1 on its canvas, its surface or a selected row
+    /// there rings in its text colour instead, or, should that fall short
+    /// too (Solarized Light on a selected row), in black or white.
+    pub fn focus_ring(&self) -> egui::Stroke {
+        use crate::dialogbuttons::contrast;
+        let under = [self.canvas, self.surface]
+            .map(|bg| [bg, over(self.selection_fill(), bg)])
+            .concat();
+        let extreme = if self.dark {
+            Color32::WHITE
+        } else {
+            Color32::BLACK
+        };
+        let color = [self.accent, self.text]
+            .into_iter()
+            .find(|&c| under.iter().all(|&bg| contrast(c, bg) >= 3.0))
+            .unwrap_or(extreme);
+        egui::Stroke::new(FOCUS_RING_WIDTH, color)
+    }
+}
+
+/// Premultiplied colour `fg` painted over the opaque `bg`.
+fn over(fg: Color32, bg: Color32) -> Color32 {
+    let keep = 1.0 - f32::from(fg.a()) / 255.0;
+    let mix = |c: u8, b: u8| (f32::from(c) + f32::from(b) * keep).round().min(255.0) as u8;
+    Color32::from_rgb(
+        mix(fg.r(), bg.r()),
+        mix(fg.g(), bg.g()),
+        mix(fg.b(), bg.b()),
+    )
+}
+
+/// Where a widget's focus ring goes (#438).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RingAt {
+    /// Outside the widget, 1 px away: buttons, check boxes, fields.
+    Outside,
+    /// Inset 1 px: widgets that fill a strip or a row (tabs, status-bar
+    /// items, tool-bar glyphs, list rows).
+    Inside,
+    /// No ring: the editor (its caret shows focus) and lists that ring
+    /// their selected row themselves.
+    None,
+}
+
+/// This frame's focus-ring state (one per context).
+#[derive(Clone, Copy, Default)]
+struct RingState {
+    /// The pass `keyboard` was last brought up to date in.
+    pass: u64,
+    /// The last input was a key press, not a pointer press.
+    keyboard: bool,
+    /// The focused widget's own placement, set by the widget this pass.
+    at: Option<(egui::Id, u64, RingAt)>,
+}
+
+fn ring_state<R>(ctx: &egui::Context, f: impl FnOnce(&mut RingState) -> R) -> R {
+    let id = egui::Id::unique("text3-focus-ring");
+    let pass = ctx.cumulative_pass_nr();
+    let events = ctx.input(|i| {
+        i.raw
+            .events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::Key { pressed: true, .. } => Some(true),
+                egui::Event::PointerButton { pressed: true, .. } => Some(false),
+                _ => None,
+            })
+            .next_back()
+    });
+    ctx.data_mut(|d| {
+        let s = d.get_temp_mut_or_default::<RingState>(id);
+        if s.pass != pass {
+            s.pass = pass;
+            // A key press shows rings, any pointer press hides them; this
+            // pass's input is read whole (`raw`, before keys are taken).
+            if let Some(k) = events {
+                s.keyboard = k;
+            }
+        }
+        f(s)
+    })
+}
+
+/// Whether focus rings show (focus-visible, #438): after a key press until
+/// the next pointer press. Text fields show theirs regardless.
+pub fn focus_visible(ctx: &egui::Context) -> bool {
+    ring_state(ctx, |s| s.keyboard)
+}
+
+/// Widget `id` places its own focus ring (or none) this frame; the
+/// frame-wide ring ([`paint_focus_ring`]) follows. Only the focused
+/// widget's call counts.
+pub fn focus_ring_at(ctx: &egui::Context, id: egui::Id, at: RingAt) {
+    if ctx.memory(|m| m.has_focus(id)) {
+        ring_state(ctx, |s| s.at = Some((id, s.pass, at)));
+    }
+}
+
+/// Draw the ring of palette `p` around `rect` (outside, 1 px away) or
+/// inset 1 px in it.
+pub fn stroke_focus_ring(painter: &egui::Painter, rect: egui::Rect, p: &Palette, at: RingAt) {
+    let ring = p.focus_ring();
+    match at {
+        RingAt::Outside => {
+            painter.rect_stroke(
+                rect.expand(FOCUS_RING_GAP),
+                2.0 + FOCUS_RING_GAP,
+                ring,
+                egui::StrokeKind::Outside,
+            );
+        }
+        RingAt::Inside => {
+            painter.rect_stroke(rect.shrink(1.0), 2.0, ring, egui::StrokeKind::Inside);
+        }
+        RingAt::None => {}
+    }
+}
+
+/// A list or area that rings a part of itself (the selected row) while
+/// focus is on widget `id`: the ring goes inside `rect`, when rings show,
+/// and the frame-wide ring leaves `id` alone.
+pub fn own_focus_ring(ui: &egui::Ui, id: egui::Id, rect: egui::Rect) {
+    if !ui.memory(|m| m.has_focus(id)) {
+        return;
+    }
+    focus_ring_at(ui.ctx(), id, RingAt::None);
+    if focus_visible(ui.ctx()) {
+        stroke_focus_ring(ui.painter(), rect, palette(ui.ctx()), RingAt::Inside);
+    }
+}
+
+/// The one focus ring of the frame (#438), drawn last, around the focused
+/// widget's rectangle on its layer: text fields always, other widgets when
+/// rings show ([`focus_visible`]). Pop-ups and menus (but not dialogs) keep
+/// their highlight instead, and widgets that placed their own ring
+/// ([`focus_ring_at`]) are left to it.
+pub fn paint_focus_ring(ctx: &egui::Context) {
+    let Some(id) = ctx.memory(|m| m.focused()) else {
+        return;
+    };
+    let (pass, own) = ring_state(ctx, |s| (s.pass, s.at.take()));
+    let at = match own {
+        Some((own, at_pass, at)) if own == id && at_pass == pass => at,
+        _ => RingAt::Outside,
+    };
+    if at == RingAt::None || !(focus_visible(ctx) || ctx.text_edit_focused()) {
+        return;
+    }
+    let Some(w) = ctx.viewport(|v| v.this_pass.widgets.get(id).copied()) else {
+        return;
+    };
+    let layer = w.layer_id;
+    let popup = matches!(
+        layer.order,
+        egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug
+    ) && ctx.memory(|m| m.top_modal_layer()) != Some(layer);
+    if popup || !w.visible || !w.rect.is_positive() || !w.interact_rect.is_positive() {
+        return;
+    }
+    // Clipped where the widget is (a scrolled-off edge cuts the ring
+    // there); room for the ring on the other sides.
+    let (r, c) = (w.rect, w.interact_rect);
+    let out = FOCUS_RING_GAP + FOCUS_RING_WIDTH;
+    let grow = |cut: f32, full: f32| if cut == full { out } else { 0.0 };
+    let clip = egui::Rect::from_min_max(
+        egui::pos2(
+            c.min.x - grow(c.min.x, r.min.x),
+            c.min.y - grow(c.min.y, r.min.y),
+        ),
+        egui::pos2(
+            c.max.x + grow(c.max.x, r.max.x),
+            c.max.y + grow(c.max.y, r.max.y),
+        ),
+    );
+    let painter = ctx.layer_painter(layer).with_clip_rect(clip);
+    stroke_focus_ring(&painter, r, palette(ctx), at);
 }
 
 /// Whether the native title bar should be dark (#341): the theme Text³
@@ -465,5 +683,321 @@ mod tests {
                 assert!(contrast(c, p.canvas) >= 4.5, "{name}: syntax {c:?}");
             }
         }
+    }
+
+    /// #438: the focus ring is 3:1 on the canvas, the surface and a
+    /// selected row (the 35 % accent tint, the selection fill) in the
+    /// Text³ palettes and every bundled theme; a theme whose accent is too
+    /// faint rings in its text colour instead.
+    #[test]
+    fn focus_ring_meets_three_to_one() {
+        let named = [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high contrast", &HIGH_CONTRAST),
+            ("high contrast light", &LIGHT_HIGH_CONTRAST),
+        ];
+        let bundled = crate::themes::BUNDLED.map(|(id, _, p)| (id, p));
+        for (name, p) in named.into_iter().chain(bundled) {
+            let ring = p.focus_ring();
+            assert_eq!(ring.width, 2.0, "{name}");
+            for bg in [p.canvas, p.surface] {
+                let tint = over(p.accent.gamma_multiply(0.35), bg);
+                for under in [bg, tint, over(p.selection_fill(), bg)] {
+                    let c = contrast(ring.color, under);
+                    assert!(c >= 3.0, "{name}: ring {c:.2}:1 on {under:?}");
+                }
+            }
+        }
+        // The Text³ palettes ring in their accent.
+        for (name, p) in named {
+            assert_eq!(p.focus_ring().color, p.accent, "{name}");
+        }
+        // A user theme with a pale accent falls back to the text colour.
+        let pale = Palette {
+            accent: hex(0xC8D4B0),
+            ..LIGHT
+        };
+        assert!(contrast(pale.accent, pale.canvas) < 3.0);
+        assert_eq!(pale.focus_ring().color, pale.text);
+        assert!(contrast(pale.focus_ring().color, pale.canvas) >= 3.0);
+    }
+
+    /// Every shape of a frame, groups flattened.
+    fn flat(shapes: Vec<egui::epaint::ClippedShape>) -> Vec<egui::Shape> {
+        fn add(out: &mut Vec<egui::Shape>, s: egui::Shape) {
+            match s {
+                egui::Shape::Vec(v) => v.into_iter().for_each(|s| add(out, s)),
+                s => out.push(s),
+            }
+        }
+        let mut out = Vec::new();
+        for c in shapes {
+            add(&mut out, c.shape);
+        }
+        out
+    }
+
+    /// A Settings-like page: a check box, a button and a text field, then
+    /// the frame's focus ring.
+    struct Page {
+        ctx: egui::Context,
+        time: f64,
+        checked: bool,
+        text: String,
+        ids: [egui::Id; 3],
+        rects: [egui::Rect; 3],
+    }
+
+    impl Page {
+        fn new(dark: bool) -> Self {
+            let ctx = egui::Context::default();
+            install(&ctx);
+            ctx.set_theme(if dark {
+                egui::ThemePreference::Dark
+            } else {
+                egui::ThemePreference::Light
+            });
+            let mut page = Self {
+                ctx,
+                time: 0.0,
+                checked: false,
+                text: String::new(),
+                ids: [egui::Id::NULL; 3],
+                rects: [egui::Rect::NOTHING; 3],
+            };
+            page.frame(Vec::new());
+            page
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::Shape> {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (checked, text) = (&mut self.checked, &mut self.text);
+            let mut out = [None, None, None];
+            let mut full = self.ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let r = [
+                        crate::barwidgets::check_box(ui, checked, "Restore the last session"),
+                        ui.button("Default Apps…"),
+                        ui.add(egui::TextEdit::singleline(text)),
+                    ];
+                    out = r.map(|r| Some((r.id, r.rect)));
+                });
+                paint_focus_ring(ui.ctx());
+            });
+            full.textures_delta.clear();
+            for (k, o) in out.into_iter().enumerate() {
+                let (id, rect) = o.unwrap();
+                (self.ids[k], self.rects[k]) = (id, rect);
+            }
+            flat(full.shapes)
+        }
+
+        fn key(&mut self, key: egui::Key) -> Vec<egui::Shape> {
+            self.frame(vec![egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            self.frame(Vec::new());
+            self.frame(Vec::new())
+        }
+
+        fn click(&mut self, at: egui::Pos2) -> Vec<egui::Shape> {
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]);
+            self.frame(Vec::new())
+        }
+
+        fn focused(&self) -> Option<egui::Id> {
+            self.ctx.memory(|m| m.focused())
+        }
+
+        /// The 2 px ring strokes in `shapes`, by their rectangles.
+        fn rings(&self, shapes: &[egui::Shape]) -> Vec<egui::Rect> {
+            let ring = palette(&self.ctx).focus_ring();
+            shapes
+                .iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Rect(r) if r.stroke == ring && r.fill == Color32::TRANSPARENT => {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                })
+                .collect()
+        }
+    }
+
+    /// #438: Tab to the check box draws one 2 px accent ring 1 px outside
+    /// its whole rectangle (box and label); a pointer press hides it.
+    #[test]
+    fn tab_rings_the_focused_check_box_and_a_click_does_not() {
+        for dark in [false, true] {
+            let mut page = Page::new(dark);
+            let shapes = page.key(egui::Key::Tab);
+            assert_eq!(page.focused(), Some(page.ids[0]), "Tab focuses the box");
+            let rings = page.rings(&shapes);
+            assert_eq!(rings, vec![page.rects[0].expand(1.0)], "dark {dark}");
+            let p = palette(&page.ctx);
+            assert_eq!(p.focus_ring().color, p.accent);
+            // The label is inside the ring, not only the box.
+            assert!(page.rects[0].width() > 100.0);
+
+            // A click on the button: no ring, whatever has focus.
+            let shapes = page.click(page.rects[1].center());
+            assert!(page.rings(&shapes).is_empty(), "click: no ring");
+            // Tab brings it back.
+            let shapes = page.key(egui::Key::Tab);
+            assert_eq!(page.rings(&shapes).len(), 1, "Tab again");
+        }
+    }
+
+    /// #438: a text field shows the ring whenever it has focus, a click
+    /// included.
+    #[test]
+    fn a_clicked_text_field_shows_the_ring() {
+        let mut page = Page::new(false);
+        let shapes = page.click(page.rects[2].center());
+        assert_eq!(page.focused(), Some(page.ids[2]));
+        assert_eq!(page.rings(&shapes), vec![page.rects[2].expand(1.0)]);
+        // A clicked check box (focused or not) has none.
+        let shapes = page.click(page.rects[0].center());
+        assert!(page.checked);
+        assert!(page.rings(&shapes).is_empty());
+    }
+
+    /// #438: a widget that places its own ring gets no frame-wide one.
+    #[test]
+    fn own_rings_replace_the_frame_ring() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let id = egui::Id::unique("own-ring-list");
+        let frame = |events| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(400.0, 300.0),
+                )),
+                events,
+                ..Default::default()
+            };
+            let mut row = egui::Rect::NOTHING;
+            let mut out = ctx.run_ui(input, |ui| {
+                let area = ui.max_rect();
+                ui.interact(area, id, egui::Sense::focusable_noninteractive());
+                row = egui::Rect::from_min_size(area.min, egui::vec2(area.width(), 20.0));
+                own_focus_ring(ui, id, row);
+                paint_focus_ring(ui.ctx());
+            });
+            out.textures_delta.clear();
+            let ring = palette(&ctx).focus_ring();
+            let rings: Vec<egui::Rect> = flat(out.shapes)
+                .into_iter()
+                .filter_map(|s| match s {
+                    egui::Shape::Rect(r) if r.stroke == ring => Some(r.rect),
+                    _ => None,
+                })
+                .collect();
+            (rings, row)
+        };
+        frame(Vec::new());
+        ctx.memory_mut(|m| m.request_focus(id));
+        let key = egui::Event::Key {
+            key: egui::Key::A,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let (rings, row) = frame(vec![key]);
+        assert_eq!(ctx.memory(|m| m.focused()), Some(id));
+        assert_eq!(rings, vec![row.shrink(1.0)], "inside the row only");
+        // Not focused: no ring at all.
+        ctx.memory_mut(|m| m.surrender_focus(id));
+        assert!(frame(Vec::new()).0.is_empty());
+    }
+
+    /// #438: in high contrast, check marks and scroll handles are in the
+    /// text colour and the shown handle is opaque; other themes keep
+    /// egui's.
+    #[test]
+    fn high_contrast_scroll_handle_is_the_text_colour() {
+        let handle = |dark: bool, hc: bool| {
+            // The palettes applied directly: `set_high_contrast` is
+            // process-wide and tests run in parallel.
+            let p = match (dark, hc) {
+                (true, true) => &HIGH_CONTRAST,
+                (false, true) => &LIGHT_HIGH_CONTRAST,
+                (true, false) => &DARK,
+                (false, false) => &LIGHT,
+            };
+            let ctx = egui::Context::default();
+            let theme = if dark { Theme::Dark } else { Theme::Light };
+            apply(&ctx, theme, p);
+            ctx.set_theme(theme);
+            let mut fills = Vec::new();
+            for k in 0..4 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(300.0, 200.0),
+                    )),
+                    time: Some(f64::from(k) * 0.05),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    // Shown at its active opacity, as on the settings
+                    // pages (#390).
+                    let s = &mut ui.spacing_mut().scroll;
+                    s.dormant_handle_opacity = s.active_handle_opacity;
+                    egui::ScrollArea::vertical().show(ui, |ui| {
+                        for i in 0..60 {
+                            ui.label(format!("Row {i}"));
+                        }
+                    });
+                });
+                out.textures_delta.clear();
+                fills = flat(out.shapes)
+                    .into_iter()
+                    .filter_map(|s| match s {
+                        egui::Shape::Rect(r)
+                            if r.rect.width() <= 10.0 && r.rect.height() > 20.0 =>
+                        {
+                            Some(r.fill)
+                        }
+                        _ => None,
+                    })
+                    .collect();
+            }
+            (fills, *p)
+        };
+        for dark in [true, false] {
+            let (fills, p) = handle(dark, true);
+            assert!(p.high_contrast);
+            assert!(fills.contains(&p.text), "dark {dark}: {fills:?}");
+            let (fills, p) = handle(dark, false);
+            assert!(!p.high_contrast);
+            assert!(!fills.contains(&p.text), "normal dark {dark}: {fills:?}");
+        }
+        assert_eq!(HIGH_CONTRAST.text, hex(0xFFFFFF));
+        assert_eq!(LIGHT_HIGH_CONTRAST.text, hex(0x000000));
     }
 }
