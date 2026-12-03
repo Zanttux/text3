@@ -710,9 +710,10 @@ store releases, Windows verification and the public launch.
   4 ms budget per frame and a word cache, caret word hidden while typing,
   suggestions computed only while a menu is open, Next/Previous with a
   300 ms scan limit), wavy underline in `view.rs` (thicker in high
-  contrast), Settings › Editor › Spelling language. Edit › Spelling is a
-  submenu because Edit is at its 20-item cap (G1 asked for flat Edit
-  items). G1 designer review: approve with changes; done: engines, F7 /
+  contrast), Settings › Editor › Spelling language. Next/Previous Spelling
+  Error were in an Edit › Spelling submenu because Edit was at its
+  20-item cap (G1 asked for flat Edit items); since #471 they are in
+  Edit › Go To. G1 designer review: approve with changes; done: engines, F7 /
   Cmd+; shortcuts, strings, threading, underline, G2 (no engine until
   shown); Windows COM engine and the warm-start measurement with a
   Markdown file open are not done.
@@ -1058,7 +1059,7 @@ store releases, Windows verification and the public launch.
   tests (all six load by name as regular faces, licences present, bundle
   layouts, ordering), bundle seal verified on macOS. Not tested by hand:
   the font menu in a packaged build on Windows and Linux.
-- Goto Anything (ROADMAP gap, Should): Edit › Go to Anything…, Cmd/Ctrl+P
+- Goto Anything (ROADMAP gap, Should): Edit › Go To › Go to Anything… (since #471), Cmd/Ctrl+P
   (default and Notepad++ presets; Notepad++'s Ctrl+P is Print, which
   Text³ does not have). Palette mode `Mode::Anything` reusing the
   palette's field, list, fuzzy matcher and AccessKit roles (new

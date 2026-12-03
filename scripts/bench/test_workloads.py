@@ -107,6 +107,21 @@ class Confirmation(unittest.TestCase):
         self.assertEqual(calls, [])
         self.assertEqual(len(self.check(res, table)), 2)
 
+    def test_no_suggestion_list_fails_without_confirmation(self):
+        # type-4mb-rs (#465): a run in which the list never opened measured
+        # plain typing; that fails at once, even with a time near its limit.
+        table = {"type-4mb-rs": {"ui_ms_p95": 16}}
+        runs = [{"ui_ms_p95": 15.0, "inserted": 100, "list_open_steps": 0}] * 3
+        w = {"summary": wl.summarize(runs), "runs": runs,
+             "env": {"STEPS": "100", "TEXT": "x"}}
+        res = {"workloads": {"type-4mb-rs": w}}
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, table, measure, 4)
+        self.assertEqual(calls, [])
+        failed = self.check(res, table)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("list_open_steps", failed[0])
+
     def test_memory_over_budget_is_not_confirmed(self):
         # Peak memory is not hit by a runner stall: it fails at once, and
         # the over-budget time in the same workload is not measured again.

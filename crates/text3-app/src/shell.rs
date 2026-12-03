@@ -113,6 +113,7 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod words;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
@@ -406,6 +407,8 @@ pub struct Shell {
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
     syntax: SyntaxWorker,
+    /// Word completion's indexes (#465).
+    words: words::WordState,
     /// Latest highlight result and the revision requested last, per tab.
     spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
     requested: HashMap<TabId, Revision>,
@@ -544,6 +547,9 @@ pub struct Shell {
     md_parser: Option<crate::mdparse::MdParser>,
     /// The worker died (a parser panic): everything parses in place.
     md_parser_lost: bool,
+    /// Accessibility was on for the preview drawn last: the worker makes
+    /// the blocks' screen reader text with each model (#443).
+    md_speaks: bool,
     /// Revision last handed to `md_parser`, per tab, and whether for the
     /// headings only.
     md_requested: HashMap<TabId, (Revision, bool)>,
@@ -879,6 +885,7 @@ impl Shell {
             },
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
+            words: words::WordState::default(),
             spans: HashMap::new(),
             requested: HashMap::new(),
             counts: text3_app::counts::Counter::start(),
@@ -949,6 +956,7 @@ impl Shell {
             md_cache: HashMap::new(),
             md_parser: None,
             md_parser_lost: false,
+            md_speaks: false,
             md_requested: HashMap::new(),
             md_synced: HashMap::new(),
             md_layout: HashMap::new(),
@@ -1535,6 +1543,7 @@ impl Shell {
                     self.spans.remove(&id);
                     self.requested.remove(&id);
                     self.syntax.forget(id);
+                    self.words.forget(id);
                     self.counts.forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
@@ -2280,6 +2289,15 @@ impl Shell {
                                                 l("settings-minimap"),
                                             );
                                             ui.end_row();
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.suggest_words,
+                                                l("settings-suggest-words"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-suggest-words-detail");
+                                            setting_detail(ui, &r, &detail);
                                             ui.label("");
                                             setting_check(
                                                 ui,
@@ -3888,7 +3906,8 @@ impl Shell {
             || !self.open_floating().is_empty()
             || egui::Popup::is_any_open(ctx)
             || self.text_field_focused(ctx)
-            || self.editor().selections().len() > 1;
+            || self.editor().selections().len() > 1
+            || self.words_list_open(ctx);
         if busy {
             return;
         }
@@ -6078,6 +6097,7 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
+        let words = self.word_sources(id);
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -6103,6 +6123,7 @@ impl Shell {
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
+            words,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -6119,6 +6140,7 @@ impl Shell {
         if touched {
             self.status = None;
         }
+        self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
         }
@@ -6155,7 +6177,7 @@ impl Shell {
         };
         // A model the outline parsed has no digest yet.
         let digest = digest.unwrap_or_else(|| {
-            let d = std::sync::Arc::new(preview::digest(&blocks));
+            let d = std::sync::Arc::new(preview::digest(&blocks, false));
             if let Some(m) = self.md_cache.get_mut(&id)
                 && std::sync::Arc::ptr_eq(&m.1, &blocks)
             {
@@ -6286,6 +6308,10 @@ impl Shell {
                     });
                 });
         });
+        self.md_speaks = self
+            .md_layout
+            .get(&(id, pane))
+            .is_some_and(preview::Layout::speaks);
         // The whole preview is one stop: its ring goes inside the pane.
         theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
         if event.is_some() {
@@ -6328,6 +6354,7 @@ impl Shell {
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
+                    parser.speak(self.md_speaks);
                     if self.md_requested.get(&id) == Some(&(rev, false))
                         || parser.submit(id, rev, doc.rope().clone(), false)
                     {
@@ -6343,7 +6370,7 @@ impl Shell {
         }
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let blocks = text3_markdown::parse(&doc.text());
-        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks)));
+        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks, false)));
         let model = (rev, std::sync::Arc::new(blocks), digest);
         self.keep_model(id, model.clone());
         Some(model)
@@ -7463,6 +7490,12 @@ impl Shell {
                     }
                 }
             }
+            MenuAction::CompleteWord => {
+                if !self.text_field_focused(ctx) {
+                    self.complete_word();
+                }
+                None
+            }
             MenuAction::SelectNextOccurrence => editor_cmd(Command::SelectNextOccurrence),
             MenuAction::SkipOccurrence => editor_cmd(Command::SkipOccurrence),
             MenuAction::AddCursorAbove => editor_cmd(Command::AddCaretVertical { down: false }),
@@ -8243,8 +8276,9 @@ impl Shell {
             }
             None => return,
         }
-        // Highlight again with the new language.
+        // Highlight again with the new language (and its keywords).
         self.requested.remove(&id);
+        self.words.forget(id);
         self.spans.remove(&id);
         if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
             t.editor.clear_syntax_folds();
@@ -8760,6 +8794,7 @@ impl eframe::App for Shell {
             }
         }
         self.update_syntax(&ctx);
+        self.update_words();
         if focus_mode {
             self.status_chip(&ctx);
         } else {
@@ -10436,6 +10471,14 @@ mod page_key_tests {
             .iter()
             .any(|(_, n)| n.value() == Some("Edited title"));
         assert!(drawn, "the new heading is not drawn");
+        // With accessibility on, the worker also made the blocks' screen
+        // reader text (#443).
+        let digest = shell.md_cache[&id].2.as_ref().unwrap();
+        assert!(
+            digest
+                .spoken()
+                .is_some_and(|t| t.starts_with("Edited title\n"))
+        );
         // A small document is parsed in place, with the keystroke.
         let mut small = shell_with("# One\n\ntext\n");
         for _ in 0..3 {
@@ -10445,6 +10488,98 @@ mod page_key_tests {
         preview_frame(&mut small, &ctx, &mut time, Vec::new());
         let (model, text) = model_and_text(&small);
         assert_eq!(model, text);
+    }
+
+    /// Screen reader nodes of the preview out of view: (role, label) in
+    /// tree order.
+    fn text_nodes_of(update: &egui::accesskit::TreeUpdate) -> Vec<(egui::accesskit::Role, String)> {
+        use egui::accesskit::Role;
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut out = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = nodes.get(&id) {
+                if matches!(n.role(), Role::Heading | Role::Paragraph)
+                    && let Some(l) = n.label()
+                {
+                    out.push((n.role(), l.to_owned()));
+                }
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        out
+    }
+
+    /// With accessibility off no screen reader text is made, neither for
+    /// the first model nor by the worker after an edit (#443).
+    #[test]
+    fn no_screen_reader_text_without_accessibility() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut frame = |shell: &mut Shell| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let id = shell.ws.active().id;
+                    shell.preview_area(ui, id, 0);
+                });
+            });
+            out.textures_delta.clear();
+            assert!(out.platform_output.accesskit_update.is_none());
+        };
+        for _ in 0..3 {
+            frame(&mut shell);
+        }
+        let id = shell.ws.active().id;
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        let rev = shell.editor().document().revision();
+        let start = std::time::Instant::now();
+        while shell.md_cache[&id].0 != rev {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            frame(&mut shell);
+        }
+        frame(&mut shell);
+        assert!(shell.md_parser.is_some(), "not parsed by the worker");
+        assert_eq!(shell.md_cache[&id].2.as_ref().unwrap().spoken(), None);
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+    }
+
+    /// The screen reader nodes are the same whether their text was made
+    /// on the UI thread (the first, in-place parse) or by the worker with
+    /// the model (#443).
+    #[test]
+    fn screen_reader_text_from_the_worker_matches_the_ui_threads() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut update = None;
+        for _ in 0..3 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let id = shell.ws.active().id;
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_none());
+        let lazy = text_nodes_of(&update.unwrap());
+        assert!(lazy.len() > 100, "{} nodes", lazy.len());
+        // An edit undone in the same frame: the same text, now parsed by
+        // the worker.
+        shell.editor_mut().replace_range(0..0, "x");
+        shell.editor_mut().replace_range(0..1, "");
+        until_current(&mut shell, &ctx, &mut time);
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_some());
+        assert_eq!(text_nodes_of(&update), lazy);
     }
 
     /// A result of the worker older than the model shown is dropped: here
@@ -10970,7 +11105,8 @@ mod page_key_tests {
 
     /// A screen reader reads the whole preview in document order with only
     /// heading `shown` laid out among headings 0, `shown` and 299: far
-    /// blocks have plain-text nodes (#387).
+    /// blocks have plain-text nodes (#387), a heading's own and one for
+    /// the blocks up to the next heading (#443).
     fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
         use egui::accesskit::Role;
         let find = |role: Role, k: usize| {
@@ -10994,6 +11130,13 @@ mod page_key_tests {
             n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
         });
         assert!(words, "no paragraph text out of view");
+        // A section's blocks out of view are one node (#443).
+        let section = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph
+                && n.label()
+                    .is_some_and(|l| l.starts_with("word word") && l.contains("\nline 0\nline 1"))
+        });
+        assert!(section, "a section out of view is more than one node");
         // Depth-first order of the tree.
         let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
         let mut order = Vec::new();
@@ -11785,6 +11928,36 @@ mod settings_tests {
         out.platform_output.accesskit_update.unwrap()
     }
 
+    /// Settings › Editor › "Suggest words while typing in code" (#465):
+    /// a check box after Show minimap, on by default, its detail as its
+    /// description.
+    #[test]
+    fn suggest_words_check_box_is_on_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Editor;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-suggest-words", &[]);
+        let detail = shell.t("settings-suggest-words-detail", &[]);
+        let find = |label: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(_, n)| n.clone())
+        };
+        let node = find(&name).expect("the check box");
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Show minimap");
+    }
+
     /// The explanation under a setting is visible and is the check box's
     /// accessible description (#190).
     #[test]
@@ -11821,6 +11994,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-hot-exit-detail"),
             (SettingsTab::General, "settings-local-history-detail"),
             (SettingsTab::General, "settings-check-updates-detail"),
+            (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {

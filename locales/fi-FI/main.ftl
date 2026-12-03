@@ -375,7 +375,7 @@ edit-add-cursor-above = Lisää kohdistin yläpuolelle
 edit-add-cursor-below = Lisää kohdistin alapuolelle
 view-word-wrap = Rivitys
 view-check-spelling = Tarkista oikeinkirjoitus
-menu-spelling = Oikeinkirjoitus
+menu-go-to = Siirry
 edit-next-spelling-error = Seuraava kirjoitusvirhe
 edit-prev-spelling-error = Edellinen kirjoitusvirhe
 spell-no-suggestions = Ei ehdotuksia
@@ -394,6 +394,8 @@ status-wrap-on = Pitkät rivit rivitetään nyt ikkunan levyiseksi.
 status-wrap-off = Pitkiä rivejä ei enää rivitetä.
 settings-word-wrap = Rivitä pitkät rivit
 settings-minimap = Näytä pienoiskartta
+settings-suggest-words = Ehdota sanoja koodia kirjoitettaessa
+settings-suggest-words-detail = Näyttää kolmen kirjaimen jälkeen sopivat sanat avoimista välilehdistä ja kielen avainsanat. Markdownissa ja pelkässä tekstissä käytä Muokkaa-valikon Täydennä sana -komentoa.
 edit-go-to-line = Siirry riville…
 edit-go-to-heading = Siirry otsikkoon…
 goto-line-hint = Rivi tai rivi:sarake
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } tiedostoa tallennettiin.
     }
 edit-toggle-comment = Kommentoi rivit / poista kommentointi
+edit-complete-word = Täydennä sana
 menu-bookmarks = Kirjanmerkit
 edit-toggle-bookmark = Vaihda kirjanmerkki
 edit-next-bookmark = Seuraava kirjanmerkki
@@ -505,6 +508,12 @@ md-heading-removed = Otsikko poistettu.
 edit-indent = Sisennä rivit
 edit-outdent = Poista rivien sisennys
 comment-unsupported = Tällä tiedostotyypillä ei ole rivikommentteja.
+completion-list = Ehdotukset
+completion-count = { $count ->
+    [one] Yksi ehdotus
+   *[other] { $count } ehdotusta
+    }
+completion-none = Ei ehdotuksia
 tab-close-others = Sulje muut välilehdet
 tab-close-all = Sulje kaikki välilehdet
 file-copy-path = Kopioi tiedostopolku
@@ -714,6 +723,7 @@ a11y-mermaid-mindmap = Miellekartta, { $root }. Ajatuksia: { $ideas }.
 a11y-mermaid-quadrant = Nelikenttä, { $title }. Pisteet: { $list }.
 a11y-mermaid-quadrant-untitled = Nelikenttä. Pisteet: { $list }.
 preview-mermaid-pie-ignored = Nolla- tai negatiivisia arvoja ei näytetä.
+a11y-task-empty = Tyhjä tehtävä
 a11y-shortcut-change = Vaihda komennon { $command } pikanäppäin
 a11y-shortcut-change-current = Vaihda komennon { $command } pikanäppäin, nyt { $keys }
 a11y-shortcut-reset = Palauta komennon { $command } pikanäppäin

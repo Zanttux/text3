@@ -375,7 +375,7 @@ edit-add-cursor-above = Tilføj markør ovenfor
 edit-add-cursor-below = Tilføj markør nedenfor
 view-word-wrap = Automatisk linjeskift
 view-check-spelling = Kontrollér stavning
-menu-spelling = Stavning
+menu-go-to = Gå til
 edit-next-spelling-error = Næste stavefejl
 edit-prev-spelling-error = Forrige stavefejl
 spell-no-suggestions = Ingen forslag
@@ -394,6 +394,8 @@ status-wrap-on = Lange linjer ombrydes nu efter vinduets bredde.
 status-wrap-off = Lange linjer ombrydes ikke længere.
 settings-word-wrap = Ombryd lange linjer
 settings-minimap = Vis minikort
+settings-suggest-words = Foreslå ord, mens du skriver kode
+settings-suggest-words-detail = Viser matchende ord fra dine åbne faner og sprogets nøgleord efter tre bogstaver. I Markdown og almindelig tekst skal du bruge Fuldfør ord i menuen Rediger.
 edit-go-to-line = Gå til linje…
 edit-go-to-heading = Gå til overskrift…
 goto-line-hint = Linje eller linje:kolonne
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } filer er gemt.
     }
 edit-toggle-comment = Slå linjekommentar til/fra
+edit-complete-word = Fuldfør ord
 menu-bookmarks = Bogmærker
 edit-toggle-bookmark = Slå bogmærke til/fra
 edit-next-bookmark = Næste bogmærke
@@ -505,6 +508,12 @@ md-heading-removed = Overskrift fjernet.
 edit-indent = Indryk linjer
 edit-outdent = Fjern indrykning af linjer
 comment-unsupported = Denne filtype har ingen linjekommentarer.
+completion-list = Forslag
+completion-count = { $count ->
+    [one] Ét forslag
+   *[other] { $count } forslag
+    }
+completion-none = Ingen forslag
 tab-close-others = Luk andre faner
 tab-close-all = Luk alle faner
 file-copy-path = Kopiér filsti
@@ -711,6 +720,7 @@ a11y-mermaid-mindmap = Mindmap, { $root }. Idéer: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantdiagram, { $title }. Punkter: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantdiagram. Punkter: { $list }.
 preview-mermaid-pie-ignored = Udsnit med nul eller negative værdier vises ikke.
+a11y-task-empty = Tom opgave
 a11y-shortcut-change = Skift genvej for { $command }
 a11y-shortcut-change-current = Skift genvej for { $command }, nu { $keys }
 a11y-shortcut-reset = Nulstil genvej for { $command }

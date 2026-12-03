@@ -388,7 +388,7 @@ edit-add-cursor-above = Adaugă cursor deasupra
 edit-add-cursor-below = Adaugă cursor dedesubt
 view-word-wrap = Încadrare cuvinte
 view-check-spelling = Verifică ortografia
-menu-spelling = Ortografie
+menu-go-to = Salt la
 edit-next-spelling-error = Greșeala următoare
 edit-prev-spelling-error = Greșeala anterioară
 spell-no-suggestions = Nicio sugestie
@@ -407,6 +407,8 @@ status-wrap-on = Rândurile lungi se încadrează acum în lățimea ferestrei.
 status-wrap-off = Rândurile lungi nu se mai încadrează.
 settings-word-wrap = Încadrează rândurile lungi
 settings-minimap = Afișează miniharta
+settings-suggest-words = Sugerează cuvinte în timp ce scrii cod
+settings-suggest-words-detail = După trei litere, afișează cuvinte potrivite din filele deschise și cuvintele cheie ale limbajului. În Markdown și text simplu, folosește Completează cuvântul din meniul Editare.
 edit-go-to-line = Salt la linia…
 edit-go-to-heading = Salt la titlu…
 goto-line-hint = Linie sau linie:coloană
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] Au fost salvate { $count } de fișiere.
     }
 edit-toggle-comment = Comută comentariul de linie
+edit-complete-word = Completează cuvântul
 menu-bookmarks = Semne de carte
 edit-toggle-bookmark = Comută semnul de carte
 edit-next-bookmark = Semnul de carte următor
@@ -523,6 +526,13 @@ md-heading-removed = Titlu eliminat.
 edit-indent = Indentează liniile
 edit-outdent = Anulează indentarea liniilor
 comment-unsupported = Acest tip de fișier nu are comentarii de linie.
+completion-list = Sugestii
+completion-count = { $count ->
+    [one] O sugestie
+    [few] { $count } sugestii
+   *[other] { $count } de sugestii
+    }
+completion-none = Nicio sugestie
 tab-close-others = Închide celelalte file
 tab-close-all = Închide toate filele
 file-copy-path = Copiază calea fișierului
@@ -736,6 +746,7 @@ a11y-mermaid-mindmap = Hartă mentală, { $root }. Idei: { $ideas }.
 a11y-mermaid-quadrant = Diagramă pe cadrane, { $title }. Puncte: { $list }.
 a11y-mermaid-quadrant-untitled = Diagramă pe cadrane. Puncte: { $list }.
 preview-mermaid-pie-ignored = Felii cu valori zero sau negative nu sunt afișate.
+a11y-task-empty = Sarcină goală
 a11y-shortcut-change = Schimbă scurtătura pentru { $command }
 a11y-shortcut-change-current = Schimbă scurtătura pentru { $command }, acum { $keys }
 a11y-shortcut-reset = Resetează scurtătura pentru { $command }

@@ -19,6 +19,11 @@ Workloads (full set; --quick is the smaller CI set):
   type-50mb              type 200 characters into the middle, one per frame
   scroll-50mb            move down one screen (40 lines) per frame, 200 times
   type-1mb, type-10mb, scroll-1mb, scroll-10mb   the same at smaller sizes
+  type-4mb-rs            type 200 characters of Rust into a 4 MB .rs file
+                         (generated code, under the 8 MB highlighting
+                         limit): word completion's list opens and narrows
+                         as in real use (#465); its index is built before
+                         typing starts
   pagedown-10mb          one Page Down per frame through 10 MB, 200 times
                          (--quick: 50)
 
@@ -60,6 +65,10 @@ DEFAULT_SCRATCH = Path(
 MIB = 1 << 20
 # Changing the generator changes the file names, so old files are not reused.
 GENERATOR = "g1"
+RUST_GENERATOR = "r1"
+# What type-4mb-rs types, over and over: words of the generated file, so
+# the suggestion list opens after three letters and narrows (#465).
+RUST_TEXT = "request_handler.process(value_42, timeout_17)?;\n    let config = "
 
 FIND_WORD = "timeout"
 FIND_REGEX = r"time\w*out after \d+ ms"
@@ -76,6 +85,7 @@ def workloads(quick):
             "log-200mb": ("log", 200 * MIB, {"QUERY": LOG_QUERY, "REGEX": LOG_REGEX}),
             "find-50mb": ("find", 50 * MIB, {"QUERY": FIND_WORD, "REGEX": FIND_REGEX}),
             "type-50mb": ("type", 50 * MIB, {"STEPS": "100"}),
+            "type-4mb-rs": ("type", 4 * MIB, {"STEPS": "100", "TEXT": RUST_TEXT}),
             "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "100"}),
             "pagedown-10mb": ("pagedown", 10 * MIB, {"STEPS": "50"}),
         }
@@ -86,6 +96,8 @@ def workloads(quick):
         "log-1gb": ("log", 1024 * MIB, {"QUERY": LOG_QUERY, "REGEX": LOG_REGEX}),
         "find-100mb": ("find", 100 * MIB, {"QUERY": FIND_WORD, "REGEX": FIND_REGEX}),
         "type-50mb": ("type", 50 * MIB, {"STEPS": "200"}),
+        # Under the 8 MB highlighting limit, with word completion (#465).
+        "type-4mb-rs": ("type", 4 * MIB, {"STEPS": "200", "TEXT": RUST_TEXT}),
         "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "200"}),
         # Smaller sizes, for word wrap (--setting word_wrap=true).
         "type-1mb": ("type", 1 * MIB, {"STEPS": "200"}),
@@ -138,6 +150,37 @@ def dataset(data, size):
             f.write(chunk)
             written += len(chunk)
             n += len(block)
+    done.write_text(str(written))
+    return path
+
+
+def rust_block(n):
+    """Block `n` of the generated Rust file: a small function of about 230
+    bytes. Its names repeat with different periods, so 4 MB hold about
+    30 000 distinct words, like a large code base."""
+    return (f"/// Handles request {n}.\n"
+            f"pub fn handle_request_{n}(config: &Config, value_{n % 5000}: u32) -> Result<(), Error> {{\n"
+            f"    let timeout_{n % 3000} = config.timeout_ms * {n % 977};\n"
+            f"    request_handler.process(value_{n % 5000}, timeout_{n % 3000})?;\n"
+            f"    Ok(())\n}}\n\n")
+
+
+def rust_dataset(data, size):
+    """A generated .rs file of whole blocks, at most `size` bytes (cached)."""
+    path = data / f"{RUST_GENERATOR}-{size // MIB}mib.rs"
+    done = path.with_suffix(".done")
+    if path.exists() and done.exists():
+        return path
+    data.mkdir(parents=True, exist_ok=True)
+    print(f"generating {path.name} …", flush=True)
+    written = 0
+    with open(path, "w", encoding="ascii", newline="\n") as f:
+        for n in range(10**9):
+            block = rust_block(n)
+            if written + len(block) > size:
+                break
+            f.write(block)
+            written += len(block)
     done.write_text(str(written))
     return path
 
@@ -314,7 +357,7 @@ def is_time(key):
     return key.endswith("_ms") or "_ms_" in key
 
 
-def check_workload(name, summary, limits, runs=None, quiet=False):
+def check_workload(name, summary, limits, runs=None, quiet=False, env=None):
     """One workload against its limits. Returns (over, hard, near): `over`
     are time medians over their limit, which a runner stall can cause, so
     confirm() may measure them again; `hard` everything else that fails (no
@@ -333,6 +376,15 @@ def check_workload(name, summary, limits, runs=None, quiet=False):
         if not least:
             say(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
             hard.append(f"{name}: {moved} {least} (no input reached the editor)")
+    # Typing words (type-4mb-rs): the suggestion list must really be
+    # open in a good part of the frames, or the run measured no list.
+    if (env or {}).get("TEXT"):
+        steps = int(env.get("STEPS", "200"))
+        v = summary.get("list_open_steps")
+        least = v.get("min") if isinstance(v, dict) else None
+        if least is None or least < 0.4 * steps:
+            say(f"  OVER {name:13} {'list_open_steps':24} {least}  (want >= 40 % of {steps})")
+            hard.append(f"{name}: list_open_steps {least} < 40 % of {steps}")
     note = f"  ({runs} runs)" if runs else ""
     for metric, limit in limits.items():
         # "<metric>" compares the median; "<metric>@p95" the p95.
@@ -363,7 +415,8 @@ def check(results, budgets):
         w = results["workloads"].get(name)
         if not w:
             continue
-        over, hard, _ = check_workload(name, w["summary"], limits, len(w["runs"]))
+        over, hard, _ = check_workload(name, w["summary"], limits, len(w["runs"]),
+                                       env=w.get("env"))
         failed += hard + over
     return failed
 
@@ -384,7 +437,8 @@ def confirm(results, table, measure, count):
     returns the errors."""
     errors = []
     for name, w in results["workloads"].items():
-        _, hard, near = check_workload(name, w["summary"], table.get(name, {}), quiet=True)
+        _, hard, near = check_workload(name, w["summary"], table.get(name, {}),
+                                       quiet=True, env=w.get("env"))
         if not near or hard:
             continue
         print(f"  {name}: median of {len(w['runs'])} runs near or over budget "
@@ -405,6 +459,11 @@ def warmup_workload(chosen):
     if "open-10mb" in chosen:
         return "open-10mb"
     return min(chosen, key=lambda n: (chosen[n][1], chosen[n][0] != "open", n))
+
+
+def dataset_for(name, data, size):
+    """The input file of a workload: generated Rust for "-rs" names."""
+    return (rust_dataset if name.endswith("-rs") else dataset)(data, size)
 
 
 def run_workload(name, count, label, launch):
@@ -512,7 +571,7 @@ def main():
     def launch(name):
         """One run of a workload in a fresh profile: (record, error)."""
         scenario, size, extra = chosen[name]
-        file = dataset(scratch / "data", size)
+        file = dataset_for(name, scratch / "data", size)
         profile = scratch / "profile"
         fresh_profile(profile)
         out = scratch / "result.jsonl"
@@ -532,7 +591,7 @@ def main():
 
     measured, warm, failed = measure_all(chosen, args.runs, args.warmup, launch)
     for name, w in measured.items():
-        w["file_bytes"] = dataset(scratch / "data", chosen[name][1]).stat().st_size
+        w["file_bytes"] = dataset_for(name, scratch / "data", chosen[name][1]).stat().st_size
     results["workloads"] = measured
     if warm:
         results["warmup"] = warm
