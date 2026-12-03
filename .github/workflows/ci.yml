@@ -30,6 +30,18 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # Each library crate also builds on its own, without Cargo features
+      # unified in from other workspace members (#483). One cargo call per
+      # crate on purpose; text3-app depends on all of them, so the
+      # workspace build above already covers it.
+      - name: per-crate check
+        shell: bash
+        run: |
+          for dir in crates/*/; do
+            crate=$(basename "$dir")
+            [ "$crate" = text3-app ] && continue
+            cargo check -p "$crate" --all-targets --locked
+          done
       # Disk-full drill (crates/text3-app/tests/disk_full.rs) on a real
       # tiny filesystem; the test fills it itself. Built-in tools only.
       - name: disk-full drill (4 MiB tmpfs)
