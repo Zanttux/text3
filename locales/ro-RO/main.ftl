@@ -388,7 +388,7 @@ edit-add-cursor-above = Adaugă cursor deasupra
 edit-add-cursor-below = Adaugă cursor dedesubt
 view-word-wrap = Încadrare cuvinte
 view-check-spelling = Verifică ortografia
-menu-spelling = Ortografie
+menu-go-to = Salt la
 edit-next-spelling-error = Greșeala următoare
 edit-prev-spelling-error = Greșeala anterioară
 spell-no-suggestions = Nicio sugestie
@@ -407,6 +407,8 @@ status-wrap-on = Rândurile lungi se încadrează acum în lățimea ferestrei.
 status-wrap-off = Rândurile lungi nu se mai încadrează.
 settings-word-wrap = Încadrează rândurile lungi
 settings-minimap = Afișează miniharta
+settings-suggest-words = Sugerează cuvinte în timp ce scrii cod
+settings-suggest-words-detail = După trei litere, afișează cuvinte potrivite din filele deschise și cuvintele cheie ale limbajului. În Markdown și text simplu, folosește Completează cuvântul din meniul Editare.
 edit-go-to-line = Salt la linia…
 edit-go-to-heading = Salt la titlu…
 goto-line-hint = Linie sau linie:coloană
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] Au fost salvate { $count } de fișiere.
     }
 edit-toggle-comment = Comută comentariul de linie
+edit-complete-word = Completează cuvântul
 menu-bookmarks = Semne de carte
 edit-toggle-bookmark = Comută semnul de carte
 edit-next-bookmark = Semnul de carte următor
@@ -523,6 +526,13 @@ md-heading-removed = Titlu eliminat.
 edit-indent = Indentează liniile
 edit-outdent = Anulează indentarea liniilor
 comment-unsupported = Acest tip de fișier nu are comentarii de linie.
+completion-list = Sugestii
+completion-count = { $count ->
+    [one] O sugestie
+    [few] { $count } sugestii
+   *[other] { $count } de sugestii
+    }
+completion-none = Nicio sugestie
 tab-close-others = Închide celelalte file
 tab-close-all = Închide toate filele
 file-copy-path = Copiază calea fișierului
@@ -736,6 +746,7 @@ a11y-mermaid-mindmap = Hartă mentală, { $root }. Idei: { $ideas }.
 a11y-mermaid-quadrant = Diagramă pe cadrane, { $title }. Puncte: { $list }.
 a11y-mermaid-quadrant-untitled = Diagramă pe cadrane. Puncte: { $list }.
 preview-mermaid-pie-ignored = Felii cu valori zero sau negative nu sunt afișate.
+a11y-task-empty = Sarcină goală
 a11y-shortcut-change = Schimbă scurtătura pentru { $command }
 a11y-shortcut-change-current = Schimbă scurtătura pentru { $command }, acum { $keys }
 a11y-shortcut-reset = Resetează scurtătura pentru { $command }
@@ -786,3 +797,18 @@ sidebar-failed = Dosarul nu a putut fi citit: { $reason }
 sidebar-open = Deschide
 sidebar-open-other-pane = Deschide în celălalt panou
 goto-anything-no-folder = Salvează fișierul sau deschide un dosar pentru a-i lista fișierele.
+
+language-open-folder = Deschide dosarul de definiții de limbaje
+language-folder-failed = Dosarul de definiții de limbaje nu a putut fi deschis: { $reason }
+language-loaded = Limbajul „{ $name }” a fost încărcat.
+language-error-line = { $file }, linia { $line }: { $reason }
+language-error-format = se aștepta cheie = valoare
+language-error-key = cheie necunoscută „{ $key }”
+language-error-value = „{ $key }” are o valoare nepermisă
+language-error-limit = „{ $key }” are mai mult de { $max } intrări
+language-error-name = { $file }: numele lipsește sau este deja folosit de alt limbaj
+language-error-size = { $file } depășește { $max } KB
+language-error-read = { $file } nu a putut fi citit: { $reason }
+language-error-encoding = { $file } nu este text UTF-8
+language-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de limbaj
+language-error-skipped = { $error }. Acest fișier nu a fost încărcat; celelalte limbaje funcționează în continuare. Corectează-l și salvează din nou.

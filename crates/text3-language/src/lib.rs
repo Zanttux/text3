@@ -16,10 +16,12 @@ mod incremental;
 mod layers;
 mod lexer;
 mod symbols;
+pub mod user;
 
 pub use incremental::Syntax;
 use layers::{Grammar, LangConfig};
 pub use symbols::{MAX_SYMBOLS, Symbol, SymbolKind};
+pub use user::UserLanguage;
 
 /// PHP's own injections plus the HTML around `<?php … ?>`, highlighted as
 /// one combined HTML document.
@@ -138,6 +140,50 @@ impl Lang {
         Lang::Ruby,
         Lang::Rust,
         Lang::Scala,
+        Lang::Sql,
+        Lang::Swift,
+        Lang::Toml,
+        Lang::Tsx,
+        Lang::TypeScript,
+        Lang::Xml,
+        Lang::Yaml,
+        Lang::Zig,
+    ];
+
+    /// [`Self::ALL`] in the order of their names (see [`name_order`]), as
+    /// the language menu lists them.
+    pub const BY_NAME: [Lang; 39] = [
+        Lang::Batch,
+        Lang::C,
+        Lang::CSharp,
+        Lang::Cpp,
+        Lang::CMake,
+        Lang::Css,
+        Lang::Dart,
+        Lang::Diff,
+        Lang::Dockerfile,
+        Lang::Elixir,
+        Lang::Go,
+        Lang::Haskell,
+        Lang::Html,
+        Lang::Ini,
+        Lang::Java,
+        Lang::JavaScript,
+        Lang::Json,
+        Lang::Kotlin,
+        Lang::Lua,
+        Lang::Makefile,
+        Lang::Markdown,
+        Lang::ObjectiveC,
+        Lang::Perl,
+        Lang::Php,
+        Lang::PowerShell,
+        Lang::Python,
+        Lang::R,
+        Lang::Ruby,
+        Lang::Rust,
+        Lang::Scala,
+        Lang::Bash,
         Lang::Sql,
         Lang::Swift,
         Lang::Toml,
@@ -356,6 +402,43 @@ impl Lang {
         }
     }
 
+    /// The language's own words for word completion (#465): the word
+    /// lists of a [`Self::lexer`], or the keyword tokens of a Tree-sitter
+    /// grammar (its anonymous nodes made of letters, digits and `_`, such
+    /// as `fn`, `match`, `true`). At least two characters, not starting
+    /// with a digit, sorted and without duplicates. Markdown has none: its
+    /// words are prose.
+    pub fn keywords(self) -> Vec<String> {
+        let ok = |w: &str| {
+            w.chars().count() >= 2
+                && w.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && !w.starts_with(|c: char| c.is_ascii_digit())
+        };
+        let mut out: Vec<String> = if self == Lang::Markdown {
+            Vec::new()
+        } else if let Some(spec) = self.lexer() {
+            [spec.keywords, spec.constants, spec.types]
+                .into_iter()
+                .flatten()
+                .filter(|w| ok(w))
+                .map(|w| (*w).to_owned())
+                .collect()
+        } else if let Some((lang, _)) = self.grammar() {
+            (0..lang.node_kind_count())
+                .filter_map(|id| u16::try_from(id).ok())
+                .filter(|&id| !lang.node_kind_is_named(id) && lang.node_kind_is_visible(id))
+                .filter_map(|id| lang.node_kind_for_id(id))
+                .filter(|w| ok(w))
+                .map(str::to_owned)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Display name. Language names are proper nouns and not translated.
     pub fn name(self) -> &'static str {
         match self {
@@ -404,7 +487,7 @@ impl Lang {
     /// The lightweight lexer of a language whose Tree-sitter grammar is
     /// too large to bundle: no syntax tree, so no symbols and no languages
     /// injected into it.
-    fn lexer(self) -> Option<&'static lexer::Spec> {
+    fn lexer(self) -> Option<&'static lexer::Spec<'static>> {
         Some(match self {
             Lang::Dart => &lexer::DART,
             Lang::Dockerfile => &lexer::DOCKERFILE,
@@ -562,6 +645,68 @@ impl Lang {
             | Lang::Swift => return None,
         };
         Some((l, q.into()))
+    }
+}
+
+/// Language names in menu order: case-insensitive, then as written.
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    fn lower(s: &str) -> impl Iterator<Item = char> + '_ {
+        s.chars().flat_map(char::to_lowercase)
+    }
+    lower(a).cmp(lower(b)).then_with(|| a.cmp(b))
+}
+
+/// The language a document is highlighted as: a bundled one, or one
+/// from the user's `.language` files ([`user`]). Two user languages are
+/// equal only when they are the same loaded file: a file read again is a
+/// new language, so documents are highlighted again with its rules.
+#[derive(Debug, Clone)]
+pub enum Language {
+    Builtin(Lang),
+    User(Arc<UserLanguage>),
+}
+
+impl PartialEq for Language {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Builtin(a), Self::Builtin(b)) => a == b,
+            (Self::User(a), Self::User(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Language {}
+
+impl From<Lang> for Language {
+    fn from(l: Lang) -> Self {
+        Self::Builtin(l)
+    }
+}
+
+impl Language {
+    /// Display name (a user language's own `name`).
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Builtin(l) => l.name(),
+            Self::User(u) => u.name(),
+        }
+    }
+
+    /// The line comment prefix Toggle Line Comment uses, if any.
+    pub fn line_comment(&self) -> Option<&str> {
+        match self {
+            Self::Builtin(l) => l.line_comment(),
+            Self::User(u) => u.line_comment(),
+        }
+    }
+
+    /// The bundled language, if it is one.
+    pub fn builtin(&self) -> Option<Lang> {
+        match self {
+            Self::Builtin(l) => Some(*l),
+            Self::User(_) => None,
+        }
     }
 }
 
@@ -857,6 +1002,13 @@ impl Highlighter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn by_name_lists_every_language_in_name_order() {
+        assert!(Lang::BY_NAME.is_sorted_by(|a, b| name_order(a.name(), b.name()).is_lt()));
+        for l in Lang::ALL {
+            assert!(Lang::BY_NAME.contains(&l), "{l:?}");
+        }
+    }
 
     #[test]
     fn embedded_languages_in_html() {
@@ -1065,6 +1217,33 @@ mod tests {
             Lang::from_path(Path::new("notes.markdown")),
             Some(Lang::Markdown)
         );
+    }
+
+    /// Word completion's keywords (#465): from the grammar's keyword
+    /// tokens or the lexer's lists, never Markdown prose.
+    #[test]
+    fn keywords_for_completion() {
+        let rust = Lang::Rust.keywords();
+        for w in ["fn", "match", "impl", "struct", "true"] {
+            assert!(rust.iter().any(|k| k == w), "Rust {w}: {rust:?}");
+        }
+        assert!(
+            rust.windows(2).all(|p| p[0] < p[1]),
+            "sorted, no duplicates"
+        );
+        assert!(
+            rust.iter()
+                .all(|k| k.len() >= 2 && !k.contains(['!', ':', '#']))
+        );
+        assert!(Lang::Python.keywords().iter().any(|k| k == "def"));
+        assert!(
+            Lang::Kotlin.keywords().iter().any(|k| k == "fun"),
+            "lexer lists"
+        );
+        assert!(Lang::Markdown.keywords().is_empty());
+        for lang in Lang::ALL {
+            let _ = lang.keywords();
+        }
     }
 
     #[test]

@@ -23,7 +23,10 @@
 //!   its own as `find_bar_ms`, five frames) and count every match of
 //!   `TEXT3_BENCH_QUERY`, then of `TEXT3_BENCH_REGEX`.
 //! - `type`: open the file, put the caret in the middle and type
-//!   `TEXT3_BENCH_STEPS` characters, one per frame.
+//!   `TEXT3_BENCH_STEPS` characters, one per frame: `a` to `z`, or the
+//!   characters of `TEXT3_BENCH_TEXT` over and over. With a text, word
+//!   completion's index is built before typing starts (#465), so its
+//!   list opens and narrows as in real use (a code file).
 //! - `scroll`: open the file and move down one screen per frame
 //!   (`TEXT3_BENCH_STEPS` times) with the Down arrow key.
 //! - `pagedown`: the same with one Page Down key per frame.
@@ -80,6 +83,8 @@ pub struct Config {
     pub regex: String,
     /// Frames typed or scrolled (`type`, `scroll`).
     pub steps: usize,
+    /// What `type` types, one character per frame (empty: `a` to `z`).
+    pub text: String,
     /// Give up (and exit with an error) after this long.
     pub timeout: Duration,
 }
@@ -115,6 +120,7 @@ pub fn from_env(get: impl Fn(&str) -> Option<String>) -> Option<Config> {
         steps: get("BENCH_STEPS")
             .and_then(|s| s.parse().ok())
             .unwrap_or(200),
+        text: get("BENCH_TEXT").unwrap_or_default(),
         timeout: Duration::from_secs(
             get("BENCH_TIMEOUT")
                 .and_then(|s| s.parse().ok())
@@ -298,6 +304,7 @@ mod tests {
         assert_eq!(c.steps, 50);
         assert_eq!(c.query, "ERROR");
         assert_eq!(c.regex, "");
+        assert_eq!(c.text, "");
         assert_eq!(c.timeout, Duration::from_secs(600));
     }
 

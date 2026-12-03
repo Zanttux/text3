@@ -362,7 +362,7 @@ edit-add-cursor-above = 在上方新增游標
 edit-add-cursor-below = 在下方新增游標
 view-word-wrap = 自動換行
 view-check-spelling = 檢查拼字
-menu-spelling = 拼字
+menu-go-to = 移至
 edit-next-spelling-error = 下一個拼字錯誤
 edit-prev-spelling-error = 上一個拼字錯誤
 spell-no-suggestions = 沒有建議
@@ -381,6 +381,8 @@ status-wrap-on = 長行現在會依視窗寬度自動換行。
 status-wrap-off = 長行不再自動換行。
 settings-word-wrap = 長行自動換行
 settings-minimap = 顯示小地圖
+settings-suggest-words = 輸入程式碼時建議單字
+settings-suggest-words-detail = 輸入三個字母後，顯示已開啟標籤頁中相符的單字與語言的關鍵字。在 Markdown 與純文字中，請使用「編輯」選單中的「補全單字」。
 edit-go-to-line = 移至行…
 edit-go-to-heading = 移至標題…
 goto-line-hint = 行 或 行:欄
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] 已儲存 { $count } 個檔案。
     }
 edit-toggle-comment = 切換行註解
+edit-complete-word = 補全單字
 menu-bookmarks = 書籤
 edit-toggle-bookmark = 切換書籤
 edit-next-bookmark = 下一個書籤
@@ -487,6 +490,11 @@ md-heading-removed = 已移除標題。
 edit-indent = 縮排行
 edit-outdent = 減少行縮排
 comment-unsupported = 此檔案類型不支援行註解。
+completion-list = 建議
+completion-count = { $count ->
+   *[other] { $count } 個建議
+    }
+completion-none = 沒有建議
 tab-close-others = 關閉其他標籤頁
 tab-close-all = 關閉所有標籤頁
 file-copy-path = 複製檔案路徑
@@ -684,6 +692,7 @@ a11y-mermaid-mindmap = 心智圖，{ $root }。想法：{ $ideas }。
 a11y-mermaid-quadrant = 象限圖，{ $title }。點：{ $list }。
 a11y-mermaid-quadrant-untitled = 象限圖。點：{ $list }。
 preview-mermaid-pie-ignored = 不顯示值為零或負數的扇區。
+a11y-task-empty = 空白任務
 a11y-shortcut-change = 變更「{ $command }」的快速鍵
 a11y-shortcut-change-current = 變更「{ $command }」的快速鍵，目前為 { $keys }
 a11y-shortcut-reset = 重設「{ $command }」的快速鍵
@@ -734,3 +743,18 @@ sidebar-failed = 無法讀取此資料夾：{ $reason }
 sidebar-open = 開啟
 sidebar-open-other-pane = 在另一窗格中開啟
 goto-anything-no-folder = 儲存檔案或開啟資料夾以列出其中的檔案。
+
+language-open-folder = 開啟語言定義資料夾
+language-folder-failed = 無法開啟語言定義資料夾：{ $reason }
+language-loaded = 已載入語言「{ $name }」。
+language-error-line = { $file }，第 { $line } 行：{ $reason }
+language-error-format = 應為「鍵 = 值」
+language-error-key = 未知的鍵「{ $key }」
+language-error-value = 「{ $key }」的值不被允許
+language-error-limit = 「{ $key }」的項目超過 { $max } 個
+language-error-name = { $file }：缺少名稱，或名稱已被其他語言使用
+language-error-size = { $file } 大於 { $max } KB
+language-error-read = 無法讀取 { $file }：{ $reason }
+language-error-encoding = { $file } 不是 UTF-8 文字
+language-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個語言檔案
+language-error-skipped = { $error }。此檔案未載入；其他語言仍可正常使用。請修正後重新儲存。

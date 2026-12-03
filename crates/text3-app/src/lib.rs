@@ -3,6 +3,7 @@
 pub mod benchprobe;
 pub mod bookmarks;
 pub mod cli;
+pub mod completion;
 
 /// The Mac App Store build (`--features store`, #79): updates come from
 /// the store, and the sandbox does not allow changing system defaults.
@@ -18,6 +19,7 @@ pub mod fuzzy;
 pub mod goto;
 pub mod images;
 pub mod keymap;
+pub mod languages;
 pub mod linemarks;
 pub mod macros;
 pub mod migrate;
