@@ -262,6 +262,8 @@ pub fn csv(
     // The grid's own focus target: a widget that takes keyboard focus but
     // no clicks, under the cells.
     let focus = ui.interact(ui.max_rect(), id, egui::Sense::focusable_noninteractive());
+    // The selected row or cell carries the focus ring, not the whole view.
+    crate::theme::focus_ring_at(ui.ctx(), id, crate::theme::RingAt::None);
     ui.ctx().accesskit_node_builder(id, |n| {
         n.set_role(egui::Role::Grid);
         n.set_label(tr("a11y-csv-grid", &[]));
@@ -448,6 +450,8 @@ pub fn csv(
                             .desired_width(f32::INFINITY),
                     )
                     .accessible_name(tr("a11y-edit-field", &[("item", name.into())]));
+                // In the cell: the ring stays off the neighbouring cells.
+                crate::theme::focus_ring_at(ui.ctx(), resp.id, crate::theme::RingAt::Inside);
                 if ed.focus {
                     resp.request_focus();
                     ed.focus = false;
@@ -500,15 +504,8 @@ pub fn csv(
             if selected {
                 ui.painter()
                     .rect_filled(rect.expand(1.0), 2.0, p.accent.gamma_multiply(0.25));
-                if grid_focused {
-                    // The keyboard focus ring.
-                    ui.painter().rect_stroke(
-                        rect.expand(1.0),
-                        2.0,
-                        egui::Stroke::new(2.0, p.accent),
-                        egui::StrokeKind::Inside,
-                    );
-                }
+                // The keyboard focus ring.
+                crate::theme::own_focus_ring(ui, id, rect.expand(1.0));
             }
             let v = t
                 .rows
@@ -955,8 +952,8 @@ enum KeyAct {
 /// what they show, and the tree's active item follows the selection.
 struct TreeAx<'a> {
     tr: Tr<'a>,
-    /// The tree itself has keyboard focus (not the inline field).
-    focused: bool,
+    /// The tree's node, its keyboard focus target.
+    id: egui::Id,
     /// Open the selected row's context menu.
     menu_key: bool,
     /// Bring the selected row into view.
@@ -971,11 +968,10 @@ struct TreeAx<'a> {
 }
 
 impl<'a> TreeAx<'a> {
-    fn new(tr: Tr<'a>, ui: &egui::Ui, id: egui::Id, state: &mut TreeState, menu: bool) -> Self {
-        let focused = ui.memory(|m| m.has_focus(id));
+    fn new(tr: Tr<'a>, id: egui::Id, state: &mut TreeState, menu: bool) -> Self {
         Self {
             tr,
-            focused: focused && state.editing.is_none(),
+            id,
             menu_key: menu,
             scroll: std::mem::take(&mut state.scroll),
             level: 1,
@@ -1012,7 +1008,7 @@ impl<'a> TreeAx<'a> {
 
     /// After a row's widgets: name, value, level and state; the focus ring
     /// and scrolling for the selected row.
-    fn finish_row(&mut self, ui: &egui::Ui, p: &Palette, selected: bool, name: &str, value: &str) {
+    fn finish_row(&mut self, ui: &egui::Ui, selected: bool, name: &str, value: &str) {
         let node = ui.unique_id();
         let rect = ui.min_rect();
         let level = num(self.level);
@@ -1045,14 +1041,7 @@ impl<'a> TreeAx<'a> {
         });
         if selected {
             self.selected_node = Some(node);
-            if self.focused {
-                ui.painter().rect_stroke(
-                    rect.expand(1.0),
-                    2.0,
-                    egui::Stroke::new(1.5, p.accent),
-                    egui::StrokeKind::Inside,
-                );
-            }
+            crate::theme::own_focus_ring(ui, self.id, rect.expand(1.0));
             if self.scroll {
                 ui.scroll_to_rect(rect, None);
             }
@@ -1117,6 +1106,8 @@ fn tree_frame(
     }
     let mut act = None;
     let focus = ui.interact(ui.max_rect(), id, egui::Sense::focusable_noninteractive());
+    // The selected row or cell carries the focus ring, not the whole view.
+    crate::theme::focus_ring_at(ui.ctx(), id, crate::theme::RingAt::None);
     ui.ctx().accesskit_node_builder(id, |n| {
         n.set_role(egui::Role::Tree);
         n.set_label(name);
@@ -1244,6 +1235,8 @@ fn edit_field(
                 .desired_width(width.clamp(120.0, 600.0)),
         )
         .accessible_name(name);
+    // In the row: the ring stays off the neighbouring rows.
+    crate::theme::focus_ring_at(ui.ctx(), resp.id, crate::theme::RingAt::Inside);
     if ed.focus {
         resp.request_focus();
         ed.focus = false;
@@ -1332,7 +1325,7 @@ pub fn json(
         None => {}
     }
     let mut visible = Vec::new();
-    let ax = TreeAx::new(tr, ui, id, state, menu);
+    let ax = TreeAx::new(tr, id, state, menu);
     tree_body(ui, id, |ui| {
         let mut cx = TreeCx {
             doc,
@@ -1470,7 +1463,7 @@ impl TreeCx<'_> {
             let r = label(ui, text, color, selected, p);
             self.interact(ui, &r, i, path, Field::Value);
         }
-        self.ax.finish_row(ui, p, selected, &name, &value);
+        self.ax.finish_row(ui, selected, &name, &value);
     }
 
     /// Selection, double-click editing and the context menu of a label.
@@ -1592,7 +1585,7 @@ pub fn xml(
         _ => {}
     }
     let mut visible = Vec::new();
-    let ax = TreeAx::new(tr, ui, id, state, menu);
+    let ax = TreeAx::new(tr, id, state, menu);
     tree_body(ui, id, |ui| {
         let mut cx = XmlCx {
             doc,
@@ -1667,7 +1660,7 @@ impl XmlCx<'_> {
 
     /// One line: `<name>` and its text, `@name = "value"`, or `#text`.
     fn row(&mut self, ui: &mut egui::Ui, i: usize, path: &[usize]) {
-        let (doc, p) = (self.doc, self.p);
+        let doc = self.doc;
         let it = &doc.items[i];
         let selected = self.state.selected.as_deref() == Some(path);
         let editing = |f: Field| {
@@ -1699,7 +1692,7 @@ impl XmlCx<'_> {
             (editing_key, editing_value),
             &ax_name,
         );
-        self.ax.finish_row(ui, p, selected, &ax_name, &ax_value);
+        self.ax.finish_row(ui, selected, &ax_name, &ax_value);
     }
 
     /// The widgets of a row; `ax_name` names it for the inline field.
@@ -1874,7 +1867,7 @@ pub fn yaml(
         _ => {}
     }
     let mut visible = Vec::new();
-    let ax = TreeAx::new(tr, ui, id, state, menu);
+    let ax = TreeAx::new(tr, id, state, menu);
     tree_body(ui, id, |ui| {
         let mut cx = YamlCx {
             doc,
@@ -1976,7 +1969,7 @@ impl YamlCx<'_> {
 
     /// One line: key (or sequence index), then the value or a summary.
     fn row(&mut self, ui: &mut egui::Ui, i: usize, path: &[usize]) {
-        let (doc, p) = (self.doc, self.p);
+        let doc = self.doc;
         let it = &doc.items[i];
         let selected = self.state.selected.as_deref() == Some(path);
         let in_seq = it
@@ -1993,7 +1986,7 @@ impl YamlCx<'_> {
             String::new()
         };
         let value = self.row_parts(ui, i, path, selected, in_seq, &ax_name);
-        self.ax.finish_row(ui, p, selected, &ax_name, &value);
+        self.ax.finish_row(ui, selected, &ax_name, &value);
     }
 
     /// The widgets of a row; returns its value or summary as spoken.

@@ -757,6 +757,8 @@ impl EditorView {
             let (_, rect) = ui.allocate_space(size);
             let response = ui.interact(rect, id, Sense::click_and_drag());
             let response = response.on_hover_cursor(CursorIcon::Text);
+            // The caret shows focus here: no ring (#438).
+            crate::theme::focus_ring_at(ui.ctx(), id, crate::theme::RingAt::None);
             response.widget_info(|| {
                 egui::WidgetInfo::labeled(egui::Role::MultilineTextInput, true, accessible_name)
             });

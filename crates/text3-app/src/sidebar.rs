@@ -153,6 +153,8 @@ impl Sidebar {
         let id = tree_id();
         let area = ui.available_rect_before_wrap();
         let focus = ui.interact(area, id, egui::Sense::focusable_noninteractive());
+        // The selected row carries the focus ring, not the whole list.
+        crate::theme::focus_ring_at(ui.ctx(), id, crate::theme::RingAt::None);
         let name = labels.name.clone();
         ui.ctx().accesskit_node_builder(id, |n| {
             n.set_role(egui::accesskit::Role::Tree);
@@ -229,13 +231,8 @@ impl Sidebar {
                             ui.painter()
                                 .rect_filled(rect, 2.0, p.accent.gamma_multiply(0.25));
                         }
-                        if is_sel && focus.has_focus() {
-                            ui.painter().rect_stroke(
-                                rect.shrink(0.5),
-                                2.0,
-                                egui::Stroke::new(1.5, p.accent),
-                                egui::StrokeKind::Inside,
-                            );
+                        if is_sel {
+                            crate::theme::own_focus_ring(ui, id, rect);
                         }
                         let galley = ui.painter().layout_no_wrap(
                             text.clone(),

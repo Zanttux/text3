@@ -1214,6 +1214,8 @@ pub fn in_window(
                 ui.set_min_width(220.0);
                 draw_items(ui, items, label, state, keymap, &mut chosen);
             });
+            // Menus show focus by their highlight, not a ring (#438).
+            crate::theme::focus_ring_at(ui.ctx(), r.response.id, crate::theme::RingAt::None);
             if open == Some(i) {
                 egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(&r.response));
                 ui.ctx().request_repaint();
