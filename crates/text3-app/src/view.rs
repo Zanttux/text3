@@ -957,22 +957,6 @@ impl EditorView {
                     let at = hit(ui, pos, &rows, editor);
                     editor.execute(Command::PlaceCaret { at, extend: false });
                     changed = true;
-                    // The shell worked out the menu's spelling part for the
-                    // caret before this click: on a misspelled word, run
-                    // the frame again so the menu is measured with it
-                    // (#413).
-                    let caret = editor.selections().primary().head;
-                    if opts
-                        .spelling
-                        .iter()
-                        .any(|r| r.start <= caret && caret <= r.end)
-                        && !opts
-                            .spell_menu
-                            .as_ref()
-                            .is_some_and(|m| m.range.start <= caret && caret <= m.range.end)
-                    {
-                        ui.ctx().request_discard("spelling menu");
-                    }
                 }
             }
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
@@ -987,88 +971,88 @@ impl EditorView {
             // part arrives or changes later it is measured again, unseen,
             // and the frame is run again: no frame shows it too narrow and
             // wrapped (#413).
-            let resize = self
-                .menu_spell
-                .as_ref()
-                .is_some_and(|shown| *shown != spell_key);
+            let popup = egui::Popup::context_menu(&response);
+            let resize = popup.is_open()
+                && self
+                    .menu_spell
+                    .as_ref()
+                    .is_some_and(|shown| *shown != spell_key);
             if resize {
                 ui.ctx().request_discard("spelling menu resized");
             }
             let mut menu_shown = false;
-            egui::Popup::context_menu(&response)
-                .sizing_pass(resize)
-                .show(|ui| {
-                    menu_shown = true;
-                    // Menu items stay on one line; the menu is as wide as its
-                    // widest item.
-                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                    let labels = &opts.menu;
-                    let mut done = false;
-                    // A misspelled word under the caret: suggestions first.
-                    if let Some(m) = spell_menu {
-                        if m.suggestions.is_empty() {
-                            ui.add_enabled(false, egui::Button::new(&m.no_suggestions));
-                        }
-                        for sug in m.suggestions.iter().take(5) {
-                            if suggestion_button(ui, sug).clicked() {
-                                editor.execute(Command::SetSelections(vec![(
-                                    m.range.start,
-                                    m.range.end,
-                                )]));
-                                editor.execute(Command::Insert(sug.clone()));
-                                done = true;
-                            }
-                        }
-                        ui.separator();
-                        if ui.button(&m.add).clicked() {
-                            spell_action = Some(SpellAction::Add(m.word.clone()));
+            popup.sizing_pass(resize).show(|ui| {
+                menu_shown = true;
+                // Menu items stay on one line; the menu is as wide as its
+                // widest item.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                let labels = &opts.menu;
+                let mut done = false;
+                // A misspelled word under the caret: suggestions first.
+                if let Some(m) = spell_menu {
+                    if m.suggestions.is_empty() {
+                        ui.add_enabled(false, egui::Button::new(&m.no_suggestions));
+                    }
+                    for sug in m.suggestions.iter().take(5) {
+                        if suggestion_button(ui, sug).clicked() {
+                            editor.execute(Command::SetSelections(vec![(
+                                m.range.start,
+                                m.range.end,
+                            )]));
+                            editor.execute(Command::Insert(sug.clone()));
                             done = true;
                         }
-                        if ui.button(&m.ignore).clicked() {
-                            spell_action = Some(SpellAction::Ignore(m.word.clone()));
-                            done = true;
-                        }
-                        ui.separator();
                     }
-                    if ui
-                        .add_enabled(has_selection, egui::Button::new(&labels.cut))
-                        .clicked()
-                    {
-                        if let Some(t) = editor.execute(Command::Cut) {
-                            ui.ctx().copy_text(t);
-                        }
+                    ui.separator();
+                    if ui.button(&m.add).clicked() {
+                        spell_action = Some(SpellAction::Add(m.word.clone()));
                         done = true;
                     }
-                    if ui
-                        .add_enabled(has_selection, egui::Button::new(&labels.copy))
-                        .clicked()
-                    {
-                        if let Some(t) = editor.copy() {
-                            ui.ctx().copy_text(t);
-                        }
-                        done = true;
-                    }
-                    if ui.button(&labels.paste).clicked() {
-                        if let Some(t) = arboard::Clipboard::new()
-                            .and_then(|mut c| c.get_text())
-                            .ok()
-                            .filter(|t| !t.is_empty())
-                        {
-                            editor.execute(Command::Insert(t));
-                        }
+                    if ui.button(&m.ignore).clicked() {
+                        spell_action = Some(SpellAction::Ignore(m.word.clone()));
                         done = true;
                     }
                     ui.separator();
-                    if ui.button(&labels.select_all).clicked() {
-                        editor.execute(Command::SelectAll);
-                        done = true;
+                }
+                if ui
+                    .add_enabled(has_selection, egui::Button::new(&labels.cut))
+                    .clicked()
+                {
+                    if let Some(t) = editor.execute(Command::Cut) {
+                        ui.ctx().copy_text(t);
                     }
-                    if done {
-                        changed = true;
-                        response.request_focus();
-                        ui.close();
+                    done = true;
+                }
+                if ui
+                    .add_enabled(has_selection, egui::Button::new(&labels.copy))
+                    .clicked()
+                {
+                    if let Some(t) = editor.copy() {
+                        ui.ctx().copy_text(t);
                     }
-                });
+                    done = true;
+                }
+                if ui.button(&labels.paste).clicked() {
+                    if let Some(t) = arboard::Clipboard::new()
+                        .and_then(|mut c| c.get_text())
+                        .ok()
+                        .filter(|t| !t.is_empty())
+                    {
+                        editor.execute(Command::Insert(t));
+                    }
+                    done = true;
+                }
+                ui.separator();
+                if ui.button(&labels.select_all).clicked() {
+                    editor.execute(Command::SelectAll);
+                    done = true;
+                }
+                if done {
+                    changed = true;
+                    response.request_focus();
+                    ui.close();
+                }
+            });
             self.menu_spell = menu_shown.then_some(spell_key);
 
             if spell_action.is_some() {
