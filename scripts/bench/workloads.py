@@ -25,9 +25,14 @@ Workloads (full set; --quick is the smaller CI set):
 Peak memory: macOS and Linux from the child's rusage (os.wait4), Windows
 from GetProcessMemoryInfo (ctypes); null where neither works.
 
+One uncounted warm-up launch of the first workload comes first (--warmup):
+the first launch of a new build is a cold start. With --check, a workload
+whose median is over a budget runs --confirm (4) more times and the median
+of all its runs decides (#397, docs/TESTING.md).
+
 Usage: scripts/bench/workloads.py [--quick] [--runs 5] [--only NAME ...]
        [--scratch DIR] [--no-build | --binary PATH] [--json out.json]
-       [--check bench/budgets.json]
+       [--check bench/budgets.json] [--warmup 1] [--confirm 4]
 Exit status 1 when --check is given and a budget is exceeded.
 """
 
@@ -287,47 +292,93 @@ def os_key():
     return "macos" if sys.platform == "darwin" else "linux"
 
 
+def limits_table(budgets):
+    """Workload -> {metric: limit}: the common limits with this platform's
+    workloads_by_os entries laid over them metric by metric."""
+    table = {k: dict(v) for k, v in budgets.get("workloads", {}).items()
+             if isinstance(v, dict) and not k.startswith("_")}
+    for name, limits in budgets.get("workloads_by_os", {}).get(os_key(), {}).items():
+        if isinstance(limits, dict) and not name.startswith("_"):
+            table.setdefault(name, {}).update(limits)
+    return {name: {m: v for m, v in limits.items() if not m.startswith("_")}
+            for name, limits in table.items()}
+
+
+def check_workload(name, summary, limits, runs=None, quiet=False):
+    """One workload against its limits. Returns (over, hard): `over` are
+    median limits exceeded (timing noise can cause these, so main() may
+    confirm them with more runs), `hard` everything else (no input reached
+    the editor, a metric missing, a p95 limit exceeded)."""
+    over, hard = [], []
+    say = (lambda *_: None) if quiet else print
+    # A run whose keys never reached the editor measured idle frames
+    # (#311: a window without focus): fail instead of passing on them.
+    moved = {"type": "inserted", "scroll": "lines_moved",
+             "pagedown": "lines_moved"}.get(name.split("-")[0])
+    if moved:
+        v = summary.get(moved)
+        least = v.get("min") if isinstance(v, dict) else None
+        if not least:
+            say(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
+            hard.append(f"{name}: {moved} {least} (no input reached the editor)")
+    note = f"  ({runs} runs)" if runs else ""
+    for metric, limit in limits.items():
+        # "<metric>" compares the median; "<metric>@p95" the p95.
+        key, _, stat = metric.partition("@")
+        stat = stat or "median"
+        got = summary.get(key)
+        value = got.get(stat) if isinstance(got, dict) else None
+        if value is None:
+            if key == "peak_rss_mib":
+                say(f"  {name}: {key} not measured on this platform")
+                continue
+            hard.append(f"{name}: {metric} missing")
+            continue
+        mark = "ok" if value <= limit else "OVER"
+        say(f"  {mark:4} {name:13} {metric:24} {value:10.1f}  budget {limit}{note}")
+        if value > limit:
+            (over if stat == "median" else hard).append(
+                f"{name}: {metric} {value:.1f} > {limit}")
+    return over, hard
+
+
 def check(results, budgets):
     """Compare each workload's median against bench/budgets.json."""
-    over = []
-    table = {k: dict(v) for k, v in budgets.get("workloads", {}).items()
-             if isinstance(v, dict)}
-    # Per-platform limits replace the common ones metric by metric.
-    for name, limits in budgets.get("workloads_by_os", {}).get(os_key(), {}).items():
-        if isinstance(limits, dict):
-            table.setdefault(name, {}).update(limits)
-    for name, limits in table.items():
-        if name.startswith("_") or name not in results["workloads"]:
+    failed = []
+    for name, limits in limits_table(budgets).items():
+        w = results["workloads"].get(name)
+        if not w:
             continue
-        got = results["workloads"][name]["summary"]
-        # A run whose keys never reached the editor measured idle frames
-        # (#311: a window without focus): fail instead of passing on them.
-        moved = {"type": "inserted", "scroll": "lines_moved",
-                 "pagedown": "lines_moved"}.get(name.split("-")[0])
-        if moved:
-            v = got.get(moved)
-            least = v.get("min") if isinstance(v, dict) else None
-            if not least:
-                print(f"  OVER {name:13} {moved:24} {least}  (no input reached the editor)")
-                over.append(f"{name}: {moved} {least} (no input reached the editor)")
-        for metric, limit in limits.items():
-            if metric.startswith("_"):
-                continue
-            # "<metric>" compares the median; "<metric>@p95" the p95.
-            key, _, stat = metric.partition("@")
-            stat = stat or "median"
-            value = got.get(key, {}).get(stat) if isinstance(got.get(key), dict) else None
-            if value is None:
-                if key == "peak_rss_mib":
-                    print(f"  {name}: {key} not measured on this platform")
-                    continue
-                over.append(f"{name}: {metric} missing")
-                continue
-            mark = "ok" if value <= limit else "OVER"
-            print(f"  {mark:4} {name:13} {metric:24} {value:10.1f}  budget {limit}")
-            if value > limit:
-                over.append(f"{name}: {metric} {value:.1f} > {limit}")
-    return over
+        over, hard = check_workload(name, w["summary"], limits, len(w["runs"]))
+        failed += hard + over
+    return failed
+
+
+def confirm(results, table, measure, count):
+    """Measure again each workload whose median is over a budget (#397).
+
+    GitHub's shared runners sometimes add a single ~1 s stall to one run
+    (docs/TESTING.md), and a median of 3 fails when two runs of the same
+    workload stall. Such a workload gets `count` more runs and its budget
+    is then checked against the median of all of them: a real slowdown
+    moves every run and still fails, while two stalls in the first three
+    runs no longer do (it takes four of seven). `measure(name, count,
+    label)` returns (records, error); returns the errors."""
+    errors = []
+    for name, w in results["workloads"].items():
+        over, hard = check_workload(name, w["summary"], table.get(name, {}), quiet=True)
+        if not over or hard:
+            continue
+        print(f"  {name}: median of {len(w['runs'])} runs over budget "
+              f"({'; '.join(over)}), {count} more runs", flush=True)
+        more, error = measure(name, count, "confirm")
+        if error:
+            errors.append(error)
+        w["confirmed"] = {"runs_before": len(w["runs"]), "over_before": over,
+                          "runs_added": len(more)}
+        w["runs"] = w["runs"] + more
+        w["summary"] = summarize(w["runs"])
+    return errors
 
 
 def main():
@@ -341,6 +392,11 @@ def main():
     ap.add_argument("--timeout", type=float, default=900, help="seconds per run")
     ap.add_argument("--json", type=Path, help="write the results here")
     ap.add_argument("--check", type=Path, help="fail when over these budgets")
+    ap.add_argument("--warmup", type=int, default=1,
+                    help="uncounted launches of the first workload before measuring")
+    ap.add_argument("--confirm", type=int, default=4,
+                    help="with --check: more runs of a workload whose median is over "
+                         "budget; the median of all runs decides (0: fail at once)")
     ap.add_argument(
         "--setting",
         action="append",
@@ -370,10 +426,13 @@ def main():
     print(f"machine: {json.dumps(results['machine'])}")
     print(f"binary: {binary}\nscratch: {scratch}")
     failed = []
-    for name, (scenario, size, extra) in chosen.items():
+
+    def measure(name, count, label="run"):
+        """`count` launches of one workload; returns (records, error)."""
+        scenario, size, extra = chosen[name]
         file = dataset(scratch / "data", size)
         runs = []
-        for i in range(args.runs):
+        for i in range(count):
             profile = scratch / "profile"
             fresh_profile(profile)
             out = scratch / "result.jsonl"
@@ -387,9 +446,8 @@ def main():
                     rec = json.loads(lines[-1])
             if code != 0 or "error" in rec or not rec:
                 msg = rec.get("error") or f"exit {code}: {stderr.strip()[-1500:]}"
-                print(f"  {name} run {i + 1}: FAILED ({msg})", flush=True)
-                failed.append(f"{name}: {msg}")
-                break
+                print(f"  {name} {label} {i + 1}: FAILED ({msg})", flush=True)
+                return runs, f"{name}: {msg}"
             rec["peak_rss_mib"] = peak / MIB if peak else None
             rec.pop("file", None)
             runs.append(rec)
@@ -399,13 +457,35 @@ def main():
                 if k.endswith(("_ms", "_p50", "_p95", "_max", "_matches", "_mib"))
                 and v is not None
             )
-            if i == 0 and rec.get("renderer"):
+            if i == 0 and label == "run" and rec.get("renderer"):
                 print(f"  {name} renderer: {rec['renderer']}", flush=True)
-            print(f"  {name} run {i + 1}: {shown}", flush=True)
+            print(f"  {name} {label} {i + 1}: {shown}", flush=True)
+        return runs, None
+
+    # The first launch of a freshly built binary in a job is a cold start
+    # (#397: on GitHub's macOS runners open-10mb run 1 was about 1 s slower
+    # in 148 of 236 jobs, runs 2 and 3 never; #350: Windows the same), so
+    # it is measured and reported but not counted.
+    if args.warmup and chosen:
+        first = next(iter(chosen))
+        warm, error = measure(first, args.warmup, "warm-up")
+        results["warmup"] = {"workload": first, "runs": warm}
+        if error:
+            failed.append(error)
+    for name in chosen if not failed else ():
+        scenario, size, extra = chosen[name]
+        runs, error = measure(name, args.runs)
+        if error:
+            failed.append(error)
         if runs:
+            file = dataset(scratch / "data", size)
             results["workloads"][name] = {
                 "scenario": scenario, "file_bytes": file.stat().st_size,
                 "env": extra, "summary": summarize(runs), "runs": runs}
+
+    budgets = json.loads(args.check.read_text(encoding="utf-8")) if args.check else None
+    if budgets and args.confirm and not failed:
+        failed += confirm(results, limits_table(budgets), measure, args.confirm)
     if hasattr(os, "getloadavg"):
         results["machine"]["load_average_end"] = [round(x, 1) for x in os.getloadavg()]
 
@@ -419,8 +499,7 @@ def main():
         args.json.parent.mkdir(parents=True, exist_ok=True)
         args.json.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
         print(f"results: {args.json}")
-    if args.check:
-        budgets = json.loads(args.check.read_text(encoding="utf-8"))
+    if budgets:
         print(f"\nbudgets ({args.check}):")
         over = check(results, budgets)
         failed += over
