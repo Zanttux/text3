@@ -17,8 +17,10 @@
 //! never deleted.
 //!
 //! A clear deletes every file in the history folders whose modification
-//! time is before the request time, whatever its name (a version named
-//! ahead of a clock that was fast goes too), then the folders left empty.
+//! time is before the request time, whatever its name, and every file
+//! modified more than 5 s after the deletion began (no save made after
+//! the request can be dated in the future, so a version written while the
+//! clock was fast goes too), then the folders left empty.
 //! Other instances share the folders but not the lock, so a version one
 //! of them saves while the deletion runs is kept. Edges: file times are
 //! coarser than the clock (one timer tick, a few milliseconds up to about
@@ -27,10 +29,11 @@
 //! deleted with it. A version this process was writing when the request
 //! came is deleted right after it is written.
 //!
-//! `finish_purge` first writes a marker file `clearing-<pid>-<nanos>` into
-//! the root, named by the request time and removed once the deletion is
-//! done; each clear has its own, so concurrent clears in two instances
-//! never remove each other's. A clear cut off by the end of the process
+//! `finish_purge` first writes a marker file `clearing/<pid>-<nanos>`
+//! under the root, named by the request time and removed once the
+//! deletion is done; each clear has its own, so concurrent clears in two
+//! instances never remove each other's. Opening the store lists only that
+//! small folder, never the whole history. A clear cut off by the end of the process
 //! is then still pending (hidden, then finished by
 //! [`HistoryStore::resume_purge`] or the next record) at the next
 //! [`HistoryStore::open`], in this or another instance, deleting what is
@@ -109,9 +112,14 @@ struct ClearErrors {
     inherited: Option<io::Error>,
 }
 
-/// Prefix of the marker of a clear that is deleting files:
-/// `clearing-<pid>-<request time in unix nanoseconds>`.
-const CLEARING: &str = "clearing-";
+/// The folder in the root holding a marker per clear that is deleting
+/// files: `<pid>-<request time in unix nanoseconds>`.
+const CLEARING: &str = "clearing";
+
+/// How far in the future a file's time may be and still count as saved
+/// after a clear (clocks of other instances or file systems that differ a
+/// little); anything later was dated by a fast clock and is deleted.
+const FUTURE_SLACK: Duration = Duration::from_secs(5);
 
 fn unix_millis(t: SystemTime) -> u128 {
     t.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis())
@@ -130,19 +138,17 @@ fn gone(r: io::Result<()>) -> io::Result<()> {
     }
 }
 
-/// The clear markers in `root` and the latest request time among them.
-/// A marker whose name has no readable time uses its modification time.
+/// The clear markers under `root` and the latest request time among
+/// them. A marker whose name has no readable time uses its modification
+/// time. Lists only the marker folder, usually absent.
 fn find_markers(root: &Path) -> Option<(u64, Arc<[PathBuf]>)> {
     let mut latest = None;
     let mut markers = Vec::new();
-    for entry in fs::read_dir(root).ok()?.flatten() {
+    for entry in fs::read_dir(root.join(CLEARING)).ok()?.flatten() {
         let name = entry.file_name();
-        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix(CLEARING)) else {
-            continue;
-        };
-        let at = rest
-            .rsplit('-')
-            .next()
+        let at = name
+            .to_str()
+            .and_then(|n| n.rsplit('-').next())
             .and_then(|t| t.parse().ok())
             .or_else(|| entry.metadata().ok()?.modified().ok().map(unix_nanos))
             .unwrap_or(0);
@@ -153,18 +159,23 @@ fn find_markers(root: &Path) -> Option<(u64, Arc<[PathBuf]>)> {
 }
 
 /// Delete from a file's history folder every file last modified before
-/// `before` (unix nanoseconds); folders inside are left alone. The folder
-/// goes too once nothing is left in it.
-fn delete_older(dir: &Path, before: u64) -> io::Result<()> {
+/// `before` (unix nanoseconds) or after `future`; folders inside are left
+/// alone. The folder goes too once nothing is left in it.
+fn delete_older(dir: &Path, before: u64, future: SystemTime) -> io::Result<()> {
     let cutoff = UNIX_EPOCH + Duration::from_nanos(before);
     let (mut first, mut kept) = (None, false);
     for entry in fs::read_dir(dir)? {
         let result = entry.and_then(|entry| {
-            if entry.file_type()?.is_dir() || entry.metadata()?.modified()? >= cutoff {
+            if entry.file_type()?.is_dir() {
+                kept = true;
+                return Ok(());
+            }
+            let modified = entry.metadata()?.modified()?;
+            if modified < cutoff || modified > future {
+                fs::remove_file(entry.path())
+            } else {
                 kept = true;
                 Ok(())
-            } else {
-                fs::remove_file(entry.path())
             }
         });
         if let Err(e) = gone(result) {
@@ -239,6 +250,12 @@ impl HistoryStore {
     /// earlier generation are skipped, and the next call that takes the
     /// lock deletes the files.
     pub fn begin_purge(&self) {
+        // The time is stored first, so a deletion that sees the new
+        // generation always uses this request's time. In the tiny window
+        // between the two, a record of this process that has already
+        // passed its generation check may finish writing: its version is
+        // dated after the request and kept, like any version saved at the
+        // very moment of the request (see the module docs).
         self.requested
             .store(unix_nanos(SystemTime::now()), Ordering::SeqCst);
         self.generation.fetch_add(1, Ordering::SeqCst);
@@ -264,7 +281,17 @@ impl HistoryStore {
 
     fn marker(&self, at: u64) -> PathBuf {
         self.root
-            .join(format!("{CLEARING}{}-{at}", std::process::id()))
+            .join(CLEARING)
+            .join(format!("{}-{at}", std::process::id()))
+    }
+
+    /// Write a clear's marker. The marker folder is left in place after,
+    /// so another instance's marker can never lose it.
+    fn write_marker(marker: &Path) -> io::Result<()> {
+        if let Some(dir) = marker.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        fs::write(marker, b"")
     }
 
     /// Take the store lock, first finishing a pending clear. Its error,
@@ -291,8 +318,8 @@ impl HistoryStore {
     }
 
     /// Delete from every file's history what was last modified before
-    /// `at` (unix nanoseconds). With `mark`, a marker of its own is kept
-    /// in the root meanwhile; markers found at open are removed too, as
+    /// `at` (unix nanoseconds) or dated in the future. With `mark`, a
+    /// marker of its own is kept meanwhile; markers found at open are removed too, as
     /// this covers them. A missing root or folder counts as deleted; after
     /// a failure the other folders are still deleted and the first error
     /// is returned.
@@ -304,14 +331,15 @@ impl HistoryStore {
         };
         let marker = self.marker(at);
         let mut first = if mark {
-            gone(fs::write(&marker, b"")).err()
+            gone(Self::write_marker(&marker)).err()
         } else {
             None
         };
+        let future = SystemTime::now() + FUTURE_SLACK;
         for entry in entries {
             let result = entry.and_then(|entry| {
-                if entry.file_type()?.is_dir() {
-                    delete_older(&entry.path(), at)
+                if entry.file_type()?.is_dir() && entry.file_name() != CLEARING {
+                    delete_older(&entry.path(), at, future)
                 } else {
                     Ok(())
                 }
@@ -428,6 +456,15 @@ impl HistoryStore {
             for file in &written {
                 gone(fs::remove_file(file))?;
             }
+            // Nothing else in the folder: it goes, with the file's name.
+            let versions = fs::read_dir(&dir)?
+                .flatten()
+                .any(|e| e.file_name().to_string_lossy().ends_with(".v"));
+            if !versions {
+                gone(fs::remove_file(dir.join("path")))?;
+                // Fails only if another instance just wrote into it.
+                let _ = fs::remove_dir(&dir);
+            }
             return Ok(0);
         }
         if added > 0 {
@@ -515,7 +552,7 @@ impl HistoryStore {
     pub fn finish_purge(&self) -> io::Result<()> {
         let at = self.cutoff(self.generation());
         let marker = self.marker(at);
-        let wrote = self.purge_pending() && fs::write(&marker, b"").is_ok();
+        let wrote = self.purge_pending() && Self::write_marker(&marker).is_ok();
         let mut guard = self.lock();
         // Another call may have finished this clear and removed the
         // marker before this one wrote it: never leave it behind.
@@ -542,7 +579,7 @@ mod tests {
     impl HistoryStore {
         /// What a clear leaves when the process ends before deleting.
         fn mark_for_test(&self) {
-            fs::write(self.marker(self.cutoff(self.generation())), b"").unwrap();
+            Self::write_marker(&self.marker(self.cutoff(self.generation()))).unwrap();
         }
     }
 
@@ -567,6 +604,31 @@ mod tests {
         assert!(store.list(&file).unwrap().is_empty());
         assert!(!store.dir_for(&file).exists(), "folder removed");
         assert!(find_markers(&root).is_none());
+    }
+
+    /// A version dated in the future by a fast clock, by name and by file
+    /// time, is deleted by a clear: no save after it can be (#384 review).
+    #[test]
+    fn purge_deletes_future_dated_versions() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        store.record(&file, b"now", Retention::default()).unwrap();
+        let future = SystemTime::now() + Duration::from_secs(3600);
+        let v = store
+            .dir_for(&file)
+            .join(format!("{}.v", unix_millis(future)));
+        fs::write(&v, b"future").unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&v)
+            .unwrap()
+            .set_modified(future)
+            .unwrap();
+        store.purge_all().unwrap();
+        assert!(!v.exists());
+        assert!(store.list(&file).unwrap().is_empty());
+        assert!(!store.dir_for(&file).exists());
     }
 
     /// Two clears pending from two instances each keep their own marker;
@@ -852,7 +914,12 @@ mod tests {
             store.list(&file).unwrap().is_empty(),
             "cleared stays cleared"
         );
-        assert!(fs::read_dir(store.root()).unwrap().next().is_none());
+        let left: Vec<_> = fs::read_dir(store.root())
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, [CLEARING], "only the (empty) marker folder");
+        assert!(find_markers(store.root()).is_none());
     }
 
     /// Clearing is only requested on the calling thread; the next call
@@ -1044,9 +1111,11 @@ mod tests {
         a.mark_for_test();
         drop(a);
         let b = HistoryStore::open(&root).unwrap();
-        let mode = |m| fs::set_permissions(&root, fs::Permissions::from_mode(m));
+        // A read-only marker folder: the inherited marker cannot be removed.
+        let markers = root.join(CLEARING);
+        let mode = |m| fs::set_permissions(&markers, fs::Permissions::from_mode(m));
         mode(0o500).unwrap();
-        if fs::write(root.join("probe"), b"").is_ok() {
+        if fs::write(markers.join("probe"), b"").is_ok() {
             mode(0o700).unwrap();
             return; // Running as root: nothing can fail.
         }
