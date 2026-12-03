@@ -773,4 +773,6 @@ language-error-limit = ‘{ $key }’ heeft meer dan { $max } items
 language-error-name = { $file }: de naam ontbreekt of wordt al door een andere taal gebruikt
 language-error-size = { $file } is groter dan { $max } KB
 language-error-read = { $file } kan niet worden gelezen: { $reason }
+language-error-encoding = { $file } is geen UTF-8-tekst
+language-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } taalbestanden worden gelezen
 language-error-skipped = { $error }. Dit bestand is niet geladen; andere talen werken nog. Corrigeer het en sla het opnieuw op.

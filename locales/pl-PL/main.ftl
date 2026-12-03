@@ -825,4 +825,6 @@ language-error-limit = „{ $key }” ma więcej niż { $max } pozycji
 language-error-name = { $file }: brak nazwy lub używa jej już inny język
 language-error-size = { $file } jest większy niż { $max } KB
 language-error-read = Nie można odczytać { $file }: { $reason }
+language-error-encoding = { $file } nie jest tekstem UTF-8
+language-error-too-many = Nie odczytano { $file }: odczytywanych jest tylko pierwszych { $max } plików języków
 language-error-skipped = { $error }. Ten plik nie został wczytany; pozostałe języki nadal działają. Popraw go i zapisz ponownie.

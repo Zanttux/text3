@@ -746,4 +746,6 @@ language-error-limit = “{ $key }” có hơn { $max } mục
 language-error-name = { $file }: thiếu tên hoặc tên đã được ngôn ngữ khác sử dụng
 language-error-size = { $file } lớn hơn { $max } KB
 language-error-read = Không thể đọc { $file }: { $reason }
+language-error-encoding = { $file } không phải văn bản UTF-8
+language-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp ngôn ngữ đầu tiên
 language-error-skipped = { $error }. Tệp này chưa được tải; các ngôn ngữ khác vẫn hoạt động. Hãy sửa rồi lưu lại.

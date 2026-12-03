@@ -825,4 +825,6 @@ language-error-limit = „{ $key }“ má více než { $max } položek
 language-error-name = { $file }: název chybí nebo jej již používá jiný jazyk
 language-error-size = { $file } je větší než { $max } KB
 language-error-read = { $file } nelze přečíst: { $reason }
+language-error-encoding = { $file } není text v kódování UTF-8
+language-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů jazyků
 language-error-skipped = { $error }. Tento soubor nebyl načten; ostatní jazyky fungují dál. Opravte jej a uložte znovu.

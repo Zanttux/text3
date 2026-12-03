@@ -773,4 +773,6 @@ language-error-limit = ”{ $key }” har fler än { $max } poster
 language-error-name = { $file }: namnet saknas eller används redan av ett annat språk
 language-error-size = { $file } är större än { $max } kB
 language-error-read = { $file } kunde inte läsas: { $reason }
+language-error-encoding = { $file } är inte UTF-8-text
+language-error-too-many = { $file } lästes inte: bara de första { $max } språkfilerna läses
 language-error-skipped = { $error }. Filen lästes inte in; andra språk fungerar fortfarande. Rätta den och spara igen.

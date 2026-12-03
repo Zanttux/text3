@@ -8185,12 +8185,7 @@ impl Shell {
                         ui.separator();
                         // Bundled and user languages in one list by name
                         // (#467); user names never repeat a bundled one.
-                        let mut all: Vec<Language> = Lang::ALL
-                            .into_iter()
-                            .map(Language::Builtin)
-                            .chain(self.user_langs.list.iter().cloned().map(Language::User))
-                            .collect();
-                        all.sort_by_cached_key(|l| l.name().to_lowercase());
+                        let all = self.languages_by_name();
                         egui::ScrollArea::vertical()
                             .max_height(320.0)
                             .show(ui, |ui| {

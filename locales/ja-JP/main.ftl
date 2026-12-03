@@ -746,4 +746,6 @@ language-error-limit = 「{ $key }」の項目が { $max } 個を超えていま
 language-error-name = { $file }: 名前がないか、ほかの言語ですでに使われています
 language-error-size = { $file } が { $max } KB を超えています
 language-error-read = { $file } を読み込めませんでした: { $reason }
+language-error-encoding = { $file } は UTF-8 テキストではありません
+language-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個の言語ファイルだけです
 language-error-skipped = { $error }。このファイルは読み込まれませんでした。ほかの言語は引き続き使えます。修正して保存し直してください。

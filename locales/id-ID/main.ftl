@@ -746,4 +746,6 @@ language-error-limit = “{ $key }” memiliki lebih dari { $max } entri
 language-error-name = { $file }: nama tidak ada atau sudah dipakai bahasa lain
 language-error-size = { $file } lebih besar dari { $max } KB
 language-error-read = { $file } tidak dapat dibaca: { $reason }
+language-error-encoding = { $file } bukan teks UTF-8
+language-error-too-many = { $file } tidak dibaca: hanya { $max } file bahasa pertama yang dibaca
 language-error-skipped = { $error }. File ini tidak dimuat; bahasa lain tetap berfungsi. Perbaiki lalu simpan lagi.

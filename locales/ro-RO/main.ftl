@@ -798,4 +798,6 @@ language-error-limit = „{ $key }” are mai mult de { $max } intrări
 language-error-name = { $file }: numele lipsește sau este deja folosit de alt limbaj
 language-error-size = { $file } depășește { $max } KB
 language-error-read = { $file } nu a putut fi citit: { $reason }
+language-error-encoding = { $file } nu este text UTF-8
+language-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de limbaj
 language-error-skipped = { $error }. Acest fișier nu a fost încărcat; celelalte limbaje funcționează în continuare. Corectează-l și salvează din nou.

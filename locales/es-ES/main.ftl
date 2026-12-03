@@ -773,4 +773,6 @@ language-error-limit = «{ $key }» tiene más de { $max } entradas
 language-error-name = { $file }: falta el nombre o ya lo usa otro lenguaje
 language-error-size = { $file } ocupa más de { $max } KB
 language-error-read = No se pudo leer { $file }: { $reason }
+language-error-encoding = { $file } no es texto UTF-8
+language-error-too-many = { $file } no se leyó: solo se leen los primeros { $max } archivos de lenguaje
 language-error-skipped = { $error }. Este archivo no se cargó; los demás lenguajes siguen funcionando. Corrígelo y guarda de nuevo.

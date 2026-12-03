@@ -220,10 +220,24 @@ pub fn detect<'a>(langs: &'a [Arc<UserLanguage>], path: &Path) -> Option<&'a Arc
     langs.iter().find(|l| l.extensions.iter().any(|e| e == ext))
 }
 
+/// Bidi controls and characters that show nothing (soft hyphen, the
+/// Mongolian vowel separator, Hangul fillers, tags), which could make two
+/// names look alike or reorder the menu's text.
 fn bidi_or_invisible(c: char) -> bool {
     matches!(
         c,
-        '\u{061C}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2069}' | '\u{FEFF}'
+        '\u{00AD}'
+            | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2069}'
+            | '\u{3164}'
+            | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
@@ -279,6 +293,7 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
     let mut lists: Vec<(&str, usize)> = Vec::new();
     let mut fold_open: Option<(Vec<String>, usize)> = None;
     let mut fold_close: Option<(String, usize)> = None;
+    let mut nested_line = 0;
     for (n, raw) in text.lines().enumerate() {
         let line = n + 1;
         let trimmed = raw.trim();
@@ -339,7 +354,10 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
                 }
             }
             "case_sensitive" => lang.case_insensitive = !flag(v).ok_or_else(value)?,
-            "nested_comments" => lang.nested_comments = flag(v).ok_or_else(value)?,
+            "nested_comments" => {
+                lang.nested_comments = flag(v).ok_or_else(value)?;
+                nested_line = line;
+            }
             "line_comment" => {
                 if words.len() > MAX_LINE_COMMENTS {
                     return Err(limit(MAX_LINE_COMMENTS));
@@ -447,6 +465,14 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
                 lang.ident_extra = extra;
             }
         }
+    }
+    // A comment that opens and closes with the same mark cannot nest:
+    // every mark would open another level.
+    if lang.nested_comments && lang.block_comments.iter().any(|(o, c)| o == c) {
+        return Err(ParseError {
+            line: nested_line,
+            kind: ErrorKind::Value("nested_comments".to_owned()),
+        });
     }
     if lang.name.is_empty() {
         return Err(ParseError {
@@ -752,9 +778,30 @@ fold_close = end
         assert_eq!(err("name = A\u{202E}B").kind, v);
         assert_eq!(err("name = A\u{200B}B").kind, v);
         assert_eq!(err("name = A\u{7}B").kind, v);
+        for c in ['\u{AD}', '\u{180E}', '\u{3164}', '\u{E0041}'] {
+            assert_eq!(err(&format!("name = A{c}B")).kind, v, "{c:?}");
+        }
         assert!(is_builtin_name("sql"));
         assert!(is_builtin_name("Objective-C"));
         assert!(!is_builtin_name("Pascal"));
+    }
+
+    #[test]
+    fn nested_comments_need_different_marks() {
+        assert_eq!(
+            err(&with("block_comment = %% %%\nnested_comments = true")),
+            ParseError {
+                line: 3,
+                kind: ErrorKind::Value("nested_comments".into())
+            }
+        );
+        // Either order of the lines.
+        assert_eq!(
+            err(&with("nested_comments = true\nblock_comment = ### ###")).line,
+            2
+        );
+        assert!(parse(&with("block_comment = %% %%")).is_ok());
+        assert!(parse(&with("block_comment = %{ }%\nnested_comments = true")).is_ok());
     }
 
     #[test]

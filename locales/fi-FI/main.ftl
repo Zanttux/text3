@@ -776,4 +776,6 @@ language-error-limit = avaimella ”{ $key }” on yli { $max } kohdetta
 language-error-name = { $file }: nimi puuttuu tai toinen kieli käyttää jo sitä
 language-error-size = { $file } on suurempi kuin { $max } kt
 language-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
+language-error-encoding = { $file } ei ole UTF-8-tekstiä
+language-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä kielitiedostoa luetaan
 language-error-skipped = { $error }. Tätä tiedostoa ei ladattu; muut kielet toimivat edelleen. Korjaa se ja tallenna uudelleen.

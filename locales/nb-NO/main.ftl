@@ -773,4 +773,6 @@ language-error-limit = «{ $key }» har mer enn { $max } oppføringer
 language-error-name = { $file }: navnet mangler eller brukes allerede av et annet språk
 language-error-size = { $file } er større enn { $max } KB
 language-error-read = { $file } kunne ikke leses: { $reason }
+language-error-encoding = { $file } er ikke UTF-8-tekst
+language-error-too-many = { $file } ble ikke lest: bare de første { $max } språkfilene leses
 language-error-skipped = { $error }. Denne filen ble ikke lastet inn; andre språk virker fortsatt. Rett den og lagre på nytt.

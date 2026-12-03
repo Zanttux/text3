@@ -38,16 +38,28 @@ pub enum FileError {
     TooLarge {
         file: String,
     },
+    /// Not UTF-8 text.
+    Encoding {
+        file: String,
+    },
     Read {
         file: String,
         reason: String,
+    },
+    /// Past the first [`MAX_FILES`] files.
+    TooMany {
+        file: String,
     },
 }
 
 impl FileError {
     pub fn file(&self) -> &str {
         match self {
-            Self::Parse { file, .. } | Self::TooLarge { file } | Self::Read { file, .. } => file,
+            Self::Parse { file, .. }
+            | Self::TooLarge { file }
+            | Self::Encoding { file }
+            | Self::Read { file, .. }
+            | Self::TooMany { file } => file,
         }
     }
 }
@@ -69,21 +81,19 @@ pub struct Loaded {
     pub stamp: Stamp,
 }
 
-/// The `.language` files with their metadata, sorted, at most
-/// [`MAX_FILES`].
-fn listing(dir: &Path) -> Vec<(PathBuf, String, std::io::Result<std::fs::Metadata>)> {
+type Entry = (PathBuf, String, std::io::Result<std::fs::Metadata>);
+
+/// The `.language` files with their metadata, sorted: the first
+/// [`MAX_FILES`], and the names of the rest. Directories, pipes and other
+/// entries that are not files are left out (a pipe would block a read).
+fn listing(dir: &Path) -> (Vec<Entry>, Vec<String>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
-    let mut files: Vec<PathBuf> = entries
+    let mut files: Vec<Entry> = entries
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == EXTENSION))
-        .collect();
-    files.sort();
-    files.truncate(MAX_FILES);
-    files
-        .into_iter()
         .map(|p| {
             let name = p
                 .file_name()
@@ -92,10 +102,18 @@ fn listing(dir: &Path) -> Vec<(PathBuf, String, std::io::Result<std::fs::Metadat
             let meta = std::fs::metadata(&p);
             (p, name, meta)
         })
-        .collect()
+        .filter(|(_, _, meta)| !matches!(meta, Ok(m) if !m.is_file()))
+        .collect();
+    files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+    let rest = files
+        .split_off(files.len().min(MAX_FILES))
+        .into_iter()
+        .map(|(_, name, _)| name)
+        .collect();
+    (files, rest)
 }
 
-fn stamp_of(files: &[(PathBuf, String, std::io::Result<std::fs::Metadata>)]) -> Stamp {
+fn stamp_of(files: &[Entry], rest: &[String]) -> Stamp {
     Stamp(
         files
             .iter()
@@ -103,6 +121,7 @@ fn stamp_of(files: &[(PathBuf, String, std::io::Result<std::fs::Metadata>)]) -> 
                 Ok(m) => (name.clone(), m.len(), m.modified().ok()),
                 Err(_) => (name.clone(), u64::MAX, None),
             })
+            .chain(rest.iter().map(|name| (name.clone(), 0, None)))
             .collect(),
     )
 }
@@ -110,27 +129,31 @@ fn stamp_of(files: &[(PathBuf, String, std::io::Result<std::fs::Metadata>)]) -> 
 /// The folder's stamp: one directory listing and a metadata call per
 /// file, no reading. An absent folder has the empty stamp.
 pub fn stamp(dir: &Path) -> Stamp {
-    stamp_of(&listing(dir))
+    let (files, rest) = listing(dir);
+    stamp_of(&files, &rest)
+}
+
+/// At most [`MAX_KB`] KB of `path` (one byte more tells that it is
+/// larger), however large the file has become since it was listed.
+fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_KB * 1024 + 1)
+        .read_to_end(&mut buf)?;
+    Ok(buf)
 }
 
 /// Read and parse every `.language` file in `dir`.
 pub fn load(dir: &Path) -> Loaded {
-    let files = listing(dir);
+    let (files, rest) = listing(dir);
     let mut out = Loaded {
-        stamp: stamp_of(&files),
+        stamp: stamp_of(&files, &rest),
         ..Loaded::default()
     };
     for (path, file, meta) in files {
-        let text = match meta {
-            Ok(m) if m.len() > MAX_KB * 1024 => {
-                out.errors.push(FileError::TooLarge { file });
-                continue;
-            }
-            Ok(_) => std::fs::read_to_string(&path),
-            Err(e) => Err(e),
-        };
-        let text = match text {
-            Ok(t) => t,
+        let bytes = match meta.and_then(|_| read_bounded(&path)) {
+            Ok(b) => b,
             Err(e) => {
                 out.errors.push(FileError::Read {
                     file,
@@ -138,6 +161,14 @@ pub fn load(dir: &Path) -> Loaded {
                 });
                 continue;
             }
+        };
+        if bytes.len() as u64 > MAX_KB * 1024 {
+            out.errors.push(FileError::TooLarge { file });
+            continue;
+        }
+        let Ok(text) = String::from_utf8(bytes) else {
+            out.errors.push(FileError::Encoding { file });
+            continue;
         };
         match user::parse(&text) {
             Ok(lang) => {
@@ -162,6 +193,8 @@ pub fn load(dir: &Path) -> Loaded {
             Err(error) => out.errors.push(FileError::Parse { file, error }),
         }
     }
+    out.errors
+        .extend(rest.into_iter().map(|file| FileError::TooMany { file }));
     out
 }
 
@@ -254,7 +287,21 @@ mod tests {
         for i in 0..55 {
             std::fs::write(d.join(format!("l{i:02}.language")), format!("name = L{i}")).unwrap();
         }
-        assert_eq!(load(d).languages.len(), MAX_FILES);
+        let l = load(d);
+        assert_eq!(l.languages.len(), MAX_FILES);
+        // The rest are named, so saving one says why it did nothing.
+        let over: Vec<_> = l.errors.iter().map(FileError::file).collect();
+        assert_eq!(
+            over,
+            [
+                "l50.language",
+                "l51.language",
+                "l52.language",
+                "l53.language",
+                "l54.language"
+            ]
+        );
+        assert!(matches!(l.errors[0], FileError::TooMany { .. }));
     }
 
     #[test]
@@ -299,6 +346,45 @@ mod tests {
         assert!(is_language_file(d, &d.join("x.language")));
         assert!(!is_language_file(d, &d.join("x.theme")));
         assert!(!is_language_file(d, &d.join("sub").join("x.language")));
+    }
+
+    /// G6: only files are read, at most 64 KB + 1 byte of each, and text
+    /// that is not UTF-8 is named as such.
+    #[test]
+    fn reads_are_bounded_to_files_and_utf8() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        std::fs::create_dir(d.join("folder.language")).unwrap();
+        #[cfg(unix)]
+        {
+            let fifo = d.join("pipe.language");
+            let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+            assert!(made.is_ok_and(|s| s.success()), "mkfifo");
+        }
+        std::fs::write(d.join("big.language"), vec![b'#'; 64 * 1024 + 1]).unwrap();
+        std::fs::write(d.join("edge.language"), {
+            let mut v = b"name = Edge\n".to_vec();
+            v.resize(64 * 1024, b'#');
+            v
+        })
+        .unwrap();
+        std::fs::write(d.join("latin1.language"), b"name = Caf\xe9\n").unwrap();
+        // Would block forever if the pipe were opened.
+        let l = load(d);
+        let names: Vec<&str> = l.languages.iter().map(|l| l.name()).collect();
+        assert_eq!(names, ["Edge"], "exactly 64 KB is allowed");
+        assert_eq!(
+            l.errors,
+            vec![
+                FileError::TooLarge {
+                    file: "big.language".into()
+                },
+                FileError::Encoding {
+                    file: "latin1.language".into()
+                },
+            ]
+        );
+        assert_eq!(stamp(d), l.stamp);
     }
 
     /// The wiki page's example loads with the real parser and the key

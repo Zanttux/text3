@@ -779,4 +779,6 @@ language-error-limit = “{ $key }” has more than { $max } entries
 language-error-name = { $file }: the name is missing or already used by another language
 language-error-size = { $file } is larger than { $max } KB
 language-error-read = { $file } could not be read: { $reason }
+language-error-encoding = { $file } is not UTF-8 text
+language-error-too-many = { $file } was not read: only the first { $max } language files are read
 language-error-skipped = { $error }. This file was not loaded; other languages still work. Fix it and save again.

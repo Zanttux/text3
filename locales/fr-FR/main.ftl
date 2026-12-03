@@ -797,4 +797,6 @@ language-error-limit = « { $key } » a plus de { $max } entrées
 language-error-name = { $file } : le nom manque ou est déjà utilisé par un autre langage
 language-error-size = { $file } dépasse { $max } Ko
 language-error-read = Impossible de lire { $file } : { $reason }
+language-error-encoding = { $file } n’est pas du texte UTF-8
+language-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de langage sont lus
 language-error-skipped = { $error }. Ce fichier n’a pas été chargé ; les autres langages fonctionnent toujours. Corrigez-le et enregistrez-le à nouveau.

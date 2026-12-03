@@ -773,4 +773,6 @@ language-error-limit = a(z) „{ $key }” több mint { $max } elemet tartalmaz
 language-error-name = { $file }: a név hiányzik, vagy már egy másik nyelv használja
 language-error-size = a(z) { $file } nagyobb, mint { $max } KB
 language-error-read = a(z) { $file } nem olvasható: { $reason }
+language-error-encoding = a(z) { $file } nem UTF-8 szöveg
+language-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } nyelvfájl kerül beolvasásra
 language-error-skipped = { $error }. Ez a fájl nem töltődött be; a többi nyelv továbbra is működik. Javítsa ki, és mentse újra.

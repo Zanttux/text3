@@ -773,4 +773,6 @@ language-error-limit = “{ $key }” { $max } öğeden fazlasını içeriyor
 language-error-name = { $file }: ad eksik veya başka bir dil tarafından kullanılıyor
 language-error-size = { $file } { $max } KB sınırını aşıyor
 language-error-read = { $file } okunamadı: { $reason }
+language-error-encoding = { $file } UTF-8 metni değil
+language-error-too-many = { $file } okunmadı: yalnızca ilk { $max } dil dosyası okunur
 language-error-skipped = { $error }. Bu dosya yüklenmedi; diğer diller çalışmaya devam ediyor. Düzeltip yeniden kaydedin.

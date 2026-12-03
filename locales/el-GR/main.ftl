@@ -773,4 +773,6 @@ language-error-limit = το «{ $key }» έχει περισσότερες απ�
 language-error-name = { $file }: το όνομα λείπει ή χρησιμοποιείται ήδη από άλλη γλώσσα
 language-error-size = το { $file } είναι μεγαλύτερο από { $max } KB
 language-error-read = Δεν ήταν δυνατή η ανάγνωση του { $file }: { $reason }
+language-error-encoding = Το { $file } δεν είναι κείμενο UTF-8
+language-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία γλωσσών
 language-error-skipped = { $error }. Αυτό το αρχείο δεν φορτώθηκε· οι άλλες γλώσσες λειτουργούν κανονικά. Διορθώστε το και αποθηκεύστε ξανά.

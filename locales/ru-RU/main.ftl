@@ -825,4 +825,6 @@ language-error-limit = у «{ $key }» больше { $max } элементов
 language-error-name = { $file }: имя не указано или уже используется другим языком
 language-error-size = { $file } больше { $max } КБ
 language-error-read = Не удалось прочитать { $file }: { $reason }
+language-error-encoding = { $file } — не текст в UTF-8
+language-error-too-many = { $file } не прочитан: читаются только первые { $max } файлов языков
 language-error-skipped = { $error }. Этот файл не загружен; остальные языки по-прежнему работают. Исправьте его и сохраните снова.

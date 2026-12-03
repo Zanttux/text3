@@ -825,4 +825,6 @@ language-error-limit = «{ $key }» має понад { $max } елементі�
 language-error-name = { $file }: назва відсутня або вже використовується іншою мовою
 language-error-size = { $file } більший за { $max } КБ
 language-error-read = Не вдалося прочитати { $file }: { $reason }
+language-error-encoding = { $file } — не текст у UTF-8
+language-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів мов
 language-error-skipped = { $error }. Цей файл не завантажено; інші мови й далі працюють. Виправте його та збережіть знову.

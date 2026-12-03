@@ -150,6 +150,50 @@ impl Lang {
         Lang::Zig,
     ];
 
+    /// [`Self::ALL`] in the order of their names (see [`name_order`]), as
+    /// the language menu lists them.
+    pub const BY_NAME: [Lang; 39] = [
+        Lang::Batch,
+        Lang::C,
+        Lang::CSharp,
+        Lang::Cpp,
+        Lang::CMake,
+        Lang::Css,
+        Lang::Dart,
+        Lang::Diff,
+        Lang::Dockerfile,
+        Lang::Elixir,
+        Lang::Go,
+        Lang::Haskell,
+        Lang::Html,
+        Lang::Ini,
+        Lang::Java,
+        Lang::JavaScript,
+        Lang::Json,
+        Lang::Kotlin,
+        Lang::Lua,
+        Lang::Makefile,
+        Lang::Markdown,
+        Lang::ObjectiveC,
+        Lang::Perl,
+        Lang::Php,
+        Lang::PowerShell,
+        Lang::Python,
+        Lang::R,
+        Lang::Ruby,
+        Lang::Rust,
+        Lang::Scala,
+        Lang::Bash,
+        Lang::Sql,
+        Lang::Swift,
+        Lang::Toml,
+        Lang::Tsx,
+        Lang::TypeScript,
+        Lang::Xml,
+        Lang::Yaml,
+        Lang::Zig,
+    ];
+
     /// Detect from the file name. Unknown files are plain text.
     pub fn from_path(path: &Path) -> Option<Self> {
         let name = path.file_name()?.to_str()?.to_ascii_lowercase();
@@ -567,6 +611,14 @@ impl Lang {
     }
 }
 
+/// Language names in menu order: case-insensitive, then as written.
+pub fn name_order(a: &str, b: &str) -> std::cmp::Ordering {
+    fn lower(s: &str) -> impl Iterator<Item = char> + '_ {
+        s.chars().flat_map(char::to_lowercase)
+    }
+    lower(a).cmp(lower(b)).then_with(|| a.cmp(b))
+}
+
 /// The language a document is highlighted as: a bundled one, or one
 /// from the user's `.language` files ([`user`]). Two user languages are
 /// equal only when they are the same loaded file: a file read again is a
@@ -913,6 +965,13 @@ impl Highlighter {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn by_name_lists_every_language_in_name_order() {
+        assert!(Lang::BY_NAME.is_sorted_by(|a, b| name_order(a.name(), b.name()).is_lt()));
+        for l in Lang::ALL {
+            assert!(Lang::BY_NAME.contains(&l), "{l:?}");
+        }
+    }
 
     #[test]
     fn embedded_languages_in_html() {

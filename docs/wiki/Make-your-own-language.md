@@ -7,8 +7,7 @@ use the language. You can write it in any text editor, Text³ included.
 
 A language file colours keywords, types, constants, function names,
 strings, comments and numbers, and can fold blocks. It cannot run code
-and has no regular expressions, so a language file can never slow
-Text³ down or do anything else on your computer.
+and has no regular expressions: it only lists words and marks.
 
 ## Quick start
 
@@ -58,19 +57,19 @@ palette.
 - Each key may appear once, except `block_comment` and `string`, which
   you repeat for each kind.
 - `name` is required. Every other key is optional.
-- The file must be UTF-8 text and at most 64 KB.
+- The file must be UTF-8 text and at most 64 KB (65,536 bytes).
 - Text³ reads up to 50 `.language` files from the folder, in file name
-  order.
+  byte order. Files after the 50th are listed as not read.
 
 | Key | Value | Meaning |
 |---|---|---|
 | `name` | text | The name in the language menu and the status bar: 1 to 32 characters, and not the name of a built-in language or another of your languages (case does not matter). Required. |
-| `extensions` | list | File extensions without the dot, for example `pas pp`. Up to 32. Case does not matter. |
-| `filenames` | list | Exact file names, for example `Jenkinsfile`. Up to 16. Case does not matter. |
-| `case_sensitive` | `true` or `false` | Whether `IF` is the same word as `if`. Default `true`. |
+| `extensions` | list | File extensions without the dot, for example `pas pp`, each up to 16 bytes. Up to 32. Case does not matter. |
+| `filenames` | list | Exact file names, for example `Jenkinsfile`, each up to 64 bytes. Up to 16. Case does not matter. |
+| `case_sensitive` | `true` or `false` | Whether `IF` and `if` are different words. Default `true`. |
 | `line_comment` | list | Markers that start a comment running to the end of the line, for example `//` or `--`. Up to 4. **Toggle Line Comment** uses the first one. |
 | `block_comment` | `open close` | A comment that can span lines, for example `/* */`. Repeat the line for a second kind (up to 2). |
-| `nested_comments` | `true` or `false` | Whether block comments can contain block comments. Default `false`. |
+| `nested_comments` | `true` or `false` | Whether block comments can contain block comments. Default `false`. Not allowed with a block comment whose opening and closing marks are the same, such as `%% %%`. |
 | `string` | `open close [backslash or doubled] [multiline]` | A string, for example `" " backslash`. `backslash` means `\"` does not end the string; `doubled` means `''` does not end it (as in SQL or Pascal); without either, the string ends at the first closing mark. `multiline` lets it span lines; otherwise it ends at the end of the line. Repeat the line for each kind (up to 4). |
 | `keywords` | list | Words in the keyword colour. |
 | `types` | list | Words in the type colour. |
@@ -81,9 +80,10 @@ palette.
 | `fold_close` | word | The one word that closes such a block, for example `end`. Fold words are coloured as keywords. |
 | `word_chars` | list | Extra characters that may appear inside words, for example `- ? !` for Lisp-like names such as `null?`. Up to 8. |
 
-Comment and string marks are 1 to 8 characters without spaces. A word
-in a list is 1 to 64 characters: letters, digits and `_` (plus the
-`word_chars`), and it does not start with a digit. Letters outside
+Comment and string marks are 1 to 8 bytes without spaces (an ASCII
+character is one byte; `ä` is two). A word in a list is 1 to 64 bytes:
+letters, digits and `_` (plus the `word_chars`), and it does not start
+with a digit. Letters outside
 English, such as `ä` or `ж`, count as letters. Numbers (`42`, `0x1F`,
 `2.5e-3`) are always coloured; there is nothing to set.
 
@@ -105,7 +105,8 @@ MATLAB language with `extensions = m`, `.m` files are MATLAB instead of
 Objective-C. Objective-C is still in the language menu, one click away.
 
 If two of your files claim the same extension or file name, the file
-whose name comes first alphabetically wins.
+whose name comes first in byte order wins (`B.language` before
+`a.language`, since capital letters come first).
 
 A language you choose by hand in the status bar stays chosen for that
 tab. If you delete or rename that language, the tab goes back to
@@ -147,10 +148,12 @@ are never shown when Text³ starts.
 |---|---|
 | `pascal.language, line 7: expected key = value` | Line 7 has no `=`. Make it a `key = value` line, or start it with `#`. |
 | `pascal.language, line 7: unknown key “keyword”` | Check the spelling against the table above. |
-| `pascal.language, line 7: “string” has a value that is not allowed` | Check the value against the table: marks of 1 to 8 characters, words that are one word, `true` or `false`. This message also appears when a key is given twice. |
+| `pascal.language, line 7: “string” has a value that is not allowed` | Check the value against the table: marks of 1 to 8 bytes, words that are one word, `true` or `false`. This message also appears when a key is given twice. |
 | `pascal.language, line 7: “extensions” has more than 32 entries` | Remove entries down to the limit. |
 | `pascal.language: the name is missing or already used by another language` | Add a `name = …` line, or choose a name that no built-in language and none of your other files uses. |
 | `pascal.language is larger than 64 KB` | Make the file smaller, for example by removing rarely used words. |
+| `pascal.language is not UTF-8 text` | Save the file as UTF-8, for example with **File › Encoding › Save with Encoding…** in Text³ (choose UTF-8). |
+| `pascal.language was not read: only the first 50 language files are read` | Remove or merge files: only the first 50 by file name are read. |
 | `pascal.language could not be read: …` | Check that the file is UTF-8 text and that you may read it. |
 
 Also check that the file name ends in `.language` (not `.language.txt`;

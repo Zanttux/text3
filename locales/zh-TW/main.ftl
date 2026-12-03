@@ -746,4 +746,6 @@ language-error-limit = 「{ $key }」的項目超過 { $max } 個
 language-error-name = { $file }：缺少名稱，或名稱已被其他語言使用
 language-error-size = { $file } 大於 { $max } KB
 language-error-read = 無法讀取 { $file }：{ $reason }
+language-error-encoding = { $file } 不是 UTF-8 文字
+language-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個語言檔案
 language-error-skipped = { $error }。此檔案未載入；其他語言仍可正常使用。請修正後重新儲存。
