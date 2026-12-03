@@ -394,6 +394,8 @@ status-wrap-on = Uzun satırlar artık pencere genişliğinde kaydırılıyor.
 status-wrap-off = Uzun satırlar artık kaydırılmıyor.
 settings-word-wrap = Uzun satırları kaydır
 settings-minimap = Mini haritayı göster
+settings-suggest-words = Kod yazarken sözcük öner
+settings-suggest-words-detail = Üç harften sonra açık sekmelerinizdeki eşleşen sözcükleri ve dilin anahtar sözcüklerini gösterir. Markdown ve düz metinde Düzen menüsündeki Sözcüğü Tamamla komutunu kullanın.
 edit-go-to-line = Satıra Git…
 edit-go-to-heading = Başlığa Git…
 goto-line-hint = Satır veya satır:sütun
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } dosya kaydedildi.
     }
 edit-toggle-comment = Satır Yorumunu Aç/Kapat
+edit-complete-word = Sözcüğü Tamamla
 menu-bookmarks = Yer İmleri
 edit-toggle-bookmark = Yer İmini Aç/Kapat
 edit-next-bookmark = Sonraki Yer İmi
@@ -505,6 +508,12 @@ md-heading-removed = Başlık kaldırıldı.
 edit-indent = Satırları Girintile
 edit-outdent = Satır Girintisini Azalt
 comment-unsupported = Bu dosya türünde satır yorumu yok.
+completion-list = Öneriler
+completion-count = { $count ->
+    [one] Bir öneri
+   *[other] { $count } öneri
+    }
+completion-none = Öneri yok
 tab-close-others = Diğer Sekmeleri Kapat
 tab-close-all = Tüm Sekmeleri Kapat
 file-copy-path = Dosya Yolunu Kopyala

@@ -420,6 +420,8 @@ status-wrap-on = Длинные строки теперь переносятся
 status-wrap-off = Длинные строки больше не переносятся.
 settings-word-wrap = Переносить длинные строки
 settings-minimap = Показывать мини-карту
+settings-suggest-words = Предлагать слова при вводе кода
+settings-suggest-words-detail = После трёх букв показывает подходящие слова из открытых вкладок и ключевые слова языка. В Markdown и обычном тексте используйте «Дополнить слово» в меню «Правка».
 edit-go-to-line = Перейти к строке…
 edit-go-to-heading = Перейти к заголовку…
 goto-line-hint = Строка или строка:столбец
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Сохранено { $count } файла.
     }
 edit-toggle-comment = Закомментировать/раскомментировать строки
+edit-complete-word = Дополнить слово
 menu-bookmarks = Закладки
 edit-toggle-bookmark = Переключить закладку
 edit-next-bookmark = Следующая закладка
@@ -541,6 +544,14 @@ md-heading-removed = Заголовок удалён.
 edit-indent = Увеличить отступ строк
 edit-outdent = Уменьшить отступ строк
 comment-unsupported = Этот тип файлов не поддерживает строчные комментарии.
+completion-list = Подсказки
+completion-count = { $count ->
+    [one] { $count } подсказка
+    [few] { $count } подсказки
+    [many] { $count } подсказок
+   *[other] { $count } подсказки
+    }
+completion-none = Нет подсказок
 tab-close-others = Закрыть другие вкладки
 tab-close-all = Закрыть все вкладки
 file-copy-path = Копировать путь к файлу

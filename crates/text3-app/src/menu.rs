@@ -123,6 +123,7 @@ pub enum MenuAction {
     SaveAll,
     Revert,
     ToggleComment,
+    CompleteWord,
     MdBold,
     MdItalic,
     MdCode,
@@ -141,7 +142,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 131] = [
+    pub const ALL: [MenuAction; 132] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -258,6 +259,7 @@ impl MenuAction {
         Self::SaveAll,
         Self::Revert,
         Self::ToggleComment,
+        Self::CompleteWord,
         Self::MdBold,
         Self::MdItalic,
         Self::MdCode,
@@ -395,6 +397,7 @@ impl MenuAction {
             Self::SaveAll => "file.save-all",
             Self::Revert => "file.revert",
             Self::ToggleComment => "edit.toggle-comment",
+            Self::CompleteWord => "edit.complete-word",
             Self::MdBold => "edit.md-bold",
             Self::MdItalic => "edit.md-italic",
             Self::MdCode => "edit.md-code",
@@ -537,6 +540,7 @@ impl MenuAction {
             Self::SaveAll => "file-save-all",
             Self::Revert => "file-revert",
             Self::ToggleComment => "edit-toggle-comment",
+            Self::CompleteWord => "edit-complete-word",
             Self::MdBold => "edit-md-bold",
             Self::MdItalic => "edit-md-italic",
             Self::MdCode => "edit-md-code",
@@ -606,6 +610,9 @@ impl MenuAction {
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
             Self::ToggleComment => (cmd, Key::Slash),
+            // Real Ctrl on macOS too, as in VS Code and Sublime Text
+            // (#465); rebind it where Ctrl+Space switches input sources.
+            Self::CompleteWord => (Modifiers::CTRL, Key::Space),
             Self::MdBold => (cmd, Key::B),
             Self::MdItalic => (cmd, Key::I),
             Self::MdCode => (cmd, Key::E),
@@ -1031,6 +1038,7 @@ const EDIT_ITEMS: &[Item] = &[
     Sub("menu-bookmarks", BOOKMARK_ITEMS),
     Sep,
     A(MenuAction::ToggleComment),
+    A(MenuAction::CompleteWord),
     Sub("menu-markdown", MARKDOWN_ITEMS),
     Sub("menu-lines", LINE_ITEMS),
     Sub("menu-cursors", CURSOR_ITEMS),
@@ -1420,6 +1428,7 @@ mod native {
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
             MenuAction::ToggleComment => (cmd, ch("/")),
+            MenuAction::CompleteWord => (Modifiers::CONTROL, ch(" ")),
             MenuAction::MdBold => (cmd, ch("b")),
             MenuAction::MdItalic => (cmd, ch("i")),
             MenuAction::MdCode => (cmd, ch("e")),
@@ -1886,18 +1895,24 @@ mod tests {
     }
     use super::*;
 
-    fn walk(items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
+    fn walk_menu(menu: &str, items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
         // Menus are at most two levels: top level and one submenu (#188).
         assert!(depth <= 1, "submenu inside a submenu");
         let entries = items.iter().filter(|i| !matches!(i, Item::Sep)).count();
         // Top level at most 20 (File with Settings, Updates and Quit),
-        // submenus at most 10.
-        let max = if depth == 0 { 20 } else { 10 };
-        assert!(entries <= max, "{entries} entries in one menu level");
+        // submenus at most 10. Edit has 21 since Complete Word (#465, its
+        // G1 review: next to Toggle Line Comment, not a submenu of one)
+        // until it is regrouped (#473); no other menu may grow past 20.
+        let max = match (depth, menu) {
+            (0, "menu-edit") => 21,
+            (0, _) => 20,
+            _ => 10,
+        };
+        assert!(entries <= max, "{entries} entries in {menu} at one level");
         for i in items {
             match i {
                 Item::A(a) => out.push(*a),
-                Item::Sub(_, sub) => walk(sub, depth + 1, out),
+                Item::Sub(_, sub) => walk_menu(menu, sub, depth + 1, out),
                 Item::Sep => {}
             }
         }
@@ -1906,8 +1921,8 @@ mod tests {
     #[test]
     fn menus_are_short_one_level_deep_and_complete() {
         let mut seen = Vec::new();
-        for (_, items) in top_level() {
-            walk(&items, 0, &mut seen);
+        for (menu, items) in top_level() {
+            walk_menu(menu, &items, 0, &mut seen);
         }
         let mut sorted: Vec<&str> = seen.iter().map(|a| a.id()).collect();
         sorted.sort_unstable();
@@ -2017,6 +2032,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Edit › Complete Word (#465): after Toggle Line Comment, real Ctrl+Space
+    /// by default on every platform, Ctrl+Enter in the Notepad++ preset
+    /// (its Word Completion), and Notepad++'s own shortcut imports.
+    #[test]
+    fn complete_word_sits_after_toggle_comment_with_ctrl_space() {
+        let at = EDIT_ITEMS
+            .iter()
+            .position(|i| matches!(i, A(MenuAction::ToggleComment)))
+            .unwrap();
+        assert!(matches!(EDIT_ITEMS[at + 1], A(MenuAction::CompleteWord)));
+        let s = MenuAction::CompleteWord
+            .shortcut(&Keymap::default())
+            .unwrap();
+        assert_eq!(s, KeyboardShortcut::new(Modifiers::CTRL, Key::Space));
+        assert!(!s.modifiers.command && !s.modifiers.mac_cmd, "real Ctrl");
+        let npp = Keymap {
+            preset: Preset::NotepadPlusPlus,
+            ..Keymap::default()
+        };
+        assert_eq!(
+            MenuAction::CompleteWord.shortcut(&npp),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter))
+        );
+        assert!(
+            text3_app::npp_shortcuts::INTERNAL_COMMANDS.contains(&(50001, "edit.complete-word"))
+        );
     }
 }
 

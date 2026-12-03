@@ -40,6 +40,18 @@ pub fn score(query: &str, candidate: &str) -> Option<i32> {
     (qi == q.len()).then_some(total)
 }
 
+/// Whether `candidate` holds the characters of `query` in order, ignoring
+/// case: [`score`]'s match without the score or any allocation (word
+/// completion runs it over a document's words, #465).
+pub fn matches(query: &str, candidate: &str) -> bool {
+    let mut cand = candidate.chars().flat_map(char::to_lowercase);
+    query
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .flat_map(char::to_lowercase)
+        .all(|q| cand.any(|c| c == q))
+}
+
 /// Indices of `candidates` that match, best first; ties keep input order.
 pub fn rank<S: AsRef<str>>(query: &str, candidates: &[S]) -> Vec<usize> {
     let mut scored: Vec<(i32, usize)> = candidates
@@ -63,6 +75,14 @@ mod tests {
         assert!(score("ss", "Save").is_none(), "each char used once");
         assert_eq!(score("", "anything"), Some(0));
         assert!(score("ää", "Älä tallenna").is_some(), "non-ASCII");
+        for (q, c) in [
+            ("sav", "Save As…"),
+            ("SA", "save as"),
+            ("xyz", "Save"),
+            ("ss", "Save"),
+        ] {
+            assert_eq!(matches(q, c), score(q, c).is_some(), "{q} in {c}");
+        }
     }
 
     #[test]

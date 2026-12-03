@@ -420,6 +420,8 @@ status-wrap-on = Dlouhé řádky se nyní zalamují podle šířky okna.
 status-wrap-off = Dlouhé řádky se již nezalamují.
 settings-word-wrap = Zalamovat dlouhé řádky
 settings-minimap = Zobrazit minimapu
+settings-suggest-words = Navrhovat slova při psaní kódu
+settings-suggest-words-detail = Po třech písmenech zobrazí odpovídající slova z otevřených karet a klíčová slova jazyka. V Markdownu a prostém textu použijte Dokončit slovo v nabídce Úpravy.
 edit-go-to-line = Přejít na řádek…
 edit-go-to-heading = Přejít na nadpis…
 goto-line-hint = Řádek nebo řádek:sloupec
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+edit-complete-word = Dokončit slovo
 menu-bookmarks = Záložky
 edit-toggle-bookmark = Přepnout záložku
 edit-next-bookmark = Další záložka
@@ -541,6 +544,14 @@ md-heading-removed = Nadpis odstraněn.
 edit-indent = Odsadit řádky
 edit-outdent = Zrušit odsazení řádků
 comment-unsupported = Tento typ souboru nemá řádkové komentáře.
+completion-list = Návrhy
+completion-count = { $count ->
+    [one] Jeden návrh
+    [few] { $count } návrhy
+    [many] { $count } návrhu
+   *[other] { $count } návrhů
+    }
+completion-none = Žádné návrhy
 tab-close-others = Zavřít ostatní karty
 tab-close-all = Zavřít všechny karty
 file-copy-path = Kopírovat cestu k souboru

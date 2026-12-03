@@ -420,6 +420,8 @@ status-wrap-on = Długie wiersze są teraz zawijane do szerokości okna.
 status-wrap-off = Długie wiersze nie są już zawijane.
 settings-word-wrap = Zawijaj długie wiersze
 settings-minimap = Pokaż minimapę
+settings-suggest-words = Podpowiadaj słowa podczas pisania kodu
+settings-suggest-words-detail = Po trzech literach pokazuje pasujące słowa z otwartych kart i słowa kluczowe języka. W Markdownie i zwykłym tekście użyj polecenia Uzupełnij słowo w menu Edycja.
 edit-go-to-line = Przejdź do wiersza…
 edit-go-to-heading = Przejdź do nagłówka…
 goto-line-hint = Wiersz lub wiersz:kolumna
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Zapisano { $count } pliku.
     }
 edit-toggle-comment = Przełącz komentarz wiersza
+edit-complete-word = Uzupełnij słowo
 menu-bookmarks = Zakładki
 edit-toggle-bookmark = Przełącz zakładkę
 edit-next-bookmark = Następna zakładka
@@ -541,6 +544,14 @@ md-heading-removed = Nagłówek usunięty.
 edit-indent = Zwiększ wcięcie wierszy
 edit-outdent = Zmniejsz wcięcie wierszy
 comment-unsupported = Ten typ pliku nie obsługuje komentarzy wierszowych.
+completion-list = Podpowiedzi
+completion-count = { $count ->
+    [one] Jedna podpowiedź
+    [few] { $count } podpowiedzi
+    [many] { $count } podpowiedzi
+   *[other] { $count } podpowiedzi
+    }
+completion-none = Brak podpowiedzi
 tab-close-others = Zamknij pozostałe karty
 tab-close-all = Zamknij wszystkie karty
 file-copy-path = Kopiuj ścieżkę pliku

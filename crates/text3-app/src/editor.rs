@@ -764,6 +764,42 @@ impl Editor {
         self.execute(Command::Insert(text.to_owned()));
     }
 
+    /// Complete the word before every caret (#465): `prefix` (the same at
+    /// each caret, as typed) becomes `word`, in `word`'s case, as one
+    /// undoable edit; text after the carets stays. A macro records the
+    /// inserted text (the rest of the word, or Delete Word Backward and
+    /// the word when the case changes), so replaying needs no list.
+    pub fn complete_word(&mut self, prefix: &str, word: &str) {
+        if let Some(rest) = word.strip_prefix(prefix) {
+            if !rest.is_empty() {
+                self.execute(Command::Insert(rest.to_owned()));
+            }
+            return;
+        }
+        let n = prefix.chars().count();
+        let primary = self.sels.primary();
+        let mut pairs: Vec<(usize, usize)> = self
+            .sels
+            .iter()
+            .filter(|s| **s != primary)
+            .map(|s| (s.head.saturating_sub(n), s.head))
+            .collect();
+        pairs.push((primary.head.saturating_sub(n), primary.head));
+        debug_assert!(
+            pairs
+                .iter()
+                .all(|&(a, b)| self.doc.rope().slice(a..b) == prefix)
+        );
+        let rec = self.macro_rec.take();
+        self.execute(Command::SetSelections(pairs));
+        self.execute(Command::Insert(word.to_owned()));
+        self.macro_rec = rec;
+        if let Some(r) = &mut self.macro_rec {
+            r.push(Command::DeleteWordBackward);
+            r.push(Command::Insert(word.to_owned()));
+        }
+    }
+
     /// Insert `texts[k]` at the k-th selection in document order, replacing
     /// what it selects, as one undoable edit.
     pub fn insert_at_cursors(&mut self, texts: &[String]) {
@@ -1288,6 +1324,48 @@ fn preferred_newline(text: &str) -> &'static str {
 mod tests {
     use super::*;
     use std::fs;
+
+    /// Accepting a suggestion (#465): one undo step back to the typed
+    /// prefix, at every caret; a recorded macro replays the inserted text.
+    #[test]
+    fn complete_word_is_one_undo_step_at_every_caret_and_replays() {
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert("conf x\nconf y\n".into()));
+        ed.execute(Command::SetSelections(vec![(4, 4), (11, 11)]));
+        ed.complete_word("conf", "configure");
+        assert_eq!(ed.document().text(), "configure x\nconfigure y\n");
+        ed.execute(Command::Undo);
+        assert_eq!(
+            ed.document().text(),
+            "conf x\nconf y\n",
+            "back to the prefix"
+        );
+        // Another case: the typed prefix is replaced, text after stays.
+        ed.execute(Command::Redo);
+        ed.execute(Command::Undo);
+        ed.execute(Command::SetSelections(vec![(4, 4), (11, 11)]));
+        ed.start_recording();
+        ed.complete_word("conf", "Config");
+        let m = ed.stop_recording();
+        assert_eq!(ed.document().text(), "Config x\nConfig y\n");
+        assert_eq!(
+            m,
+            [
+                Command::DeleteWordBackward,
+                Command::Insert("Config".into())
+            ]
+        );
+        ed.execute(Command::Undo);
+        assert_eq!(ed.document().text(), "conf x\nconf y\n", "one step");
+        ed.start_recording();
+        ed.complete_word("conf", "configure");
+        assert_eq!(ed.stop_recording(), [Command::Insert("igure".into())]);
+        // Replaying the case change needs no list.
+        let mut other = Editor::new();
+        other.execute(Command::Insert("conf".into()));
+        other.play(&m);
+        assert_eq!(other.document().text(), "Config");
+    }
 
     #[test]
     fn macro_records_and_replays_as_one_undo() {

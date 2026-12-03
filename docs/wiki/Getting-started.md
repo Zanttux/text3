@@ -56,6 +56,10 @@ Text³ has the usual editing commands, plus:
 - Line commands in **Edit › Lines**: duplicate, delete, move up and
   down, indent and outdent.
 - **Edit › Toggle Line Comment** (Ctrl+/).
+- Word completion: in code files a list suggests words after three
+  letters (Tab accepts, Return after Up or Down, Esc closes);
+  **Edit › Complete Word** (Ctrl+Space, also on macOS) asks for it
+  anywhere, also in Markdown and plain text.
 - **Edit › Bookmarks** marks lines to come back to.
 - Keyboard macros in **Tools › Macros**.
 - Text tools in the **Tools** menu: sort and clean lines, change case,

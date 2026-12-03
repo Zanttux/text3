@@ -407,6 +407,8 @@ status-wrap-on = As linhas longas agora são quebradas na largura da janela.
 status-wrap-off = As linhas longas não são mais quebradas.
 settings-word-wrap = Quebrar linhas longas
 settings-minimap = Mostrar minimapa
+settings-suggest-words = Sugerir palavras ao digitar código
+settings-suggest-words-detail = Mostra, após três letras, palavras correspondentes das suas abas abertas e as palavras-chave da linguagem. Em Markdown e texto simples, use Completar palavra no menu Editar.
 edit-go-to-line = Ir para a linha…
 edit-go-to-heading = Ir para o título…
 goto-line-hint = Linha ou linha:coluna
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } arquivos salvos.
     }
 edit-toggle-comment = Alternar comentário de linha
+edit-complete-word = Completar palavra
 menu-bookmarks = Marcadores
 edit-toggle-bookmark = Alternar marcador
 edit-next-bookmark = Próximo marcador
@@ -523,6 +526,13 @@ md-heading-removed = Título removido.
 edit-indent = Recuar linhas
 edit-outdent = Remover recuo das linhas
 comment-unsupported = Este tipo de arquivo não tem comentários de linha.
+completion-list = Sugestões
+completion-count = { $count ->
+    [one] Uma sugestão
+    [many] { $count } sugestões
+   *[other] { $count } sugestões
+    }
+completion-none = Nenhuma sugestão
 tab-close-others = Fechar outras abas
 tab-close-all = Fechar todas as abas
 file-copy-path = Copiar caminho do arquivo

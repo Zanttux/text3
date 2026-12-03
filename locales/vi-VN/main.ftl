@@ -381,6 +381,8 @@ status-wrap-on = Các dòng dài giờ được ngắt theo chiều rộng cửa
 status-wrap-off = Các dòng dài không còn được ngắt nữa.
 settings-word-wrap = Ngắt các dòng dài
 settings-minimap = Hiện bản đồ thu nhỏ
+settings-suggest-words = Gợi ý từ khi gõ mã
+settings-suggest-words-detail = Sau ba chữ cái, hiện các từ khớp trong các thẻ đang mở và từ khóa của ngôn ngữ. Trong Markdown và văn bản thuần, hãy dùng Hoàn thành từ trong menu Sửa.
 edit-go-to-line = Đi tới dòng…
 edit-go-to-heading = Đi tới tiêu đề…
 goto-line-hint = Dòng hoặc dòng:cột
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] Đã lưu { $count } tệp.
     }
 edit-toggle-comment = Bật/tắt chú thích dòng
+edit-complete-word = Hoàn thành từ
 menu-bookmarks = Dấu trang
 edit-toggle-bookmark = Bật/tắt dấu trang
 edit-next-bookmark = Dấu trang tiếp theo
@@ -487,6 +490,11 @@ md-heading-removed = Đã bỏ tiêu đề.
 edit-indent = Thụt lề dòng
 edit-outdent = Giảm thụt lề dòng
 comment-unsupported = Loại tệp này không có chú thích dòng.
+completion-list = Gợi ý
+completion-count = { $count ->
+   *[other] { $count } gợi ý
+    }
+completion-none = Không có gợi ý
 tab-close-others = Đóng các thẻ khác
 tab-close-all = Đóng tất cả thẻ
 file-copy-path = Sao chép đường dẫn tệp

@@ -11,6 +11,7 @@ use text3_app::{Command, Editor};
 use text3_core::selection::line_content_end;
 
 use crate::theme;
+use crate::wordlist::{ListKey, WordList};
 
 /// Per-frame options from user settings.
 #[derive(Debug, Clone)]
@@ -35,6 +36,9 @@ pub struct ViewOptions {
     /// The misspelled word at the caret with its suggestions, for the
     /// right-click menu.
     pub spell_menu: Option<SpellMenu>,
+    /// Word completion's indexes and whether its list opens by itself
+    /// (#465).
+    pub words: crate::wordlist::WordSources,
 }
 
 /// The spelling part of the right-click menu.
@@ -305,6 +309,35 @@ pub struct EditorView {
     /// first row shown, the strip height, the theme or the highlighting
     /// change.
     minimap_cache: Option<(MiniKey, Arc<egui::Mesh>)>,
+    /// Word completion's open suggestion list (#465).
+    words: Option<WordList>,
+    /// Esc closed the list: it does not open by itself again until the
+    /// caret leaves that word.
+    words_dismissed: bool,
+    /// Complete Word asked for the list.
+    words_demand: bool,
+    /// Complete Word found nothing (the shell says so).
+    pub words_none: bool,
+    /// The list opened with this many words (the shell words the
+    /// announcement).
+    pub words_opened: Option<usize>,
+    /// Read out politely when the list opens ("7 suggestions").
+    words_announce: String,
+    /// Text was typed (the shell starts indexing the tab).
+    pub words_typed: bool,
+    /// Where the list was drawn last (screen), for pointer checks.
+    words_rect: Option<Rect>,
+}
+
+/// What the frame's events did, for the suggestion list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Typed {
+    /// Word characters (the list may open or narrow).
+    Word,
+    /// Backspace or Delete (an open list filters again).
+    Back,
+    /// Anything else (no list opens).
+    Other,
 }
 
 /// What the cached minimap mesh depends on.
@@ -544,6 +577,31 @@ impl EditorView {
     }
 
     /// Native menu shortcuts may never produce an egui key event.
+    /// Edit › Complete Word: open the suggestion list for the word before
+    /// the caret on the next frame (#465).
+    pub fn complete_word(&mut self) {
+        self.words_demand = true;
+    }
+
+    /// Whether the suggestion list is open (it was shown last frame).
+    pub fn words_open(&self, frame: u64) -> bool {
+        self.words.as_ref().is_some_and(|l| l.frame + 1 >= frame)
+    }
+
+    /// The open list's words.
+    #[cfg(test)]
+    pub fn words_items(&self) -> Vec<String> {
+        self.words
+            .as_ref()
+            .map(|l| l.items.clone())
+            .unwrap_or_default()
+    }
+
+    /// The suggestion list's announcement ("7 suggestions").
+    pub fn announce_words(&mut self, text: String) {
+        self.words_announce = text;
+    }
+
     pub fn end_column_mode(&mut self) {
         self.column_mode = None;
     }
@@ -693,6 +751,13 @@ impl EditorView {
         let id = ui.make_persistent_id("text3-editor");
         self.widget_id = Some(id);
         let mut changed = false;
+        // A list from a frame this view was not shown in (another tab or
+        // pane was) is gone; column mode as the frame starts blocks it.
+        let frame_nr = ui.ctx().cumulative_frame_nr();
+        if !self.words_open(frame_nr) {
+            self.words = None;
+        }
+        let column_active = self.column_mode.is_some();
         // Raw events include shortcuts consumed by the shell before the view.
         // Mouse presses anywhere and consumed keys also end the mode.
         // Unconsumed keys are handled in order below, including mixed frames.
@@ -777,8 +842,9 @@ impl EditorView {
                             tab: true,
                             horizontal_arrows: true,
                             vertical_arrows: true,
-                            // Esc collapses multiple cursors.
-                            escape: editor.selections().len() > 1,
+                            // Esc collapses multiple cursors or closes
+                            // the suggestion list.
+                            escape: editor.selections().len() > 1 || self.words.is_some(),
                         },
                     );
                 });
@@ -1069,9 +1135,64 @@ impl EditorView {
             // Scroll offset after Page Up/Down: the view moves with the
             // caret, so the caret keeps its place on screen.
             let mut page_top: Option<f32> = None;
+            // What the frame's events did to the word before the caret.
+            let mut typed: Option<Typed> = None;
+            let mut close_words = false;
+            let mut accepted = false;
             if response.has_focus() {
                 let events = ui.input(|i| i.events.clone());
                 for event in events {
+                    // The suggestion list's keys come first (not while
+                    // composing: the IME owns the keys then).
+                    if self.preedit.is_empty()
+                        && let Some(list) = &mut self.words
+                    {
+                        match list.key(&event) {
+                            ListKey::Pass => {}
+                            ListKey::Close => close_words = true,
+                            used => {
+                                ui.input_mut(|i| i.events.retain(|e| e != &event));
+                                match used {
+                                    ListKey::Accept => {
+                                        if let Some(word) = list.selected_word().map(str::to_owned)
+                                        {
+                                            let prefix = list.prefix.clone();
+                                            editor.complete_word(&prefix, &word);
+                                            changed = true;
+                                            moved_by_keyboard = true;
+                                            self.goal_x = None;
+                                        }
+                                        accepted = true;
+                                        typed = None;
+                                        self.words = None;
+                                    }
+                                    ListKey::Dismiss => {
+                                        self.words_dismissed = true;
+                                        self.words = None;
+                                    }
+                                    _ => {}
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    if matches!(event, Event::Text(_) | Event::Ime(ImeEvent::Commit(_))) {
+                        self.words_typed = true;
+                    }
+                    match words_effect(&event) {
+                        Some(Typed::Word) => typed = Some(Typed::Word),
+                        Some(Typed::Back) => typed = Some(Typed::Back),
+                        Some(Typed::Other) => {
+                            typed = Some(Typed::Other);
+                            close_words = true;
+                        }
+                        None => {}
+                    }
+                    if let Event::MouseWheel { .. } = event
+                        && !self.pointer_on_words(ui)
+                    {
+                        close_words = true;
+                    }
                     if self.handle_column_event(editor, &event, tab) {
                         self.goal_x = None;
                         changed = true;
@@ -1286,6 +1407,23 @@ impl EditorView {
             }
             if changed && !moved_by_keyboard {
                 self.goal_x = None;
+            }
+            // A click in the text closes the list.
+            if response.clicked() || response.drag_started() || response.secondary_clicked() {
+                close_words = true;
+            }
+            changed |= self.update_words(
+                editor,
+                opts,
+                WordsFrame {
+                    typed,
+                    close: close_words || !response.has_focus(),
+                    accepted,
+                    column_active,
+                },
+            );
+            if let Some(list) = &mut self.words {
+                list.frame = frame_nr;
             }
 
             // Paint visible rows. Text and folds may have changed.
@@ -1573,6 +1711,27 @@ impl EditorView {
             } else if moved_by_keyboard || reveal {
                 ui.scroll_to_rect(caret_rect.expand2(Vec2::new(char_w * 4.0, row_h)), None);
             }
+            // The suggestion list under the caret's row (#465).
+            self.words_rect = None;
+            let mut clicked_word = None;
+            if let Some(list) = &mut self.words {
+                let x = crate::wordlist::word_x(ui, &list.prefix, &font, caret_rect, palette);
+                let (clicked, r) = crate::wordlist::show(
+                    ui,
+                    id,
+                    list,
+                    &opts.words.name,
+                    &font,
+                    x,
+                    caret_rect,
+                    ui.clip_rect(),
+                    palette,
+                );
+                self.words_rect = Some(r);
+                if let Some(word) = clicked.and_then(|i| list.items.get(i).cloned()) {
+                    clicked_word = Some((list.prefix.clone(), word));
+                }
+            }
             if response.has_focus() {
                 ui.output_mut(|o| {
                     o.ime = Some(egui::output::IMEOutput {
@@ -1623,11 +1782,164 @@ impl EditorView {
                     &galley,
                 );
                 let text = galley.text().to_owned();
-                ui.ctx()
-                    .accesskit_node_builder(id, |node| node.set_value(text));
+                let active = self
+                    .words
+                    .as_ref()
+                    .map(|l| crate::wordlist::row_id(id, l.selected).accesskit_id());
+                ui.ctx().accesskit_node_builder(id, |node| {
+                    node.set_value(text);
+                    if let Some(row) = active {
+                        node.set_active_descendant(row);
+                    }
+                });
+                // The list's announcement: set when it opens, kept while
+                // typing narrows it (not read on every keystroke). There
+                // once word completion has indexes, so the live region is
+                // in place before the first list opens.
+                if !opts.words.indexes.is_empty() {
+                    let status = id.with("word-count");
+                    ui.interact(
+                        Rect::from_min_size(rect.min, vec2(1.0, 1.0)),
+                        status,
+                        Sense::hover(),
+                    );
+                    let said = self.words_announce.clone();
+                    ui.ctx().accesskit_node_builder(status, |node| {
+                        node.set_role(egui::accesskit::Role::Status);
+                        node.set_label(said);
+                        node.set_live(egui::accesskit::Live::Polite);
+                    });
+                }
+            }
+            // A clicked suggestion: accepted, and the editor keeps focus.
+            if let Some((prefix, word)) = clicked_word {
+                self.words = None;
+                self.words_announce.clear();
+                editor.complete_word(&prefix, &word);
+                changed = true;
+                response.request_focus();
+                ui.ctx().request_repaint();
             }
         });
         changed
+    }
+
+    /// Open, narrow or close the suggestion list after the frame's events
+    /// (#465 G1 findings 3-7). Returns whether the text changed (Complete
+    /// Word with a single word inserts it at once).
+    fn update_words(&mut self, editor: &mut Editor, opts: &ViewOptions, f: WordsFrame) -> bool {
+        use text3_app::completion::{AUTO_MIN_CHARS, completes};
+        use text3_core::words;
+        let src = &opts.words;
+        let head = editor.selections().primary().head;
+        let rev = editor.document().revision();
+        let mut changed = false;
+        if f.close || !self.preedit.is_empty() {
+            self.words = None;
+        }
+        // Changed some other way than typing (a menu command, Find): the
+        // list no longer fits.
+        if f.typed.is_none()
+            && self
+                .words
+                .as_ref()
+                .is_some_and(|l| l.revision != rev || l.head != head)
+        {
+            self.words = None;
+        }
+        // Nothing to do (no list, no typing in a tab where one opens, no
+        // Complete Word): the word before the caret is not even looked at.
+        let may_open = f.typed == Some(Typed::Word) && src.auto && !src.indexes.is_empty();
+        if self.words.is_none() && !may_open && !self.words_demand && !self.words_dismissed {
+            self.words_announce.clear();
+            return false;
+        }
+        // Esc's word is forgotten once the caret leaves it: a caret move,
+        // a click, a non-word character, or no word before the caret.
+        let typed_word = crate::wordlist::typed_word(editor);
+        if f.close || typed_word.is_none() {
+            self.words_dismissed = false;
+        }
+        match (f.typed, &mut self.words) {
+            (Some(Typed::Word | Typed::Back), Some(list)) => {
+                let min = if list.on_demand { 1 } else { AUTO_MIN_CHARS };
+                // The same word, longer or shorter (its start moves when
+                // other carets type before it).
+                let next = typed_word
+                    .filter(|(_, prefix)| {
+                        (prefix.starts_with(&list.prefix) || list.prefix.starts_with(prefix))
+                            && prefix.chars().count() >= min
+                    })
+                    .map(|(start, prefix)| {
+                        let items = src.lookup(&prefix, list.on_demand);
+                        (start, prefix, items)
+                    })
+                    .filter(|(_, _, items)| !items.is_empty());
+                match next {
+                    Some((start, prefix, items)) => {
+                        list.start = start;
+                        list.refilter(items, prefix);
+                    }
+                    None => self.words = None,
+                }
+            }
+            (Some(Typed::Word), None)
+                if !f.accepted
+                    && may_open
+                    && !f.column_active
+                    && self.preedit.is_empty()
+                    && editor
+                        .selections()
+                        .iter()
+                        .all(|s| !words::continues_at(editor.document().rope(), s.head)) =>
+            {
+                if let Some((start, prefix)) = typed_word
+                    && prefix.chars().count() >= AUTO_MIN_CHARS
+                    && !self.words_dismissed
+                {
+                    let items = src.lookup(&prefix, false);
+                    if !items.is_empty() {
+                        self.words_opened = Some(items.len());
+                        self.words = Some(WordList::new(items, start, prefix, false));
+                    }
+                }
+            }
+            _ => {}
+        }
+        if std::mem::take(&mut self.words_demand) {
+            let found = crate::wordlist::typed_word(editor)
+                .filter(|(_, prefix)| completes(prefix) && self.preedit.is_empty());
+            let items = found
+                .as_ref()
+                .map(|(_, prefix)| src.lookup(prefix, true))
+                .unwrap_or_default();
+            self.words = None;
+            match found {
+                Some((_, prefix)) if items.len() == 1 => {
+                    editor.complete_word(&prefix, &items[0]);
+                    changed = true;
+                }
+                Some((start, prefix)) if items.len() > 1 => {
+                    self.words_opened = Some(items.len());
+                    self.words = Some(WordList::new(items, start, prefix, true));
+                }
+                _ => self.words_none = true,
+            }
+        }
+        match &mut self.words {
+            Some(list) => {
+                list.revision = editor.document().revision();
+                list.head = editor.selections().primary().head;
+            }
+            None => self.words_announce.clear(),
+        }
+        changed
+    }
+
+    /// Whether the pointer is over the suggestion list.
+    fn pointer_on_words(&self, ui: &Ui) -> bool {
+        let at = ui.input(|i| i.pointer.hover_pos());
+        self.words_rect.zip(at).is_some_and(|(r, p)| r.contains(p))
     }
 
     fn handle_column_event(&mut self, editor: &mut Editor, event: &Event, tab: usize) -> bool {
@@ -1794,6 +2106,67 @@ impl EditorView {
         };
         editor.execute(cmd);
         Some(true)
+    }
+}
+
+/// What the frame's events did for the suggestion list.
+struct WordsFrame {
+    typed: Option<Typed>,
+    close: bool,
+    /// A word was accepted this frame (the list does not open again).
+    accepted: bool,
+    /// Column mode was on as the frame began.
+    column_active: bool,
+}
+
+/// What an event does to the word being typed: word characters may open
+/// or narrow the list, Backspace and Delete narrow an open one, and other
+/// edits, caret moves and shortcuts close it.
+fn words_effect(event: &Event) -> Option<Typed> {
+    match event {
+        Event::Text(t) if !t.is_empty() => {
+            Some(if t.chars().all(text3_core::words::is_word_char) {
+                Typed::Word
+            } else {
+                Typed::Other
+            })
+        }
+        Event::Key {
+            key: Key::Backspace | Key::Delete,
+            pressed: true,
+            modifiers: m,
+            ..
+        } if !m.command && !m.mac_cmd => Some(Typed::Back),
+        Event::Key {
+            key,
+            pressed: true,
+            modifiers: m,
+            ..
+        } => {
+            // Ctrl+Alt is AltGr on Windows and Linux: it types characters.
+            let alt_gr = m.ctrl && m.alt && !cfg!(target_os = "macos");
+            let shortcut = (m.command || m.ctrl || m.mac_cmd) && !alt_gr;
+            let moves = matches!(
+                key,
+                Key::ArrowLeft
+                    | Key::ArrowRight
+                    | Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::Home
+                    | Key::End
+                    | Key::PageUp
+                    | Key::PageDown
+                    | Key::Enter
+                    | Key::Tab
+                    | Key::Escape
+            );
+            (shortcut || moves).then_some(Typed::Other)
+        }
+        Event::Paste(_) | Event::Cut => Some(Typed::Other),
+        Event::Ime(ImeEvent::Preedit { text, .. }) if !text.is_empty() => Some(Typed::Other),
+        // A committed composition never opens the list by itself.
+        Event::Ime(ImeEvent::Commit(_)) => Some(Typed::Other),
+        _ => None,
     }
 }
 
@@ -2045,6 +2418,7 @@ mod tests {
                 spelling: Vec::new(),
                 spell_menu: None,
                 minimap: false,
+                words: Default::default(),
             };
             let mut text_key = column_event(Key::Q);
             if let Event::Key { modifiers, .. } = &mut text_key {
@@ -2248,6 +2622,7 @@ mod tests {
                     spelling: Vec::new(),
                     spell_menu: None,
                     minimap: false,
+                    words: Default::default(),
                 },
                 size,
                 time: 0.0,
@@ -2791,5 +3166,412 @@ mod tests {
             p.key(Key::Home, M::NONE);
             assert_eq!(p.line_col(), (4, 0));
         }
+    }
+
+    // Word completion's list (#465).
+
+    /// A probe whose words come from `words`, list on by itself (a code
+    /// file) unless `auto` is false, caret at the end of `text`.
+    fn words_probe(text: &str, words: &str, auto: bool) -> Probe {
+        let mut p = Probe::new(text, false, SCREEN);
+        let index = text3_app::completion::WordIndex::build(words, 50_000);
+        p.opts.words = crate::wordlist::WordSources {
+            indexes: Arc::new(vec![Arc::new(index)]),
+            auto,
+            name: "Suggestions".into(),
+        };
+        let end = p.editor.document().len_chars();
+        p.editor.execute(Command::PlaceCaret {
+            at: end,
+            extend: false,
+        });
+        p.frame(Vec::new());
+        p
+    }
+
+    const WORDS: &str = "config configure confide const console";
+
+    fn text(t: &str) -> Event {
+        Event::Text(t.into())
+    }
+
+    fn items(p: &Probe) -> Vec<String> {
+        p.view
+            .words
+            .as_ref()
+            .map(|l| l.items.clone())
+            .unwrap_or_default()
+    }
+
+    fn open(p: &Probe) -> bool {
+        p.view.words.is_some()
+    }
+
+    #[test]
+    fn list_opens_after_three_word_characters_in_code() {
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("c"), text("o")]);
+        assert!(!open(&p), "two characters");
+        p.frame(vec![text("n")]);
+        assert_eq!(
+            items(&p),
+            ["confide", "config", "configure", "console", "const"]
+        );
+        assert_eq!(
+            p.view.words_opened,
+            Some(5),
+            "the shell announces the count"
+        );
+        p.frame(vec![text("f")]);
+        assert_eq!(items(&p), ["confide", "config", "configure"], "narrowed");
+        assert_eq!(p.view.words.as_ref().unwrap().selected, 0);
+        // Backspace narrows again; below three characters it closes.
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert_eq!(items(&p).len(), 5);
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert!(!open(&p));
+        // A non-word character closes it.
+        p.frame(vec![text("n")]);
+        assert!(open(&p));
+        p.frame(vec![text(".")]);
+        assert!(!open(&p));
+    }
+
+    #[test]
+    fn list_stays_shut_in_prose_inside_words_and_with_a_selection() {
+        // Prose (Markdown, plain text, untitled): not by itself.
+        let mut p = words_probe("x ", WORDS, false);
+        p.frame(vec![text("con")]);
+        assert!(!open(&p));
+        // A word character after the caret: inside a word.
+        let mut p = words_probe("x zz", WORDS, true);
+        p.editor.execute(Command::PlaceCaret {
+            at: 2,
+            extend: false,
+        });
+        p.frame(vec![text("con")]);
+        assert!(!open(&p), "inside a word");
+        // A selection.
+        let mut p = words_probe("x abc", WORDS, true);
+        p.editor.execute(Command::SetSelections(vec![(2, 5)]));
+        p.frame(vec![text("c")]);
+        p.editor.execute(Command::SetSelections(vec![(2, 3)]));
+        p.frame(vec![text("on")]);
+        assert!(!open(&p), "typing over a selection");
+        // Only the word already typed: nothing to offer.
+        let mut p = words_probe("x ", "const", true);
+        p.frame(vec![text("const")]);
+        assert!(!open(&p));
+        // A word starting with a digit.
+        let mut p = words_probe("x ", "x1con x1config", true);
+        p.frame(vec![text("1con")]);
+        assert!(!open(&p));
+        // No index ready: no list, and no waiting.
+        let mut p = words_probe("x ", WORDS, true);
+        p.opts.words.indexes = Arc::new(Vec::new());
+        p.frame(vec![text("con")]);
+        assert!(!open(&p));
+    }
+
+    #[test]
+    fn tab_accepts_and_return_only_on_demand_or_after_a_move() {
+        // Tab accepts the first word.
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        p.frame(vec![key_event(Key::Tab, NONE)]);
+        assert_eq!(p.editor.document().text(), "x confide");
+        assert!(!open(&p));
+        // Return after typing starts a new line and closes the list.
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        p.frame(vec![key_event(Key::Enter, NONE)]);
+        assert_eq!(p.editor.document().text(), "x conf\n");
+        assert!(!open(&p));
+        // After Down, Return accepts the selected word.
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("conf")]);
+        p.frame(vec![key_event(Key::ArrowDown, NONE)]);
+        p.frame(vec![key_event(Key::Enter, NONE)]);
+        assert_eq!(p.editor.document().text(), "x config");
+        // Opened with Complete Word, Return accepts at once.
+        let mut p = words_probe("x ", WORDS, false);
+        p.frame(vec![text("co")]);
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert!(open(&p), "on demand also in prose");
+        p.frame(vec![key_event(Key::Enter, NONE)]);
+        assert_eq!(p.editor.document().text(), "x confide");
+    }
+
+    #[test]
+    fn arrows_wrap_pages_move_by_eight_and_keys_stay_in_the_list() {
+        let words: String = (0..20).map(|i| format!("item{i:02} ")).collect();
+        let mut p = words_probe("x ", &words, true);
+        p.frame(vec![text("ite")]);
+        assert_eq!(items(&p).len(), 20);
+        let sel = |p: &Probe| p.view.words.as_ref().unwrap().selected;
+        p.frame(vec![key_event(Key::ArrowUp, NONE)]);
+        assert_eq!(sel(&p), 19, "Up from the first wraps to the last");
+        p.frame(vec![key_event(Key::ArrowDown, NONE)]);
+        assert_eq!(sel(&p), 0, "Down from the last wraps to the first");
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert_eq!(sel(&p), 8);
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        p.frame(vec![key_event(Key::PageDown, NONE)]);
+        assert_eq!(sel(&p), 19, "Page Down stops at the last");
+        p.frame(vec![key_event(Key::PageUp, NONE)]);
+        assert_eq!(sel(&p), 11);
+        assert_eq!(p.head(), 5, "the caret did not move");
+        assert_eq!(p.editor.document().text(), "x ite");
+        // Left, Right, Home and End close it and move the caret.
+        p.frame(vec![key_event(Key::ArrowLeft, NONE)]);
+        assert!(!open(&p));
+        assert_eq!(p.head(), 4);
+    }
+
+    #[test]
+    fn escape_closes_only_the_list_and_it_stays_shut_for_that_word() {
+        let mut p = words_probe("con\ncon", WORDS, true);
+        // Two carets with the same word before them.
+        p.editor
+            .execute(Command::SetSelections(vec![(3, 3), (7, 7)]));
+        p.frame(vec![text("f")]);
+        p.frame(vec![text("i")]);
+        assert!(open(&p), "same word at every caret: {:?}", p.pairs());
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert!(!open(&p));
+        assert_eq!(p.editor.selections().len(), 2, "both carets kept");
+        p.frame(vec![text("d")]);
+        assert!(!open(&p), "not again for this word");
+        // A new word: it opens again.
+        p.frame(vec![text(" ")]);
+        p.frame(vec![text("con")]);
+        assert!(open(&p));
+        // Esc again closes the list, then a second Esc collapses carets.
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.editor.selections().len(), 2);
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        assert_eq!(p.editor.selections().len(), 1);
+    }
+
+    #[test]
+    fn several_carets_complete_together_in_one_undo_step() {
+        let mut p = words_probe("a\nb", WORDS, true);
+        p.editor
+            .execute(Command::SetSelections(vec![(1, 1), (3, 3)]));
+        p.frame(vec![text(" ")]);
+        p.frame(vec![text("cons")]);
+        assert_eq!(items(&p), ["console", "const"]);
+        p.frame(vec![key_event(Key::Tab, NONE)]);
+        assert_eq!(p.editor.document().text(), "a console\nb console");
+        p.frame(vec![key_event(Key::Z, egui::Modifiers::COMMAND)]);
+        assert_eq!(
+            p.editor.document().text(),
+            "a cons\nb cons",
+            "one step back"
+        );
+        assert!(!open(&p), "Undo does not open the list");
+        p.frame(Vec::new());
+        assert!(!open(&p));
+        // Different words before the carets: no list, on demand nothing.
+        let mut p = words_probe("con\nconf", WORDS, true);
+        p.editor
+            .execute(Command::SetSelections(vec![(3, 3), (8, 8)]));
+        p.frame(vec![text("s")]);
+        assert!(!open(&p));
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert!(!open(&p));
+        assert!(p.view.words_none, "No suggestions");
+    }
+
+    #[test]
+    fn complete_word_inserts_a_single_word_and_finds_fuzzy_ones() {
+        let mut p = words_probe("x ", "configure other", false);
+        p.frame(vec![text("cnf")]);
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert_eq!(
+            p.editor.document().text(),
+            "x configure",
+            "fuzzy, one word: at once"
+        );
+        assert!(!open(&p));
+        let mut p = words_probe("x ", WORDS, false);
+        p.frame(vec![text("zz")]);
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert!(p.view.words_none);
+        // The prefix's case is replaced by the word's.
+        let mut p = words_probe("x ", "Configure", false);
+        p.frame(vec![text("con")]);
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert_eq!(p.editor.document().text(), "x Configure");
+        // Deleting the whole prefix closes an on-demand list.
+        let mut p = words_probe("x ", WORDS, false);
+        p.frame(vec![text("c")]);
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert!(open(&p));
+        p.frame(vec![key_event(Key::Backspace, NONE)]);
+        assert!(!open(&p));
+    }
+
+    #[test]
+    fn ime_composition_never_opens_or_feeds_the_list() {
+        let mut p = words_probe("x ", "konnichiwa konbanwa", true);
+        p.frame(vec![text("ko")]);
+        p.frame(vec![Event::Ime(ImeEvent::Preedit {
+            text: "n".into(),
+            active_range_chars: None,
+        })]);
+        assert!(!open(&p), "not while composing");
+        p.frame(vec![Event::Ime(ImeEvent::Commit("n".into()))]);
+        assert_eq!(p.editor.document().text(), "x kon");
+        assert!(!open(&p), "a commit does not open it");
+        // An open list closes when a composition starts.
+        p.frame(vec![text("b")]);
+        assert!(open(&p));
+        p.frame(vec![Event::Ime(ImeEvent::Preedit {
+            text: "a".into(),
+            active_range_chars: None,
+        })]);
+        assert!(!open(&p));
+        // The IME keeps the keys while composing: Tab inserts nothing.
+        p.frame(vec![key_event(Key::Tab, NONE)]);
+        assert_eq!(p.editor.document().text(), "x konb");
+    }
+
+    #[test]
+    fn column_mode_and_clicks_close_or_block_the_list() {
+        let mut p = words_probe("x \nx ", WORDS, true);
+        p.frame(vec![text("con")]);
+        assert!(open(&p));
+        // A click in the text closes it.
+        let at = egui::pos2(300.0, 300.0);
+        p.frame(vec![
+            Event::PointerMoved(at),
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: NONE,
+            },
+            Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: NONE,
+            },
+        ]);
+        assert!(!open(&p));
+        // Typing right after a keyboard block selection.
+        let mut p = words_probe("ab\nab", WORDS, true);
+        p.editor.execute(Command::PlaceCaret {
+            at: 2,
+            extend: false,
+        });
+        p.frame(vec![column_event(Key::ArrowDown)]);
+        assert_eq!(p.editor.selections().len(), 2);
+        p.frame(vec![text("con")]);
+        assert!(!open(&p), "column mode");
+    }
+
+    #[test]
+    fn list_sits_under_the_caret_row_lined_up_with_the_word() {
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("con")]);
+        let out = p.frame(Vec::new());
+        let caret = out.platform_output.ime.unwrap().cursor_rect;
+        let list = p.view.words_rect.expect("drawn");
+        assert!(list.top() >= caret.bottom() - 0.5, "below the caret row");
+        let char_w = p
+            .ctx
+            .fonts_mut(|f| f.glyph_width(&FontId::monospace(16.0), '0'));
+        let word_x = caret.left() - 3.0 * char_w;
+        // The frame's margin, its edge and the row padding sit left of
+        // the words' text column.
+        let pad = list.left() + p.ctx.global_style().spacing.menu_margin.leftf() + 1.0 + 8.0;
+        assert!(
+            (pad - word_x).abs() < 1.0,
+            "text at {pad}, word at {word_x}"
+        );
+        assert!(list.width() >= 160.0 && list.width() <= 480.0 + 40.0);
+        // Near the bottom of the pane it flips above the row.
+        let lines = "x\n".repeat(60);
+        let mut p = words_probe(&lines, WORDS, true);
+        p.view.reveal();
+        p.settle();
+        p.frame(vec![text("con")]);
+        let out = p.frame(Vec::new());
+        let caret = out.platform_output.ime.unwrap().cursor_rect;
+        let list = p.view.words_rect.expect("drawn");
+        assert!(list.bottom() <= caret.top() + 0.5, "above the caret row");
+        assert!(list.height() <= 8.0 * 30.0 + 40.0, "at most eight rows");
+    }
+
+    #[test]
+    fn list_is_an_accessible_list_box_with_the_editor_pointing_at_it() {
+        let mut p = words_probe("x ", WORDS, true);
+        p.frame(vec![text("con")]);
+        p.view.announce_words("5 suggestions".into());
+        p.frame(vec![key_event(Key::ArrowDown, NONE)]);
+        let out = p.frame(Vec::new());
+        let update = out.platform_output.accesskit_update.unwrap();
+        let find = |pred: &dyn Fn(&egui::accesskit::Node) -> bool| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| pred(n))
+                .map(|(id, n)| (*id, n.clone()))
+        };
+        let (_, list) = find(&|n| n.role() == egui::accesskit::Role::ListBox).expect("a list box");
+        assert_eq!(list.label(), Some("Suggestions"));
+        let (row, option) = find(&|n| {
+            n.role() == egui::accesskit::Role::ListBoxOption && n.is_selected() == Some(true)
+        })
+        .expect("the selected option");
+        assert_eq!(option.label(), Some("config"));
+        assert_eq!(option.position_in_set(), Some(2));
+        assert_eq!(option.size_of_set(), Some(5));
+        let editor = p.view.widget_id.unwrap().accesskit_id();
+        let (_, ed) = find(&|n| n.role() == egui::accesskit::Role::MultilineTextInput).unwrap();
+        assert_eq!(ed.active_descendant(), Some(row));
+        let _ = editor;
+        let (_, status) = find(&|n| n.role() == egui::accesskit::Role::Status).unwrap();
+        assert_eq!(status.label(), Some("5 suggestions"));
+        assert_eq!(status.live(), Some(egui::accesskit::Live::Polite));
+        // Narrowing by typing keeps the announcement (not read again).
+        p.frame(vec![text("s")]);
+        let out = p.frame(Vec::new());
+        let update = out.platform_output.accesskit_update.unwrap();
+        let said = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == egui::accesskit::Role::Status)
+            .and_then(|(_, n)| n.label().map(str::to_owned));
+        assert_eq!(said.as_deref(), Some("5 suggestions"));
+        // Closed: nothing is said, and no list box is left.
+        p.frame(vec![key_event(Key::Escape, NONE)]);
+        let out = p.frame(Vec::new());
+        let update = out.platform_output.accesskit_update.unwrap();
+        assert!(
+            !update
+                .nodes
+                .iter()
+                .any(|(_, n)| n.role() == egui::accesskit::Role::ListBox)
+        );
+    }
+
+    #[test]
+    fn a_long_run_before_the_caret_is_not_looked_at() {
+        let long = "a".repeat(5000);
+        let mut p = words_probe(&long, &format!("{long}b"), true);
+        p.frame(vec![text("a")]);
+        assert!(!open(&p));
+        p.view.complete_word();
+        p.frame(Vec::new());
+        assert!(p.view.words_none);
     }
 }

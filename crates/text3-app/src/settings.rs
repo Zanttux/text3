@@ -171,6 +171,9 @@ pub struct Settings {
     pub word_wrap: bool,
     /// A minimap at the right edge of each editor pane.
     pub minimap: bool,
+    /// Word suggestions open by themselves while typing in code,
+    /// configuration and data files (#465).
+    pub suggest_words: bool,
     /// Editor font family; `None` uses the built-in monospace font.
     pub editor_font: Option<String>,
     /// A bundled or user colour theme (its id) replacing `theme`.
@@ -210,6 +213,7 @@ impl Default for Settings {
             local_history: true,
             word_wrap: true,
             minimap: false,
+            suggest_words: true,
             editor_font: None,
             color_theme: None,
             show_counts: true,
@@ -278,6 +282,9 @@ impl Settings {
         }
         if self.minimap {
             out.push_str("minimap=true\n");
+        }
+        if !self.suggest_words {
+            out.push_str("suggest_words=false\n");
         }
         if let Some(f) = &self.editor_font {
             out.push_str(&format!("editor_font={f}\n"));
@@ -348,6 +355,7 @@ impl Settings {
                 "local_history" => s.local_history = v.parse().unwrap_or(true),
                 "word_wrap" => s.word_wrap = v.parse().unwrap_or(true),
                 "minimap" => s.minimap = v.parse().unwrap_or(false),
+                "suggest_words" => s.suggest_words = v.parse().unwrap_or(true),
                 "hot_exit" => s.hot_exit = v.parse().unwrap_or(true),
                 "show_counts" => s.show_counts = v.parse().unwrap_or(true),
                 "default_apps_asked" => s.default_apps_asked = v.parse().unwrap_or(false),
@@ -528,6 +536,7 @@ mod tests {
             local_history: false,
             word_wrap: false,
             minimap: false,
+            suggest_words: false,
             editor_font: Some("JetBrains Mono".into()),
             color_theme: Some("nord".into()),
             show_counts: false,
@@ -565,6 +574,24 @@ mod tests {
                 .font_size,
             FONT_SIZE_MAX
         );
+    }
+
+    /// Word suggestions (#465): on by default and for settings written
+    /// before the setting existed; off is kept.
+    #[test]
+    fn suggest_words_defaults_on_and_persists_off() {
+        assert!(Settings::default().suggest_words);
+        assert!(!Settings::default().encode().contains("suggest_words"));
+        assert!(
+            Settings::decode("text3-settings 1\n")
+                .unwrap()
+                .suggest_words
+        );
+        let off = Settings {
+            suggest_words: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::decode(&off.encode()).unwrap().suggest_words);
     }
 
     /// Earlier versions' check box becomes the Stable channel (#295); the

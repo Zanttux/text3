@@ -394,6 +394,8 @@ status-wrap-on = Οι μεγάλες γραμμές αναδιπλώνονται
 status-wrap-off = Οι μεγάλες γραμμές δεν αναδιπλώνονται πλέον.
 settings-word-wrap = Αναδίπλωση μεγάλων γραμμών
 settings-minimap = Εμφάνιση μικροχάρτη
+settings-suggest-words = Πρόταση λέξεων κατά την πληκτρολόγηση κώδικα
+settings-suggest-words-detail = Εμφανίζει μετά από τρία γράμματα λέξεις που ταιριάζουν από τις ανοιχτές καρτέλες και τις λέξεις-κλειδιά της γλώσσας. Σε Markdown και απλό κείμενο, χρησιμοποιήστε τη Συμπλήρωση λέξης στο μενού Επεξεργασία.
 edit-go-to-line = Μετάβαση σε γραμμή…
 edit-go-to-heading = Μετάβαση σε επικεφαλίδα…
 goto-line-hint = Γραμμή ή γραμμή:στήλη
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] Αποθηκεύτηκαν { $count } αρχεία.
     }
 edit-toggle-comment = Εναλλαγή σχολίου γραμμής
+edit-complete-word = Συμπλήρωση λέξης
 menu-bookmarks = Σελιδοδείκτες
 edit-toggle-bookmark = Εναλλαγή σελιδοδείκτη
 edit-next-bookmark = Επόμενος σελιδοδείκτης
@@ -505,6 +508,12 @@ md-heading-removed = Η επικεφαλίδα αφαιρέθηκε.
 edit-indent = Εσοχή γραμμών
 edit-outdent = Αφαίρεση εσοχής γραμμών
 comment-unsupported = Αυτός ο τύπος αρχείου δεν έχει σχόλια γραμμής.
+completion-list = Προτάσεις
+completion-count = { $count ->
+    [one] Μία πρόταση
+   *[other] { $count } προτάσεις
+    }
+completion-none = Καμία πρόταση
 tab-close-others = Κλείσιμο άλλων καρτελών
 tab-close-all = Κλείσιμο όλων των καρτελών
 file-copy-path = Αντιγραφή διαδρομής αρχείου

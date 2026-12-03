@@ -381,6 +381,8 @@ status-wrap-on = 長い行をウィンドウの幅で折り返すようになり
 status-wrap-off = 長い行を折り返さなくなりました。
 settings-word-wrap = 長い行を折り返す
 settings-minimap = ミニマップを表示
+settings-suggest-words = コードの入力中に単語を候補表示
+settings-suggest-words-detail = 3 文字入力すると、開いているタブの一致する単語と言語のキーワードを表示します。Markdown とプレーンテキストでは、編集メニューの「単語を補完」を使います。
 edit-go-to-line = 行へ移動…
 edit-go-to-heading = 見出しへ移動…
 goto-line-hint = 行 または 行:列
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] { $count } 個のファイルを保存しました。
     }
 edit-toggle-comment = 行コメントの切り替え
+edit-complete-word = 単語を補完
 menu-bookmarks = ブックマーク
 edit-toggle-bookmark = ブックマークの切り替え
 edit-next-bookmark = 次のブックマーク
@@ -487,6 +490,11 @@ md-heading-removed = 見出しを解除しました。
 edit-indent = 行のインデント
 edit-outdent = 行のインデント解除
 comment-unsupported = このファイル形式には行コメントがありません。
+completion-list = 候補
+completion-count = { $count ->
+   *[other] { $count } 件の候補
+    }
+completion-none = 候補はありません
 tab-close-others = 他のタブを閉じる
 tab-close-all = すべてのタブを閉じる
 file-copy-path = ファイルパスをコピー

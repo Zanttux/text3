@@ -393,6 +393,8 @@ status-wrap-on = Long lines now wrap to the window width.
 status-wrap-off = Long lines no longer wrap.
 settings-word-wrap = Wrap long lines
 settings-minimap = Show minimap
+settings-suggest-words = Suggest words while typing in code
+settings-suggest-words-detail = Shows matching words from your open tabs and the language’s keywords after three letters. In Markdown and plain text, use Complete Word in the Edit menu.
 edit-go-to-line = Go to Line…
 edit-go-to-heading = Go to Heading…
 goto-line-hint = Line or line:column
@@ -475,6 +477,7 @@ status-saved-all = { $count ->
    *[other] Saved { $count } files.
     }
 edit-toggle-comment = Toggle Line Comment
+edit-complete-word = Complete Word
 menu-bookmarks = Bookmarks
 edit-toggle-bookmark = Toggle Bookmark
 edit-next-bookmark = Next Bookmark
@@ -504,6 +507,12 @@ md-heading-removed = Heading removed.
 edit-indent = Indent Lines
 edit-outdent = Outdent Lines
 comment-unsupported = This file type has no line comments.
+completion-list = Suggestions
+completion-count = { $count ->
+    [one] One suggestion
+   *[other] { $count } suggestions
+    }
+completion-none = No suggestions
 tab-close-others = Close Other Tabs
 tab-close-all = Close All Tabs
 file-copy-path = Copy File Path

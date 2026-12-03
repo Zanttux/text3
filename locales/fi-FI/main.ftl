@@ -394,6 +394,8 @@ status-wrap-on = Pitkät rivit rivitetään nyt ikkunan levyiseksi.
 status-wrap-off = Pitkiä rivejä ei enää rivitetä.
 settings-word-wrap = Rivitä pitkät rivit
 settings-minimap = Näytä pienoiskartta
+settings-suggest-words = Ehdota sanoja koodia kirjoitettaessa
+settings-suggest-words-detail = Näyttää kolmen kirjaimen jälkeen sopivat sanat avoimista välilehdistä ja kielen avainsanat. Markdownissa ja pelkässä tekstissä käytä Muokkaa-valikon Täydennä sana -komentoa.
 edit-go-to-line = Siirry riville…
 edit-go-to-heading = Siirry otsikkoon…
 goto-line-hint = Rivi tai rivi:sarake
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } tiedostoa tallennettiin.
     }
 edit-toggle-comment = Kommentoi rivit / poista kommentointi
+edit-complete-word = Täydennä sana
 menu-bookmarks = Kirjanmerkit
 edit-toggle-bookmark = Vaihda kirjanmerkki
 edit-next-bookmark = Seuraava kirjanmerkki
@@ -505,6 +508,12 @@ md-heading-removed = Otsikko poistettu.
 edit-indent = Sisennä rivit
 edit-outdent = Poista rivien sisennys
 comment-unsupported = Tällä tiedostotyypillä ei ole rivikommentteja.
+completion-list = Ehdotukset
+completion-count = { $count ->
+    [one] Yksi ehdotus
+   *[other] { $count } ehdotusta
+    }
+completion-none = Ei ehdotuksia
 tab-close-others = Sulje muut välilehdet
 tab-close-all = Sulje kaikki välilehdet
 file-copy-path = Kopioi tiedostopolku

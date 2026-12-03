@@ -394,6 +394,8 @@ status-wrap-on = Lange linjer brytes nå ved vindusbredden.
 status-wrap-off = Lange linjer brytes ikke lenger.
 settings-word-wrap = Bryt lange linjer
 settings-minimap = Vis minikart
+settings-suggest-words = Foreslå ord mens du skriver kode
+settings-suggest-words-detail = Viser samsvarende ord fra de åpne fanene og språkets nøkkelord etter tre bokstaver. I Markdown og ren tekst bruker du Fullfør ord i Rediger-menyen.
 edit-go-to-line = Gå til linje…
 edit-go-to-heading = Gå til overskrift…
 goto-line-hint = Linje eller linje:kolonne
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } filer er lagret.
     }
 edit-toggle-comment = Slå linjekommentar av/på
+edit-complete-word = Fullfør ord
 menu-bookmarks = Bokmerker
 edit-toggle-bookmark = Slå bokmerke av/på
 edit-next-bookmark = Neste bokmerke
@@ -505,6 +508,12 @@ md-heading-removed = Overskrift fjernet.
 edit-indent = Rykk inn linjer
 edit-outdent = Fjern innrykk for linjer
 comment-unsupported = Denne filtypen har ingen linjekommentarer.
+completion-list = Forslag
+completion-count = { $count ->
+    [one] Ett forslag
+   *[other] { $count } forslag
+    }
+completion-none = Ingen forslag
 tab-close-others = Lukk andre faner
 tab-close-all = Lukk alle faner
 file-copy-path = Kopier filbane

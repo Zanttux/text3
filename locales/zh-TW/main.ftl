@@ -381,6 +381,8 @@ status-wrap-on = 長行現在會依視窗寬度自動換行。
 status-wrap-off = 長行不再自動換行。
 settings-word-wrap = 長行自動換行
 settings-minimap = 顯示小地圖
+settings-suggest-words = 輸入程式碼時建議單字
+settings-suggest-words-detail = 輸入三個字母後，顯示已開啟標籤頁中相符的單字與語言的關鍵字。在 Markdown 與純文字中，請使用「編輯」選單中的「補全單字」。
 edit-go-to-line = 移至行…
 edit-go-to-heading = 移至標題…
 goto-line-hint = 行 或 行:欄
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] 已儲存 { $count } 個檔案。
     }
 edit-toggle-comment = 切換行註解
+edit-complete-word = 補全單字
 menu-bookmarks = 書籤
 edit-toggle-bookmark = 切換書籤
 edit-next-bookmark = 下一個書籤
@@ -487,6 +490,11 @@ md-heading-removed = 已移除標題。
 edit-indent = 縮排行
 edit-outdent = 減少行縮排
 comment-unsupported = 此檔案類型不支援行註解。
+completion-list = 建議
+completion-count = { $count ->
+   *[other] { $count } 個建議
+    }
+completion-none = 沒有建議
 tab-close-others = 關閉其他標籤頁
 tab-close-all = 關閉所有標籤頁
 file-copy-path = 複製檔案路徑

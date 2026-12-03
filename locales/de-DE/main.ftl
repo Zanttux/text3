@@ -394,6 +394,8 @@ status-wrap-on = Lange Zeilen werden jetzt an der Fensterbreite umbrochen.
 status-wrap-off = Lange Zeilen werden nicht mehr umbrochen.
 settings-word-wrap = Lange Zeilen umbrechen
 settings-minimap = Minikarte anzeigen
+settings-suggest-words = Beim Schreiben von Code Wörter vorschlagen
+settings-suggest-words-detail = Zeigt nach drei Buchstaben passende Wörter aus deinen offenen Tabs und die Schlüsselwörter der Sprache. In Markdown und reinem Text nutze „Wort vervollständigen“ im Menü „Bearbeiten“.
 edit-go-to-line = Gehe zu Zeile…
 edit-go-to-heading = Gehe zu Überschrift…
 goto-line-hint = Zeile oder Zeile:Spalte
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } Dateien gesichert.
     }
 edit-toggle-comment = Zeilenkommentar umschalten
+edit-complete-word = Wort vervollständigen
 menu-bookmarks = Lesezeichen
 edit-toggle-bookmark = Lesezeichen umschalten
 edit-next-bookmark = Nächstes Lesezeichen
@@ -505,6 +508,12 @@ md-heading-removed = Überschrift entfernt.
 edit-indent = Zeilen einrücken
 edit-outdent = Zeileneinzug verringern
 comment-unsupported = Dieser Dateityp hat keine Zeilenkommentare.
+completion-list = Vorschläge
+completion-count = { $count ->
+    [one] Ein Vorschlag
+   *[other] { $count } Vorschläge
+    }
+completion-none = Keine Vorschläge
 tab-close-others = Andere Tabs schließen
 tab-close-all = Alle Tabs schließen
 file-copy-path = Dateipfad kopieren
