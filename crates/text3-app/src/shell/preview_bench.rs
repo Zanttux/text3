@@ -106,6 +106,16 @@ impl Harness {
         (5000, total)
     }
 
+    /// The preview shows the current text.
+    fn preview_current(&self) -> bool {
+        let tab = self.shell.ws.active();
+        let rev = tab.editor.document().revision();
+        self.shell
+            .md_cache
+            .get(&tab.id)
+            .is_some_and(|(r, ..)| *r == rev)
+    }
+
     /// How far the preview is scrolled down.
     fn offset(&self) -> f32 {
         let id = self.shell.ws.active().id;
@@ -259,5 +269,34 @@ fn preview_frame_times() {
                 })
                 .collect(),
         );
+        // A character typed, then frames until the preview shows it: the
+        // wall time from the keystroke frame's start to the end of the
+        // frame that shows the new text (#435), and that frame's cost.
+        // The frames in between carry a pointer move over the source, so
+        // frame pacing does not hold them (it would add up to 8.3 ms).
+        h.settle();
+        let mut until = Vec::new();
+        let mut shown = Vec::new();
+        for i in 0..10 {
+            let c = char::from(b'a' + (i % 26) as u8);
+            let t0 = Instant::now();
+            let mut last = sum(h.frame(vec![Event::Text(c.to_string())]));
+            while !h.preview_current() {
+                assert!(t0.elapsed().as_secs() < 10, "the preview never updated");
+                std::thread::sleep(std::time::Duration::from_micros(500));
+                last = sum(h.frame(vec![Event::PointerMoved(egui::pos2(
+                    300.0,
+                    400.0 + (i % 2) as f32,
+                ))]));
+            }
+            until.push(t0.elapsed().as_secs_f64() * 1e3);
+            shown.push(last);
+            h.settle();
+        }
+        report(
+            &format!("{name} keystroke until the preview shows it"),
+            until,
+        );
+        report(&format!("{name} frame that shows it"), shown);
     }
 }

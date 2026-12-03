@@ -102,10 +102,45 @@ pub struct Layout {
     texts: Option<Vec<(Option<u8>, String)>>,
 }
 
+/// What the layout needs of each top-level block, made with the parse:
+/// for large documents off the UI thread (#435), where it is most of what
+/// a new model costs the layout.
+#[derive(Debug, Default)]
+pub struct Digest {
+    /// Content hash of each block.
+    hashes: Vec<u64>,
+    /// The same hashes as a set.
+    present: std::collections::HashSet<u64>,
+    /// Blocks that show images.
+    images: Vec<usize>,
+    /// Blocks with links.
+    links: Vec<usize>,
+}
+
+/// The [`Digest`] of `blocks`.
+pub fn digest(blocks: &[Block]) -> Digest {
+    let hashes: Vec<u64> = blocks.iter().map(block_hash).collect();
+    Digest {
+        present: hashes.iter().copied().collect(),
+        hashes,
+        images: (0..blocks.len())
+            .filter(|&i| {
+                any_block(
+                    &blocks[i],
+                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
+                )
+            })
+            .collect(),
+        links: (0..blocks.len())
+            .filter(|&i| any_block(&blocks[i], &has_link))
+            .collect(),
+    }
+}
+
 impl Layout {
-    /// Follow a new block list or a new `key`.
+    /// Follow a new block list (with its digest) or a new `key`.
     /// Returns whether `key` changed.
-    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, key: u64) -> bool {
+    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, digest: &Digest, key: u64) -> bool {
         let changed = key != self.key;
         if changed {
             self.key = key;
@@ -119,19 +154,11 @@ impl Layout {
         if std::sync::Weak::ptr_eq(&self.blocks, &Arc::downgrade(blocks)) {
             return changed;
         }
-        self.hashes = blocks.iter().map(block_hash).collect();
-        self.images = (0..blocks.len())
-            .filter(|&i| {
-                any_block(
-                    &blocks[i],
-                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
-                )
-            })
-            .collect();
-        self.links = (0..blocks.len())
-            .filter(|&i| any_block(&blocks[i], &has_link))
-            .collect();
-        let present: std::collections::HashSet<u64> = self.hashes.iter().copied().collect();
+        debug_assert_eq!(digest.hashes.len(), blocks.len());
+        self.hashes.clone_from(&digest.hashes);
+        self.images.clone_from(&digest.images);
+        self.links.clone_from(&digest.links);
+        let present = &digest.present;
         self.heights.retain(|h, _| present.contains(h));
         self.stale.retain(|h, _| present.contains(h));
         self.known = self
@@ -465,6 +492,7 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 pub fn show(
     ui: &mut egui::Ui,
     blocks: &Arc<Vec<Block>>,
+    digest: &Digest,
     layout: &mut Layout,
     viewport: egui::Rect,
     st: &Style<'_>,
@@ -496,7 +524,7 @@ pub fn show(
     });
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
-    let resizing = layout.prepare(blocks, layout_key(ui, st, width)) && same;
+    let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
     layout.laid_out = 0;
     layout.retop(blocks, st.size, stride);
     let target = match anchor {
