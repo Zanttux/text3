@@ -926,9 +926,29 @@ impl Editor {
         if rev.0 + 1 != self.doc.revision().0 || folds.len() * tx.changes().len() > 1 << 20 {
             return;
         }
-        let map = |line: usize| {
+        let exact = |line: usize| {
             let at = tx.map_pos(before.line_to_char(line.min(before.len_lines())));
             rope.char_to_line(at.min(rope.len_chars()))
+        };
+        // One change (typing with one caret): lines above it stay, lines
+        // below it move by the change in line count, and only lines it
+        // touches are looked up (#435: about 4 rope lookups a fold made a
+        // keystroke in 2 MiB of Markdown cost over 10 ms).
+        let touched = match tx.changes() {
+            [c] => {
+                let first = before.char_to_line(c.range.start.min(before.len_chars()));
+                let last = before.char_to_line(c.range.end.min(before.len_chars()));
+                Some((first, last))
+            }
+            _ => None,
+        };
+        let shift = rope.len_lines() as isize - before.len_lines() as isize;
+        let map = |line: usize| match touched {
+            Some((first, _)) if line < first => line,
+            Some((_, last)) if line > last && line < before.len_lines() => {
+                line.saturating_add_signed(shift)
+            }
+            _ => exact(line),
         };
         let mut mapped: Vec<std::ops::Range<usize>> = folds
             .into_iter()
@@ -1792,6 +1812,94 @@ mod tests {
         assert!(ed.fold_at_caret(4));
         assert!(!ed.fold_map(4).is_empty());
         assert!(ed.unfold_all());
+    }
+
+    /// Syntax folds carried through a one-change edit by line shift match
+    /// a lookup of every fold line, also next to `\r\n` and lone `\r`
+    /// line breaks that an edit joins or splits (#435).
+    #[test]
+    fn syntax_folds_shift_like_a_full_lookup() {
+        use text3_core::{Change, Transaction};
+        let src = "a\nb\r\nc\rd\n\ne\r\n\r\nf\ng\rh\n";
+        let lines = ropey::Rope::from_str(src).len_lines();
+        let folds: Vec<std::ops::Range<usize>> = (0..lines)
+            .flat_map(|a| (a + 2..=lines + 1).map(move |b| a..b))
+            .collect();
+        let len = src.chars().count();
+        let texts = ["", "x", "\n", "\r", "\r\n", "y\nz\r", "\n\n"];
+        for start in 0..=len {
+            for end in start..=(start + 3).min(len) {
+                for text in texts {
+                    if start == end && text.is_empty() {
+                        continue;
+                    }
+                    let mut ed = Editor::new();
+                    ed.execute(Command::Insert(src.into()));
+                    let rev = ed.document().revision();
+                    ed.set_syntax_folds(rev, Some(folds.clone()));
+                    let before = ed.document().rope().clone();
+                    ed.replace_range(start..end, text);
+                    let after = ed.document().rope().clone();
+                    let tx = Transaction::single(Change::replace(start..end, text));
+                    let exact = |line: usize| {
+                        let at = tx.map_pos(before.line_to_char(line.min(before.len_lines())));
+                        after.char_to_line(at.min(after.len_chars()))
+                    };
+                    let mut want: Vec<std::ops::Range<usize>> = folds
+                        .iter()
+                        .map(|r| {
+                            let end = if r.end >= before.len_lines() {
+                                after.len_lines()
+                            } else {
+                                exact(r.end)
+                            };
+                            exact(r.start)..end
+                        })
+                        .filter(|r| r.end > r.start + 1)
+                        .collect();
+                    want.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
+                    want.dedup_by_key(|r| r.start);
+                    let got = ed.syntax_folds.as_ref().map(|(_, f)| f.clone());
+                    assert_eq!(got, Some(want), "{start}..{end} -> {text:?}");
+                }
+            }
+        }
+    }
+
+    /// An edit at several carets is not a line shift below one change:
+    /// its folds are looked up line by line (#435).
+    #[test]
+    fn syntax_folds_after_a_multi_caret_edit_are_looked_up() {
+        use text3_core::{Change, Transaction};
+        let src = "a\nb\nc\nd\ne\nf\ng\nh\n";
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert(src.into()));
+        let folds = vec![0..3, 2..5, 4..7, 5..8];
+        let rev = ed.document().revision();
+        ed.set_syntax_folds(rev, Some(folds.clone()));
+        let before = ed.document().rope().clone();
+        // Carets at the ends of lines 1 and 4; Enter at both.
+        ed.execute(Command::SetSelections(vec![(3, 3), (9, 9)]));
+        ed.execute(Command::Insert("\n".into()));
+        let after = ed.document().rope().clone();
+        let mut tx = Transaction::new();
+        tx.push(Change::insert(3, "\n"));
+        tx.push(Change::insert(10, "\n"));
+        assert_eq!(after.to_string(), {
+            let mut r = before.clone();
+            r.insert(3, "\n");
+            r.insert(10, "\n");
+            r.to_string()
+        });
+        let exact = |line: usize| {
+            let at = tx.map_pos(before.line_to_char(line.min(before.len_lines())));
+            after.char_to_line(at.min(after.len_chars()))
+        };
+        let want: Vec<std::ops::Range<usize>> =
+            folds.iter().map(|r| exact(r.start)..exact(r.end)).collect();
+        // Lines between the carets move by one, lines below both by two.
+        assert_eq!(want, vec![0..4, 3..7, 5..9, 7..10]);
+        assert_eq!(ed.syntax_folds.as_ref().map(|(_, f)| f.clone()), Some(want));
     }
 
     #[test]

@@ -1,0 +1,367 @@
+//! Markdown parsing off the UI thread (#435). The UI thread hands a
+//! document snapshot tagged with its revision to a worker thread, which
+//! parses it and sends the blocks back, then wakes the UI. Bursts of edits
+//! collapse: of the snapshots waiting for a tab only the newest is parsed,
+//! and tabs are served in the order they asked. Every finished parse is
+//! sent, so under sustained typing the preview still moves on, a parse
+//! behind; the UI ignores results older than what it shows.
+//!
+//! The worker also makes the layout's [`Digest`] of the blocks, and frees
+//! the models the UI replaced: both cost the UI thread milliseconds at
+//! 1–2 MiB. For the outline alone it sends only the headings, so no
+//! blocks are kept for a document nobody previews.
+//!
+//! The thread starts with the first request, so nothing of this runs on
+//! the first frame or for documents that never need it. Should it die (a
+//! parser panic), [`MdParser::poll`] says so and the caller parses in
+//! place again.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::thread;
+
+use text3_app::workspace::TabId;
+use text3_core::Revision;
+use text3_markdown::Block;
+
+use crate::preview::{Digest, digest};
+
+/// Documents at least this large are parsed again on the worker after an
+/// edit; smaller ones parse on the UI thread within a millisecond or two,
+/// so their preview follows the very keystroke.
+pub const BACKGROUND_FROM: usize = 64 * 1024;
+
+#[derive(Debug)]
+struct Job {
+    tab: TabId,
+    revision: Revision,
+    /// Converted to a string on the worker thread.
+    rope: ropey::Rope,
+    /// Only the headings are wanted.
+    outline: bool,
+}
+
+enum Msg {
+    Parse(Job),
+    /// A model the UI no longer shows, to be freed here.
+    Retire(Box<dyn Send>),
+}
+
+/// A parse result.
+#[derive(Debug)]
+pub struct Parsed {
+    pub tab: TabId,
+    pub revision: Revision,
+    pub content: Content,
+}
+
+#[derive(Debug)]
+pub enum Content {
+    /// The blocks, for the preview.
+    Model {
+        blocks: Arc<Vec<Block>>,
+        digest: Arc<Digest>,
+    },
+    /// The headings (level, title, 1-based line), for the outline.
+    Outline(Vec<(u8, String, usize)>),
+}
+
+pub struct MdParser {
+    tx: Sender<Msg>,
+    rx: Receiver<Parsed>,
+}
+
+impl MdParser {
+    /// Start the worker; `wake` is called on the worker thread after each
+    /// result is sent and when the thread ends (it asks the UI for a
+    /// frame). `None` when no thread can be started: the caller parses in
+    /// place.
+    pub fn start(wake: impl Fn() + Send + 'static) -> Option<Self> {
+        Self::start_with(wake, text3_markdown::parse)
+    }
+
+    /// [`Self::start`] with another parser (tests).
+    pub(crate) fn start_with(
+        wake: impl Fn() + Send + 'static,
+        parse: fn(&str) -> Vec<Block>,
+    ) -> Option<Self> {
+        let (tx, jobs) = channel::<Msg>();
+        let (out, rx) = channel();
+        let spawned = thread::Builder::new()
+            .name("text3-markdown".into())
+            .spawn(move || {
+                // Also when a parse panics, so the UI sees the loss.
+                let _wake = OnDrop(&wake);
+                run(&jobs, &out, &wake, parse);
+            });
+        match spawned {
+            Ok(_) => Some(Self { tx, rx }),
+            Err(e) => {
+                eprintln!("text3: background Markdown parsing unavailable: {e}");
+                None
+            }
+        }
+    }
+
+    /// Queue tab `tab`'s text at `revision` for parsing, for its blocks or
+    /// with `outline` its headings only. False when the worker is gone.
+    #[must_use]
+    pub fn submit(&self, tab: TabId, revision: Revision, rope: ropey::Rope, outline: bool) -> bool {
+        self.tx
+            .send(Msg::Parse(Job {
+                tab,
+                revision,
+                rope,
+                outline,
+            }))
+            .is_ok()
+    }
+
+    /// Free `model` on the worker thread (freeing tens of thousands of
+    /// blocks takes milliseconds); in place when the worker is gone.
+    pub fn retire(&self, model: impl Send + 'static) {
+        let _ = self.tx.send(Msg::Retire(Box::new(model)));
+    }
+
+    /// Results that arrived since the last call, oldest first; `None` once
+    /// the worker is gone and everything it sent has been taken.
+    pub fn poll(&self) -> Option<Vec<Parsed>> {
+        let mut got = Vec::new();
+        loop {
+            match self.rx.try_recv() {
+                Ok(p) => got.push(p),
+                Err(TryRecvError::Empty) => return Some(got),
+                Err(TryRecvError::Disconnected) if got.is_empty() => return None,
+                Err(TryRecvError::Disconnected) => return Some(got),
+            }
+        }
+    }
+}
+
+/// Calls the function when dropped.
+struct OnDrop<'a>(&'a dyn Fn());
+
+impl Drop for OnDrop<'_> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
+/// Jobs waiting: the newest per tab, tabs in the order they first asked.
+#[derive(Default)]
+struct Pending {
+    order: VecDeque<TabId>,
+    jobs: HashMap<TabId, Job>,
+}
+
+impl Pending {
+    fn take(&mut self, msg: Msg) {
+        match msg {
+            Msg::Parse(j) => {
+                if !self.jobs.contains_key(&j.tab) {
+                    self.order.push_back(j.tab);
+                }
+                self.jobs.insert(j.tab, j);
+            }
+            Msg::Retire(model) => drop(model),
+        }
+    }
+
+    /// Take every queued message; false when the UI side is gone.
+    fn drain(&mut self, jobs: &Receiver<Msg>) -> bool {
+        loop {
+            match jobs.try_recv() {
+                Ok(m) => self.take(m),
+                Err(TryRecvError::Empty) => return true,
+                Err(TryRecvError::Disconnected) => return false,
+            }
+        }
+    }
+
+    fn next(&mut self) -> Option<Job> {
+        let tab = self.order.pop_front()?;
+        self.jobs.remove(&tab)
+    }
+}
+
+fn run(jobs: &Receiver<Msg>, out: &Sender<Parsed>, wake: &dyn Fn(), parse: fn(&str) -> Vec<Block>) {
+    let mut pending = Pending::default();
+    loop {
+        if pending.order.is_empty() {
+            match jobs.recv() {
+                Ok(m) => pending.take(m),
+                Err(_) => return,
+            }
+        }
+        // The UI side is gone when the channel is (tab closes need no
+        // message: their results are ignored).
+        if !pending.drain(jobs) {
+            return;
+        }
+        let Some(job) = pending.next() else {
+            continue;
+        };
+        let blocks = parse(&job.rope.to_string());
+        drop(job.rope);
+        let content = if job.outline {
+            Content::Outline(text3_markdown::outline(&blocks))
+        } else {
+            Content::Model {
+                digest: Arc::new(digest(&blocks)),
+                blocks: Arc::new(blocks),
+            }
+        };
+        let parsed = Parsed {
+            tab: job.tab,
+            revision: job.revision,
+            content,
+        };
+        if out.send(parsed).is_err() {
+            return;
+        }
+        wake();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::{Duration, Instant};
+
+    fn wait(p: &MdParser) -> Vec<Parsed> {
+        let start = Instant::now();
+        loop {
+            let got = p.poll().expect("worker alive");
+            if !got.is_empty() {
+                return got;
+            }
+            assert!(start.elapsed() < Duration::from_secs(10), "no result");
+            thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn parses_in_the_background_and_wakes_the_ui() {
+        let woken = Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        let p = MdParser::start(move || {
+            w.fetch_add(1, Ordering::Relaxed);
+        })
+        .unwrap();
+        assert!(p.submit(3, Revision(7), "# Title\n\ntext\n".into(), false));
+        let got = wait(&p);
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].tab, got[0].revision), (3, Revision(7)));
+        assert!(matches!(&got[0].content, Content::Model { blocks, .. } if blocks.len() == 2));
+        assert_eq!(woken.load(Ordering::Relaxed), 1);
+        assert!(p.submit(3, Revision(8), "# Title\n\ntext\n".into(), true));
+        let got = wait(&p);
+        assert!(
+            matches!(&got[0].content, Content::Outline(o) if o == &[(1, "Title".to_owned(), 1)])
+        );
+        assert_eq!(woken.load(Ordering::Relaxed), 2);
+    }
+
+    fn wait_for(p: &MdParser, mut done: impl FnMut(&[Parsed]) -> bool) -> Vec<Parsed> {
+        let mut seen = Vec::new();
+        while !done(&seen) {
+            seen.extend(wait(p));
+        }
+        seen
+    }
+
+    /// Every finished parse is sent, in increasing revision order per tab,
+    /// ending with the newest; bursts collapse to fewer parses; tabs are
+    /// served in the order they first asked, so one tab's typing cannot
+    /// starve another.
+    #[test]
+    fn newest_submission_wins_and_tabs_take_turns() {
+        let p = MdParser::start(|| {}).unwrap();
+        let big = "# Head\n\nSome *text* and a [link](x).\n\n".repeat(20_000);
+        assert!(p.submit(1, Revision(1), big.as_str().into(), false));
+        assert!(p.submit(2, Revision(100), "# Two\n".into(), false));
+        for r in 2..=20 {
+            assert!(p.submit(
+                1,
+                Revision(r),
+                format!("{big}# Last {r}\n").as_str().into(),
+                false
+            ));
+        }
+        assert!(p.submit(3, Revision(200), "# Three\n".into(), false));
+        let seen = wait_for(&p, |s| {
+            [(1, 20), (2, 100), (3, 200)]
+                .iter()
+                .all(|&(t, r)| s.iter().any(|p| p.tab == t && p.revision.0 == r))
+        });
+        let revs = |tab| -> Vec<u64> {
+            seen.iter()
+                .filter(|p| p.tab == tab)
+                .map(|p| p.revision.0)
+                .collect()
+        };
+        let one = revs(1);
+        assert!(one.windows(2).all(|w| w[0] < w[1]), "{one:?}");
+        assert!(one.len() < 20, "bursts collapse: {one:?}");
+        // Tab 2 asked before tab 1's later snapshots and tab 3 after them:
+        // 2 is served before 1's newest, 3 after it.
+        let at = |tab, rev| {
+            seen.iter()
+                .position(|p| p.tab == tab && p.revision.0 == rev)
+                .unwrap()
+        };
+        assert!(at(2, 100) < at(1, 20));
+        assert!(at(1, 20) < at(3, 200));
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(
+            p.poll().map(|v| v.len()),
+            Some(0),
+            "nothing after the newest"
+        );
+    }
+
+    /// A finished parse is sent even when a newer snapshot came in while
+    /// it ran, so sustained typing still moves the preview on.
+    #[test]
+    fn results_are_sent_while_newer_snapshots_wait() {
+        let p = MdParser::start(|| {}).unwrap();
+        let big = "# Head\n\nSome *text* and a [link](x).\n\n".repeat(20_000);
+        assert!(p.submit(1, Revision(1), big.as_str().into(), false));
+        // Keep a newer snapshot waiting until two results are in.
+        let mut r = 1;
+        let mut got = Vec::new();
+        let start = Instant::now();
+        while got.len() < 2 {
+            r += 1;
+            assert!(p.submit(1, Revision(r), big.as_str().into(), false));
+            got.extend(p.poll().unwrap());
+            assert!(start.elapsed() < Duration::from_secs(20), "starved");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A worker that dies (a parser panic) wakes the UI and is reported
+    /// gone, so the caller can parse in place.
+    #[test]
+    fn a_dead_worker_is_reported() {
+        let woken = Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        let p = MdParser::start_with(
+            move || {
+                w.fetch_add(1, Ordering::Relaxed);
+            },
+            |_| panic!("parser bug (expected by the test)"),
+        )
+        .unwrap();
+        let _ = p.submit(1, Revision(1), "x".into(), false);
+        let start = Instant::now();
+        while p.poll().is_some() {
+            assert!(start.elapsed() < Duration::from_secs(10), "still alive");
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(woken.load(Ordering::Relaxed), 1);
+        assert!(!p.submit(1, Revision(2), "x".into(), false));
+    }
+}
