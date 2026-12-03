@@ -49,9 +49,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetForegroundWindow,
-    GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SendMessageW, SetTimer,
-    SetWindowLongPtrW, WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER,
-    WNDPROC, WS_VISIBLE,
+    GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SetTimer, SetWindowLongPtrW,
+    WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER, WNDPROC, WS_VISIBLE,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -293,8 +292,8 @@ fn dark_attr(hwnd: HWND) -> Option<bool> {
 }
 
 /// Put the wanted theme on the title bar if it shows the other one; true
-/// when it did. Does nothing (in particular, no activation messages to the
-/// window) when it already matches, or under high contrast.
+/// when it did. Does nothing (in particular, no caption repaint) when it
+/// already matches, or under high contrast.
 fn ensure(hwnd: HWND) -> bool {
     if crate::high_contrast() {
         return false;
@@ -308,7 +307,10 @@ fn ensure(hwnd: HWND) -> bool {
 }
 
 /// Set the title bar dark or light and redraw it, as winit and egui-winit
-/// do (theme of the window's controls, DWM attribute, caption refresh).
+/// do (theme of the window's controls, DWM attribute, caption refresh),
+/// except that the caption is refreshed through the default window
+/// procedure only ([`repaint_frame`]): the window's own (winit) would
+/// report a focus loss and gain to the app for it (#365).
 fn set_dark(hwnd: HWND, dark: bool) {
     let value: i32 = i32::from(dark);
     let size = size_of::<i32>() as u32;
@@ -319,22 +321,19 @@ fn set_dark(hwnd: HWND, dark: bool) {
     // SAFETY: `theme` is a NUL-terminated UTF-16 string and the second
     // list may be null; the attribute takes a BOOL (`i32`) read from
     // `value`, whose size is passed; the window is alive while its
-    // procedure runs or its owner thread calls in.
+    // procedure runs or its owner thread calls in. GetForegroundWindow
+    // only reads.
     #[allow(unsafe_code)]
-    unsafe {
+    let foreground = unsafe {
         SetWindowTheme(hwnd, theme.as_ptr(), std::ptr::null());
         if DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR, (&raw const value).cast(), size) < 0 {
             DwmSetWindowAttribute(hwnd, DARK_MODE_ATTR_1809, (&raw const value).cast(), size);
         }
-        // Windows repaints the caption buttons only when the activation
-        // state changes; repeat the current one (as egui-winit does).
-        if GetForegroundWindow() == hwnd {
-            SendMessageW(hwnd, WM_NCACTIVATE, 0, 0);
-            SendMessageW(hwnd, WM_NCACTIVATE, 1, 0);
-        } else {
-            SendMessageW(hwnd, WM_NCACTIVATE, 0, 0);
-        }
-    }
+        GetForegroundWindow() == hwnd
+    };
+    // Windows repaints the caption buttons only when the activation state
+    // changes; repeat the current one.
+    repaint_frame(hwnd, foreground);
 }
 
 extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -407,6 +406,17 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 "deactivated"
             } else {
                 "activated"
+            },
+        );
+    } else if msg == WM_NCACTIVATE {
+        // What winit turns into a focus change for the app (#365): only
+        // real activation changes should reach it.
+        debug::note(
+            hwnd,
+            if wp == 0 {
+                "nc deactivated"
+            } else {
+                "nc activated"
             },
         );
     }
@@ -727,7 +737,7 @@ mod tests {
     use super::*;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, RegisterClassW, SW_MINIMIZE, SW_RESTORE, SW_SHOWNOACTIVATE,
-        ShowWindow, WM_ACTIVATE, WM_KILLFOCUS, WM_NCPAINT, WM_SETFOCUS, WNDCLASSW,
+        SendMessageW, ShowWindow, WM_ACTIVATE, WM_KILLFOCUS, WM_NCPAINT, WM_SETFOCUS, WNDCLASSW,
         WS_OVERLAPPEDWINDOW,
     };
 
@@ -817,11 +827,21 @@ mod tests {
     /// Activation messages the window got (caption refreshes).
     static NCACTIVATE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
+    /// Focus or activation changes the window got.
+    static FOCUS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
     /// Stands in for winit: sets the title bar to the system's mode on
-    /// WM_SETTINGCHANGE, the way winit does.
+    /// WM_SETTINGCHANGE, the way winit does. (winit turns WM_NCACTIVATE
+    /// into focus events for the app.)
     extern "system" fn like_winit(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-        if msg == WM_NCACTIVATE {
-            NCACTIVATE.fetch_add(1, Ordering::Relaxed);
+        match msg {
+            WM_NCACTIVATE => {
+                NCACTIVATE.fetch_add(1, Ordering::Relaxed);
+            }
+            WM_ACTIVATE | WM_SETFOCUS | WM_KILLFOCUS => {
+                FOCUS.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
         }
         if msg == WM_SETTINGCHANGE {
             winit_try_theme(hwnd, SYSTEM_DARK.load(Ordering::Relaxed));
@@ -866,8 +886,10 @@ mod tests {
     /// draws when the hook is installed (whatever the window library
     /// chose), and the window's own procedure (winit) resetting it to the
     /// system's mode on WM_SETTINGCHANGE does not stick. The caption is
-    /// refreshed only when something changed. The only test touching the
-    /// module's global state.
+    /// refreshed only when something changed, and (#365) never through
+    /// the window's own procedure: winit would report a focus loss and
+    /// gain to the app, which drops its held keys and modifiers. The only
+    /// test touching the module's global state.
     #[test]
     fn drawn_theme_survives_a_setting_change() {
         // Destroyed below before any assertion.
@@ -880,6 +902,12 @@ mod tests {
             std::env::temp_dir().join(format!("text3-titlebar-test-{}.txt", std::process::id()));
         debug_title_bar(log.clone(), "test");
 
+        // Messages winit got from creating the window.
+        let created = (
+            NCACTIVATE.load(Ordering::Relaxed),
+            FOCUS.load(Ordering::Relaxed),
+        );
+
         // As winit leaves a new window on a light system: light.
         winit_try_theme(hwnd, false);
         let before = dark_attr(hwnd);
@@ -889,12 +917,9 @@ mod tests {
         setting_change(hwnd);
         let dark_after_change = dark_attr(hwnd);
         // Nothing changes: no caption refresh.
-        let refreshes = NCACTIVATE.load(Ordering::Relaxed);
         keep_title_bar_theme(hwnd as isize, true, false);
-        let same_again = NCACTIVATE.load(Ordering::Relaxed) - refreshes;
         // Text³ turns light while the system turns dark: refreshed.
         keep_title_bar_theme(hwnd as isize, false, false);
-        let refreshed = NCACTIVATE.load(Ordering::Relaxed) - refreshes;
         let light = dark_attr(hwnd);
         SYSTEM_DARK.store(true, Ordering::Relaxed);
         setting_change(hwnd);
@@ -909,6 +934,13 @@ mod tests {
         // title bar is corrected once the change has settled.
         pump(u64::from(SETTLE_MS) * 3);
         let settled = dark_attr(hwnd);
+
+        // Every caption refresh above (installing, putting back, turning
+        // light, settling) went past winit.
+        let to_winit = (
+            NCACTIVATE.load(Ordering::Relaxed) - created.0,
+            FOCUS.load(Ordering::Relaxed) - created.1,
+        );
 
         let report = debug::report(hwnd);
         // SAFETY: the window was created above on this thread.
@@ -930,8 +962,6 @@ mod tests {
         assert_eq!(before, Some(false));
         assert_eq!(installed, Some(true));
         assert_eq!(dark_after_change, Some(true));
-        assert_eq!(same_again, 0, "no caption refresh when nothing changed");
-        assert!(refreshed >= 1, "the caption is refreshed when it changed");
         assert_eq!(light, Some(false));
         assert_eq!(light_after_change, Some(false));
         assert_eq!(followed, Some(true), "left to the system at first");
@@ -939,8 +969,12 @@ mod tests {
         assert!(report.contains("dwm: nc rendering"), "{report}");
         assert!(report.contains("windows build"), "{report}");
         assert!(logged.starts_with("Text³ title bar report"), "{logged}");
+        assert_eq!(to_winit, (0, 0), "no activation or focus message to winit");
+        assert!(!logged.contains("] nc "), "{logged}");
         for line in [
             "] installed",
+            "] theme changed, title bar already matched",
+            "] theme changed, title bar set",
             "] setting change, title bar put back",
             "] setting change, following the system",
             "] settled, title bar set",
