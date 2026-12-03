@@ -19,6 +19,7 @@ import os
 import re
 import struct
 import sys
+import lzma
 import zipfile
 import zlib
 
@@ -193,7 +194,7 @@ def main(args):
             problems += check_artifact(path)
         # RuntimeError: encrypted zip entry; NotImplementedError: unknown
         # compression method; zlib.error: corrupt deflate data.
-        except (OSError, ValueError, struct.error, zipfile.BadZipFile, zipfile.LargeZipFile,
+        except (OSError, ValueError, struct.error, lzma.LZMAError, zipfile.BadZipFile, zipfile.LargeZipFile,
                 RuntimeError, NotImplementedError, zlib.error) as e:
             problems.append(f"{os.path.basename(path)}: {e}")
     for p in problems:

@@ -51,6 +51,7 @@ pkg="target/dist/text3-$version-mas.pkg"
 productbuild --component "$app" /Applications --sign "$TEXT3_MAS_INSTALLER_IDENTITY" "$pkg"
 # Not piped into head: a pipeline's status is the last command's, which
 # would hide a failed signature check (#439).
-pkgutil --check-signature "$pkg" > "$work/pkg-signature.txt"
+pkgutil --check-signature "$pkg" > "$work/pkg-signature.txt" ||
+  { cat "$work/pkg-signature.txt" >&2; exit 1; }
 head -3 "$work/pkg-signature.txt"
 echo "$pkg"
