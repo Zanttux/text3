@@ -86,13 +86,17 @@ build 26300, arm64, 1024×768 at 100 %).
 - Signing: the CI package is unsigned, and the VM has no Windows SDK, so
   `signtool.exe` came from Microsoft's `Microsoft.Windows.SDK.BuildTools`
   10.0.28000.3231 NuGet package (SHA-512 checked against nuget.org,
-  Authenticode valid) and signed a copy with a throwaway certificate as
+  Authenticode valid). It is used under the Windows SDK licence, only in
+  the VM and only for test signing; it is never shipped or committed. A
+  copy of the package was signed with a throwaway certificate as
   `make-msix.py --test-sign` does; the private key was deleted and the
-  `.cer` was trusted in Local Machine › Trusted People only for the test
-  and removed afterwards.
+  `.cer` was trusted in Local Machine › Trusted People only for the test.
+  Afterwards remove it (elevated PowerShell):
+  `Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=Text3-Local-Test-Placeholder' | Remove-Item`
 - `Add-AppxPackage` over SSH fails with 0x80070005 (access denied); run
   it, like the GUI steps, as a scheduled task in the desktop session.
-  Screenshots were taken there with `Graphics.CopyFromScreen`.
+  Screenshots were taken there with `Graphics.CopyFromScreen`. Delete
+  the task when done: `schtasks /delete /tn <name> /f`.
 
 | Check | Result |
 |---|---|
@@ -102,7 +106,7 @@ build 26300, arm64, 1024×768 at 100 %).
 | Show in Explorer | Pass: Explorer opens the folder with the file selected |
 | Spell check | Pass: misspellings underlined, suggestions shown; Add to Dictionary writes `LocalState\settings\dictionary.txt`. The context menu is too narrow (#413, all builds) |
 | Settings and recovery | Pass: `settings`, `recent`, `session`, `recovery`, `History` all under `Packages\<family>\LocalState`; nothing written to `%APPDATA%\text3` (an earlier build's file there kept its date) or redirected `LocalCache\Roaming`; hot exit kept an untitled tab and the next start restored it |
-| No update check, no default-app offer | Pass: first start shows no setup dialog (the non-store build shows "Set Up Text³" with the update question on the same VM); no Check for Updates in Help or the command palette; no TCP or UDP sockets owned by the process |
+| No update check, no default-app offer | Pass: first start shows no setup dialog (the non-store build shows "Set Up Text³" with the update question on the same VM); no Check for Updates in Help or the command palette; no TCP or UDP sockets owned by the process (one `Get-NetTCPConnection`/`Get-NetUDPEndpoint` snapshot about 3 s after the first window appeared, idle with one file open; not monitored over a longer time) |
 | Title bar colours | Pass: light title bar with the light theme, dark with the dark theme at start. Live switching was not checked: changing the registry and broadcasting `ImmersiveColorSet` did not switch the non-store build either, so the method, not the build, is in doubt |
 | Uninstall | Pass: `Remove-AppxPackage` removes the package folder with LocalState, the alias, the Open with entries and the install folder |
 
