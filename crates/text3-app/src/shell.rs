@@ -3096,12 +3096,14 @@ impl Shell {
         let job = std::thread::Builder::new()
             .name("text3-history-purge".into())
             .spawn(move || {
-                if let Some(previous) = previous {
-                    let _ = previous.join();
-                }
+                // An earlier clear's error is not dropped: it is shown.
+                let earlier = previous.map_or(Ok(()), |p| {
+                    p.join()
+                        .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+                });
                 let result = worker.finish_purge();
                 ctx.request_repaint();
-                result
+                earlier.and(result)
             });
         match job {
             Ok(job) => self.purge_job = Some(job),
@@ -12059,16 +12061,35 @@ mod history_tests {
         let release = block_history(&mut shell);
         shell.editor_mut().execute(Command::Insert("after ".into()));
         assert!(shell.save());
-        // The earlier record finishes a moment after quitting begins.
-        std::thread::spawn(move || {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            let _ = release.send(());
-        });
+        // The earlier record ends while quitting; exit waits for the
+        // queued one behind it, whenever that is.
+        std::thread::spawn(move || release.send(()));
         shell.exiting();
         assert_eq!(
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
         );
+    }
+
+    /// Waiting returns only once the history thread has ended.
+    #[test]
+    fn wait_for_history_waits_for_the_job_to_end() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let ended = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        shell.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+            flag.store(true, Ordering::SeqCst);
+        }));
+        std::thread::spawn(move || release.send(()));
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        assert!(shell.wait_for_history(far));
+        assert!(ended.load(Ordering::SeqCst));
+        assert!(shell.history_job.is_none());
     }
 
     /// The wait at exit is bounded: a stuck history thread does not keep

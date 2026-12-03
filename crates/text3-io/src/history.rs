@@ -10,10 +10,14 @@
 //! Clearing history is two steps so the UI thread never waits on disk:
 //! [`HistoryStore::begin_purge`] only bumps a generation counter, and the
 //! files are deleted by whichever call next takes the store lock (usually
-//! [`HistoryStore::purge_all`] on a background thread). A record made for
-//! an earlier generation, e.g. one still queued behind a slow save, is
+//! [`HistoryStore::finish_purge`] on a background thread). A record made
+//! for an earlier generation, e.g. one still queued behind a slow save, is
 //! skipped, so cleared history does not come back; a record made after
-//! the request first finishes the deletion, so it is never deleted.
+//! the request first finishes the deletion, so it is never deleted. While
+//! deleting, a `clearing` file marks the root, so a clear cut off by the
+//! end of the process is still pending (hidden, then finished) at the next
+//! [`HistoryStore::open`]. A failed clear is reported once, by
+//! `finish_purge`; it never stops later versions from being recorded.
 
 use std::fs;
 use std::io;
@@ -60,14 +64,18 @@ impl Version {
 pub struct HistoryStore {
     root: PathBuf,
     /// Serializes writes from this process (clones share it), so two
-    /// saves recorded at once cannot interleave their versions.
-    lock: Arc<Mutex<()>>,
+    /// saves recorded at once cannot interleave their versions. Holds the
+    /// first error of a clear not yet reported by [`Self::finish_purge`].
+    lock: Arc<Mutex<Option<io::Error>>>,
     /// Bumped by each request to clear history (see the module docs).
     generation: Arc<AtomicU64>,
     /// The generation the files were last cleared for; changed only
     /// under `lock`. Below `generation` while a clear is pending.
     purged: Arc<AtomicU64>,
 }
+
+/// Marks the root while a clear is deleting files.
+const CLEARING: &str = "clearing";
 
 fn key(path: &Path) -> String {
     let canonical = path.canonicalize().unwrap_or_else(|_| path.to_owned());
@@ -105,10 +113,13 @@ impl HistoryStore {
         let root = root.into();
         fs::create_dir_all(&root)?;
         private_dir(&root)?;
+        // A clear cut off last time stays pending: hidden now, finished by
+        // the first call that takes the lock.
+        let pending = u64::from(root.join(CLEARING).exists());
         Ok(Self {
             root,
             lock: Arc::default(),
-            generation: Arc::default(),
+            generation: Arc::new(AtomicU64::new(pending)),
             purged: Arc::default(),
         })
     }
@@ -131,20 +142,54 @@ impl HistoryStore {
         self.purged.load(Ordering::SeqCst) < self.generation()
     }
 
-    /// Take the store lock, first finishing a pending clear.
-    fn lock(&self) -> io::Result<MutexGuard<'_, ()>> {
-        let guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+    /// Take the store lock, first finishing a pending clear. Its error,
+    /// if any, is kept in the guard for [`Self::finish_purge`]; the clear
+    /// counts as done either way, so recording goes on.
+    fn lock(&self) -> MutexGuard<'_, Option<io::Error>> {
+        let mut guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
         let want = self.generation();
         if self.purged.load(Ordering::SeqCst) < want {
-            for entry in fs::read_dir(&self.root)? {
-                let p = entry?.path();
-                if p.is_dir() {
-                    fs::remove_dir_all(&p)?;
-                }
-            }
+            let result = self.delete_all();
             self.purged.store(want, Ordering::SeqCst);
+            if let Err(e) = result {
+                guard.get_or_insert(e);
+            }
         }
-        Ok(guard)
+        guard
+    }
+
+    /// Delete every file's history. A missing root or folder counts as
+    /// deleted; after a failure the other folders are still deleted and
+    /// the first error is returned.
+    fn delete_all(&self) -> io::Result<()> {
+        let gone = |r: io::Result<()>| match r {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            r => r,
+        };
+        let marker = self.root.join(CLEARING);
+        let entries = match fs::read_dir(&self.root) {
+            Ok(e) => e,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        let mut first = gone(fs::write(&marker, b"")).err();
+        for entry in entries {
+            let result = entry.and_then(|entry| {
+                let p = entry.path();
+                if p.is_dir() {
+                    fs::remove_dir_all(&p)
+                } else {
+                    Ok(())
+                }
+            });
+            if let Err(e) = gone(result) {
+                first.get_or_insert(e);
+            }
+        }
+        if let Err(e) = gone(fs::remove_file(&marker)) {
+            first.get_or_insert(e);
+        }
+        first.map_or(Ok(()), Err)
     }
 
     pub fn root(&self) -> &Path {
@@ -189,10 +234,14 @@ impl HistoryStore {
         if generation != self.generation() {
             return Ok(0);
         }
-        let _guard = self.lock()?;
+        let _guard = self.lock();
         // Cleared while waiting for the lock: the save predates it.
         if generation != self.generation() {
             return Ok(0);
+        }
+        if !self.root.is_dir() {
+            fs::create_dir_all(&self.root)?;
+            private_dir(&self.root)?;
         }
         let dir = self.dir_for(path);
         fs::create_dir_all(&dir)?;
@@ -285,7 +334,7 @@ impl HistoryStore {
 
     /// Remove versions beyond the retention limits.
     pub fn prune(&self, path: &Path, retention: Retention) -> io::Result<()> {
-        let _guard = self.lock()?;
+        let _guard = self.lock();
         self.prune_unlocked(path, retention)
     }
 
@@ -312,9 +361,10 @@ impl HistoryStore {
     /// Delete the files of a pending clear, if no other call has yet.
     /// Waits for a record in progress, so the UI runs it on a background
     /// thread. It never bumps the generation itself: a save made after
-    /// [`Self::begin_purge`] is kept.
+    /// [`Self::begin_purge`] is kept. Returns the first error of a clear
+    /// not reported yet, also one another call finished.
     pub fn finish_purge(&self) -> io::Result<()> {
-        self.lock().map(drop)
+        self.lock().take().map_or(Ok(()), Err)
     }
 }
 
@@ -585,6 +635,82 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    /// A clear of a history folder that is gone succeeds, and recording
+    /// goes on afterwards (#384 review).
+    #[test]
+    fn purge_of_a_missing_root_succeeds_and_recording_goes_on() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        store.record(&file, b"v0", r).unwrap();
+        fs::remove_dir_all(store.root()).unwrap();
+        store.purge_all().unwrap();
+        assert!(store.record(&file, b"v1", r).unwrap());
+        let list = store.list(&file).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].read().unwrap(), b"v1");
+        store.prune(&file, r).unwrap();
+    }
+
+    /// A clear that fails is reported by `finish_purge`, once, and does
+    /// not stop later saves from being recorded.
+    #[cfg(unix)]
+    #[test]
+    fn failed_purge_is_reported_once_and_recording_goes_on() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        store.record(&file, b"v0", r).unwrap();
+        // A read-only root: the file's folder cannot be removed from it.
+        let mode = |m| fs::set_permissions(store.root(), fs::Permissions::from_mode(m));
+        mode(0o500).unwrap();
+        if fs::write(store.root().join("probe"), b"").is_ok() {
+            mode(0o700).unwrap();
+            return; // Running as root: nothing can fail.
+        }
+        store.begin_purge();
+        let recorded = store.record_save(store.generation(), &file, None, Some(&b"v1"[..]), r);
+        let finished = store.finish_purge();
+        let again = store.finish_purge();
+        mode(0o700).unwrap();
+        assert_eq!(recorded.unwrap(), 1, "recording goes on");
+        assert!(finished.is_err(), "the failure is reported");
+        assert!(again.is_ok(), "only once");
+        assert!(store.record(&file, b"v2", r).unwrap());
+        let list = store.list(&file).unwrap();
+        assert_eq!(list[0].read().unwrap(), b"v2");
+    }
+
+    /// A clear cut off by the end of the process is finished at the next
+    /// start, and its leftovers are hidden until then.
+    #[test]
+    fn cut_off_purge_finishes_after_reopen() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("h");
+        let store = HistoryStore::open(&root).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        store.record(&file, b"old", r).unwrap();
+        // What a clear leaves when the process ends partway.
+        fs::write(root.join(CLEARING), b"").unwrap();
+        drop(store);
+        let store = HistoryStore::open(&root).unwrap();
+        assert!(store.list(&file).unwrap().is_empty(), "leftovers hidden");
+        assert!(store.record(&file, b"new", r).unwrap());
+        let list = store.list(&file).unwrap();
+        let got: Vec<_> = list.iter().map(|v| v.read().unwrap()).collect();
+        assert_eq!(got, [b"new".to_vec()]);
+        assert!(!root.join(CLEARING).exists(), "marker removed");
+        store.finish_purge().unwrap();
+        // A finished clear leaves no marker, so nothing is hidden later.
+        drop(store);
+        let store = HistoryStore::open(&root).unwrap();
+        assert_eq!(store.list(&file).unwrap().len(), 1);
     }
 
     /// A version file is never replaced, even when the clock gives the
