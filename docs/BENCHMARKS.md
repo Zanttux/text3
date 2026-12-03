@@ -228,6 +228,13 @@ size shows the preview; 60 frames each, p50 (p95):
 | Wheel scroll | 3.00 (3.04) → 0.15 (0.28) ms | 17.79 (18.88) → 0.13 (0.28) ms | 79.65 (84.19) → 0.30 (0.66) ms | 165.17 (169.05) → 0.31 (0.76) ms |
 | Typing a character | 5.04 → 1.99 ms | 27.48 → 7.47 ms | 109.92 → 29.00 ms | 223.05 → 58.84 ms |
 | First preview frame | 42.8 → 26.9 ms | 77.2 → 18.0 ms | 285.7 → 28.1 ms | 582.4 → 56.0 ms |
+| Resize, a third of the way down | 9.86 → 10.11 ms | 20.15 → 10.39 ms | 90.93 → 10.17 ms | 189.58 → 9.83 ms |
+
+Resize: the window narrowed a point a frame, 60 frames, run on
+2026-12-03 against main 8c5f6fc (two alternating runs, first shown; the
+second gave 10.03 → 10.81, 21.96 → 10.76, 90.92 → 10.48 and 214.10 →
+10.13 ms). Each new width keeps old heights as estimates and the first
+block in view in place, and measures 3 ms of blocks a frame.
 
 Reading: idle and scroll frames no longer depend on the document's size.
 The first preview frame is the parse plus the blocks in view; the blocks

@@ -29,6 +29,9 @@ pub struct Style<'a> {
     pub format: crate::structured::Tr<'a>,
     /// Resolve and load an image by its Markdown URL.
     pub image: &'a dyn Fn(&str) -> crate::imagecache::ImageView,
+    /// Changes when something else that sizes blocks changes: the
+    /// interface language (the image notes) and the installed fonts.
+    pub generation: u64,
 }
 
 /// What the user did in the preview this frame.
@@ -58,9 +61,12 @@ pub struct Layout {
     /// The blocks `hashes` and `known` describe (weak: an old parse is
     /// not kept alive by a pane that no longer shows it).
     blocks: std::sync::Weak<Vec<Block>>,
-    /// Blocks that show images, measured again when images load or are
+    /// Blocks that show images, measured again when their folder is
     /// allowed.
     images: Vec<usize>,
+    /// Blocks with links: the nearest one above and below the view is
+    /// drawn out of view, so Tab and Shift+Tab reach it.
+    links: Vec<usize>,
     /// Content hash of each block.
     hashes: Vec<u64>,
     /// Height of a block by content hash, laid out at `key`.
@@ -81,6 +87,11 @@ pub struct Layout {
     /// The focused widget and the block holding it: drawn even out of
     /// view, so a focused link keeps focus while the preview scrolls.
     focus: Option<(egui::Id, usize)>,
+    /// The scroll offset for the next pass: where the view keeps showing
+    /// what it showed while heights above it changed.
+    scroll_to: Option<f32>,
+    /// The widget focused last frame, to tell when focus moved.
+    last_focused: Option<egui::Id>,
     /// Blocks laid out (drawn or measured) last frame.
     pub laid_out: usize,
     /// Heading level and plain text of each block, for the screen reader
@@ -111,6 +122,9 @@ impl Layout {
                     &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
                 )
             })
+            .collect();
+        self.links = (0..blocks.len())
+            .filter(|&i| any_block(&blocks[i], &has_link))
             .collect();
         let present: std::collections::HashSet<u64> = self.hashes.iter().copied().collect();
         self.heights.retain(|h, _| present.contains(h));
@@ -153,17 +167,33 @@ impl Layout {
         self.known[i]
     }
 
-    /// Measure the blocks with images again: an image finished loading or
-    /// its folder was allowed, so they may have a new height.
+    /// Measure the blocks with images again (their folder was allowed),
+    /// keeping their height as the estimate until then.
     pub fn forget_images(&mut self) {
         for &i in &self.images {
-            if let Some(h) = self.hashes.get(i) {
-                self.heights.remove(h);
-                self.known[i] = None;
-                self.next = self.next.min(i);
-                self.dirty = true;
+            if let Some(h) = self.known[i].take() {
+                self.stale.insert(self.hashes[i], h);
             }
+            self.heights.remove(&self.hashes[i]);
+            self.next = self.next.min(i);
+            self.dirty = true;
         }
+    }
+
+    /// Block `i`'s height, measuring it out of sight if it is not known.
+    fn ensure(&mut self, ui: &mut egui::Ui, blocks: &[Block], st: &Style<'_>, i: usize) -> f32 {
+        if let Some(h) = self.known(i) {
+            return h;
+        }
+        let (h, settled) = measure(ui, i, &blocks[i], st);
+        self.laid_out += 1;
+        self.record(i, h, settled);
+        h
+    }
+
+    /// The scroll offset the preview's next pass starts at, if it moved.
+    pub fn take_scroll(&mut self) -> Option<f32> {
+        self.scroll_to.take()
     }
 
     /// Every block has been measured (tests).
@@ -216,7 +246,8 @@ fn block_hash(b: &Block) -> u64 {
 }
 
 /// What block heights depend on besides the block: the width, text size,
-/// pixel density, spacing, text styles, theme and fonts.
+/// pixel density, spacing, text styles, interface language and fonts
+/// (`Style::generation`). Colours do not change heights.
 fn layout_key(ui: &egui::Ui, st: &Style<'_>, width: f32) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -224,35 +255,42 @@ fn layout_key(ui: &egui::Ui, st: &Style<'_>, width: f32) -> u64 {
     st.size.to_bits().hash(&mut h);
     ui.ctx().pixels_per_point().to_bits().hash(&mut h);
     let style = ui.style();
-    for v in [style.spacing.item_spacing, style.spacing.interact_size] {
+    for v in [
+        style.spacing.item_spacing,
+        style.spacing.interact_size,
+        style.spacing.button_padding,
+    ] {
         (v.x.to_bits(), v.y.to_bits()).hash(&mut h);
     }
     style.text_styles.hash(&mut h);
-    style.visuals.dark_mode.hash(&mut h);
-    ui.ctx().fonts(|f| {
-        for (name, data) in &f.definitions().font_data {
-            (name, Arc::as_ptr(data)).hash(&mut h);
-        }
-    });
+    st.generation.hash(&mut h);
     h.finish()
 }
 
 /// Lay out block `i` out of sight and return its height and whether its
 /// images are all loaded.
 fn measure(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> (f32, bool) {
-    use crate::imagecache::ImageView;
+    watching_images(st, |st| measure_with(ui, i, b, st))
+}
+
+/// Run `f` with `st`, and say whether every image it asked for was in.
+fn watching_images<R>(st: &Style<'_>, f: impl FnOnce(&Style<'_>) -> R) -> (R, bool) {
     let loading = std::cell::Cell::new(false);
     let image = |url: &str| {
         let v = (st.image)(url);
-        if matches!(v, ImageView::Loading) {
+        if matches!(v, crate::imagecache::ImageView::Loading) {
             loading.set(true);
         }
         v
     };
-    let st = Style {
+    let r = f(&Style {
         image: &image,
         ..*st
-    };
+    });
+    (r, !loading.get())
+}
+
+fn measure_with(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> f32 {
     let x = ui.available_rect_before_wrap().x_range();
     let top = ui.max_rect().top();
     let rect = egui::Rect::from_x_y_ranges(x, top..=f32::INFINITY);
@@ -263,7 +301,7 @@ fn measure(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> (f32, bool
             .layout(*ui.layout())
             .invisible(),
     );
-    block(&mut child, b, &st, 0, &mut None);
+    block(&mut child, b, st, 0, &mut None);
     if any_block(b, &|b| matches!(b.kind, BlockKind::Table { .. })) {
         // A grid seen for the first time lays out a narrower sizing pass;
         // the second layout uses the column widths it stored.
@@ -274,9 +312,27 @@ fn measure(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> (f32, bool
                 .layout(*ui.layout())
                 .invisible(),
         );
-        block(&mut child, b, &st, 0, &mut None);
+        block(&mut child, b, st, 0, &mut None);
     }
-    (child.min_rect().height(), !loading.get())
+    child.min_rect().height()
+}
+
+/// Whether a block's own text has a link (nested blocks are `any_block`'s).
+fn has_link(b: &Block) -> bool {
+    fn inl(v: &[Inline]) -> bool {
+        v.iter().any(|i| match i {
+            Inline::Link { .. } => true,
+            Inline::Strong(c) | Inline::Emph(c) | Inline::Strike(c) => inl(c),
+            _ => false,
+        })
+    }
+    match &b.kind {
+        BlockKind::Heading { inlines, .. } | BlockKind::Paragraph(inlines) => inl(inlines),
+        BlockKind::Table { header, rows, .. } => {
+            header.iter().any(|c| inl(c)) || rows.iter().flatten().any(|c| inl(c))
+        }
+        _ => false,
+    }
 }
 
 /// Whether `b` or a block nested in it matches `f`.
@@ -416,8 +472,25 @@ pub fn show(
     let width = ui.available_width();
     let gap = (st.size * 0.6).round_ui();
     let stride = ui.spacing().item_spacing.y + gap;
+    let origin = ui.cursor().min;
+
+    // What was drawn last frame: the content's height, and the first
+    // block in view with its top, which stays where it is on screen while
+    // heights above it change (a new width, measuring in the background).
+    let same = std::sync::Weak::ptr_eq(&layout.blocks, &Arc::downgrade(blocks))
+        && layout.tops.len() == n + 1;
+    let total_before = layout.tops.last().copied().unwrap_or(0.0);
+    // The kept block is the first that starts in view (else the last one
+    // starting above it), so the block above it may grow upwards.
+    let kept = (same && n > 0).then(|| {
+        let a = layout.tops[..n]
+            .partition_point(|&top| top < viewport.min.y)
+            .min(n - 1);
+        (a, layout.tops[a])
+    });
     layout.prepare(blocks, layout_key(ui, st, width));
     layout.laid_out = 0;
+    layout.retop(blocks, st.size, stride);
     let target = match anchor {
         Some(a) => blocks.iter().rposition(|b| match &b.kind {
             BlockKind::Heading { inlines, .. } => slug(&text3_markdown::inline_text(inlines)) == a,
@@ -426,32 +499,20 @@ pub fn show(
         None if scroll => blocks.iter().rposition(|b| b.line <= sync_line),
         None => None,
     };
-    let origin = ui.cursor().min;
-
-    // Every block that starts above the view, and the scroll target, is
-    // measured, so what is drawn sits where laying out every block would
-    // put it.
-    layout.retop(blocks, st.size, stride);
-    // The view at the end of the content as the scroll area knew it
-    // (Ctrl/Cmd+End, the scroll bar dragged down) before every block was
-    // measured: it stays at the end once they are.
-    let total_before = layout.tops[n];
     let at_end = viewport.min.y > 0.0 && viewport.max.y >= total_before - 1.0;
-    let mut y = layout.tops[layout.next.min(n)];
-    for i in layout.next..n {
-        if y >= viewport.min.y && target.is_none_or(|t| i > t) {
-            break;
+
+    // The scroll target lands where laying out every block would put it:
+    // the blocks above it are measured first. Going to the end measures
+    // them all, so the end is the end.
+    if let Some(t) = target {
+        for i in layout.next..=t {
+            layout.ensure(ui, blocks, st, i);
         }
-        let h = match layout.known(i) {
-            Some(h) => h,
-            None => {
-                let (h, settled) = measure(ui, i, &blocks[i], st);
-                layout.laid_out += 1;
-                layout.record(i, h, settled);
-                h
-            }
-        };
-        y += h + stride;
+    }
+    if (to_end || at_end) && layout.next < n {
+        for i in layout.next..n {
+            layout.ensure(ui, blocks, st, i);
+        }
     }
     layout.retop(blocks, st.size, stride);
     if let Some(t) = target {
@@ -462,69 +523,90 @@ pub fn show(
             Some(egui::Align::TOP),
         );
     }
+    let free = target.is_none() && !to_end && !at_end;
+    // The blocks between the top of the view and the kept block are
+    // measured, so they are drawn upwards from it exactly.
+    if free && let Some((a, top)) = kept {
+        let mut room = top - viewport.min.y;
+        let mut i = a;
+        while room > 0.0 && i > 0 {
+            i -= 1;
+            room -= layout.ensure(ui, blocks, st, i) + stride;
+        }
+        layout.retop(blocks, st.size, stride);
+    }
+    // Drawn this frame at `tops - shift`: the kept block where it was.
+    let shift = match kept {
+        Some((a, top)) if free => layout.tops[a] - top,
+        _ => 0.0,
+    };
 
-    // The blocks in view, one after another as before.
-    let first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y);
+    let first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y + shift);
     let mut event = None;
-    // The focused link's block, out of view, so it keeps focus; drawn in
-    // document order so Tab and Shift+Tab go on from it as before.
     let focused = ui.ctx().memory(|m| m.focused());
     layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
-    let out_of_view = |ui: &mut egui::Ui, f: usize, top: f32, event: &mut Option<Event>| {
-        let rect = egui::Rect::from_min_size(
-            origin + egui::vec2(0.0, top),
-            egui::vec2(width, f32::INFINITY),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .scope_id(block_id(ui, f))
-                .max_rect(rect)
-                .layout(*ui.layout()),
-        );
-        block(&mut child, &blocks[f], st, 0, event);
-    };
-    // Screen reader text of the blocks above the view, in document order.
-    let a11y = (origin, width, stride);
-    match layout.focus.filter(|(_, f)| *f < first.min(n)) {
-        Some((_, f)) => {
-            text_nodes(ui, layout, blocks, 0..f, a11y);
-            out_of_view(ui, f, layout.tops[f], &mut event);
-            text_nodes(ui, layout, blocks, f + 1..first.min(n), a11y);
-        }
-        None => text_nodes(ui, layout, blocks, 0..first.min(n), a11y),
+    // Blocks drawn out of view, in document order: the focused link's
+    // (so it keeps focus) and the nearest blocks with links above and
+    // below the view (so Tab and Shift+Tab reach them).
+    let before = layout.links.partition_point(|&l| l < first);
+    let mut above: Vec<usize> = before
+        .checked_sub(1)
+        .map(|p| layout.links[p])
+        .into_iter()
+        .collect();
+    above.extend(layout.focus.map(|(_, f)| f).filter(|&f| f < first));
+    above.sort_unstable();
+    above.dedup();
+    let mut extra = Vec::new();
+    let mut cur = 0;
+    for &e in &above {
+        text_nodes(ui, layout, blocks, cur..e, (origin, width, stride));
+        extra.push((
+            e,
+            out_of_view(
+                ui,
+                blocks,
+                st,
+                e,
+                origin,
+                layout.tops[e] - shift,
+                width,
+                &mut event,
+            ),
+        ));
+        cur = e + 1;
     }
-    ui.add_space(layout.tops[first.min(n)]);
+    text_nodes(
+        ui,
+        layout,
+        blocks,
+        cur..first.min(n),
+        (origin, width, stride),
+    );
+
+    // The blocks in view, one after another as before.
+    let drawn_top = (layout.tops[first.min(n)] - shift).max(0.0);
+    ui.add_space(drawn_top);
+    // Where the kept block is drawn, to keep it there next frame.
+    let still = kept.map_or(first, |(a, _)| a).min(n);
+    let still_top = layout.tops[still] - shift;
     let mut drawn = first..first;
     let mut rects = Vec::new();
     for (i, b) in blocks.iter().enumerate().skip(first) {
         if ui.cursor().min.y - origin.y >= viewport.max.y {
             break;
         }
-        let loading = std::cell::Cell::new(false);
-        let image = |url: &str| {
-            let v = (st.image)(url);
-            if matches!(v, crate::imagecache::ImageView::Loading) {
-                loading.set(true);
-            }
-            v
-        };
-        let shown = Style {
-            image: &image,
-            ..*st
-        };
-        let r = ui
-            .scope_builder(egui::UiBuilder::new().scope_id(block_id(ui, i)), |ui| {
-                block(ui, b, &shown, 0, &mut event)
+        let (r, settled) = watching_images(st, |shown| {
+            ui.scope_builder(egui::UiBuilder::new().scope_id(block_id(ui, i)), |ui| {
+                block(ui, b, shown, 0, &mut event)
             })
-            .response;
+            .response
+        });
         layout.laid_out += 1;
-        layout.record(i, r.rect.height(), !loading.get());
+        layout.record(i, r.rect.height(), settled);
         rects.push((i, r.rect));
         ui.add_space(gap);
         drawn.end = i + 1;
-    }
-    if let Some((_, f)) = layout.focus.filter(|(_, f)| !drawn.contains(f) && *f < n) {
-        out_of_view(ui, f, layout.tops[f], &mut event);
     }
 
     // Images that were loading when their block was measured out of view.
@@ -534,61 +616,92 @@ pub fn show(
         layout.laid_out += 1;
         layout.record(i, h, settled);
     }
-    // Going to or at the end before every block was measured: measure
-    // the rest now, so the end is the end.
-    if (to_end || at_end) && layout.next < n {
-        for i in drawn.end..n {
-            if layout.known(i).is_none() {
-                let (h, settled) = measure(ui, i, &blocks[i], st);
-                layout.laid_out += 1;
-                layout.record(i, h, settled);
-            }
-        }
-        layout.retop(blocks, st.size, stride);
-        if !to_end {
-            let grew = layout.tops[n] - total_before;
-            ui.scroll_with_delta_animation(
-                egui::vec2(0.0, -grew),
-                egui::style::ScrollAnimation::none(),
-            );
-        }
-    }
-    // Then blocks below the view, for the scroll bar, a few at a time.
+    // Then the other blocks, for the scroll bar, a few at a time.
     let start = std::time::Instant::now();
-    let mut i = layout.next.max(drawn.end);
+    let mut i = layout.next;
     while i < n && start.elapsed() < MEASURE_BUDGET {
-        if layout.known(i).is_none() {
-            let (h, settled) = measure(ui, i, &blocks[i], st);
-            layout.laid_out += 1;
-            layout.record(i, h, settled);
+        if drawn.contains(&i) {
+            i = drawn.end;
+            continue;
         }
+        layout.ensure(ui, blocks, st, i);
         i += 1;
     }
     layout.retop(blocks, st.size, stride);
     if layout.next < n {
         ui.ctx().request_repaint();
     }
-    // Screen reader text of the blocks below the view.
-    let below = drawn.end.max(first.min(n));
-    match layout.focus.filter(|(_, f)| *f >= below && *f < n) {
-        Some((_, f)) => {
-            text_nodes(ui, layout, blocks, below..f, a11y);
-            text_nodes(ui, layout, blocks, f + 1..n, a11y);
-        }
-        None => text_nodes(ui, layout, blocks, below..n, a11y),
-    }
 
-    // A widget focused in view: which block holds it.
-    if layout.focus.is_none()
-        && let Some(f) = focused
+    let below_from = drawn.end.max(first.min(n));
+    let after = layout.links.partition_point(|&l| l < below_from);
+    let mut below: Vec<usize> = layout.links.get(after).copied().into_iter().collect();
+    below.extend(
+        layout
+            .focus
+            .map(|(_, f)| f)
+            .filter(|&f| f >= below_from && f < n),
+    );
+    below.sort_unstable();
+    below.dedup();
+    let mut cur = below_from;
+    for &e in &below {
+        text_nodes(ui, layout, blocks, cur..e, (origin, width, stride));
+        extra.push((
+            e,
+            out_of_view(
+                ui,
+                blocks,
+                st,
+                e,
+                origin,
+                layout.tops[e] - shift,
+                width,
+                &mut event,
+            ),
+        ));
+        cur = e + 1;
+    }
+    text_nodes(ui, layout, blocks, cur..n, (origin, width, stride));
+
+    // Which block holds the focused widget, for the next frame. A link
+    // reached by Tab out of view is scrolled into view.
+    if let Some(f) = focused
+        && layout.focus.is_none()
         && let Some(r) = ui.ctx().read_response(f)
         && r.layer_id == ui.layer_id()
-        && ui.clip_rect().contains_rect(r.rect)
     {
-        layout.focus = rects
-            .iter()
-            .find(|(_, b)| b.contains_rect(r.rect))
-            .map(|&(i, _)| (f, i));
+        let in_view = ui.clip_rect().contains_rect(r.rect);
+        let gained = layout.last_focused != Some(f);
+        let holder = if in_view {
+            rects.iter().find(|(_, b)| b.contains_rect(r.rect))
+        } else if gained {
+            extra.iter().find(|(_, b)| b.contains_rect(r.rect))
+        } else {
+            None
+        };
+        if let Some(&(i, _)) = holder {
+            layout.focus = Some((f, i));
+            if !in_view {
+                ui.scroll_to_rect(r.rect, None);
+            }
+        }
+    }
+
+    layout.last_focused = focused;
+    // Keep the first block drawn where it is if heights above it changed
+    // this frame; at the end, stay at the end.
+    // (An offset for the next pass rather than a scroll delta, so a pass
+    // egui runs again does not lose or repeat it.)
+    let moved = if free && drawn.start < drawn.end {
+        layout.tops[still] - still_top
+    } else if at_end && !to_end && target.is_none() {
+        layout.tops[n] - total_before
+    } else {
+        0.0
+    };
+    if moved.abs() > 0.01 {
+        layout.scroll_to = Some(viewport.min.y + moved);
+        ui.ctx().request_repaint();
     }
     // The content's height, as laying out every block would make it.
     ui.expand_to_include_rect(egui::Rect::from_min_size(
@@ -596,6 +709,33 @@ pub fn show(
         egui::vec2(0.0, layout.tops[n]),
     ));
     event
+}
+
+/// Draw block `i` with its top at `top` (from the content's top), out of
+/// view; returns its rectangle.
+#[allow(clippy::too_many_arguments)]
+fn out_of_view(
+    ui: &mut egui::Ui,
+    blocks: &[Block],
+    st: &Style<'_>,
+    i: usize,
+    origin: egui::Pos2,
+    top: f32,
+    width: f32,
+    event: &mut Option<Event>,
+) -> egui::Rect {
+    let rect = egui::Rect::from_min_size(
+        origin + egui::vec2(0.0, top),
+        egui::vec2(width, f32::INFINITY),
+    );
+    let mut child = ui.new_child(
+        egui::UiBuilder::new()
+            .scope_id(block_id(ui, i))
+            .max_rect(rect)
+            .layout(*ui.layout()),
+    );
+    block(&mut child, &blocks[i], st, 0, event);
+    child.min_rect()
 }
 
 /// GitHub-style heading anchor: lowercase, spaces to '-', punctuation

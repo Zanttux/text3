@@ -39,6 +39,8 @@ struct Harness {
     ctx: egui::Context,
     frame: eframe::Frame,
     time: f64,
+    /// Window width in points.
+    width: f32,
     _dir: tempfile::TempDir,
 }
 
@@ -79,6 +81,7 @@ impl Harness {
             ctx,
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
+            width: 1200.0,
             _dir: dir,
         };
         h.frame(Vec::new());
@@ -117,7 +120,7 @@ impl Harness {
         let mut input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(1200.0, 800.0),
+                egui::vec2(self.width, 800.0),
             )),
             time: Some(self.time),
             events,
@@ -158,11 +161,15 @@ impl Harness {
 
     /// A wheel step down over the preview.
     fn wheel(&mut self) -> Times {
+        self.wheel_by(120.0)
+    }
+
+    fn wheel_by(&mut self, points: f32) -> Times {
         self.frame(vec![
             Event::PointerMoved(egui::pos2(900.0, 400.0)),
             Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -120.0),
+                delta: egui::vec2(0.0, -points),
                 phase: egui::TouchPhase::Move,
                 modifiers: egui::Modifiers::NONE,
                 source: egui::MouseWheelSource::Wheel,
@@ -219,6 +226,22 @@ fn preview_frame_times() {
             (0..N).map(|_| sum(h.wheel())).collect(),
         );
         println!("{name}: preview scrolled to {:.0} pt", h.offset());
+        // Resizing the window a point at a time, a third of the way down.
+        for _ in 0..10 {
+            h.wheel_by(bytes as f32 / 120.0);
+        }
+        h.settle();
+        let deep = h.offset();
+        report(
+            &format!("{name} resize at {deep:.0} pt"),
+            (0..N)
+                .map(|i| {
+                    h.width = 1200.0 - (i % 20) as f32;
+                    sum(h.frame(Vec::new()))
+                })
+                .collect(),
+        );
+        h.width = 1200.0;
         h.settle();
         report(
             &format!("{name} typing"),

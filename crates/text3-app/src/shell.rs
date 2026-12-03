@@ -45,6 +45,9 @@ struct UiFonts {
 /// See [`apply_editor_font`].
 const CJK_Y_OFFSET: f32 = 0.2;
 
+/// Counts font installs, so cached text sizes know the fonts changed.
+static FONTS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Install the fonts: the system interface font first for proportional
 /// text, `face` first for monospace (`None`: the built-in one), the CJK
 /// font after each, and egui's built-in fonts as fallbacks.
@@ -86,6 +89,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     ctx.set_fonts(fonts);
+    FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Sections of the Settings window.
@@ -5882,12 +5886,7 @@ impl Shell {
                 ImageSource::Blocked => ImageView::Note("image-blocked"),
             }
         };
-        if self.images.borrow_mut().poll(&ctx) {
-            // Image blocks change height once their image is in (#387).
-            self.md_layout
-                .values_mut()
-                .for_each(preview::Layout::forget_images);
-        }
+        self.images.borrow_mut().poll(&ctx);
         let format = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
         let style = preview::Style {
             p,
@@ -5895,6 +5894,7 @@ impl Shell {
             untranslated: &untranslated,
             format: &format,
             image: &image,
+            generation: self.md_generation(),
         };
         // Focusable as a whole (Tab, F6), so a preview-only pane has a
         // keyboard stop; links inside follow it.
@@ -5909,52 +5909,54 @@ impl Shell {
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
                     let layout = self.md_layout.entry((id, pane)).or_default();
-                    let _scrolled = egui::ScrollArea::vertical()
+                    let mut area = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
-                        .auto_shrink(false)
-                        .show_viewport(ui, |ui, viewport| {
-                            ui.set_max_width(760.0_f32.min(ui.available_width()));
-                            // Page keys with the preview or a link in it
-                            // focused (#216), judged by last frame's
-                            // content rectangle. The caret does not move,
-                            // so the caret sync leaves the new position.
-                            let content_id = preview_focus_id(id, pane).with("content");
-                            let content: Option<egui::Rect> =
-                                ui.ctx().data(|d| d.get_temp(content_id));
-                            let layer = ui.layer_id();
-                            let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
-                                f == preview_focus_id(id, pane)
-                                    || ui.ctx().read_response(f).is_some_and(|r| {
-                                        r.layer_id == layer
-                                            && content.is_some_and(|c| c.contains(r.rect.center()))
-                                    })
-                            });
-                            let mut to_end = false;
-                            if focus_in
-                                && let Some(n) = crate::pagekeys::take_where(ui, |n| {
-                                    use crate::pagekeys::Nav;
-                                    matches!(n, Nav::PageUp | Nav::PageDown)
-                                        || n.document_edge().is_some()
+                        .auto_shrink(false);
+                    if let Some(y) = layout.take_scroll() {
+                        area = area.vertical_scroll_offset(y);
+                    }
+                    let _scrolled = area.show_viewport(ui, |ui, viewport| {
+                        ui.set_max_width(760.0_f32.min(ui.available_width()));
+                        // Page keys with the preview or a link in it
+                        // focused (#216), judged by last frame's
+                        // content rectangle. The caret does not move,
+                        // so the caret sync leaves the new position.
+                        let content_id = preview_focus_id(id, pane).with("content");
+                        let content: Option<egui::Rect> = ui.ctx().data(|d| d.get_temp(content_id));
+                        let layer = ui.layer_id();
+                        let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
+                            f == preview_focus_id(id, pane)
+                                || ui.ctx().read_response(f).is_some_and(|r| {
+                                    r.layer_id == layer
+                                        && content.is_some_and(|c| c.contains(r.rect.center()))
                                 })
-                            {
-                                let line_h = ui.text_style_height(&egui::TextStyle::Body);
-                                crate::pagekeys::scroll(ui, n, line_h);
-                                to_end = n.document_edge() == Some(true);
-                            }
-                            event = preview::show(
-                                ui,
-                                &blocks,
-                                layout,
-                                viewport,
-                                &style,
-                                caret_line,
-                                scroll,
-                                anchor.as_deref(),
-                                to_end,
-                            );
-                            let rect = ui.min_rect();
-                            ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                         });
+                        let mut to_end = false;
+                        if focus_in
+                            && let Some(n) = crate::pagekeys::take_where(ui, |n| {
+                                use crate::pagekeys::Nav;
+                                matches!(n, Nav::PageUp | Nav::PageDown)
+                                    || n.document_edge().is_some()
+                            })
+                        {
+                            let line_h = ui.text_style_height(&egui::TextStyle::Body);
+                            crate::pagekeys::scroll(ui, n, line_h);
+                            to_end = n.document_edge() == Some(true);
+                        }
+                        event = preview::show(
+                            ui,
+                            &blocks,
+                            layout,
+                            viewport,
+                            &style,
+                            caret_line,
+                            scroll,
+                            anchor.as_deref(),
+                            to_end,
+                        );
+                        let rect = ui.min_rect();
+                        ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
+                    });
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
                         let key = preview_focus_id(id, pane).with("offset");
@@ -5971,6 +5973,18 @@ impl Shell {
             Some(preview::Event::AllowImages(dir)) => self.allow_images(dir),
             None => {}
         }
+    }
+
+    /// What else sizes preview blocks: the interface language and the
+    /// installed fonts (#387).
+    fn md_generation(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        self.l10n.locale().hash(&mut h);
+        FONTS_GENERATION
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .hash(&mut h);
+        h.finish()
     }
 
     /// Show the preview's images from `dir` (for this session).
@@ -9514,11 +9528,23 @@ mod page_key_tests {
         time: &mut f64,
         events: Vec<Event>,
     ) -> egui::accesskit::TreeUpdate {
+        preview_frame_sized(shell, ctx, time, events, 800.0).0
+    }
+
+    /// A preview frame in a window `width` pt wide; also whether egui
+    /// asked for the next frame right away.
+    fn preview_frame_sized(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<Event>,
+        width: f32,
+    ) -> (egui::accesskit::TreeUpdate, bool) {
         *time += 0.05;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(800.0, 400.0),
+                egui::vec2(width, 400.0),
             )),
             time: Some(*time),
             events,
@@ -9531,7 +9557,11 @@ mod page_key_tests {
             });
         });
         out.textures_delta.clear();
-        out.platform_output.accesskit_update.unwrap()
+        let again = out
+            .viewport_output
+            .values()
+            .any(|v| v.repaint_delay.is_zero());
+        (out.platform_output.accesskit_update.unwrap(), again)
     }
 
     /// Page keys scroll the focused preview and the caret sync does not
@@ -9701,6 +9731,237 @@ mod page_key_tests {
         assert_eq!(early, settled, "Cmd+End stopped short");
     }
 
+    fn shell_with(text: &str) -> Shell {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, text);
+        shell.editor_mut().set_selection(0, 0);
+        shell
+    }
+
+    fn heading_line(text: &str, k: usize) -> usize {
+        let want = format!("## Heading {k}");
+        text.lines().position(|l| l == want).unwrap()
+    }
+
+    /// A new width (window resize, divider drag) keeps the heading at the
+    /// top of the view in place while the blocks above it are measured
+    /// again a few at a time (#387).
+    #[test]
+    fn new_width_keeps_the_top_heading_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        shell.editor_mut().go_to(heading_line(&text, 150), 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut update = None;
+        for _ in 0..30 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let y = heading_y(&update.unwrap(), 150).expect("heading 150 drawn");
+        for width in [700.0, 700.0, 640.0, 640.0, 640.0] {
+            for _ in 0..4 {
+                let (update, _) =
+                    preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), width);
+                let now = heading_y(&update, 150).expect("heading 150 drawn");
+                assert!((now - y).abs() < 0.5, "moved from {y} to {now} at {width}");
+            }
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
+    }
+
+    /// Dragging to the end before everything is measured (no key, so the
+    /// view is found at the end) ends at the real end too.
+    #[test]
+    fn view_at_the_end_stays_at_the_end_while_measuring() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let wheel = || {
+            vec![
+                Event::PointerMoved(egui::pos2(400.0, 200.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -1.0e7),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ]
+        };
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        // Wheeled far down: the view lands on the estimated end.
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, wheel());
+        }
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let early = content_top(&ctx, id);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        preview_frame(&mut shell, &ctx, &mut time, wheel());
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
+    }
+
+    /// Once every block is measured the preview stops asking for frames.
+    #[test]
+    fn preview_stops_repainting_once_measured() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut frames = 0;
+        while !shell.md_layout.get(&(id, 0)).is_some_and(|l| l.measured()) {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            frames += 1;
+            assert!(frames < 5000, "never measured");
+        }
+        // egui itself may ask for a frame or two more after a change.
+        let quiet =
+            (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
+        assert!(quiet, "still repainting");
+        for _ in 0..3 {
+            let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            assert!(!again, "repainting again");
+        }
+    }
+
+    /// Tab and Shift+Tab reach links above and below the view, which are
+    /// not laid out with the view, and scroll to them (#387).
+    #[test]
+    fn tab_reaches_links_out_of_view() {
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((1..=100).map(|n| format!("Paragraph {n:03}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((101..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let tab = |shell: &mut Shell, time: &mut f64, shift: bool| {
+            let m = if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            preview_frame(shell, &ctx, time, vec![key(Key::Tab, m)]);
+            for _ in 0..10 {
+                preview_frame(shell, &ctx, time, Vec::new());
+            }
+            (ctx.memory(|m| m.focused()), content_top(&ctx, id))
+        };
+        let (first, top) = tab(&mut shell, &mut time, false);
+        assert!(first.is_some_and(|f| f != preview_focus_id(id, 0)));
+        let (far, down) = tab(&mut shell, &mut time, false);
+        assert!(
+            far.is_some() && far != first,
+            "Tab did not reach the far link"
+        );
+        assert!(top - down > 1000.0, "not scrolled to it: {top} -> {down}");
+        let (back, up) = tab(&mut shell, &mut time, true);
+        assert_eq!(back, first, "Shift+Tab did not reach the first link");
+        assert!(up > down + 1000.0, "not scrolled back: {down} -> {up}");
+    }
+
+    /// A focused block out of view below is read in its place: after the
+    /// text before it and before the text after it.
+    #[test]
+    fn focused_block_below_the_view_keeps_reading_order() {
+        let mut text: String = (1..=60).map(|n| format!("Paragraph {n:03}\n\n")).collect();
+        text.push_str("[Middle](https://example.org/)\n\n");
+        text.extend((61..=120).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        // Show the link (caret on its line), focus it, back to the top.
+        let line = text
+            .lines()
+            .position(|l| l.starts_with("[Middle]"))
+            .unwrap();
+        shell.editor_mut().go_to(line, 0);
+        for _ in 0..20 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0));
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Home, Modifiers::COMMAND)],
+        );
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        assert!(content_top(&ctx, id) > -1.0, "not back at the top");
+        let order = tree_order(&update);
+        let at = |id: egui::accesskit::NodeId| order.iter().position(|&o| o == id).unwrap();
+        let text_node = |want: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(want) || n.value() == Some(want))
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no node {want}"))
+        };
+        let (before, after) = (text_node("Paragraph 060"), text_node("Paragraph 061"));
+        let focus = link.accesskit_id();
+        assert!(
+            at(before) < at(focus) && at(focus) < at(after),
+            "out of reading order"
+        );
+    }
+
+    /// Node ids of an accessibility tree, depth first.
+    fn tree_order(update: &egui::accesskit::TreeUpdate) -> Vec<egui::accesskit::NodeId> {
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        order
+    }
+
     /// Opens `text` as docs/a.md in a fresh shell under `dir`, caret on
     /// the line of `## Heading {k}`, and draws the preview until settled.
     fn deep_preview(dir: &Path, text: &str, k: usize) -> (Shell, egui::Context, f64) {
@@ -9765,12 +10026,15 @@ mod page_key_tests {
         assert!(height(&shell) < 100.0, "note measured {}", height(&shell));
         // The folder the "allow" note offers: the image's, canonical.
         shell.allow_images(pics.canonicalize().unwrap());
-        let tall = (0..400).any(|_| {
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-            height(&shell) >= 300.0
-        });
-        assert!(tall, "image block still {} pt", height(&shell));
+        // The block is measured again, which starts loading the image.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        shell.images.borrow_mut().wait(&ctx);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            height(&shell) >= 300.0,
+            "image block still {} pt",
+            height(&shell)
+        );
     }
 
     /// A table measured out of view has the height it is drawn with, so
