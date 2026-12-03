@@ -335,6 +335,7 @@ fn main() -> eframe::Result {
             shell.reveal_restored_carets();
             shell.show_restore_notes();
             shell.start_editor_font(&cc.egui_ctx);
+            shell.start_user_languages(&cc.egui_ctx);
             let wake = cc.egui_ctx.clone();
             text3_platform::on_opened_files(move || wake.request_repaint());
             shell.init_recent();

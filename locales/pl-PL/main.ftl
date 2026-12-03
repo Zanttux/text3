@@ -825,3 +825,18 @@ sidebar-failed = Nie można odczytać folderu: { $reason }
 sidebar-open = Otwórz
 sidebar-open-other-pane = Otwórz w drugim panelu
 goto-anything-no-folder = Zapisz plik lub otwórz folder, aby wyświetlić jego pliki.
+
+language-open-folder = Otwórz folder definicji języków
+language-folder-failed = Nie można otworzyć folderu definicji języków: { $reason }
+language-loaded = Wczytano język „{ $name }”.
+language-error-line = { $file }, wiersz { $line }: { $reason }
+language-error-format = oczekiwano klucz = wartość
+language-error-key = nieznany klucz „{ $key }”
+language-error-value = „{ $key }” ma niedozwoloną wartość
+language-error-limit = „{ $key }” ma więcej niż { $max } pozycji
+language-error-name = { $file }: brak nazwy lub używa jej już inny język
+language-error-size = { $file } jest większy niż { $max } KB
+language-error-read = Nie można odczytać { $file }: { $reason }
+language-error-encoding = { $file } nie jest tekstem UTF-8
+language-error-too-many = Nie odczytano { $file }: odczytywanych jest tylko pierwszych { $max } plików języków
+language-error-skipped = { $error }. Ten plik nie został wczytany; pozostałe języki nadal działają. Popraw go i zapisz ponownie.

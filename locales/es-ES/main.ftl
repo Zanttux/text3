@@ -772,3 +772,18 @@ sidebar-failed = No se pudo leer esta carpeta: { $reason }
 sidebar-open = Abrir
 sidebar-open-other-pane = Abrir en el otro panel
 goto-anything-no-folder = Guarda el archivo o abre una carpeta para listar sus archivos.
+
+language-open-folder = Abrir carpeta de definiciones de lenguaje
+language-folder-failed = No se pudo abrir la carpeta de definiciones de lenguaje: { $reason }
+language-loaded = Lenguaje «{ $name }» cargado.
+language-error-line = { $file }, línea { $line }: { $reason }
+language-error-format = se esperaba clave = valor
+language-error-key = clave desconocida «{ $key }»
+language-error-value = «{ $key }» tiene un valor no permitido
+language-error-limit = «{ $key }» tiene más de { $max } entradas
+language-error-name = { $file }: falta el nombre o ya lo usa otro lenguaje
+language-error-size = { $file } ocupa más de { $max } KB
+language-error-read = No se pudo leer { $file }: { $reason }
+language-error-encoding = { $file } no es texto UTF-8
+language-error-too-many = { $file } no se leyó: solo se leen los primeros { $max } archivos de lenguaje
+language-error-skipped = { $error }. Este archivo no se cargó; los demás lenguajes siguen funcionando. Corrígelo y guarda de nuevo.

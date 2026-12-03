@@ -58,3 +58,8 @@ skipped. Themes are read when Settings opens the Appearance page.
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page
 [Make your own theme](wiki/Make-your-own-theme.md).
+
+Syntax colours apply to your own languages too: `.language` files in
+the `languages` folder next to `themes` (#467). Their format, limits and
+precedence are on the wiki page
+[Make your own language](wiki/Make-your-own-language.md).
