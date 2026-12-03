@@ -976,6 +976,7 @@ const VIEW_ITEMS: &[Item] = &[
 const LINE_ITEMS: &[Item] = &[
     A(MenuAction::IndentLines),
     A(MenuAction::OutdentLines),
+    A(MenuAction::ToggleComment),
     Sep,
     A(MenuAction::DuplicateLine),
     A(MenuAction::DeleteLine),
@@ -1012,10 +1013,16 @@ const BOOKMARK_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::ClearBookmarks),
 ];
-const SPELLING_ITEMS: &[Item] = &[
+/// Navigation (#471): the Go to commands, then the spelling errors.
+const GO_TO_ITEMS: &[Item] = &[
+    A(MenuAction::GotoAnything),
+    A(MenuAction::GoToLine),
+    A(MenuAction::GoToHeading),
+    Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
 ];
+/// Edit, regrouped to 17 entries (#471 G1).
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -1025,6 +1032,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Paste),
     Sep,
     A(MenuAction::SelectAll),
+    Sub("menu-cursors", CURSOR_ITEMS),
     Sep,
     A(MenuAction::Find),
     A(MenuAction::FindNext),
@@ -1032,17 +1040,12 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Replace),
     A(MenuAction::FindInFolder),
     Sep,
-    A(MenuAction::GotoAnything),
-    A(MenuAction::GoToLine),
-    A(MenuAction::GoToHeading),
+    Sub("menu-go-to", GO_TO_ITEMS),
     Sub("menu-bookmarks", BOOKMARK_ITEMS),
     Sep,
-    A(MenuAction::ToggleComment),
     A(MenuAction::CompleteWord),
-    Sub("menu-markdown", MARKDOWN_ITEMS),
     Sub("menu-lines", LINE_ITEMS),
-    Sub("menu-cursors", CURSOR_ITEMS),
-    Sub("menu-spelling", SPELLING_ITEMS),
+    Sub("menu-markdown", MARKDOWN_ITEMS),
 ];
 
 /// How a check item shows its state.
@@ -1159,13 +1162,16 @@ fn draw_items(
                     &text,
                     column.then_some(false),
                 ));
-                let (r, _) = button.ui(ui, |ui| {
+                let (r, open) = button.ui(ui, |ui| {
                     ui.set_min_width(200.0);
                     draw_items(ui, sub, label, state, keymap, chosen);
                 });
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &text));
+                // Screen readers hear whether the submenu is open (#471).
+                let expanded = open.is_some();
                 ui.ctx().accesskit_node_builder(r.id, |n| {
                     n.set_has_popup(egui::accesskit::HasPopup::Menu);
+                    n.set_expanded(expanded);
                 });
             }
             A(action) => {
@@ -1900,11 +1906,10 @@ mod tests {
         assert!(depth <= 1, "submenu inside a submenu");
         let entries = items.iter().filter(|i| !matches!(i, Item::Sep)).count();
         // Top level at most 20 (File with Settings, Updates and Quit),
-        // submenus at most 10. Edit has 21 since Complete Word (#465, its
-        // G1 review: next to Toggle Line Comment, not a submenu of one)
-        // until it is regrouped (#473); no other menu may grow past 20.
+        // submenus at most 10; Edit at most 17 (#471): the next addition
+        // goes back to design review.
         let max = match (depth, menu) {
-            (0, "menu-edit") => 21,
+            (0, "menu-edit") => 17,
             (0, _) => 20,
             _ => 10,
         };
@@ -2034,16 +2039,28 @@ mod tests {
         }
     }
 
-    /// Edit › Complete Word (#465): after Toggle Line Comment, real Ctrl+Space
-    /// by default on every platform, Ctrl+Enter in the Notepad++ preset
-    /// (its Word Completion), and Notepad++'s own shortcut imports.
+    /// Edit › Complete Word (#465, placed by #471): at the top level
+    /// directly before Lines ▸, which holds Toggle Line Comment; real
+    /// Ctrl+Space by default on every platform, Ctrl+Enter in the
+    /// Notepad++ preset (its Word Completion), and Notepad++'s own
+    /// shortcut imports.
     #[test]
-    fn complete_word_sits_after_toggle_comment_with_ctrl_space() {
+    fn complete_word_sits_before_lines_with_ctrl_space() {
         let at = EDIT_ITEMS
             .iter()
-            .position(|i| matches!(i, A(MenuAction::ToggleComment)))
+            .position(|i| matches!(i, A(MenuAction::CompleteWord)))
             .unwrap();
-        assert!(matches!(EDIT_ITEMS[at + 1], A(MenuAction::CompleteWord)));
+        assert!(matches!(EDIT_ITEMS[at + 1], Sub("menu-lines", _)));
+        assert!(
+            !EDIT_ITEMS
+                .iter()
+                .any(|i| matches!(i, A(MenuAction::ToggleComment)))
+        );
+        let at = LINE_ITEMS
+            .iter()
+            .position(|i| matches!(i, A(MenuAction::OutdentLines)))
+            .unwrap();
+        assert!(matches!(LINE_ITEMS[at + 1], A(MenuAction::ToggleComment)));
         let s = MenuAction::CompleteWord
             .shortcut(&Keymap::default())
             .unwrap();
@@ -2073,6 +2090,8 @@ mod in_window_tests {
         ctx: egui::Context,
         time: f64,
         keymap: Keymap,
+        /// Real en-US labels instead of the message ids.
+        en: Option<text3_i18n::Localizer>,
     }
 
     fn state(a: MenuAction) -> ItemState {
@@ -2091,6 +2110,14 @@ mod in_window_tests {
                 ctx,
                 time: 0.0,
                 keymap: Keymap::default(),
+                en: None,
+            }
+        }
+
+        fn english() -> Self {
+            Self {
+                en: Some(text3_i18n::Localizer::new(&["en-US"]).unwrap()),
+                ..Self::new()
             }
         }
 
@@ -2106,8 +2133,12 @@ mod in_window_tests {
                 ..Default::default()
             };
             let keymap = &self.keymap;
+            let en = &self.en;
             let mut out = self.ctx.run_ui(input, |ui| {
-                let label = |id: &str| id.to_owned();
+                let label = |id: &str| match en {
+                    Some(l) => l.get(id),
+                    None => id.to_owned(),
+                };
                 in_window(ui, &label, &state, keymap);
             });
             out.textures_delta.clear();
@@ -2189,6 +2220,26 @@ mod in_window_tests {
                 .any(|(_, n)| n.label().is_some_and(|l| l.ends_with("view-unfold-all"))),
             "the submenu closed on the way to it"
         );
+    }
+
+    /// Edit › Go To (#471): a submenu that opens on hover, exposes its
+    /// expanded state and holds Go to Line… by its English name.
+    #[test]
+    fn edit_go_to_submenu_holds_go_to_line() {
+        let mut bar = Bar::english();
+        let nodes = bar.frame(Vec::new());
+        let nodes = bar.click(center(find(&nodes, "Edit")));
+        let go_to = find(&nodes, "Go To");
+        assert_eq!(go_to.has_popup(), Some(HasPopup::Menu));
+        assert_eq!(go_to.is_expanded(), Some(false), "closed at first");
+        let title = go_to.bounds().unwrap();
+        let at = Pos2::new(title.x1 as f32 - 4.0, ((title.y0 + title.y1) / 2.0) as f32);
+        bar.frame(vec![Event::PointerMoved(at)]);
+        let nodes = bar.frame(Vec::new());
+        let line = find(&nodes, "Go to Line…");
+        assert_eq!(line.role(), Role::MenuItem);
+        assert_eq!(find(&nodes, "Go To").is_expanded(), Some(true));
+        find(&nodes, "Next Spelling Error");
     }
 }
 
