@@ -112,3 +112,62 @@ build 26300, arm64, 1024×768 at 100 %).
 
 Not checked: x64 package, a Store-signed package with the real Partner
 Center identity, drag and drop onto the window, printing.
+
+### Microsoft Store screenshots (#408)
+
+`scripts/screenshots/shoot.py` drives macOS only; the Store images come
+from the Windows 11 VM instead, with the same sample documents. Eight
+scenes, 1920×1080 PNG, display scaling 100 %, window maximised, nothing
+edited afterwards: `1-editor`, `2-markdown` (split view with a Mermaid
+flowchart), `3-find` (find and replace, regular expression on),
+`4-csv`, `5-split` (two Rust files, light theme), `6-log` (log viewer
+filtered to ERROR), `7-compare` (`text3 --diff` of two drafts of the
+release notes) and `8-contrast` (high-contrast theme).
+
+1. Build: the `text3-msix-arm64` artifact of the Package run on main
+   for the release (or the release asset); check its SHA-256 against the
+   `.sha256` file on the Mac and again in the VM (`Get-FileHash`). Copy
+   the `.msix` in as `pkg.zip` and `Expand-Archive` it: the screenshots
+   use the store build's `text3.exe` from the package, started directly
+   with a scratch config (`TEXT3_CONFIG_DIR`, `TEXT3_RECOVERY_DIR`), so
+   no test certificate or install is needed.
+2. Display: the VM starts at 1024×768. Set 1920×1080 in the desktop
+   session (Settings › System › Display, or `ChangeDisplaySettings` from
+   a scheduled task); `EnumDisplaySettings` lists it with UTM's VirtIO
+   GPU driver. Check that scaling is 100 % (96 DPI).
+3. Scenes, on the Mac:
+
+   ```sh
+   python3 scripts/screenshots/windows-scenes.py /tmp/shots 'C:\Users\text3\Documents\text3-shots'
+   ```
+
+   copy `/tmp/shots` to that folder (a tarball and `tar xzf` in the VM
+   keeps the empty recovery folders) and `shoot-windows.ps1` next to it.
+4. Shoot, as a scheduled task in the desktop session (keys and window
+   capture do not work over SSH):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File shoot-windows.ps1 -Exe ...\app\text3.exe `
+       -Root C:\Users\text3\Documents\text3-shots [-Scene 4-csv]
+   ```
+
+   Output: `<Root>\out\<scene>.png`. The script maximises the window with
+   the taskbar on auto-hide (restored afterwards) and captures the window
+   itself with `PrintWindow`, not the screen: the unactivated VM draws an
+   "Activate Windows" notice over the screen, which a screen copy would
+   include. `PrintWindow` sometimes returns a black image on this VM,
+   mostly after the first capture in a process: the script runs each
+   scene in a PowerShell process of its own, retries a blank capture and
+   then the scene (up to four times), and never saves a black image. A
+   scene that still fails is named at the end ("failed: …"); run it again
+   with `-Scene`. Delete the task afterwards
+   (`schtasks /delete /tn <name> /f`) and set the display back if wanted.
+   The split scene gives the second pane focus once (F6, Shift+F6): a
+   restored split highlights only the focused pane until then.
+5. Look at every image: right scene, 1920×1080, no personal data, no
+   previous product name (D32), no dialogs or tool tips.
+
+The en-US set is kept in `store/msstore/en-US/screenshots/` (like
+`store/mas/en-US/`). First taken 2026-12-03 from v0.2.4
+(`text3-0.2.4-windows-aarch64.msix`, Package run 47044982417, SHA-256
+`e9e70742…24167`) on Windows 11 26H2 arm64 in UTM.

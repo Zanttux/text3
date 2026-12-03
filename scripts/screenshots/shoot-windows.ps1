@@ -1,0 +1,239 @@
+# Microsoft Store screenshots from a real Windows build (#408).
+#
+# Run in the Windows desktop session (a scheduled task when started over
+# SSH; docs/TESTING.md, "Microsoft Store screenshots"), after
+# windows-scenes.py has written the scenes to -Root:
+#
+#   powershell -ExecutionPolicy Bypass -File shoot-windows.ps1 `
+#       -Exe C:\path\to\text3.exe -Root C:\Users\text3\shots [-Scene 3-find,6-log]
+#
+# The screen must be 1920x1080 at 100 % scaling. Each scene starts
+# text3.exe with the scene's own config and recovery folder (never the
+# user's), maximises the window with the taskbar set to auto-hide, and
+# saves the window as -Root\out\<scene>.png. The taskbar setting is
+# restored at the end.
+
+param(
+    [Parameter(Mandatory = $true)][string]$Exe,
+    [Parameter(Mandatory = $true)][string]$Root,
+    [string[]]$Scene = @(),
+    [string]$Locale = "en-US"
+)
+
+$ErrorActionPreference = "Stop"
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class W {
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int l, t, r, b; }
+  [StructLayout(LayoutKind.Sequential)] public struct APPBARDATA {
+    public int cbSize; public IntPtr hWnd; public uint msg; public uint edge; public RECT rc; public IntPtr lParam; }
+  [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint m, ref APPBARDATA d);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c);
+  [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr r, IntPtr g, uint f);
+  [DllImport("user32.dll")] static extern IntPtr FindWindow(string c, string n);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
+  [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
+  static APPBARDATA Bar() { var d = new APPBARDATA(); d.cbSize = Marshal.SizeOf(d); d.hWnd = FindWindow("Shell_TrayWnd", null); return d; }
+  public static int TaskbarState() { var d = Bar(); return (int)SHAppBarMessage(4, ref d); }
+  public static void SetTaskbarState(int s) { var d = Bar(); d.lParam = (IntPtr)s; SHAppBarMessage(10, ref d); }
+  // The window as it draws itself (PrintWindow, full content), cut to its
+  // visible frame: no desktop overlay such as an activation notice.
+  public static System.Drawing.Bitmap Capture(IntPtr h) {
+    RECT w, v; GetWindowRect(h, out w); DwmGetWindowAttribute(h, 9, out v, 16);
+    var all = new System.Drawing.Bitmap(w.r - w.l, w.b - w.t);
+    using (var g = System.Drawing.Graphics.FromImage(all)) { var dc = g.GetHdc(); PrintWindow(h, dc, 2); g.ReleaseHdc(dc); }
+    var vis = all.Clone(new System.Drawing.Rectangle(v.l - w.l, v.t - w.t, v.r - v.l, v.b - v.t), all.PixelFormat);
+    all.Dispose(); return vis;
+  }
+  public static void Front(IntPtr h) { keybd_event(0x12, 0, 0, UIntPtr.Zero); keybd_event(0x12, 0, 2, UIntPtr.Zero); SetForegroundWindow(h); }
+  // egui needs the pointer move, the press and the release in separate frames.
+  public static void Click(int x, int y) {
+    SetCursorPos(x, y); System.Threading.Thread.Sleep(300);
+    mouse_event(2, 0, 0, 0, UIntPtr.Zero); System.Threading.Thread.Sleep(150);
+    mouse_event(4, 0, 0, 0, UIntPtr.Zero); }
+}
+"@ -ReferencedAssemblies System.Drawing
+
+$screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+if ($screen.Width -ne 1920 -or $screen.Height -ne 1080) {
+    throw "screen is $($screen.Width)x$($screen.Height); set 1920x1080 first"
+}
+$samples = Join-Path $Root "samples"
+$out = Join-Path $Root "out"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+$script:proc = $null
+$script:hwnd = [IntPtr]::Zero
+
+function Front { [W]::Front($script:hwnd); Start-Sleep -Milliseconds 300 }
+
+# Keys go to Text3 only: refuse when another window is in front.
+function Keys([string]$k, [int]$ms = 500) {
+    Front
+    if ([W]::GetForegroundWindow() -ne $script:hwnd) { throw "Text3 is not in front; not typing" }
+    [System.Windows.Forms.SendKeys]::SendWait($k)
+    Start-Sleep -Milliseconds $ms
+}
+
+# Click a control by its accessible name (egui's AccessKit tree), or at
+# its place in the maximised 1920x1080 window when the tree does not
+# answer in time (it is built on the first request, now and then late).
+function ClickNamed([string]$name, [int]$x, [int]$y) {
+    $root = [System.Windows.Automation.AutomationElement]::FromHandle($script:hwnd)
+    $cond = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::NameProperty, $name)
+    # The accessibility tree is built on the first request: ask again.
+    for ($i = 0; $i -lt 6; $i++) {
+        $el = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $cond)
+        if ($el) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($el) {
+        $r = $el.Current.BoundingRectangle
+        $x = [int]($r.X + $r.Width / 2); $y = [int]($r.Y + $r.Height / 2)
+    }
+    [W]::Click($x, $y)
+    Start-Sleep -Milliseconds 400
+}
+
+function Start-Text3([string]$name, [string[]]$arguments) {
+    $run = Join-Path $Root "run\$name"
+    if (Test-Path $run) { Remove-Item -Recurse -Force $run }
+    Copy-Item -Recurse (Join-Path $Root "scenes\$name") $run
+    $env:TEXT3_CONFIG_DIR = Join-Path $run "config"
+    $env:TEXT3_RECOVERY_DIR = Join-Path $run "state\recovery"
+    $env:TEXT3_LOCALE = $Locale
+    $p = @{ FilePath = $Exe; PassThru = $true }
+    if ($arguments) { $p.ArgumentList = $arguments }
+    $script:proc = Start-Process @p
+    for ($i = 0; $i -lt 100 -and $script:proc.MainWindowHandle -eq [IntPtr]::Zero; $i++) {
+        Start-Sleep -Milliseconds 100; $script:proc.Refresh()
+    }
+    $script:hwnd = $script:proc.MainWindowHandle
+    if ($script:hwnd -eq [IntPtr]::Zero) { throw "$name`: no window" }
+    Start-Sleep -Seconds 2
+    for ($i = 0; $i -lt 10 -and -not [W]::IsZoomed($script:hwnd); $i++) {
+        [W]::ShowWindow($script:hwnd, 3) | Out-Null  # SW_MAXIMIZE
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not [W]::IsZoomed($script:hwnd)) { throw "$name`: window not maximised" }
+    Front
+    [W]::SetCursorPos(1000, 700) | Out-Null       # in the text, away from tool tips
+    Start-Sleep -Seconds 1
+    # The restored caret was scrolled into view for the first window size;
+    # Left then Right leaves it in place and scrolls it into view again.
+    Keys "{LEFT}" 200
+    Keys "{RIGHT}" 200
+}
+
+function Shoot([string]$name) {
+    [W]::SetCursorPos(1000, 700) | Out-Null
+    Start-Sleep -Seconds 1
+    # PrintWindow now and then returns an all-black image; take it again.
+    for ($i = 0; $i -lt 10; $i++) {
+        $bmp = [W]::Capture($script:hwnd)
+        $seen = @{}
+        foreach ($x in 100, 500, 960, 1400, 1800) { foreach ($y in 20, 300, 600, 1060) { $seen[$bmp.GetPixel($x, $y).ToArgb()] = 1 } }
+        if ($seen.Count -gt 1) { break }
+        $bmp.Dispose(); $bmp = $null
+        [W]::RedrawWindow($script:hwnd, [IntPtr]::Zero, [IntPtr]::Zero, 0x85) | Out-Null  # INVALIDATE|ERASE|UPDATENOW
+        [W]::SetCursorPos(1000 + $i, 700) | Out-Null; Start-Sleep -Seconds 1
+    }
+    if (-not $bmp) { throw "$name`: the window capture stays blank" }
+    if ($bmp.Width -ne 1920 -or $bmp.Height -ne 1080) {
+        throw "$name`: window is $($bmp.Width)x$($bmp.Height), want 1920x1080"
+    }
+    $file = Join-Path $out "$name.png"
+    if ($env:TEXT3_SHOT_DEBUG) {
+        $scr = New-Object System.Drawing.Bitmap 1920, 1080
+        $g = [System.Drawing.Graphics]::FromImage($scr); $g.CopyFromScreen(0, 0, 0, 0, $scr.Size); $g.Dispose()
+        $scr.Save((Join-Path $out "$name-screen.png"), [System.Drawing.Imaging.ImageFormat]::Png); $scr.Dispose()
+    }
+    $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    Write-Output "$name`: $file"
+}
+
+function Stop-Text3 {
+    if ($script:proc -and -not $script:proc.HasExited) {
+        $script:proc.CloseMainWindow() | Out-Null
+        if (-not $script:proc.WaitForExit(5000)) { $script:proc.Kill() }
+    }
+}
+
+$scenes = [ordered]@{
+    "1-editor"   = @{}
+    "2-markdown" = @{ act = { Keys "^+v" 1500 } }
+    "3-find"     = @{ act = {
+            Keys "^h"
+            Keys "selection\w*"
+            ClickNamed "Regular expression" 523 98
+            ClickNamed "Replace with" 217 127
+            Keys "range"
+        } }
+    "4-csv"      = @{ act = { Keys "^+p"; Keys "Structured View"; Keys "{ENTER}" 1000 } }
+    # A restored split highlights only the focused pane until the other
+    # one has had focus once: visit it and come back.
+    "5-split"    = @{ act = { Keys "{F6}" 800; Keys "+{F6}" 800 } }
+    "6-log"      = @{ act = {
+            Keys "^+p"; Keys "Open in Log Viewer"; Keys "{ENTER}" 1500
+            [System.Windows.Forms.SendKeys]::SendWait((Join-Path $samples "server.log"))
+            Start-Sleep -Milliseconds 500
+            [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
+            Start-Sleep -Seconds 2
+            Keys "^f"; Keys "ERROR" 1000
+        } }
+    "7-compare"  = @{ args = @("--diff", (Join-Path $samples "release-notes.md"),
+            (Join-Path $samples "release-notes-draft.md")) }
+    "8-contrast" = @{}
+}
+$Scene = @($Scene | ForEach-Object { $_ -split ',' } | Where-Object { $_ })  # -File passes "a,b" as one string
+if (-not $Scene) { $Scene = @($scenes.Keys) }
+# After the first capture in a process, PrintWindow tends to return black
+# images on this VM: give each scene a process of its own, with retries.
+if ($Scene.Count -gt 1) {
+    $ErrorActionPreference = "Continue"  # a failed try writes to stderr
+    $failed = @()
+    foreach ($name in $Scene) {
+        for ($try = 1; $try -le 4; $try++) {
+            & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
+                -Exe $Exe -Root $Root -Scene $name -Locale $Locale
+            if ($LASTEXITCODE -eq 0) { break }
+        }
+        if ($LASTEXITCODE -ne 0) { $failed += $name }
+    }
+    if ($failed) { throw "failed: $($failed -join ', ')" }
+    return
+}
+
+# A window that covers the whole screen alone is shown by direct flip, not
+# composed, and PrintWindow then returns black. A nearly transparent 1x1
+# window on top keeps composition on; it is not part of the capture.
+$keep = New-Object System.Windows.Forms.Form
+$keep.FormBorderStyle = "None"; $keep.ShowInTaskbar = $false; $keep.TopMost = $true
+$keep.StartPosition = "Manual"; $keep.Location = New-Object System.Drawing.Point(0, 540)
+$keep.Size = New-Object System.Drawing.Size(1, 1); $keep.MinimumSize = $keep.Size; $keep.Opacity = 0.01
+$keep.Show(); [System.Windows.Forms.Application]::DoEvents()
+
+$taskbar = [W]::TaskbarState()
+[W]::SetTaskbarState(1)  # ABS_AUTOHIDE: the maximised window fills the screen
+try {
+    foreach ($name in $Scene) {
+        $s = $scenes[$name]
+        if (-not $s) { throw "unknown scene $name; scenes: $($scenes.Keys -join ', ')" }
+        try {
+            Start-Text3 $name $s.args
+            if ($s.act) { & $s.act }
+            Start-Sleep -Seconds 1
+            Shoot $name
+        } finally { Stop-Text3 }
+    }
+} finally { [W]::SetTaskbarState($taskbar); $keep.Close() }
