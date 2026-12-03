@@ -210,6 +210,37 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 windows-latest moved and typed. The driver now marks its frames
 focused.
 
+## Markdown preview frame, headless (2026-12-03, #387)
+What a frame with a Markdown tab in Split costs, on the generated
+Markdown of `scripts/measure-startup.py`'s `1mb.md` at four sizes (2 MiB
+less 4 KiB, so typing stays under `MAX_PREVIEW_BYTES`). main = 31131e0;
+branch = the preview laying out only the blocks in view.
+
+Headless, Apple M5, release: `cargo test -p text3-app --release --bin
+text3 preview_frame_times -- --ignored --nocapture`
+(crates/text3-app/src/shell/preview_bench.rs): the whole window's `ui`
+and tessellation, 1200 × 800 pt at 2 px per point, Split picked so every
+size shows the preview; 60 frames each, p50 (p95):
+
+| Frame | 64 KiB main → branch | 256 KiB | 1 MiB | 2 MiB |
+|---|---|---|---|---|
+| Pointer move | 3.01 → 0.14 ms | 17.70 → 0.13 ms | 79.49 → 0.35 ms | 165.02 → 0.45 ms |
+| Wheel scroll | 3.00 (3.04) → 0.15 (0.28) ms | 17.79 (18.88) → 0.13 (0.28) ms | 79.65 (84.19) → 0.30 (0.66) ms | 165.17 (169.05) → 0.31 (0.76) ms |
+| Typing a character | 5.04 → 1.99 ms | 27.48 → 7.47 ms | 109.92 → 29.00 ms | 223.05 → 58.84 ms |
+| First preview frame | 42.8 → 26.9 ms | 77.2 → 18.0 ms | 285.7 → 28.1 ms | 582.4 → 56.0 ms |
+
+Reading: idle and scroll frames no longer depend on the document's size.
+The first preview frame is the parse plus the blocks in view; the blocks
+below are then measured 3 ms a frame (paced frames, so 0.7 s at 1 MiB and
+2.2 s at 2 MiB until idle). Typing still parses the whole document again
+after each edit, which is most of what remains (about 20 ms at 1 MiB).
+
+`scripts/measure-startup.py --runs 10 --big-runs 3` against main
+(alternating launches, medians): launch to first frame unchanged within
+noise in every case (md-warm 132.2 → 132.9 ms, empty-warm 121.9 → 120.0
+ms); idle RSS of the 16 KiB Markdown file in Split 124.7 → 121.9 MiB,
+others within 0.5 MiB.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

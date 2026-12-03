@@ -42,9 +42,11 @@ impl Default for ImageCache {
 }
 
 impl ImageCache {
-    /// Turn finished decodes into textures.
-    pub fn poll(&mut self, ctx: &egui::Context) {
+    /// Turn finished decodes into textures; whether any finished.
+    pub fn poll(&mut self, ctx: &egui::Context) -> bool {
+        let mut any = false;
         for (key, result) in self.rx.try_iter() {
+            any = true;
             let view = match result {
                 Ok(img) => {
                     let size = [img.width as usize, img.height as usize];
@@ -58,6 +60,7 @@ impl ImageCache {
             };
             self.map.insert(key, view);
         }
+        any
     }
 
     /// The view for a local file, starting a decode if needed. The cache is

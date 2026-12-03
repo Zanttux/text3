@@ -55,8 +55,12 @@ const MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
 pub struct Layout {
     /// What heights depend on besides the block (see `layout_key`).
     key: u64,
-    /// The blocks `hashes` and `known` describe.
-    blocks: Option<Arc<Vec<Block>>>,
+    /// The blocks `hashes` and `known` describe (weak: an old parse is
+    /// not kept alive by a pane that no longer shows it).
+    blocks: std::sync::Weak<Vec<Block>>,
+    /// Blocks that show images, measured again when images load or are
+    /// allowed.
+    images: Vec<usize>,
     /// Content hash of each block.
     hashes: Vec<u64>,
     /// Height of a block by content hash, laid out at `key`.
@@ -93,10 +97,18 @@ impl Layout {
             self.next = 0;
             self.dirty = true;
         }
-        if self.blocks.as_ref().is_some_and(|b| Arc::ptr_eq(b, blocks)) {
+        if std::sync::Weak::ptr_eq(&self.blocks, &Arc::downgrade(blocks)) {
             return;
         }
         self.hashes = blocks.iter().map(block_hash).collect();
+        self.images = (0..blocks.len())
+            .filter(|&i| {
+                any_block(
+                    &blocks[i],
+                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
+                )
+            })
+            .collect();
         let present: std::collections::HashSet<u64> = self.hashes.iter().copied().collect();
         self.heights.retain(|h, _| present.contains(h));
         self.stale.retain(|h, _| present.contains(h));
@@ -107,7 +119,7 @@ impl Layout {
             .collect();
         self.unsettled.clear();
         self.focus = None;
-        self.blocks = Some(blocks.clone());
+        self.blocks = Arc::downgrade(blocks);
         self.next = 0;
         self.dirty = true;
     }
@@ -132,8 +144,28 @@ impl Layout {
             && let Some(&h) = self.heights.get(&self.hashes[i])
         {
             self.known[i] = Some(h);
+            self.dirty = true;
         }
         self.known[i]
+    }
+
+    /// Measure the blocks with images again: an image finished loading or
+    /// its folder was allowed, so they may have a new height.
+    pub fn forget_images(&mut self) {
+        for &i in &self.images {
+            if let Some(h) = self.hashes.get(i) {
+                self.heights.remove(h);
+                self.known[i] = None;
+                self.next = self.next.min(i);
+                self.dirty = true;
+            }
+        }
+    }
+
+    /// Block `i`'s height as last laid out (tests).
+    #[cfg(test)]
+    pub fn height(&self, i: usize) -> Option<f32> {
+        self.known.get(i).copied().flatten()
     }
 
     fn retop(&mut self, blocks: &[Block], size: f32, stride: f32) {
@@ -222,7 +254,30 @@ fn measure(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> (f32, bool
             .invisible(),
     );
     block(&mut child, b, &st, 0, &mut None);
+    if any_block(b, &|b| matches!(b.kind, BlockKind::Table { .. })) {
+        // A grid seen for the first time lays out a narrower sizing pass;
+        // the second layout uses the column widths it stored.
+        child = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(ui.scope_id().with(("md-measure", i)))
+                .max_rect(rect)
+                .layout(*ui.layout())
+                .invisible(),
+        );
+        block(&mut child, b, &st, 0, &mut None);
+    }
     (child.min_rect().height(), !loading.get())
+}
+
+/// Whether `b` or a block nested in it matches `f`.
+fn any_block(b: &Block, f: &dyn Fn(&Block) -> bool) -> bool {
+    f(b) || match &b.kind {
+        BlockKind::Quote(children) => children.iter().any(|c| any_block(c, f)),
+        BlockKind::List { items, .. } => items
+            .iter()
+            .any(|item| item.blocks.iter().any(|c| any_block(c, f))),
+        _ => false,
+    }
 }
 
 fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
@@ -295,6 +350,26 @@ pub fn show(
     // The blocks in view, one after another as before.
     let first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y);
     let mut event = None;
+    // The focused link's block, out of view, so it keeps focus; drawn in
+    // document order so Tab and Shift+Tab go on from it as before.
+    let focused = ui.ctx().memory(|m| m.focused());
+    layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
+    let out_of_view = |ui: &mut egui::Ui, f: usize, top: f32, event: &mut Option<Event>| {
+        let rect = egui::Rect::from_min_size(
+            origin + egui::vec2(0.0, top),
+            egui::vec2(width, f32::INFINITY),
+        );
+        let mut child = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(block_id(ui, f))
+                .max_rect(rect)
+                .layout(*ui.layout()),
+        );
+        block(&mut child, &blocks[f], st, 0, event);
+    };
+    if let Some((_, f)) = layout.focus.filter(|(_, f)| *f < first.min(n)) {
+        out_of_view(ui, f, layout.tops[f], &mut event);
+    }
     ui.add_space(layout.tops[first.min(n)]);
     let mut drawn = first..first;
     let mut rects = Vec::new();
@@ -325,22 +400,8 @@ pub fn show(
         ui.add_space(gap);
         drawn.end = i + 1;
     }
-    // The focused link's block, out of view, so it keeps focus.
-    let focused = ui.ctx().memory(|m| m.focused());
-    layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
     if let Some((_, f)) = layout.focus.filter(|(_, f)| !drawn.contains(f) && *f < n) {
-        let rect = egui::Rect::from_min_size(
-            origin + egui::vec2(0.0, layout.tops[f]),
-            egui::vec2(width, f32::INFINITY),
-        );
-        let mut child = ui.new_child(
-            egui::UiBuilder::new()
-                .scope_id(block_id(ui, f))
-                .max_rect(rect)
-                .layout(*ui.layout()),
-        );
-        block(&mut child, &blocks[f], st, 0, &mut event);
-        layout.laid_out += 1;
+        out_of_view(ui, f, layout.tops[f], &mut event);
     }
 
     // Images that were loading when their block was measured out of view.

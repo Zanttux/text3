@@ -5882,7 +5882,12 @@ impl Shell {
                 ImageSource::Blocked => ImageView::Note("image-blocked"),
             }
         };
-        self.images.borrow_mut().poll(&ctx);
+        if self.images.borrow_mut().poll(&ctx) {
+            // Image blocks change height once their image is in (#387).
+            self.md_layout
+                .values_mut()
+                .for_each(preview::Layout::forget_images);
+        }
         let format = |id: &str, args: &[(&str, FluentValue<'_>)]| tr(l10n, id, args);
         let style = preview::Style {
             p,
@@ -5960,9 +5965,17 @@ impl Shell {
         }
         match event {
             Some(preview::Event::LinkClicked(url)) => self.follow_link(&url),
-            Some(preview::Event::AllowImages(dir)) => self.allowed_image_dirs.push(dir),
+            Some(preview::Event::AllowImages(dir)) => self.allow_images(dir),
             None => {}
         }
+    }
+
+    /// Show the preview's images from `dir` (for this session).
+    fn allow_images(&mut self, dir: std::path::PathBuf) {
+        self.allowed_image_dirs.push(dir);
+        self.md_layout
+            .values_mut()
+            .for_each(preview::Layout::forget_images);
     }
 
     /// Act on a link clicked in the preview. Web links need confirmation;
@@ -9635,6 +9648,112 @@ mod page_key_tests {
         for w in tops.windows(2) {
             assert!(w[0] - w[1] > 200.0, "pages moved {tops:?}");
         }
+    }
+
+    /// Opens `text` as docs/a.md in a fresh shell under `dir`, caret on
+    /// the line of `## Heading {k}`, and draws the preview until settled.
+    fn deep_preview(dir: &Path, text: &str, k: usize) -> (Shell, egui::Context, f64) {
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let md = docs.join("a.md");
+        std::fs::write(&md, text).unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.open(&md);
+        let want = format!("## Heading {k}");
+        let line = text.lines().position(|l| l == want).unwrap();
+        shell.editor_mut().go_to(line, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        (shell, ctx, time)
+    }
+
+    /// Index of the first block of the preview matching `f`.
+    fn block_index(shell: &Shell, f: impl Fn(&text3_markdown::Block) -> bool) -> usize {
+        let id = shell.ws.active().id;
+        shell.md_cache[&id].1.iter().position(f).unwrap()
+    }
+
+    /// An image block above the view, measured while it showed the "allow"
+    /// note, is measured again once its folder is allowed and the image is
+    /// in, so scrolling up to it does not push the text down (#387).
+    #[test]
+    fn image_blocks_out_of_view_are_measured_again_when_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pics = dir.path().join("pics");
+        std::fs::create_dir_all(&pics).unwrap();
+        image::RgbaImage::new(40, 300)
+            .save(pics.join("tall.png"))
+            .unwrap();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n![tall](../pics/tall.png)\n\n{}\n\n",
+                    "word ".repeat(200)
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let pic = block_index(&shell, |b| {
+            matches!(&b.kind, text3_markdown::BlockKind::Paragraph(i)
+                if matches!(i.first(), Some(text3_markdown::Inline::Image { .. })))
+        });
+        let height = |s: &Shell| s.md_layout[&(id, 0)].height(pic).unwrap();
+        assert!(height(&shell) < 100.0, "note measured {}", height(&shell));
+        // The folder the "allow" note offers: the image's, canonical.
+        shell.allow_images(pics.canonicalize().unwrap());
+        let tall = (0..400).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            height(&shell) >= 300.0
+        });
+        assert!(tall, "image block still {} pt", height(&shell));
+    }
+
+    /// A table measured out of view has the height it is drawn with, so
+    /// scrolling up past it does not move the text below (#387).
+    #[test]
+    fn tables_out_of_view_are_measured_as_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows: String = (0..10)
+            .map(|r| format!("| c | row {r} another fairly long centred cell text |\n"))
+            .collect();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n| Name | Description |\n|---|:---:|\n\
+                     | a | a rather long sentence that is in this cell {k} |\n| b | short |\n{rows}\n"
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let table = block_index(&shell, |b| {
+            matches!(b.kind, text3_markdown::BlockKind::Table { .. })
+        });
+        let measured = shell.md_layout[&(id, 0)].height(table).unwrap();
+        // Back to the top: the table is drawn, which records its height.
+        shell.editor_mut().go_to(0, 0);
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let drawn = shell.md_layout[&(id, 0)].height(table).unwrap();
+        assert!(
+            (measured - drawn).abs() < 0.01,
+            "measured {measured}, drawn {drawn}"
+        );
     }
 
     /// Sections whose heights are far from any estimate: one-line
