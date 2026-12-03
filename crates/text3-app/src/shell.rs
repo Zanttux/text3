@@ -1729,7 +1729,9 @@ impl Shell {
             theme::title_bar_dark(ctx),
             ctx.options(|o| o.theme_preference) == egui::ThemePreference::System,
         );
-        if self.title_bar_dark == Some(want) && !self.caption_pending {
+        if self.title_bar_dark == Some(want)
+            && !(self.caption_pending && ctx.cumulative_frame_nr() > 0)
+        {
             return;
         }
         let Ok(handle) = frame.window_handle() else {
@@ -1750,7 +1752,8 @@ impl Shell {
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);
         }
-        if self.caption_pending {
+        // The caption repaints wait for the first frame to be presented.
+        if self.caption_pending && ctx.cumulative_frame_nr() > 0 {
             match text3_platform::repaint_caption(hwnd, std::time::Instant::now()) {
                 // Showing or restoring the window brings the next frame.
                 text3_platform::CaptionRepaint::Hidden => {}
@@ -8677,11 +8680,10 @@ impl eframe::App for Shell {
         }
         self.check_system_appearance(&ctx);
         self.apply_theme(&ctx);
-        // After the first frame: egui has set the window theme for it.
+        // From the first frame on: the title bar has the drawn theme before
+        // the window is shown (egui does not set it on Windows, #365).
         #[cfg(windows)]
-        if ctx.cumulative_frame_nr() > 0 {
-            self.keep_title_bar(&ctx, _frame);
-        }
+        self.keep_title_bar(&ctx, _frame);
         // Last of all drawing: the keyboard focus ring (#438).
         theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);

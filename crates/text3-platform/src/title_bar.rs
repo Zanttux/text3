@@ -130,7 +130,16 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
         };
         if failed {
             WINDOW.store(0, Ordering::Release);
-            debug::note(hwnd as HWND, "hook failed");
+            // Not kept from now on, but at least set now.
+            let changed = ensure(hwnd as HWND);
+            debug::note(
+                hwnd as HWND,
+                if changed {
+                    "hook failed, title bar set"
+                } else {
+                    "hook failed, title bar already matched"
+                },
+            );
             return;
         }
         PREVIOUS.store(previous, Ordering::Release);
