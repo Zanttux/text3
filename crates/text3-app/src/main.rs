@@ -230,14 +230,28 @@ fn main() -> eframe::Result {
     // The session puts the restored tabs back in order. Its files reopen
     // only with session restore on; tabs kept by hot exit come back anyway
     // (their text is in the recovery folder), so the session still orders
-    // them and restores their selection.
+    // them and restores their selection. Its window lines are used on
+    // every start, also with files named or session restore off (#421).
+    let session = if text3_app::migrate::var_os("NO_SESSION").is_none() {
+        session_file.as_deref().and_then(Session::load)
+    } else {
+        None
+    };
     let mut split = None;
     if paths.is_empty()
-        && text3_app::migrate::var_os("NO_SESSION").is_none()
-        && let Some(session) = session_file.as_deref().and_then(Session::load)
+        && let Some(session) = &session
     {
-        split = workspace.restore_session(&session, settings.restore_session);
+        split = workspace.restore_session(session, settings.restore_session);
     }
+    // Windows and macOS put the window back in its place; on Linux the
+    // window manager places it (Wayland cannot be told where).
+    let saved_window = session.and_then(|s| s.window);
+    let others = workspace.other_instances();
+    let start = text3_app::screenfit::start(
+        saved_window,
+        others,
+        cfg!(any(windows, target_os = "macos")),
+    );
 
     // Before the event loop starts, so a file opened from Finder at launch
     // is not missed; the app wakes up itself once it is running.
@@ -246,14 +260,23 @@ fn main() -> eframe::Result {
 
     // Where a Windows OpenGL fallback is remembered (see below).
     let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
+    let mut viewport = eframe::egui::ViewportBuilder::default()
+        .with_title("Text³")
+        .with_app_id("text3")
+        .with_inner_size(start.inner_size)
+        .with_min_inner_size(text3_app::screenfit::MIN_INNER)
+        .with_icon(app_icon());
+    // In the builder, so the window does not jump on its first frame; a
+    // maximized window gets its normal frame too, to return to.
+    if let Some(pos) = start.outer_pos {
+        viewport = viewport.with_position(pos);
+    }
+    if start.maximized {
+        viewport = viewport.with_maximized(true);
+    }
     let options = eframe::NativeOptions {
         renderer: renderer(renderer_file.as_deref()),
-        viewport: eframe::egui::ViewportBuilder::default()
-            .with_title("Text³")
-            .with_app_id("text3")
-            .with_inner_size([960.0, 680.0])
-            .with_min_inner_size([360.0, 240.0])
-            .with_icon(app_icon()),
+        viewport,
         // Installed below with the interface language (#185).
         system_font_fallback: false,
         // One frame queued instead of eframe's two: a key press reaches the
@@ -298,6 +321,9 @@ fn main() -> eframe::Result {
             shell.set_history(history);
             shell.set_owner_lock(owner_lock);
             shell.set_split(split);
+            // A restored window keeps its place while its title bar is on
+            // a screen; a shifted one (another instance) is kept inside.
+            shell.set_window_start(saved_window.map(|_| start), others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
             shell.start_editor_font(&cc.egui_ctx);
