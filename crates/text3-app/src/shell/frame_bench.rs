@@ -437,6 +437,51 @@ fn typing_with_word_list_frame_times() {
     }
 }
 
+/// Knows every word but one.
+struct AllBut(&'static str);
+impl text3_app::spell::Engine for AllBut {
+    fn check(&mut self, w: &str) -> bool {
+        w != self.0
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// #498 review: a jump to the end of a long line (End, no scroll
+/// animation) draws parts the spell check has not read; the window asks
+/// for one more frame, which checks and underlines them without further
+/// input.
+#[test]
+fn a_jump_along_a_long_line_is_checked_without_more_input() {
+    let mut line = one_line(60_000);
+    line.truncate(line.find('\n').unwrap());
+    line.push_str("zzbad end\nlast line\n");
+    let settings = Settings {
+        word_wrap: false,
+        ..Settings::default()
+    };
+    let mut h = Harness::with_file("long.txt", &line, settings);
+    h.ctx
+        .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    h.shell.set_spell_engine("en_US", Box::new(AllBut("zzbad")));
+    h.settle();
+    let at = line.find("zzbad").unwrap();
+    let bad = at..at + 5;
+    assert!(!h.shell.spell_found().contains(&bad), "not in view yet");
+    let mut t = h.key(Key::End);
+    for _ in 0..10 {
+        if !t.repaint.is_zero() {
+            break;
+        }
+        t = h.frame(Vec::new());
+    }
+    assert!(
+        h.shell.spell_found().contains(&bad),
+        "checked after the jump"
+    );
+}
+
 /// One spell-checked line of 10 MB and of 100 MB (a .txt), unwrapped and
 /// wrapped: 30 pointer moves and 10 Page Downs each (#493; run with
 /// `--release --ignored --nocapture`).
@@ -479,6 +524,52 @@ fn long_spelled_line_frame_times() {
             let idle = h.frame(Vec::new());
             println!("{name}: next frame asked after {:?}", idle.repaint);
         }
+    }
+}
+
+/// Knows no word: every word is misspelled and kept.
+struct NoWords;
+impl text3_app::spell::Engine for NoWords {
+    fn check(&mut self, _w: &str) -> bool {
+        false
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The spelling results kept after moving through a 2.7 MB line of words
+/// no dictionary knows, wrapped (#498 review): 4000 rows down one at a
+/// time (Down arrow; the view scrolls a row each time once the caret is
+/// at the bottom), then 100 Page Downs, each followed by the frames the
+/// window asks for. Run with `--release --ignored --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_line_spell_cache_after_scrolling() {
+    let mut h = Harness::with_file("long.txt", &one_line(2_700_000), Settings::default());
+    h.ctx
+        .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    h.shell.set_spell_engine("en_US", Box::new(NoWords));
+    let mut frames = 0;
+    let t0 = Instant::now();
+    for (key, n) in [(Key::ArrowDown, 4000), (Key::PageDown, 100)] {
+        for _ in 0..n {
+            let mut t = h.key(key);
+            frames += 1;
+            for _ in 0..50 {
+                if !t.repaint.is_zero() {
+                    break;
+                }
+                t = h.frame(Vec::new());
+                frames += 1;
+            }
+        }
+        let (entries, ranges, bytes) = h.shell.spell_kept();
+        println!(
+            "after {n} x {key:?} ({frames} frames, {:.0} ms): {entries} results kept, {ranges} misspellings, about {} KiB",
+            t0.elapsed().as_secs_f64() * 1e3,
+            bytes / 1024
+        );
     }
 }
 

@@ -362,44 +362,56 @@ change the spell check copied the whole line and split it into words on
 every frame, ran out of its 4 ms engine time per frame before the last
 word, dropped what it had and asked for another frame, so the window
 drew frames for ever. Now lines longer than `LONG_LINE` (4096 chars) are
-read only around the parts drawn (the visible columns, or the wrapped
-rows in view); shorter lines exactly as before.
+checked in blocks of 1024 chars, only the blocks the drawn parts touch
+(the visible columns, or the wrapped rows in view), with results kept
+per block; shorter lines exactly as before.
 
 `cargo test -p text3-app --release --bin text3 long_spelled_line_frame_times
 pagedown_frame_times -- --ignored --nocapture`, Apple M5, the same bench
-built from main b147e47 and from this branch, alternating (long line: 3
-rounds; 10 MB of short lines: 5 rounds), per-frame p50 / p95, median run.
-Files: one line of different made-up words (none in the dictionary, so
-each is asked of macOS's checker once) and a short last line. *Idle
-after*: frames drawn after opening until the window stops asking for
-another (at most 10 s). Load average 3.3–21 (other builds on the
-machine).
+built from main b147e47 and from this branch. Main: 3 rounds alternating
+with the first version of this change (results per drawn part); branch
+(blocks): 3 runs. 10 MB of short lines: 5 rounds alternating. Per-frame
+p50 / p95, median run. Files: one line of different made-up words (none
+in the dictionary, so each is asked of macOS's checker once) and a short
+last line. *Idle after*: frames drawn after opening until the window
+stops asking for another (at most 10 s). Load average 3–21 (other builds
+on the machine).
 
 | Case | main | branch |
 |---|---|---|
-| 10 MB line, unwrapped: pointer move | 232 / 250 ms | 0.040 / 0.046 ms |
-| 10 MB line, unwrapped: Page Down | 464 / 475 ms | 0.081 / 0.144 ms |
-| 10 MB line, unwrapped: idle after | never (still asking after 10 s) | at once |
-| 10 MB line, wrapped: pointer move | 238 / 243 ms | 0.157 / 0.169 ms |
-| 10 MB line, wrapped: Page Down | 462 / 482 ms | 8.7 / 8.8 ms (see below) |
-| 10 MB line, wrapped: idle after | never | 24–25 frames, 0.25 s |
-| 100 MB line, unwrapped: pointer move | 2,254 / 3,354 ms | 0.039 / 0.046 ms |
-| 100 MB line, unwrapped: Page Down | 4,508 / 4,552 ms | 0.080 / 0.131 ms |
-| 100 MB line, wrapped\*: pointer move | 2,236 / 2,322 ms | 0.033 / 0.037 ms |
-| 100 MB line, wrapped\*: Page Down | 4,525 / 4,658 ms | 0.067 / 0.119 ms |
-| 100 MB line: idle after | never | at once |
+| 10 MB line, unwrapped: pointer move | 232 / 250 ms | 0.036 / 0.043 ms |
+| 10 MB line, unwrapped: Page Down | 464 / 475 ms | 0.073 / 0.149 ms |
+| 10 MB line, unwrapped: idle after | never (still asking after 10 s) | 2–3 frames |
+| 10 MB line, wrapped: pointer move | 238 / 243 ms | 0.138 / 0.158 ms |
+| 10 MB line, wrapped: Page Down | 462 / 482 ms | 8.9 / 9.0 ms (see below) |
+| 10 MB line, wrapped: idle after | never | 24–25 frames, 0.26 s |
+| 100 MB line, unwrapped: pointer move | 2,254 / 3,354 ms | 0.036 / 0.045 ms |
+| 100 MB line, unwrapped: Page Down | 4,508 / 4,552 ms | 0.069 / 0.132 ms |
+| 100 MB line, wrapped: pointer move | 2,236 / 2,322 ms | 0.073 / 0.080 ms |
+| 100 MB line, wrapped: Page Down | 4,525 / 4,658 ms | 0.148 / 0.245 ms |
+| 100 MB line: idle after | never | 2–3 frames |
 
-\* The 100 MB line is still being wrapped in the background during the
-run, so it is drawn unwrapped. Wrapped, a page of the line is about 600
-words the checker has not seen; they take the engine time of the next
-frames (4 ms per pass, two passes for a Page Down) until all are
-checked, as a page of new words does in any file, and then the window
-is idle.
+The extra frame or two before idle is the frame the window asks for
+when the parts drawn differ from those the spelling was checked for (a
+jump such as End then shows its underlines without further input).
+Wrapped, a page of the line is about 600 words the checker has not
+seen; they take the engine time of the next frames (4 ms per pass, two
+passes for a Page Down) until all are checked, as a page of new words
+does in any file, and then the window is idle.
+
+Results kept (`long_line_spell_cache_after_scrolling`: a wrapped 2.7 MB
+line of words no dictionary knows, 4000 rows down one at a time, each
+followed by the frames the window asks for): with results kept per drawn
+part (the first version of this change; scroll animation on) 3,839
+entries holding 3.27 million misspellings, about 51 MiB; per block
+(scroll animation off) 415 blocks, 88,000 misspellings, about 1.4 MiB,
+at most 512 blocks per tab (about the text of the 4096 ordinary lines
+kept).
 
 10 MB of short lines (the Page Down file above), branch against main,
-p50 / p95: Page Down `ui` 0.429 / 0.476 → 0.425 / 0.477 ms, pointer
-move 0.071 / 0.077 → 0.071 / 0.077 ms, typing 0.646 / 0.685 → 0.641 /
-0.680 ms: unchanged.
+p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
+move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
+0.750 ms: unchanged.
 
 ## Earlier informal observations
 Single runs, not baselines:

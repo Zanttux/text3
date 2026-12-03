@@ -20,7 +20,7 @@ use crate::view::{LONG_LINE, SpellAction, SpellMenu};
 /// Engine time per frame for the visible lines.
 const BUDGET: Duration = Duration::from_millis(4);
 /// Lines checked above and below the visible ones.
-const MARGIN: usize = 20;
+pub(super) const MARGIN: usize = 20;
 /// Lines whose misspellings are kept per tab.
 const LINES_KEPT: usize = 4096;
 
@@ -71,34 +71,36 @@ struct SpellLines {
     rev: Revision,
     markdown: bool,
     by_line: HashMap<usize, Vec<Range<usize>>>,
-    /// The same for the parts drawn of lines longer than `LONG_LINE`, by
-    /// the drawn chars.
+    /// The same for the blocks of lines longer than `LONG_LINE`, by the
+    /// line's first char and the block's number (`BLOCK`).
     by_part: HashMap<(usize, usize), Vec<Range<usize>>>,
 }
 
 /// What `spell_view` reads of one line: all of it, or on a line longer
-/// than [`LONG_LINE`] each part drawn (#493).
+/// than [`LONG_LINE`] the blocks of it that were drawn (#493).
 enum Unit {
     /// The line, starting at char `.0`: its text without the line break.
     Line(usize, String),
-    /// The chars `from..to` drawn of a long line whose content runs
-    /// `line_start..content_end`; read (`part_text`) only when its result
+    /// Block `k` of a long line whose content runs
+    /// `line_start..content_end`; read (`block_text`) only when its result
     /// is not kept.
-    Part {
-        from: usize,
-        to: usize,
+    Block {
+        k: usize,
         line_start: usize,
         content_end: usize,
     },
 }
 
-/// Chars read on either side of a drawn part of a long line, so that the
-/// words crossing its edges are read whole.
-const PART_PAD: usize = 64;
+/// Long lines are checked in blocks of this many chars from the line's
+/// start, each moved to whole whitespace-separated tokens (`block_text`).
+const BLOCK: usize = 1024;
+/// Blocks whose misspellings are kept per tab: about as much text as
+/// [`LINES_KEPT`] lines of ordinary length.
+const BLOCKS_KEPT: usize = LINES_KEPT / 8;
 
 /// The units of line `l`: the line, or for a line longer than
-/// [`LONG_LINE`] the parts of it in `long` (drawn). A long line nothing
-/// of which was drawn is not read.
+/// [`LONG_LINE`] each block that a part of it in `long` (drawn) touches,
+/// in order. A long line nothing of which was drawn is not read.
 fn line_units(rope: &ropey::Rope, l: usize, long: &[Range<usize>]) -> Vec<Unit> {
     let line_start = rope.line_to_char(l);
     let line = rope.line(l);
@@ -110,41 +112,71 @@ fn line_units(rope: &ropey::Rope, l: usize, long: &[Range<usize>]) -> Vec<Unit> 
         let text: String = line.chars().filter(|c| *c != '\n' && *c != '\r').collect();
         return vec![Unit::Line(line_start, text)];
     };
-    long.iter()
+    let blocks: std::collections::BTreeSet<usize> = long
+        .iter()
         .map(|p| (p.start.max(line_start), p.end.min(content_end)))
         .filter(|(from, to)| from < to)
-        .map(|(from, to)| Unit::Part {
-            from,
-            to,
+        .flat_map(|(from, to)| (from - line_start) / BLOCK..=(to - 1 - line_start) / BLOCK)
+        .collect();
+    blocks
+        .into_iter()
+        .map(|k| Unit::Block {
+            k,
             line_start,
             content_end,
         })
         .collect()
 }
 
-/// The text read for a part (start char, text): the drawn chars widened
-/// by [`PART_PAD`] and cut back to whole whitespace-separated tokens (a
-/// token cut in two could read as other words, or as a word instead of a
-/// path or address); `None` when no whole token is left.
-fn part_text(
+/// The first whitespace char in `a..b`.
+fn first_space(rope: &ropey::Rope, a: usize, b: usize) -> Option<usize> {
+    rope.chars_at(a)
+        .take(b - a)
+        .position(char::is_whitespace)
+        .map(|i| a + i)
+}
+
+/// The last whitespace char in `a..b`.
+fn last_space(rope: &ropey::Rope, a: usize, b: usize) -> Option<usize> {
+    let mut chars = rope.chars_at(b);
+    (a..b)
+        .rev()
+        .find(|_| chars.prev().is_some_and(char::is_whitespace))
+}
+
+/// The text of block `k` of a long line (start char, text): the chars
+/// `k * BLOCK` to `(k + 1) * BLOCK` from the line's start, beginning
+/// after the first whitespace in it (the token cut there belongs to the
+/// block before) and ending at the first whitespace in the next block, so
+/// that every token is read whole and by one block. A token longer than a
+/// block (minified or encoded data, not words) is not read; `None` when
+/// nothing is left.
+fn block_text(
     rope: &ropey::Rope,
-    (from, to): (usize, usize),
-    (line_start, content_end): (usize, usize),
+    k: usize,
+    line_start: usize,
+    content_end: usize,
 ) -> Option<(usize, String)> {
-    let a = from.saturating_sub(PART_PAD).max(line_start);
-    let b = (to + PART_PAD).min(content_end);
-    let chars: Vec<char> = rope.slice(a..b).chars().collect();
-    let lo = if a > line_start {
-        chars.iter().position(|c| c.is_whitespace())? + 1
+    let s0 = line_start + k * BLOCK;
+    if s0 >= content_end {
+        return None;
+    }
+    let e0 = (s0 + BLOCK).min(content_end);
+    let start = if k == 0 {
+        s0
     } else {
-        0
+        first_space(rope, s0, e0)? + 1
     };
-    let hi = if b < content_end {
-        chars.iter().rposition(|c| c.is_whitespace())?
+    let end = if e0 == content_end {
+        e0
     } else {
-        chars.len()
+        match first_space(rope, e0, (e0 + BLOCK).min(content_end)) {
+            Some(i) => i,
+            // The last token runs through the whole next block.
+            None => last_space(rope, start, e0).unwrap_or(start),
+        }
     };
-    (lo < hi).then(|| (a + lo, chars[lo..hi].iter().collect()))
+    (start < end).then(|| (start, rope.slice(start..end).to_string()))
 }
 
 impl std::fmt::Debug for SpellState {
@@ -403,12 +435,11 @@ impl Shell {
                 .into_iter()
                 .filter_map(|u| match u {
                     Unit::Line(start, text) => Some((start, text)),
-                    Unit::Part {
-                        from,
-                        to,
+                    Unit::Block {
+                        k,
                         line_start,
                         content_end,
-                    } => part_text(rope, (from, to), (line_start, content_end)),
+                    } => block_text(rope, k, line_start, content_end),
                 })
                 .collect();
             for (start, text) in texts {
@@ -509,6 +540,9 @@ impl Shell {
             marks.by_line.clear();
             marks.by_part.clear();
         }
+        if marks.by_part.len() >= BLOCKS_KEPT {
+            marks.by_part.clear();
+        }
         for l in from..to {
             if let Some(found) = marks.by_line.get(&l) {
                 out.extend(found.iter().cloned());
@@ -518,21 +552,20 @@ impl Shell {
             for unit in units {
                 let (key, start, text) = match unit {
                     Unit::Line(start, text) => (None, start, text),
-                    Unit::Part {
-                        from,
-                        to,
+                    Unit::Block {
+                        k,
                         line_start,
                         content_end,
                     } => {
-                        if let Some(found) = marks.by_part.get(&(from, to)) {
+                        if let Some(found) = marks.by_part.get(&(line_start, k)) {
                             out.extend(found.iter().cloned());
                             continue;
                         }
                         let rope = self.ws.tabs()[i].editor.document().rope();
-                        match part_text(rope, (from, to), (line_start, content_end)) {
-                            Some((start, text)) => (Some((from, to)), start, text),
+                        match block_text(rope, k, line_start, content_end) {
+                            Some((start, text)) => (Some((line_start, k)), start, text),
                             None => {
-                                marks.by_part.insert((from, to), Vec::new());
+                                marks.by_part.insert((line_start, k), Vec::new());
                                 continue;
                             }
                         }
@@ -778,6 +811,36 @@ impl Shell {
     pub(super) fn spell_lines_read(&self) -> usize {
         self.spell.lines_read
     }
+
+    /// Every misspelling kept, for every tab (tests).
+    pub(super) fn spell_found(&self) -> Vec<Range<usize>> {
+        self.spell
+            .lines
+            .iter()
+            .flat_map(|m| m.by_line.values().chain(m.by_part.values()))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
+    /// Results kept (entries, misspelled ranges, approximate bytes), for
+    /// every tab (tests and benches).
+    pub(super) fn spell_kept(&self) -> (usize, usize, usize) {
+        let (mut entries, mut ranges) = (0, 0);
+        for m in &self.spell.lines {
+            entries += m.by_line.len() + m.by_part.len();
+            ranges += m
+                .by_line
+                .values()
+                .chain(m.by_part.values())
+                .map(Vec::len)
+                .sum::<usize>();
+        }
+        // A key and a Vec header per entry (hash map overhead aside), and
+        // a char range per misspelling.
+        let bytes = entries * (16 + 24) + ranges * 16;
+        (entries, ranges, bytes)
+    }
 }
 
 #[cfg(test)]
@@ -842,6 +905,24 @@ mod tests {
         s.spell.engine.is_some() || s.spell.loading.is_some() || s.spell.failed.is_some()
     }
 
+    /// `spell_view_drawn` of lines 0..3 again until a call is complete (the
+    /// engine time per frame runs out sooner in debug builds).
+    fn settled(
+        s: &mut Shell,
+        ctx: &egui::Context,
+        id: TabId,
+        parts: &[Range<usize>],
+    ) -> (Vec<Range<usize>>, Option<SpellMenu>) {
+        for _ in 0..50 {
+            let read = s.spell_lines_read();
+            let out = s.spell_view_drawn(ctx, id, 0..3, parts);
+            if s.spell_lines_read() == read {
+                return out;
+            }
+        }
+        panic!("spelling not done in 50 calls");
+    }
+
     #[test]
     fn long_lines_are_checked_only_where_drawn() {
         // #493: a line longer than LONG_LINE is read only around its drawn
@@ -865,16 +946,93 @@ mod tests {
         // A part whose edge cuts "wrongg": the whole word counts.
         let w = at("wrongg");
         let part = w.start + 3..w.start + 200;
-        let (bad, _) = s.spell_view_drawn(&ctx, id, 0..3, &[part]);
+        let (bad, _) = settled(&mut s, &ctx, id, &[part]);
         assert_eq!(bad, vec![iz.clone(), w.clone()]);
         // The whole line drawn (wrapped rows): both.
         let all = l1..l1 + long.len();
-        let (bad, _) = s.spell_view_drawn(&ctx, id, 0..3, &[all]);
+        let (bad, _) = settled(&mut s, &ctx, id, &[all]);
         assert_eq!(bad, vec![iz, w, at("badd")]);
         // The parts' results are kept: drawing them again reads nothing.
         let read = s.spell_lines_read();
         let again = l1..l1 + long.len();
         s.spell_view_drawn(&ctx, id, 0..3, &[again]);
+        assert_eq!(s.spell_lines_read(), read);
+    }
+
+    #[test]
+    fn long_lines_with_other_scripts_and_crlf_are_checked_in_blocks() {
+        // Char offsets, not bytes: the words before are not ASCII; the
+        // line ends in CRLF; blocks meet inside words and the results stay
+        // whole words.
+        let mut long = String::new();
+        let mut n = 0;
+        while long.chars().count() < 6000 {
+            long.push_str(if n % 3 == 0 {
+                "this é is text "
+            } else {
+                "ändå is text "
+            });
+            n += 1;
+        }
+        let bad_at = long.chars().count();
+        long.push_str("wrongé ");
+        while long.chars().count() < 9000 {
+            long.push_str("this is text ");
+        }
+        let text = format!("this\r\n{long}\r\nmore");
+        let mut s = shell(&text);
+        s.set_spell_engine(
+            "en_US",
+            Box::new(Words(vec!["this", "is", "text", "more", "é"])),
+        );
+        let ctx = egui::Context::default();
+        let id = s.ws.active().id;
+        let l1 = "this\r\n".chars().count();
+        let whole = l1..l1 + long.chars().count();
+        let (bad, _) = settled(&mut s, &ctx, id, &[whole]);
+        let wrong = l1 + bad_at..l1 + bad_at + "wrongé".chars().count();
+        let andas: Vec<_> = bad.iter().filter(|r| r.end - r.start == 4).collect();
+        assert!(bad.contains(&wrong), "{bad:?}");
+        // Every "ändå" once, nothing else but "wrongé".
+        assert_eq!(andas.len() + 1, bad.len());
+        assert_eq!(andas.len(), (0..n).filter(|i| i % 3 != 0).count());
+        let rope = s.editor().document().rope().clone();
+        for r in &bad {
+            let w: String = rope.slice(r.clone()).into();
+            assert!(w == "ändå" || w == "wrongé", "{w:?} at {r:?}");
+        }
+        // A part starting inside "wrongé" finds the whole word.
+        let inside = wrong.start + 2..wrong.start + 3;
+        let (bad, _) = s.spell_view_drawn(&ctx, id, 0..3, &[inside]);
+        assert!(bad.contains(&wrong), "{bad:?}");
+    }
+
+    #[test]
+    fn a_long_line_keeps_a_bounded_number_of_results() {
+        // Scrolling a long line a char at a time draws a new part each
+        // frame; results are kept per block, not per part.
+        let long = "this is text ".repeat(800);
+        let text = format!("x\n{long}\nmore");
+        let mut s = shell(&text);
+        let ctx = egui::Context::default();
+        let id = s.ws.active().id;
+        for i in 0..3000 {
+            let a = 2 + i * 3;
+            let part = a..a + 400;
+            s.spell_view_drawn(&ctx, id, 0..3, &[part]);
+        }
+        let blocks = long.len().div_ceil(BLOCK);
+        let (entries, _, _) = s.spell_kept();
+        assert!(
+            entries <= 2 + blocks,
+            "{entries} results kept for {blocks} blocks"
+        );
+        // Once checked, every block's result is reused: drawing the whole
+        // line again reads nothing.
+        let whole = 2..2 + long.len();
+        settled(&mut s, &ctx, id, std::slice::from_ref(&whole));
+        let read = s.spell_lines_read();
+        s.spell_view_drawn(&ctx, id, 0..3, &[whole]);
         assert_eq!(s.spell_lines_read(), read);
     }
 
