@@ -1,0 +1,5 @@
+### Fixed
+- Windows: a second Text³ window opens 24 points down and right of the first at any display scale (at 150 % it moved only two thirds of that), and a window on a very wide multi-monitor desktop (three or more 5K or 6K monitors) comes back at its place instead of the default one.
+
+## Status
+- Window geometry follow-ups (#433, from the #432 review): `screenfit::start` no longer shifts; `Start::cascade(others, scale)` shifts by `CASCADE` × scale, rounded to whole pixels. macOS calls it with scale 1 before the window exists (points); Windows in the creation closure with `cc.egui_ctx.pixels_per_point()` (eframe sets it from the new window before the closure runs), so the shift is 24 points, not 24 physical pixels. `Saved::valid_in(pixels)`: Windows places (physical pixels) may lie in (−32000, 32767] (`MINIMIZED`, `MAX_SAVED_PIXELS`); sizes and non-Windows places keep `MAX_SAVED` 16384. Tests: `windows_cascade_is_24_points_in_the_windows_pixels`, `wide_windows_desktops_keep_their_place`, session decode of a 20000 px place (kept only on Windows). Not checked by hand on Windows; two monitors at different scales still untested by hand.
