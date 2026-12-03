@@ -2,7 +2,9 @@
 //! macOS: embed an Info.plist in the executable (`__TEXT,__info_plist`), so
 //! a binary run outside the app bundle (e.g. `cargo run`) still has the
 //! bundle name "Text³" in the menu bar instead of the file name. Inside
-//! Text³.app the bundle's own Info.plist applies.
+//! Text³.app the bundle's own Info.plist applies, but App Store validation
+//! also checks this embedded id against the code signature (ITMS-90334,
+//! #400), so store builds embed the store app's id.
 //! All platforms: record which published build this is (#295, D38).
 
 fn main() {
@@ -21,6 +23,13 @@ fn main() {
         return;
     }
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
+    // Developer ID builds keep the earlier versions' id (docs/COMPATIBILITY.md);
+    // the Mac App Store app has its own (docs/APP_STORE.md).
+    let bundle_id = if std::env::var_os("CARGO_FEATURE_STORE").is_some() {
+        "io.github.zanttux.text3"
+    } else {
+        "io.github.zanttux.sanain"
+    };
     let plist = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -28,8 +37,7 @@ fn main() {
 <dict>
   <key>CFBundleName</key><string>Text³</string>
   <key>CFBundleDisplayName</key><string>Text³</string>
-  <key>CFBundleIdentifier</key><string>io.github.zanttux.sanain</string>
-  <!-- Bundle id kept from earlier versions on purpose (docs/COMPATIBILITY.md). -->
+  <key>CFBundleIdentifier</key><string>{bundle_id}</string>
   <key>CFBundleShortVersionString</key><string>{version}</string>
   <key>CFBundleVersion</key><string>{version}</string>
   <key>NSHighResolutionCapable</key><true/>

@@ -29,6 +29,11 @@ cp "$TEXT3_MAS_PROFILE" "$app/Contents/embedded.provisionprofile"
 # the Developer ID download keeps the earlier versions' id so upgrades keep their settings.
 plist="$app/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string io.github.zanttux.text3 "$plist"
+# The executable carries its own Info.plist (build.rs); App Store validation
+# rejects it if that id differs from the signature's (ITMS-90334, #400).
+launchctl plist __TEXT,__info_plist "$app/Contents/MacOS/text3" |
+  grep -q '"CFBundleIdentifier" = "io.github.zanttux.text3"' ||
+  { echo "embedded bundle id is not io.github.zanttux.text3" >&2; exit 1; }
 # Every upload needs a new build number: TEXT3_MAS_BUILD (CI: run number).
 plutil -replace CFBundleVersion -string "${TEXT3_MAS_BUILD:-1}" "$plist"
 # Apple Silicon only, which the store allows from macOS 12 (validation 90869).
