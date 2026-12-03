@@ -66,7 +66,10 @@ application.
    sentences.
 4. Run the checks on [[Build from source]] before opening a pull
    request.
-5. Say in the pull request if you used AI assistance or code from
+5. Add a short changelog fragment instead of editing `CHANGELOG.md`;
+   the format is in
+   [CONTRIBUTING.md](https://github.com/Zanttux/text3/blob/main/CONTRIBUTING.md#changelog-fragment).
+6. Say in the pull request if you used AI assistance or code from
    elsewhere.
 
 Every pull request is reviewed and must pass the automated checks on

@@ -12,7 +12,11 @@ keys.
 - Windows: the Microsoft C++ build tools, which the rustup installer
   offers to install.
 - macOS: the Xcode command line tools (`xcode-select --install`).
-- Linux: a C compiler (for example the `build-essential` package).
+- Linux: a C and C++ compiler (on Debian and Ubuntu, the
+  `build-essential` package). No `-dev` packages are needed: Text³
+  loads the X11, Wayland, graphics and font libraries when it starts.
+  On a minimal system without a desktop, install
+  `libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers`.
 
 ## Build and run
 

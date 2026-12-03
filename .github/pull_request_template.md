@@ -7,12 +7,12 @@ Tests run and results; platforms not tested:
 ## Checklist
 - [ ] Scope and acceptance criteria met
 - [ ] Regression tests added where relevant
-- [ ] Localization keys used for UI strings
-- [ ] Version and CHANGELOG updated when behavior changes
+- [ ] Localization keys used for UI strings, in all 26 `locales/*/main.ftl`
+- [ ] A `changelog.d/<name>.md` fragment added (not a CHANGELOG.md edit); `python3 scripts/collate-changes.py --check` passes
 - [ ] No secrets, telemetry or unexpected network access
 - [ ] Dependency licenses and provenance checked
 - [ ] AI assistance and human contributions disclosed accurately
-- [ ] Documentation and changelog updated where relevant
+- [ ] Documentation updated where relevant
 
 ## Risk / rollback
 Describe file safety, security impact and rollback plan.
