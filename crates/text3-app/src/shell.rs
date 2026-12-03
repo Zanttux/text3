@@ -730,6 +730,22 @@ impl Shell {
     }
 
     pub fn set_history(&mut self, store: Option<text3_io::history::HistoryStore>) {
+        // A clear cut off when the app last ended is finished in the
+        // background (rare: only when its marker was found).
+        if let Some(store) = store.clone().filter(|s| s.purge_pending()) {
+            let previous = self.history_job.take();
+            self.history_job = std::thread::Builder::new()
+                .name("text3-history".into())
+                .spawn(move || {
+                    if let Some(previous) = previous {
+                        let _ = previous.join();
+                    }
+                    if let Err(e) = store.resume_purge() {
+                        eprintln!("text3: earlier local history clear not finished: {e}");
+                    }
+                })
+                .ok();
+        }
         self.history = store;
     }
 
@@ -12069,6 +12085,32 @@ mod history_tests {
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
         );
+    }
+
+    /// A clear cut off when the app last ended is finished at start, in
+    /// the background, without a save.
+    #[test]
+    fn cut_off_clear_is_finished_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let root = dir.path().join("History");
+        let store = HistoryStore::open(&root).unwrap();
+        store
+            .record(&path, b"old", text3_io::history::Retention::default())
+            .unwrap();
+        let folders = || std::fs::read_dir(&root).unwrap().count();
+        assert_eq!(folders(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        std::fs::write(root.join("clearing"), now.to_string()).unwrap();
+        let store = HistoryStore::open(&root).unwrap();
+        let mut shell = shell_with(&store);
+        settle(&mut shell);
+        assert!(!store.purge_pending());
+        assert_eq!(folders(), 0, "old version and marker deleted");
     }
 
     /// Waiting returns only once the history thread has ended.
