@@ -1,11 +1,10 @@
 //! Localization of UI strings with Project Fluent.
 //!
-//! Resources are embedded at build time; nothing is fetched at runtime.
+//! Resources are embedded at build time, deflated (build.rs, #310);
+//! nothing is fetched at runtime.
 //! Lookup falls back per message: requested locale → its base language →
 //! en-US. A message missing everywhere renders as its ID so the gap is
 //! visible instead of blank.
-
-use std::collections::HashMap;
 
 mod dictionary_names;
 pub use dictionary_names::dictionary_names;
@@ -19,34 +18,46 @@ pub use fluent_bundle::{FluentArgs, FluentValue};
 /// The canonical locale. Every message must exist here.
 pub const FALLBACK: &str = "en-US";
 
-/// Embedded locale resources: (BCP 47 tag, FTL source).
-pub const RESOURCES: &[(&str, &str)] = &[
-    ("en-US", include_str!("../../../locales/en-US/main.ftl")),
-    ("fi-FI", include_str!("../../../locales/fi-FI/main.ftl")),
-    ("cs-CZ", include_str!("../../../locales/cs-CZ/main.ftl")),
-    ("da-DK", include_str!("../../../locales/da-DK/main.ftl")),
-    ("de-DE", include_str!("../../../locales/de-DE/main.ftl")),
-    ("el-GR", include_str!("../../../locales/el-GR/main.ftl")),
-    ("es-ES", include_str!("../../../locales/es-ES/main.ftl")),
-    ("fr-FR", include_str!("../../../locales/fr-FR/main.ftl")),
-    ("hu-HU", include_str!("../../../locales/hu-HU/main.ftl")),
-    ("id-ID", include_str!("../../../locales/id-ID/main.ftl")),
-    ("it-IT", include_str!("../../../locales/it-IT/main.ftl")),
-    ("ja-JP", include_str!("../../../locales/ja-JP/main.ftl")),
-    ("ko-KR", include_str!("../../../locales/ko-KR/main.ftl")),
-    ("nb-NO", include_str!("../../../locales/nb-NO/main.ftl")),
-    ("nl-NL", include_str!("../../../locales/nl-NL/main.ftl")),
-    ("pl-PL", include_str!("../../../locales/pl-PL/main.ftl")),
-    ("pt-BR", include_str!("../../../locales/pt-BR/main.ftl")),
-    ("pt-PT", include_str!("../../../locales/pt-PT/main.ftl")),
-    ("ro-RO", include_str!("../../../locales/ro-RO/main.ftl")),
-    ("ru-RU", include_str!("../../../locales/ru-RU/main.ftl")),
-    ("sv-SE", include_str!("../../../locales/sv-SE/main.ftl")),
-    ("tr-TR", include_str!("../../../locales/tr-TR/main.ftl")),
-    ("uk-UA", include_str!("../../../locales/uk-UA/main.ftl")),
-    ("vi-VN", include_str!("../../../locales/vi-VN/main.ftl")),
-    ("zh-CN", include_str!("../../../locales/zh-CN/main.ftl")),
-    ("zh-TW", include_str!("../../../locales/zh-TW/main.ftl")),
+/// One embedded locale: its BCP 47 tag and its FTL file, deflated by
+/// build.rs.
+macro_rules! locale {
+    ($tag:literal) => {
+        (
+            $tag,
+            include_bytes!(concat!(env!("OUT_DIR"), "/", $tag, ".ftl.deflate")),
+        )
+    };
+}
+
+/// Embedded locale resources: (BCP 47 tag, deflated FTL source). Read
+/// them with [`tags`] and [`source`].
+const RESOURCES: &[(&str, &[u8])] = &[
+    locale!("en-US"),
+    locale!("fi-FI"),
+    locale!("cs-CZ"),
+    locale!("da-DK"),
+    locale!("de-DE"),
+    locale!("el-GR"),
+    locale!("es-ES"),
+    locale!("fr-FR"),
+    locale!("hu-HU"),
+    locale!("id-ID"),
+    locale!("it-IT"),
+    locale!("ja-JP"),
+    locale!("ko-KR"),
+    locale!("nb-NO"),
+    locale!("nl-NL"),
+    locale!("pl-PL"),
+    locale!("pt-BR"),
+    locale!("pt-PT"),
+    locale!("ro-RO"),
+    locale!("ru-RU"),
+    locale!("sv-SE"),
+    locale!("tr-TR"),
+    locale!("uk-UA"),
+    locale!("vi-VN"),
+    locale!("zh-CN"),
+    locale!("zh-TW"),
 ];
 
 /// Every shipped UI language with its name in that language, for the
@@ -81,6 +92,19 @@ pub const LANGUAGES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
 ];
 
+/// The tags of every embedded locale, en-US first.
+pub fn tags() -> impl Iterator<Item = &'static str> {
+    RESOURCES.iter().map(|(tag, _)| *tag)
+}
+
+/// The FTL source of an embedded locale, inflated; `None` for a tag that
+/// is not shipped.
+pub fn source(tag: &str) -> Option<String> {
+    let (_, packed) = RESOURCES.iter().find(|(t, _)| *t == tag)?;
+    let bytes = miniz_oxide::inflate::decompress_to_vec(packed).ok()?;
+    String::from_utf8(bytes).ok()
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ResourceError {
     pub locale: String,
@@ -91,14 +115,14 @@ pub struct ResourceError {
 /// or duplicate message ID.
 pub fn build_bundle(
     tag: &str,
-    source: &str,
+    source: impl Into<String>,
 ) -> Result<FluentBundle<FluentResource>, ResourceError> {
     let err = |message: String| ResourceError {
         locale: tag.to_owned(),
         message,
     };
     let lang: LanguageIdentifier = tag.parse().map_err(|e| err(format!("bad tag: {e}")))?;
-    let res = FluentResource::try_new(source.to_owned())
+    let res = FluentResource::try_new(source.into())
         .map_err(|(_, errs)| err(format!("syntax: {errs:?}")))?;
     let mut bundle = FluentBundle::new_concurrent(vec![lang]);
     bundle
@@ -129,7 +153,6 @@ impl Localizer {
     /// Build a localizer for the first supported entry of `requested`
     /// (e.g. OS preferences or the user's explicit choice).
     pub fn new(requested: &[&str]) -> Result<Self, ResourceError> {
-        let available: HashMap<&str, &str> = RESOURCES.iter().copied().collect();
         let mut order: Vec<&str> = Vec::new();
         if let Some(tag) = negotiate(requested) {
             order.push(tag);
@@ -139,7 +162,13 @@ impl Localizer {
         }
         let chain = order
             .into_iter()
-            .map(|tag| build_bundle(tag, available[tag]))
+            .map(|tag| {
+                let text = source(tag).ok_or_else(|| ResourceError {
+                    locale: tag.to_owned(),
+                    message: "embedded resource does not inflate".to_owned(),
+                })?;
+                build_bundle(tag, text)
+            })
             .collect::<Result<_, _>>()?;
         Ok(Self { chain })
     }
@@ -204,9 +233,8 @@ fn negotiate(requested: &[&str]) -> Option<&'static str> {
         let Ok(want) = req.parse::<LanguageIdentifier>() else {
             continue;
         };
-        let parsed = RESOURCES
-            .iter()
-            .filter_map(|(tag, _)| tag.parse::<LanguageIdentifier>().ok().map(|l| (*tag, l)));
+        let parsed =
+            tags().filter_map(|tag| tag.parse::<LanguageIdentifier>().ok().map(|l| (tag, l)));
         let mut language_match = None;
         for (tag, have) in parsed {
             if have == want {

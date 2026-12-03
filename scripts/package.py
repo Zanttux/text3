@@ -3,7 +3,7 @@
 archive (with the `text3-portable` marker) and an installer (Windows:
 Inno Setup per-user setup.exe; macOS: .dmg; Linux: .deb).
 
-Writes target/dist/text3-<version>-<os>-<arch>.(zip|tar.gz), a CycloneDX
+Writes target/dist/text3-<version>-<os>-<arch>.(zip|tar.xz), a CycloneDX
 SBOM (text3-<version>-<os>-<arch>.cdx.json) and a
 .sha256 file next to it. The archive holds the program (Text³.app on
 macOS), LICENSE, README.md, CHANGELOG.md and THIRD_PARTY_NOTICES.md.
@@ -88,7 +88,7 @@ def add_tree(zf, src, arc):
             info = zipfile.ZipInfo.from_file(path, rel)
             info.compress_type = zipfile.ZIP_DEFLATED
             with open(path, "rb") as f:
-                zf.writestr(info, f.read())
+                zf.writestr(info, f.read(), compresslevel=9)
 
 
 def checksum(path):
@@ -273,7 +273,9 @@ def macos_dmg(stage_app, dist, name, notices):
     run("hdiutil", "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw)
     if os.environ.get("TEXT3_DMG_LAYOUT", "1") != "0":
         dmg_layout(rw)
-    run_retrying("hdiutil", "convert", rw, "-format", "UDZO", "-o", dmg, "-ov")
+    # LZMA (ULMO, macOS 10.15 and later): about a third smaller than zlib
+    # (UDZO); Text³ needs macOS 11 (#310).
+    run_retrying("hdiutil", "convert", rw, "-format", "ULMO", "-o", dmg, "-ov")
     os.remove(rw)
     shutil.rmtree(tmp)
     identity = os.environ.get("TEXT3_SIGN_IDENTITY")
@@ -344,7 +346,9 @@ def linux_deb(ver, arch, dist, notices):
             " data views, comparison and a log viewer for very large files.\n"
         )
     deb = os.path.join(dist, f"text3_{ver}_{deb_arch}.deb")
-    run("dpkg-deb", "--root-owner-group", "--build", root, deb)
+    # xz -9 instead of dpkg-deb's default (zstd on Ubuntu): about 30 %
+    # smaller; every dpkg reads it (#310).
+    run("dpkg-deb", "--root-owner-group", "-Zxz", "-z9", "--build", root, deb)
     shutil.rmtree(root)
     return deb
 
@@ -425,8 +429,10 @@ def main():
         )
     portable = name + "-portable"
     if system == "linux":
-        archive = os.path.join(dist, portable + ".tar.gz")
-        with tarfile.open(archive, "w:gz") as tf:
+        # xz: about 30 % smaller than gzip; GNU tar unpacks it with plain
+        # `tar xf` (#310).
+        archive = os.path.join(dist, portable + ".tar.xz")
+        with tarfile.open(archive, "w:xz", preset=9) as tf:
             tf.add(stage, arcname=portable)
     else:
         archive = os.path.join(dist, portable + ".zip")
