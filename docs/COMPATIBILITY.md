@@ -8,7 +8,7 @@ below, not repeated here.
 
 | What | Kept because | Where |
 |---|---|---|
-| macOS bundle id | changing it loses Launch Services registrations and privacy (TCC) grants; an upgrade under a new id is untested | `MAC_BUNDLE_ID` in `crates/text3-app/src/defaults.rs`, `packaging/macos/Info.plist`, embedded plist in `crates/text3-app/build.rs` |
+| macOS bundle id | changing it loses Launch Services registrations and privacy (TCC) grants; an upgrade under a new id is untested | `MAC_BUNDLE_ID` in `crates/text3-app/src/defaults.rs`, `packaging/macos/Info.plist`, embedded plist in `crates/text3-app/build.rs` (Mac App Store builds use their own id, `io.github.zanttux.text3`, #400) |
 | Settings, session and macros file headers | files written by earlier versions are still read; Text³ writes `text3-settings 1`, `text3-session 1`, `text3-macros 1` | `LEGACY_HEADER` in `crates/text3-app/src/settings.rs`, `session.rs`, `macros.rs` |
 | Config and recovery folders | copied once on first start (below) | `Settings::legacy_default_dir` in `settings.rs`, `RecoveryStore::legacy_default_dir` in `crates/text3-io/src/recovery.rs`, pairs in `migrate::default_pairs` (`crates/text3-app/src/migrate.rs`) |
 | Portable marker | portable folders made by earlier versions keep working | `LEGACY_PORTABLE_MARKER` in `settings.rs` |
