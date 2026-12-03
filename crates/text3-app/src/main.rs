@@ -327,8 +327,20 @@ fn main() -> eframe::Result {
             shell.set_owner_lock(owner_lock);
             shell.set_split(split);
             // Before the first frame, while the window is hidden.
+            // The shift is in the scale of the monitor the window goes to;
+            // the window's own is the primary monitor's, where eframe
+            // created it (#448). Asked only when there is a shift.
             #[cfg(windows)]
-            let start = start.cascade(others, cc.egui_ctx.pixels_per_point());
+            let start = {
+                let scale = start
+                    .outer_pos
+                    .filter(|_| others > 0)
+                    .and_then(|[x, y]| {
+                        text3_platform::monitor_scale_at([x.round() as i32, y.round() as i32])
+                    })
+                    .unwrap_or_else(|| cc.egui_ctx.pixels_per_point());
+                start.cascade(others, scale)
+            };
             #[cfg(windows)]
             if let Some(pos) = start.outer_pos {
                 place_window(cc, pos, start.maximized);

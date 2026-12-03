@@ -23,7 +23,8 @@
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
 //! - Windows: [`place_window`] puts the window back at its saved place
-//!   before it is shown (#421).
+//!   before it is shown (#421); [`monitor_scale_at`] gives the scale of
+//!   the monitor there, for the second-instance shift (#448).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -547,6 +548,45 @@ pub fn place_window(hwnd: isize, pos: [i32; 2], maximized: bool) -> bool {
         cloak(false);
     }
     true
+}
+
+/// Windows: the scale of the monitor at `pos` (physical pixels of the
+/// virtual desktop), or of the nearest one: its pixels per point, the
+/// effective DPI over 96. A window not created there yet gets the scale it
+/// will have once moved there, which the window's own scale (from the
+/// primary monitor, where the window library creates it) is not (#448).
+/// `None` when it cannot be asked. Call after the window library has made
+/// the process per-monitor DPI aware.
+#[cfg(windows)]
+pub fn monitor_scale_at(pos: [i32; 2]) -> Option<f32> {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+    use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    let point = POINT {
+        x: pos[0],
+        y: pos[1],
+    };
+    // SAFETY: MonitorFromPoint takes the point by value and returns a
+    // monitor handle (null only when there is no monitor at all).
+    #[allow(unsafe_code)]
+    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    if monitor.is_null() {
+        return None;
+    }
+    let (mut x, mut y) = (0u32, 0u32);
+    // SAFETY: `monitor` was just returned by MonitorFromPoint (an invalid
+    // handle makes the call fail); the DPI is written into `x` and `y`,
+    // which live for the call. Nothing is kept.
+    #[allow(unsafe_code)]
+    let hr = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
+    if hr < 0 { None } else { scale_from_dpi(x) }
+}
+
+/// A monitor's DPI as pixels per point (96 is 100 %); `None` beyond the
+/// 50 % to 500 % Windows offers.
+#[cfg(any(windows, test))]
+fn scale_from_dpi(dpi: u32) -> Option<f32> {
+    (48..=480).contains(&dpi).then(|| dpi as f32 / 96.0)
 }
 
 #[cfg(target_os = "macos")]
@@ -1509,6 +1549,32 @@ mod tests {
     #[test]
     fn parent_console_is_noop() {
         assert!(!attach_parent_console());
+    }
+
+    /// #448: a monitor's DPI as pixels per point; 96 is 100 %. Values
+    /// beyond what Windows offers (50 % to 500 %) are not trusted.
+    #[test]
+    fn scale_from_monitor_dpi() {
+        assert_eq!(scale_from_dpi(96), Some(1.0));
+        assert_eq!(scale_from_dpi(120), Some(1.25));
+        assert_eq!(scale_from_dpi(144), Some(1.5));
+        assert_eq!(scale_from_dpi(192), Some(2.0));
+        assert_eq!(scale_from_dpi(480), Some(5.0));
+        assert_eq!(scale_from_dpi(0), None);
+        assert_eq!(scale_from_dpi(47), None);
+        assert_eq!(scale_from_dpi(481), None);
+    }
+
+    /// #448: every point of the desktop has a monitor (the nearest one), so
+    /// a connected display always gives a scale.
+    #[cfg(windows)]
+    #[test]
+    fn monitor_scale_far_off_the_desktop() {
+        // Windows test machines (CI runners, VMs) have a display.
+        for pos in [[0, 0], [-30000, -30000], [30000, 30000]] {
+            let scale = monitor_scale_at(pos).expect("a monitor near every point");
+            assert!((0.5..=5.0).contains(&scale), "{scale}");
+        }
     }
 
     /// #369: a handle the shell redirected survives `AttachConsole`; the
