@@ -103,7 +103,10 @@ folder:
 | Linux | `$XDG_DATA_HOME/text3`, usually `~/.local/share/text3` |
 
 **Portable copies** keep everything in a `data` folder next to the
-program instead (see [[Install]]).
+program instead (see [[Install]]). The **Microsoft Store** version keeps
+everything in `%LOCALAPPDATA%\Packages\<package>\LocalState` (removed
+when you uninstall it), and the **Mac App Store** version in
+`~/Library/Containers/io.github.zanttux.text3/Data/Library/Application Support/text3`.
 
 To use another settings folder, set the environment variable
 `TEXT3_CONFIG_DIR` to its path before starting Text³. `TEXT3_RECOVERY_DIR`
