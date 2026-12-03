@@ -71,3 +71,44 @@ ssh -p 2222 -i $K text3@127.0.0.1 'mkdir -p text3 && tar xzf src.tgz -C text3 &&
 - Memory is slow in this VM (touching 400 MB takes about 280 ms), which
   dominates opening large files; compare Windows VM numbers with each
   other, not with the Mac.
+
+### Microsoft Store package hand check (#407, 2026-12-03)
+
+Before the first Store submission (#406), on the Windows 11 VM (26H2,
+build 26300, arm64, 1024×768 at 100 %).
+
+- Package: `text3-msix-arm64` from Package run 47044982417 on main
+  (`dade5b8`, Release 0.2.4), `text3-0.2.4-windows-aarch64.msix`,
+  SHA-256
+  `e9e707427671972bc88250ac8e692146efd94806c0461547f31fa0a127e24167`,
+  the same as its `.sha256` file and as computed in the VM. Placeholder identity
+  (`Text3.LocalTest.Placeholder`, family `…_fzvj4eynfd0tp`).
+- Signing: the CI package is unsigned, and the VM has no Windows SDK, so
+  `signtool.exe` came from Microsoft's `Microsoft.Windows.SDK.BuildTools`
+  10.0.28000.3231 NuGet package (SHA-512 checked against nuget.org,
+  Authenticode valid). It is used under the Windows SDK licence, only in
+  the VM and only for test signing; it is never shipped or committed. A
+  copy of the package was signed with a throwaway certificate as
+  `make-msix.py --test-sign` does; the private key was deleted and the
+  `.cer` was trusted in Local Machine › Trusted People only for the test.
+  Afterwards remove it (elevated PowerShell):
+  `Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq 'CN=Text3-Local-Test-Placeholder' | Remove-Item`
+- `Add-AppxPackage` over SSH fails with 0x80070005 (access denied); run
+  it, like the GUI steps, as a scheduled task in the desktop session.
+  Screenshots were taken there with `Graphics.CopyFromScreen`. Delete
+  the task when done: `schtasks /delete /tn <name> /f`.
+
+| Check | Result |
+|---|---|
+| Install | Pass: installs under `WindowsApps`, Start menu entry "Text³" |
+| Open with | Pass: Text³ is offered for .txt, .md, .json, .rs, .html, .csv, .log, .py (shell `SHAssocEnumHandlers`, name "Text³") |
+| `text3 FILE` | Pass: the `text3.exe` alias in `%LOCALAPPDATA%\Microsoft\WindowsApps` opens the file; title "a.txt — Text³" |
+| Show in Explorer | Pass: Explorer opens the folder with the file selected |
+| Spell check | Pass: misspellings underlined, suggestions shown; Add to Dictionary writes `LocalState\settings\dictionary.txt`. The context menu is too narrow (#413, all builds) |
+| Settings and recovery | Pass: `settings`, `recent`, `session`, `recovery`, `History` all under `Packages\<family>\LocalState`; nothing written to `%APPDATA%\text3` (an earlier build's file there kept its date) or redirected `LocalCache\Roaming`; hot exit kept an untitled tab and the next start restored it |
+| No update check, no default-app offer | Pass: first start shows no setup dialog (the non-store build shows "Set Up Text³" with the update question on the same VM); no Check for Updates in Help or the command palette; no TCP or UDP sockets owned by the process (one `Get-NetTCPConnection`/`Get-NetUDPEndpoint` snapshot about 3 s after the first window appeared, idle with one file open; not monitored over a longer time) |
+| Title bar colours | Pass: light title bar with the light theme, dark with the dark theme at start. Live switching was not checked: changing the registry and broadcasting `ImmersiveColorSet` did not switch the non-store build either, so the method, not the build, is in doubt |
+| Uninstall | Pass: `Remove-AppxPackage` removes the package folder with LocalState, the alias, the Open with entries and the install folder |
+
+Not checked: x64 package, a Store-signed package with the real Partner
+Center identity, drag and drop onto the window, printing.

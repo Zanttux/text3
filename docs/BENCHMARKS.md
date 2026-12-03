@@ -210,6 +210,62 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 windows-latest moved and typed. The driver now marks its frames
 focused.
 
+## Markdown preview frame, headless (2026-12-03, #387)
+What a frame with a Markdown tab in Split costs, on the generated
+Markdown of `scripts/measure-startup.py`'s `1mb.md` at four sizes (2 MiB
+less 4 KiB, so typing stays under `MAX_PREVIEW_BYTES`). main = 31131e0;
+branch = the preview laying out only the blocks in view.
+
+Headless, Apple M5, release: `cargo test -p text3-app --release --bin
+text3 preview_frame_times -- --ignored --nocapture`
+(crates/text3-app/src/shell/preview_bench.rs): the whole window's `ui`
+and tessellation, 1200 × 800 pt at 2 px per point, Split picked so every
+size shows the preview; 60 frames each, p50 (p95):
+
+| Frame | 64 KiB main → branch | 256 KiB | 1 MiB | 2 MiB |
+|---|---|---|---|---|
+| Pointer move | 3.01 → 0.14 ms | 17.70 → 0.13 ms | 79.49 → 0.35 ms | 165.02 → 0.45 ms |
+| Wheel scroll | 3.00 (3.04) → 0.15 (0.28) ms | 17.79 (18.88) → 0.13 (0.28) ms | 79.65 (84.19) → 0.30 (0.66) ms | 165.17 (169.05) → 0.31 (0.76) ms |
+| Typing a character | 5.04 → 1.99 ms | 27.48 → 7.47 ms | 109.92 → 29.00 ms | 223.05 → 58.84 ms |
+| First preview frame | 42.8 → 26.9 ms | 77.2 → 18.0 ms | 285.7 → 28.1 ms | 582.4 → 56.0 ms |
+
+Resize (the window narrowed a point a frame, 60 frames, a third of the
+way down; each frame carries a pointer move so frame pacing does not
+sleep and the work is what is measured). Before that event was added,
+both sides were held at about 8.3 ms by pacing and the numbers above
+were not comparable. 64 KiB, five alternating runs against main
+91176aa on a quiet machine (load average under 2.3), median of the
+p50s, main → branch: resize 4.14 → 0.18 ms, pointer move 3.20 → 0.12
+ms, wheel scroll 3.40 → 0.14 ms, typing 5.74 → 2.11 ms. A new width
+keeps old heights as estimates and the first block in view in place;
+blocks are measured again once the width stops changing. At 2 MiB the
+branch's resize frame is 1.59 ms (one run).
+
+Besides the blocks in view, each frame lays out the nearest block with
+links above and below the view (so Tab reaches them) and the focused
+link's block: cheap for paragraphs, but a frame pays for the whole block
+when that is one huge list or table with a link in it.
+
+Reading: idle and scroll frames no longer depend on the document's size.
+The first preview frame is the parse plus the blocks in view; the blocks
+below are then measured 3 ms a frame (paced frames, so 0.7 s at 1 MiB and
+2.2 s at 2 MiB until idle). Typing still parses the whole document again
+after each edit, which is most of what remains (about 20 ms at 1 MiB).
+
+With the accessibility tree built each frame (`TEXT3_FRAME_ACCESSKIT=1`,
+as with a screen reader on), blocks out of view are plain-text nodes
+without layout. At 2 MiB (about 55 000 nodes, three runs, load average
+2.5 to 3.8): pointer move p50 11.4 to 12.0 ms, wheel scroll 11.8 to 12.4
+ms, resize 12.8 to 13.4 ms, typing 82 to 89 ms. Earlier, on a15b644:
+0.38 ms at 64 KiB, 1.10 ms at 256 KiB, 4.73 ms at 1 MiB. Without it,
+nothing of this runs.
+
+`scripts/measure-startup.py --runs 10 --big-runs 3` against main
+(alternating launches, medians): launch to first frame unchanged within
+noise in every case (md-warm 132.2 → 132.9 ms, empty-warm 121.9 → 120.0
+ms); idle RSS of the 16 KiB Markdown file in Split 124.7 → 121.9 MiB,
+others within 0.5 MiB.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

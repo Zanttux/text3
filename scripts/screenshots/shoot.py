@@ -16,14 +16,23 @@ localization:
     python3 scripts/screenshots/shoot.py --mas --all-locales
 
 The interface language comes from TEXT3_LOCALE; menu items are clicked by
-their translated names from locales/<locale>/main.ftl.
+their translated names from locales/<locale>/main.ftl. The sample files
+are English in every language, so spell check uses English too (#429).
+flatten.swift converts each image to sRGB (not the display's profile);
+--mas images also become opaque RGB without an alpha channel, as App
+Store Connect wants (#430).
 
 Every scene starts Text³ with an empty config and recovery folder, so the
 user's own settings and files are never shown or touched. The sample
-files are repository files plus generated data (no personal content).
+files are repository files plus generated data (no personal content);
+the Markdown scene opens checkout-flow.md from this folder (our own
+text, with Mermaid diagrams, #422). No scene shows the README's text.
 Output: docs/screenshots/<scene>.png (window only, no shadow), and the
 website copy in website/screenshots/ when that folder exists; with --mas,
-store/mas/<App Store code>/screenshots/<n>-<scene>.png.
+store/mas/<App Store code>/screenshots/<n>-<scene>.png. The Markdown
+scene also writes docs/screenshots/markdown.webp, the README's top image:
+the same pixels, lossless WebP (about a third of the PNG's size), made by
+cwebp (`brew install webp`).
 """
 
 import os
@@ -96,11 +105,20 @@ def key_code(code: int) -> None:
 
 def menu(top: str, item: str) -> None:
     top, item = tr(top), tr(item)
-    front()
-    osa(
-        f'tell application "System Events" to tell process "{PROC}" to '
-        f'click menu item "{item}" of menu "{top}" of menu bar 1'
-    )
+    # The menu bar is sometimes not ready for System Events yet just after
+    # the window moved: try again a few times.
+    for attempt in range(4):
+        front()
+        try:
+            osa(
+                f'tell application "System Events" to tell process "{PROC}" to '
+                f'click menu item "{item}" of menu "{top}" of menu bar 1'
+            )
+            break
+        except subprocess.CalledProcessError:
+            if attempt == 3:
+                raise
+            time.sleep(1.0)
     time.sleep(0.6)
 
 
@@ -140,7 +158,9 @@ Steps for a **Text³** release. Each step is small and can be checked off.
 
 
 def samples(d: Path) -> dict:
-    """Sample files: the README, the selection module, a CSV and a log."""
+    """Sample files: the README (shown only as a tab title), the selection
+    module, release notes, a design note with Mermaid diagrams, a CSV and
+    a log."""
     files = {
         "readme": d / "README.md",
         "rust": d / "selection.rs",
@@ -150,6 +170,8 @@ def samples(d: Path) -> dict:
     shutil.copy(ROOT / "README.md", files["readme"])
     files["notes"] = d / "release-notes.md"
     files["notes"].write_text(NOTES)
+    files["mermaid"] = d / "checkout-flow.md"
+    shutil.copy(Path(__file__).with_name("checkout-flow.md"), files["mermaid"])
     shutil.copy(ROOT / "crates/text3-core/src/selection.rs", files["rust"])
     rnd = random.Random(7)
     items = ["Notebook", "Pencil", "Stapler", "Desk lamp", "Monitor arm", "USB cable",
@@ -206,6 +228,9 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
             "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
             "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
+            # English samples: no underlines from another language's
+            # dictionary (#429); en-US already checks in English.
+            + ("" if LOCALE == "en-US" else "spelling_language=en_US\n")
         )
         if sess:
             (tmp / "state/session").write_text(sess)
@@ -236,9 +261,13 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             got = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(out)],
                                  check=True, capture_output=True, text=True).stdout.split()
             px = (int(got[-3]), int(got[-1]))
-            if size != SIZE and px != (size[0] * 2, size[1] * 2):
+            if px != (size[0] * 2, size[1] * 2):
                 raise SystemExit(f"{out}: {px[0]}×{px[1]} pixels, want {size[0] * 2}×{size[1] * 2} "
                                  "(needs a Retina screen of at least 1440×900 points)")
+            # sRGB instead of the display's profile; the store's images
+            # also lose the alpha channel (#430).
+            subprocess.run([str(FLATTEN), *(["--keep-alpha"] if size == SIZE else []), str(out)],
+                           check=True)
             print(f"{name}: {out.relative_to(ROOT)} ({px[0]}×{px[1]})")
         finally:
             p.terminate()
@@ -273,13 +302,13 @@ def main() -> None:
     scenes = {
         "editor": dict(theme="dark", sess=session(three, 2)),
         "find": dict(theme="dark", sess=session([(f["readme"], None), (f["csv"], None), (f["rust"], 0)], 2), act=find),
-        "markdown": dict(theme="dark", sess=session([(f["notes"], 0)], 0),
+        "markdown": dict(theme="dark", sess=session([(f["mermaid"], 0)], 0),
                          act=lambda: menu("menu-view", "view-markdown-split")),
         "csv": dict(theme="dark", sess=session([(f["csv"], 0)], 0),
                     act=lambda: menu("menu-view", "view-structured")),
         "light": dict(theme="light", sess=session([(f["rust"], caret_at(f["rust"], 186, 1))], 0)),
         "split": dict(theme="dark", sess=session(
-            [(f["rust"], caret_at(f["rust"], 186, 1)), (f["readme"], 0)], 0,
+            [(f["rust"], caret_at(f["rust"], 186, 1)), (f["notes"], 0)], 0,
             "split=right\ngroup=0.5\npane=0,1\ngroup=0.5\npane=1,1\nfocus=0\n"), act=front),
         "log": dict(theme="dark", sess="", act=log),
         "contrast": dict(theme="high-contrast", sess=session(
@@ -302,9 +331,17 @@ def main() -> None:
     if not mas:
         want = want or list(scenes)
         LOCALE = locales[0] if locales else "en-US"
+        cwebp = shutil.which("cwebp")
+        if "markdown" in want and not cwebp:
+            raise SystemExit("the markdown scene needs cwebp for the README image: brew install webp")
         for name in want:
             s = scenes[name]
             run(name, f, s["theme"], s["sess"], OUT / f"{name}.png", act=s.get("act"))
+        if "markdown" in want:
+            # The README's top image: the same pixels, lossless (#422).
+            subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", "-metadata", "none",
+                            str(OUT / "markdown.png"), "-o", str(OUT / "markdown.webp")], check=True)
+            print(f"markdown: {(OUT / 'markdown.webp').relative_to(ROOT)}")
         site = ROOT / "website/screenshots"
         if site.is_dir() and LOCALE == "en-US":
             for name in want:
@@ -323,8 +360,10 @@ def main() -> None:
 
 
 WINID = Path(os.environ.get("TEXT3_WINID", Path(tempfile.gettempdir()) / "text3-winid"))
+FLATTEN = Path(tempfile.gettempdir()) / "text3-flatten"
 if __name__ == "__main__":
-    if not WINID.exists():
-        subprocess.run(["swiftc", "-O", str(Path(__file__).with_name("winid.swift")), "-o", str(WINID)],
-                       check=True)
+    for tool, src in ((WINID, "winid.swift"), (FLATTEN, "flatten.swift")):
+        src = Path(__file__).with_name(src)
+        if not tool.exists() or tool.stat().st_mtime < src.stat().st_mtime:
+            subprocess.run(["swiftc", "-O", str(src), "-o", str(tool)], check=True)
     main()

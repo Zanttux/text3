@@ -45,6 +45,9 @@ struct UiFonts {
 /// See [`apply_editor_font`].
 const CJK_Y_OFFSET: f32 = 0.2;
 
+/// Counts font installs, so cached text sizes know the fonts changed.
+static FONTS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Install the fonts: the system interface font first for proportional
 /// text, `face` first for monospace (`None`: the built-in one), the CJK
 /// font after each, and egui's built-in fonts as fallbacks.
@@ -86,6 +89,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     ctx.set_fonts(fonts);
+    FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Sections of the Settings window.
@@ -106,6 +110,8 @@ mod default_apps;
 mod frame_bench;
 mod goto_anything;
 mod pacing;
+#[cfg(test)]
+mod preview_bench;
 mod spelling;
 
 /// Markdown outline (level, title, line) for a tab at a revision.
@@ -266,6 +272,11 @@ enum PaneContent {
 /// How long hot exit waits for one tab's text to reach disk before asking
 /// about that tab instead.
 const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long quitting waits for local history still being written (a save
+/// made just before quitting is copied on a background thread). Counted
+/// from the start of the exit, so it overlaps the hot exit; usually the
+/// copy is done long before and there is no wait at all.
+const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -274,10 +285,11 @@ const DIVIDER_HIT: f32 = 6.0;
 const MIN_PANE_PX: f32 = 120.0;
 
 /// Largest Markdown document that opens with the preview beside the
-/// source (#364). The preview lays out every block each frame, about 4 ms
-/// at 64 KiB on an M-class Mac and ten times that at 1 MiB, which would
-/// slow opening and typing; larger files open as the source, and the
-/// preview is a menu choice away (up to `preview::MAX_PREVIEW_BYTES`).
+/// source (#364); larger files open as the source, and the preview is a
+/// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
+/// out only the blocks in view (#387), but it parses the whole document
+/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
+/// Mac.
 const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
@@ -400,6 +412,8 @@ pub struct Shell {
     history: Option<text3_io::history::HistoryStore>,
     /// The latest local-history thread; the next one waits for it.
     history_job: Option<std::thread::JoinHandle<()>>,
+    /// Deleting cleared local history in the background.
+    purge_job: Option<std::thread::JoinHandle<std::io::Result<()>>>,
     history_open: bool,
     /// The last recorded macro.
     macro_cmds: Vec<Command>,
@@ -445,6 +459,8 @@ pub struct Shell {
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
+    /// The window's size and place, kept in the session (#421).
+    window: WindowPlace,
     /// Display state of split panes in slots 1 and up, per tab (slot 0
     /// uses `views`, like the single area).
     pane_views: HashMap<(usize, TabId), EditorView>,
@@ -515,6 +531,8 @@ pub struct Shell {
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
+    /// Block heights of the preview, per tab and pane (#387).
+    md_layout: HashMap<(TabId, usize), preview::Layout>,
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
@@ -723,12 +741,92 @@ impl Shell {
     }
 
     pub fn set_history(&mut self, store: Option<text3_io::history::HistoryStore>) {
+        // A clear cut off when the app last ended is finished in the
+        // background (rare: only when its marker was found).
+        if let Some(store) = store.clone().filter(|s| s.purge_pending()) {
+            let previous = self.history_job.take();
+            self.history_job = std::thread::Builder::new()
+                .name("text3-history".into())
+                .spawn(move || {
+                    if let Some(previous) = previous {
+                        let _ = previous.join();
+                    }
+                    if let Err(e) = store.resume_purge() {
+                        eprintln!("text3: earlier local history clear not finished: {e}");
+                    }
+                })
+                .ok();
+        }
         self.history = store;
     }
 
     /// Show a split layout restored from the session.
     pub fn set_split(&mut self, split: Option<Panes<TabId>>) {
         self.split = split.filter(|s| s.is_split());
+    }
+
+    /// How the window was created from the session's window lines `saved`
+    /// (`None`: the default window); with `keep_visible` it is at its saved
+    /// place. The saved frame is kept until the window shows a normal one
+    /// (with its place on Linux and Wayland, which do not report it).
+    pub fn set_window_start(
+        &mut self,
+        start: text3_app::screenfit::Start,
+        saved: Option<text3_app::screenfit::Saved>,
+        keep_visible: bool,
+    ) {
+        self.window.start = saved.map(|_| start);
+        self.window.keep_visible = keep_visible;
+        self.window.tracker = text3_app::screenfit::Tracker::new(saved);
+    }
+
+    /// Follow the window's last normal frame and whether it is maximized,
+    /// for the session (#421). Reads what the window library reported for
+    /// this frame; nothing is asked of the system unless the frame changed
+    /// (macOS).
+    fn track_window(&mut self, ctx: &egui::Context) {
+        let (outer, inner, minimized, maximized, fullscreen) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.outer_rect,
+                v.inner_rect
+                    .map_or_else(|| i.viewport_rect().size(), |r| r.size()),
+                v.minimized == Some(true),
+                v.maximized == Some(true),
+                v.fullscreen == Some(true),
+            )
+        });
+        // macOS reports the maximized (zoomed) state only when the window
+        // is made: a frame that fills a work area counts as zoomed.
+        #[cfg(target_os = "macos")]
+        let maximized = {
+            let _ = maximized;
+            let w = &mut self.window;
+            if outer.is_some() && outer != w.last_outer {
+                w.zoomed = match (w.last_outer, outer) {
+                    (None, _) => w.start.is_some_and(|s| s.maximized),
+                    (_, Some(o)) => {
+                        text3_app::screenfit::fills(o.min.into(), o.size().into(), &work_areas(ctx))
+                    }
+                    _ => w.zoomed,
+                };
+                w.last_outer = outer;
+            }
+            w.zoomed
+        };
+        // Windows keeps the place in physical pixels (see `screenfit::pixels`).
+        let scale = if cfg!(windows) {
+            ctx.pixels_per_point()
+        } else {
+            1.0
+        };
+        self.window.tracker.see(text3_app::screenfit::Seen {
+            outer_pos: outer.map(|r| text3_app::screenfit::pixels(r.min.into(), scale)),
+            inner_size: inner.into(),
+            minimized,
+            maximized,
+            fullscreen,
+        });
     }
 
     pub fn new(
@@ -773,6 +871,7 @@ impl Shell {
             settings_open: false,
             history: None,
             history_job: None,
+            purge_job: None,
             history_open: false,
             macro_cmds: Vec::new(),
             saved_macros,
@@ -796,6 +895,7 @@ impl Shell {
             recent: Default::default(),
             tab_indent: HashMap::new(),
             split: None,
+            window: WindowPlace::default(),
             pane_views: HashMap::new(),
             logs: HashMap::new(),
             ctx: egui::Context::default(),
@@ -830,6 +930,7 @@ impl Shell {
             md_pane_width: None,
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
+            md_layout: HashMap::new(),
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
@@ -1312,14 +1413,12 @@ impl Shell {
         }
     }
 
-    /// Write the session file, with the tabs hot exit kept.
+    /// Write the session file, with the tabs hot exit kept and the window.
     fn save_session(&self) {
-        if let Some(f) = &self.session_file
-            && let Err(e) = self
-                .ws
-                .session_with(self.split.as_ref(), &self.hot_exited)
-                .save(f)
-        {
+        let Some(f) = &self.session_file else { return };
+        let mut session = self.ws.session_with(self.split.as_ref(), &self.hot_exited);
+        session.window = self.window.tracker.saved();
+        if let Err(e) = session.save(f) {
             eprintln!("text3: could not save session: {e}");
         }
     }
@@ -1330,6 +1429,7 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
+        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
@@ -1347,6 +1447,9 @@ impl Shell {
             self.save_session();
         }
         self.ws.flush();
+        if !self.wait_for_history(history_deadline) {
+            eprintln!("text3: local history was still being written at exit");
+        }
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -1416,6 +1519,7 @@ impl Shell {
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
+                    self.md_layout.retain(|(t, _), _| *t != id);
                     self.md_anchor.remove(&id);
                     self.structured.remove(&id);
                     self.structured_cache.remove(&id);
@@ -3069,6 +3173,9 @@ impl Shell {
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
+        // Taken now: if history is cleared before the copy runs, it is
+        // dropped instead of landing after the clear.
+        let generation = store.generation();
         let previous = self.history_job.take();
         self.history_job = std::thread::Builder::new()
             .name("text3-history".into())
@@ -3077,6 +3184,7 @@ impl Shell {
                     let _ = previous.join();
                 }
                 if let Err(e) = store.record_save(
+                    generation,
                     &path,
                     saved.before.as_deref(),
                     saved.after.as_deref(),
@@ -3086,6 +3194,78 @@ impl Shell {
                 }
             })
             .ok();
+    }
+
+    /// Wait until `deadline` for the local-history threads (queued
+    /// records and a clear) and return whether they finished. A thread
+    /// still running then is cut off when the process ends: versions are
+    /// written atomically, so a record is missing at worst, never
+    /// half-written.
+    fn wait_for_history(&mut self, deadline: std::time::Instant) -> bool {
+        let running = |s: &Self| {
+            s.history_job.as_ref().is_some_and(|j| !j.is_finished())
+                || s.purge_job.as_ref().is_some_and(|j| !j.is_finished())
+        };
+        while running(self) {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if let Some(job) = self.history_job.take() {
+            let _ = job.join();
+        }
+        true
+    }
+
+    /// Clear all local history. The UI thread only marks it cleared (so
+    /// records still queued are dropped and the list is empty at once);
+    /// the files are deleted in the background, which may wait for a
+    /// record being written.
+    fn purge_history(&mut self) {
+        let Some(store) = self.history.clone() else {
+            return;
+        };
+        self.history_open = false;
+        store.begin_purge();
+        let ctx = self.ctx.clone();
+        let previous = self.purge_job.take();
+        let worker = store.clone();
+        let job = std::thread::Builder::new()
+            .name("text3-history-purge".into())
+            .spawn(move || {
+                // An earlier clear's error is not dropped: it is shown.
+                let earlier = previous.map_or(Ok(()), |p| {
+                    p.join()
+                        .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+                });
+                let result = worker.finish_purge();
+                ctx.request_repaint();
+                earlier.and(result)
+            });
+        match job {
+            Ok(job) => self.purge_job = Some(job),
+            // No thread: delete here rather than leave it pending.
+            Err(_) => self.purge_done(store.finish_purge()),
+        }
+    }
+
+    fn poll_purge(&mut self) {
+        if self.purge_job.as_ref().is_some_and(|j| j.is_finished())
+            && let Some(job) = self.purge_job.take()
+        {
+            let result = job
+                .join()
+                .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()));
+            self.purge_done(result);
+        }
+    }
+
+    fn purge_done(&mut self, result: std::io::Result<()>) {
+        self.status = Some(match result {
+            Ok(()) => (self.t("history-purged", &[]), false),
+            Err(e) => (e.to_string(), true),
+        });
     }
 
     fn history_window(&mut self, ctx: &egui::Context) {
@@ -5452,6 +5632,7 @@ impl Shell {
         {
             self.pane_views.retain(|(s, _), _| *s != closed.slot);
             self.md_synced.retain(|(_, s), _| *s != closed.slot);
+            self.md_layout.retain(|(_, s), _| *s != closed.slot);
         }
         self.activate_focused_pane();
         if self.split.as_ref().is_some_and(|s| !s.is_split()) {
@@ -5928,6 +6109,7 @@ impl Shell {
             untranslated: &untranslated,
             format: &format,
             image: &image,
+            generation: self.md_generation(),
         };
         // Focusable as a whole (Tab, F6), so a preview-only pane has a
         // keyboard stop; links inside follow it.
@@ -5941,47 +6123,55 @@ impl Shell {
                 .fill(p.canvas)
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
-                    let _scrolled = egui::ScrollArea::vertical()
+                    let layout = self.md_layout.entry((id, pane)).or_default();
+                    let mut area = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            ui.set_max_width(760.0_f32.min(ui.available_width()));
-                            // Page keys with the preview or a link in it
-                            // focused (#216), judged by last frame's
-                            // content rectangle. The caret does not move,
-                            // so the caret sync leaves the new position.
-                            let content_id = preview_focus_id(id, pane).with("content");
-                            let content: Option<egui::Rect> =
-                                ui.ctx().data(|d| d.get_temp(content_id));
-                            let layer = ui.layer_id();
-                            let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
-                                f == preview_focus_id(id, pane)
-                                    || ui.ctx().read_response(f).is_some_and(|r| {
-                                        r.layer_id == layer
-                                            && content.is_some_and(|c| c.contains(r.rect.center()))
-                                    })
-                            });
-                            if focus_in
-                                && let Some(n) = crate::pagekeys::take_where(ui, |n| {
-                                    use crate::pagekeys::Nav;
-                                    matches!(n, Nav::PageUp | Nav::PageDown)
-                                        || n.document_edge().is_some()
+                        .auto_shrink(false);
+                    if let Some(y) = layout.take_scroll() {
+                        area = area.vertical_scroll_offset(y);
+                    }
+                    let _scrolled = area.show_viewport(ui, |ui, viewport| {
+                        ui.set_max_width(760.0_f32.min(ui.available_width()));
+                        // Page keys with the preview or a link in it
+                        // focused (#216), judged by last frame's
+                        // content rectangle. The caret does not move,
+                        // so the caret sync leaves the new position.
+                        let content_id = preview_focus_id(id, pane).with("content");
+                        let content: Option<egui::Rect> = ui.ctx().data(|d| d.get_temp(content_id));
+                        let layer = ui.layer_id();
+                        let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
+                            f == preview_focus_id(id, pane)
+                                || ui.ctx().read_response(f).is_some_and(|r| {
+                                    r.layer_id == layer
+                                        && content.is_some_and(|c| c.contains(r.rect.center()))
                                 })
-                            {
-                                let line_h = ui.text_style_height(&egui::TextStyle::Body);
-                                crate::pagekeys::scroll(ui, n, line_h);
-                            }
-                            event = preview::show(
-                                ui,
-                                &blocks,
-                                &style,
-                                caret_line,
-                                scroll,
-                                anchor.as_deref(),
-                            );
-                            let rect = ui.min_rect();
-                            ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                         });
+                        let mut to_end = false;
+                        if focus_in
+                            && let Some(n) = crate::pagekeys::take_where(ui, |n| {
+                                use crate::pagekeys::Nav;
+                                matches!(n, Nav::PageUp | Nav::PageDown)
+                                    || n.document_edge().is_some()
+                            })
+                        {
+                            let line_h = ui.text_style_height(&egui::TextStyle::Body);
+                            crate::pagekeys::scroll(ui, n, line_h);
+                            to_end = n.document_edge() == Some(true);
+                        }
+                        event = preview::show(
+                            ui,
+                            &blocks,
+                            layout,
+                            viewport,
+                            &style,
+                            caret_line,
+                            scroll,
+                            anchor.as_deref(),
+                            to_end,
+                        );
+                        let rect = ui.min_rect();
+                        ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
+                    });
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
                         let key = preview_focus_id(id, pane).with("offset");
@@ -5995,9 +6185,29 @@ impl Shell {
         }
         match event {
             Some(preview::Event::LinkClicked(url)) => self.follow_link(&url),
-            Some(preview::Event::AllowImages(dir)) => self.allowed_image_dirs.push(dir),
+            Some(preview::Event::AllowImages(dir)) => self.allow_images(dir),
             None => {}
         }
+    }
+
+    /// What else sizes preview blocks: the interface language and the
+    /// installed fonts (#387).
+    fn md_generation(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        self.l10n.locale().hash(&mut h);
+        FONTS_GENERATION
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .hash(&mut h);
+        h.finish()
+    }
+
+    /// Show the preview's images from `dir` (for this session).
+    fn allow_images(&mut self, dir: std::path::PathBuf) {
+        self.allowed_image_dirs.push(dir);
+        self.md_layout
+            .values_mut()
+            .for_each(preview::Layout::forget_images);
     }
 
     /// Act on a link clicked in the preview. Web links need confirmation;
@@ -6048,8 +6258,8 @@ impl Shell {
             })
     }
 
-    /// Ask for highlighting of the active tab if its text changed, and
-    /// collect finished results.
+    /// Ask for highlighting of the tab in every shown pane (the active tab
+    /// without a split) if its text changed, and collect finished results.
     fn update_syntax(&mut self, ctx: &egui::Context) {
         for h in self.syntax.poll() {
             if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
@@ -6057,31 +6267,65 @@ impl Shell {
             }
             self.spans.insert(h.tab, (h.revision, h.spans));
         }
-        let tab = self.ws.active();
-        let rev = tab.editor.document().revision();
-        let lang = self.language(tab.id, &tab.editor);
-        // Without a syntax tree, folding goes by indentation.
-        if lang.is_none() || tab.editor.document().rope().len_bytes() > MAX_BYTES {
-            self.editor_mut().clear_syntax_folds();
-        }
-        let tab = self.ws.active();
-        match lang {
-            Some(lang) if self.requested.get(&tab.id) != Some(&rev) => {
-                self.syntax
-                    .submit(tab.id, rev, lang, tab.editor.document().rope().clone());
-                self.requested.insert(tab.id, rev);
+        // The active tab and, while the split is shown, the other panes'
+        // tabs: a pane that never had focus, as after a restored split, is
+        // coloured too (#426). Each tab is requested once per revision, so
+        // typing in one pane costs the others nothing. The worker takes
+        // the requests in no particular order.
+        let mut shown = [self.ws.active().id; MAX_PANES + 1];
+        let mut count = 1;
+        let split_shown = self.focus_mode.is_none() && !self.ws.active().viewer;
+        for pane in self
+            .split
+            .iter()
+            .filter(|_| split_shown)
+            .flat_map(|s| s.panes())
+        {
+            if !shown[..count].contains(&pane.tab) {
+                shown[count] = pane.tab;
+                count += 1;
             }
-            None => {
-                self.spans.remove(&tab.id);
-            }
-            _ => {}
         }
-        // Results arrive from another thread; check back shortly while
-        // the active tab is waiting for fresh spans.
-        let fresh = self.spans.get(&tab.id).is_some_and(|(r, _)| *r == rev);
-        if lang.is_some() && !fresh {
+        let mut waiting = false;
+        for &id in &shown[..count] {
+            waiting |= self.request_syntax(id);
+        }
+        // Results arrive from another thread; check back shortly while a
+        // shown tab is waiting for fresh spans.
+        if waiting {
             ctx.request_repaint_after(std::time::Duration::from_millis(16));
         }
+    }
+
+    /// Ask for highlighting of tab `id` if its text changed since the last
+    /// request. Whether it is waiting for spans of its current text: never
+    /// without a language or above [`MAX_BYTES`], which stay plain.
+    fn request_syntax(&mut self, id: TabId) -> bool {
+        let Some(i) = self.ws.position(id) else {
+            return false;
+        };
+        let tab = &self.ws.tabs()[i];
+        let rev = tab.editor.document().revision();
+        let too_big = tab.editor.document().rope().len_bytes() > MAX_BYTES;
+        let lang = if too_big {
+            None
+        } else {
+            self.language(id, &tab.editor)
+        };
+        let Some(lang) = lang else {
+            // Without a syntax tree, folding goes by indentation.
+            if let Some(t) = self.ws.tab_mut(i) {
+                t.editor.clear_syntax_folds();
+            }
+            self.spans.remove(&id);
+            return false;
+        };
+        if self.requested.get(&id) != Some(&rev) {
+            let rope = self.ws.tabs()[i].editor.document().rope().clone();
+            self.syntax.submit(id, rev, lang, rope);
+            self.requested.insert(id, rev);
+        }
+        !self.spans.get(&id).is_some_and(|(r, _)| *r == rev)
     }
 
     /// What the menus show for `action` this frame (#188).
@@ -8046,19 +8290,7 @@ impl Shell {
                 }
                 Some(Action::Revert) => self.revert(),
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
-                Some(Action::PurgeHistory) => {
-                    let msg = match self
-                        .history
-                        .as_ref()
-                        .map(text3_io::history::HistoryStore::purge_all)
-                    {
-                        Some(Ok(())) => (self.t("history-purged", &[]), false),
-                        Some(Err(e)) => (e.to_string(), true),
-                        None => return,
-                    };
-                    self.status = Some(msg);
-                    self.history_open = false;
-                }
+                Some(Action::PurgeHistory) => self.purge_history(),
                 Some(Action::Overwrite) => {
                     let o = self.editor_mut().save_overwrite();
                     self.handle_save(o);
@@ -8099,10 +8331,11 @@ impl eframe::App for Shell {
         if self.menu_pending && ctx.cumulative_frame_nr() > 0 {
             self.build_pending_menu(&ctx);
         }
-        #[cfg(target_os = "windows")]
+        #[cfg(any(target_os = "windows", target_os = "macos"))]
         if ctx.cumulative_frame_nr() == 0 {
-            fit_to_screen(&ctx);
+            self.fit_to_screen(&ctx);
         }
+        self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
@@ -8388,6 +8621,7 @@ impl eframe::App for Shell {
         self.take_focus_go();
 
         self.poll_update();
+        self.poll_purge();
         self.dialogs(&ctx);
         self.floating_last = self.floating_now.take();
         self.one_floating_window();
@@ -8678,56 +8912,122 @@ pub fn describe_load_error(l10n: &Localizer, path: &Path, e: &LoadError) -> Stri
         .replace(['\u{2068}', '\u{2069}'], "")
 }
 
-/// Windows, first frame: move the window back inside its monitor's work
-/// area (small or scaled screens, where Windows cascades it partly off the
-/// screen) and shrink it only if moving is not enough (#342). eframe keeps
-/// the window hidden until the first frame is drawn, so the change does not
-/// show. If the window's place is not known yet, nothing is done.
-#[cfg(target_os = "windows")]
-fn fit_to_screen(ctx: &egui::Context) {
-    let (outer, inner, full) = ctx.input(|i| {
-        let v = i.viewport();
-        (
-            v.outer_rect,
-            v.inner_rect,
-            v.maximized == Some(true) || v.fullscreen == Some(true),
-        )
-    });
-    let (Some(outer), Some(inner)) = (outer, inner) else {
-        return;
+/// The window's size and place (#421).
+#[derive(Debug, Default)]
+struct WindowPlace {
+    /// How the window was created from the session; `None` for the
+    /// default window. Linux: the window manager keeps it on the screen.
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    start: Option<text3_app::screenfit::Start>,
+    /// A restored window at its saved place (no other instance running).
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+    keep_visible: bool,
+    tracker: text3_app::screenfit::Tracker,
+    /// macOS: the last frame seen, and whether it filled a work area.
+    #[cfg(target_os = "macos")]
+    last_outer: Option<egui::Rect>,
+    #[cfg(target_os = "macos")]
+    zoomed: bool,
+}
+
+/// The monitors' work areas in points (#342, #421). Windows gives physical
+/// pixels, converted with the window's own scale, as egui converts the
+/// window's place; macOS already gives points.
+#[cfg(any(target_os = "windows", target_os = "macos"))]
+fn work_areas(ctx: &egui::Context) -> Vec<text3_app::screenfit::Area> {
+    let scale = if cfg!(windows) {
+        ctx.pixels_per_point() as f64
+    } else {
+        1.0
     };
-    if full {
-        return;
-    }
-    // The same factor egui converts the window's place with (the system's
-    // scale times the zoom).
-    let ppp = ctx.pixels_per_point();
-    let px = |v: f32| (v * ppp).round() as i32;
-    let Some([l, t, r, b]) = text3_platform::work_area([
-        px(outer.min.x),
-        px(outer.min.y),
-        px(outer.max.x),
-        px(outer.max.y),
-    ]) else {
-        return;
-    };
-    let work = text3_app::screenfit::Area {
-        pos: [l as f32 / ppp, t as f32 / ppp],
-        size: [(r - l) as f32 / ppp, (b - t) as f32 / ppp],
-    };
-    let window = text3_app::screenfit::Window {
-        outer_pos: outer.min.into(),
-        outer_size: outer.size().into(),
-        inner_size: inner.size().into(),
-    };
-    let Some(fit) = text3_app::screenfit::fit(window, work) else {
-        return;
-    };
-    if let Some(size) = fit.inner_size {
-        ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
-    }
-    if let Some(pos) = fit.outer_pos {
-        ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+    text3_platform::work_areas()
+        .into_iter()
+        .map(|[l, t, r, b]| text3_app::screenfit::Area {
+            pos: [(l / scale) as f32, (t / scale) as f32],
+            size: [((r - l) / scale) as f32, ((b - t) / scale) as f32],
+        })
+        .collect()
+}
+
+impl Shell {
+    /// First frame, Windows and macOS: keep the window on a connected
+    /// screen. The default window (Windows only: small or scaled screens,
+    /// where Windows cascades it partly off the screen, #342) and a window
+    /// restored from the session (#421: a monitor that is gone, a scale
+    /// change, another instance's shift) are moved back inside a work area
+    /// and shrunk only if moving is not enough; a restored window at its
+    /// saved place stays while its title bar can be grabbed. eframe keeps
+    /// the window hidden until the first frame is drawn, so the change does
+    /// not show. If the window's place is not known yet, nothing is done.
+    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    fn fit_to_screen(&mut self, ctx: &egui::Context) {
+        use text3_app::screenfit::{Window, check};
+        let start = self.window.start;
+        // macOS places a default window well itself.
+        if cfg!(target_os = "macos") && start.is_none() {
+            return;
+        }
+        let (outer, inner, full) = ctx.input(|i| {
+            let v = i.viewport();
+            (v.outer_rect, v.inner_rect, v.fullscreen == Some(true))
+        });
+        let (Some(outer), Some(inner)) = (outer, inner) else {
+            return;
+        };
+        if full {
+            return;
+        }
+        let areas = work_areas(ctx);
+        let keep = self.window.keep_visible;
+        // A maximized window is placed by the system; the normal frame it
+        // returns to must be reachable too.
+        if let Some(s) = start.filter(|s| s.maximized) {
+            let Some(saved_pos) = s.outer_pos else { return };
+            // Windows: saved in pixels; this window's points.
+            let scale = if cfg!(windows) {
+                ctx.pixels_per_point()
+            } else {
+                1.0
+            };
+            let pos = text3_app::screenfit::points(saved_pos, scale);
+            let frame = (outer.size() - inner.size()).max(egui::Vec2::ZERO);
+            let normal = Window {
+                outer_pos: pos,
+                outer_size: [s.inner_size[0] + frame.x, s.inner_size[1] + frame.y],
+                inner_size: s.inner_size,
+            };
+            let Some(fit) = check(normal, &areas, keep) else {
+                return;
+            };
+            // Rare (its monitor is gone): leave and re-enter maximized.
+            let size = fit.inner_size.unwrap_or(s.inner_size);
+            let pos = fit.outer_pos.unwrap_or(pos);
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(false));
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            self.window.tracker =
+                text3_app::screenfit::Tracker::new(Some(text3_app::screenfit::Saved {
+                    outer_pos: text3_app::screenfit::pixels(pos, scale),
+                    inner_size: size,
+                    maximized: true,
+                }));
+            return;
+        }
+        let window = Window {
+            outer_pos: outer.min.into(),
+            outer_size: outer.size().into(),
+            inner_size: inner.size().into(),
+        };
+        let Some(fit) = check(window, &areas, keep && start.is_some()) else {
+            return;
+        };
+        if let Some(size) = fit.inner_size {
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(size.into()));
+        }
+        if let Some(pos) = fit.outer_pos {
+            ctx.send_viewport_cmd(egui::ViewportCommand::OuterPosition(pos.into()));
+        }
     }
 }
 
@@ -9533,11 +9833,23 @@ mod page_key_tests {
         time: &mut f64,
         events: Vec<Event>,
     ) -> egui::accesskit::TreeUpdate {
+        preview_frame_sized(shell, ctx, time, events, 800.0).0
+    }
+
+    /// A preview frame in a window `width` pt wide; also whether egui
+    /// asked for the next frame right away.
+    fn preview_frame_sized(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<Event>,
+        width: f32,
+    ) -> (egui::accesskit::TreeUpdate, bool) {
         *time += 0.05;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(800.0, 400.0),
+                egui::vec2(width, 400.0),
             )),
             time: Some(*time),
             events,
@@ -9550,7 +9862,11 @@ mod page_key_tests {
             });
         });
         out.textures_delta.clear();
-        out.platform_output.accesskit_update.unwrap()
+        let again = out
+            .viewport_output
+            .values()
+            .any(|v| v.repaint_delay.is_zero());
+        (out.platform_output.accesskit_update.unwrap(), again)
     }
 
     /// Page keys scroll the focused preview and the caret sync does not
@@ -9616,6 +9932,652 @@ mod page_key_tests {
             content_top(&ctx, id)
         };
         assert_eq!(top, start);
+    }
+
+    /// A focused link keeps focus when Page Down scrolls it out of view,
+    /// although the preview lays out only the blocks in view (#387), so
+    /// paging goes on.
+    #[test]
+    fn focused_preview_link_keeps_focus_out_of_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let mut text = String::from("[A link](https://example.org/)\n\n");
+        text.extend((1..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        shell.editor_mut().replace_range(0..0, &text);
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        // The link is the preview's only focusable widget.
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0), "Tab moved to the link");
+        let mut tops = vec![content_top(&ctx, id)];
+        for _ in 0..3 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::PageDown, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            tops.push(content_top(&ctx, id));
+            assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        }
+        for w in tops.windows(2) {
+            assert!(w[0] - w[1] > 200.0, "pages moved {tops:?}");
+        }
+    }
+
+    /// Ctrl/Cmd+End before the blocks below the view were measured still
+    /// goes to the very end (#387): the rest is measured at once.
+    #[test]
+    fn preview_end_key_reaches_the_end_before_everything_is_measured() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, &uneven_markdown());
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let end = |shell: &mut Shell, time: &mut f64| {
+            preview_frame(shell, &ctx, time, vec![key(Key::End, Modifiers::COMMAND)]);
+            let update = preview_frame(shell, &ctx, time, Vec::new());
+            // The lowest text drawn reaches the bottom of the 400 pt
+            // window: the view is not past the content.
+            let bottom = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+                .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
+                .fold(f64::MIN, f64::max);
+            assert!(bottom > 300.0, "text ends at {bottom}");
+            content_top(&ctx, id)
+        };
+        let early = end(&mut shell, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        let settled = end(&mut shell, &mut time);
+        assert_eq!(early, settled, "Cmd+End stopped short");
+    }
+
+    fn shell_with(text: &str) -> Shell {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, text);
+        shell.editor_mut().set_selection(0, 0);
+        shell
+    }
+
+    fn heading_line(text: &str, k: usize) -> usize {
+        let want = format!("## Heading {k}");
+        text.lines().position(|l| l == want).unwrap()
+    }
+
+    /// A new width (window resize, divider drag) keeps the heading at the
+    /// top of the view in place while the blocks above it are measured
+    /// again a few at a time (#387).
+    #[test]
+    fn new_width_keeps_the_top_heading_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        shell.editor_mut().go_to(heading_line(&text, 150), 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut update = None;
+        for _ in 0..30 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let y = heading_y(&update.unwrap(), 150).expect("heading 150 drawn");
+        for width in [700.0, 700.0, 640.0, 640.0, 640.0] {
+            for _ in 0..4 {
+                let (update, _) =
+                    preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), width);
+                let now = heading_y(&update, 150).expect("heading 150 drawn");
+                assert!((now - y).abs() < 0.5, "moved from {y} to {now} at {width}");
+            }
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
+    }
+
+    /// Dragging to the end before everything is measured (no key, so the
+    /// view is found at the end) ends at the real end too.
+    #[test]
+    fn view_at_the_end_stays_at_the_end_while_measuring() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let wheel = || {
+            vec![
+                Event::PointerMoved(egui::pos2(400.0, 200.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -1.0e7),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ]
+        };
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        // Wheeled far down: the view lands on the estimated end.
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, wheel());
+        }
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let early = content_top(&ctx, id);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        preview_frame(&mut shell, &ctx, &mut time, wheel());
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
+    }
+
+    /// Once every block is measured the preview stops asking for frames.
+    #[test]
+    fn preview_stops_repainting_once_measured() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut frames = 0;
+        while !shell.md_layout.get(&(id, 0)).is_some_and(|l| l.measured()) {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            frames += 1;
+            assert!(frames < 5000, "never measured");
+        }
+        // egui itself may ask for a frame or two more after a change.
+        let quiet =
+            (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
+        assert!(quiet, "still repainting");
+        for _ in 0..3 {
+            let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            assert!(!again, "repainting again");
+        }
+    }
+
+    /// Tab and Shift+Tab reach links above and below the view, which are
+    /// not laid out with the view, and scroll to them (#387).
+    #[test]
+    fn tab_reaches_links_out_of_view() {
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((1..=100).map(|n| format!("Paragraph {n:03}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((101..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let tab = |shell: &mut Shell, time: &mut f64, shift: bool| {
+            let m = if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            preview_frame(shell, &ctx, time, vec![key(Key::Tab, m)]);
+            for _ in 0..10 {
+                preview_frame(shell, &ctx, time, Vec::new());
+            }
+            (ctx.memory(|m| m.focused()), content_top(&ctx, id))
+        };
+        let (first, top) = tab(&mut shell, &mut time, false);
+        assert!(first.is_some_and(|f| f != preview_focus_id(id, 0)));
+        let (far, down) = tab(&mut shell, &mut time, false);
+        assert!(
+            far.is_some() && far != first,
+            "Tab did not reach the far link"
+        );
+        assert!(top - down > 1000.0, "not scrolled to it: {top} -> {down}");
+        let (back, up) = tab(&mut shell, &mut time, true);
+        assert_eq!(back, first, "Shift+Tab did not reach the first link");
+        assert!(up > down + 1000.0, "not scrolled back: {down} -> {up}");
+    }
+
+    /// A link reached by Tab past paragraphs whose heights are far from
+    /// any estimate (long, wrapping, never measured) ends up in view.
+    #[test]
+    fn tab_to_a_far_link_past_unmeasured_paragraphs_shows_it() {
+        let long = "word ".repeat(300);
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((0..150).map(|n| format!("Paragraph {n} {long}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((0..20).map(|n| format!("After {n}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..2 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::Tab, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let far = ctx.memory(|m| m.focused()).expect("focus");
+        let rect = ctx.read_response(far).expect("far link drawn").rect;
+        assert!(
+            rect.top() >= 0.0 && rect.bottom() <= 400.0,
+            "far link at {rect:?}, outside the 400 pt window"
+        );
+    }
+
+    /// A focused block out of view below is read in its place: after the
+    /// text before it and before the text after it.
+    #[test]
+    fn focused_block_below_the_view_keeps_reading_order() {
+        let mut text: String = (1..=60).map(|n| format!("Paragraph {n:03}\n\n")).collect();
+        text.push_str("[Middle](https://example.org/)\n\n");
+        text.extend((61..=120).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        // Show the link (caret on its line), focus it, back to the top.
+        let line = text
+            .lines()
+            .position(|l| l.starts_with("[Middle]"))
+            .unwrap();
+        shell.editor_mut().go_to(line, 0);
+        for _ in 0..20 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0));
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Home, Modifiers::COMMAND)],
+        );
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        assert!(content_top(&ctx, id) > -1.0, "not back at the top");
+        let order = tree_order(&update);
+        let at = |id: egui::accesskit::NodeId| order.iter().position(|&o| o == id).unwrap();
+        let text_node = |want: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(want) || n.value() == Some(want))
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no node {want}"))
+        };
+        let (before, after) = (text_node("Paragraph 060"), text_node("Paragraph 061"));
+        let focus = link.accesskit_id();
+        assert!(
+            at(before) < at(focus) && at(focus) < at(after),
+            "out of reading order"
+        );
+    }
+
+    /// Node ids of an accessibility tree, depth first.
+    fn tree_order(update: &egui::accesskit::TreeUpdate) -> Vec<egui::accesskit::NodeId> {
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        order
+    }
+
+    /// Opens `text` as docs/a.md in a fresh shell under `dir`, caret on
+    /// the line of `## Heading {k}`, and draws the preview until settled.
+    fn deep_preview(dir: &Path, text: &str, k: usize) -> (Shell, egui::Context, f64) {
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let md = docs.join("a.md");
+        std::fs::write(&md, text).unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.open(&md);
+        let want = format!("## Heading {k}");
+        let line = text.lines().position(|l| l == want).unwrap();
+        shell.editor_mut().go_to(line, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        (shell, ctx, time)
+    }
+
+    /// Index of the first block of the preview matching `f`.
+    fn block_index(shell: &Shell, f: impl Fn(&text3_markdown::Block) -> bool) -> usize {
+        let id = shell.ws.active().id;
+        shell.md_cache[&id].1.iter().position(f).unwrap()
+    }
+
+    /// An image block above the view, measured while it showed the "allow"
+    /// note, is measured again once its folder is allowed and the image is
+    /// in, so scrolling up to it does not push the text down (#387).
+    #[test]
+    fn image_blocks_out_of_view_are_measured_again_when_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pics = dir.path().join("pics");
+        std::fs::create_dir_all(&pics).unwrap();
+        image::RgbaImage::new(40, 300)
+            .save(pics.join("tall.png"))
+            .unwrap();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n![tall](../pics/tall.png)\n\n{}\n\n",
+                    "word ".repeat(200)
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let pic = block_index(&shell, |b| {
+            matches!(&b.kind, text3_markdown::BlockKind::Paragraph(i)
+                if matches!(i.first(), Some(text3_markdown::Inline::Image { .. })))
+        });
+        let height = |s: &Shell| s.md_layout[&(id, 0)].height(pic).unwrap();
+        assert!(height(&shell) < 100.0, "note measured {}", height(&shell));
+        // The folder the "allow" note offers: the image's, canonical.
+        shell.allow_images(pics.canonicalize().unwrap());
+        // The block is measured again, which starts loading the image.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        shell.images.borrow_mut().wait(&ctx);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            height(&shell) >= 300.0,
+            "image block still {} pt",
+            height(&shell)
+        );
+    }
+
+    /// A table measured out of view has the height it is drawn with, so
+    /// scrolling up past it does not move the text below (#387).
+    #[test]
+    fn tables_out_of_view_are_measured_as_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows: String = (0..10)
+            .map(|r| format!("| c | row {r} another fairly long centred cell text |\n"))
+            .collect();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n| Name | Description |\n|---|:---:|\n\
+                     | a | a rather long sentence that is in this cell {k} |\n| b | short |\n{rows}\n"
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let table = block_index(&shell, |b| {
+            matches!(b.kind, text3_markdown::BlockKind::Table { .. })
+        });
+        let measured = shell.md_layout[&(id, 0)].height(table).unwrap();
+        // Back to the top: the table is drawn, which records its height.
+        shell.editor_mut().go_to(0, 0);
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let drawn = shell.md_layout[&(id, 0)].height(table).unwrap();
+        assert!(
+            (measured - drawn).abs() < 0.01,
+            "measured {measured}, drawn {drawn}"
+        );
+    }
+
+    /// Sections whose heights are far from any estimate: one-line
+    /// paragraphs that wrap many times and code blocks of up to 24 lines.
+    fn uneven_markdown() -> String {
+        let mut s = String::new();
+        for k in 0..300 {
+            s.push_str(&format!("## Heading {k}\n\n"));
+            s.push_str(&"word ".repeat(20 + (k * 37) % 400));
+            s.push_str("\n\n");
+            if k % 3 == 0 {
+                s.push_str("```\n");
+                for l in 0..k % 25 {
+                    s.push_str(&format!("line {l}\n"));
+                }
+                s.push_str("```\n\n");
+            }
+        }
+        s
+    }
+
+    /// Where heading `k` is drawn, if it is.
+    fn heading_y(update: &egui::accesskit::TreeUpdate, k: usize) -> Option<f64> {
+        let want = format!("Heading {k}");
+        let (_, node) = update.nodes.iter().find(|(_, n)| {
+            n.role() == egui::accesskit::Role::Label && n.value() == Some(want.as_str())
+        })?;
+        Some(node.bounds()?.y0)
+    }
+
+    /// Heading `k` is the first thing in the preview's view: where the
+    /// first heading is with the preview at its top (`top`, give or take
+    /// the item spacing a scroll to the heading leaves above it), and the
+    /// heading before it is not in view.
+    fn assert_heading_on_top(update: &egui::accesskit::TreeUpdate, k: usize, top: f64) {
+        let y = heading_y(update, k).unwrap_or_else(|| panic!("Heading {k} not drawn"));
+        assert!(
+            (top..top + 8.0).contains(&y),
+            "Heading {k} at {y}, top {top}"
+        );
+        if let Some(prev) = heading_y(update, k - 1) {
+            assert!(prev < top, "Heading {} is in view at {prev}", k - 1);
+        }
+    }
+
+    /// A screen reader reads the whole preview in document order with only
+    /// heading `shown` laid out among headings 0, `shown` and 299: far
+    /// blocks have plain-text nodes (#387).
+    fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
+        use egui::accesskit::Role;
+        let find = |role: Role, k: usize| {
+            let want = format!("Heading {k}");
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == role
+                        && (n.label() == Some(want.as_str()) || n.value() == Some(want.as_str()))
+                })
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no {role:?} node for Heading {k}"))
+        };
+        let (above, here, below) = (
+            find(Role::Heading, 0),
+            find(Role::Label, shown),
+            find(Role::Heading, 299),
+        );
+        let words = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
+        });
+        assert!(words, "no paragraph text out of view");
+        // Depth-first order of the tree.
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        let at = |id| order.iter().position(|&o| o == id).unwrap();
+        assert!(
+            at(above) < at(here) && at(here) < at(below),
+            "out of document order"
+        );
+    }
+
+    /// The caret sync (as after an outline jump) and heading links put
+    /// their block at the top of the view although the preview lays out
+    /// only the blocks in view and the blocks above it were never drawn
+    /// (#387); once measured, a frame lays out only a screenful.
+    #[test]
+    fn preview_scrolls_to_far_blocks_laying_out_only_the_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let text = uneven_markdown();
+        shell.editor_mut().replace_range(0..0, &text);
+        let line = |k: usize| {
+            let want = format!("## Heading {k}");
+            text.lines().position(|l| l == want).unwrap()
+        };
+        // As an outline jump does: the caret to the heading's line, here
+        // before the preview was ever drawn.
+        shell.editor_mut().go_to(line(200), 0);
+        let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
+            let mut update = preview_frame(shell, ctx, time, Vec::new());
+            for _ in 0..20 {
+                update = preview_frame(shell, ctx, time, Vec::new());
+            }
+            update
+        };
+        // Where the top of the view is: the first heading in a preview
+        // that has not scrolled.
+        let top = {
+            let mut fresh = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            fresh.editor_mut().replace_range(0..0, &text);
+            fresh.editor_mut().set_selection(0, 0);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            heading_y(&settle(&mut fresh, &ctx, &mut 0.0), 0).unwrap()
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let update = settle(&mut shell, &ctx, &mut time);
+        assert_heading_on_top(&update, 200, top);
+        assert_text_in_document_order(&update, 200);
+
+        // Every block gets measured a few at a time; then a frame lays
+        // out only the blocks in view.
+        let blocks = shell.md_cache[&id].1.len();
+        assert!(blocks > 500, "{blocks} blocks");
+        let few = (0..2000).any(|_| {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            shell.md_layout[&(id, 0)].laid_out < 20
+        });
+        assert!(
+            few,
+            "{} blocks laid out",
+            shell.md_layout[&(id, 0)].laid_out
+        );
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+
+        shell.editor_mut().go_to(line(50), 0);
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 50, top);
+        shell.md_anchor.insert(id, "heading-250".to_owned());
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
     }
 
     /// The row area is a named keyboard stop for screen readers.
@@ -12228,6 +13190,9 @@ mod history_tests {
         if let Some(job) = shell.history_job.take() {
             job.join().unwrap();
         }
+        if let Some(job) = shell.purge_job.take() {
+            job.join().unwrap().unwrap();
+        }
     }
 
     fn contents(store: &HistoryStore, path: &Path) -> Vec<Vec<u8>> {
@@ -12307,5 +13272,323 @@ mod history_tests {
             [b"a\n".to_vec(), b"old b\n".to_vec()]
         );
         assert!(store.list(&path).unwrap().is_empty(), "a.txt was not saved");
+    }
+
+    /// A history thread that runs until `release` is dropped or sent to,
+    /// standing in for a slow earlier record the next one queues behind.
+    fn block_history(shell: &mut Shell) -> std::sync::mpsc::Sender<()> {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        shell.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+        }));
+        release
+    }
+
+    /// Saving and quitting at once still keeps the save in history: exit
+    /// waits for the queued record (#384).
+    #[test]
+    fn exit_waits_for_queued_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let release = block_history(&mut shell);
+        shell.editor_mut().execute(Command::Insert("after ".into()));
+        assert!(shell.save());
+        // The earlier record ends while quitting; exit waits for the
+        // queued one behind it, whenever that is.
+        std::thread::spawn(move || release.send(()));
+        shell.exiting();
+        assert_eq!(
+            contents(&store, &path),
+            [b"after before\n".to_vec(), b"before\n".to_vec()]
+        );
+    }
+
+    /// A clear cut off when the app last ended is finished at start, in
+    /// the background, without a save.
+    #[test]
+    fn cut_off_clear_is_finished_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let root = dir.path().join("History");
+        let store = HistoryStore::open(&root).unwrap();
+        store
+            .record(&path, b"old", text3_io::history::Retention::default())
+            .unwrap();
+        let folders = || {
+            std::fs::read_dir(&root)
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name() != "clearing")
+                .count()
+        };
+        assert_eq!(folders(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::fs::create_dir_all(root.join("clearing")).unwrap();
+        std::fs::write(root.join("clearing").join(format!("1-{now}")), b"").unwrap();
+        let store = HistoryStore::open(&root).unwrap();
+        let mut shell = shell_with(&store);
+        settle(&mut shell);
+        assert!(!store.purge_pending());
+        assert_eq!(folders(), 0, "old version and marker deleted");
+    }
+
+    /// Waiting returns only once the history thread has ended.
+    #[test]
+    fn wait_for_history_waits_for_the_job_to_end() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let ended = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        shell.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+            flag.store(true, Ordering::SeqCst);
+        }));
+        std::thread::spawn(move || release.send(()));
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        assert!(shell.wait_for_history(far));
+        assert!(ended.load(Ordering::SeqCst));
+        assert!(shell.history_job.is_none());
+    }
+
+    /// The wait at exit is bounded: a stuck history thread does not keep
+    /// the app from quitting.
+    #[test]
+    fn exit_wait_for_history_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let _release = block_history(&mut shell);
+        let start = std::time::Instant::now();
+        let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
+        assert!(!done, "still running");
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// Records still queued when history is cleared do not come back
+    /// after it, and saves made after clearing are kept (#384).
+    #[test]
+    fn purge_drops_queued_records_and_keeps_later_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        shell.editor_mut().execute(Command::Insert("a".into()));
+        assert!(shell.save());
+        settle(&mut shell);
+        assert_eq!(contents(&store, &path).len(), 2);
+        let release = block_history(&mut shell);
+        shell.editor_mut().execute(Command::Insert("b".into()));
+        assert!(shell.save());
+        shell.purge_history();
+        drop(release);
+        settle(&mut shell);
+        assert!(contents(&store, &path).is_empty(), "queued record dropped");
+        shell.editor_mut().execute(Command::Insert("c".into()));
+        assert!(shell.save());
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &path),
+            [b"abcone\n".to_vec(), b"abone\n".to_vec()]
+        );
+    }
+}
+
+#[cfg(test)]
+mod split_syntax_tests {
+    use super::*;
+    use text3_app::session::Session;
+
+    /// The whole window, headless.
+    fn frame(shell: &mut Shell, ctx: &egui::Context, frame: &mut eframe::Frame, time: &mut f64) {
+        *time += 0.05;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1000.0, 600.0),
+            )),
+            time: Some(*time),
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+        out.textures_delta.clear();
+    }
+
+    /// A shell with `left.rs` and `right.rs` (`right_bytes` long) side by
+    /// side, the left pane focused.
+    fn split_shell(dir: &std::path::Path, right_bytes: usize) -> (Shell, [TabId; 2]) {
+        let left = dir.join("left.rs");
+        let right = dir.join("right.rs");
+        std::fs::write(&left, "fn main() {}\n").unwrap();
+        let mut big = "// x\n".repeat(right_bytes / 5 + 1);
+        big.truncate(right_bytes);
+        std::fs::write(&right, big).unwrap();
+        let mut ws = Workspace::new(None);
+        let r = ws.open(&right).unwrap();
+        let r = ws.tabs()[r].id;
+        let l = ws.open(&left).unwrap();
+        let l = ws.tabs()[l].id;
+        let mut shell = Shell::new(
+            ws,
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let mut split = Panes::new(l);
+        split.split(Direction::Right, r);
+        split.set_focus(0);
+        shell.set_split(Some(split));
+        assert_eq!(shell.ws.active().id, l);
+        (shell, [l, r])
+    }
+
+    /// Runs only the highlighting step; whether it asked for a repaint.
+    fn syntax_frame(shell: &mut Shell, ctx: &egui::Context) -> bool {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            shell.update_syntax(ui.ctx());
+        });
+        out.textures_delta.clear();
+        out.viewport_output
+            .values()
+            .any(|v| v.repaint_delay != std::time::Duration::MAX)
+    }
+
+    /// A file too large to highlight stays plain without keeping the
+    /// window drawing frames, in an unfocused pane or the focused one.
+    #[test]
+    fn a_pane_too_large_to_highlight_lets_the_window_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
+        let ctx = egui::Context::default();
+        for focus in [left, right] {
+            let i = shell.ws.position(focus).unwrap();
+            shell.ws.activate(i);
+            let pane = (focus == right) as usize;
+            shell.split.as_mut().unwrap().set_focus(pane);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while syntax_frame(&mut shell, &ctx) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "still asking for frames"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            assert!(!syntax_frame(&mut shell, &ctx));
+            assert!(shell.spans.get(&left).is_some_and(|(_, s)| !s.is_empty()));
+            assert!(!shell.spans.contains_key(&right));
+            assert!(!shell.requested.contains_key(&right));
+        }
+    }
+
+    /// Panes hidden by distraction-free mode or a log viewer or
+    /// comparison in front are not highlighted until they are shown.
+    #[test]
+    fn hidden_panes_wait_until_the_split_is_shown() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), 100);
+        let ctx = egui::Context::default();
+        shell.focus_mode = Some(false);
+        syntax_frame(&mut shell, &ctx);
+        assert!(shell.requested.contains_key(&left));
+        assert!(!shell.requested.contains_key(&right));
+        shell.focus_mode = None;
+        let i = shell.ws.position(left).unwrap();
+        shell.ws.tab_mut(i).unwrap().viewer = true;
+        syntax_frame(&mut shell, &ctx);
+        assert!(!shell.requested.contains_key(&right));
+        shell.ws.tab_mut(i).unwrap().viewer = false;
+        syntax_frame(&mut shell, &ctx);
+        assert!(shell.requested.contains_key(&right));
+    }
+
+    /// A split session restored at start-up highlights the tab in every
+    /// pane, not only in the focused one, without the focus moving (#426).
+    #[test]
+    fn a_restored_split_highlights_every_pane() {
+        for focus in [0, 1] {
+            let dir = tempfile::tempdir().unwrap();
+            let paths = ["left.rs", "right.rs"].map(|n| dir.path().join(n));
+            for p in &paths {
+                std::fs::write(p, "fn main() {\n    let x = 1; // one\n}\n").unwrap();
+            }
+            // The session as the previous run saved it.
+            let mut before = Workspace::new(None);
+            let ids = paths.each_ref().map(|p| {
+                let i = before.open(p).unwrap();
+                before.tabs()[i].id
+            });
+            let mut split = Panes::new(ids[0]);
+            split.split(Direction::Right, ids[1]);
+            split.set_focus(focus);
+            let text = before.session(Some(&split)).encode();
+            assert!(text.contains("split=right"), "{text}");
+
+            let session = Session::decode(&text).unwrap();
+            let mut ws = Workspace::new(None);
+            let split = ws.restore_session(&session, true).unwrap();
+            let mut shell = Shell::new(
+                ws,
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                2,
+                None,
+                Settings::default(),
+                None,
+            );
+            shell.set_split(Some(split));
+            let tabs: Vec<TabId> = shell
+                .split
+                .as_ref()
+                .unwrap()
+                .panes()
+                .map(|p| p.tab)
+                .collect();
+            assert_eq!(tabs.len(), 2);
+            let focused = shell.split.as_ref().unwrap().focused().tab;
+            assert_eq!(focused, tabs[focus]);
+
+            let ctx = egui::Context::default();
+            let mut eframe_frame = eframe::Frame::_new_kittest();
+            let mut time = 0.0;
+            let highlighted = |s: &Shell, id: TabId| {
+                let i = s.ws.position(id).unwrap();
+                let rev = s.ws.tabs()[i].editor.document().revision();
+                s.spans
+                    .get(&id)
+                    .is_some_and(|(r, spans)| *r == rev && !spans.is_empty())
+            };
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                frame(&mut shell, &ctx, &mut eframe_frame, &mut time);
+                if tabs.iter().all(|&id| highlighted(&shell, id)) {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "focus={focus}: pane highlighted {:?}",
+                    tabs.iter()
+                        .map(|&id| highlighted(&shell, id))
+                        .collect::<Vec<_>>()
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            // Nothing moved the focus to get there.
+            assert_eq!(shell.split.as_ref().unwrap().focused().tab, focused);
+            assert_eq!(shell.ws.active().id, focused);
+        }
     }
 }

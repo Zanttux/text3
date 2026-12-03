@@ -1,0 +1,263 @@
+//! Frames of a Markdown tab with source and preview side by side,
+//! headless (#387): the whole window's `ui` and the tessellation of its
+//! shapes, without a window or a GPU, on the same generated Markdown as
+//! `scripts/measure-startup.py`'s `1mb.md`.
+//!
+//! `cargo test -p text3-app --release --bin text3 preview_frame_times --
+//! --ignored --nocapture` prints per-frame times at 64 KiB, 256 KiB, 1 MiB
+//! and 2 MiB (docs/BENCHMARKS.md).
+
+use std::time::Instant;
+
+use eframe::egui::{self, Event};
+use text3_app::settings::Settings;
+use text3_app::workspace::Workspace;
+use text3_i18n::Localizer;
+
+use super::{MdMode, Shell};
+
+/// Generated Markdown of `size` bytes, as `scripts/measure-startup.py`
+/// writes `1mb.md`.
+pub(super) fn markdown(size: usize) -> String {
+    let mut text = String::from("# Benchmark document\n\n");
+    let mut n = 0;
+    while text.len() < size {
+        text.push_str(&format!(
+            "## Section {n}\n\nSome *emphasis*, **strong** text, `code` and a \
+             [link](https://example.org/{n}).\n\n- item one\n- item two\n  \
+             - nested {n}\n\n```rust\nfn f{n}() -> u32 {{ {n} }}\n```\n\n\
+             | a | b |\n|---|---|\n| {n} | x |\n\n> quoted {n}\n\n"
+        ));
+        n += 1;
+    }
+    text.truncate(size);
+    text
+}
+
+struct Harness {
+    shell: Shell,
+    ctx: egui::Context,
+    frame: eframe::Frame,
+    time: f64,
+    /// Window width in points.
+    width: f32,
+    _dir: tempfile::TempDir,
+}
+
+/// One frame's times in ms.
+#[derive(Debug, Clone, Copy)]
+struct Times {
+    ui: f64,
+    tessellate: f64,
+    /// egui asked for another frame right away.
+    again: bool,
+}
+
+impl Harness {
+    /// A 1200 × 800 pt window at 2 px per point with `bytes` of generated
+    /// Markdown in Split (picked, so sizes above the default limit show
+    /// the preview too), caret at the start. `TEXT3_FRAME_ACCESSKIT=1`
+    /// also builds the accessibility tree each frame, as when a screen
+    /// reader is active.
+    fn new(bytes: usize) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bench.md");
+        std::fs::write(&path, markdown(bytes)).unwrap();
+        let shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let ctx = egui::Context::default();
+        if std::env::var_os("TEXT3_FRAME_ACCESSKIT").is_some() {
+            ctx.enable_accesskit();
+        }
+        let mut h = Self {
+            shell,
+            ctx,
+            frame: eframe::Frame::_new_kittest(),
+            time: 0.0,
+            width: 1200.0,
+            _dir: dir,
+        };
+        h.frame(Vec::new());
+        h.shell.open(&path);
+        let id = h.shell.ws.active().id;
+        h.shell.md_modes.insert(id, MdMode::Split);
+        h.shell.focus_active();
+        h
+    }
+
+    /// Frames until egui stops asking for the next one right away: their
+    /// number and total time.
+    fn settle(&mut self) -> (usize, f64) {
+        let mut total = 0.0;
+        for n in 1..=5000 {
+            let t = self.frame(Vec::new());
+            total += t.ui + t.tessellate;
+            if !t.again {
+                return (n, total);
+            }
+        }
+        (5000, total)
+    }
+
+    /// How far the preview is scrolled down.
+    fn offset(&self) -> f32 {
+        let id = self.shell.ws.active().id;
+        let key = super::preview_focus_id(id, 0).with("offset");
+        self.ctx
+            .data(|d| d.get_temp::<f32>(key))
+            .unwrap_or_default()
+    }
+
+    fn frame(&mut self, events: Vec<Event>) -> Times {
+        self.time += 1.0 / 60.0;
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(self.width, 800.0),
+            )),
+            time: Some(self.time),
+            events,
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(2.0);
+        let shell = &mut self.shell;
+        let frame = &mut self.frame;
+        let t0 = Instant::now();
+        let mut out = self.ctx.run_ui(input, |ui| {
+            eframe::App::ui(shell, ui, frame);
+        });
+        let t1 = Instant::now();
+        let shapes = std::mem::take(&mut out.shapes);
+        let prims = self.ctx.tessellate(shapes, out.pixels_per_point);
+        out.textures_delta.clear();
+        let t2 = Instant::now();
+        std::hint::black_box(prims);
+        Times {
+            ui: (t1 - t0).as_secs_f64() * 1e3,
+            tessellate: (t2 - t1).as_secs_f64() * 1e3,
+            again: out
+                .viewport_output
+                .values()
+                .any(|v| v.repaint_delay.is_zero()),
+        }
+    }
+
+    /// The pointer over the preview (the right half of the window).
+    fn pointer(&mut self, i: usize) -> Times {
+        let p = egui::pos2(900.0, 400.0 + (i % 2) as f32);
+        self.frame(vec![Event::PointerMoved(p)])
+    }
+
+    /// A wheel step down over the preview.
+    fn wheel(&mut self) -> Times {
+        self.wheel_by(120.0)
+    }
+
+    fn wheel_by(&mut self, points: f32) -> Times {
+        self.frame(vec![
+            Event::PointerMoved(egui::pos2(900.0, 400.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -points),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ])
+    }
+}
+
+fn percentile(sorted: &[f64], p: f64) -> f64 {
+    sorted[((sorted.len() - 1) as f64 * p).round() as usize]
+}
+
+fn report(name: &str, mut v: Vec<f64>) {
+    v.sort_by(f64::total_cmp);
+    println!(
+        "{name}: p50 {:.2}  p95 {:.2}  max {:.2} ms",
+        percentile(&v, 0.5),
+        percentile(&v, 0.95),
+        v[v.len() - 1]
+    );
+}
+
+/// Per-frame times (ui + tessellation) of a Markdown tab in Split at
+/// 64 KiB, 256 KiB, 1 MiB and 2 MiB: pointer moves over the preview, wheel scrolls
+/// in it and typing in the source (run with `--release --ignored
+/// --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn preview_frame_times() {
+    const N: usize = 60;
+    let sizes = [
+        ("64 KiB", 64 << 10),
+        ("256 KiB", 256 << 10),
+        ("1 MiB", 1 << 20),
+        ("2 MiB", (2 << 20) - 4096),
+    ];
+    // `TEXT3_PREVIEW_BENCH=64` runs only the sizes whose name starts so.
+    let only = std::env::var("TEXT3_PREVIEW_BENCH").unwrap_or_default();
+    for (name, bytes) in sizes {
+        if !name.starts_with(only.as_str()) {
+            continue;
+        }
+        let mut h = Harness::new(bytes);
+        let sum = |t: Times| t.ui + t.tessellate;
+        // The opening frame (the preview waits) and the first preview.
+        let opening = sum(h.frame(Vec::new()));
+        let first = sum(h.frame(Vec::new()));
+        let (frames, total) = h.settle();
+        println!(
+            "{name}: opening frame {opening:.1} ms, first preview {first:.1} ms, \
+             then {frames} frames ({total:.0} ms) until idle"
+        );
+        report(
+            &format!("{name} pointer move"),
+            (0..N).map(|i| sum(h.pointer(i))).collect(),
+        );
+        report(
+            &format!("{name} wheel scroll"),
+            (0..N).map(|_| sum(h.wheel())).collect(),
+        );
+        println!("{name}: preview scrolled to {:.0} pt", h.offset());
+        // Resizing the window a point at a time, a third of the way down.
+        for _ in 0..10 {
+            h.wheel_by(bytes as f32 / 120.0);
+        }
+        h.settle();
+        let deep = h.offset();
+        report(
+            &format!("{name} resize at {deep:.0} pt"),
+            (0..N)
+                .map(|i| {
+                    h.width = 1200.0 - (i % 20) as f32;
+                    // An event, so frame pacing does not hold the frame
+                    // (its sleep would be counted as the frame's time).
+                    sum(h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]))
+                })
+                .collect(),
+        );
+        h.width = 1200.0;
+        h.settle();
+        report(
+            &format!("{name} typing"),
+            (0..N)
+                .map(|i| {
+                    let c = char::from(b'a' + (i % 26) as u8);
+                    sum(h.frame(vec![Event::Text(c.to_string())]))
+                })
+                .collect(),
+        );
+    }
+}

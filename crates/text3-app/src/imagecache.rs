@@ -44,20 +44,32 @@ impl Default for ImageCache {
 impl ImageCache {
     /// Turn finished decodes into textures.
     pub fn poll(&mut self, ctx: &egui::Context) {
-        for (key, result) in self.rx.try_iter() {
-            let view = match result {
-                Ok(img) => {
-                    let size = [img.width as usize, img.height as usize];
-                    let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
-                    let name = key.0.to_string_lossy().into_owned();
-                    let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
-                    let [w, h] = img.natural;
-                    ImageView::Ready(tex, egui::vec2(w as f32, h as f32))
-                }
-                Err(e) => ImageView::Note(e.message_id()),
-            };
-            self.map.insert(key, view);
+        while let Ok((key, result)) = self.rx.try_recv() {
+            self.finish(ctx, key, result);
         }
+    }
+
+    /// Wait for the next decode to finish (tests).
+    #[cfg(test)]
+    pub fn wait(&mut self, ctx: &egui::Context) {
+        if let Ok((key, result)) = self.rx.recv_timeout(std::time::Duration::from_secs(10)) {
+            self.finish(ctx, key, result);
+        }
+    }
+
+    fn finish(&mut self, ctx: &egui::Context, key: Key, result: Result<Rgba, ImageError>) {
+        let view = match result {
+            Ok(img) => {
+                let size = [img.width as usize, img.height as usize];
+                let color = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
+                let name = key.0.to_string_lossy().into_owned();
+                let tex = ctx.load_texture(name, color, egui::TextureOptions::LINEAR);
+                let [w, h] = img.natural;
+                ImageView::Ready(tex, egui::vec2(w as f32, h as f32))
+            }
+            Err(e) => ImageView::Note(e.message_id()),
+        };
+        self.map.insert(key, view);
     }
 
     /// The view for a local file, starting a decode if needed. The cache is
