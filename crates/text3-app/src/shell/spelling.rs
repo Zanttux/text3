@@ -47,6 +47,8 @@ pub(super) struct SpellState {
     suggest: Option<(String, Vec<String>)>,
     /// The languages the engine offers, listed in Settings.
     pub langs: Option<Vec<String>>,
+    /// `langs` with their names (#451), named again when `langs` change.
+    named: Vec<(String, String)>,
     /// The misspellings found per line of the tabs shown (one per pane,
     /// most recent last), so a frame checks only the lines that came into
     /// view (#311).
@@ -114,6 +116,20 @@ impl Shell {
         self.spell
             .langs
             .get_or_insert_with(spell::available_languages)
+    }
+
+    /// The engine's languages as (code, name) for Settings (#451), named
+    /// once per list rather than per frame.
+    pub(super) fn spell_language_names(&mut self) -> &[(String, String)] {
+        self.spell_languages();
+        let langs = self.spell.langs.as_deref().unwrap_or_default();
+        let same = self.spell.named.len() == langs.len()
+            && self.spell.named.iter().zip(langs).all(|((c, _), l)| c == l);
+        if !same {
+            let names = text3_i18n::dictionary_names(langs);
+            self.spell.named = langs.iter().cloned().zip(names).collect();
+        }
+        &self.spell.named
     }
 
     fn spell_language(&mut self) -> Option<String> {

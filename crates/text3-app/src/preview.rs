@@ -94,9 +94,79 @@ pub struct Layout {
     last_focused: Option<egui::Id>,
     /// Blocks laid out (drawn or measured) last frame.
     pub laid_out: usize,
-    /// Heading level and plain text of each block, for the screen reader
-    /// text of blocks out of view; made when accessibility is on.
-    texts: Option<Vec<(Option<u8>, String)>>,
+    /// Plain text of the blocks, for the screen reader text of blocks out
+    /// of view; made when accessibility is on (with the digest, else
+    /// here).
+    texts: Option<Arc<Spoken>>,
+    /// Accessibility was on when the preview was last shown.
+    speaks: bool,
+}
+
+/// At most this many blocks, and this many bytes of text, are one screen
+/// reader node out of view: a whole section of a long document as one
+/// paragraph would be too coarse to move through (#443).
+const RUN_BLOCKS: usize = 32;
+const RUN_BYTES: usize = 4096;
+
+/// The plain text of every top-level block for a screen reader, in one
+/// string where a run of blocks is one slice (#443).
+#[derive(Debug, Default)]
+pub struct Spoken {
+    /// The blocks' texts, those with text separated by a line break.
+    text: String,
+    /// Each block's heading level and its text's byte range in `text`
+    /// (empty for a block without text).
+    blocks: Vec<(Option<u8>, Range<usize>)>,
+}
+
+impl Spoken {
+    fn new(blocks: &[Block]) -> Self {
+        let mut s = Self::default();
+        s.blocks.reserve_exact(blocks.len());
+        for b in blocks {
+            let (level, text) = block_text(b);
+            if !text.is_empty() && !s.text.is_empty() {
+                s.text.push('\n');
+            }
+            let start = s.text.len();
+            s.text.push_str(&text);
+            s.blocks.push((level, start..s.text.len()));
+        }
+        s
+    }
+
+    /// One screen reader node from block `i`, before `end` (and the last
+    /// block): a heading alone, else the blocks up to the next heading,
+    /// at most [`RUN_BLOCKS`] of them and [`RUN_BYTES`] of text unless one
+    /// block is longer. Its blocks, heading level and text (empty when its
+    /// blocks have none).
+    fn run(&self, i: usize, end: usize) -> (Range<usize>, Option<u8>, &str) {
+        let end = end.min(self.blocks.len());
+        let (level, span) = &self.blocks[i];
+        if level.is_some() {
+            return (i..i + 1, *level, &self.text[span.clone()]);
+        }
+        // Where the text starts, once a block has some.
+        let mut from = (!span.is_empty()).then_some(span.start);
+        let mut to = span.end;
+        let mut j = i + 1;
+        while j < end && j - i < RUN_BLOCKS {
+            let (level, span) = &self.blocks[j];
+            if level.is_some() {
+                break;
+            }
+            if !span.is_empty() {
+                if from.is_some_and(|f| span.end - f > RUN_BYTES) {
+                    break;
+                }
+                from.get_or_insert(span.start);
+                to = span.end;
+            }
+            j += 1;
+        }
+        let text = from.map_or("", |f| &self.text[f..to]);
+        (i..j, None, text)
+    }
 }
 
 /// What the layout needs of each top-level block, made with the parse:
@@ -112,12 +182,24 @@ pub struct Digest {
     images: Vec<usize>,
     /// Blocks with links.
     links: Vec<usize>,
+    /// The blocks' screen reader text, when asked for.
+    spoken: Option<Arc<Spoken>>,
 }
 
-/// The [`Digest`] of `blocks`.
-pub fn digest(blocks: &[Block]) -> Digest {
+impl Digest {
+    /// The blocks' screen reader text came with the digest (tests).
+    #[cfg(test)]
+    pub fn spoken(&self) -> Option<&str> {
+        self.spoken.as_deref().map(|s| s.text.as_str())
+    }
+}
+
+/// The [`Digest`] of `blocks`, with their screen reader text when
+/// `spoken` (accessibility is on; it takes milliseconds at 1–2 MiB).
+pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
     let hashes: Vec<u64> = blocks.iter().map(block_hash).collect();
     Digest {
+        spoken: spoken.then(|| Arc::new(Spoken::new(blocks))),
         present: hashes.iter().copied().collect(),
         hashes,
         images: (0..blocks.len())
@@ -163,7 +245,7 @@ impl Layout {
             .map(|h| self.heights.get(h).copied())
             .collect();
         self.unsettled.clear();
-        self.texts = None;
+        self.texts = digest.spoken.clone();
         self.focus = None;
         self.blocks = Arc::downgrade(blocks);
         self.next = 0;
@@ -223,6 +305,18 @@ impl Layout {
     /// The scroll offset the preview's next pass starts at, if it moved.
     pub fn take_scroll(&mut self) -> Option<f32> {
         self.scroll_to.take()
+    }
+
+    /// Accessibility was on when the preview was last shown: the blocks'
+    /// screen reader text is wanted with the next parse.
+    pub fn speaks(&self) -> bool {
+        self.speaks
+    }
+
+    /// The blocks' screen reader text, if made (tests).
+    #[cfg(test)]
+    pub fn spoken(&self) -> Option<&str> {
+        self.texts.as_deref().map(|s| s.text.as_str())
     }
 
     /// Every block has been measured (tests).
@@ -418,10 +512,14 @@ fn block_text(b: &Block) -> (Option<u8>, String) {
     (level, text)
 }
 
-/// Screen reader nodes (a heading or a paragraph of plain text, no layout)
-/// for `range`, blocks that are not drawn, so the whole preview stays
-/// readable although only the blocks in view are laid out (#387). Does
-/// nothing when accessibility is off.
+/// Screen reader nodes (plain text, no layout) for `range`, blocks that
+/// are not drawn, so the whole preview stays readable although only the
+/// blocks in view are laid out (#387). A heading is a node of its own, so
+/// a screen reader still moves by heading; the blocks between two
+/// headings are one paragraph node (up to [`RUN_BLOCKS`] blocks and
+/// [`RUN_BYTES`] of text), which keeps the tree small (#443: a node per
+/// block was 55,000 nodes and over 11 ms a frame at 2 MiB). Does nothing
+/// when accessibility is off.
 fn text_nodes(
     ui: &mut egui::Ui,
     layout: &mut Layout,
@@ -430,34 +528,53 @@ fn text_nodes(
     (origin, width, stride): (egui::Pos2, f32, f32),
 ) {
     use egui::accesskit::{Rect as AkRect, Role};
-    for i in range {
-        // The first node tells whether accessibility is on; the texts are
-        // made only then.
-        let probe;
-        let (level, text) = match &layout.texts {
-            Some(texts) => &texts[i],
-            None => {
-                probe = block_text(&blocks[i]);
-                &probe
-            }
-        };
+    let rect_of = |layout: &Layout, run: &Range<usize>| {
+        let top = layout.tops[run.start];
+        let h = (layout.tops[run.end] - top - stride).max(0.0);
+        egui::Rect::from_min_size(origin + egui::vec2(0.0, top), egui::vec2(width, h))
+    };
+    if range.is_empty() {
+        return;
+    }
+    // The texts are made only when accessibility is on: an empty node for
+    // the first block tells (it gets its text below).
+    let mut probed = None;
+    if layout.texts.is_none() {
+        let id = block_id(ui, range.start).with("text");
+        let rect = rect_of(layout, &(range.start..range.start + 1));
+        ui.interact(rect, id, Sense::hover());
+        layout.speaks = ui.ctx().accesskit_node_builder(id, |_| ()).is_some();
+        if !layout.speaks {
+            return;
+        }
+        layout.texts = Some(Arc::new(Spoken::new(blocks)));
+        probed = Some(id);
+    }
+    let Some(spoken) = layout.texts.clone() else {
+        return;
+    };
+    let mut i = range.start;
+    while i < range.end {
+        let (run, level, text) = spoken.run(i, range.end);
+        i = run.end;
+        let id = block_id(ui, run.start).with("text");
         if text.is_empty() {
+            if probed == Some(id) {
+                ui.ctx().accesskit_node_builder(id, |n| n.set_hidden());
+            }
             continue;
         }
-        let top = layout.tops[i];
-        let h = (layout.tops[i + 1] - top - stride).max(0.0);
-        let rect = egui::Rect::from_min_size(origin + egui::vec2(0.0, top), egui::vec2(width, h));
-        let id = block_id(ui, i).with("text");
+        let rect = rect_of(layout, &run);
         ui.interact(rect, id, Sense::hover());
         let made = ui.ctx().accesskit_node_builder(id, |n| {
             match level {
                 Some(l) => {
                     n.set_role(Role::Heading);
-                    n.set_level(usize::from(*l));
+                    n.set_level(usize::from(l));
                 }
                 None => n.set_role(Role::Paragraph),
             }
-            n.set_label(text.as_str());
+            n.set_label(text);
             n.set_bounds(AkRect {
                 x0: rect.min.x.into(),
                 y0: rect.min.y.into(),
@@ -465,11 +582,10 @@ fn text_nodes(
                 y1: rect.max.y.into(),
             });
         });
+        // Accessibility was turned off (the texts came with the digest).
+        layout.speaks = made.is_some();
         if made.is_none() {
             return;
-        }
-        if layout.texts.is_none() {
-            layout.texts = Some(blocks.iter().map(block_text).collect());
         }
     }
 }
@@ -4156,6 +4272,73 @@ mod tests {
                 assert_eq!(v.fg_stroke.color, p.text, "{name}");
             }
         }
+    }
+
+    /// #443: out of view, a heading is a screen reader node of its own
+    /// and the blocks up to the next heading are one, their texts in
+    /// order; a run stops at the end of the range asked for.
+    #[test]
+    fn spoken_runs_are_headings_and_the_blocks_between() {
+        let blocks = text3_markdown::parse(
+            "# One\n\nFirst paragraph.\n\n---\n\n- item a\n- item b\n\n\
+             ## Two\n\n---\n\n## Three\n\n```\ncode\n```\n\n> quoted\n",
+        );
+        let spoken = super::Spoken::new(&blocks);
+        let n = blocks.len();
+        let mut runs = Vec::new();
+        let mut i = 0;
+        while i < n {
+            let (run, level, text) = spoken.run(i, n);
+            i = run.end;
+            runs.push((run, level, text.to_owned()));
+        }
+        assert_eq!(
+            runs,
+            [
+                (0..1, Some(1), "One".to_owned()),
+                (1..4, None, "First paragraph.\nitem a item b".to_owned()),
+                (4..5, Some(2), "Two".to_owned()),
+                (5..6, None, String::new()),
+                (6..7, Some(2), "Three".to_owned()),
+                (7..9, None, "code\nquoted".to_owned()),
+            ]
+        );
+        // Up to the end of the range only.
+        assert_eq!(spoken.run(1, 3), (1..3, None, "First paragraph."));
+        assert_eq!(spoken.run(2, 4), (2..4, None, "item a item b"));
+    }
+
+    /// #443: a run out of view is at most `RUN_BLOCKS` blocks and
+    /// `RUN_BYTES` of text, split between blocks; a longer block is a run
+    /// of its own, whole.
+    #[test]
+    fn spoken_runs_are_capped() {
+        use super::{RUN_BLOCKS, RUN_BYTES};
+        let runs = |md: &str| {
+            let blocks = text3_markdown::parse(md);
+            let spoken = super::Spoken::new(&blocks);
+            let mut out = Vec::new();
+            let mut i = 0;
+            while i < blocks.len() {
+                let (run, _, text) = spoken.run(i, blocks.len());
+                i = run.end;
+                out.push((run.len(), text.len()));
+            }
+            out
+        };
+        let short: String = (0..RUN_BLOCKS + 8)
+            .map(|k| format!("p{k:02}\n\n"))
+            .collect();
+        assert_eq!(
+            runs(&short),
+            [(RUN_BLOCKS, RUN_BLOCKS * 4 - 1), (8, 8 * 4 - 1)]
+        );
+        // 1000-byte paragraphs: four fit in 4096 bytes with their breaks.
+        let para = "a".repeat(999);
+        let long: String = (0..6).map(|_| format!("{para}\n\n")).collect();
+        assert_eq!(runs(&long), [(4, 4 * 1000 - 1), (2, 2 * 1000 - 1)]);
+        let huge = format!("short\n\n{}\n\nafter\n", "b".repeat(RUN_BYTES * 2));
+        assert_eq!(runs(&huge), [(1, 5), (1, RUN_BYTES * 2), (1, 5)]);
     }
 
     /// #331: a tall narrow image keeps its natural width even though its
