@@ -15,6 +15,7 @@
 //! format; tests check its key table and example against this parser.
 
 use std::path::Path;
+use std::sync::{Mutex, PoisonError};
 
 use eframe::egui::Color32;
 
@@ -304,6 +305,28 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
     Ok((name, p))
 }
 
+/// User palettes leaked so far. Reloads of the themes folder reuse an
+/// equal one, so only a new or edited theme allocates (#420).
+static LEAKED: Mutex<Vec<&'static Palette>> = Mutex::new(Vec::new());
+
+/// A `'static` copy of `p`: the one leaked before if equal, else a new one.
+fn intern(p: Palette) -> &'static Palette {
+    let mut leaked = LEAKED.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(old) = leaked.iter().find(|old| ***old == p) {
+        return old;
+    }
+    let new: &'static Palette = Box::leak(Box::new(p));
+    leaked.push(new);
+    new
+}
+
+/// How many leaked palettes equal `p` (test hook for #420).
+#[cfg(test)]
+fn leaked_equal_to(p: &Palette) -> usize {
+    let leaked = LEAKED.lock().unwrap_or_else(PoisonError::into_inner);
+    leaked.iter().filter(|old| ***old == *p).count()
+}
+
 /// All themes: bundled, then user themes from `config_dir/themes`. Bad
 /// user theme files are returned as (file name, error).
 pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<(String, String)>) {
@@ -348,8 +371,7 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<(String, String)>
             Ok((name, p)) => out.push(ThemeEntry {
                 id: format!("user:{stem}"),
                 name,
-                // A handful of small palettes, loaded once per refresh.
-                palette: Box::leak(Box::new(p)),
+                palette: intern(p),
             }),
             Err(e) => errors.push((file, e)),
         }
@@ -431,6 +453,37 @@ mod tests {
         assert_eq!(list.last().unwrap().id, "user:ocean");
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].0, "bad.theme");
+    }
+
+    /// Reloading an unchanged themes folder reuses the palettes already
+    /// leaked instead of leaking new ones (#420).
+    #[test]
+    fn reloading_unchanged_themes_leaks_nothing_new() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        // Colours no other test uses, so parallel tests cannot share them.
+        std::fs::write(
+            d.path().join("themes/leak.theme"),
+            "name = Leak\ncanvas = #420420\nkeyword = #042042\n",
+        )
+        .unwrap();
+        let load = || *all(Some(d.path())).0.last().unwrap().palette;
+        let first = all(Some(d.path())).0.last().unwrap().palette;
+        for _ in 0..50 {
+            let (list, _) = all(Some(d.path()));
+            assert!(std::ptr::eq(list.last().unwrap().palette, first));
+        }
+        assert_eq!(leaked_equal_to(&load()), 1, "one leaked copy");
+        // An edited file is a new palette.
+        std::fs::write(
+            d.path().join("themes/leak.theme"),
+            "name = Leak\ncanvas = #420421\nkeyword = #042042\n",
+        )
+        .unwrap();
+        let edited = all(Some(d.path())).0.last().unwrap().palette;
+        assert!(!std::ptr::eq(edited, first));
+        assert_eq!(edited.canvas, hex(0x420421));
+        assert_eq!(leaked_equal_to(edited), 1);
     }
 
     /// The wiki's theme page (docs/wiki/Make-your-own-theme.md, #358).
