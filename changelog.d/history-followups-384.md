@@ -1,0 +1,6 @@
+### Fixed
+- Saving and quitting right away no longer loses that save from local history: quitting waits up to 2 seconds for the copy to finish.
+- Clearing local history no longer briefly freezes the window, and a save made just before clearing no longer reappears in the cleared history.
+
+## Status
+- Local history follow-ups from the #383 review (#384). `Shell::exiting` waits for the queued history thread and a running clear until 2 s after exit began (`HISTORY_EXIT_WAIT`, overlapping the hot exit; no wait when nothing is running); a thread still running then is cut off, which at worst drops that record since versions are written atomically. `HistoryStore` gained a generation counter: `begin_purge` only bumps it on the UI thread, `record_save` takes the generation captured at save time and skips stale records, `list` shows nothing while a clear is pending, and whichever call next takes the store lock deletes the files (normally `finish_purge` on a `text3-history-purge` thread), so a save made after the request is never deleted. Regression tests `exit_waits_for_queued_record`, `exit_wait_for_history_is_bounded`, `purge_drops_queued_records_and_keeps_later_ones` (failed before the fix), `record_from_before_a_purge_is_skipped`, `save_after_purge_request_is_kept`.

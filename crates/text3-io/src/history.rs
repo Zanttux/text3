@@ -6,13 +6,22 @@
 //! `path` (the file's path as UTF-8) and one `<unix millis>.v` file per
 //! version with the exact saved bytes. Directories are owner-only on Unix
 //! and versions are written atomically. Nothing is encrypted.
+//!
+//! Clearing history is two steps so the UI thread never waits on disk:
+//! [`HistoryStore::begin_purge`] only bumps a generation counter, and the
+//! files are deleted by whichever call next takes the store lock (usually
+//! [`HistoryStore::purge_all`] on a background thread). A record made for
+//! an earlier generation, e.g. one still queued behind a slow save, is
+//! skipped, so cleared history does not come back; a record made after
+//! the request first finishes the deletion, so it is never deleted.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::file::{write_atomic, write_new};
 
@@ -53,6 +62,11 @@ pub struct HistoryStore {
     /// Serializes writes from this process (clones share it), so two
     /// saves recorded at once cannot interleave their versions.
     lock: Arc<Mutex<()>>,
+    /// Bumped by each request to clear history (see the module docs).
+    generation: Arc<AtomicU64>,
+    /// The generation the files were last cleared for; changed only
+    /// under `lock`. Below `generation` while a clear is pending.
+    purged: Arc<AtomicU64>,
 }
 
 fn key(path: &Path) -> String {
@@ -94,7 +108,43 @@ impl HistoryStore {
         Ok(Self {
             root,
             lock: Arc::default(),
+            generation: Arc::default(),
+            purged: Arc::default(),
         })
+    }
+
+    /// The current generation, to pass to [`Self::record_save`] for a
+    /// save made now. Changes when history is cleared.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(Ordering::SeqCst)
+    }
+
+    /// Ask for all history to be cleared, without touching the disk:
+    /// from now on the store lists nothing older, records made for an
+    /// earlier generation are skipped, and the next call that takes the
+    /// lock deletes the files.
+    pub fn begin_purge(&self) {
+        self.generation.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn purge_pending(&self) -> bool {
+        self.purged.load(Ordering::SeqCst) < self.generation()
+    }
+
+    /// Take the store lock, first finishing a pending clear.
+    fn lock(&self) -> io::Result<MutexGuard<'_, ()>> {
+        let guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let want = self.generation();
+        if self.purged.load(Ordering::SeqCst) < want {
+            for entry in fs::read_dir(&self.root)? {
+                let p = entry?.path();
+                if p.is_dir() {
+                    fs::remove_dir_all(&p)?;
+                }
+            }
+            self.purged.store(want, Ordering::SeqCst);
+        }
+        Ok(guard)
     }
 
     pub fn root(&self) -> &Path {
@@ -108,7 +158,8 @@ impl HistoryStore {
     /// Record `bytes` as the newest version of `path`: [`Self::record_save`]
     /// with nothing replaced. Returns whether a version was added.
     pub fn record(&self, path: &Path, bytes: &[u8], retention: Retention) -> io::Result<bool> {
-        Ok(self.record_save(path, None, Some(bytes), retention)? > 0)
+        let generation = self.generation();
+        Ok(self.record_save(generation, path, None, Some(bytes), retention)? > 0)
     }
 
     /// Record a save: first `before`, the bytes the save replaced on disk,
@@ -118,10 +169,13 @@ impl HistoryStore {
     /// of a file keeps the version it had when opened as well as the saved
     /// one, and later saves, whose `before` is already stored, add one
     /// version each. Version files are never overwritten, and calls from
-    /// this process run one at a time. Applies `retention` once. Returns
-    /// how many versions were added.
+    /// this process run one at a time. Applies `retention` once.
+    /// `generation` is [`Self::generation`] when the save was made: if
+    /// history was cleared since, nothing is recorded. Returns how many
+    /// versions were added.
     pub fn record_save(
         &self,
+        generation: u64,
         path: &Path,
         before: Option<&[u8]>,
         after: Option<&[u8]>,
@@ -132,7 +186,14 @@ impl HistoryStore {
         if before.is_none() && after.is_none() {
             return Ok(0);
         }
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        if generation != self.generation() {
+            return Ok(0);
+        }
+        let _guard = self.lock()?;
+        // Cleared while waiting for the lock: the save predates it.
+        if generation != self.generation() {
+            return Ok(0);
+        }
         let dir = self.dir_for(path);
         fs::create_dir_all(&dir)?;
         private_dir(&dir)?;
@@ -190,8 +251,11 @@ impl HistoryStore {
         write_new(dir, bytes, private_file(), names).map(|_| ())
     }
 
-    /// Versions of `path`, newest first.
+    /// Versions of `path`, newest first (none while a clear is pending).
     pub fn list(&self, path: &Path) -> io::Result<Vec<Version>> {
+        if self.purge_pending() {
+            return Ok(Vec::new());
+        }
         let dir = self.dir_for(path);
         let entries = match fs::read_dir(&dir) {
             Ok(e) => e,
@@ -221,7 +285,7 @@ impl HistoryStore {
 
     /// Remove versions beyond the retention limits.
     pub fn prune(&self, path: &Path, retention: Retention) -> io::Result<()> {
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
+        let _guard = self.lock()?;
         self.prune_unlocked(path, retention)
     }
 
@@ -238,16 +302,19 @@ impl HistoryStore {
         Ok(())
     }
 
-    /// Delete all local history for every file.
+    /// Delete all local history for every file: [`Self::begin_purge`]
+    /// then [`Self::finish_purge`].
     pub fn purge_all(&self) -> io::Result<()> {
-        let _guard = self.lock.lock().unwrap_or_else(PoisonError::into_inner);
-        for entry in fs::read_dir(&self.root)? {
-            let p = entry?.path();
-            if p.is_dir() {
-                fs::remove_dir_all(&p)?;
-            }
-        }
-        Ok(())
+        self.begin_purge();
+        self.finish_purge()
+    }
+
+    /// Delete the files of a pending clear, if no other call has yet.
+    /// Waits for a record in progress, so the UI runs it on a background
+    /// thread. It never bumps the generation itself: a save made after
+    /// [`Self::begin_purge`] is kept.
+    pub fn finish_purge(&self) -> io::Result<()> {
+        self.lock().map(drop)
     }
 }
 
@@ -292,6 +359,7 @@ mod tests {
         let original = b"\xEF\xBB\xBFold\r\nlatin \xE4\r\n";
         let added = store
             .record_save(
+                0,
                 &file,
                 Some(&original[..]),
                 Some(&b"new\n"[..]),
@@ -315,14 +383,14 @@ mod tests {
         // Saving unchanged text: before and after are the same.
         assert_eq!(
             store
-                .record_save(&file, Some(&b"a"[..]), Some(&b"a"[..]), r)
+                .record_save(0, &file, Some(&b"a"[..]), Some(&b"a"[..]), r)
                 .unwrap(),
             1
         );
         // Reopened later, unchanged on disk: nothing new.
         assert_eq!(
             store
-                .record_save(&file, Some(&b"a"[..]), Some(&b"a"[..]), r)
+                .record_save(0, &file, Some(&b"a"[..]), Some(&b"a"[..]), r)
                 .unwrap(),
             0
         );
@@ -338,13 +406,13 @@ mod tests {
         let r = Retention::default();
         assert_eq!(
             store
-                .record_save(&file, Some(&b"v0"[..]), Some(&b"v1"[..]), r)
+                .record_save(0, &file, Some(&b"v0"[..]), Some(&b"v1"[..]), r)
                 .unwrap(),
             2
         );
         assert_eq!(
             store
-                .record_save(&file, Some(&b"v1"[..]), Some(&b"v2"[..]), r)
+                .record_save(0, &file, Some(&b"v1"[..]), Some(&b"v2"[..]), r)
                 .unwrap(),
             1
         );
@@ -354,7 +422,9 @@ mod tests {
         // A new file (nothing replaced) adds just the saved version.
         let other = d.path().join("new.txt");
         assert_eq!(
-            store.record_save(&other, None, Some(&b"x"[..]), r).unwrap(),
+            store
+                .record_save(0, &other, None, Some(&b"x"[..]), r)
+                .unwrap(),
             1
         );
         // Retention still applies to the pair.
@@ -365,7 +435,7 @@ mod tests {
         let third = d.path().join("third.txt");
         assert_eq!(
             store
-                .record_save(&third, Some(&b"a"[..]), Some(&b"b"[..]), keep1)
+                .record_save(0, &third, Some(&b"a"[..]), Some(&b"b"[..]), keep1)
                 .unwrap(),
             2
         );
@@ -384,7 +454,7 @@ mod tests {
         let a = d.path().join("a.txt");
         assert_eq!(
             store
-                .record_save(&a, Some(&big), Some(&b"small"[..]), r)
+                .record_save(0, &a, Some(&big), Some(&b"small"[..]), r)
                 .unwrap(),
             1
         );
@@ -392,13 +462,16 @@ mod tests {
         let b = d.path().join("b.txt");
         assert_eq!(
             store
-                .record_save(&b, Some(&b"small"[..]), Some(&big), r)
+                .record_save(0, &b, Some(&b"small"[..]), Some(&big), r)
                 .unwrap(),
             1
         );
         assert_eq!(store.list(&b).unwrap()[0].read().unwrap(), b"small");
         let c = d.path().join("c.txt");
-        assert_eq!(store.record_save(&c, Some(&big), Some(&big), r).unwrap(), 0);
+        assert_eq!(
+            store.record_save(0, &c, Some(&big), Some(&big), r).unwrap(),
+            0
+        );
         assert!(store.list(&c).unwrap().is_empty());
     }
 
@@ -420,6 +493,7 @@ mod tests {
                     barrier.wait();
                     store
                         .record_save(
+                            0,
                             &file,
                             Some(before.as_bytes()),
                             Some(after.as_bytes()),
@@ -451,6 +525,66 @@ mod tests {
             let i = pair[0].strip_prefix("before ").unwrap();
             assert_eq!(pair[1], format!("after {i}"));
         }
+    }
+
+    /// A record made before history was cleared is skipped, even when it
+    /// runs after the clear finished (#384).
+    #[test]
+    fn record_from_before_a_purge_is_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        store.record(&file, b"v0", r).unwrap();
+        let queued = store.generation();
+        store.purge_all().unwrap();
+        assert!(store.list(&file).unwrap().is_empty());
+        let added = store
+            .record_save(queued, &file, Some(&b"v0"[..]), Some(&b"v1"[..]), r)
+            .unwrap();
+        assert_eq!(added, 0);
+        assert!(
+            store.list(&file).unwrap().is_empty(),
+            "cleared stays cleared"
+        );
+        assert!(fs::read_dir(store.root()).unwrap().next().is_none());
+    }
+
+    /// Clearing is only requested on the calling thread; the next call
+    /// that takes the lock deletes the files. A save made after the
+    /// request runs first, deletes the old versions and is kept (#384).
+    #[test]
+    fn save_after_purge_request_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(d.path().join("h")).unwrap();
+        let file = d.path().join("doc.txt");
+        let r = Retention::default();
+        store.record(&file, b"old", r).unwrap();
+        let stale = store.generation();
+        store.begin_purge();
+        assert!(store.list(&file).unwrap().is_empty(), "hidden at once");
+        // Nothing was deleted yet: the request does no disk work.
+        assert!(fs::read_dir(store.root()).unwrap().next().is_some());
+        let now = store.generation();
+        assert_ne!(stale, now);
+        assert_eq!(
+            store
+                .record_save(now, &file, Some(&b"old"[..]), Some(&b"new"[..]), r)
+                .unwrap(),
+            2,
+            "the replaced bytes are kept again after a clear"
+        );
+        // The background deletion finds nothing more to do.
+        store.finish_purge().unwrap();
+        let list = store.list(&file).unwrap();
+        let got: Vec<_> = list.iter().map(|v| v.read().unwrap()).collect();
+        assert_eq!(got, [b"new".to_vec(), b"old".to_vec()]);
+        assert_eq!(
+            store
+                .record_save(stale, &file, None, Some(&b"late"[..]), r)
+                .unwrap(),
+            0
+        );
     }
 
     /// A version file is never replaced, even when the clock gives the
