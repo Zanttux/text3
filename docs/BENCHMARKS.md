@@ -266,6 +266,52 @@ noise in every case (md-warm 132.2 → 132.9 ms, empty-warm 121.9 → 120.0
 ms); idle RSS of the 16 KiB Markdown file in Split 124.7 → 121.9 MiB,
 others within 0.5 MiB.
 
+## Markdown typing, parse off the UI thread (2026-12-03, #435)
+Same bench and documents as above, main = 2f8b5ec with this bench file;
+branch = edits of documents from 64 KiB parsed on a worker thread (the
+preview keeps its last model until the new one is in; every finished
+parse is sent, tabs served in order) and syntax folds carried through a
+one-caret edit by line shift. Five alternating runs, Apple M5, release,
+load average 3.4 to 4.0 (other agents' work), median of the p50s (p95 in
+brackets):
+
+| Frame | 64 KiB main → branch | 256 KiB | 1 MiB | 2 MiB |
+|---|---|---|---|---|
+| Typing a character | 2.09 (4.04) → 0.47 (0.67) ms | 7.82 (9.33) → 0.49 (1.00) ms | 30.67 (31.64) → 0.65 (0.86) ms | 61.61 (72.00) → 1.04 (1.62) ms |
+| Frame that shows the edit | 2.49 → 0.32 ms | 8.10 → 0.47 ms | 30.55 → 1.26 ms | 61.95 → 2.44 ms |
+| Keystroke until the preview shows it | 2.50 → 2.23 ms | 8.10 → 6.32 ms | 30.55 → 21.31 ms | 61.95 → 42.20 ms |
+| First preview frame | 18.1 → 18.1 ms | 17.1 → 17.5 ms | 28.6 → 29.2 ms | 56.5 → 58.3 ms |
+
+Pointer, wheel and resize frames are unchanged. "Keystroke until the
+preview shows it": wall time from the keystroke frame's start to the
+end of the frame that shows the new text, frames in between carrying a
+pointer move (so pacing does not hold them); on main that is the
+keystroke frame itself. The typing rows type a character every frame
+(about 1 ms apart), so the worker's results come in while typing goes
+on; the slowest typing frame at 2 MiB was 3.2 to 3.7 ms.
+
+Where the branch's typing frame went: the parse (about 30 ms at 1 MiB,
+55 ms at 2 MiB) now runs on the worker; carrying about 30 000 syntax
+folds through each edit with four rope lookups each took 10 to 18 ms at
+2 MiB (any large file with many folds), now only the folds the edit
+touches are looked up; the layout's block hashes and link and image
+indexes (8 ms at 2 MiB) are made on the worker with the parse; and the
+replaced model (3 ms to free at 2 MiB) is freed there.
+
+With the accessibility tree built each frame (`TEXT3_FRAME_ACCESSKIT=1`,
+2 MiB, two runs on the first version of the branch): typing 84 → 17 ms,
+the frame that shows the edit 85 → 23 ms; the rest is the tree of about
+55 000 nodes, as for pointer moves (above).
+
+Memory, the 2 MiB document as source only, headless test process
+(`outline_memory` in preview_bench.rs, three alternating runs, RSS after
+opening / after typing 20 characters 150 ms apart): outline panel open,
+main 491.4–492.7 / 768.3–772.8 MiB, branch 491.7–494.3 / 773.8–775.3
+MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
+532.5–535.6 MiB. The outline alone gets only headings from the worker,
+no blocks are kept. (A first version that kept the blocks for it was
+40 to 50 MiB higher with the panel open.)
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
