@@ -95,7 +95,8 @@ Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` (since removed) in
 test VM (docs/TESTING.md "Virtual machines"): Ubuntu 24.04 ARM64, kernel
 6.8, 4 vCPU, 8 GB, UTM on an Apple M5, under Xvfb (1280×900, software
 rendering, no GPU) with openbox. Text³ 0.2.2 release build of main after
-batch 3 (#267). Every app is started the same way with a 2000-line text
+batch 3 (#267), drawing with wgpu, Linux's default before #290 (adapter
+not recorded). Every app is started the same way with a 2000-line text
 file, a fresh scratch HOME/XDG profile and its own D-Bus session; one
 discarded warm-up launch, rounds alternate the order. Window = spawn to
 the first viewable window naming the file (X server polled every 1 ms).
@@ -133,7 +134,8 @@ had the default-apps offer showing (settings written without the header).
 
 Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` (since removed) in the
 Windows test VM: Windows 11 Pro ARM64, 4 vCPU, UTM on an Apple M5, no GPU
-driver (OpenGL 1.1, Direct3D through the WARP software adapter), run as an
+driver (OpenGL 1.1 until GLOn12 came on 2026-12-02, docs/TESTING.md;
+Direct3D through the WARP software adapter), run as an
 interactive scheduled task in the desktop session. Text³ 0.2.2, release
 build of main 0b29acf for aarch64-pc-windows-gnullvm; Notepad++ 8.9.9.1
 portable ARM64 (SHA-256 checked against the release's checksum file),
@@ -355,6 +357,48 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
+Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
+OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
+so Text³'s default glow renderer starts there instead of falling back to
+wgpu. What that changes in the VM's numbers.
+
+Method: Windows 11 Pro 26H2 ARM64 VM (build 26300; 4 virtual cores,
+8 GB; UTM on an Apple M5, 24 GB, macOS 27.2.1; no GPU driver; Defender
+on). Release build of main `11264d8` for aarch64-pc-windows-gnullvm.
+`scripts/bench/workloads.py --quick --runs 3` as an interactive
+scheduled task, `TEXT3_RENDERER=wgpu` and `=glow` alternating, 3 rounds
+each (9 runs per renderer, medians). wgpu drew with "wgpu Dx12 Microsoft
+Basic Render Driver (Cpu)" (WARP); glow loaded `opengl32.dll`,
+`OpenGLOn12.dll`, `d3d12.dll` and `d3d10warp.dll`, i.e. OpenGL mapped
+onto Direct3D 12 on the same WARP software adapter. The Mac's 1-minute
+load average was 3–11 during the rounds (other builds on the host).
+Raw data: bench/results/2026-12-03-renderers-windows-vm.json.
+
+| Workload | wgpu (WARP) | glow (GLOn12 on WARP) |
+|---|---|---|
+| open-10mb shown | 53.6 ms | 44.5 ms |
+| open-100mb shown | 270 ms | 232 ms |
+| open-100mb peak memory | 187 MiB | 199 MiB |
+| log-200mb indexed / filter | 191 / 268 ms | 174 / 261 ms |
+| find-50mb find bar / find | 56 / 31 ms | 146 / 54 ms |
+| type-50mb `ui` p95 | 8.3 ms | 8.9 ms |
+| type-50mb frame p50 / p95 | 7.7 / 9.5 ms | 19.4 / 39.8 ms |
+| type-50mb peak memory | 170 MiB | 283 MiB |
+| scroll-50mb frame p50 / p95 | 6.5 / 8.4 ms | 19.5 / 39.0 ms |
+| pagedown-10mb frame p50 / p95 | 6.8 / 9.0 ms | 19.8 / 36.9 ms |
+| pagedown-10mb peak memory | 93 MiB | 106 MiB |
+
+Reading: Text³'s own work per frame (`ui` p95) is within 2 ms with both;
+painting through GLOn12 costs 11.7–13.0 ms more per frame at the
+median (p95 about four times wgpu's), and frames that wait on a search
+or the find bar show it. Peak memory is higher with glow, most of all while typing into
+50 MB (+113 MiB). This is the mapping layer on a software adapter, not
+OpenGL on a PC's graphics driver, so it says nothing about a PC with a
+GPU (#327). Before 2026-12-02 every Text³ result in this VM was wgpu on
+WARP; to compare with them, run with `TEXT3_RENDERER=wgpu` (workloads.py
+does on Windows unless the variable is set).
 
 ## Earlier informal observations
 Single runs, not baselines:

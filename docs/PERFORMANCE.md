@@ -57,7 +57,7 @@ Raw data: `bench/results/2026-11-30-editors-macos.json`.
 
 ## Compared with other editors: Linux (2026-11-30)
 
-Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe, Linux's default since this commit (#290). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
 
 ![Open a 100 MB file: ready (median)](performance/editors-linux-open-100mb-ready_ms.svg)
 
@@ -93,7 +93,7 @@ Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
 
 ## Compared with other editors: Windows (2026-11-30)
 
-Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
+Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP; no OpenGL 2.0 in the VM then (GLOn12 came on 2026-12-02), so Text³ drew with wgpu on Direct3D 12 WARP after its one-time OpenGL fallback. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -149,8 +149,8 @@ The same full set on each system, medians in ms (memory in MiB).
 
 | System | Open 100 MB | Log 1 GiB indexed / filtered | Find 100 MB | Typing app p95 | Peak memory, open 100 MB |
 |---|---|---|---|---|---|
-| Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa) (commit `c97bee1`) | 201 | 446 / 973 | 40 | 0.4 | 367 |
-| Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on (commit `303212b`) | 671 | 1,298 / 1,900 | 71 | 1.2 | 269 |
+| Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa); wgpu, Linux's default before #290 (adapter not recorded) (commit `c97bee1`) | 201 | 446 / 973 | 40 | 0.4 | 367 |
+| Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on; wgpu on Direct3D 12 WARP (workloads.py sets TEXT3_RENDERER=wgpu on Windows; no OpenGL 2.0 in the VM until 2026-12-02) (commit `303212b`) | 671 | 1,298 / 1,900 | 71 | 1.2 | 269 |
 | Apple M5, 24 GB, macOS-27.2.1 (commit `750e4bd plus #220`) | 178 | 363 / 967 | 54 | 4.6 | 221 |
 
 Windows: In this VM, reading a 100 MB file takes about 50 ms but allocating and touching 400 MB of memory takes about 280 ms (page faults through the hypervisor), and open-100mb varied from 386 to 1090 ms between runs; a run with a Defender exclusion for the test folder was no faster. Opening 100 MB is therefore dominated by the VM's memory cost here and is over the local budget (670 vs 600 ms); native Windows hardware is expected to be faster.
@@ -170,7 +170,8 @@ Mappings from `/proc/<pid>/smaps` 8 s after start (5 runs per case,
 medians, spread under 1 MiB). Heap owners from `valgrind --tool=massif`
 (`vgdb detailed_snapshot` at idle, threshold 0.01 %), each allocation
 given to the first known component on its stack. Windows: Windows 11
-ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`), release
+ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`;
+before the VM had OpenGL, 2026-12-02), release
 build, working set from `QueryWorkingSet` mapped to loaded modules,
 10 s after start. Savings: a throwaway build with the font atlas limited
 to 2048 px wide (`max_texture_side` in `raw_input_hook`) and the spell
@@ -287,7 +288,7 @@ Per platform, release binary and downloads from the Package workflow (main `45a2
 | Windows x86-64 | 51.76 → 46.02 MB (−11.1 %) | portable zip 14.22 → 12.03 MB (−15 %), installer 11.84 → 10.54 MB (−11 %) |
 | Linux x86-64 | 56.39 → 48.69 MB (−13.7 %) | tar.gz 16.43 → 13.70 MB (−17 %), deb 12.69 → 10.96 MB (−14 %) |
 
-wgpu is built with only the backend each platform draws with (Metal, Direct3D 12, Vulkan): eframe's `wgpu` feature compiled in all four and their shader translators. On macOS the others were already left out by the target, so the binary is unchanged there. Run-time check of the fallback (2026-12-01): in the Linux VM (Xvfb) the default draws with glow and `TEXT3_RENDERER=wgpu` with "wgpu Vulkan llvmpipe" (Mesa lavapipe); in the Windows 11 ARM VM, which has no OpenGL driver, both the default (after the OpenGL failure) and `TEXT3_RENDERER=wgpu` draw with "wgpu Dx12 Microsoft Basic Render Driver" (WARP).
+wgpu is built with only the backend each platform draws with (Metal, Direct3D 12, Vulkan): eframe's `wgpu` feature compiled in all four and their shader translators. On macOS the others were already left out by the target, so the binary is unchanged there. Run-time check of the fallback (2026-12-01): in the Linux VM (Xvfb) the default draws with glow and `TEXT3_RENDERER=wgpu` with "wgpu Vulkan llvmpipe" (Mesa lavapipe); in the Windows 11 ARM VM, which had no OpenGL driver then (GLOn12 since 2026-12-02, docs/TESTING.md), both the default (after the OpenGL failure) and `TEXT3_RENDERER=wgpu` draw with "wgpu Dx12 Microsoft Basic Render Driver" (WARP).
 
 Not done:
 - `panic = "abort"` (removes the unwind tables, about 2 MB): a panic in a background thread (syntax highlighting, find, word counts, file search) now ends only that thread; with abort it would close the editor with its unsaved edits.
