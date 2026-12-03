@@ -83,6 +83,9 @@ pub struct Layout {
     focus: Option<(egui::Id, usize)>,
     /// Blocks laid out (drawn or measured) last frame.
     pub laid_out: usize,
+    /// Heading level and plain text of each block, for the screen reader
+    /// text of blocks out of view; made when accessibility is on.
+    texts: Option<Vec<(Option<u8>, String)>>,
 }
 
 impl Layout {
@@ -118,6 +121,7 @@ impl Layout {
             .map(|h| self.heights.get(h).copied())
             .collect();
         self.unsettled.clear();
+        self.texts = None;
         self.focus = None;
         self.blocks = Arc::downgrade(blocks);
         self.next = 0;
@@ -160,6 +164,12 @@ impl Layout {
                 self.dirty = true;
             }
         }
+    }
+
+    /// Every block has been measured (tests).
+    #[cfg(test)]
+    pub fn measured(&self) -> bool {
+        self.next == self.known.len()
     }
 
     /// Block `i`'s height as last laid out (tests).
@@ -280,6 +290,105 @@ fn any_block(b: &Block, f: &dyn Fn(&Block) -> bool) -> bool {
     }
 }
 
+/// A block's heading level and plain text, for a screen reader.
+fn block_text(b: &Block) -> (Option<u8>, String) {
+    fn push(out: &mut String, s: &str) {
+        let s = s.trim();
+        if !s.is_empty() {
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(s);
+        }
+    }
+    fn walk(b: &Block, out: &mut String, depth: usize) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        match &b.kind {
+            BlockKind::Heading { inlines, .. } | BlockKind::Paragraph(inlines) => {
+                push(out, &text3_markdown::inline_text(inlines));
+            }
+            BlockKind::Code { text, .. } | BlockKind::Html(text) | BlockKind::FrontMatter(text) => {
+                push(out, text);
+            }
+            BlockKind::Quote(children) => children.iter().for_each(|c| walk(c, out, depth + 1)),
+            BlockKind::List { items, .. } => items
+                .iter()
+                .flat_map(|item| &item.blocks)
+                .for_each(|c| walk(c, out, depth + 1)),
+            BlockKind::Table { header, rows, .. } => std::iter::once(header)
+                .chain(rows)
+                .flatten()
+                .for_each(|cell| push(out, &text3_markdown::inline_text(cell))),
+            BlockKind::Rule => {}
+        }
+    }
+    let level = match &b.kind {
+        BlockKind::Heading { level, .. } => Some(*level),
+        _ => None,
+    };
+    let mut text = String::new();
+    walk(b, &mut text, 0);
+    (level, text)
+}
+
+/// Screen reader nodes (a heading or a paragraph of plain text, no layout)
+/// for `range`, blocks that are not drawn, so the whole preview stays
+/// readable although only the blocks in view are laid out (#387). Does
+/// nothing when accessibility is off.
+fn text_nodes(
+    ui: &mut egui::Ui,
+    layout: &mut Layout,
+    blocks: &[Block],
+    range: Range<usize>,
+    (origin, width, stride): (egui::Pos2, f32, f32),
+) {
+    use egui::accesskit::{Rect as AkRect, Role};
+    for i in range {
+        // The first node tells whether accessibility is on; the texts are
+        // made only then.
+        let probe;
+        let (level, text) = match &layout.texts {
+            Some(texts) => &texts[i],
+            None => {
+                probe = block_text(&blocks[i]);
+                &probe
+            }
+        };
+        if text.is_empty() {
+            continue;
+        }
+        let top = layout.tops[i];
+        let h = (layout.tops[i + 1] - top - stride).max(0.0);
+        let rect = egui::Rect::from_min_size(origin + egui::vec2(0.0, top), egui::vec2(width, h));
+        let id = block_id(ui, i).with("text");
+        ui.interact(rect, id, Sense::hover());
+        let made = ui.ctx().accesskit_node_builder(id, |n| {
+            match level {
+                Some(l) => {
+                    n.set_role(Role::Heading);
+                    n.set_level(usize::from(*l));
+                }
+                None => n.set_role(Role::Paragraph),
+            }
+            n.set_label(text.as_str());
+            n.set_bounds(AkRect {
+                x0: rect.min.x.into(),
+                y0: rect.min.y.into(),
+                x1: rect.max.x.into(),
+                y1: rect.max.y.into(),
+            });
+        });
+        if made.is_none() {
+            return;
+        }
+        if layout.texts.is_none() {
+            layout.texts = Some(blocks.iter().map(block_text).collect());
+        }
+    }
+}
+
 fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
     ui.scope_id().with(("md-block", i))
 }
@@ -288,7 +397,8 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 /// show_viewport`), laying out only the blocks in view. `sync_line`
 /// (1-based source line) scrolls the block at or before that line to the
 /// top when `scroll` is true. `anchor` scrolls to the heading with that
-/// slug.
+/// slug. `to_end`: the view is about to go to the end, so every block is
+/// measured first.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -299,6 +409,7 @@ pub fn show(
     sync_line: usize,
     scroll: bool,
     anchor: Option<&str>,
+    to_end: bool,
 ) -> Option<Event> {
     use egui::emath::GuiRounding as _;
     let n = blocks.len();
@@ -321,6 +432,11 @@ pub fn show(
     // measured, so what is drawn sits where laying out every block would
     // put it.
     layout.retop(blocks, st.size, stride);
+    // The view at the end of the content as the scroll area knew it
+    // (Ctrl/Cmd+End, the scroll bar dragged down) before every block was
+    // measured: it stays at the end once they are.
+    let total_before = layout.tops[n];
+    let at_end = viewport.min.y > 0.0 && viewport.max.y >= total_before - 1.0;
     let mut y = layout.tops[layout.next.min(n)];
     for i in layout.next..n {
         if y >= viewport.min.y && target.is_none_or(|t| i > t) {
@@ -367,8 +483,15 @@ pub fn show(
         );
         block(&mut child, &blocks[f], st, 0, event);
     };
-    if let Some((_, f)) = layout.focus.filter(|(_, f)| *f < first.min(n)) {
-        out_of_view(ui, f, layout.tops[f], &mut event);
+    // Screen reader text of the blocks above the view, in document order.
+    let a11y = (origin, width, stride);
+    match layout.focus.filter(|(_, f)| *f < first.min(n)) {
+        Some((_, f)) => {
+            text_nodes(ui, layout, blocks, 0..f, a11y);
+            out_of_view(ui, f, layout.tops[f], &mut event);
+            text_nodes(ui, layout, blocks, f + 1..first.min(n), a11y);
+        }
+        None => text_nodes(ui, layout, blocks, 0..first.min(n), a11y),
     }
     ui.add_space(layout.tops[first.min(n)]);
     let mut drawn = first..first;
@@ -411,6 +534,25 @@ pub fn show(
         layout.laid_out += 1;
         layout.record(i, h, settled);
     }
+    // Going to or at the end before every block was measured: measure
+    // the rest now, so the end is the end.
+    if (to_end || at_end) && layout.next < n {
+        for i in drawn.end..n {
+            if layout.known(i).is_none() {
+                let (h, settled) = measure(ui, i, &blocks[i], st);
+                layout.laid_out += 1;
+                layout.record(i, h, settled);
+            }
+        }
+        layout.retop(blocks, st.size, stride);
+        if !to_end {
+            let grew = layout.tops[n] - total_before;
+            ui.scroll_with_delta_animation(
+                egui::vec2(0.0, -grew),
+                egui::style::ScrollAnimation::none(),
+            );
+        }
+    }
     // Then blocks below the view, for the scroll bar, a few at a time.
     let start = std::time::Instant::now();
     let mut i = layout.next.max(drawn.end);
@@ -426,6 +568,15 @@ pub fn show(
     if layout.next < n {
         ui.ctx().request_repaint();
     }
+    // Screen reader text of the blocks below the view.
+    let below = drawn.end.max(first.min(n));
+    match layout.focus.filter(|(_, f)| *f >= below && *f < n) {
+        Some((_, f)) => {
+            text_nodes(ui, layout, blocks, below..f, a11y);
+            text_nodes(ui, layout, blocks, f + 1..n, a11y);
+        }
+        None => text_nodes(ui, layout, blocks, below..n, a11y),
+    }
 
     // A widget focused in view: which block holds it.
     if layout.focus.is_none()
@@ -439,7 +590,11 @@ pub fn show(
             .find(|(_, b)| b.contains_rect(r.rect))
             .map(|&(i, _)| (f, i));
     }
-    ui.set_min_height(layout.tops[n]);
+    // The content's height, as laying out every block would make it.
+    ui.expand_to_include_rect(egui::Rect::from_min_size(
+        origin,
+        egui::vec2(0.0, layout.tops[n]),
+    ));
     event
 }
 

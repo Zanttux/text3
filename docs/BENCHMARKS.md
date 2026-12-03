@@ -235,6 +235,12 @@ below are then measured 3 ms a frame (paced frames, so 0.7 s at 1 MiB and
 2.2 s at 2 MiB until idle). Typing still parses the whole document again
 after each edit, which is most of what remains (about 20 ms at 1 MiB).
 
+With the accessibility tree built each frame (`TEXT3_FRAME_ACCESSKIT=1`,
+as with a screen reader on), blocks out of view are plain-text nodes
+without layout: pointer move p50 0.38 ms at 64 KiB, 1.10 ms at 256 KiB,
+4.73 ms at 1 MiB and 10.95 ms at 2 MiB (about 55 000 nodes); typing 37 ms
+at 1 MiB, 76 ms at 2 MiB. Without it, nothing of this runs.
+
 `scripts/measure-startup.py --runs 10 --big-runs 3` against main
 (alternating launches, medians): launch to first frame unchanged within
 noise in every case (md-warm 132.2 → 132.9 ms, empty-warm 121.9 → 120.0

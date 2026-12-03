@@ -54,7 +54,9 @@ struct Times {
 impl Harness {
     /// A 1200 × 800 pt window at 2 px per point with `bytes` of generated
     /// Markdown in Split (picked, so sizes above the default limit show
-    /// the preview too), caret at the start.
+    /// the preview too), caret at the start. `TEXT3_FRAME_ACCESSKIT=1`
+    /// also builds the accessibility tree each frame, as when a screen
+    /// reader is active.
     fn new(bytes: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
@@ -68,9 +70,13 @@ impl Harness {
             Settings::default(),
             None,
         );
+        let ctx = egui::Context::default();
+        if std::env::var_os("TEXT3_FRAME_ACCESSKIT").is_some() {
+            ctx.enable_accesskit();
+        }
         let mut h = Self {
             shell,
-            ctx: egui::Context::default(),
+            ctx,
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
             _dir: dir,

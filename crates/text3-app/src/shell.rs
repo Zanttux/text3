@@ -5929,6 +5929,7 @@ impl Shell {
                                             && content.is_some_and(|c| c.contains(r.rect.center()))
                                     })
                             });
+                            let mut to_end = false;
                             if focus_in
                                 && let Some(n) = crate::pagekeys::take_where(ui, |n| {
                                     use crate::pagekeys::Nav;
@@ -5938,6 +5939,7 @@ impl Shell {
                             {
                                 let line_h = ui.text_style_height(&egui::TextStyle::Body);
                                 crate::pagekeys::scroll(ui, n, line_h);
+                                to_end = n.document_edge() == Some(true);
                             }
                             event = preview::show(
                                 ui,
@@ -5948,6 +5950,7 @@ impl Shell {
                                 caret_line,
                                 scroll,
                                 anchor.as_deref(),
+                                to_end,
                             );
                             let rect = ui.min_rect();
                             ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
@@ -9650,6 +9653,54 @@ mod page_key_tests {
         }
     }
 
+    /// Ctrl/Cmd+End before the blocks below the view were measured still
+    /// goes to the very end (#387): the rest is measured at once.
+    #[test]
+    fn preview_end_key_reaches_the_end_before_everything_is_measured() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, &uneven_markdown());
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let end = |shell: &mut Shell, time: &mut f64| {
+            preview_frame(shell, &ctx, time, vec![key(Key::End, Modifiers::COMMAND)]);
+            let update = preview_frame(shell, &ctx, time, Vec::new());
+            // The lowest text drawn reaches the bottom of the 400 pt
+            // window: the view is not past the content.
+            let bottom = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+                .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
+                .fold(f64::MIN, f64::max);
+            assert!(bottom > 300.0, "text ends at {bottom}");
+            content_top(&ctx, id)
+        };
+        let early = end(&mut shell, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        let settled = end(&mut shell, &mut time);
+        assert_eq!(early, settled, "Cmd+End stopped short");
+    }
+
     /// Opens `text` as docs/a.md in a fresh shell under `dir`, caret on
     /// the line of `## Heading {k}`, and draws the preview until settled.
     fn deep_preview(dir: &Path, text: &str, k: usize) -> (Shell, egui::Context, f64) {
@@ -9799,6 +9850,49 @@ mod page_key_tests {
         }
     }
 
+    /// A screen reader reads the whole preview in document order with only
+    /// heading `shown` laid out among headings 0, `shown` and 299: far
+    /// blocks have plain-text nodes (#387).
+    fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
+        use egui::accesskit::Role;
+        let find = |role: Role, k: usize| {
+            let want = format!("Heading {k}");
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == role
+                        && (n.label() == Some(want.as_str()) || n.value() == Some(want.as_str()))
+                })
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no {role:?} node for Heading {k}"))
+        };
+        let (above, here, below) = (
+            find(Role::Heading, 0),
+            find(Role::Label, shown),
+            find(Role::Heading, 299),
+        );
+        let words = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
+        });
+        assert!(words, "no paragraph text out of view");
+        // Depth-first order of the tree.
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        let at = |id| order.iter().position(|&o| o == id).unwrap();
+        assert!(
+            at(above) < at(here) && at(here) < at(below),
+            "out of document order"
+        );
+    }
+
     /// The caret sync (as after an outline jump) and heading links put
     /// their block at the top of the view although the preview lays out
     /// only the blocks in view and the blocks above it were never drawn
@@ -9852,7 +9946,9 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+        let update = settle(&mut shell, &ctx, &mut time);
+        assert_heading_on_top(&update, 200, top);
+        assert_text_in_document_order(&update, 200);
 
         // Every block gets measured a few at a time; then a frame lays
         // out only the blocks in view.
