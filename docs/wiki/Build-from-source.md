@@ -15,8 +15,9 @@ keys.
 - Linux: a C and C++ compiler (on Debian and Ubuntu, the
   `build-essential` package). No `-dev` packages are needed: Text³
   loads the X11, Wayland, graphics and font libraries when it starts.
-  On a minimal system without a desktop, install
-  `libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers`.
+  A normal desktop already has them. To run Text³ or its tests on a
+  minimal system without a desktop, under Xvfb, install what CI uses:
+  `xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libxkbcommon-x11-0`.
 
 ## Build and run
 
@@ -44,7 +45,13 @@ These are the checks every change must pass:
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+python3 scripts/collate-changes.py --check
 ```
+
+On Windows, the last one is `py scripts\collate-changes.py --check`.
+It checks the changelog fragment each pull request adds (see
+[CONTRIBUTING.md](https://github.com/Zanttux/text3/blob/main/CONTRIBUTING.md#changelog-fragment));
+always run it with `--check`.
 
 The tests also check this wiki: the shortcut tables on
 [[Keyboard shortcuts]] must match the real shortcuts, menu and Settings

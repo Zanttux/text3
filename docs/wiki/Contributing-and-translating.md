@@ -63,7 +63,10 @@ application.
 2. Add tests. Use made-up test files, never private documents.
 3. Put every text that users see in `locales/en-US/main.ftl` and use its
    message `id` in the code; do not join translated pieces into
-   sentences.
+   sentences. Add the message to all 26 `locales/*/main.ftl` files; a
+   machine translation is fine. If you cannot, say so in the pull
+   request, and the maintainer will add machine translations before
+   merging.
 4. Run the checks on [[Build from source]] before opening a pull
    request.
 5. Add a short changelog fragment instead of editing `CHANGELOG.md`;

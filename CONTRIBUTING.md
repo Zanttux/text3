@@ -2,7 +2,8 @@
 
 Thank you for helping. Bug reports, testing, translations, documentation
 and code are all welcome. Contributions are accepted under the project
-licence, MPL-2.0 (inbound = outbound). There is no CLA. Contributions
+licence, MPL-2.0: what you contribute is licensed to everyone under the
+same terms as the rest of Text³. There is no CLA. Contributions
 from people and AI-assisted contributors go through the same review.
 
 - Questions and ideas: [GitHub Discussions](https://github.com/Zanttux/text3/discussions).
@@ -43,10 +44,10 @@ it on the first build.
   On other distributions, install the package group that provides `gcc`,
   `g++` and `make`. No `-dev` packages are needed: Text³ loads the X11,
   Wayland, graphics and font libraries when it starts. A normal desktop
-  already has them. On a minimal or headless system (for example under
-  Xvfb), install the ones CI uses:
+  already has them. To run Text³ or its tests on a minimal system
+  without a desktop, under Xvfb, install what CI uses:
 
-      sudo apt install libxkbcommon-x11-0 libegl1 libgl1-mesa-dri mesa-vulkan-drivers
+      sudo apt install xvfb xauth mesa-vulkan-drivers libegl1 libgl1-mesa-dri libxkbcommon-x11-0
 
 ### 2. Clone, build and run
 
@@ -67,7 +68,7 @@ More detail, and where each part of the code lives:
 
 ### 3. Run the checks
 
-Every pull request must pass these, on Windows, macOS and Linux in CI:
+Run these before you open a pull request:
 
 ```sh
 cargo fmt --all
@@ -76,8 +77,11 @@ cargo test --workspace --locked
 python3 scripts/collate-changes.py --check
 ```
 
-`cargo fmt --all` formats your code; CI runs it with `-- --check`. The
-tests also check the translations and the wiki pages in `docs/wiki`.
+On Windows, the last one is `py scripts\collate-changes.py --check`.
+
+CI runs the Rust checks on Windows, macOS and Linux, and the changelog
+check once. `cargo fmt --all` formats your code; CI runs it with
+`-- --check`. The tests also check the translations and the wiki pages in `docs/wiki`.
 Please do not turn off or loosen a check to make it pass; ask in the
 pull request instead.
 
@@ -100,13 +104,14 @@ issue before you start, so two people do not do the same work.
 - Every text users see goes in `locales/en-US/main.ftl` and is used
   through its message ID. Do not join translated pieces into sentences.
   Add the new message to all 26 `locales/*/main.ftl` files; a machine
-  translation is fine. If you cannot, say so in the pull request.
+  translation is fine. If you cannot, say so in the pull request, and
+  the maintainer will add machine translations before merging.
 - A new dependency (crate) needs a reason in the pull request: its
   licence, size and start-up cost, and why the code cannot do without it.
   Text³ aims to stay light and fast.
 - For a visible change (windows, menus, settings, wording), describe it
-  and add a screenshot if you can. A design review is part of the
-  review.
+  in an issue first; the design review happens there before you build
+  it. Add a screenshot to the pull request.
 - Say in the pull request if you used AI assistance or code from
   elsewhere.
 
@@ -142,14 +147,15 @@ and the other 24 are machine translations that need native speakers
 (issue [#382](https://github.com/Zanttux/text3/issues/382)).
 
 1. Comment on #382 with the language you are taking.
-2. Edit `locales/<language>/main.ftl`, for example
+2. Find the wrong texts in the
+   [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly);
+   you do not need to build anything for this. Choose your language in
+   **Settings › General › Language**, then restart Text³.
+3. Edit `locales/<language>/main.ftl`, for example
    `locales/de-DE/main.ftl`. Change only the text after `=`. Keep the
    message ID and variables such as `{ $name }` exactly as they are.
-3. Check the texts in the running app: **Settings › General › Language**,
-   then restart Text³. You do not need to build it; the
-   [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly)
-   is enough to find wrong texts.
-4. Open one pull request per language. Say which parts you checked, and
+4. To see your changes, build and run Text³ (see [Start here](#start-here)).
+5. Open one pull request per language. Say which parts you checked, and
    whether you checked every message.
 
 The wiki page
