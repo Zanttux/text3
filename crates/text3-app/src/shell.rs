@@ -1587,14 +1587,7 @@ impl Shell {
         if self.themes.0.is_empty() {
             self.reload_themes();
         }
-        let chosen = self.settings.color_theme.as_ref().and_then(|id| {
-            self.themes
-                .0
-                .iter()
-                .find(|t| &t.id == id)
-                .map(|t| t.palette)
-        });
-        if let Some(p) = chosen {
+        if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
         } else {
             theme::set_override(ctx, None);
@@ -1786,16 +1779,21 @@ impl Shell {
     /// apply the chosen theme again when its colours changed (#394):
     /// `apply_theme` only notices a different choice, not an edited file.
     fn reload_themes(&mut self) {
-        let chosen = |themes: &[crate::themes::ThemeEntry], id: Option<&String>| {
-            id.and_then(|id| themes.iter().find(|t| &t.id == id))
-                .map(|t| *t.palette)
-        };
-        let id = self.settings.color_theme.clone();
-        let before = chosen(&self.themes.0, id.as_ref());
+        let before = self.chosen_palette().copied();
         self.themes = crate::themes::all(self.settings_dir.as_deref());
-        if before != chosen(&self.themes.0, id.as_ref()) {
+        if before != self.chosen_palette().copied() {
             self.applied_theme = None;
         }
+    }
+
+    /// The palette of the chosen colour theme, if it is in the list.
+    fn chosen_palette(&self) -> Option<&'static theme::Palette> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes
+            .0
+            .iter()
+            .find(|t| &t.id == id)
+            .map(|t| t.palette)
     }
 
     fn settings_window(&mut self, ctx: &egui::Context) {
@@ -10136,6 +10134,12 @@ mod settings_tests {
         std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
         s.reload_themes();
         assert_eq!(s.applied_theme, None, "the edited theme is applied again");
+
+        // A removed file falls back to the plain theme, applied again too.
+        std::fs::remove_file(&file).unwrap();
+        s.applied_theme = Some(key.clone());
+        s.reload_themes();
+        assert_eq!(s.applied_theme, None, "the fallback is applied");
     }
 
     fn frame(
