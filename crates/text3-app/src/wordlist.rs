@@ -234,15 +234,18 @@ pub fn show(
     let ctx = ui.ctx();
     let id = list_id(editor);
     let row_h = ui.fonts_mut(|f| f.row_height(font)) + 2.0 * PAD_Y;
-    let text_w = list
+    // Monospace: the word with the most characters is (about) the widest;
+    // one layout instead of one per word on every keystroke.
+    let longest = list
         .items
         .iter()
-        .map(|w| {
-            ui.fonts_mut(|f| f.layout_no_wrap(w.clone(), font.clone(), palette.text))
-                .size()
-                .x
-        })
-        .fold(0.0, f32::max);
+        .max_by_key(|w| w.chars().count())
+        .cloned()
+        .unwrap_or_default();
+    let text_w = ui
+        .fonts_mut(|f| f.layout_no_wrap(longest, font.clone(), palette.text))
+        .size()
+        .x;
     let w = (text_w + 2.0 * PAD_X).clamp(MIN_WIDTH, MAX_WIDTH);
     let stroke = Stroke::new(
         if palette.high_contrast { 2.0 } else { 1.0 },
@@ -251,21 +254,27 @@ pub fn show(
     let frame = egui::Frame::menu(ui.style()).stroke(stroke);
     let margin = frame.inner_margin;
     let edge = stroke.width;
-    let shown = list.items.len().min(VISIBLE_ROWS);
+    let chrome = margin.sum().y + 2.0 * edge;
+    // Under the caret's row, or above it when there is more room there;
+    // never over the row: fewer rows show when neither side has room.
+    let room_below = pane.bottom() - caret.max.y;
+    let room_above = caret.min.y - pane.top();
+    let full = list.items.len().min(VISIBLE_ROWS) as f32 * row_h + chrome;
+    let below = full <= room_below || room_below >= room_above;
+    let room = if below { room_below } else { room_above };
+    let fit = (((room - chrome) / row_h).floor().max(1.0)) as usize;
+    let shown = list.items.len().min(VISIBLE_ROWS).min(fit);
     let size = vec2(
         w + margin.sum().x + 2.0 * edge,
-        shown as f32 * row_h + margin.sum().y + 2.0 * edge,
+        shown as f32 * row_h + chrome,
     );
     let x = (word_x - PAD_X - f32::from(margin.left) - edge)
         .min(pane.right() - size.x)
         .max(pane.left());
-    let below = caret.max.y;
-    let above = caret.min.y - size.y;
-    let y = if below + size.y <= pane.bottom() || pane.bottom() - below >= caret.min.y - pane.top()
-    {
-        below
+    let y = if below {
+        caret.max.y
     } else {
-        above.max(pane.top())
+        caret.min.y - size.y
     };
     let pos = pos2(x, y);
     // A new list area is laid out unseen on its first frame; run the

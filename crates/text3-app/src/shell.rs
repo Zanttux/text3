@@ -11793,6 +11793,36 @@ mod settings_tests {
 
     /// The explanation under a setting is visible and is the check box's
     /// accessible description (#190).
+    /// Settings › Editor › "Suggest words while typing in code" (#465):
+    /// a check box after Show minimap, on by default, its detail as its
+    /// description; unticking it is saved.
+    #[test]
+    fn suggest_words_check_box_is_on_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Editor;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-suggest-words", &[]);
+        let detail = shell.t("settings-suggest-words-detail", &[]);
+        let find = |label: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(_, n)| n.clone())
+        };
+        let node = find(&name).expect("the check box");
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Show minimap");
+    }
+
     #[test]
     fn setting_details_are_shown_and_described() {
         let ctx = egui::Context::default();
@@ -11827,6 +11857,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-hot-exit-detail"),
             (SettingsTab::General, "settings-local-history-detail"),
             (SettingsTab::General, "settings-check-updates-detail"),
+            (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {

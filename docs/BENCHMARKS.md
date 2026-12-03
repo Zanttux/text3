@@ -312,6 +312,43 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Word completion while typing (2026-12-03, #465)
+main = 9162def with the workload driver's `TEXT3_BENCH_TEXT` patched in
+(not committed there), branch = word completion. Apple M5, macOS 27.2,
+release, load average 2.4 to 7 (other agents' work).
+
+`scripts/bench/workloads.py --only type-4mb-rs` (4 MB of generated Rust,
+under the 8 MB highlighting limit; types
+`request_handler.process(value_42, timeout_17)?;` and `let config = `
+over and over, 200 characters, one per frame; the list is open in 101 of
+200 frames, narrowing as typing goes on), three alternating rounds of
+five runs, medians of the runs' medians:
+
+| Metric | main | branch |
+|---|---|---|
+| `ui` p50 | 0.31 ms | 0.35 ms |
+| `ui` p95 | 0.63 ms | 0.64 ms |
+| frame p95 | 20.3 ms | 20.1 ms |
+| peak memory | 463 MiB | 464 MiB |
+
+Headless (`typing_with_word_list_frame_times` in
+crates/text3-app/src/shell/frame_bench.rs, same file and text, three
+runs, `--release --ignored --nocapture`): typing a character, `ui` p50
+/ p95, 0.28 / 0.42 ms with suggestions off and 0.30 / 0.43 ms with the
+list opening and narrowing; the 4 MB file's index is ready 26 ms after it
+is asked for (on the indexer thread). The lookup itself
+(`completion::tests::lookup_times`): 0.05 / 0.06 ms p50 / p95 in a
+50 000-word index, 0.03 / 0.04 ms for the workload's prefixes in its
+25 000 words; Complete Word with fuzzy matches 0.9 ms.
+
+Unchanged against main: `type-50mb` (four alternating rounds of three
+runs, `ui` p95 3.0 to 3.9 ms on both; nothing is indexed in a .txt or
+over 8 MB), and `scripts/measure-startup.py --baseline` (20 runs):
+empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise),
+4 KB Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
+footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
+until a code tab is typed in or Complete Word is used.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

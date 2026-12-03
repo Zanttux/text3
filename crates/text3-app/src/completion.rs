@@ -565,5 +565,34 @@ mod tests {
         let t = std::time::Instant::now();
         std::hint::black_box(candidates(&sources, "cfg", true));
         println!("on-demand lookup with fuzzy: {:?}", t.elapsed());
+        // The prefixes type-4mb-rs types (its 4 MB file: ~30 k words).
+        let mut code = String::new();
+        for n in 0..17_000 {
+            code.push_str(&format!(
+                "/// Handles request {n}.\npub fn handle_request_{n}(config: &Config, value_{}: u32) -> Result<(), Error> {{\n    let timeout_{} = config.timeout_ms * {};\n    request_handler.process(value_{}, timeout_{})?;\n    Ok(())\n}}\n\n",
+                n % 5000, n % 3000, n % 977, n % 5000, n % 3000
+            ));
+        }
+        let doc = index(&code);
+        let sources = [&doc, &kw];
+        let mut times = Vec::new();
+        for _ in 0..100 {
+            for p in [
+                "req", "requ", "reque", "pro", "proc", "val", "valu", "value", "value_", "value_4",
+                "tim", "time", "timeo", "timeout_", "con", "conf",
+            ] {
+                let t = std::time::Instant::now();
+                std::hint::black_box(candidates(&sources, p, false));
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+        println!(
+            "type-4mb-rs prefixes ({} words): p50 {:.4} ms  p95 {:.4} ms",
+            doc.len(),
+            at(0.5),
+            at(0.95)
+        );
     }
 }

@@ -46,6 +46,12 @@
       "frame_ms_p95": 100,
       "peak_rss_mib": 820
     },
+    "type-4mb-rs": {
+      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames. Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.64 ms (main 0.63), ui_ms_p50 0.35 (main 0.31), frame_ms_p95 20 ms, peak memory 464 MiB (main 463: the 4 MB syntax tree). The list is open in 101 of 200 typed frames. ui about 3x the M5 p95 elsewhere; per-OS limits as type-50mb's until CI has numbers; frame as type-50mb; memory about 2x.",
+      "ui_ms_p95": 3,
+      "frame_ms_p95": 100,
+      "peak_rss_mib": 950
+    },
     "scroll-50mb": {
       "ui_ms_p95": 16,
       "frame_ms_p95": 100,
@@ -83,6 +89,10 @@
         "ui_ms_p95": 70,
         "frame_ms_p95": 650
       },
+      "type-4mb-rs": {
+        "ui_ms_p95": 70,
+        "frame_ms_p95": 650
+      },
       "scroll-50mb": {
         "ui_ms_p95": 30,
         "frame_ms_p95": 650
@@ -113,6 +123,10 @@
         "ui_ms_p95": 45,
         "frame_ms_p95": 150
       },
+      "type-4mb-rs": {
+        "ui_ms_p95": 45,
+        "frame_ms_p95": 150
+      },
       "scroll-50mb": {
         "ui_ms_p95": 22,
         "frame_ms_p95": 150
@@ -137,6 +151,10 @@
         "find_regex_ms": 180
       },
       "type-50mb": {
+        "ui_ms_p95": 35,
+        "frame_ms_p95": 51
+      },
+      "type-4mb-rs": {
         "ui_ms_p95": 35,
         "frame_ms_p95": 51
       },

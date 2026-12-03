@@ -576,7 +576,6 @@ impl EditorView {
         self.goal_x = (sels.len() == xs.len()).then(|| (sels.iter().map(|s| s.head).collect(), xs));
     }
 
-    /// Native menu shortcuts may never produce an egui key event.
     /// Edit › Complete Word: open the suggestion list for the word before
     /// the caret on the next frame (#465).
     pub fn complete_word(&mut self) {
@@ -602,6 +601,7 @@ impl EditorView {
         self.words_announce = text;
     }
 
+    /// Native menu shortcuts may never produce an egui key event.
     pub fn end_column_mode(&mut self) {
         self.column_mode = None;
     }
@@ -1714,6 +1714,12 @@ impl EditorView {
             // The suggestion list under the caret's row (#465).
             self.words_rect = None;
             let mut clicked_word = None;
+            // The caret's row scrolled out of view (the scroll bar): the
+            // list has nothing to stand under. Typing that takes the caret
+            // past the edge keeps it: the view follows the caret.
+            if !moved_by_keyboard && !reveal && !ui.clip_rect().intersects(caret_rect) {
+                self.words = None;
+            }
             if let Some(list) = &mut self.words {
                 let x = crate::wordlist::word_x(ui, &list.prefix, &font, caret_rect, palette);
                 let (clicked, r) = crate::wordlist::show(
