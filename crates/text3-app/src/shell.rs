@@ -2477,68 +2477,81 @@ impl Shell {
                             }
                             SettingsTab::Shortcuts => {
                                 use text3_app::keymap::Preset;
-                                let presets = [
-                                    (Preset::Default, l("settings-keymap-default")),
-                                    (Preset::NotepadPlusPlus, l("settings-keymap-notepadpp")),
-                                ];
-                                let preset_l = l("settings-keymap-preset");
-                                let row = |ui: &mut egui::Ui| {
-                                    ui.label(&preset_l);
-                                    for (p, name) in &presets {
-                                        ui.radio_value(&mut s.keymap.preset, *p, name);
-                                    }
-                                };
-                                // One row; it wraps only in a narrow main
-                                // window (#445), where it would not fit.
-                                if preset_row_width(ui, &preset_l, &presets) <= ui.available_width()
-                                {
-                                    ui.horizontal(row);
-                                } else {
-                                    ui.horizontal_wrapped(row);
-                                }
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui
-                                        .button(l("settings-shortcut-import-npp"))
-                                        .on_hover_text(l("settings-shortcut-import-npp-hint"))
-                                        .clicked()
-                                        && let Some(path) = rfd::FileDialog::new()
-                                            .add_filter("XML", &["xml"])
-                                            .pick_file()
+                                // The fields above the list keep the list's
+                                // right margin, so the search field ends
+                                // where the rows and Change buttons do (#450).
+                                let header = egui::Frame::NONE.inner_margin(egui::Margin {
+                                    right: SETTINGS_PAGE_MARGIN,
+                                    ..Default::default()
+                                });
+                                header.show(ui, |ui| {
+                                    let presets = [
+                                        (Preset::Default, l("settings-keymap-default")),
+                                        (Preset::NotepadPlusPlus, l("settings-keymap-notepadpp")),
+                                    ];
+                                    let preset_l = l("settings-keymap-preset");
+                                    let row = |ui: &mut egui::Ui| {
+                                        ui.label(&preset_l);
+                                        for (p, name) in &presets {
+                                            ui.radio_value(&mut s.keymap.preset, *p, name);
+                                        }
+                                    };
+                                    // One row; it wraps only in a narrow main
+                                    // window (#445), where it would not fit.
+                                    if preset_row_width(ui, &preset_l, &presets)
+                                        <= ui.available_width()
                                     {
-                                        *import_note =
-                                            Some(import_npp_shortcuts(&path, &mut s.keymap, l10n));
-                                        moved.clear();
+                                        ui.horizontal(row);
+                                    } else {
+                                        ui.horizontal_wrapped(row);
                                     }
-                                    if let Some((text, error)) = import_note.as_ref() {
-                                        let p = theme::palette(ui.ctx());
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .button(l("settings-shortcut-import-npp"))
+                                            .on_hover_text(l("settings-shortcut-import-npp-hint"))
+                                            .clicked()
+                                            && let Some(path) = rfd::FileDialog::new()
+                                                .add_filter("XML", &["xml"])
+                                                .pick_file()
+                                        {
+                                            *import_note = Some(import_npp_shortcuts(
+                                                &path,
+                                                &mut s.keymap,
+                                                l10n,
+                                            ));
+                                            moved.clear();
+                                        }
+                                        if let Some((text, error)) = import_note.as_ref() {
+                                            let p = theme::palette(ui.ctx());
+                                            let r = ui.colored_label(
+                                                if *error { p.warning } else { p.text },
+                                                text,
+                                            );
+                                            crate::structured::announce(ui, r.id);
+                                        }
+                                    });
+                                    let search = ui
+                                        .add(
+                                            egui::TextEdit::singleline(filter)
+                                                .hint_text(l("settings-shortcut-search"))
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .accessible_name(l("settings-shortcut-search"));
+                                    if focus_search {
+                                        search.request_focus();
+                                    }
+                                    if !moved.is_empty() {
                                         let r = ui.colored_label(
-                                            if *error { p.warning } else { p.text },
-                                            text,
+                                            theme::palette(ui.ctx()).warning,
+                                            format!(
+                                                "{} {}",
+                                                l("settings-shortcut-moved"),
+                                                moved.join(", ")
+                                            ),
                                         );
                                         crate::structured::announce(ui, r.id);
                                     }
                                 });
-                                let search = ui
-                                    .add(
-                                        egui::TextEdit::singleline(filter)
-                                            .hint_text(l("settings-shortcut-search"))
-                                            .desired_width(f32::INFINITY),
-                                    )
-                                    .accessible_name(l("settings-shortcut-search"));
-                                if focus_search {
-                                    search.request_focus();
-                                }
-                                if !moved.is_empty() {
-                                    let r = ui.colored_label(
-                                        theme::palette(ui.ctx()).warning,
-                                        format!(
-                                            "{} {}",
-                                            l("settings-shortcut-moved"),
-                                            moved.join(", ")
-                                        ),
-                                    );
-                                    crate::structured::announce(ui, r.id);
-                                }
                                 let needle = filter.to_lowercase();
                                 // Grouped by menu, in menu order.
                                 const GROUPS: [&str; 6] =
@@ -2571,9 +2584,11 @@ impl Shell {
                                     .collect();
                                 let change_l = l("settings-shortcut-change");
                                 let reset_l = l("settings-shortcut-reset");
-                                // Scrolls sideways only when the window is
-                                // too narrow even for wrapped names (#363).
-                                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                                // Scrolls like the other pages, with the
+                                // handle showing (#450); sideways only when
+                                // the window is too narrow even for wrapped
+                                // names (#363).
+                                settings_page(ui, "settings-shortcuts", |ui| {
                                     // One set of column widths for every
                                     // group, so the columns line up (#363).
                                     let cols = shortcut_columns(
@@ -2584,6 +2599,11 @@ impl Shell {
                                         &change_l,
                                         &reset_l,
                                     );
+                                    // The row stripes end at the content
+                                    // edge with the Change buttons, not
+                                    // 2 px past it (#450).
+                                    let edge = ui.max_rect().left() + cols.width();
+                                    ui.shrink_clip_rect(egui::Rect::everything_left_of(edge));
                                     for (g, rows) in groups {
                                         ui.add_space(6.0);
                                         ui.strong(match g {
@@ -2593,7 +2613,7 @@ impl Shell {
                                         egui::Grid::new(("shortcuts", g))
                                             .num_columns(3)
                                             .striped(true)
-                                            .spacing([SHORTCUT_COL_GAP, 4.0])
+                                            .spacing([cols.gap, 4.0])
                                             .show(ui, |ui| {
                                                 for (a, label, keys) in rows {
                                                     // The command takes the
@@ -2638,33 +2658,50 @@ impl Shell {
                                                     };
                                                     // The Reset slot is always kept,
                                                     // so customising a shortcut does
-                                                    // not move the columns.
-                                                    ui.horizontal(|ui| {
-                                                        ui.set_min_width(cols.actions);
-                                                        let button = |t: &str| {
-                                                            egui::Button::new(t)
-                                                                .min_size(egui::vec2(0.0, 24.0))
-                                                        };
-                                                        if ui
-                                                            .add(button(&change_l))
-                                                            .accessible_name(change_name)
-                                                            .clicked()
-                                                        {
-                                                            *recording = Some(a);
-                                                        }
-                                                        if s.keymap
-                                                            .custom
-                                                            .contains_key(a.command_id())
-                                                            && ui
-                                                                .add(button(&reset_l))
-                                                                .accessible_name(lt(
-                                                                    "a11y-shortcut-reset",
-                                                                ))
+                                                    // not move the columns. Change
+                                                    // ends at the content edge and
+                                                    // Reset comes to its left, or
+                                                    // under it in a narrow page (#450).
+                                                    let layout = if cols.stacked {
+                                                        egui::Layout::top_down(egui::Align::Max)
+                                                    } else {
+                                                        egui::Layout::right_to_left(
+                                                            egui::Align::Center,
+                                                        )
+                                                    };
+                                                    let cell = egui::vec2(cols.actions, 24.0);
+                                                    ui.allocate_ui_with_layout(
+                                                        cell,
+                                                        layout,
+                                                        |ui| {
+                                                            ui.set_min_width(cols.actions);
+                                                            let button = |t: &str| {
+                                                                egui::Button::new(t)
+                                                                    .min_size(egui::vec2(0.0, 24.0))
+                                                            };
+                                                            if ui
+                                                                .add(button(&change_l))
+                                                                .accessible_name(change_name)
                                                                 .clicked()
-                                                        {
-                                                            s.keymap.custom.remove(a.command_id());
-                                                        }
-                                                    });
+                                                            {
+                                                                *recording = Some(a);
+                                                            }
+                                                            if s.keymap
+                                                                .custom
+                                                                .contains_key(a.command_id())
+                                                                && ui
+                                                                    .add(button(&reset_l))
+                                                                    .accessible_name(lt(
+                                                                        "a11y-shortcut-reset",
+                                                                    ))
+                                                                    .clicked()
+                                                            {
+                                                                s.keymap
+                                                                    .custom
+                                                                    .remove(a.command_id());
+                                                            }
+                                                        },
+                                                    );
                                                     ui.end_row();
                                                 }
                                             });
@@ -11543,7 +11580,8 @@ fn settings_separator(style: &egui::Style) -> f32 {
 /// A shortcut table row: the command, its name and its formatted keys.
 type ShortcutRow = (MenuAction, String, String);
 
-/// The x gap between the shortcut table's columns.
+/// The x gap between the shortcut table's columns, half of it in a
+/// narrow page (#450).
 const SHORTCUT_COL_GAP: f32 = 16.0;
 
 /// The shortcut table's column widths, shared by every menu group (#363).
@@ -11552,13 +11590,28 @@ struct ShortcutColumns {
     name: f32,
     keys: f32,
     actions: f32,
+    /// Reset goes under Change instead of beside it: a narrow page has
+    /// no room for both side by side (#450).
+    stacked: bool,
+    /// The gap between the columns.
+    gap: f32,
+}
+
+impl ShortcutColumns {
+    /// The table's width: its columns and the gaps between them.
+    fn width(&self) -> f32 {
+        self.name + self.keys + self.actions + 2.0 * self.gap
+    }
 }
 
 /// Measure the shortcut table: the keys column fits the widest shortcut
 /// shown (at least 64 px), the actions column fits Change and Reset (Reset
 /// always reserved), and the command name takes the rest (at least
 /// 64 px, in a narrow main window, #445), so the table fills the page at
-/// any width.
+/// any width. Where the name would get less than 64 px with Change and
+/// Reset side by side, Reset goes under Change, the column fits the
+/// wider of the two and the gaps halve (#450). The actions column takes the part of a pixel
+/// the name's whole-pixel width leaves, so Change ends right at the edge.
 fn shortcut_columns<'a>(
     ui: &egui::Ui,
     keys: impl Iterator<Item = &'a str>,
@@ -11582,14 +11635,24 @@ fn shortcut_columns<'a>(
         .ceil();
     let pad = 2.0 * ui.spacing().button_padding.x;
     let button = |t: &str| width(t.into(), egui::TextStyle::Button) + pad;
-    let actions = (button(change) + ui.spacing().item_spacing.x + button(reset)).ceil();
-    let name = (ui.available_width() - keys - actions - 2.0 * SHORTCUT_COL_GAP)
-        .floor()
-        .max(64.0);
+    let (change, reset) = (button(change), button(reset));
+    let room = |gap: f32| ui.available_width() - keys - 2.0 * gap;
+    let side_by_side = (change + ui.spacing().item_spacing.x + reset).ceil();
+    let stacked = room(SHORTCUT_COL_GAP) - side_by_side < 64.0;
+    let (actions, gap) = if stacked {
+        (change.max(reset).ceil(), SHORTCUT_COL_GAP / 2.0)
+    } else {
+        (side_by_side, SHORTCUT_COL_GAP)
+    };
+    let room = room(gap);
+    let name = (room - actions).floor().max(64.0);
+    let actions = actions.max(room - name);
     ShortcutColumns {
         name,
         keys,
         actions,
+        stacked,
+        gap,
     }
 }
 
@@ -11673,13 +11736,17 @@ fn settings_page(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
         egui::ScrollArea::both()
             .id_salt(id)
             .content_margin(egui::Margin {
-                right: 8,
+                right: SETTINGS_PAGE_MARGIN,
                 bottom: 10,
                 ..Default::default()
             })
             .show(ui, add);
     });
 }
+
+/// The margin between a settings page's content and its right edge,
+/// where the scroll handle runs.
+const SETTINGS_PAGE_MARGIN: i8 = 8;
 
 /// Wrap, except in a new grid's sizing pass: egui 0.37 gives the last
 /// column only the width of its widest cell so far there, and text
@@ -12853,6 +12920,246 @@ mod settings_tests {
                 .collect();
             assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
+    }
+
+    /// The shortcut list scrolls like the other Settings pages (#450):
+    /// at 560 × 420 pt and at the default main window, in English and
+    /// Hungarian, its thin handle shows at rest while the list overflows,
+    /// the last row scrolls fully into view with the 10 px inset below
+    /// it, and every Change button ends at the content edge, where the
+    /// search field and the row stripes end.
+    #[test]
+    fn shortcut_list_scrolls_and_aligns_to_the_content_edge() {
+        use egui::accesskit::Role;
+        let mut wrong = Vec::new();
+        for size in [
+            egui::vec2(560.0, 420.0),
+            egui::Vec2::from(text3_app::screenfit::DEFAULT_INNER),
+        ] {
+            for locale in ["en-US", "hu-HU"] {
+                let ctx = egui::Context::default();
+                ctx.enable_accesskit();
+                let mut shell = localized_shell(locale);
+                shell.settings_open = true;
+                shell.settings_tab = SettingsTab::Shortcuts;
+                let mut time = 0.0;
+                let mut step = |shell: &mut Shell, events: Vec<egui::Event>| {
+                    time += 0.5;
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        let ctx = ui.ctx().clone();
+                        shell.settings_window(&ctx);
+                    });
+                    out.textures_delta.clear();
+                    (out.platform_output.accesskit_update.unwrap(), out.shapes)
+                };
+                for _ in 0..4 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, shapes) = step(&mut shell, Vec::new());
+                let find = |u: &egui::accesskit::TreeUpdate, role: Role, label: Option<&str>| {
+                    u.nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == role)
+                        .filter(|(_, n)| label.is_none() || n.label() == label)
+                        .find_map(|(_, n)| n.bounds())
+                };
+                let at = format!("{size:?} {locale}");
+                let search_name = shell.t("settings-shortcut-search", &[]);
+                let search = find(&update, Role::TextInput, Some(&search_name))
+                    .unwrap_or_else(|| panic!("{at}: the search field"));
+                // The vertical bar; the list never scrolls sideways.
+                let bars = |u: &egui::accesskit::TreeUpdate| {
+                    let all: Vec<_> = u
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::ScrollBar)
+                        .filter_map(|(_, n)| n.bounds())
+                        .collect();
+                    let sideways = all.iter().any(|b| b.width() > b.height());
+                    (all.into_iter().find(|b| b.height() > b.width()), sideways)
+                };
+                let (bar, sideways) = bars(&update);
+                let bar = bar.unwrap_or_else(|| panic!("{at}: the list overflows and has a bar"));
+                if sideways {
+                    wrong.push(format!("{at}: the list scrolls sideways"));
+                }
+                // The thin handle is drawn at rest, not only on hover.
+                let handle = shapes.iter().any(|c| match &c.shape {
+                    egui::Shape::Rect(r) => {
+                        f64::from(r.rect.min.x) >= bar.x0 - 0.5
+                            && f64::from(r.rect.max.x) <= bar.x1 + 0.5
+                            && r.rect.height() > 8.0
+                            && r.fill.a() > 0
+                    }
+                    _ => false,
+                });
+                if !handle {
+                    wrong.push(format!("{at}: no handle at rest"));
+                }
+                // Every Change button's accessible name.
+                // In the list's order: grouped by menu, in menu order.
+                let rows = ["file", "edit", "view", "tools", "window", "app"]
+                    .into_iter()
+                    .flat_map(|g| {
+                        MenuAction::ALL
+                            .into_iter()
+                            .filter(move |a| a.command_id().split('.').next() == Some(g))
+                    });
+                let rows: Vec<MenuAction> = rows.collect();
+                let last_action = *rows.last().unwrap();
+                let change_names: Vec<String> = rows
+                    .into_iter()
+                    .map(|a| {
+                        let label = shell.t(a.label_id(), &[]);
+                        let label = label.trim_end_matches('…').to_owned();
+                        match a.shortcut(&shell.settings.keymap) {
+                            Some(k) => shell.t(
+                                "a11y-shortcut-change-current",
+                                &[
+                                    ("command", label.into()),
+                                    ("keys", ctx.format_shortcut(&k).into()),
+                                ],
+                            ),
+                            None => shell.t("a11y-shortcut-change", &[("command", label.into())]),
+                        }
+                    })
+                    .collect();
+                let stripes = |shapes: &[egui::epaint::ClippedShape]| {
+                    let fill = ctx.global_style().visuals.faint_bg_color;
+                    shapes
+                        .iter()
+                        .filter_map(|c| match &c.shape {
+                            egui::Shape::Rect(r) if r.fill == fill => {
+                                let shown = r.rect.intersect(c.clip_rect);
+                                shown.is_positive().then_some(shown)
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let shown = stripes(&shapes);
+                if shown.is_empty() {
+                    wrong.push(format!("{at}: no row stripes"));
+                }
+                for s in &shown {
+                    if (f64::from(s.max.x) - search.x1).abs() > 0.5
+                        || (f64::from(s.min.x) - search.x0).abs() > 0.5
+                    {
+                        wrong.push(format!("{at}: stripe {s:?}, search {search:?}"));
+                        break;
+                    }
+                }
+                let mut seen = 0;
+                for name in &change_names {
+                    if let Some(b) = find(&update, Role::Button, Some(name))
+                        && b.y1 <= bar.y1
+                    {
+                        seen += 1;
+                        if (b.x1 - search.x1).abs() > 0.5 {
+                            wrong.push(format!(
+                                "{at}: {name} ends at {}, search at {}",
+                                b.x1, search.x1
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if seen == 0 {
+                    wrong.push(format!("{at}: no Change button in view"));
+                }
+                // Wheel to the end of the list.
+                let over = egui::pos2(
+                    ((search.x0 + search.x1) / 2.0) as f32,
+                    ((search.y1 + bar.y1) / 2.0) as f32,
+                );
+                let wheel = || {
+                    vec![
+                        egui::Event::PointerMoved(over),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -1.0e5),
+                            phase: egui::TouchPhase::Move,
+                            modifiers: egui::Modifiers::NONE,
+                            source: egui::MouseWheelSource::Wheel,
+                        },
+                    ]
+                };
+                for _ in 0..3 {
+                    step(&mut shell, wheel());
+                }
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, _) = step(&mut shell, Vec::new());
+                let window = find(&update, Role::Window, None).expect("the Settings window");
+                let bar = bars(&update).0.expect("the bar");
+                let last = change_names.last().unwrap();
+                let Some(b) = find(&update, Role::Button, Some(last)) else {
+                    wrong.push(format!("{at}: the last Change button is not drawn"));
+                    continue;
+                };
+                // Inside the page with the 10 px inset below, and inside
+                // the window and the screen.
+                if b.y1 > bar.y1 - 10.0 + 0.5
+                    || b.y0 < bar.y0
+                    || b.y1 > window.y1 - 13.0 + 0.5
+                    || b.y1 > f64::from(size.y)
+                {
+                    wrong.push(format!(
+                        "{at}: last Change {b:?}, page {bar:?}, window {window:?}"
+                    ));
+                }
+                if (b.x1 - search.x1).abs() > 0.5 {
+                    wrong.push(format!(
+                        "{at}: last Change ends at {}, search at {}",
+                        b.x1, search.x1
+                    ));
+                }
+                // A customised last row shows Reset beside Change, or under
+                // it in a narrow page; Change stays at the edge, and both
+                // stay in view at the end of the list.
+                let a = last_action;
+                shell
+                    .settings
+                    .keymap
+                    .custom
+                    .insert(a.command_id().to_owned(), None);
+                for _ in 0..3 {
+                    step(&mut shell, wheel());
+                }
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, _) = step(&mut shell, Vec::new());
+                let label = shell.t(a.label_id(), &[]);
+                let label = label.trim_end_matches('…').to_owned();
+                let change = shell.t("a11y-shortcut-change", &[("command", label.clone().into())]);
+                let reset = shell.t("a11y-shortcut-reset", &[("command", label.into())]);
+                let bar = bars(&update).0.expect("the bar");
+                let (Some(c), Some(r)) = (
+                    find(&update, Role::Button, Some(&change)),
+                    find(&update, Role::Button, Some(&reset)),
+                ) else {
+                    wrong.push(format!("{at}: Change and Reset of a customised row"));
+                    continue;
+                };
+                let apart = r.x1 <= c.x0 || r.y0 >= c.y1;
+                if !apart
+                    || (c.x1 - search.x1).abs() > 0.5
+                    || r.x1 > search.x1 + 0.5
+                    || r.y1 > bar.y1 - 10.0 + 0.5
+                {
+                    wrong.push(format!("{at}: Change {c:?}, Reset {r:?}, page {bar:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).

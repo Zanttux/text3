@@ -1,0 +1,5 @@
+### Fixed
+- Settings › Keyboard shortcuts scrolls like the other pages: the scroll handle shows while the list is longer than the window, the last row comes fully into view, and the Change buttons line up with the right edge of the search field and the rows. In a narrow window Reset goes under Change instead of pushing the table sideways.
+
+## Status
+- Shortcuts list scroll and alignment (#450). The list uses `settings_page` (resting handle, 8 px right margin, 10 px bottom inset); the fields above it keep the same 8 px margin; Change is right-aligned in its column with Reset to its left, the row stripes are clipped at the table's edge, and the actions column takes the name column's rounding remainder. Where Change and Reset side by side would leave the name under 64 px (560 pt main window), Reset stacks under Change and the column gaps halve to 8 px, so no locale scrolls sideways at 560 pt. Headless test `shortcut_list_scrolls_and_aligns_to_the_content_edge` (560×420 and 960×680, en-US and hu-HU).
