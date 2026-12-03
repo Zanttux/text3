@@ -172,6 +172,8 @@ fn block_text(
     } else {
         match first_space(rope, e0, (e0 + BLOCK).min(content_end)) {
             Some(i) => i,
+            // The line's last token, ending in the next block.
+            None if e0 + BLOCK >= content_end => content_end,
             // The last token runs through the whole next block.
             None => last_space(rope, start, e0).unwrap_or(start),
         }
@@ -1005,6 +1007,58 @@ mod tests {
         let inside = wrong.start + 2..wrong.start + 3;
         let (bad, _) = s.spell_view_drawn(&ctx, id, 0..3, &[inside]);
         assert!(bad.contains(&wrong), "{bad:?}");
+    }
+
+    #[test]
+    fn every_token_of_a_long_line_is_read_by_exactly_one_block() {
+        // #498 review: lines ending just past a block edge, non-ASCII
+        // tokens and CRLF; tokens ending at, crossing and starting on
+        // block edges.
+        let tokens = ["ab", "ändå", "zzzzzzzzzzzz", "é", "word"];
+        for (base, shift) in (0..13).flat_map(|s| [(3 * BLOCK, s), (4 * BLOCK + 512, s)]) {
+            for extra in 0..40 {
+                // A first token of `shift` chars moves the others across
+                // the block edges.
+                let mut line = "q".repeat(shift);
+                let mut i = 0;
+                while line.chars().count() < base + extra {
+                    if !line.is_empty() {
+                        line.push(' ');
+                    }
+                    line.push_str(tokens[i % tokens.len()]);
+                    i += 1;
+                }
+                let line: String = line.chars().take(base + extra).collect();
+                let line = line.trim_end().to_owned();
+                let text = format!("x\r\n{line}\r\nend");
+                let rope = ropey::Rope::from_str(&text);
+                let line_start = rope.line_to_char(1);
+                let content_end = text3_core::selection::line_content_end(&rope, 1);
+                assert_eq!(content_end - line_start, line.chars().count());
+                let mut want = Vec::new();
+                let mut at = line_start;
+                for t in line.split(' ') {
+                    if !t.is_empty() {
+                        want.push((at, t.to_owned()));
+                    }
+                    at += t.chars().count() + 1;
+                }
+                let mut got = Vec::new();
+                for k in 0..=(content_end - line_start) / BLOCK {
+                    let Some((start, text)) = block_text(&rope, k, line_start, content_end) else {
+                        continue;
+                    };
+                    let mut at = start;
+                    for t in text.split(' ') {
+                        if !t.is_empty() {
+                            got.push((at, t.to_owned()));
+                        }
+                        at += t.chars().count() + 1;
+                    }
+                }
+                assert_eq!(got, want, "length {}", line.chars().count());
+            }
+        }
     }
 
     #[test]
