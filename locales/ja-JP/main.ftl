@@ -743,3 +743,18 @@ sidebar-failed = このフォルダを読み込めませんでした: { $reason 
 sidebar-open = 開く
 sidebar-open-other-pane = もう一方のペインで開く
 goto-anything-no-folder = ファイルを保存するか、フォルダを開くとファイルが一覧表示されます。
+
+language-open-folder = 言語定義フォルダを開く
+language-folder-failed = 言語定義フォルダを開けませんでした: { $reason }
+language-loaded = 言語「{ $name }」を読み込みました。
+language-error-line = { $file }、{ $line } 行目: { $reason }
+language-error-format = 「キー = 値」の形式が必要です
+language-error-key = 不明なキー「{ $key }」
+language-error-value = 「{ $key }」の値は使用できません
+language-error-limit = 「{ $key }」の項目が { $max } 個を超えています
+language-error-name = { $file }: 名前がないか、ほかの言語ですでに使われています
+language-error-size = { $file } が { $max } KB を超えています
+language-error-read = { $file } を読み込めませんでした: { $reason }
+language-error-encoding = { $file } は UTF-8 テキストではありません
+language-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個の言語ファイルだけです
+language-error-skipped = { $error }。このファイルは読み込まれませんでした。ほかの言語は引き続き使えます。修正して保存し直してください。

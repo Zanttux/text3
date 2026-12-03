@@ -69,12 +69,13 @@ pub struct ContextLabels {
     pub select_all: String,
 }
 
-/// The widest a spelling suggestion is drawn in the right-click menu
-/// (points); a longer one ends in "…" (#413).
-const SUGGESTION_MAX_WIDTH: f32 = 320.0;
+/// The widest text in a popup menu (points): a spelling suggestion in
+/// the right-click menu ends in "…" past it (#413); an error line in the
+/// status bar's language menu wraps at it (#467).
+pub(crate) const MENU_TEXT_MAX_WIDTH: f32 = 320.0;
 
 /// A suggestion in the right-click menu: bold, on one line, cut short with
-/// "…" past [`SUGGESTION_MAX_WIDTH`]. Its accessible name is the whole
+/// "…" past [`MENU_TEXT_MAX_WIDTH`]. Its accessible name is the whole
 /// word, shown as a tooltip only when it is cut short.
 fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
     let text = egui::RichText::new(word).strong();
@@ -88,11 +89,11 @@ fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
         .size()
         .x
         + 2.0 * ui.spacing().button_padding.x;
-    if full <= SUGGESTION_MAX_WIDTH {
+    if full <= MENU_TEXT_MAX_WIDTH {
         return ui.add(egui::Button::new(text));
     }
     ui.scope(|ui| {
-        ui.set_max_width(SUGGESTION_MAX_WIDTH);
+        ui.set_max_width(MENU_TEXT_MAX_WIDTH);
         ui.add(egui::Button::new(text).truncate())
     })
     .inner

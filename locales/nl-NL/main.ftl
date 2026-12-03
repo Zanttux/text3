@@ -771,3 +771,18 @@ sidebar-failed = De map kon niet worden gelezen: { $reason }
 sidebar-open = Openen
 sidebar-open-other-pane = Openen in het andere paneel
 goto-anything-no-folder = Sla het bestand op of open een map om de bestanden te tonen.
+
+language-open-folder = Map met taaldefinities openen
+language-folder-failed = De map met taaldefinities kan niet worden geopend: { $reason }
+language-loaded = Taal ‘{ $name }’ geladen.
+language-error-line = { $file }, regel { $line }: { $reason }
+language-error-format = sleutel = waarde verwacht
+language-error-key = onbekende sleutel ‘{ $key }’
+language-error-value = ‘{ $key }’ heeft een waarde die niet is toegestaan
+language-error-limit = ‘{ $key }’ heeft meer dan { $max } items
+language-error-name = { $file }: de naam ontbreekt of wordt al door een andere taal gebruikt
+language-error-size = { $file } is groter dan { $max } KB
+language-error-read = { $file } kan niet worden gelezen: { $reason }
+language-error-encoding = { $file } is geen UTF-8-tekst
+language-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } taalbestanden worden gelezen
+language-error-skipped = { $error }. Dit bestand is niet geladen; andere talen werken nog. Corrigeer het en sla het opnieuw op.
