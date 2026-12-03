@@ -375,7 +375,7 @@ edit-add-cursor-above = Aggiungi cursore sopra
 edit-add-cursor-below = Aggiungi cursore sotto
 view-word-wrap = A capo automatico
 view-check-spelling = Controlla ortografia
-menu-spelling = Ortografia
+menu-go-to = Vai a
 edit-next-spelling-error = Errore ortografico successivo
 edit-prev-spelling-error = Errore ortografico precedente
 spell-no-suggestions = Nessun suggerimento
@@ -394,6 +394,8 @@ status-wrap-on = Le righe lunghe ora vanno a capo alla larghezza della finestra.
 status-wrap-off = Le righe lunghe non vanno più a capo.
 settings-word-wrap = Manda a capo le righe lunghe
 settings-minimap = Mostra minimappa
+settings-suggest-words = Suggerisci parole durante la scrittura di codice
+settings-suggest-words-detail = Dopo tre lettere mostra le parole corrispondenti delle schede aperte e le parole chiave del linguaggio. In Markdown e nel testo semplice usa Completa parola nel menu Modifica.
 edit-go-to-line = Vai alla riga…
 edit-go-to-heading = Vai al titolo…
 goto-line-hint = Riga o riga:colonna
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } file salvati.
     }
 edit-toggle-comment = Attiva/disattiva commento riga
+edit-complete-word = Completa parola
 menu-bookmarks = Segnalibri
 edit-toggle-bookmark = Attiva/disattiva segnalibro
 edit-next-bookmark = Segnalibro successivo
@@ -505,6 +508,13 @@ md-heading-removed = Titolo rimosso.
 edit-indent = Aumenta rientro righe
 edit-outdent = Riduci rientro righe
 comment-unsupported = Questo tipo di file non ha commenti di riga.
+completion-list = Suggerimenti
+completion-count = { $count ->
+    [one] Un suggerimento
+    [many] { $count } suggerimenti
+   *[other] { $count } suggerimenti
+    }
+completion-none = Nessun suggerimento
 tab-close-others = Chiudi le altre schede
 tab-close-all = Chiudi tutte le schede
 file-copy-path = Copia percorso file
@@ -711,6 +721,7 @@ a11y-mermaid-mindmap = Mappa mentale, { $root }. Idee: { $ideas }.
 a11y-mermaid-quadrant = Grafico a quadranti, { $title }. Punti: { $list }.
 a11y-mermaid-quadrant-untitled = Grafico a quadranti. Punti: { $list }.
 preview-mermaid-pie-ignored = Le fette con valori zero o negativi non sono mostrate.
+a11y-task-empty = Attività vuota
 a11y-shortcut-change = Cambia la scorciatoia di { $command }
 a11y-shortcut-change-current = Cambia la scorciatoia di { $command }, ora { $keys }
 a11y-shortcut-reset = Ripristina la scorciatoia di { $command }

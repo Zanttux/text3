@@ -34,6 +34,7 @@ the store updates the app, and the system manages default apps.
 | Insert spaces when pressing Tab | Off | The Tab key inserts spaces instead of a tab character. |
 | Wrap long lines | On | Long lines wrap to the window width. The same as **View › Word Wrap**. |
 | Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Minimap**. |
+| Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
 | Spelling language | Match interface language | The language spell check uses. See [[Spell check]]. |
 
@@ -41,6 +42,7 @@ The paths are **Settings › Editor › Tab width**,
 **Settings › Editor › Insert spaces when pressing Tab**,
 **Settings › Editor › Wrap long lines**,
 **Settings › Editor › Show minimap**,
+**Settings › Editor › Suggest words while typing in code**,
 **Settings › Editor › Show the character and word count in the status bar**
 and **Settings › Editor › Spelling language**.
 

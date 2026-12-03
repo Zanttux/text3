@@ -71,6 +71,7 @@ pub const INTERNAL_COMMANDS: &[(u32, &str)] = &[
     (44030, "view.fold"),             // IDM_VIEW_FOLD_CURRENT
     (44031, "view.unfold"),           // IDM_VIEW_UNFOLD_CURRENT
     (44032, "view.distraction-free"), // IDM_VIEW_FULLSCREENTOGGLE
+    (50001, "edit.complete-word"),    // IDM_EDIT_AUTOCOMPLETE_CURRENTFILE
 ];
 
 /// Scintilla messages (`Scintilla.h`) → Text³ command ids, for

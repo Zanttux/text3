@@ -94,9 +94,79 @@ pub struct Layout {
     last_focused: Option<egui::Id>,
     /// Blocks laid out (drawn or measured) last frame.
     pub laid_out: usize,
-    /// Heading level and plain text of each block, for the screen reader
-    /// text of blocks out of view; made when accessibility is on.
-    texts: Option<Vec<(Option<u8>, String)>>,
+    /// Plain text of the blocks, for the screen reader text of blocks out
+    /// of view; made when accessibility is on (with the digest, else
+    /// here).
+    texts: Option<Arc<Spoken>>,
+    /// Accessibility was on when the preview was last shown.
+    speaks: bool,
+}
+
+/// At most this many blocks, and this many bytes of text, are one screen
+/// reader node out of view: a whole section of a long document as one
+/// paragraph would be too coarse to move through (#443).
+const RUN_BLOCKS: usize = 32;
+const RUN_BYTES: usize = 4096;
+
+/// The plain text of every top-level block for a screen reader, in one
+/// string where a run of blocks is one slice (#443).
+#[derive(Debug, Default)]
+pub struct Spoken {
+    /// The blocks' texts, those with text separated by a line break.
+    text: String,
+    /// Each block's heading level and its text's byte range in `text`
+    /// (empty for a block without text).
+    blocks: Vec<(Option<u8>, Range<usize>)>,
+}
+
+impl Spoken {
+    fn new(blocks: &[Block]) -> Self {
+        let mut s = Self::default();
+        s.blocks.reserve_exact(blocks.len());
+        for b in blocks {
+            let (level, text) = block_text(b);
+            if !text.is_empty() && !s.text.is_empty() {
+                s.text.push('\n');
+            }
+            let start = s.text.len();
+            s.text.push_str(&text);
+            s.blocks.push((level, start..s.text.len()));
+        }
+        s
+    }
+
+    /// One screen reader node from block `i`, before `end` (and the last
+    /// block): a heading alone, else the blocks up to the next heading,
+    /// at most [`RUN_BLOCKS`] of them and [`RUN_BYTES`] of text unless one
+    /// block is longer. Its blocks, heading level and text (empty when its
+    /// blocks have none).
+    fn run(&self, i: usize, end: usize) -> (Range<usize>, Option<u8>, &str) {
+        let end = end.min(self.blocks.len());
+        let (level, span) = &self.blocks[i];
+        if level.is_some() {
+            return (i..i + 1, *level, &self.text[span.clone()]);
+        }
+        // Where the text starts, once a block has some.
+        let mut from = (!span.is_empty()).then_some(span.start);
+        let mut to = span.end;
+        let mut j = i + 1;
+        while j < end && j - i < RUN_BLOCKS {
+            let (level, span) = &self.blocks[j];
+            if level.is_some() {
+                break;
+            }
+            if !span.is_empty() {
+                if from.is_some_and(|f| span.end - f > RUN_BYTES) {
+                    break;
+                }
+                from.get_or_insert(span.start);
+                to = span.end;
+            }
+            j += 1;
+        }
+        let text = from.map_or("", |f| &self.text[f..to]);
+        (i..j, None, text)
+    }
 }
 
 /// What the layout needs of each top-level block, made with the parse:
@@ -112,12 +182,24 @@ pub struct Digest {
     images: Vec<usize>,
     /// Blocks with links.
     links: Vec<usize>,
+    /// The blocks' screen reader text, when asked for.
+    spoken: Option<Arc<Spoken>>,
 }
 
-/// The [`Digest`] of `blocks`.
-pub fn digest(blocks: &[Block]) -> Digest {
+impl Digest {
+    /// The blocks' screen reader text came with the digest (tests).
+    #[cfg(test)]
+    pub fn spoken(&self) -> Option<&str> {
+        self.spoken.as_deref().map(|s| s.text.as_str())
+    }
+}
+
+/// The [`Digest`] of `blocks`, with their screen reader text when
+/// `spoken` (accessibility is on; it takes milliseconds at 1–2 MiB).
+pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
     let hashes: Vec<u64> = blocks.iter().map(block_hash).collect();
     Digest {
+        spoken: spoken.then(|| Arc::new(Spoken::new(blocks))),
         present: hashes.iter().copied().collect(),
         hashes,
         images: (0..blocks.len())
@@ -163,7 +245,7 @@ impl Layout {
             .map(|h| self.heights.get(h).copied())
             .collect();
         self.unsettled.clear();
-        self.texts = None;
+        self.texts = digest.spoken.clone();
         self.focus = None;
         self.blocks = Arc::downgrade(blocks);
         self.next = 0;
@@ -223,6 +305,18 @@ impl Layout {
     /// The scroll offset the preview's next pass starts at, if it moved.
     pub fn take_scroll(&mut self) -> Option<f32> {
         self.scroll_to.take()
+    }
+
+    /// Accessibility was on when the preview was last shown: the blocks'
+    /// screen reader text is wanted with the next parse.
+    pub fn speaks(&self) -> bool {
+        self.speaks
+    }
+
+    /// The blocks' screen reader text, if made (tests).
+    #[cfg(test)]
+    pub fn spoken(&self) -> Option<&str> {
+        self.texts.as_deref().map(|s| s.text.as_str())
     }
 
     /// Every block has been measured (tests).
@@ -418,10 +512,14 @@ fn block_text(b: &Block) -> (Option<u8>, String) {
     (level, text)
 }
 
-/// Screen reader nodes (a heading or a paragraph of plain text, no layout)
-/// for `range`, blocks that are not drawn, so the whole preview stays
-/// readable although only the blocks in view are laid out (#387). Does
-/// nothing when accessibility is off.
+/// Screen reader nodes (plain text, no layout) for `range`, blocks that
+/// are not drawn, so the whole preview stays readable although only the
+/// blocks in view are laid out (#387). A heading is a node of its own, so
+/// a screen reader still moves by heading; the blocks between two
+/// headings are one paragraph node (up to [`RUN_BLOCKS`] blocks and
+/// [`RUN_BYTES`] of text), which keeps the tree small (#443: a node per
+/// block was 55,000 nodes and over 11 ms a frame at 2 MiB). Does nothing
+/// when accessibility is off.
 fn text_nodes(
     ui: &mut egui::Ui,
     layout: &mut Layout,
@@ -430,34 +528,53 @@ fn text_nodes(
     (origin, width, stride): (egui::Pos2, f32, f32),
 ) {
     use egui::accesskit::{Rect as AkRect, Role};
-    for i in range {
-        // The first node tells whether accessibility is on; the texts are
-        // made only then.
-        let probe;
-        let (level, text) = match &layout.texts {
-            Some(texts) => &texts[i],
-            None => {
-                probe = block_text(&blocks[i]);
-                &probe
-            }
-        };
+    let rect_of = |layout: &Layout, run: &Range<usize>| {
+        let top = layout.tops[run.start];
+        let h = (layout.tops[run.end] - top - stride).max(0.0);
+        egui::Rect::from_min_size(origin + egui::vec2(0.0, top), egui::vec2(width, h))
+    };
+    if range.is_empty() {
+        return;
+    }
+    // The texts are made only when accessibility is on: an empty node for
+    // the first block tells (it gets its text below).
+    let mut probed = None;
+    if layout.texts.is_none() {
+        let id = block_id(ui, range.start).with("text");
+        let rect = rect_of(layout, &(range.start..range.start + 1));
+        ui.interact(rect, id, Sense::hover());
+        layout.speaks = ui.ctx().accesskit_node_builder(id, |_| ()).is_some();
+        if !layout.speaks {
+            return;
+        }
+        layout.texts = Some(Arc::new(Spoken::new(blocks)));
+        probed = Some(id);
+    }
+    let Some(spoken) = layout.texts.clone() else {
+        return;
+    };
+    let mut i = range.start;
+    while i < range.end {
+        let (run, level, text) = spoken.run(i, range.end);
+        i = run.end;
+        let id = block_id(ui, run.start).with("text");
         if text.is_empty() {
+            if probed == Some(id) {
+                ui.ctx().accesskit_node_builder(id, |n| n.set_hidden());
+            }
             continue;
         }
-        let top = layout.tops[i];
-        let h = (layout.tops[i + 1] - top - stride).max(0.0);
-        let rect = egui::Rect::from_min_size(origin + egui::vec2(0.0, top), egui::vec2(width, h));
-        let id = block_id(ui, i).with("text");
+        let rect = rect_of(layout, &run);
         ui.interact(rect, id, Sense::hover());
         let made = ui.ctx().accesskit_node_builder(id, |n| {
             match level {
                 Some(l) => {
                     n.set_role(Role::Heading);
-                    n.set_level(usize::from(*l));
+                    n.set_level(usize::from(l));
                 }
                 None => n.set_role(Role::Paragraph),
             }
-            n.set_label(text.as_str());
+            n.set_label(text);
             n.set_bounds(AkRect {
                 x0: rect.min.x.into(),
                 y0: rect.min.y.into(),
@@ -465,11 +582,10 @@ fn text_nodes(
                 y1: rect.max.y.into(),
             });
         });
+        // Accessibility was turned off (the texts came with the digest).
+        layout.speaks = made.is_some();
         if made.is_none() {
             return;
-        }
-        if layout.texts.is_none() {
-            layout.texts = Some(blocks.iter().map(block_text).collect());
         }
     }
 }
@@ -830,11 +946,21 @@ pub fn slug(text: &str) -> String {
         .collect()
 }
 
-fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Option<Event>) {
+/// Show block `b`. Returns the screen span of its first line of text when
+/// it starts with one (a paragraph or heading), for a task box to centre
+/// on (#460).
+fn block(
+    ui: &mut egui::Ui,
+    b: &Block,
+    st: &Style<'_>,
+    depth: usize,
+    ev: &mut Option<Event>,
+) -> Option<egui::Rangef> {
     if depth > MAX_DEPTH {
-        return;
+        return None;
     }
     let p = st.p;
+    let mut first = None;
     match &b.kind {
         BlockKind::Heading { level, inlines } => {
             let scale = match level {
@@ -844,7 +970,7 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
                 _ => 1.05,
             };
             ui.add_space(st.size * 0.4);
-            text(ui, inlines, st, st.size * scale, p.text, true, ev);
+            first = Some(text(ui, inlines, st, st.size * scale, p.text, true, ev));
             if *level <= 2 {
                 ui.add(egui::Separator::default().spacing(4.0));
             }
@@ -856,7 +982,9 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
                 }
             }
         }
-        BlockKind::Paragraph(inlines) => text(ui, inlines, st, st.size, body(p), false, ev),
+        BlockKind::Paragraph(inlines) => {
+            first = Some(text(ui, inlines, st, st.size, body(p), false, ev));
+        }
         BlockKind::Code { lang, text: code } if lang.eq_ignore_ascii_case("mermaid") => {
             mermaid(ui, code, st);
         }
@@ -882,18 +1010,23 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
                 .vline(x, r.rect.y_range(), Stroke::new(3.0, p.border));
         }
         BlockKind::List { start, items } => {
+            // Bullets, numbers and task boxes share one column.
+            let column = egui::vec2(st.size * 1.6, st.size * 1.3);
+            // Measured once per list (#460).
+            let tasks = items
+                .iter()
+                .any(|i| i.task.is_some())
+                .then(|| TaskBox::new(ui, st));
             for (n, item) in items.iter().enumerate() {
                 ui.horizontal_top(|ui| {
-                    // Bullets, numbers and task boxes share one column.
-                    let column = [st.size * 1.6, st.size * 1.3];
-                    let marker = match (item.task, start) {
-                        (Some(on), _) => {
-                            let (id, rect) = ui.allocate_space(column.into());
-                            task_box(ui, id, rect, on, item, st);
-                            None
+                    let (task, marker) = match (item.task.zip(tasks), start) {
+                        (Some((on, t)), _) => {
+                            let (id, rect) = ui.allocate_space(column);
+                            t.announce(ui, id, rect, on, item, st);
+                            (Some((t, id, rect, on)), None)
                         }
-                        (None, Some(s)) => Some(format!("{}.", s + n)),
-                        (None, None) => Some("•".to_owned()),
+                        (None, Some(s)) => (None, Some(format!("{}.", s + n))),
+                        (None, None) => (None, Some("•".to_owned())),
                     };
                     if let Some(marker) = marker {
                         ui.add_sized(
@@ -901,11 +1034,19 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
                             egui::Label::new(RichText::new(marker).size(st.size).color(p.muted)),
                         );
                     }
-                    ui.vertical(|ui| {
-                        for c in &item.blocks {
-                            block(ui, c, st, depth + 1, ev);
+                    let line = ui.vertical(|ui| {
+                        let mut line = None;
+                        for (i, c) in item.blocks.iter().enumerate() {
+                            let first = block(ui, c, st, depth + 1, ev);
+                            if i == 0 {
+                                line = first;
+                            }
                         }
+                        line
                     });
+                    if let Some((t, id, rect, on)) = task {
+                        t.paint(ui, id, rect, on, line.inner);
+                    }
                 });
             }
         }
@@ -955,43 +1096,102 @@ fn block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>, depth: usize, ev: &mut Op
         BlockKind::Html(raw) => code_frame(ui, raw.trim_end(), st),
         BlockKind::FrontMatter(fm) => code_frame(ui, fm, st),
     }
+    first
 }
 
-/// A task item's box (#453), drawn as the settings check box is, sized
-/// from the preview text, centred in the marker `column` and on the
+/// A list's task boxes (#453), drawn as the settings check box is, sized
+/// from the preview text, centred in the marker column and on their
 /// item's first line. Read-only: the resting look, no hover or pointer,
 /// and a check box node named by the item's text that is not focusable
-/// and has no click action.
-fn task_box(
-    ui: &mut egui::Ui,
-    id: egui::Id,
-    column: egui::Rect,
-    on: bool,
-    item: &text3_markdown::Item,
-    st: &Style<'_>,
-) {
-    use egui::emath::GuiRounding as _;
-    let ppp = ui.ctx().pixels_per_point();
-    let side = task_box_side(ui.spacing().icon_width, st.size, ppp);
-    let line = ui
-        .ctx()
-        .fonts_mut(|f| f.row_height(&FontId::proportional(st.size)));
-    let center = egui::pos2(column.center().x, column.top() + line / 2.0);
-    // Whole pixels keep the one-pixel edge sharp.
-    let boxed = egui::Rect::from_center_size(center, egui::Vec2::splat(side));
-    let center = center + (boxed.min.round_to_pixels(ppp) - boxed.min);
-    let r = ui.interact(
-        egui::Rect::from_center_size(center, egui::Vec2::splat(side)),
-        id,
-        Sense::hover(),
-    );
-    r.widget_info(|| {
-        egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, item_text(item))
-    });
-    ui.ctx().accesskit_node_builder(id, |n| n.set_read_only());
-    if ui.is_rect_visible(r.rect) {
-        let v = &ui.style().visuals.widgets.inactive;
-        crate::barwidgets::paint_check_box(ui.painter(), center, side, on, v, ui.spacing());
+/// and has no click action. Measured once per list (#460).
+#[derive(Clone, Copy)]
+struct TaskBox {
+    side: f32,
+    /// A body text line's height: where the box sits when its item does
+    /// not start with text (a code block, an image, nothing).
+    line: f32,
+}
+
+impl TaskBox {
+    fn new(ui: &egui::Ui, st: &Style<'_>) -> Self {
+        #[cfg(test)]
+        tests::TASK_BOX_MEASURES.with(|n| n.set(n.get() + 1));
+        let ppp = ui.ctx().pixels_per_point();
+        Self {
+            side: task_box_side(ui.spacing().icon_width, st.size, ppp),
+            line: ui
+                .ctx()
+                .fonts_mut(|f| f.row_height(&FontId::proportional(st.size))),
+        }
+    }
+
+    /// The box in `column`, centred on the span `line` (the item's first
+    /// line) or else on a body line at the column's top, in whole pixels
+    /// so its edge stays sharp.
+    fn rect(self, ui: &egui::Ui, column: egui::Rect, line: Option<egui::Rangef>) -> egui::Rect {
+        use egui::emath::GuiRounding as _;
+        let y = line.map_or(column.top() + self.line / 2.0, |l| l.center());
+        let boxed = egui::Rect::from_center_size(
+            egui::pos2(column.center().x, y),
+            egui::Vec2::splat(self.side),
+        );
+        boxed.translate(boxed.min.round_to_pixels(ui.ctx().pixels_per_point()) - boxed.min)
+    }
+
+    /// The box's check box node, made before the item's text so screen
+    /// readers meet it first; placed on a body line until [`Self::paint`]
+    /// knows the item's first line.
+    fn announce(
+        self,
+        ui: &mut egui::Ui,
+        id: egui::Id,
+        column: egui::Rect,
+        on: bool,
+        item: &text3_markdown::Item,
+        st: &Style<'_>,
+    ) {
+        let r = ui.interact(self.rect(ui, column, None), id, Sense::hover());
+        // Named only when a screen reader asks (AccessKit on).
+        r.widget_info(|| {
+            let mut name = item_text(item);
+            if name.is_empty() {
+                name = (st.untranslated)("a11y-task-empty");
+            }
+            egui::WidgetInfo::selected(egui::accesskit::Role::CheckBox, true, on, name)
+        });
+        ui.ctx().accesskit_node_builder(id, |n| n.set_read_only());
+    }
+
+    /// Draw the box centred on the item's first `line` and move its node
+    /// there.
+    fn paint(
+        self,
+        ui: &egui::Ui,
+        id: egui::Id,
+        column: egui::Rect,
+        on: bool,
+        line: Option<egui::Rangef>,
+    ) {
+        let rect = self.rect(ui, column, line);
+        ui.ctx().accesskit_node_builder(id, |n| {
+            n.set_bounds(egui::accesskit::Rect {
+                x0: rect.min.x.into(),
+                y0: rect.min.y.into(),
+                x1: rect.max.x.into(),
+                y1: rect.max.y.into(),
+            });
+        });
+        if ui.is_rect_visible(rect) {
+            let v = &ui.style().visuals.widgets.inactive;
+            crate::barwidgets::paint_check_box(
+                ui.painter(),
+                rect.center(),
+                self.side,
+                on,
+                v,
+                ui.spacing(),
+            );
+        }
     }
 }
 
@@ -1005,6 +1205,8 @@ fn task_box_side(icon_width: f32, size: f32, ppp: f32) -> f32 {
 /// A list item's own plain text (as `block_text` reads it, nested lists
 /// left out), naming its task box for a screen reader.
 fn item_text(item: &text3_markdown::Item) -> String {
+    #[cfg(test)]
+    tests::ITEM_NAMES.with(|n| n.set(n.get() + 1));
     let mut out = String::new();
     for b in &item.blocks {
         if matches!(b.kind, BlockKind::List { .. }) {
@@ -1021,7 +1223,8 @@ fn item_text(item: &text3_markdown::Item) -> String {
     out
 }
 
-/// A wrapped text block whose link spans are clickable.
+/// A wrapped text block whose link spans are clickable. Returns the
+/// screen span of its first line (#460).
 fn text(
     ui: &mut egui::Ui,
     inlines: &[Inline],
@@ -1030,17 +1233,35 @@ fn text(
     color: Color32,
     strong: bool,
     ev: &mut Option<Event>,
-) {
+) -> egui::Rangef {
     let (job, links) = job(inlines, st, size, color, strong);
+    let first_line = |top: f32, galley: &egui::Galley| {
+        let row = galley.rows[0].rect();
+        egui::Rangef::new(top + row.top(), top + row.bottom())
+    };
     if links.is_empty() {
-        ui.label(job);
-        return;
+        // Laid out as `Label` does here (a block or a table cell), so the
+        // galley and its first line are known. `Label` lays out text in a
+        // wrapping row differently; the preview has none around text.
+        debug_assert!(!ui.layout().main_wrap(), "text in a wrapping row");
+        let mut job = job;
+        job.halign = ui.layout().horizontal_placement();
+        job.justify = ui.layout().horizontal_justify();
+        let galley = egui::WidgetText::from(job).into_galley(
+            ui,
+            None,
+            ui.available_width(),
+            egui::FontSelection::Default,
+        );
+        let top = ui.add(egui::Label::new(galley.clone())).rect.top();
+        return first_line(top, &galley);
     }
     let label = egui::Label::new(job).sense(Sense::click());
     let (pos, galley, response) = label.layout_in_ui(ui);
     ui.painter().galley(pos, galley.clone(), color);
+    let line = first_line(pos.y, &galley);
     let Some(pointer) = response.hover_pos() else {
-        return;
+        return line;
     };
     let cursor = galley.cursor_from_pos(pointer - pos);
     // Galley cursors count chars; links are byte ranges in the job text.
@@ -1058,6 +1279,7 @@ fn text(
             *ev = Some(Event::LinkClicked(url.clone()));
         }
     }
+    line
 }
 
 /// A paragraph holding only images (and line breaks) shows them as images;
@@ -3696,6 +3918,17 @@ mod tests {
     /// Lay out `md` as the preview does at text `size` in a pane `width`
     /// wide (accessibility on) and return the frame's output.
     fn preview_frame(md: &str, size: f32, width: f32) -> egui::FullOutput {
+        preview_frame_with(md, size, width, None, true)
+    }
+
+    /// [`preview_frame`] with other fonts, or accessibility off.
+    fn preview_frame_with(
+        md: &str,
+        size: f32,
+        width: f32,
+        fonts: Option<egui::FontDefinitions>,
+        accesskit: bool,
+    ) -> egui::FullOutput {
         let blocks = text3_markdown::parse(md);
         let untranslated = |s: &str| s.to_owned();
         let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
@@ -3709,7 +3942,12 @@ mod tests {
             generation: 0,
         };
         let ctx = egui::Context::default();
-        ctx.enable_accesskit();
+        if accesskit {
+            ctx.enable_accesskit();
+        }
+        if let Some(fonts) = fonts {
+            ctx.set_fonts(fonts);
+        }
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             egui::CentralPanel::default().show(ui, |ui| {
                 ui.allocate_ui(egui::vec2(width, 4000.0), |ui| {
@@ -3740,6 +3978,21 @@ mod tests {
             .collect()
     }
 
+    /// Task boxes drawn, top to bottom (a nested item's box is drawn
+    /// with its parent's text, before the parent's box).
+    fn task_boxes(out: &egui::FullOutput) -> Vec<egui::Rect> {
+        let mut boxes: Vec<egui::Rect> = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Rect(r) if r.rect.width() < 100.0 => Some(r.rect),
+                _ => None,
+            })
+            .collect();
+        boxes.sort_by(|a, b| a.top().total_cmp(&b.top()));
+        boxes
+    }
+
     const TASKS: &str = "- [x] Release notes written\n\
         - [ ] Translations checked in every language before the release is tagged and published\n\
         \x20 - [x] Finnish\n";
@@ -3760,14 +4013,7 @@ mod tests {
             let side = super::task_box_side(sp.icon_width, size, 1.0);
             assert_eq!(side, (sp.icon_width * size / 15.0).round());
             let out = preview_frame(TASKS, size, 260.0);
-            let boxes: Vec<egui::Rect> = out
-                .shapes
-                .iter()
-                .filter_map(|s| match &s.shape {
-                    egui::Shape::Rect(r) if r.rect.width() < 100.0 => Some(r.rect),
-                    _ => None,
-                })
-                .collect();
+            let boxes = task_boxes(&out);
             assert_eq!(boxes.len(), 3, "{boxes:?}");
             for b in &boxes {
                 assert_eq!(b.size(), egui::Vec2::splat(side), "{size}");
@@ -3820,6 +4066,137 @@ mod tests {
             };
             assert_eq!(x(&out), x(&bullet));
         }
+    }
+
+    thread_local! {
+        /// How many lists measured their task boxes (#460).
+        pub(super) static TASK_BOX_MEASURES: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+        /// How many task box names were built (#460).
+        pub(super) static ITEM_NAMES: std::cell::Cell<usize> =
+            const { std::cell::Cell::new(0) };
+    }
+
+    /// #460: an item whose first line is taller than body text (here
+    /// inline code in a code font with tall lines, as a system font or
+    /// fallback can be; in plain text, a link or on the second line only)
+    /// has its box centred on that first line, not above it. (A task item
+    /// cannot start with a heading: `- [ ] # x` is text.)
+    #[test]
+    fn task_boxes_centre_on_a_taller_first_line() {
+        let mut fonts = egui::FontDefinitions::default();
+        let code = fonts.families[&egui::FontFamily::Monospace][0].clone();
+        let tall = (*fonts.font_data[&code]).clone().tweak(egui::FontTweak {
+            scale: 1.6,
+            ..Default::default()
+        });
+        fonts.font_data.insert(code, std::sync::Arc::new(tall));
+        let body = {
+            let ctx = egui::Context::default();
+            ctx.set_fonts(fonts.clone());
+            let mut h = 0.0;
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                h = ui.fonts_mut(|f| f.row_height(&egui::FontId::proportional(24.0)));
+            });
+            out.textures_delta.clear();
+            h
+        };
+        let mut taller = 0;
+        for (md, label) in [
+            ("- [ ] `cargo test` passes\n", "cargo"),
+            ("- [x] [`docs`](https://example.org) linked\n", "docs"),
+            ("- [ ] Plain first line  \n`code` on the second\n", "Plain"),
+        ] {
+            let out = preview_frame_with(md, 24.0, 400.0, Some(fonts.clone()), true);
+            let boxes = task_boxes(&out);
+            assert_eq!(boxes.len(), 1, "{md}: {boxes:?}");
+            let (pos, _, first, _) = text_shapes(&out)
+                .into_iter()
+                .find(|(_, t, ..)| t.starts_with(label))
+                .unwrap_or_else(|| panic!("{md}: {:?}", text_shapes(&out)));
+            let row = out
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.job.text.starts_with(label) => {
+                        Some(t.galley.rows[0].rect().height())
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            if row > body + 2.0 {
+                taller += 1;
+            }
+            let line = pos.y + first;
+            let b = boxes[0].center().y;
+            assert!((b - line).abs() <= 0.5, "{md}: box {b} line {line}");
+            // Its node is where it is drawn.
+            let update = out.platform_output.accesskit_update.unwrap();
+            let node = update
+                .nodes
+                .iter()
+                .map(|(_, n)| n)
+                .find(|n| n.role() == egui::accesskit::Role::CheckBox)
+                .unwrap();
+            let r = node.bounds().unwrap();
+            let drawn = boxes[0];
+            assert_eq!(
+                [r.x0, r.y0, r.x1, r.y1],
+                [drawn.min.x, drawn.min.y, drawn.max.x, drawn.max.y].map(f64::from),
+                "{md}"
+            );
+        }
+        assert_eq!(taller, 2, "taller first lines tested");
+    }
+
+    /// #460: a list measures its task boxes once, however many items it
+    /// has; a list without task items does not measure them; their names
+    /// are built only for a screen reader (AccessKit on).
+    #[test]
+    fn task_boxes_are_measured_once_per_list() {
+        let count = |md: &str| {
+            TASK_BOX_MEASURES.with(|n| n.set(0));
+            preview_frame(md, 15.0, 260.0);
+            TASK_BOX_MEASURES.with(|n| n.get())
+        };
+        assert_eq!(count(TASKS), 2, "the list and its nested list");
+        assert_eq!(count("- [ ] a\n- [x] b\n- [ ] c\n- [x] d\n"), 1);
+        assert_eq!(count("- a\n- b\n\n1. c\n2. d\n"), 0);
+        let names = |accesskit: bool| {
+            ITEM_NAMES.with(|n| n.set(0));
+            preview_frame_with(TASKS, 15.0, 260.0, None, accesskit);
+            ITEM_NAMES.with(|n| n.get())
+        };
+        assert_eq!(names(false), 0);
+        assert!(names(true) >= 3);
+    }
+
+    /// #460: a task item without text still has a named check box node,
+    /// in every locale.
+    #[test]
+    fn an_empty_task_item_has_a_named_box() {
+        use egui::accesskit::Role;
+        let out = preview_frame("- [ ] \n- [x] Done\n", 15.0, 260.0);
+        assert_eq!(task_boxes(&out).len(), 2);
+        let update = out.platform_output.accesskit_update.unwrap();
+        let mut names: Vec<_> = update
+            .nodes
+            .iter()
+            .map(|(_, n)| n)
+            .filter(|n| n.role() == Role::CheckBox)
+            .map(|n| n.label().unwrap_or_default().to_owned())
+            .collect();
+        names.sort();
+        assert_eq!(names, ["Done", "a11y-task-empty"]);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let mut seen = 0;
+        for entry in std::fs::read_dir(dir).expect("locales") {
+            let path = entry.expect("entry").path().join("main.ftl");
+            let ftl = std::fs::read_to_string(&path).expect("main.ftl");
+            assert!(ftl.contains("\na11y-task-empty = "), "{path:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 26);
     }
 
     /// #453: one read-only check box node per task item, named by the
@@ -3895,6 +4272,73 @@ mod tests {
                 assert_eq!(v.fg_stroke.color, p.text, "{name}");
             }
         }
+    }
+
+    /// #443: out of view, a heading is a screen reader node of its own
+    /// and the blocks up to the next heading are one, their texts in
+    /// order; a run stops at the end of the range asked for.
+    #[test]
+    fn spoken_runs_are_headings_and_the_blocks_between() {
+        let blocks = text3_markdown::parse(
+            "# One\n\nFirst paragraph.\n\n---\n\n- item a\n- item b\n\n\
+             ## Two\n\n---\n\n## Three\n\n```\ncode\n```\n\n> quoted\n",
+        );
+        let spoken = super::Spoken::new(&blocks);
+        let n = blocks.len();
+        let mut runs = Vec::new();
+        let mut i = 0;
+        while i < n {
+            let (run, level, text) = spoken.run(i, n);
+            i = run.end;
+            runs.push((run, level, text.to_owned()));
+        }
+        assert_eq!(
+            runs,
+            [
+                (0..1, Some(1), "One".to_owned()),
+                (1..4, None, "First paragraph.\nitem a item b".to_owned()),
+                (4..5, Some(2), "Two".to_owned()),
+                (5..6, None, String::new()),
+                (6..7, Some(2), "Three".to_owned()),
+                (7..9, None, "code\nquoted".to_owned()),
+            ]
+        );
+        // Up to the end of the range only.
+        assert_eq!(spoken.run(1, 3), (1..3, None, "First paragraph."));
+        assert_eq!(spoken.run(2, 4), (2..4, None, "item a item b"));
+    }
+
+    /// #443: a run out of view is at most `RUN_BLOCKS` blocks and
+    /// `RUN_BYTES` of text, split between blocks; a longer block is a run
+    /// of its own, whole.
+    #[test]
+    fn spoken_runs_are_capped() {
+        use super::{RUN_BLOCKS, RUN_BYTES};
+        let runs = |md: &str| {
+            let blocks = text3_markdown::parse(md);
+            let spoken = super::Spoken::new(&blocks);
+            let mut out = Vec::new();
+            let mut i = 0;
+            while i < blocks.len() {
+                let (run, _, text) = spoken.run(i, blocks.len());
+                i = run.end;
+                out.push((run.len(), text.len()));
+            }
+            out
+        };
+        let short: String = (0..RUN_BLOCKS + 8)
+            .map(|k| format!("p{k:02}\n\n"))
+            .collect();
+        assert_eq!(
+            runs(&short),
+            [(RUN_BLOCKS, RUN_BLOCKS * 4 - 1), (8, 8 * 4 - 1)]
+        );
+        // 1000-byte paragraphs: four fit in 4096 bytes with their breaks.
+        let para = "a".repeat(999);
+        let long: String = (0..6).map(|_| format!("{para}\n\n")).collect();
+        assert_eq!(runs(&long), [(4, 4 * 1000 - 1), (2, 2 * 1000 - 1)]);
+        let huge = format!("short\n\n{}\n\nafter\n", "b".repeat(RUN_BYTES * 2));
+        assert_eq!(runs(&huge), [(1, 5), (1, RUN_BYTES * 2), (1, 5)]);
     }
 
     /// #331: a tall narrow image keeps its natural width even though its

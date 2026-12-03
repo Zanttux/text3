@@ -388,7 +388,7 @@ edit-add-cursor-above = Ajouter un curseur au-dessus
 edit-add-cursor-below = Ajouter un curseur en dessous
 view-word-wrap = Retour automatique à la ligne
 view-check-spelling = Vérifier l’orthographe
-menu-spelling = Orthographe
+menu-go-to = Atteindre
 edit-next-spelling-error = Faute d’orthographe suivante
 edit-prev-spelling-error = Faute d’orthographe précédente
 spell-no-suggestions = Aucune suggestion
@@ -407,6 +407,8 @@ status-wrap-on = Les lignes longues sont désormais renvoyées à la ligne selon
 status-wrap-off = Les lignes longues ne sont plus renvoyées à la ligne.
 settings-word-wrap = Renvoyer automatiquement les lignes longues à la ligne
 settings-minimap = Afficher la minicarte
+settings-suggest-words = Suggérer des mots pendant la saisie de code
+settings-suggest-words-detail = Affiche, après trois lettres, les mots correspondants de vos onglets ouverts et les mots-clés du langage. En Markdown et en texte brut, utilisez Compléter le mot dans le menu Édition.
 edit-go-to-line = Aller à la ligne…
 edit-go-to-heading = Aller au titre…
 goto-line-hint = Ligne ou ligne:colonne
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } fichiers enregistrés.
     }
 edit-toggle-comment = Basculer le commentaire de ligne
+edit-complete-word = Compléter le mot
 menu-bookmarks = Signets
 edit-toggle-bookmark = Basculer le signet
 edit-next-bookmark = Signet suivant
@@ -523,6 +526,13 @@ md-heading-removed = Titre retiré.
 edit-indent = Mettre les lignes en retrait
 edit-outdent = Retirer le retrait des lignes
 comment-unsupported = Ce type de fichier n’a pas de commentaires de ligne.
+completion-list = Suggestions
+completion-count = { $count ->
+    [one] Une suggestion
+    [many] { $count } suggestions
+   *[other] { $count } suggestions
+    }
+completion-none = Aucune suggestion
 tab-close-others = Fermer les autres onglets
 tab-close-all = Fermer tous les onglets
 file-copy-path = Copier le chemin du fichier
@@ -735,6 +745,7 @@ a11y-mermaid-mindmap = Carte mentale, { $root }. Idées : { $ideas }.
 a11y-mermaid-quadrant = Graphique en quadrants, { $title }. Points : { $list }.
 a11y-mermaid-quadrant-untitled = Graphique en quadrants. Points : { $list }.
 preview-mermaid-pie-ignored = Les parts de valeur nulle ou négative ne sont pas affichées.
+a11y-task-empty = Tâche vide
 a11y-shortcut-change = Modifier le raccourci de { $command }
 a11y-shortcut-change-current = Modifier le raccourci de { $command }, actuellement { $keys }
 a11y-shortcut-reset = Réinitialiser le raccourci de { $command }

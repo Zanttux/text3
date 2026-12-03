@@ -402,6 +402,43 @@ impl Lang {
         }
     }
 
+    /// The language's own words for word completion (#465): the word
+    /// lists of a [`Self::lexer`], or the keyword tokens of a Tree-sitter
+    /// grammar (its anonymous nodes made of letters, digits and `_`, such
+    /// as `fn`, `match`, `true`). At least two characters, not starting
+    /// with a digit, sorted and without duplicates. Markdown has none: its
+    /// words are prose.
+    pub fn keywords(self) -> Vec<String> {
+        let ok = |w: &str| {
+            w.chars().count() >= 2
+                && w.chars().all(|c| c.is_alphanumeric() || c == '_')
+                && !w.starts_with(|c: char| c.is_ascii_digit())
+        };
+        let mut out: Vec<String> = if self == Lang::Markdown {
+            Vec::new()
+        } else if let Some(spec) = self.lexer() {
+            [spec.keywords, spec.constants, spec.types]
+                .into_iter()
+                .flatten()
+                .filter(|w| ok(w))
+                .map(|w| (*w).to_owned())
+                .collect()
+        } else if let Some((lang, _)) = self.grammar() {
+            (0..lang.node_kind_count())
+                .filter_map(|id| u16::try_from(id).ok())
+                .filter(|&id| !lang.node_kind_is_named(id) && lang.node_kind_is_visible(id))
+                .filter_map(|id| lang.node_kind_for_id(id))
+                .filter(|w| ok(w))
+                .map(str::to_owned)
+                .collect()
+        } else {
+            Vec::new()
+        };
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
     /// Display name. Language names are proper nouns and not translated.
     pub fn name(self) -> &'static str {
         match self {
@@ -1180,6 +1217,33 @@ mod tests {
             Lang::from_path(Path::new("notes.markdown")),
             Some(Lang::Markdown)
         );
+    }
+
+    /// Word completion's keywords (#465): from the grammar's keyword
+    /// tokens or the lexer's lists, never Markdown prose.
+    #[test]
+    fn keywords_for_completion() {
+        let rust = Lang::Rust.keywords();
+        for w in ["fn", "match", "impl", "struct", "true"] {
+            assert!(rust.iter().any(|k| k == w), "Rust {w}: {rust:?}");
+        }
+        assert!(
+            rust.windows(2).all(|p| p[0] < p[1]),
+            "sorted, no duplicates"
+        );
+        assert!(
+            rust.iter()
+                .all(|k| k.len() >= 2 && !k.contains(['!', ':', '#']))
+        );
+        assert!(Lang::Python.keywords().iter().any(|k| k == "def"));
+        assert!(
+            Lang::Kotlin.keywords().iter().any(|k| k == "fun"),
+            "lexer lists"
+        );
+        assert!(Lang::Markdown.keywords().is_empty());
+        for lang in Lang::ALL {
+            let _ = lang.keywords();
+        }
     }
 
     #[test]

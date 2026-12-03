@@ -29,6 +29,7 @@ mod structured;
 mod theme;
 mod themes;
 mod view;
+mod wordlist;
 
 use std::path::PathBuf;
 

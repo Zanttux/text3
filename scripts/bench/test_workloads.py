@@ -1,0 +1,194 @@
+#!/usr/bin/env python3
+"""Tests of the budget rule in workloads.py (#397): python3 -m unittest
+discover -s scripts/bench -p 'test_*.py'. No app is started."""
+
+import argparse
+import contextlib
+import io
+import unittest
+
+import workloads as wl
+
+
+def result(name, values, metric="find_ms"):
+    runs = [{metric: v} for v in values]
+    return {"workloads": {name: {"summary": wl.summarize(runs), "runs": runs}}}
+
+
+def fake_measure(values, metric="find_ms", error=None):
+    calls = []
+
+    def measure(name, count, label):
+        calls.append((name, count, label))
+        return [{metric: v} for v in values[:count]], error
+    return measure, calls
+
+
+def fake_launch(script):
+    """launch(name) answering from `script[name]`: a list of records or
+    error strings, used in order."""
+    calls = []
+
+    def launch(name):
+        calls.append(name)
+        item = script[name].pop(0)
+        return (None, item) if isinstance(item, str) else (item, None)
+    return launch, calls
+
+
+def quiet(fn, *args):
+    with contextlib.redirect_stdout(io.StringIO()):
+        return fn(*args)
+
+
+CHOSEN = {
+    "open-10mb": ("open", 10 << 20, {}),
+    "find-50mb": ("find", 50 << 20, {}),
+}
+
+
+class Confirmation(unittest.TestCase):
+    table = {"find-50mb": {"find_ms": 450}}
+
+    def check(self, res, table=None):
+        return quiet(wl.check, res, {"workloads": table or self.table})
+
+    def test_two_stalls_in_three_runs_are_confirmed_away(self):
+        # Two ~1 s stalls (CI job of 2026-12-02, f441320) and four normal
+        # confirmation runs: median of 7 is a normal run.
+        res = result("find-50mb", [1167.1, 61.8, 1186.3])
+        measure, calls = fake_measure([150.0, 120.0, 90.0, 300.0])
+        self.assertEqual(quiet(wl.confirm, res, self.table, measure, 4), [])
+        self.assertEqual(calls, [("find-50mb", 4, "confirm")])
+        w = res["workloads"]["find-50mb"]
+        self.assertEqual(len(w["runs"]), 7)
+        self.assertEqual(w["confirmed"]["runs_before"], 3)
+        self.assertEqual(self.check(res), [])
+
+    def test_real_slowdown_still_fails(self):
+        res = result("find-50mb", [900.0, 950.0, 870.0])
+        measure, _ = fake_measure([910.0, 880.0, 940.0, 905.0])
+        quiet(wl.confirm, res, self.table, measure, 4)
+        failed = self.check(res)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("find_ms", failed[0])
+
+    def test_median_just_under_a_limit_is_confirmed_and_can_fail(self):
+        # 430 of 450 is in the grey zone (> 85 %): 4 more runs, and the
+        # median of 7 (470) fails.
+        res = result("find-50mb", [430.0, 420.0, 480.0])
+        measure, calls = fake_measure([470.0, 490.0, 500.0, 475.0])
+        quiet(wl.confirm, res, self.table, measure, 4)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(len(self.check(res)), 1)
+
+    def test_median_well_within_budget_is_not_measured_again(self):
+        res = result("find-50mb", [100.0, 1160.0, 120.0])
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, self.table, measure, 4)
+        self.assertEqual(calls, [])
+        self.assertNotIn("confirmed", res["workloads"]["find-50mb"])
+
+    def test_confirmation_crash_is_an_error(self):
+        res = result("find-50mb", [900.0, 950.0, 870.0])
+        measure, _ = fake_measure([910.0], error="find-50mb: exit 101")
+        errors = quiet(wl.confirm, res, self.table, measure, 4)
+        self.assertEqual(errors, ["find-50mb: exit 101"])
+        self.assertEqual(res["workloads"]["find-50mb"]["confirmed"]["runs_added"], 1)
+
+    def test_no_input_fails_without_confirmation(self):
+        # #311: idle frames are a broken run, not noise, even when a time
+        # is over its limit too.
+        table = {"type-50mb": {"ui_ms_p95": 16}}
+        runs = [{"ui_ms_p95": 30.0, "inserted": 0} for _ in range(3)]
+        res = {"workloads": {"type-50mb": {"summary": wl.summarize(runs), "runs": runs}}}
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, table, measure, 4)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(self.check(res, table)), 2)
+
+    def test_no_suggestion_list_fails_without_confirmation(self):
+        # type-4mb-rs (#465): a run in which the list never opened measured
+        # plain typing; that fails at once, even with a time near its limit.
+        table = {"type-4mb-rs": {"ui_ms_p95": 16}}
+        runs = [{"ui_ms_p95": 15.0, "inserted": 100, "list_open_steps": 0}] * 3
+        w = {"summary": wl.summarize(runs), "runs": runs,
+             "env": {"STEPS": "100", "TEXT": "x"}}
+        res = {"workloads": {"type-4mb-rs": w}}
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, table, measure, 4)
+        self.assertEqual(calls, [])
+        failed = self.check(res, table)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("list_open_steps", failed[0])
+
+    def test_memory_over_budget_is_not_confirmed(self):
+        # Peak memory is not hit by a runner stall: it fails at once, and
+        # the over-budget time in the same workload is not measured again.
+        table = {"find-50mb": {"find_ms": 450, "peak_rss_mib": 510}}
+        runs = [{"find_ms": v, "peak_rss_mib": 600.0} for v in (900.0, 950.0, 870.0)]
+        res = {"workloads": {"find-50mb": {"summary": wl.summarize(runs), "runs": runs}}}
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, table, measure, 4)
+        self.assertEqual(calls, [])
+        self.assertEqual(len(self.check(res, table)), 2)
+
+    def test_p95_limit_is_not_confirmed(self):
+        # More runs only raise a p95; such a limit fails at once.
+        table = {"find-50mb": {"find_ms@p95": 450}}
+        res = result("find-50mb", [100.0, 100.0, 1100.0])
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, table, measure, 4)
+        self.assertEqual(calls, [])
+
+    def test_platform_limits_replace_common_ones(self):
+        budgets = {"workloads": {"find-50mb": {"find_ms": 110, "_comment": "x"}},
+                   "workloads_by_os": {wl.os_key(): {"find-50mb": {"find_ms": 450}}}}
+        self.assertEqual(wl.limits_table(budgets), {"find-50mb": {"find_ms": 450}})
+
+
+class WarmUp(unittest.TestCase):
+    def test_warm_up_is_not_counted(self):
+        launch, calls = fake_launch({
+            "open-10mb": [{"shown_ms": 1100.0}, {"shown_ms": 150.0},
+                          {"shown_ms": 160.0}, {"shown_ms": 170.0}],
+            "find-50mb": [{"find_ms": 80.0}] * 3,
+        })
+        measured, warm, errors = quiet(wl.measure_all, CHOSEN, 3, 1, launch)
+        self.assertEqual(errors, [])
+        self.assertEqual(calls, ["open-10mb"] * 4 + ["find-50mb"] * 3)
+        self.assertEqual(warm, {"workload": "open-10mb", "runs": [{"shown_ms": 1100.0}]})
+        self.assertEqual([r["shown_ms"] for r in measured["open-10mb"]["runs"]],
+                         [150.0, 160.0, 170.0])
+        self.assertEqual(measured["open-10mb"]["summary"]["shown_ms"]["max"], 170.0)
+
+    def test_warm_up_crash_stops_the_measurement(self):
+        launch, calls = fake_launch({"open-10mb": ["exit 101: panic"]})
+        measured, warm, errors = quiet(wl.measure_all, CHOSEN, 3, 1, launch)
+        self.assertEqual(errors, ["open-10mb: exit 101: panic"])
+        self.assertEqual(calls, ["open-10mb"])
+        self.assertEqual(measured, {})
+        self.assertEqual(warm["runs"], [])
+
+    def test_no_warm_up(self):
+        launch, calls = fake_launch({"open-10mb": [{"shown_ms": 1.0}],
+                                     "find-50mb": [{"find_ms": 1.0}]})
+        _, warm, _ = quiet(wl.measure_all, CHOSEN, 1, 0, launch)
+        self.assertIsNone(warm)
+        self.assertEqual(calls, ["open-10mb", "find-50mb"])
+
+    def test_warm_up_uses_the_lightest_workload_without_open_10mb(self):
+        chosen = {"log-200mb": ("log", 200 << 20, {}),
+                  "pagedown-10mb": ("pagedown", 10 << 20, {}),
+                  "find-50mb": ("find", 50 << 20, {})}
+        self.assertEqual(wl.warmup_workload(chosen), "pagedown-10mb")
+        self.assertEqual(wl.warmup_workload(CHOSEN), "open-10mb")
+
+    def test_negative_counts_are_rejected(self):
+        self.assertEqual(wl.count_arg("0"), 0)
+        with self.assertRaises(argparse.ArgumentTypeError):
+            wl.count_arg("-1")
+
+
+if __name__ == "__main__":
+    unittest.main()

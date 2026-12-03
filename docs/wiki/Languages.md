@@ -56,12 +56,12 @@ named after the opening ` ``` `).
 
 ### What each language supports
 
-- **Toggle Line Comment** (**Edit › Toggle Line Comment**) uses the
+- **Toggle Line Comment** (**Edit › Lines › Toggle Line Comment**) uses the
   language's line comment, such as `//`, `#`, `--`, `;` or `REM`. CSS,
   Diff, HTML, JSON, Markdown and XML have no line comments.
 - **Folding** (**View › Folding**) follows the language's syntax tree
   where there is one, and the indentation otherwise.
-- Symbols for **Edit › Go to Anything…** (`@name`) come from the syntax
+- Symbols for **Edit › Go To › Go to Anything…** (`@name`) come from the syntax
   tree. Dart, Dockerfile, Elixir, Haskell, Kotlin, Objective-C, Perl,
   Scala, SQL and Swift use a lighter highlighter that has no syntax
   tree, so they have no symbols and no languages inside them.

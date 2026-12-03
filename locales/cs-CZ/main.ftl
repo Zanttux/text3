@@ -401,7 +401,7 @@ edit-add-cursor-above = Přidat kurzor nad
 edit-add-cursor-below = Přidat kurzor pod
 view-word-wrap = Zalamování řádků
 view-check-spelling = Kontrolovat pravopis
-menu-spelling = Pravopis
+menu-go-to = Přejít
 edit-next-spelling-error = Další pravopisná chyba
 edit-prev-spelling-error = Předchozí pravopisná chyba
 spell-no-suggestions = Žádné návrhy
@@ -420,6 +420,8 @@ status-wrap-on = Dlouhé řádky se nyní zalamují podle šířky okna.
 status-wrap-off = Dlouhé řádky se již nezalamují.
 settings-word-wrap = Zalamovat dlouhé řádky
 settings-minimap = Zobrazit minimapu
+settings-suggest-words = Navrhovat slova při psaní kódu
+settings-suggest-words-detail = Po třech písmenech zobrazí odpovídající slova z otevřených karet a klíčová slova jazyka. V Markdownu a prostém textu použijte Dokončit slovo v nabídce Úpravy.
 edit-go-to-line = Přejít na řádek…
 edit-go-to-heading = Přejít na nadpis…
 goto-line-hint = Řádek nebo řádek:sloupec
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+edit-complete-word = Dokončit slovo
 menu-bookmarks = Záložky
 edit-toggle-bookmark = Přepnout záložku
 edit-next-bookmark = Další záložka
@@ -541,6 +544,14 @@ md-heading-removed = Nadpis odstraněn.
 edit-indent = Odsadit řádky
 edit-outdent = Zrušit odsazení řádků
 comment-unsupported = Tento typ souboru nemá řádkové komentáře.
+completion-list = Návrhy
+completion-count = { $count ->
+    [one] Jeden návrh
+    [few] { $count } návrhy
+    [many] { $count } návrhu
+   *[other] { $count } návrhů
+    }
+completion-none = Žádné návrhy
 tab-close-others = Zavřít ostatní karty
 tab-close-all = Zavřít všechny karty
 file-copy-path = Kopírovat cestu k souboru
@@ -763,6 +774,7 @@ a11y-mermaid-mindmap = Myšlenková mapa, { $root }. Nápady: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantový graf, { $title }. Body: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantový graf. Body: { $list }.
 preview-mermaid-pie-ignored = Výseče s nulovou nebo zápornou hodnotou se nezobrazují.
+a11y-task-empty = Prázdný úkol
 a11y-shortcut-change = Změnit klávesovou zkratku pro { $command }
 a11y-shortcut-change-current = Změnit klávesovou zkratku pro { $command }, nyní { $keys }
 a11y-shortcut-reset = Obnovit klávesovou zkratku pro { $command }
