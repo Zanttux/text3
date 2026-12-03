@@ -334,14 +334,10 @@ impl Shell {
                         ui.add_space(4.0);
                     }
                     let r = crate::barwidgets::check_box(ui, &mut updates_on, &updates_label);
+                    // Top-down under the check box's text, like the
+                    // details in Settings (#334, #340).
                     let indent = ui.spacing().icon_width + ui.spacing().icon_spacing;
-                    ui.horizontal(|ui| {
-                        ui.add_space(indent);
-                        ui.add(
-                            egui::Label::new(egui::RichText::new(&updates_detail).color(muted))
-                                .wrap(),
-                        );
-                    });
+                    super::detail_text_at(ui, &updates_detail, muted, indent);
                     let detail = updates_detail.clone();
                     ui.ctx()
                         .accesskit_node_builder(r.id, |n| n.set_description(detail));
@@ -432,9 +428,13 @@ mod tests {
 
     impl Harness {
         fn new() -> Self {
+            Self::in_locale("en-US")
+        }
+
+        fn in_locale(locale: &str) -> Self {
             let shell = Shell::new(
                 Workspace::new(None),
-                Localizer::new(&["en-US"]).unwrap(),
+                Localizer::new(&[locale]).unwrap(),
                 Vec::new(),
                 0,
                 None,
@@ -773,6 +773,77 @@ mod tests {
         assert_eq!(h.shell.settings.update_channel, UpdateChannel::Off);
         h.shell.offer_default_apps();
         assert!(h.shell.default_apps.is_none(), "not asked again");
+    }
+
+    /// The update detail (#340, the #334 pattern): laid out top-down
+    /// under the check box's text, so every wrapped line pushes the
+    /// buttons down, wrapped inside the window's 460 px column, and the
+    /// check box's accessible description.
+    #[test]
+    fn update_detail_sits_under_the_check_box_text() {
+        use egui::accesskit::Role;
+        for locale in ["en-US", "fi-FI", "de-DE"] {
+            for nightly in [false, true] {
+                let mut h = Harness::in_locale(locale);
+                h.shell.build = nightly.then_some(text3_app::update::Build {
+                    commit: "b34ca490123456789abcdef0123456789abcdef0",
+                    time: 0,
+                    nightly: true,
+                });
+                h.shell.open_setup(true, true);
+                h.shell.default_apps.as_mut().unwrap().support = Support::Direct;
+                let label = h.shell.t("first-run-check-updates", &[]);
+                let detail = h.shell.t(
+                    if nightly {
+                        "first-run-check-updates-nightly-detail"
+                    } else {
+                        "first-run-check-updates-detail"
+                    },
+                    &[],
+                );
+                for _ in 0..3 {
+                    h.frame(Vec::new());
+                }
+                let update = h.frame(Vec::new()).expect("tree");
+                let node = |text: &str| {
+                    update
+                        .nodes
+                        .iter()
+                        .map(|(_, n)| n)
+                        .find(|n| n.label() == Some(text) || n.value() == Some(text))
+                        .unwrap_or_else(|| panic!("{locale}: {text:?} shown"))
+                };
+                let check = node(&label);
+                assert_eq!(check.role(), Role::CheckBox);
+                assert_eq!(check.description(), Some(detail.as_str()), "{locale}");
+                let cb = check.bounds().unwrap();
+                let d = node(&detail).bounds().unwrap();
+                let style = h.ctx.style_of(h.ctx.theme());
+                let indent = style.spacing.icon_width + style.spacing.icon_spacing;
+                let ctx_msg = format!("{locale} nightly={nightly}: check {cb:?}, detail {d:?}");
+                assert!(d.y0 >= cb.y1 - 0.5, "below the check box: {ctx_msg}");
+                assert!(
+                    (d.x0 - (cb.x0 + f64::from(indent))).abs() < 1.0,
+                    "under the check box text: {ctx_msg}"
+                );
+                assert!(d.x1 - cb.x0 <= 460.5, "inside the column: {ctx_msg}");
+                // Every wrapped line counts: the buttons start below it.
+                let buttons_top = update
+                    .nodes
+                    .iter()
+                    .map(|(_, n)| n)
+                    .filter(|n| n.role() == Role::Button)
+                    .filter_map(|n| n.bounds())
+                    .filter(|b| b.y0 > d.y0)
+                    .map(|b| b.y0)
+                    .fold(f64::INFINITY, f64::min);
+                assert!(buttons_top.is_finite(), "{ctx_msg}: buttons below");
+                assert!(d.y1 <= buttons_top, "{ctx_msg}: buttons at {buttons_top}");
+                if nightly && locale != "en-US" {
+                    assert!(d.height() > 30.0, "{ctx_msg}: wraps, or proves nothing");
+                }
+            }
+        }
     }
 
     #[test]
