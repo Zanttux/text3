@@ -19,6 +19,7 @@ use std::sync::{Mutex, PoisonError};
 
 use eframe::egui::Color32;
 
+use crate::dialogbuttons::contrast;
 use crate::theme::{DARK, LIGHT, Palette, Syntax};
 
 /// A selectable theme.
@@ -44,6 +45,7 @@ const fn theme(
     muted: u32,
     accent: u32,
     border: u32,
+    control: u32,
     error: u32,
     warning: u32,
     syn: [u32; 9],
@@ -56,7 +58,7 @@ const fn theme(
         muted: hex(muted),
         accent: hex(accent),
         border: hex(border),
-        control: hex(border),
+        control: hex(control),
         high_contrast: false,
         error: hex(error),
         warning: hex(warning),
@@ -74,6 +76,10 @@ const fn theme(
     }
 }
 
+// After border: control, the button, field and check box edges, at least
+// 3.1:1 on canvas and surface: the border mixed toward the text by the
+// smallest step that gets there, as [`derive_control`] does for user
+// themes (Gruvbox uses its own gray #928374, a few levels away; #457).
 // syn: keyword, string, escape, comment, number, function, type, tag, attribute
 static SOLARIZED_DARK: Palette = theme(
     true,
@@ -83,6 +89,7 @@ static SOLARIZED_DARK: Palette = theme(
     0x839496,
     0x268bd2,
     0x0d4b5c,
+    0x638288,
     0xdc322f,
     0xb58900,
     [
@@ -99,6 +106,7 @@ static SOLARIZED_LIGHT: Palette = theme(
     0x6f8187,
     0x1f6fb0,
     0xd9d2c0,
+    0x778586,
     0xc42a24,
     0x8a6800,
     [
@@ -113,6 +121,7 @@ static DRACULA: Palette = theme(
     0x7a88b8,
     0xbd93f9,
     0x44475a,
+    0x737582,
     0xff5555,
     0xf1fa8c,
     [
@@ -127,6 +136,7 @@ static NORD: Palette = theme(
     0x8a96ae,
     0x88c0d0,
     0x4c566a,
+    0x8890a1,
     0xbf616a,
     0xebcb8b,
     [
@@ -141,6 +151,7 @@ static GRUVBOX_DARK: Palette = theme(
     0xa89984,
     0xfe8019,
     0x504945,
+    0x928374,
     0xfb4934,
     0xfabd2f,
     [
@@ -155,6 +166,7 @@ static ONE_DARK: Palette = theme(
     0x848b98,
     0x61afef,
     0x3e4451,
+    0x737984,
     0xe06c75,
     0xe5c07b,
     [
@@ -169,6 +181,7 @@ static TOMORROW_NIGHT: Palette = theme(
     0x969896,
     0x81a2be,
     0x373b41,
+    0x737679,
     0xcc6666,
     0xf0c674,
     [
@@ -183,6 +196,7 @@ static CLASSIC: Palette = theme(
     0x767676,
     0x0078d7,
     0xc8c8c8,
+    0x888888,
     0xc00000,
     0x8a5200,
     [
@@ -296,13 +310,42 @@ pub fn parse(text: &str) -> Result<(String, Palette), String> {
         };
         *slot = c;
     }
-    // Without its own control colour a theme's border is used.
+    // Without its own control colour the edges come from the border,
+    // made readable on the theme's canvas and surface (#457). A theme
+    // that changes none of those colours keeps the base theme's edges.
     let has = |key: &str| colours_set.iter().any(|k| k == key);
-    if has("border") && !has("control") {
-        p.control = p.border;
+    if !has("control")
+        && ["border", "text", "canvas", "surface"]
+            .iter()
+            .any(|k| has(k))
+    {
+        p.control = derive_control(&p);
     }
     p.dark = dark;
     Ok((name, p))
+}
+
+/// Edge colour for buttons, fields and check boxes: the border mixed
+/// toward the text by the smallest step that reaches 3.1:1 on both the
+/// canvas and the surface (0.1 over WCAG's 3:1 for rounding), or the text
+/// colour when no mix gets there (#457).
+fn derive_control(p: &Palette) -> Color32 {
+    const STEPS: u16 = 100;
+    let mix = |a: u8, b: u8, i: u16| {
+        let (a, b) = (i32::from(a), i32::from(b));
+        (a + ((b - a) * i32::from(i) + i32::from(STEPS / 2)) / i32::from(STEPS)) as u8
+    };
+    (0..=STEPS)
+        .map(|i| {
+            let (b, t) = (p.border, p.text);
+            Color32::from_rgb(
+                mix(b.r(), t.r(), i),
+                mix(b.g(), t.g(), i),
+                mix(b.b(), t.b(), i),
+            )
+        })
+        .find(|&c| contrast(c, p.canvas) >= 3.1 && contrast(c, p.surface) >= 3.1)
+        .unwrap_or(p.text)
 }
 
 /// User palettes leaked so far. Reloads of the themes folder reuse an
@@ -407,6 +450,14 @@ mod tests {
             // Panels, toolbars and diagram cards put body text on the surface.
             assert!(contrast(p.text, p.surface) >= 4.5, "{id}: text on surface");
             assert!(contrast(p.muted, p.canvas) >= 3.0, "{id}: muted");
+            // Button, field and check box edges, and the accent (#457).
+            for (k, c) in [("control", p.control), ("accent", p.accent)] {
+                for (on, bg) in [("canvas", p.canvas), ("surface", p.surface)] {
+                    let r = contrast(c, bg);
+                    println!("{id}: {k} on {on} {r:.2}");
+                    assert!(r >= 3.0, "{id}: {k} on {on} {r:.2}");
+                }
+            }
             let s = p.syntax;
             for (k, c) in [
                 ("keyword", s.keyword),
@@ -453,6 +504,90 @@ mod tests {
         assert_eq!(list.last().unwrap().id, "user:ocean");
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].0, "bad.theme");
+    }
+
+    /// The bundled edge colours are the ones the user-theme rule gives,
+    /// within a few levels (rounding; Gruvbox snaps to its own gray).
+    #[test]
+    fn bundled_control_follows_the_derivation_rule() {
+        for (id, _, p) in BUNDLED {
+            let d = derive_control(p);
+            let near = |a: u8, b: u8| a.abs_diff(b) <= 4;
+            let c = p.control;
+            assert!(
+                near(c.r(), d.r()) && near(c.g(), d.g()) && near(c.b(), d.b()),
+                "{id}: {c:?} vs derived {d:?}"
+            );
+        }
+    }
+
+    /// A user theme without `control` gets edges of at least 3:1 on its
+    /// canvas and surface, derived from its border (#457).
+    #[test]
+    fn user_theme_control_is_derived_to_three_to_one() {
+        let edges = |p: &Palette| {
+            (
+                contrast(p.control, p.canvas),
+                contrast(p.control, p.surface),
+            )
+        };
+        // A soft border only, as most hand-made themes have.
+        let (_, p) = parse(
+            "name = Soft
+dark = false
+border = #e0e0e0
+",
+        )
+        .unwrap();
+        assert_eq!(p.border, hex(0xe0e0e0), "border kept");
+        let (c, s) = edges(&p);
+        assert!(c >= 3.0 && s >= 3.0, "border only: {c:.2} / {s:.2}");
+        // The smallest step: one level less would fall short.
+        assert!(
+            c < 3.4 || s < 3.4,
+            "not darker than needed: {c:.2} / {s:.2}"
+        );
+        // Only the canvas changes: the base border and control no longer
+        // reach 3:1 on it.
+        let (_, p) = parse(
+            "name = Grey
+dark = false
+canvas = #b0b0b0
+",
+        )
+        .unwrap();
+        let (c, s) = edges(&p);
+        assert!(c >= 3.0 && s >= 3.0, "canvas only: {c:.2} / {s:.2}");
+        // Even the text falls short: the text colour is used.
+        let (_, p) = parse(
+            "name = Dim
+dark = true
+text = #505050
+border = #303030
+",
+        )
+        .unwrap();
+        assert_eq!(p.control, p.text, "falls back to the text colour");
+        // An explicit control is used as written, even a faint one.
+        let (_, p) = parse(
+            "name = Own
+dark = false
+border = #e0e0e0
+control = #eeeeee
+",
+        )
+        .unwrap();
+        assert_eq!(p.control, hex(0xeeeeee), "explicit control kept");
+        // A theme that changes none of the colours the edges sit on keeps
+        // the base theme's edges.
+        let (_, p) = parse(
+            "name = Plain
+dark = true
+keyword = #ffcc00
+",
+        )
+        .unwrap();
+        assert_eq!(p.control, DARK.control);
     }
 
     /// Reloading an unchanged themes folder reuses the palettes already
