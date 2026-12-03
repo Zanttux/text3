@@ -159,6 +159,8 @@ impl Preset {
                 ("view.unfold-all", "Alt+Shift+0"),
                 ("view.fold", "Mod+Alt+F"),
                 ("view.unfold", "Mod+Alt+Shift+F"),
+                // Notepad++'s Word Completion (#465).
+                ("edit.complete-word", "Mod+Enter"),
             ],
         }
     }

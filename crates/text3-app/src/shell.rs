@@ -113,6 +113,7 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod words;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
@@ -406,6 +407,8 @@ pub struct Shell {
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
     syntax: SyntaxWorker,
+    /// Word completion's indexes (#465).
+    words: words::WordState,
     /// Latest highlight result and the revision requested last, per tab.
     spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
     requested: HashMap<TabId, Revision>,
@@ -882,6 +885,7 @@ impl Shell {
             },
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
+            words: words::WordState::default(),
             spans: HashMap::new(),
             requested: HashMap::new(),
             counts: text3_app::counts::Counter::start(),
@@ -1539,6 +1543,7 @@ impl Shell {
                     self.spans.remove(&id);
                     self.requested.remove(&id);
                     self.syntax.forget(id);
+                    self.words.forget(id);
                     self.counts.forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
@@ -2284,6 +2289,15 @@ impl Shell {
                                                 l("settings-minimap"),
                                             );
                                             ui.end_row();
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.suggest_words,
+                                                l("settings-suggest-words"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-suggest-words-detail");
+                                            setting_detail(ui, &r, &detail);
                                             ui.label("");
                                             setting_check(
                                                 ui,
@@ -3892,7 +3906,8 @@ impl Shell {
             || !self.open_floating().is_empty()
             || egui::Popup::is_any_open(ctx)
             || self.text_field_focused(ctx)
-            || self.editor().selections().len() > 1;
+            || self.editor().selections().len() > 1
+            || self.words_list_open(ctx);
         if busy {
             return;
         }
@@ -6082,6 +6097,7 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
+        let words = self.word_sources(id);
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -6107,6 +6123,7 @@ impl Shell {
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
+            words,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -6123,6 +6140,7 @@ impl Shell {
         if touched {
             self.status = None;
         }
+        self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
         }
@@ -7472,6 +7490,12 @@ impl Shell {
                     }
                 }
             }
+            MenuAction::CompleteWord => {
+                if !self.text_field_focused(ctx) {
+                    self.complete_word();
+                }
+                None
+            }
             MenuAction::SelectNextOccurrence => editor_cmd(Command::SelectNextOccurrence),
             MenuAction::SkipOccurrence => editor_cmd(Command::SkipOccurrence),
             MenuAction::AddCursorAbove => editor_cmd(Command::AddCaretVertical { down: false }),
@@ -8252,8 +8276,9 @@ impl Shell {
             }
             None => return,
         }
-        // Highlight again with the new language.
+        // Highlight again with the new language (and its keywords).
         self.requested.remove(&id);
+        self.words.forget(id);
         self.spans.remove(&id);
         if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
             t.editor.clear_syntax_folds();
@@ -8769,6 +8794,7 @@ impl eframe::App for Shell {
             }
         }
         self.update_syntax(&ctx);
+        self.update_words();
         if focus_mode {
             self.status_chip(&ctx);
         } else {
@@ -11902,6 +11928,36 @@ mod settings_tests {
         out.platform_output.accesskit_update.unwrap()
     }
 
+    /// Settings › Editor › "Suggest words while typing in code" (#465):
+    /// a check box after Show minimap, on by default, its detail as its
+    /// description.
+    #[test]
+    fn suggest_words_check_box_is_on_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Editor;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-suggest-words", &[]);
+        let detail = shell.t("settings-suggest-words-detail", &[]);
+        let find = |label: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(_, n)| n.clone())
+        };
+        let node = find(&name).expect("the check box");
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Show minimap");
+    }
+
     /// The explanation under a setting is visible and is the check box's
     /// accessible description (#190).
     #[test]
@@ -11938,6 +11994,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-hot-exit-detail"),
             (SettingsTab::General, "settings-local-history-detail"),
             (SettingsTab::General, "settings-check-updates-detail"),
+            (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {

@@ -19,8 +19,8 @@ Right-click an underlined word to see suggestions, or to choose:
 - **Ignore in This Document**: the word is not marked again in this
   tab.
 
-**Edit › Spelling › Next Spelling Error** and
-**Edit › Spelling › Previous Spelling Error** move to the next or
+**Edit › Go To › Next Spelling Error** and
+**Edit › Go To › Previous Spelling Error** move to the next or
 previous misspelled word (F7 and Shift+F7; Cmd+; and Cmd+Shift+; on
 macOS) and read it out with its suggestions to screen readers.
 

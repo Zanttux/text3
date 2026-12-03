@@ -375,7 +375,7 @@ edit-add-cursor-above = Cursor erboven toevoegen
 edit-add-cursor-below = Cursor eronder toevoegen
 view-word-wrap = Automatische terugloop
 view-check-spelling = Spelling controleren
-menu-spelling = Spelling
+menu-go-to = Ga naar
 edit-next-spelling-error = Volgende spelfout
 edit-prev-spelling-error = Vorige spelfout
 spell-no-suggestions = Geen suggesties
@@ -394,6 +394,8 @@ status-wrap-on = Lange regels lopen nu terug op de vensterbreedte.
 status-wrap-off = Lange regels lopen niet meer terug.
 settings-word-wrap = Lange regels laten teruglopen
 settings-minimap = Minikaart tonen
+settings-suggest-words = Woorden voorstellen tijdens het typen van code
+settings-suggest-words-detail = Toont na drie letters overeenkomende woorden uit je geopende tabbladen en de sleutelwoorden van de taal. Gebruik in Markdown en platte tekst Woord aanvullen in het menu Wijzig.
 edit-go-to-line = Ga naar regel…
 edit-go-to-heading = Ga naar kop…
 goto-line-hint = Regel of regel:kolom
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } bestanden bewaard.
     }
 edit-toggle-comment = Schakel regelcommentaar in/uit
+edit-complete-word = Woord aanvullen
 menu-bookmarks = Bladwijzers
 edit-toggle-bookmark = Bladwijzer aan/uit
 edit-next-bookmark = Volgende bladwijzer
@@ -505,6 +508,12 @@ md-heading-removed = Kop verwijderd.
 edit-indent = Laat regels inspringen
 edit-outdent = Verklein inspringing van regels
 comment-unsupported = Dit bestandstype heeft geen regelcommentaar.
+completion-list = Suggesties
+completion-count = { $count ->
+    [one] Eén suggestie
+   *[other] { $count } suggesties
+    }
+completion-none = Geen suggesties
 tab-close-others = Sluit andere tabbladen
 tab-close-all = Sluit alle tabbladen
 file-copy-path = Kopieer bestandspad

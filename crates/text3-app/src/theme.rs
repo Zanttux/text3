@@ -676,6 +676,29 @@ mod tests {
         }
     }
 
+    /// Word completion's selected row (#465 G1 finding 9): the text on the
+    /// selection fill over the list's surface, 4.5:1, and 7:1 in high
+    /// contrast; the list's edge (the control colour) 3:1 on the editor.
+    #[test]
+    fn suggestion_list_rows_keep_contrast() {
+        for (name, p) in [
+            ("light", &LIGHT),
+            ("dark", &DARK),
+            ("high contrast", &HIGH_CONTRAST),
+            ("high contrast light", &LIGHT_HIGH_CONTRAST),
+        ] {
+            let row = over(p.selection(), p.surface);
+            let need = if p.high_contrast { 7.0 } else { 4.5 };
+            assert!(
+                contrast(p.text, row) >= need,
+                "{name}: {} on the selected row",
+                contrast(p.text, row)
+            );
+            assert!(contrast(p.text, p.surface) >= need, "{name}: rows");
+            assert!(contrast(p.control, p.canvas) >= 3.0, "{name}: edge");
+        }
+    }
+
     /// WCAG contrast of the Text³ themes (#191): text 4.5:1, control edges
     /// and the accent 3:1, on both the document and the chrome.
     #[test]

@@ -362,7 +362,7 @@ edit-add-cursor-above = 위에 커서 추가
 edit-add-cursor-below = 아래에 커서 추가
 view-word-wrap = 자동 줄 바꿈
 view-check-spelling = 맞춤법 검사
-menu-spelling = 맞춤법
+menu-go-to = 이동
 edit-next-spelling-error = 다음 맞춤법 오류
 edit-prev-spelling-error = 이전 맞춤법 오류
 spell-no-suggestions = 추천 단어 없음
@@ -381,6 +381,8 @@ status-wrap-on = 이제 긴 줄이 창 너비에 맞춰 줄 바꿈됩니다.
 status-wrap-off = 이제 긴 줄이 줄 바꿈되지 않습니다.
 settings-word-wrap = 긴 줄 자동 줄 바꿈
 settings-minimap = 미니맵 표시
+settings-suggest-words = 코드 입력 중 단어 제안
+settings-suggest-words-detail = 세 글자를 입력하면 열린 탭의 일치하는 단어와 언어 키워드를 보여 줍니다. Markdown과 일반 텍스트에서는 편집 메뉴의 단어 완성을 사용하세요.
 edit-go-to-line = 줄로 이동…
 edit-go-to-heading = 제목으로 이동…
 goto-line-hint = 줄 또는 줄:열
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] 파일 { $count }개를 저장했습니다.
     }
 edit-toggle-comment = 줄 주석 전환
+edit-complete-word = 단어 완성
 menu-bookmarks = 책갈피
 edit-toggle-bookmark = 책갈피 전환
 edit-next-bookmark = 다음 책갈피
@@ -487,6 +490,11 @@ md-heading-removed = 제목을 없앴습니다.
 edit-indent = 줄 들여쓰기
 edit-outdent = 줄 내어쓰기
 comment-unsupported = 이 파일 형식에는 줄 주석이 없습니다.
+completion-list = 제안
+completion-count = { $count ->
+   *[other] 제안 { $count }개
+    }
+completion-none = 제안 없음
 tab-close-others = 다른 탭 닫기
 tab-close-all = 모든 탭 닫기
 file-copy-path = 파일 경로 복사

@@ -388,7 +388,7 @@ edit-add-cursor-above = Adicionar cursor acima
 edit-add-cursor-below = Adicionar cursor abaixo
 view-word-wrap = Moldar texto
 view-check-spelling = Verificar ortografia
-menu-spelling = Ortografia
+menu-go-to = Ir para
 edit-next-spelling-error = Erro ortográfico seguinte
 edit-prev-spelling-error = Erro ortográfico anterior
 spell-no-suggestions = Sem sugestões
@@ -407,6 +407,8 @@ status-wrap-on = As linhas longas são agora moldadas à largura da janela.
 status-wrap-off = As linhas longas já não são moldadas.
 settings-word-wrap = Moldar linhas longas
 settings-minimap = Mostrar minimapa
+settings-suggest-words = Sugerir palavras ao escrever código
+settings-suggest-words-detail = Mostra, após três letras, palavras correspondentes dos separadores abertos e as palavras-chave da linguagem. Em Markdown e texto simples, utilize Completar palavra no menu Editar.
 edit-go-to-line = Ir para a linha…
 edit-go-to-heading = Ir para o título…
 goto-line-hint = Linha ou linha:coluna
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } ficheiros guardados.
     }
 edit-toggle-comment = Alternar comentário de linha
+edit-complete-word = Completar palavra
 menu-bookmarks = Marcadores
 edit-toggle-bookmark = Alternar marcador
 edit-next-bookmark = Marcador seguinte
@@ -523,6 +526,13 @@ md-heading-removed = Título removido.
 edit-indent = Avançar linhas
 edit-outdent = Recuar linhas
 comment-unsupported = Este tipo de ficheiro não tem comentários de linha.
+completion-list = Sugestões
+completion-count = { $count ->
+    [one] Uma sugestão
+    [many] { $count } sugestões
+   *[other] { $count } sugestões
+    }
+completion-none = Sem sugestões
 tab-close-others = Fechar outros separadores
 tab-close-all = Fechar todos os separadores
 file-copy-path = Copiar caminho do ficheiro
