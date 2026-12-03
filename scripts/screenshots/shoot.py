@@ -216,6 +216,19 @@ def session(tabs, active: int, extra: str = "") -> str:
     return out + extra
 
 
+def settings(font: int, theme: str, locale: str = "en-US") -> str:
+    """A scene's settings file: no update check, no first-run questions."""
+    return (
+        f"text3-settings 1\nfont_size={font}\ntab_width=4\ninsert_spaces=true\n"
+        f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
+        "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
+        "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
+        # English samples: no underlines from another language's
+        # dictionary (#429); en-US already checks in English.
+        + ("" if locale == "en-US" else "spelling_language=en_US\n")
+    )
+
+
 def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, args=(), act=None) -> None:
     font = 12 if size == SIZE else 15  # same text size relative to the window
     with tempfile.TemporaryDirectory(prefix="text3-shot-") as tmp:
@@ -223,15 +236,7 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
         cfg, rec = tmp / "config", tmp / "state/recovery"
         cfg.mkdir()
         rec.mkdir(parents=True)
-        (cfg / "settings").write_text(
-            f"text3-settings 1\nfont_size={font}\ntab_width=4\ninsert_spaces=true\n"
-            f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
-            "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
-            "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
-            # English samples: no underlines from another language's
-            # dictionary (#429); en-US already checks in English.
-            + ("" if LOCALE == "en-US" else "spelling_language=en_US\n")
-        )
+        (cfg / "settings").write_text(settings(font, theme, LOCALE))
         if sess:
             (tmp / "state/session").write_text(sess)
         env = dict(os.environ, TEXT3_CONFIG_DIR=str(cfg), TEXT3_RECOVERY_DIR=str(rec),

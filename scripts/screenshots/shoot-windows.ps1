@@ -16,8 +16,7 @@
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
     [Parameter(Mandatory = $true)][string]$Root,
-    [string[]]$Scene = @(),
-    [string]$Locale = "en-US"
+    [string[]]$Scene = @()
 )
 
 $ErrorActionPreference = "Stop"
@@ -38,6 +37,8 @@ public static class W {
   [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int a, out RECT r, int n);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+  public static string FrontClass() { var s = new System.Text.StringBuilder(256); GetClassName(GetForegroundWindow(), s, 256); return s.ToString(); }
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern void mouse_event(uint f, int x, int y, uint d, UIntPtr e);
@@ -110,7 +111,7 @@ function Start-Text3([string]$name, [string[]]$arguments) {
     Copy-Item -Recurse (Join-Path $Root "scenes\$name") $run
     $env:TEXT3_CONFIG_DIR = Join-Path $run "config"
     $env:TEXT3_RECOVERY_DIR = Join-Path $run "state\recovery"
-    $env:TEXT3_LOCALE = $Locale
+    $env:TEXT3_LOCALE = "en-US"  # the scenes are not localized yet
     $p = @{ FilePath = $Exe; PassThru = $true }
     if ($arguments) { $p.ArgumentList = $arguments }
     $script:proc = Start-Process @p
@@ -184,12 +185,19 @@ $scenes = [ordered]@{
     # one has had focus once: visit it and come back.
     "5-split"    = @{ act = { Keys "{F6}" 800; Keys "+{F6}" 800 } }
     "6-log"      = @{ act = {
-            Keys "^+p"; Keys "Open in Log Viewer"; Keys "{ENTER}" 1500
-            [System.Windows.Forms.SendKeys]::SendWait((Join-Path $samples "server.log"))
+            Keys "^+p"; Keys "Open in Log Viewer"; Keys "{ENTER}" 200
+            # Type the path only into the Open dialog (#32770), escaped for SendKeys.
+            for ($i = 0; $i -lt 50 -and [W]::FrontClass() -ne "#32770"; $i++) { Start-Sleep -Milliseconds 200 }
+            if ([W]::FrontClass() -ne "#32770") { throw "6-log: no Open dialog" }
             Start-Sleep -Milliseconds 500
+            $path = (Join-Path $samples "server.log") -replace '[+^%~(){}\[\]]', '{$0}'
+            [System.Windows.Forms.SendKeys]::SendWait($path)
+            Start-Sleep -Milliseconds 500
+            if ([W]::FrontClass() -ne "#32770") { throw "6-log: the Open dialog lost focus" }
             [System.Windows.Forms.SendKeys]::SendWait("{ENTER}")
             Start-Sleep -Seconds 2
-            Keys "^f"; Keys "ERROR" 1000
+            # A filter that keeps every level, so all the level colours show.
+            Keys "^f"; Keys "auth" 1000
         } }
     "7-compare"  = @{ args = @("--diff", (Join-Path $samples "release-notes.md"),
             (Join-Path $samples "release-notes-draft.md")) }
@@ -205,7 +213,7 @@ if ($Scene.Count -gt 1) {
     foreach ($name in $Scene) {
         for ($try = 1; $try -le 4; $try++) {
             & powershell -NoProfile -ExecutionPolicy Bypass -File $PSCommandPath `
-                -Exe $Exe -Root $Root -Scene $name -Locale $Locale
+                -Exe $Exe -Root $Root -Scene $name
             if ($LASTEXITCODE -eq 0) { break }
         }
         if ($LASTEXITCODE -ne 0) { $failed += $name }

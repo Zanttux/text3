@@ -121,7 +121,7 @@ scenes, 1920×1080 PNG, display scaling 100 %, window maximised, nothing
 edited afterwards: `1-editor`, `2-markdown` (split view with a Mermaid
 flowchart), `3-find` (find and replace, regular expression on),
 `4-csv`, `5-split` (two Rust files, light theme), `6-log` (log viewer
-filtered to ERROR), `7-compare` (`text3 --diff` of two drafts of the
+filtered to the `auth` service, so every level shows in its colour), `7-compare` (`text3 --diff` of two drafts of the
 release notes) and `8-contrast` (high-contrast theme).
 
 1. Build: the `text3-msix-arm64` artifact of the Package run on main
@@ -162,6 +162,9 @@ release notes) and `8-contrast` (high-contrast theme).
    scene that still fails is named at the end ("failed: …"); run it again
    with `-Scene`. Delete the task afterwards
    (`schtasks /delete /tn <name> /f`) and set the display back if wanted.
+   If a run is cut off before the end, the taskbar may stay on auto-hide:
+   turn it back in Settings › Personalization › Taskbar › Taskbar
+   behaviors › "Automatically hide the taskbar".
    The split scene gives the second pane focus once (F6, Shift+F6): a
    restored split highlights only the focused pane until then.
 5. Look at every image: right scene, 1920×1080, no personal data, no

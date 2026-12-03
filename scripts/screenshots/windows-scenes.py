@@ -35,6 +35,13 @@ flowchart LR
 """
 
 
+def windows_notes(text: str) -> str:
+    """The notes for the Windows shots: no other store named on screen."""
+    old = "| macOS    | DMG, App Store   | yes    |"
+    assert old in text, old
+    return text.replace(old, "| macOS    | DMG, tarball     | yes    |")
+
+
 def notes_with_diagram(text: str) -> str:
     head, sep, rest = text.partition("\n## Before tagging")
     return head.rstrip("\n") + "\n" + FLOW + sep + rest
@@ -56,30 +63,28 @@ def edited_notes(text: str) -> str:
     return text
 
 
-def settings(theme: str) -> str:
-    return (
-        f"text3-settings 1\nfont_size={FONT}\ntab_width=4\ninsert_spaces=true\n"
-        f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
-        "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
-        "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
-    )
-
-
 def main() -> None:
     if len(sys.argv) != 3:
         raise SystemExit(__doc__)
     out, home = Path(sys.argv[1]), PureWindowsPath(sys.argv[2])
+    # Only ever delete what an earlier run made here.
+    made = {"samples", "scenes"}
     if out.exists():
-        shutil.rmtree(out)
+        other = sorted(p.name for p in out.iterdir() if p.name not in made)
+        if other:
+            raise SystemExit(f"{out} holds other files ({', '.join(other)}); give an empty or new folder")
+        for name in made:
+            if (out / name).is_dir():
+                shutil.rmtree(out / name)
     (out / "samples").mkdir(parents=True)
     f = shoot.samples(out / "samples")
-    f["notes"].write_text(notes_with_diagram(shoot.NOTES), newline="\n")
+    f["notes"].write_text(notes_with_diagram(windows_notes(shoot.NOTES)), newline="\n")
     # A second source file for the split shot (a Markdown file there would
     # open with its preview, three columns).
     f["rust2"] = out / "samples/transaction.rs"
     shutil.copy(shoot.ROOT / "crates/text3-core/src/transaction.rs", f["rust2"])
     f["draft"] = out / "samples/release-notes-draft.md"
-    f["draft"].write_text(edited_notes(notes_with_diagram(shoot.NOTES)), newline="\n")
+    f["draft"].write_text(edited_notes(notes_with_diagram(windows_notes(shoot.NOTES))), newline="\n")
     win = {k: home / "samples" / p.name for k, p in f.items()}
     rs222 = shoot.caret_at(f["rust"], 222, 24)
     rs186 = shoot.caret_at(f["rust"], 186, 1)
@@ -99,7 +104,7 @@ def main() -> None:
         d = out / "scenes" / name
         (d / "config").mkdir(parents=True)
         (d / "state/recovery").mkdir(parents=True)
-        (d / "config/settings").write_text(settings(theme), newline="\n")
+        (d / "config/settings").write_text(shoot.settings(FONT, theme), newline="\n")
         if sess:
             (d / "state/session").write_text(sess, newline="\n")
     print(f"{out}: {len(scenes)} scenes, samples for {home}")
