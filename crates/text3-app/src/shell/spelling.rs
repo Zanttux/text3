@@ -832,13 +832,40 @@ mod tests {
         assert!(!engine_requested(&s));
     }
 
+    /// `spell_view` frame after frame until every line it covers has been
+    /// checked: a frame's engine time (`BUDGET`) is wall-clock and can run
+    /// out under load, leaving words for the next frame (#503).
+    fn spell_view_done(
+        s: &mut Shell,
+        ctx: &egui::Context,
+        id: TabId,
+        lines: Range<usize>,
+    ) -> Vec<Range<usize>> {
+        for _ in 0..10_000 {
+            let (bad, _) = s.spell_view(ctx, id, lines.clone());
+            let n_lines = s.editor().document().rope().len_lines();
+            let from = lines.start.saturating_sub(MARGIN);
+            let to = (lines.end + MARGIN).min(n_lines);
+            let done = s
+                .spell
+                .lines
+                .iter()
+                .find(|m| m.id == id)
+                .is_some_and(|m| (from..to).all(|l| m.by_line.contains_key(&l)));
+            if done {
+                return bad;
+            }
+        }
+        panic!("lines {lines:?} not checked in 10000 frames");
+    }
+
     #[test]
     fn misspellings_next_error_and_ignore() {
         let ctx = egui::Context::default();
         let mut s = shell("This is wrnog text\nmore `cdoe`\n");
         let id = s.ws.active().id;
         assert!(s.spell_enabled(id), "untitled tabs are checked");
-        let (bad, _) = s.spell_view(&ctx, id, 0..2);
+        let bad = spell_view_done(&mut s, &ctx, id, 0..2);
         // An untitled tab is not Markdown, so "cdoe" in backticks counts.
         assert_eq!(bad, [8..13, 25..29]);
         s.next_spelling_error(&ctx, true);
@@ -848,7 +875,7 @@ mod tests {
             "Misspelled: wrnog. Suggestions: wrong."
         );
         s.spell_action(id, SpellAction::Ignore("wrnog".into()));
-        let (bad, _) = s.spell_view(&ctx, id, 0..2);
+        let bad = spell_view_done(&mut s, &ctx, id, 0..2);
         assert_eq!(bad, vec![25..29]);
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
