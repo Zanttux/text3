@@ -6155,7 +6155,7 @@ impl Shell {
         };
         // A model the outline parsed has no digest yet.
         let digest = digest.unwrap_or_else(|| {
-            let d = std::sync::Arc::new(preview::digest(&blocks));
+            let d = std::sync::Arc::new(preview::digest(&blocks, false));
             if let Some(m) = self.md_cache.get_mut(&id)
                 && std::sync::Arc::ptr_eq(&m.1, &blocks)
             {
@@ -6328,6 +6328,7 @@ impl Shell {
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
+                    parser.speak(self.md_layout.values().any(preview::Layout::speaks));
                     if self.md_requested.get(&id) == Some(&(rev, false))
                         || parser.submit(id, rev, doc.rope().clone(), false)
                     {
@@ -6343,7 +6344,7 @@ impl Shell {
         }
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let blocks = text3_markdown::parse(&doc.text());
-        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks)));
+        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks, false)));
         let model = (rev, std::sync::Arc::new(blocks), digest);
         self.keep_model(id, model.clone());
         Some(model)
@@ -10436,6 +10437,14 @@ mod page_key_tests {
             .iter()
             .any(|(_, n)| n.value() == Some("Edited title"));
         assert!(drawn, "the new heading is not drawn");
+        // With accessibility on, the worker also made the blocks' screen
+        // reader text (#443).
+        let digest = shell.md_cache[&id].2.as_ref().unwrap();
+        assert!(
+            digest
+                .spoken()
+                .is_some_and(|t| t.starts_with("Edited title\n"))
+        );
         // A small document is parsed in place, with the keystroke.
         let mut small = shell_with("# One\n\ntext\n");
         for _ in 0..3 {
@@ -10970,7 +10979,8 @@ mod page_key_tests {
 
     /// A screen reader reads the whole preview in document order with only
     /// heading `shown` laid out among headings 0, `shown` and 299: far
-    /// blocks have plain-text nodes (#387).
+    /// blocks have plain-text nodes (#387), a heading's own and one for
+    /// the blocks up to the next heading (#443).
     fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
         use egui::accesskit::Role;
         let find = |role: Role, k: usize| {
@@ -10994,6 +11004,13 @@ mod page_key_tests {
             n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
         });
         assert!(words, "no paragraph text out of view");
+        // A section's blocks out of view are one node (#443).
+        let section = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph
+                && n.label()
+                    .is_some_and(|l| l.starts_with("word word") && l.contains("\nline 0\nline 1"))
+        });
+        assert!(section, "a section out of view is more than one node");
         // Depth-first order of the tree.
         let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
         let mut order = Vec::new();
