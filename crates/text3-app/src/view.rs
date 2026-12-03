@@ -233,6 +233,9 @@ fn primary_last(
 
 #[derive(Debug, Default)]
 pub struct EditorView {
+    /// The scroll offset (points) of the last frame, for tests.
+    #[cfg(test)]
+    scroll_top: f32,
     /// IME composition text, shown at the caret until committed.
     preedit: String,
     /// Logical anchor and moving corner for keyboard rectangular selection.
@@ -241,8 +244,9 @@ pub struct EditorView {
     max_width: f32,
     focus_requested: bool,
     reveal_requested: bool,
-    /// The scroll offset a Page Up/Down asked for, applied when the scroll
-    /// area starts in the pass egui runs again at once (#290).
+    /// The scroll offset a Page Up/Down (in the pass egui runs again at
+    /// once, #290) or a minimap drag asked for, applied when the scroll
+    /// area starts.
     page_offset: Option<f32>,
     /// Where an Alt+drag block selection started (relative to the text
     /// area's origin).
@@ -279,9 +283,13 @@ const MINI_BLOCK: f32 = 2.0;
 /// Panes narrower than this show no minimap.
 const MINI_MIN_PANE: f32 = 400.0;
 
+/// Blank rows below the last one, so the end of the text can scroll up.
+const END_ROWS: usize = 4;
+
 /// The first display row the minimap strip shows when the view's top row
-/// is `top`. Long documents: the strip's window moves with the view, in
-/// proportion, so the `on_screen` rows are always in it.
+/// is `top`. `total` counts every row the view can scroll through (text
+/// and `END_ROWS`). Long documents: the strip's window moves with the
+/// view, in proportion, so the `on_screen` rows are always in it.
 fn minimap_first(top: f32, total: usize, shown: usize, on_screen: f32) -> usize {
     if total <= shown {
         return 0;
@@ -290,26 +298,27 @@ fn minimap_first(top: f32, total: usize, shown: usize, on_screen: f32) -> usize 
     ((top / max_top).clamp(0.0, 1.0) * (total - shown) as f32).round() as usize
 }
 
-/// The view's top row (not clamped to the end) that centres the drawn
-/// view box on a pointer `y` points below the strip's top. Depends on
-/// the pointer only, not on the current view: the strip's window moves
-/// with the view, so mapping through the current window would move the
-/// target every frame while the pointer is held still (#402).
+/// The view's top row that centres the drawn view box on a pointer `y`
+/// points below the strip's top (`total` as for `minimap_first`).
+/// Depends on the pointer only, not on the current view: the strip's
+/// window moves with the view, so mapping through the current window
+/// would move the target every frame while the pointer is held still
+/// (#402).
 fn minimap_drag_top(y: f32, total: usize, shown: usize, on_screen: f32) -> f32 {
+    let max_top = (total as f32 - on_screen).max(0.0);
     // Wanted top of the view box, in strip rows.
     let boxed = y / MINI_PITCH - on_screen / 2.0;
     if total <= shown {
-        return boxed.max(0.0);
+        return boxed.clamp(0.0, max_top);
     }
     // The box sits at `top - first(top)` = `top * (shown - on_screen) /
     // max_top` rows (see `minimap_first`); invert that.
-    let max_top = (total as f32 - on_screen).max(1.0);
     let travel = shown as f32 - on_screen;
     if travel < 1.0 {
         // The view is taller than the strip: plain proportion.
         return (y / (shown as f32 * MINI_PITCH)).clamp(0.0, 1.0) * max_top;
     }
-    (boxed * max_top / travel).clamp(0.0, max_top)
+    (boxed * max_top.max(1.0) / travel).clamp(0.0, max_top)
 }
 
 /// The minimap's blocks for display rows `first..first + count`: per row,
@@ -526,7 +535,8 @@ impl EditorView {
         row_h: f32,
         viewport: Rect,
     ) {
-        let total = rows.count();
+        // Every row the view scrolls through, the blank end rows too.
+        let total = rows.count() + END_ROWS;
         let shown = (strip.height() / MINI_PITCH).floor().max(1.0) as usize;
         let top = viewport.min.y / row_h;
         let on_screen = viewport.height() / row_h;
@@ -614,13 +624,15 @@ impl EditorView {
         if (resp.clicked() || resp.dragged())
             && let Some(p) = resp.interact_pointer_pos()
         {
-            let target = (minimap_drag_top(p.y - strip.top(), total, shown, on_screen) * row_h)
-                .min((total as f32 * row_h + row_h * 4.0 - viewport.height()).max(0.0));
-            // egui's scroll delta is inverted: positive moves content down.
-            ui.scroll_with_delta_animation(
-                vec2(0.0, viewport.min.y - target),
-                egui::style::ScrollAnimation::none(),
-            );
+            // An absolute offset, not a delta: egui applies a scroll delta
+            // through its animation target a frame late, so deltas taken
+            // against this frame's offset added up and overshot while the
+            // pointer was held still (#402).
+            let target = minimap_drag_top(p.y - strip.top(), total, shown, on_screen) * row_h;
+            if (target - viewport.min.y).abs() > 0.01 {
+                self.page_offset = Some(target);
+                ui.ctx().request_repaint();
+            }
         }
     }
 
@@ -693,6 +705,10 @@ impl EditorView {
             None => scroll,
         };
         scroll.auto_shrink(false).show_viewport(ui, |ui, viewport| {
+            #[cfg(test)]
+            {
+                self.scroll_top = viewport.min.y;
+            }
             let tab = opts.tab_width.max(1);
             let rows = self.rows(editor, tab, wrap_cols);
             let size = vec2(
@@ -701,7 +717,7 @@ impl EditorView {
                 } else {
                     (gutter_w + self.max_width + 4.0 * char_w + mini_w).max(ui.available_width())
                 },
-                (rows.count() as f32 * row_h + row_h * 4.0).max(ui.available_height()),
+                ((rows.count() + END_ROWS) as f32 * row_h).max(ui.available_height()),
             );
             let content_h = size.y;
             let (_, rect) = ui.allocate_space(size);
@@ -1222,10 +1238,15 @@ impl EditorView {
             // The strip sits at the visible area's right edge, left of the
             // scroll bar (which floats over the content's edge).
             let bar = ui.spacing().scroll.bar_width + ui.spacing().scroll.bar_outer_margin;
+            // Its top and bottom come from the scroll area's clip, not from
+            // `visible`: egui rounds the content's origin to pixels, so
+            // `visible` shifts by part of a pixel with the offset, and the
+            // drag would turn that into a different offset each frame.
+            let clip = ui.clip_rect();
             let strip = mini.then(|| {
                 Rect::from_min_max(
-                    pos2(visible.right() - bar - MINI_W, visible.top()),
-                    pos2(visible.right() - bar, visible.bottom()),
+                    pos2(visible.right() - bar - MINI_W, clip.top()),
+                    pos2(visible.right() - bar, clip.bottom()),
                 )
             });
             let text_clip = match strip {
@@ -1831,6 +1852,21 @@ mod tests {
                 "pointer at {y}: box centre {centre}, want {want}"
             );
         }
+        // Fixed point: pointing at the centre of the drawn box keeps the
+        // view where it is, for short and long documents, the end too.
+        for (total, shown) in [(5004, 200), (104, 200)] {
+            let max_top = total as f32 - on_screen;
+            for top in [0.0, 13.0, 97.0, 2500.0, max_top - 1.0, max_top] {
+                let top = top.min(max_top);
+                let first = minimap_first(top, total, shown, on_screen) as f32;
+                let centre = (top - first + on_screen / 2.0) * MINI_PITCH;
+                let again = minimap_drag_top(centre, total, shown, on_screen);
+                assert!(
+                    (again - top).abs() <= 0.5 * max_top / (shown as f32 - on_screen),
+                    "{total} rows: top {top} maps to {again}"
+                );
+            }
+        }
         // The view follows the pointer monotonically.
         let tops: Vec<f32> = (0..=600)
             .map(|y| minimap_drag_top(y as f32, total, shown, on_screen))
@@ -1838,6 +1874,54 @@ mod tests {
         assert!(tops.windows(2).all(|w| w[0] <= w[1]));
         // Short documents: the strip does not scroll; row under pointer.
         assert_eq!(minimap_drag_top(30.0, 50, 200, 10.0), 5.0);
+    }
+
+    /// Pressing and holding the pointer still in the minimap keeps the
+    /// view still, in short and long documents and at fractional display
+    /// scales (#402); a plain click scrolls.
+    #[test]
+    fn minimap_hold_still_keeps_the_view_still() {
+        for lines in [100, 3000] {
+            for ppp in [1.0, 1.25, 1.5] {
+                let mut p = Probe::new(&numbered_lines(lines), false, SCREEN);
+                p.ctx.set_pixels_per_point(ppp);
+                p.opts.minimap = true;
+                p.settle();
+                let at = pos2(SCREEN.x - 50.0, 233.0);
+                let press = |pressed| Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                p.frame(vec![Event::PointerMoved(at)]);
+                p.frame(vec![press(true)]);
+                // Held past the click time, the press turns into a drag.
+                let mut tops = Vec::new();
+                for _ in 0..30 {
+                    p.frame(vec![Event::PointerMoved(at)]);
+                    tops.push(p.view.scroll_top);
+                }
+                let last = &tops[tops.len() - 8..];
+                assert!(last[0] > 0.0, "{lines} lines at {ppp}: the drag scrolled");
+                assert!(
+                    last.iter().all(|&t| t == last[0]),
+                    "{lines} lines at {ppp}: view moved while held still {last:?}"
+                );
+                p.frame(vec![press(false)]);
+                p.settle();
+                // A plain click scrolls away from the top.
+                let mut q = Probe::new(&numbered_lines(lines), false, SCREEN);
+                q.ctx.set_pixels_per_point(ppp);
+                q.opts.minimap = true;
+                q.settle();
+                q.frame(vec![Event::PointerMoved(at)]);
+                q.frame(vec![press(true)]);
+                q.frame(vec![press(false)]);
+                q.settle();
+                assert!(q.view.scroll_top > 0.0, "{lines} lines at {ppp}: click");
+            }
+        }
     }
 
     /// The minimap adds no visible accessibility node, and clicking it
