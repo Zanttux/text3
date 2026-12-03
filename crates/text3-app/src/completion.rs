@@ -11,8 +11,8 @@
 //! tab is typed in or Complete Word is used: no thread, no memory before.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -62,6 +62,20 @@ pub struct WordIndex {
     by_count: Vec<u32>,
     /// Each word's position in `lower`.
     lower_of: Vec<u32>,
+    /// The words the last fuzzy lookup in this index matched (Complete
+    /// Word, #478): None until one is made.
+    fuzzy: Mutex<Option<FuzzyPool>>,
+}
+
+/// The words of an index holding a prefix's characters in order (and
+/// longer than it). A longer prefix, or a shorter one back to this one
+/// (Backspace in an open Complete Word list), is looked up in these
+/// instead of in every word again: every word holding the longer
+/// prefix's characters in order holds this one's.
+#[derive(Debug)]
+struct FuzzyPool {
+    prefix: String,
+    words: Vec<u32>,
 }
 
 impl WordIndex {
@@ -178,6 +192,7 @@ impl WordIndex {
             lower,
             by_count,
             lower_of,
+            fuzzy: Mutex::default(),
         }
     }
 
@@ -204,6 +219,19 @@ impl WordIndex {
             + self.words[from..]
                 .partition_point(|w| slice(&self.text, w.at, w.len).starts_with(prefix));
         from..to
+    }
+
+    /// The words holding `prefix`'s characters in order, longer than it.
+    fn fuzzy_scan(&self, prefix: &str) -> FuzzyPool {
+        let n = prefix.chars().count() as u32;
+        let words = (0..self.len())
+            .filter(|&w| self.words[w].chars > n && crate::fuzzy::matches(prefix, self.word(w)))
+            .map(|w| w as u32)
+            .collect();
+        FuzzyPool {
+            prefix: prefix.to_owned(),
+            words,
+        }
     }
 
     /// Positions in `lower` of the words starting with `prefix` (lower case).
@@ -238,7 +266,9 @@ pub fn completes(prefix: &str) -> bool {
 /// case, then (with `fuzzy`) the current document's words holding its
 /// characters in order. Within
 /// each group by source, then how often the word occurs, then
-/// alphabetically; a word is listed once.
+/// alphabetically; a word is listed once. A fuzzy lookup scans every word
+/// of the current document once and keeps the matches in its index: the
+/// same prefix typed on or deleted back to it (#478) filters those.
 pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> Vec<String> {
     let n = prefix.chars().count() as u32;
     if !completes(prefix) {
@@ -312,11 +342,21 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
     // Fuzzy (on demand): the current document only, so Complete Word
     // stays quick with many tabs open.
     if fuzzy && let Some(src) = sources.first() {
-        let mut bucket: Vec<(u32, &str)> = (0..src.len())
+        let mut kept = src.fuzzy.lock().unwrap_or_else(PoisonError::into_inner);
+        let pool = match kept.take() {
+            Some(pool) if prefix.starts_with(&pool.prefix) => pool,
+            _ => src.fuzzy_scan(prefix),
+        };
+        let mut bucket: Vec<(u32, &str)> = pool
+            .words
+            .iter()
+            .map(|&w| w as usize)
             .filter(|&w| src.words[w].chars > n && !taken.contains(src.word(w)))
             .filter(|&w| crate::fuzzy::matches(prefix, src.word(w)))
             .map(|w| (src.words[w].count, src.word(w)))
             .collect();
+        *kept = Some(pool);
+        drop(kept);
         let room = MAX_ITEMS - out.len();
         let order = |a: &(u32, &str), b: &(u32, &str)| b.0.cmp(&a.0).then(a.1.cmp(b.1));
         if bucket.len() > room && room > 0 {
@@ -516,6 +556,51 @@ mod tests {
         );
     }
 
+    fn pool_of(idx: &WordIndex) -> Option<(String, usize)> {
+        let kept = idx.fuzzy.lock().unwrap();
+        kept.as_ref().map(|p| (p.prefix.clone(), p.words.len()))
+    }
+
+    /// #478: Backspace in a Complete Word list looks its word up in the
+    /// fuzzy matches kept when the list opened instead of scanning every
+    /// word again, and lists the same words as a fresh scan.
+    #[test]
+    fn fuzzy_lookups_reuse_the_last_scan_and_match_a_fresh_one() {
+        let text = "config configure confide const console cfg_x context conflict \
+                    cascade c_fg Config_Big CFG_UPPER";
+        let doc = index(text);
+        let kw = WordIndex::keywords(&["const".into(), "continue".into()]);
+        assert_eq!(pool_of(&doc), None, "nothing kept before a fuzzy lookup");
+        candidates(&[&doc, &kw], "co", false);
+        assert_eq!(pool_of(&doc), None, "prefix lookups keep nothing");
+        // Opened at "cf", typed on and deleted back, in any order.
+        for p in ["cf", "cfg", "cfgu", "cfg", "cfx", "cf", "cfi"] {
+            let fresh = index(text);
+            assert_eq!(
+                candidates(&[&doc, &kw], p, true),
+                candidates(&[&fresh, &kw], p, true),
+                "{p}"
+            );
+            assert_eq!(pool_of(&doc).map(|p| p.0), Some("cf".to_owned()), "{p}");
+        }
+        // Shorter than the kept prefix, or not extending it as typed:
+        // scanned once for the new prefix, which is kept instead.
+        for (p, kept) in [("c", "c"), ("cfg", "c"), ("Cfg", "Cfg"), ("x", "x")] {
+            let fresh = index(text);
+            assert_eq!(
+                candidates(&[&doc, &kw], p, true),
+                candidates(&[&fresh, &kw], p, true),
+                "{p}"
+            );
+            assert_eq!(pool_of(&doc).map(|p| p.0), Some(kept.to_owned()), "{p}");
+        }
+        // Only the current document's words are kept.
+        candidates(&[&doc, &kw], "co", true);
+        assert_eq!(pool_of(&kw), None);
+        let all = (0..doc.len()).filter(|&w| doc.word(w).len() > 2).count();
+        assert!(pool_of(&doc).is_some_and(|(_, n)| n < all));
+    }
+
     #[test]
     fn candidates_stop_at_fifty_and_list_each_word_once() {
         let text: String = (0..500).map(|i| format!("item{i} ")).collect();
@@ -628,6 +713,27 @@ mod tests {
         let t = std::time::Instant::now();
         std::hint::black_box(candidates(&sources, "cfg", true));
         println!("on-demand lookup with fuzzy: {:?}", t.elapsed());
+        // #478: Complete Word at "cf", then typing on and Backspace back.
+        let fresh = index(&text);
+        let sources = [&fresh, &kw];
+        let t = std::time::Instant::now();
+        std::hint::black_box(candidates(&sources, "cf", true));
+        println!("Complete Word at cf (scan): {:?}", t.elapsed());
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            for p in ["cfg", "cfgv", "cfgva", "cfgv", "cfg", "cf"] {
+                let t = std::time::Instant::now();
+                std::hint::black_box(candidates(&sources, p, true));
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+        println!(
+            "on demand, typed on and Backspace back to cf: p50 {:.4} ms  p95 {:.4} ms",
+            at(0.5),
+            at(0.95)
+        );
         // Five tabs of 50 000 words each (the 50 k + 200 k budgets), the
         // shortest prefixes matching thousands of words in every tab.
         let tabs: Vec<WordIndex> = (0..5)
