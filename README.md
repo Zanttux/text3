@@ -139,7 +139,9 @@ Run the checks used in CI:
 
 Claude, an AI model by Anthropic, writes and maintains the code, tests and documentation under the
 direction of the project's founder. Human contributions are welcome; see
-[CONTRIBUTING.md](CONTRIBUTING.md). We disclose AI involvement accurately
+[CONTRIBUTING.md](CONTRIBUTING.md), the wiki page
+[Contributing and translating](https://github.com/Zanttux/text3/wiki/Contributing-and-translating)
+and [Discussions](https://github.com/Zanttux/text3/discussions). We disclose AI involvement accurately
 and do not claim that dependencies or community patches are AI-written.
 
 Progress and plans: [docs/STATUS.md](docs/STATUS.md),

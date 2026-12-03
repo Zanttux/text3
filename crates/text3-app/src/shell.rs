@@ -114,6 +114,14 @@ mod pacing;
 mod preview_bench;
 mod spelling;
 
+/// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
+/// their digest for the preview's layout (made when the preview needs it).
+type MdModel = (
+    Revision,
+    std::sync::Arc<Vec<text3_markdown::Block>>,
+    Option<std::sync::Arc<preview::Digest>>,
+);
+
 /// Markdown outline (level, title, line) for a tab at a revision.
 type HeadingCache = ((TabId, Revision), Vec<(u8, String, usize)>);
 
@@ -528,7 +536,17 @@ pub struct Shell {
     /// Width the Markdown columns of the focused pane had when last drawn
     /// (`md_mode`), for the View › Markdown check mark.
     md_pane_width: Option<f32>,
-    md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
+    /// Parsed Markdown per tab, with the revision it was parsed at: the
+    /// current one, or an older one while a newer parse runs (#435).
+    md_cache: HashMap<TabId, MdModel>,
+    /// Parses Markdown of large documents off the UI thread after edits;
+    /// started with the first such edit.
+    md_parser: Option<crate::mdparse::MdParser>,
+    /// The worker died (a parser panic): everything parses in place.
+    md_parser_lost: bool,
+    /// Revision last handed to `md_parser`, per tab, and whether for the
+    /// headings only.
+    md_requested: HashMap<TabId, (Revision, bool)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
     /// Block heights of the preview, per tab and pane (#387).
@@ -929,6 +947,9 @@ impl Shell {
             md_auto_source: std::collections::HashSet::new(),
             md_pane_width: None,
             md_cache: HashMap::new(),
+            md_parser: None,
+            md_parser_lost: false,
+            md_requested: HashMap::new(),
             md_synced: HashMap::new(),
             md_layout: HashMap::new(),
             md_anchor: HashMap::new(),
@@ -1515,7 +1536,12 @@ impl Shell {
                     self.requested.remove(&id);
                     self.syntax.forget(id);
                     self.counts.forget(id);
-                    self.md_cache.remove(&id);
+                    if let Some(model) = self.md_cache.remove(&id)
+                        && let Some(parser) = &self.md_parser
+                    {
+                        parser.retire(model);
+                    }
+                    self.md_requested.remove(&id);
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
@@ -1914,9 +1940,9 @@ impl Shell {
             self.reload_themes();
         }
         // Spelling languages, asked of the system once Settings › Editor
-        // is shown.
-        let spell_langs: Vec<String> = if self.settings_tab == SettingsTab::Editor {
-            self.spell_languages().to_vec()
+        // is shown, with their names (#451); the setting keeps the code.
+        let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
+            self.spell_language_names().to_vec()
         } else {
             Vec::new()
         };
@@ -2261,30 +2287,50 @@ impl Shell {
                                                 l("settings-show-counts"),
                                             );
                                             ui.end_row();
-                                            ui.label(l("settings-spelling-language"));
+                                            let name = l("settings-spelling-language");
+                                            ui.label(&name);
                                             let match_l = l("settings-spelling-match");
+                                            // A code not on this system (set
+                                            // elsewhere) is named among the
+                                            // system's, so it keeps its region.
+                                            let selected = match &s.spelling_language {
+                                                None => match_l.clone(),
+                                                Some(code) => spell_langs
+                                                    .iter()
+                                                    .find(|(c, _)| c == code)
+                                                    .map(|(_, n)| n.clone())
+                                                    .unwrap_or_else(|| {
+                                                        let mut codes: Vec<String> = spell_langs
+                                                            .iter()
+                                                            .map(|(c, _)| c.clone())
+                                                            .collect();
+                                                        codes.push(code.clone());
+                                                        text3_i18n::dictionary_names(&codes)
+                                                            .pop()
+                                                            .unwrap_or_default()
+                                                    }),
+                                            };
                                             let r =
                                                 egui::ComboBox::from_id_salt("settings-spelling")
-                                                    .selected_text(
-                                                        s.spelling_language
-                                                            .clone()
-                                                            .unwrap_or_else(|| match_l.clone()),
-                                                    )
+                                                    .selected_text(selected)
                                                     .show_ui(ui, |ui| {
                                                         ui.selectable_value(
                                                             &mut s.spelling_language,
                                                             None,
                                                             match_l,
                                                         );
-                                                        for lang in &spell_langs {
+                                                        for (code, lang) in &spell_langs {
                                                             ui.selectable_value(
                                                                 &mut s.spelling_language,
-                                                                Some(lang.clone()),
+                                                                Some(code.clone()),
                                                                 lang,
                                                             );
                                                         }
                                                     })
                                                     .response;
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name)
+                                            });
                                             reveal(&r);
                                             ui.end_row();
                                         });
@@ -3429,7 +3475,7 @@ impl Shell {
                 }
             }
             Mode::Headings => {
-                let outline = self.outline();
+                let outline = self.outline(false);
                 let entries: Vec<Entry<usize>> = outline
                     .into_iter()
                     .map(|(level, title, line)| Entry {
@@ -3933,10 +3979,27 @@ impl Shell {
     }
 
     /// Markdown headings (level, title, 1-based line) of the active tab,
-    /// parsed once per revision.
-    fn outline(&mut self) -> Vec<(u8, String, usize)> {
-        let key = (self.ws.active().id, self.editor().document().revision());
-        if self.headings.as_ref().map(|(k, _)| *k) != Some(key) {
+    /// parsed once per revision. They come from the preview's model when
+    /// the tab has one. With `stale_ok`, a document of
+    /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
+    /// keeps its last headings while its new text is parsed off the UI
+    /// thread (#435): the model's, or without one only the headings, so
+    /// no blocks are kept for a document nobody previews.
+    fn outline(&mut self, stale_ok: bool) -> Vec<(u8, String, usize)> {
+        let id = self.ws.active().id;
+        let mut key = (id, self.editor().document().revision());
+        let len = self.editor().document().rope().len_bytes();
+        let model = (len <= preview::MAX_PREVIEW_BYTES && self.md_cache.contains_key(&id))
+            .then(|| self.md_model(id, stale_ok, false))
+            .flatten();
+        if let Some((rev, blocks, _)) = model {
+            key.1 = rev;
+            if self.headings.as_ref().map(|(k, _)| *k) != Some(key) {
+                self.headings = Some((key, text3_markdown::outline(&blocks)));
+            }
+        } else if self.headings.as_ref().map(|(k, _)| *k) != Some(key)
+            && !(stale_ok && len >= crate::mdparse::BACKGROUND_FROM && self.outline_later(key))
+        {
             let text = self.editor().document().text();
             let outline = text3_markdown::outline(&text3_markdown::parse(&text));
             self.headings = Some((key, outline));
@@ -4095,7 +4158,7 @@ impl Shell {
         if !self.outline_open || !Self::is_markdown(self.editor()) || self.ws.active().viewer {
             return;
         }
-        let outline = self.outline();
+        let outline = self.outline(true);
         let rope = self.editor().document().rope();
         let caret = self
             .editor()
@@ -6087,19 +6150,27 @@ impl Shell {
                 return;
             }
         }
-        let fresh = self.md_cache.get(&id).is_some_and(|(r, _)| *r == rev);
-        if !fresh {
-            let blocks = text3_markdown::parse(&doc.text());
-            self.md_cache.insert(id, (rev, std::sync::Arc::new(blocks)));
-        }
-        let Some((_, blocks)) = self.md_cache.get(&id) else {
+        let Some((model, blocks, digest)) = self.md_model(id, true, true) else {
             return;
         };
-        let blocks = blocks.clone();
+        // A model the outline parsed has no digest yet.
+        let digest = digest.unwrap_or_else(|| {
+            let d = std::sync::Arc::new(preview::digest(&blocks));
+            if let Some(m) = self.md_cache.get_mut(&id)
+                && std::sync::Arc::ptr_eq(&m.1, &blocks)
+            {
+                m.2 = Some(d.clone());
+            }
+            d
+        });
         let ed = &self.ws.tabs()[i].editor;
         let head = ed.selections().primary().head;
         let caret_line = text3_core::selection::line_col(ed.document().rope(), head).0 + 1;
-        let scroll = self.md_synced.get(&(id, pane)) != Some(&caret_line);
+        // The caret's block when its line changed; while an older text's
+        // model is shown, once the current one is in (its blocks' lines
+        // are the caret's).
+        let current = model == rev;
+        let scroll = current && self.md_synced.get(&(id, pane)) != Some(&caret_line);
         // An anchor click scrolls once, on the next frame, in the focused
         // pane (the one clicked).
         let focused = self.split.as_ref().is_none_or(|s| s.focused().slot == pane);
@@ -6109,7 +6180,9 @@ impl Shell {
             None
         };
         let mut event = None;
-        self.md_synced.insert((id, pane), caret_line);
+        if current {
+            self.md_synced.insert((id, pane), caret_line);
+        }
         let l10n = &self.l10n;
         let untranslated = |key: &str| tr(l10n, key, &[]);
         let doc_dir = ed
@@ -6194,6 +6267,7 @@ impl Shell {
                         event = preview::show(
                             ui,
                             &blocks,
+                            &digest,
                             layout,
                             viewport,
                             &style,
@@ -6222,6 +6296,144 @@ impl Shell {
             Some(preview::Event::LinkClicked(url)) => self.follow_link(&url),
             Some(preview::Event::AllowImages(dir)) => self.allow_images(dir),
             None => {}
+        }
+    }
+
+    /// The parsed Markdown of tab `id` and the revision it was parsed at:
+    /// the current text's, parsed here if need be (with the layout's
+    /// digest when `digest`). With `stale_ok`, a document of
+    /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
+    /// that has a model keeps it while its new text is parsed off the UI
+    /// thread (#435); the worker asks for a frame when it is done, and the
+    /// newer model replaces it here.
+    fn md_model(&mut self, id: TabId, stale_ok: bool, digest: bool) -> Option<MdModel> {
+        match self.md_parser.as_ref().map(|p| p.poll()) {
+            Some(Some(parsed)) => self.take_parsed(parsed),
+            Some(None) => self.lose_md_parser(),
+            None => {}
+        }
+        let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
+        let rev = doc.revision();
+        let mut lost = false;
+        if let Some(model) = self.md_cache.get(&id) {
+            if model.0 == rev {
+                return Some(model.clone());
+            }
+            if stale_ok
+                && model.0 < rev
+                && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
+            {
+                if self.md_parser.is_none() && !self.md_parser_lost {
+                    let ctx = self.ctx.clone();
+                    self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
+                }
+                if let Some(parser) = &self.md_parser {
+                    if self.md_requested.get(&id) == Some(&(rev, false))
+                        || parser.submit(id, rev, doc.rope().clone(), false)
+                    {
+                        self.md_requested.insert(id, (rev, false));
+                        return Some(model.clone());
+                    }
+                    lost = true;
+                }
+            }
+        }
+        if lost {
+            self.lose_md_parser();
+        }
+        let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
+        let blocks = text3_markdown::parse(&doc.text());
+        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks)));
+        let model = (rev, std::sync::Arc::new(blocks), digest);
+        self.keep_model(id, model.clone());
+        Some(model)
+    }
+
+    /// Have the active tab's headings at `key` made off the UI thread while
+    /// its older ones stay. Whether that is under way: false when there
+    /// are no older headings of the tab or no worker.
+    fn outline_later(&mut self, key: (TabId, Revision)) -> bool {
+        let (id, rev) = key;
+        if let Some(parsed) = self.md_parser.as_ref().map(|p| p.poll()) {
+            match parsed {
+                Some(parsed) => self.take_parsed(parsed),
+                None => self.lose_md_parser(),
+            }
+        }
+        if self.headings.as_ref().is_some_and(|(k, _)| *k == key) {
+            return true;
+        }
+        let older = self
+            .headings
+            .as_ref()
+            .is_some_and(|((t, r), _)| *t == id && *r < rev);
+        if !older {
+            return false;
+        }
+        if self.md_parser.is_none() && !self.md_parser_lost {
+            let ctx = self.ctx.clone();
+            self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
+        }
+        let Some(parser) = &self.md_parser else {
+            return false;
+        };
+        let rope = self.editor().document().rope().clone();
+        if self.md_requested.get(&id) == Some(&(rev, true)) || parser.submit(id, rev, rope, true) {
+            self.md_requested.insert(id, (rev, true));
+            return true;
+        }
+        self.lose_md_parser();
+        false
+    }
+
+    /// The worker died (a parser panic): parse in place from now on.
+    fn lose_md_parser(&mut self) {
+        eprintln!("text3: background Markdown parsing stopped; parsing in place");
+        self.md_parser = None;
+        self.md_parser_lost = true;
+        self.md_requested.clear();
+    }
+
+    /// Keep the worker's results that are newer than what their tab has:
+    /// never an older model over a newer one (a parse in place may have
+    /// overtaken the worker), and nothing for closed tabs.
+    fn take_parsed(&mut self, parsed: Vec<crate::mdparse::Parsed>) {
+        use crate::mdparse::Content;
+        for r in parsed {
+            if self.ws.position(r.tab).is_none() {
+                continue;
+            }
+            match r.content {
+                Content::Model { blocks, digest } => {
+                    let newer = self
+                        .md_cache
+                        .get(&r.tab)
+                        .is_none_or(|(rev, ..)| *rev < r.revision);
+                    if newer {
+                        self.keep_model(r.tab, (r.revision, blocks, Some(digest)));
+                    }
+                }
+                // Headings for the outline alone: kept when they are the
+                // active tab's and newer than its headings.
+                Content::Outline(outline) => {
+                    if self
+                        .headings
+                        .as_ref()
+                        .is_some_and(|((t, rev), _)| *t == r.tab && *rev < r.revision)
+                    {
+                        self.headings = Some(((r.tab, r.revision), outline));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Make `model` tab `id`'s; the model it replaces is freed on the
+    /// worker thread when there is one.
+    fn keep_model(&mut self, id: TabId, model: MdModel) {
+        let old = self.md_cache.insert(id, model);
+        if let (Some(old), Some(parser)) = (old, &self.md_parser) {
+            parser.retire(old);
         }
     }
 
@@ -10162,6 +10374,268 @@ mod page_key_tests {
         assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
     }
 
+    /// The revision the preview's model was parsed at, and the text's.
+    fn model_and_text(shell: &Shell) -> (Revision, Revision) {
+        let tab = shell.ws.active();
+        (shell.md_cache[&tab.id].0, tab.editor.document().revision())
+    }
+
+    /// Preview frames, a few milliseconds apart, until the preview shows
+    /// the current text (#435); the last frame's update.
+    fn until_current(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+    ) -> egui::accesskit::TreeUpdate {
+        let start = std::time::Instant::now();
+        loop {
+            let update = preview_frame(shell, ctx, time, Vec::new());
+            let tab = shell.ws.active();
+            let text = tab.editor.document().revision();
+            if shell
+                .md_cache
+                .get(&tab.id)
+                .is_some_and(|(r, ..)| *r == text)
+            {
+                return update;
+            }
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "the preview never showed the edit"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+    }
+
+    /// An edit in a large document is parsed off the UI thread: the frame
+    /// of the edit keeps the last model, and a later one shows the edit
+    /// (#435).
+    #[test]
+    fn large_document_edits_reach_the_preview_from_the_background() {
+        let text = uneven_markdown();
+        assert!(text.len() >= crate::mdparse::BACKGROUND_FROM);
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let (before, _) = model_and_text(&shell);
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(model_and_text(&shell).0, before, "parsed on the UI thread");
+        let update = until_current(&mut shell, &ctx, &mut time);
+        let id = shell.ws.active().id;
+        assert!(matches!(
+            &shell.md_cache[&id].1[0].kind,
+            text3_markdown::BlockKind::Heading { level: 1, .. }
+        ));
+        let drawn = update
+            .nodes
+            .iter()
+            .any(|(_, n)| n.value() == Some("Edited title"));
+        assert!(drawn, "the new heading is not drawn");
+        // A small document is parsed in place, with the keystroke.
+        let mut small = shell_with("# One\n\ntext\n");
+        for _ in 0..3 {
+            preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        }
+        small.editor_mut().replace_range(0..0, "x");
+        preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        let (model, text) = model_and_text(&small);
+        assert_eq!(model, text);
+    }
+
+    /// A result of the worker older than the model shown is dropped: here
+    /// the text shrank below the background size, so the next frame
+    /// parsed it in place before the worker's answer was taken in (#435).
+    #[test]
+    fn older_parse_never_replaces_a_newer_one() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        shell.editor_mut().replace_range(0..0, "a");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        // The worker's answer, held back until the text has moved on.
+        let start = std::time::Instant::now();
+        let stale = loop {
+            let got = shell.md_parser.as_ref().unwrap().poll().unwrap();
+            if !got.is_empty() {
+                break got;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        let len = shell.editor().document().rope().len_chars();
+        shell.editor_mut().replace_range(100..len, "");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let (model, text) = model_and_text(&shell);
+        assert_eq!(model, text, "a small text is parsed in place");
+        assert!(stale.iter().all(|p| p.revision < text));
+        shell.take_parsed(stale);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(model_and_text(&shell), (text, text));
+        assert!(shell.md_cache[&shell.ws.active().id].1.len() < 5);
+    }
+
+    /// The outline alone (no preview) of a large document follows edits
+    /// from the worker too, with only the headings kept, not the blocks;
+    /// Go to Heading parses in place (#435).
+    #[test]
+    fn outline_alone_gets_headings_from_the_background() {
+        let mut shell = shell_with(&uneven_markdown());
+        let id = shell.ws.active().id;
+        assert_eq!(shell.outline(true).len(), 300);
+        shell.editor_mut().replace_range(0..0, "# New\n\n");
+        assert_eq!(shell.outline(true).len(), 300, "parsed on the UI thread");
+        let start = std::time::Instant::now();
+        while shell.outline(true).len() == 300 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(shell.outline(true)[0], (1, "New".to_owned(), 1));
+        assert!(!shell.md_cache.contains_key(&id), "blocks kept");
+        shell.editor_mut().replace_range(0..0, "# Newer\n\n");
+        assert_eq!(shell.outline(false)[0], (1, "Newer".to_owned(), 1));
+        assert!(!shell.md_cache.contains_key(&id), "blocks kept");
+    }
+
+    /// A tab closed while its text is parsed: the result is dropped, and
+    /// the other tab's preview goes on (#435).
+    #[test]
+    fn tab_closed_while_parsing() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let closed = shell.ws.active().id;
+        shell.editor_mut().replace_range(0..0, "a");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_requested.contains_key(&closed));
+        let i = shell.ws.new_tab();
+        shell.ws.activate(i);
+        shell.editor_mut().replace_range(0..0, &uneven_markdown());
+        let other = shell.ws.active().id;
+        // As after "Don't save" in the close dialog.
+        shell.proceed(Then::CloseTab(closed), &ctx);
+        assert!(shell.ws.position(closed).is_none());
+        assert!(!shell.md_cache.contains_key(&closed));
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        shell.editor_mut().replace_range(0..0, "b");
+        until_current(&mut shell, &ctx, &mut time);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            !shell.md_cache.contains_key(&closed),
+            "a closed tab's model"
+        );
+        assert_eq!(model_and_text(&shell).0, model_and_text(&shell).1);
+        assert_eq!(shell.ws.active().id, other);
+    }
+
+    /// When the worker dies (a parser panic), the preview parses in place
+    /// again instead of keeping its old model for good (#435).
+    #[test]
+    fn dead_worker_falls_back_to_parsing_in_place() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        shell.md_parser = crate::mdparse::MdParser::start_with(
+            || {},
+            |_| panic!("parser bug (expected by the test)"),
+        );
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        until_current(&mut shell, &ctx, &mut time);
+        assert!(shell.md_parser.is_none() && shell.md_parser_lost);
+        // And from then on, without starting another worker.
+        shell.editor_mut().replace_range(0..0, "x");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(model_and_text(&shell).0, model_and_text(&shell).1);
+        assert!(shell.md_parser.is_none());
+    }
+
+    /// When the caret moved while the preview showed an older text's
+    /// model, the preview follows the caret again once the current model
+    /// is in: lines added above it moved its block (#435).
+    #[test]
+    fn caret_sync_follows_the_new_model() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        shell.editor_mut().go_to(heading_line(&text, 200), 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
+            let mut update = until_current(shell, ctx, time);
+            for _ in 0..20 {
+                update = preview_frame(shell, ctx, time, Vec::new());
+            }
+            update
+        };
+        let top = {
+            let mut fresh = shell_with(&text);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            heading_y(&settle(&mut fresh, &ctx, &mut 0.0), 0).unwrap()
+        };
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+        let intro: String = (0..60).map(|n| format!("Intro {n}\n\n")).collect();
+        shell.editor_mut().replace_range(0..0, &intro);
+        let moved = heading_line(&format!("{intro}{text}"), 200);
+        shell.editor_mut().go_to(moved, 0);
+        // The edit's frame shows the old model and does not scroll in it
+        // (its lines are not the caret's); the new model's frame does.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(model_and_text(&shell).0 < model_and_text(&shell).1);
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+    }
+
+    /// Once a large document's edit is in the preview, nothing keeps
+    /// asking for frames (#435).
+    #[test]
+    fn background_parse_leaves_no_repaint_loop() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let measured = |shell: &mut Shell, time: &mut f64| {
+            let mut frames = 0;
+            while !shell.md_layout.get(&(id, 0)).is_some_and(|l| l.measured()) {
+                preview_frame(shell, &ctx, time, Vec::new());
+                frames += 1;
+                assert!(frames < 5000, "never measured");
+            }
+        };
+        measured(&mut shell, &mut time);
+        shell.editor_mut().replace_range(0..0, "# New\n\n");
+        until_current(&mut shell, &ctx, &mut time);
+        measured(&mut shell, &mut time);
+        let quiet =
+            (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
+        assert!(quiet, "still repainting");
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        for _ in 0..3 {
+            let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            assert!(!again, "repainting again");
+        }
+    }
+
     /// Once every block is measured the preview stops asking for frames.
     #[test]
     fn preview_stops_repainting_once_measured() {
@@ -12279,6 +12753,105 @@ mod settings_tests {
                 .and_then(|(_, n)| n.bounds())
                 .expect("the Preset label");
             assert!(label.y1 - label.y0 < 18.0, "{locale}: Preset is {label:?}");
+        }
+    }
+
+    /// Settings › Editor names the spelling dictionaries, not their codes
+    /// (#451): the combo box is named "Spelling language" and shows the
+    /// chosen dictionary's name, the list names each one (with the region
+    /// where two share a language), and choosing one keeps its code.
+    #[test]
+    fn spelling_languages_are_named() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+        const UK: &str = "English (United Kingdom)";
+        const US: &str = "English (United States)";
+        for locale in ["en-US", "fi-FI"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.spell.langs = Some(vec!["en_US".into(), "en_GB".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Editor;
+            let run = |shell: &mut Shell, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 1000.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let click = |target_node| {
+                vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                    action: Action::Click,
+                    target_tree: TreeId::ROOT,
+                    target_node,
+                    data: None,
+                })]
+            };
+            let find = |u: &TreeUpdate, label: &str| {
+                u.nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(id, n)| (*id, n.clone()))
+            };
+            let no_codes = |u: &TreeUpdate| {
+                for (_, n) in &u.nodes {
+                    for text in [n.label(), n.value()].into_iter().flatten() {
+                        for code in ["en_US", "en_GB", "fi_FI"] {
+                            assert!(!text.contains(code), "{locale}: {code} shown in {text:?}");
+                        }
+                    }
+                }
+            };
+            let name = shell.t("settings-spelling-language", &[]);
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (combo, node) =
+                find(&update, &name).unwrap_or_else(|| panic!("{locale}: the combo box"));
+            assert_eq!(node.role(), Role::ComboBox);
+            assert_eq!(node.value(), Some(UK), "{locale}: the selected text");
+            no_codes(&update);
+            run(&mut shell, click(combo));
+            let update = run(&mut shell, Vec::new());
+            no_codes(&update);
+            let match_l = shell.t("settings-spelling-match", &[]);
+            for item in [match_l.as_str(), US, UK, "Suomi"] {
+                assert!(find(&update, item).is_some(), "{locale}: {item} listed");
+            }
+            let (suomi, _) = find(&update, "Suomi").unwrap();
+            run(&mut shell, click(suomi));
+            run(&mut shell, Vec::new());
+            assert_eq!(
+                shell.settings.spelling_language.as_deref(),
+                Some("fi_FI"),
+                "{locale}: the setting keeps the code"
+            );
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some("Suomi"), "{locale}");
+            // A stored dictionary this system lacks keeps its region, and
+            // a new list is named again.
+            shell.spell.langs = Some(vec!["en_US".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some(UK), "{locale}: a missing code");
+            let named: Vec<&str> = shell
+                .spell_language_names()
+                .iter()
+                .map(|(_, n)| n.as_str())
+                .collect();
+            assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
     }
 
