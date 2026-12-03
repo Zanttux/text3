@@ -1782,9 +1782,20 @@ impl Shell {
         }
     }
 
-    /// Read the bundled themes and the user's `.theme` files again.
+    /// Read the bundled themes and the user's `.theme` files again, and
+    /// apply the chosen theme again when its colours changed (#394):
+    /// `apply_theme` only notices a different choice, not an edited file.
     fn reload_themes(&mut self) {
+        let chosen = |themes: &[crate::themes::ThemeEntry], id: Option<&String>| {
+            id.and_then(|id| themes.iter().find(|t| &t.id == id))
+                .map(|t| *t.palette)
+        };
+        let id = self.settings.color_theme.clone();
+        let before = chosen(&self.themes.0, id.as_ref());
         self.themes = crate::themes::all(self.settings_dir.as_deref());
+        if before != chosen(&self.themes.0, id.as_ref()) {
+            self.applied_theme = None;
+        }
     }
 
     fn settings_window(&mut self, ctx: &egui::Context) {
@@ -10094,6 +10105,37 @@ mod settings_tests {
             Settings::default(),
             None,
         )
+    }
+
+    /// Reading the themes folder again shows the edits to the theme in
+    /// use without choosing it again (#394), and leaves a theme alone
+    /// whose file did not change.
+    #[test]
+    fn reloading_themes_reapplies_an_edited_current_theme() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        let file = d.path().join("themes/ocean.theme");
+        std::fs::write(&file, "name = Ocean\ncanvas = #001122\n").unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            Some(d.path().to_path_buf()),
+        );
+        s.settings.color_theme = Some("user:ocean".to_owned());
+        s.reload_themes();
+        let key = (s.settings.theme, s.settings.color_theme.clone(), None);
+        s.applied_theme = Some(key.clone());
+
+        s.reload_themes();
+        assert_eq!(s.applied_theme, Some(key.clone()), "unchanged file");
+
+        std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
+        s.reload_themes();
+        assert_eq!(s.applied_theme, None, "the edited theme is applied again");
     }
 
     fn frame(
