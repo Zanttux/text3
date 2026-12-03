@@ -457,9 +457,13 @@ impl Shell {
             .iter()
             .find(|r| r.start <= caret && caret <= r.end)
             .cloned();
-        // The menu's suggestions, only while a menu is open.
+        // The menu's suggestions, only while a menu is open or opens this
+        // frame (the click moves the caret; the view then runs the frame
+        // again, so the menu is measured with them, #413).
         let menu = at_caret.clone().and_then(|r| {
-            if !egui::Popup::is_any_open(ctx) {
+            if !egui::Popup::is_any_open(ctx)
+                && !ctx.input(|i| i.pointer.button_clicked(egui::PointerButton::Secondary))
+            {
                 return None;
             }
             let word: String = self.ws.tabs()[i]
@@ -950,6 +954,179 @@ mod tests {
         }
         assert_eq!(s.spell.words_scanned, 0);
         assert!(s.spell.lines.is_empty());
+    }
+
+    /// Suggests the given words for every word it does not know.
+    struct Suggests(Vec<&'static str>);
+    impl Engine for Suggests {
+        fn check(&mut self, w: &str) -> bool {
+            w != "teh"
+        }
+        fn suggest(&mut self, _w: &str) -> Vec<String> {
+            self.0.iter().map(|s| s.to_string()).collect()
+        }
+    }
+
+    /// The whole window, headless, with AccessKit on.
+    struct Window {
+        shell: Shell,
+        ctx: egui::Context,
+        frame: eframe::Frame,
+        time: f64,
+    }
+
+    impl Window {
+        fn new(locale: &str, suggestions: Vec<&'static str>) -> Self {
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&[locale]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            // Every caret position on the line is in or next to a "teh".
+            shell.editor_mut().replace_range(0..0, &"teh ".repeat(40));
+            shell.editor_mut().select(0..0);
+            shell.set_spell_engine("en_US", Box::new(Suggests(suggestions)));
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut w = Self {
+                shell,
+                ctx,
+                frame: eframe::Frame::_new_kittest(),
+                time: 0.0,
+            };
+            for _ in 0..4 {
+                w.frame(Vec::new());
+            }
+            w
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> egui::accesskit::TreeUpdate {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 600.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let shell = &mut self.shell;
+            let frame = &mut self.frame;
+            let mut out = self
+                .ctx
+                .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+            out.textures_delta.clear();
+            out.platform_output.accesskit_update.unwrap()
+        }
+
+        /// Right-clicks the first line of the text; the AccessKit updates
+        /// of the frame of the release and the next one.
+        fn right_click(&mut self) -> [egui::accesskit::TreeUpdate; 2] {
+            let id = self.shell.ws.active().id;
+            let widget = self.shell.views[&id].widget_id.unwrap();
+            let rect = self.ctx.read_response(widget).unwrap().rect;
+            let at = egui::pos2(rect.left() + 300.0, rect.top() + 8.0);
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            self.frame(vec![button(true)]);
+            let first = self.frame(vec![button(false)]);
+            let caret = self.shell.editor().selections().primary().head;
+            assert!(caret > 0, "the click did not reach the text");
+            [first, self.frame(Vec::new())]
+        }
+    }
+
+    /// The heights of the visible buttons labelled `labels`.
+    fn heights(update: &egui::accesskit::TreeUpdate, labels: &[&str]) -> Vec<Option<f64>> {
+        labels
+            .iter()
+            .map(|l| {
+                update
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| {
+                        n.role() == egui::accesskit::Role::Button && n.label() == Some(l)
+                    })
+                    .and_then(|(_, n)| n.bounds())
+                    .map(|b| b.height())
+            })
+            .collect()
+    }
+
+    /// The spelling part of the right-click menu is in the menu when it is
+    /// measured: Add to Dictionary and Ignore in This Document are as high
+    /// as Paste (one line) on the first frame the menu is shown and the
+    /// next, in the languages with the longest labels (#413).
+    #[test]
+    fn the_spelling_menu_is_one_line_from_its_first_frame() {
+        for locale in ["en-US", "hu-HU", "de-DE"] {
+            let mut w = Window::new(locale, vec!["the", "ten"]);
+            let labels = [
+                w.shell.t("spell-add", &[]),
+                w.shell.t("spell-ignore", &[]),
+                w.shell.t("edit-paste", &[]),
+            ];
+            let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+            let frames = w.right_click();
+            let mut shown = Vec::new();
+            for (k, update) in frames.iter().enumerate() {
+                let h = heights(update, &labels);
+                // egui measures a popup unseen on the frame it opens.
+                let Some(paste) = h[2] else {
+                    continue;
+                };
+                shown.push(k + 1);
+                assert_eq!(h[0], Some(paste), "{locale}, frame {}: {h:?}", k + 1);
+                assert_eq!(h[1], Some(paste), "{locale}, frame {}: {h:?}", k + 1);
+            }
+            assert!(shown.contains(&2), "{locale}: the menu was not shown");
+        }
+    }
+
+    /// A very long suggestion is cut short with "…" in the menu; its
+    /// accessible name is the whole word, which is what it inserts.
+    #[test]
+    fn a_long_suggestion_is_cut_short_but_inserted_whole() {
+        let long = "pneumonoultramicroscopicsilicovolcanoconiosispneumonoultramicroscopic";
+        let mut w = Window::new("en-US", vec![long]);
+        let paste = w.shell.t("edit-paste", &[]);
+        let [_, update] = w.right_click();
+        let node = |update: &egui::accesskit::TreeUpdate, label: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == egui::accesskit::Role::Button && n.label() == Some(label)
+                })
+                .map(|(_, n)| n.bounds().unwrap())
+        };
+        let b = node(&update, long).expect("no button named with the whole word");
+        assert!(b.width() <= 320.5, "suggestion {} wide", b.width());
+        let p = node(&update, &paste).unwrap();
+        assert_eq!(b.height(), p.height(), "the suggestion wraps");
+        // Choosing it inserts the whole word.
+        let at = egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+        let button = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        w.frame(vec![egui::Event::PointerMoved(at)]);
+        w.frame(vec![button(true)]);
+        w.frame(vec![button(false)]);
+        let text: String = w.shell.editor().document().rope().to_string();
+        assert!(text.contains(long), "not inserted whole: {text:?}");
     }
 
     #[test]
