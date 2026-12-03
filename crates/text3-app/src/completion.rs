@@ -628,6 +628,35 @@ mod tests {
         let t = std::time::Instant::now();
         std::hint::black_box(candidates(&sources, "cfg", true));
         println!("on-demand lookup with fuzzy: {:?}", t.elapsed());
+        // Five tabs of 50 000 words each (the 50 k + 200 k budgets), the
+        // shortest prefixes matching thousands of words in every tab.
+        let tabs: Vec<WordIndex> = (0..5)
+            .map(|k| {
+                let text: String = text.split(' ').map(|w| format!("{w}{k} ")).collect();
+                index(&text)
+            })
+            .collect();
+        let mut many: Vec<&WordIndex> = tabs.iter().collect();
+        many.push(&kw);
+        let mut times = Vec::new();
+        for _ in 0..20 {
+            for p in prefixes {
+                let t = std::time::Instant::now();
+                std::hint::black_box(candidates(&many, p, false));
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+        }
+        times.sort_by(f64::total_cmp);
+        let at2 = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+        println!(
+            "250 k words in 5 tabs: p50 {:.4} ms  p95 {:.4} ms  max {:.4} ms",
+            at2(0.5),
+            at2(0.95),
+            times[times.len() - 1]
+        );
+        let t = std::time::Instant::now();
+        std::hint::black_box(candidates(&many, "cfg", true));
+        println!("on demand with fuzzy, 250 k words: {:?}", t.elapsed());
         // The prefixes type-4mb-rs types (its 4 MB file: ~30 k words).
         let mut code = String::new();
         for n in 0..17_000 {

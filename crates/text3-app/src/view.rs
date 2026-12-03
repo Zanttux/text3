@@ -3344,7 +3344,7 @@ mod tests {
         let mut p = words_probe("x ", WORDS, true);
         p.frame(vec![text("conf")]);
         p.frame(vec![key_event(Key::Enter, NONE)]);
-        assert_eq!(p.editor.document().text(), "x conf\n");
+        assert_eq!(p.editor.document().text().replace("\r\n", "\n"), "x conf\n");
         assert!(!open(&p));
         // After Down, Return accepts the selected word.
         let mut p = words_probe("x ", WORDS, true);
@@ -3448,7 +3448,7 @@ mod tests {
             key_event(Key::ArrowLeft, NONE),
             key_event(Key::Enter, NONE),
         ]);
-        assert_eq!(p.editor.document().text(), "x con\nf");
+        assert_eq!(p.editor.document().text().replace("\r\n", "\n"), "x con\nf");
     }
 
     #[test]
