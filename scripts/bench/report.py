@@ -19,6 +19,13 @@ RESULTS = REPO / "bench" / "results"
 OUT = REPO / "docs" / "PERFORMANCE.md"
 CHARTS = REPO / "docs" / "performance"
 
+def write(path, text):
+    """UTF-8 with LF line endings on every system, so a run on Windows
+    writes the same bytes (Path.write_text has no newline= before 3.10)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 ACCENT = "#788B53"  # BRAND.md accent: Text³'s bars
 OTHER = "#A3A3A3"   # neutral gray for the other editors
 
@@ -45,13 +52,14 @@ def bar_chart(title, unit, rows, path, log=False):
     for i, (label, v, ours) in enumerate(rows):
         y = top + i * (bar_h + gap)
         w = max(2, span * scale(v))
+        weight = ' font-weight="600"' if ours else ""
         out.append(f'<text x="{left - 8}" y="{y + 16}" text-anchor="end"'
-                   f'{" font-weight=\"600\"" if ours else ""}>{escape(label)}</text>')
+                   f'{weight}>{escape(label)}</text>')
         out.append(f'<rect x="{left}" y="{y}" width="{w:.1f}" height="{bar_h}" rx="3" '
                    f'fill="{ACCENT if ours else OTHER}"/>')
         out.append(f'<text x="{left + w + 6:.1f}" y="{y + 16}">{v:,.0f} {unit}</text>')
     out.append("</svg>")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    write(path, "\n".join(out) + "\n")
 
 
 def other_systems(loads):
@@ -315,7 +323,7 @@ def line_chart(title, unit, series, path):
         parts.append(f'<rect x="{width - right + 12}" y="{ly}" width="10" height="10" fill="{c}"/>')
         parts.append(f'<text x="{width - right + 28}" y="{ly + 9}" fill="#888">{escape(name)}</text>')
     parts.append("</svg>")
-    path.write_text("\n".join(parts) + "\n", encoding="utf-8")
+    write(path, "\n".join(parts) + "\n")
     return True
 
 
@@ -463,7 +471,7 @@ def scoreboard(editors, mac, path):
             out.append(f'<text x="{x + 32}" y="{y + 36}" class="m" font-size="11">'
                        f'{word}: {escape(oname)} {fmt(ov, unit)}</text>')
     out.append("</svg>")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    write(path, "\n".join(out) + "\n")
 
 
 def generate(out, charts_dir):
@@ -580,28 +588,41 @@ def generate(out, charts_dir):
         "  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).",
         "",
     ]
-    out.write_text("\n".join(md), encoding="utf-8")
+    write(out, "\n".join(md))
 
 
 def stale():
     """Generate into a scratch directory and return the committed files
-    that differ from it (#490): the page and every chart it writes."""
+    that differ from it (#490): the page, every chart it writes, and any
+    committed chart it no longer writes. The hand-written docs/performance/
+    *.md parts are inputs, not output, so they are left out."""
     import tempfile
 
+    docs = REPO / "docs"
     with tempfile.TemporaryDirectory() as tmp:
         tmp = Path(tmp)
         generate(tmp / OUT.name, tmp / CHARTS.name)
         made = [tmp / OUT.name] + sorted((tmp / CHARTS.name).iterdir())
-        rel = lambda f: f.relative_to(tmp)  # noqa: E731
-        return [str(Path("docs") / rel(f)) for f in made
-                if not (REPO / "docs" / rel(f)).is_file()
-                or (REPO / "docs" / rel(f)).read_bytes() != f.read_bytes()]
+        bad = []
+        for f in made:
+            rel = f.relative_to(tmp)
+            committed = docs / rel
+            if not committed.is_file() or committed.read_bytes() != f.read_bytes():
+                bad.append(str(Path("docs") / rel))
+        for f in sorted(CHARTS.glob("*.svg")):
+            if not (tmp / CHARTS.name / f.name).is_file():
+                bad.append(f"{f.relative_to(REPO)} (no longer generated)")
+        return bad
 
 
 def main():
     import sys
 
-    if sys.argv[1:] == ["--check"]:
+    args = sys.argv[1:]
+    if args not in ([], ["--check"]):
+        print("usage: scripts/bench/report.py [--check]", file=sys.stderr)
+        sys.exit(2)
+    if args == ["--check"]:
         bad = stale()
         if bad:
             print("Not what scripts/bench/report.py writes (run it and commit):")
