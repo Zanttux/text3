@@ -62,6 +62,10 @@ pub(super) struct SpellState {
     /// The languages the system offers, instead of asking it (tests).
     #[cfg(test)]
     system_langs: Option<Vec<String>>,
+    /// Engine time per frame instead of `BUDGET` (tests: wall-clock time
+    /// runs out under load, #503).
+    #[cfg(test)]
+    budget: Option<Duration>,
 }
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
@@ -391,7 +395,11 @@ impl Shell {
         let from = lines.start.saturating_sub(MARGIN);
         let to = (lines.end + MARGIN).min(n_lines);
         let skips = self.md_skips(id, to);
-        let deadline = Instant::now() + BUDGET;
+        #[cfg(not(test))]
+        let budget = BUDGET;
+        #[cfg(test)]
+        let budget = self.spell.budget.unwrap_or(BUDGET);
+        let deadline = Instant::now() + budget;
         let mut out = Vec::new();
         let mut pending = false;
         // Lines checked at this revision are reused: after a Page Down only
@@ -692,6 +700,9 @@ mod tests {
         s.editor_mut().replace_range(0..0, text);
         s.editor_mut().select(0..0);
         s.set_spell_engine("en_US", Box::new(Words(vec!["this", "is", "text", "more"])));
+        // No frame runs out of engine time here, however busy the machine
+        // (#503); `the_engine_time_runs_out_and_the_next_frames_go_on` keeps it.
+        s.spell.budget = Some(Duration::from_secs(24 * 3600));
         s
     }
 
@@ -832,40 +843,13 @@ mod tests {
         assert!(!engine_requested(&s));
     }
 
-    /// `spell_view` frame after frame until every line it covers has been
-    /// checked: a frame's engine time (`BUDGET`) is wall-clock and can run
-    /// out under load, leaving words for the next frame (#503).
-    fn spell_view_done(
-        s: &mut Shell,
-        ctx: &egui::Context,
-        id: TabId,
-        lines: Range<usize>,
-    ) -> Vec<Range<usize>> {
-        for _ in 0..10_000 {
-            let (bad, _) = s.spell_view(ctx, id, lines.clone());
-            let n_lines = s.editor().document().rope().len_lines();
-            let from = lines.start.saturating_sub(MARGIN);
-            let to = (lines.end + MARGIN).min(n_lines);
-            let done = s
-                .spell
-                .lines
-                .iter()
-                .find(|m| m.id == id)
-                .is_some_and(|m| (from..to).all(|l| m.by_line.contains_key(&l)));
-            if done {
-                return bad;
-            }
-        }
-        panic!("lines {lines:?} not checked in 10000 frames");
-    }
-
     #[test]
     fn misspellings_next_error_and_ignore() {
         let ctx = egui::Context::default();
         let mut s = shell("This is wrnog text\nmore `cdoe`\n");
         let id = s.ws.active().id;
         assert!(s.spell_enabled(id), "untitled tabs are checked");
-        let bad = spell_view_done(&mut s, &ctx, id, 0..2);
+        let (bad, _) = s.spell_view(&ctx, id, 0..2);
         // An untitled tab is not Markdown, so "cdoe" in backticks counts.
         assert_eq!(bad, [8..13, 25..29]);
         s.next_spelling_error(&ctx, true);
@@ -875,7 +859,7 @@ mod tests {
             "Misspelled: wrnog. Suggestions: wrong."
         );
         s.spell_action(id, SpellAction::Ignore("wrnog".into()));
-        let bad = spell_view_done(&mut s, &ctx, id, 0..2);
+        let (bad, _) = s.spell_view(&ctx, id, 0..2);
         assert_eq!(bad, vec![25..29]);
         s.toggle_spelling(&ctx);
         assert!(!s.spell_enabled(id));
@@ -951,6 +935,47 @@ mod tests {
         s.editor_mut().select(9..9);
         s.spell_view(&ctx, id, 0..1);
         assert!(asked.lock().unwrap().iter().any(|w| w == "mline"));
+    }
+
+    /// Takes 2 ms per word and knows none.
+    struct Slow;
+    impl Engine for Slow {
+        fn check(&mut self, _w: &str) -> bool {
+            std::thread::sleep(Duration::from_millis(2));
+            false
+        }
+        fn suggest(&mut self, _w: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// A frame checks words only for its engine time; it asks for another
+    /// frame, which goes on with the rest.
+    #[test]
+    fn the_engine_time_runs_out_and_the_next_frames_go_on() {
+        let ctx = egui::Context::default();
+        ctx.run_ui(egui::RawInput::default(), |_| {})
+            .textures_delta
+            .clear();
+        let mut s = shell("one two three four\n");
+        s.set_spell_engine("en_US", Box::new(Slow));
+        s.spell.budget = Some(Duration::from_millis(1));
+        let id = s.ws.active().id;
+        let mut bad = Vec::new();
+        let out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            bad = s.spell_view(ui.ctx(), id, 0..1).0;
+        });
+        // At most the first word fits in 1 ms of 2 ms words.
+        assert!(bad.len() <= 1, "{bad:?}");
+        assert!(
+            out.viewport_output
+                .values()
+                .any(|v| v.repaint_delay.is_zero()),
+            "no frame asked for the rest"
+        );
+        s.spell.budget = Some(Duration::from_secs(24 * 3600));
+        let (bad, _) = s.spell_view(&ctx, id, 0..1);
+        assert_eq!(bad, [0..3, 4..7, 8..13, 14..18]);
     }
 
     #[test]
