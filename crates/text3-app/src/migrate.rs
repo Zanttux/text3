@@ -154,7 +154,7 @@ fn copy_file(src: &Path, dst: &Path) -> io::Result<()> {
 /// Folders set by environment variables or portable mode are skipped.
 pub fn default_pairs() -> Vec<(PathBuf, PathBuf)> {
     let mut pairs = Vec::new();
-    if crate::settings::portable_root().is_some() {
+    if skip_migration(crate::STORE, crate::settings::portable_root().is_some()) {
         return pairs;
     }
     if var_os("CONFIG_DIR").is_none()
@@ -179,6 +179,15 @@ pub fn default_pairs() -> Vec<(PathBuf, PathBuf)> {
         }
     }
     pairs
+}
+
+/// Whether there is nothing to migrate: portable copies keep their own
+/// `data` folder, and store builds are new apps (own Mac App Store bundle
+/// id and container, own MSIX package) whose folders an earlier version
+/// never used. Copying there anyway would write to `%LOCALAPPDATA%\text3`,
+/// which the Microsoft Store build never reads (#412).
+fn skip_migration(store: bool, portable: bool) -> bool {
+    store || portable
 }
 
 /// Run the first-start copy for every pair. Returns the number of files
@@ -239,6 +248,19 @@ mod tests {
         write(&old.join("Recovery/1.sanain-recovery"), "SANAINRC…");
         write(&old.join("History/ab/cd"), "old version");
         old
+    }
+
+    /// Store builds and portable copies never copy an earlier version's
+    /// folders (#412); only the plain download does.
+    #[test]
+    fn store_and_portable_builds_skip_migration() {
+        assert!(skip_migration(true, false));
+        assert!(skip_migration(false, true));
+        assert!(skip_migration(true, true));
+        assert!(!skip_migration(false, false));
+        if crate::STORE {
+            assert!(default_pairs().is_empty());
+        }
     }
 
     #[test]
