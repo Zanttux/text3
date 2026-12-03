@@ -11246,6 +11246,9 @@ mod page_key_tests {
             .find(|(_, n)| n.children().contains(node))
             .map(|(_, n)| n.role());
         assert_eq!(parent, Some(Role::GenericContainer));
+        // Platform adapters offer "scroll to visible" for it.
+        let heading = update.nodes.iter().find(|(id, _)| id == node).unwrap();
+        assert!(heading.1.supports_action(Action::ScrollIntoView));
 
         let request = Event::AccessKitActionRequest(ActionRequest {
             action: Action::ScrollIntoView,

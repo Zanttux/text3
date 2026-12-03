@@ -595,6 +595,8 @@ fn text_nodes(
                 None => n.set_role(Role::Paragraph),
             }
             n.set_label(text);
+            // Screen readers can ask to see it (handled below).
+            n.add_action(Action::ScrollIntoView);
             n.set_bounds(AkRect {
                 x0: rect.min.x.into(),
                 y0: rect.min.y.into(),
@@ -609,20 +611,29 @@ fn text_nodes(
             ui.scroll_to_rect_animation(rect, Some(egui::Align::Center), now);
         }
     }
-    ctx.accesskit_node_builder(root, |n| {
+    if made.is_empty() {
+        return;
+    }
+    let moved = ctx.accesskit_node_builder(root, |n| {
         let children = n.children();
         // Only what was added here, which should be the nodes made.
         let added = children.get(before..).unwrap_or_default();
         debug_assert_eq!(added, made.as_slice(), "egui placed the nodes elsewhere");
-        if added == made.as_slice() {
+        let moved = added == made.as_slice();
+        if moved {
             let kept = children[..before].to_vec();
             n.set_children(kept);
-        } else {
-            made.clear();
         }
+        moved
     });
-    if !made.is_empty() {
+    if moved == Some(true) {
         ctx.accesskit_node_builder(group, |n| n.set_children(made));
+    } else {
+        // The nodes stay where egui put them (an egui change, #474).
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!("text3: preview screen reader text not placed in its container");
+        });
     }
 }
 
