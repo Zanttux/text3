@@ -6,7 +6,7 @@
 
 use std::ops::Range;
 
-use ropey::Rope;
+use ropey::{Rope, RopeSlice};
 
 use crate::grapheme;
 use crate::transaction::{Change, Transaction};
@@ -324,6 +324,124 @@ pub fn line_content_end(rope: &Rope, line: usize) -> usize {
         len -= 1;
     }
     start + len
+}
+
+/// Where a line starts, where its content ends (before the line break) and
+/// where the next line starts, in chars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LineSpan {
+    pub start: usize,
+    pub content_end: usize,
+    pub end: usize,
+}
+
+impl LineSpan {
+    /// The span of a line starting at char `start` with `text` (its line
+    /// break included).
+    fn of(start: usize, text: RopeSlice) -> Self {
+        let len = text.len_chars();
+        let last = (len >= 1).then(|| text.char(len - 1));
+        // Strip CRLF as a unit, or any single break char ropey recognises,
+        // as `line_content_end` does.
+        let content = if len >= 2 && last == Some('\n') && text.char(len - 2) == '\r' {
+            len - 2
+        } else if last.is_some_and(|c| {
+            matches!(
+                c,
+                '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            )
+        }) {
+            len - 1
+        } else {
+            len
+        };
+        Self {
+            start,
+            content_end: start + content,
+            end: start + len,
+        }
+    }
+}
+
+/// [`LineSpan`] of `line`: `line_to_char`, [`line_content_end`] and the
+/// next line's start in one go.
+pub fn line_span(rope: &Rope, line: usize) -> LineSpan {
+    LineSpan::of(rope.line_to_char(line), rope.line(line))
+}
+
+/// A line's span and its text, line break included.
+#[derive(Debug, Clone, Copy)]
+pub struct LineAt<'a> {
+    pub span: LineSpan,
+    pub text: RopeSlice<'a>,
+}
+
+/// Lines asked for from top to bottom, as a view draws its rows: read
+/// one after the other from the rope instead of looking each one up
+/// (#311). Each lookup in a large rope counts line breaks from the start
+/// of a chunk, several times per line; going on to the next line costs
+/// only that line. Asking for an earlier line, or one far below (past a
+/// fold), starts again with one lookup.
+#[derive(Debug)]
+pub struct LineWalker<'a> {
+    rope: &'a Rope,
+    lines: Option<ropey::iter::Lines<'a>>,
+    /// The line `lines` yields next, and where it starts.
+    next: usize,
+    next_start: usize,
+    last: Option<(usize, LineAt<'a>)>,
+}
+
+impl<'a> LineWalker<'a> {
+    /// Skip at most this many lines by reading them.
+    const MAX_SKIP: usize = 16;
+
+    pub fn new(rope: &'a Rope) -> Self {
+        Self {
+            rope,
+            lines: None,
+            next: 0,
+            next_start: 0,
+            last: None,
+        }
+    }
+
+    /// Line `line` (below `rope.len_lines()`).
+    pub fn get(&mut self, line: usize) -> LineAt<'a> {
+        if let Some((l, at)) = self.last
+            && l == line
+        {
+            return at;
+        }
+        let lines = match &mut self.lines {
+            Some(lines) if line >= self.next && line - self.next <= Self::MAX_SKIP => lines,
+            _ => {
+                self.next = line;
+                self.next_start = self.rope.line_to_char(line);
+                self.lines.insert(self.rope.lines_at(line))
+            }
+        };
+        loop {
+            let Some(text) = lines.next() else {
+                // Only past the end, where `line_span` panics as
+                // `line_to_char` would.
+                return LineAt {
+                    span: line_span(self.rope, line),
+                    text: self.rope.line(line),
+                };
+            };
+            let at = LineAt {
+                span: LineSpan::of(self.next_start, text),
+                text,
+            };
+            self.next += 1;
+            self.next_start = at.span.end;
+            if self.next > line {
+                self.last = Some((line, at));
+                return at;
+            }
+        }
+    }
 }
 
 /// Zero-based (line, char column) of `char_idx`.
@@ -931,6 +1049,65 @@ mod tests {
         assert_eq!(line_content_end(&rope, 1), 3);
         assert_eq!(line_content_end(&rope, 2), 6);
         assert_eq!(line_content_end(&rope, 3), 8);
+    }
+
+    #[test]
+    fn line_span_agrees_with_the_single_lookups() {
+        for text in [
+            "",
+            "a",
+            "a\nb\r\nc\rd",
+            "\n\n",
+            "\r\n",
+            "x\r\n",
+            "one\u{85}two\u{2028}three\u{2029}four\u{0B}five\u{0C}six",
+            "é\r\n\r\nz\n",
+            "\r\r\n\n",
+            "many\nshort\r\nlines\n".repeat(400).as_str(),
+        ] {
+            let rope = Rope::from_str(text);
+            for line in 0..rope.len_lines() {
+                let span = line_span(&rope, line);
+                assert_eq!(
+                    span,
+                    LineSpan {
+                        start: rope.line_to_char(line),
+                        content_end: line_content_end(&rope, line),
+                        end: rope.line_to_char(line) + rope.line(line).len_chars(),
+                    },
+                    "{text:?} line {line}"
+                );
+            }
+            // Walking down, with repeats and skips (short and long), and
+            // back up, gives the same spans and text.
+            let mut walk = LineWalker::new(&rope);
+            let n = rope.len_lines();
+            for line in [
+                0,
+                0,
+                1,
+                3,
+                3,
+                4,
+                30,
+                31,
+                2,
+                0,
+                500,
+                517,
+                516,
+                900,
+                n - 1,
+                n - 1,
+            ]
+            .into_iter()
+            .filter(|&l| l < n)
+            {
+                let at = walk.get(line);
+                assert_eq!(at.span, line_span(&rope, line), "{text:?} line {line}");
+                assert_eq!(at.text, rope.line(line), "{text:?} line {line}");
+            }
+        }
     }
 
     #[test]

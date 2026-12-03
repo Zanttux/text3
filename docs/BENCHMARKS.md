@@ -210,6 +210,53 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 windows-latest moved and typed. The driver now marks its frames
 focused.
 
+## Page Down frame: reading the rows' lines (2026-12-03, #311)
+Second slice of #311. Where the Page Down frame went on main 11264d8
+(`sample` of `pagedown_profile_loop`, `--profile profiling`, Apple M5,
+headless as above): egui's text layout and shaping of the new page's rows
+and line numbers about half of the frame, Text³'s own rope lookups about
+a fifth (every drawn row asked the rope for its line's start four times
+and its content end twice; in a 10 MB rope each lookup counts line breaks
+from the start of a chunk), the first of the two passes (the one egui
+discards, #290) a third. The change reads the rows' lines one after the
+other (`LineWalker`, text3-core) instead of looking each one up, and
+skips the fold lookup when nothing is folded.
+
+`cargo test -p text3-app --release --bin text3 pagedown_frame_times --
+--ignored --nocapture`, the same bench binary built from main 11264d8
+and from this branch, five runs alternating, per-frame p50 / p95, median
+run; load average 4.1 at the start, 3.9 at the end:
+
+| Frame | main | branch |
+|---|---|---|
+| Page Down, `ui` (both passes) | 0.418 / 0.469 ms | 0.353 / 0.397 ms (−16 %) |
+| … of which the first pass | 0.150 / 0.171 ms | 0.121 / 0.137 ms |
+| Page Down, tessellation | 0.030 / 0.032 ms | 0.030 / 0.032 ms |
+| Page Down, `ui` + tessellation | 0.447 / 0.498 ms | 0.384 / 0.428 ms (−14 %) |
+| Pointer move, `ui` | 0.070 / 0.074 ms | 0.040 / 0.044 ms (−43 %) |
+| Typing a character, `ui` | 0.627 / 0.672 ms | 0.606 / 0.645 ms (−3 %) |
+
+The window itself (`scripts/bench/workloads.py --binary`, release
+builds of both, M5, wgpu Metal): two rounds of 5 runs alternating
+main/branch/branch/main (load 12.6 falling to 3.2), then 10 single runs
+interleaved per workload (load 2.8–3.3). The per-frame `ui` time of
+these runs moves between 0.4 and 2.3 ms from run to run on the same
+binary (the display's pacing and the CPU's clock), more than the
+difference above, so they show no regression rather than the gain:
+interleaved medians main → branch, `ui` p50 / p95: pagedown-10mb 1.77 /
+2.50 → 1.71 / 2.35 ms, scroll-10mb 1.71 / 3.35 → 1.67 / 2.77 ms,
+type-10mb 2.01 / 2.92 → 1.72 / 2.72 ms. Opening (10 runs each): 10 MB
+shown 68.9 → 66.7 ms, 100 MB 190.3 → 187.4 ms; peak memory unchanged
+(open 100 MB 225 MiB).
+
+What is left in the frame is egui's: about 80 % of the second pass is
+laying out the new rows and line numbers (HarfRust shaping, glyph
+lists), the rest of the window is drawn twice (the discarded pass). The
+whole frame is about 0.4 ms of the 17–20 ms from key to screen measured
+on this machine (#311 comments: event delivery about 3.4 ms, presenting
+to the screen about 11.5 ms), so the frame alone cannot bring Page Down
+under VS Code's 7.4 ms.
+
 ## Markdown preview frame, headless (2026-12-03, #387)
 What a frame with a Markdown tab in Split costs, on the generated
 Markdown of `scripts/measure-startup.py`'s `1mb.md` at four sizes (2 MiB

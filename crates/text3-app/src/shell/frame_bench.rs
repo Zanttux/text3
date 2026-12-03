@@ -71,6 +71,8 @@ struct Times {
     ui: f64,
     tessellate: f64,
     passes: usize,
+    /// The first pass's share of `ui` when egui ran a second one.
+    first_pass: f64,
 }
 
 impl Harness {
@@ -142,9 +144,13 @@ impl Harness {
         let shell = &mut self.shell;
         let frame = &mut self.frame;
         let mut passes = 0;
+        let mut second = None;
         let t0 = Instant::now();
         let mut out = self.ctx.run_ui(input, |ui| {
             passes += 1;
+            if passes == 2 {
+                second = Some(Instant::now());
+            }
             eframe::App::ui(shell, ui, frame);
         });
         let t1 = Instant::now();
@@ -158,6 +164,7 @@ impl Harness {
             ui: (t1 - t0).as_secs_f64() * 1e3,
             tessellate: (t2 - t1).as_secs_f64() * 1e3,
             passes,
+            first_pass: (second.unwrap_or(t1) - t0).as_secs_f64() * 1e3,
         }
     }
 
@@ -250,15 +257,18 @@ fn pagedown_frame_times() {
     let mut h = Harness::new(10 << 20);
     let line0 = h.caret_line();
     let (mut ui, mut tess, mut total) = (Vec::new(), Vec::new(), Vec::new());
+    let mut first = Vec::new();
     for _ in 0..200 {
         let t = h.key(Key::PageDown);
         assert_eq!(t.passes, 2);
         ui.push(t.ui);
+        first.push(t.first_pass);
         tess.push(t.tessellate);
         total.push(t.ui + t.tessellate);
     }
     println!("Page Down moved {} lines", h.caret_line() - line0);
     report("Page Down ui", ui);
+    report("Page Down ui, first pass", first);
     report("Page Down tessellate", tess);
     report("Page Down ui + tessellate", total);
     report(
