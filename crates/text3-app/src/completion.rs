@@ -395,6 +395,8 @@ struct Keywords {
 
 impl Keywords {
     fn of(&mut self, lang: Option<&Language>) -> Arc<WordIndex> {
+        // Free the indexes of languages no tab or job holds any more.
+        self.user.retain(|(w, _)| w.strong_count() > 0);
         match lang {
             None => self.none.clone(),
             Some(Language::Builtin(l)) => self
@@ -405,7 +407,6 @@ impl Keywords {
                 })
                 .clone(),
             Some(Language::User(u)) => {
-                self.user.retain(|(w, _)| w.strong_count() > 0);
                 if let Some((_, idx)) = self
                     .user
                     .iter()
@@ -634,8 +635,8 @@ mod tests {
         let old = Arc::downgrade(&pascal);
         drop((lang, pascal));
         assert!(old.upgrade().is_none(), "the cache keeps no old rules");
-        kw.of(Some(&Language::User(reloaded)));
-        assert_eq!(kw.user.len(), 1, "the old entry is gone");
+        kw.of(None);
+        assert_eq!(kw.user.len(), 1, "the old entry goes on any lookup");
         // Bundled and no language: as before.
         let rust = kw.of(Some(&Lang::Rust.into()));
         assert!(candidates(&[&rust], "mat", false).contains(&"match".to_owned()));

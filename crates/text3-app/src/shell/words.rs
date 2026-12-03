@@ -34,11 +34,10 @@ pub(super) struct WordState {
     indexes: HashMap<TabId, (Revision, Arc<WordIndex>)>,
     /// The keywords of each tab's language (with its latest index).
     keywords: HashMap<TabId, Arc<WordIndex>>,
-    /// The revision last sent to the indexer, per tab.
-    requested: HashMap<TabId, Revision>,
-    /// The language last sent with it, per tab: a tab whose language
-    /// changes when user languages are read again is sent again (#494).
-    langs: HashMap<TabId, Option<Language>>,
+    /// The revision and language last sent to the indexer, per tab: a
+    /// tab whose language changes when user languages are read again is
+    /// sent again (#494).
+    requested: HashMap<TabId, (Revision, Option<Language>)>,
     /// When each indexed tab was last the active one (a frame count).
     used: HashMap<TabId, u64>,
     tick: u64,
@@ -62,7 +61,6 @@ impl WordState {
         self.indexes.remove(&id);
         self.keywords.remove(&id);
         self.requested.remove(&id);
-        self.langs.remove(&id);
         self.used.remove(&id);
         self.sources.remove(&id);
         self.generation += 1;
@@ -281,7 +279,7 @@ impl Shell {
             let doc = t.editor.document();
             (s.words.wanted.contains(&t.id) && !t.viewer && doc.rope().len_bytes() <= MAX_BYTES)
                 .then(|| (t.id, doc.revision()))
-                .filter(|(id, rev)| s.words.requested.get(id) != Some(rev))
+                .filter(|(id, rev)| s.words.requested.get(id).map(|r| r.0) != Some(*rev))
         };
         let send = |s: &mut Self, id: TabId, revision: Revision| {
             let Some(i) = s.ws.position(id) else {
@@ -301,8 +299,7 @@ impl Shell {
             if let Some(indexer) = &s.words.indexer {
                 indexer.submit(job);
             }
-            s.words.requested.insert(id, revision);
-            s.words.langs.insert(id, lang);
+            s.words.requested.insert(id, (revision, lang));
         };
         if let Some(i) = self.ws.position(active)
             && let Some((id, rev)) = wanted(self, i)
@@ -310,10 +307,9 @@ impl Shell {
             send(self, id, rev);
         }
         // One other tab at a time: none while another is being built.
-        let building =
-            self.words.requested.iter().any(|(id, r)| {
-                *id != active && self.words.indexes.get(id).map(|x| x.0) != Some(*r)
-            });
+        let building = self.words.requested.iter().any(|(id, (r, _))| {
+            *id != active && self.words.indexes.get(id).map(|x| x.0) != Some(*r)
+        });
         if !building {
             let next = (0..self.ws.len())
                 .filter(|&i| self.ws.tabs()[i].id != active)
@@ -331,12 +327,12 @@ impl Shell {
     pub(super) fn words_languages_changed(&mut self) {
         let changed: Vec<TabId> = self
             .words
-            .langs
+            .requested
             .iter()
-            .filter(|(id, sent)| {
+            .filter(|(id, (_, sent))| {
                 self.ws
                     .position(**id)
-                    .is_some_and(|i| self.language(**id, &self.ws.tabs()[i].editor) != **sent)
+                    .is_some_and(|i| self.language(**id, &self.ws.tabs()[i].editor) != *sent)
             })
             .map(|(id, _)| *id)
             .collect();
@@ -688,9 +684,22 @@ mod tests {
         let pascal =
             |kw: &str| format!("name = Pascal\nextensions = pas\nkeywords = begin end {kw}\n");
         std::fs::write(&def, pascal("procedure")).unwrap();
+        std::fs::write(
+            folder.join("other.language"),
+            "name = Other\nextensions = oth\nkeywords = alpha beta\n",
+        )
+        .unwrap();
         let ctx = h.ctx.clone();
         h.shell.start_user_languages(&ctx);
-        h.until("the languages", |h| !h.shell.user_langs.list.is_empty());
+        h.until("the languages", |h| h.shell.user_langs.list.len() == 2);
+        // A bundled-language tab and one in a language that stays the
+        // same: their keywords are not built again on a reload.
+        let mut kept = Vec::new();
+        for name in ["kept.rs", "kept.oth"] {
+            h.open(name, "fn x() {}\n");
+            h.frame(vec![text("\n")]);
+            kept.push(h.shell.ws.active().id);
+        }
         h.open("demo.pas", "begin\nend\n");
         assert!(h.auto(), "the list opens by itself in a user language");
         h.frame(vec![text("\n")]);
@@ -699,10 +708,53 @@ mod tests {
         h.frame(vec![text("pro")]);
         assert_eq!(h.list(), ["procedure"]);
         h.frame(vec![esc()]);
+        h.until("every index", |h| {
+            h.shell.words.requested.len() == 3
+                && h.shell
+                    .words
+                    .requested
+                    .iter()
+                    .all(|(t, (r, _))| h.shell.words.indexes.get(t).map(|x| x.0) == Some(*r))
+        });
+        // Keyword index, word index and request of the kept tabs: a tab
+        // sent again gets a new word index.
+        type Kept = Vec<(Arc<WordIndex>, Arc<WordIndex>, Revision)>;
+        let snapshot = |h: &H| -> Kept {
+            kept.iter()
+                .map(|t| {
+                    (
+                        h.shell.words.keywords[t].clone(),
+                        h.shell.words.indexes[t].1.clone(),
+                        h.shell.words.requested[t].0,
+                    )
+                })
+                .collect()
+        };
+        let kept_before = snapshot(&h);
         // Edited elsewhere; the language menu reads the folder again.
         let before = h.shell.words.keywords[&id].clone();
         std::fs::write(&def, pascal("program")).unwrap();
         h.shell.refresh_user_languages();
+        // Use the read without a frame (nothing sent yet): only the tab
+        // whose language changed is to be sent again.
+        let old = h.shell.user_langs.list.clone();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while h
+            .shell
+            .user_langs
+            .list
+            .iter()
+            .zip(&old)
+            .all(|(a, b)| Arc::ptr_eq(a, b))
+        {
+            assert!(Instant::now() < deadline, "waited for the read");
+            std::thread::sleep(Duration::from_millis(2));
+            h.shell.poll_user_languages();
+        }
+        assert!(!h.shell.words.requested.contains_key(&id), "Pascal changed");
+        for t in &kept {
+            assert!(h.shell.words.requested.contains_key(t), "kept tab {t}");
+        }
         h.until("the new keywords", |h| {
             h.shell
                 .words
@@ -713,6 +765,11 @@ mod tests {
         h.frame(vec![text(" ")]);
         h.frame(vec![text("pro")]);
         assert_eq!(h.list(), ["program"]);
+        for ((k0, w0, r0), (k1, w1, r1)) in kept_before.iter().zip(snapshot(&h)) {
+            assert!(Arc::ptr_eq(k0, &k1), "the same keyword index");
+            assert!(Arc::ptr_eq(w0, &w1), "the same word index");
+            assert_eq!(*r0, r1, "not sent again");
+        }
     }
 
     /// Other tabs' indexes stay under the budget: the least recently
