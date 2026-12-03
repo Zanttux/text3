@@ -236,6 +236,11 @@ second gave 10.03 → 10.81, 21.96 → 10.76, 90.92 → 10.48 and 214.10 →
 10.13 ms). Each new width keeps old heights as estimates and the first
 block in view in place, and measures 3 ms of blocks a frame.
 
+Besides the blocks in view, each frame lays out the nearest block with
+links above and below the view (so Tab reaches them) and the focused
+link's block: cheap for paragraphs, but a frame pays for the whole block
+when that is one huge list or table with a link in it.
+
 Reading: idle and scroll frames no longer depend on the document's size.
 The first preview frame is the parse plus the blocks in view; the blocks
 below are then measured 3 ms a frame (paced frames, so 0.7 s at 1 MiB and

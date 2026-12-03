@@ -206,7 +206,12 @@ fn preview_frame_times() {
         ("1 MiB", 1 << 20),
         ("2 MiB", (2 << 20) - 4096),
     ];
+    // `TEXT3_PREVIEW_BENCH=64` runs only the sizes whose name starts so.
+    let only = std::env::var("TEXT3_PREVIEW_BENCH").unwrap_or_default();
     for (name, bytes) in sizes {
+        if !name.starts_with(only.as_str()) {
+            continue;
+        }
         let mut h = Harness::new(bytes);
         let sum = |t: Times| t.ui + t.tessellate;
         // The opening frame (the preview waits) and the first preview.

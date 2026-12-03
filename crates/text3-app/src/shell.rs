@@ -9889,6 +9889,46 @@ mod page_key_tests {
         assert!(up > down + 1000.0, "not scrolled back: {down} -> {up}");
     }
 
+    /// A link reached by Tab past paragraphs whose heights are far from
+    /// any estimate (long, wrapping, never measured) ends up in view.
+    #[test]
+    fn tab_to_a_far_link_past_unmeasured_paragraphs_shows_it() {
+        let long = "word ".repeat(300);
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((0..150).map(|n| format!("Paragraph {n} {long}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((0..20).map(|n| format!("After {n}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..2 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::Tab, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let far = ctx.memory(|m| m.focused()).expect("focus");
+        let rect = ctx.read_response(far).expect("far link drawn").rect;
+        assert!(
+            rect.top() >= 0.0 && rect.bottom() <= 400.0,
+            "far link at {rect:?}, outside the 400 pt window"
+        );
+    }
+
     /// A focused block out of view below is read in its place: after the
     /// text before it and before the text after it.
     #[test]

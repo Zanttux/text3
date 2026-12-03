@@ -90,6 +90,9 @@ pub struct Layout {
     /// The scroll offset for the next pass: where the view keeps showing
     /// what it showed while heights above it changed.
     scroll_to: Option<f32>,
+    /// A link focused by Tab out of view, until it is scrolled into view
+    /// at its exact place.
+    reveal: Option<egui::Id>,
     /// The widget focused last frame, to tell when focus moved.
     last_focused: Option<egui::Id>,
     /// Blocks laid out (drawn or measured) last frame.
@@ -101,8 +104,10 @@ pub struct Layout {
 
 impl Layout {
     /// Follow a new block list or a new `key`.
-    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, key: u64) {
-        if key != self.key {
+    /// Returns whether `key` changed.
+    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, key: u64) -> bool {
+        let changed = key != self.key;
+        if changed {
             self.key = key;
             let old = std::mem::take(&mut self.heights);
             self.stale.extend(old);
@@ -112,7 +117,7 @@ impl Layout {
             self.dirty = true;
         }
         if std::sync::Weak::ptr_eq(&self.blocks, &Arc::downgrade(blocks)) {
-            return;
+            return changed;
         }
         self.hashes = blocks.iter().map(block_hash).collect();
         self.images = (0..blocks.len())
@@ -140,6 +145,7 @@ impl Layout {
         self.blocks = Arc::downgrade(blocks);
         self.next = 0;
         self.dirty = true;
+        changed
     }
 
     /// Record block `i`'s laid-out height.
@@ -488,7 +494,9 @@ pub fn show(
             .min(n - 1);
         (a, layout.tops[a])
     });
-    layout.prepare(blocks, layout_key(ui, st, width));
+    // While the width keeps changing (a window or divider drag), blocks
+    // are measured once it stops, not again each frame.
+    let resizing = layout.prepare(blocks, layout_key(ui, st, width)) && same;
     layout.laid_out = 0;
     layout.retop(blocks, st.size, stride);
     let target = match anchor {
@@ -514,6 +522,20 @@ pub fn show(
             layout.ensure(ui, blocks, st, i);
         }
     }
+    // A link reached by Tab out of view is a scroll target too: the
+    // blocks above it are measured, so it is scrolled to where it is.
+    let focused = ui.ctx().memory(|m| m.focused());
+    layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
+    layout.reveal = layout.reveal.filter(|id| Some(*id) == focused);
+    let revealing = layout
+        .reveal
+        .and_then(|r| layout.focus.filter(|(id, _)| *id == r))
+        .map(|(_, e)| e);
+    if let Some(e) = revealing {
+        for i in layout.next..=e {
+            layout.ensure(ui, blocks, st, i);
+        }
+    }
     layout.retop(blocks, st.size, stride);
     if let Some(t) = target {
         let top = origin + egui::vec2(0.0, layout.tops[t]);
@@ -523,7 +545,7 @@ pub fn show(
             Some(egui::Align::TOP),
         );
     }
-    let free = target.is_none() && !to_end && !at_end;
+    let free = target.is_none() && revealing.is_none() && !to_end && !at_end;
     // The blocks between the top of the view and the kept block are
     // measured, so they are drawn upwards from it exactly.
     if free && let Some((a, top)) = kept {
@@ -536,15 +558,18 @@ pub fn show(
         layout.retop(blocks, st.size, stride);
     }
     // Drawn this frame at `tops - shift`: the kept block where it was.
-    let shift = match kept {
+    let mut shift = match kept {
         Some((a, top)) if free => layout.tops[a] - top,
         _ => 0.0,
     };
 
-    let first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y + shift);
+    let mut first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y + shift);
+    if layout.tops[first.min(n)] < shift {
+        // Near the top the kept block cannot stay put: no shift this time.
+        shift = 0.0;
+        first = layout.tops[1..].partition_point(|&end| end <= viewport.min.y);
+    }
     let mut event = None;
-    let focused = ui.ctx().memory(|m| m.focused());
-    layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
     // Blocks drawn out of view, in document order: the focused link's
     // (so it keeps focus) and the nearest blocks with links above and
     // below the view (so Tab and Shift+Tab reach them).
@@ -619,7 +644,7 @@ pub fn show(
     // Then the other blocks, for the scroll bar, a few at a time.
     let start = std::time::Instant::now();
     let mut i = layout.next;
-    while i < n && start.elapsed() < MEASURE_BUDGET {
+    while !resizing && i < n && start.elapsed() < MEASURE_BUDGET {
         if drawn.contains(&i) {
             i = drawn.end;
             continue;
@@ -665,28 +690,51 @@ pub fn show(
 
     // Which block holds the focused widget, for the next frame. A link
     // reached by Tab out of view is scrolled into view.
+    let shown = |r: egui::Rect| {
+        let clip = ui.clip_rect();
+        clip.y_range().contains(r.top()) || (r.top() <= clip.top() && r.bottom() >= clip.top())
+    };
     if let Some(f) = focused
         && layout.focus.is_none()
         && let Some(r) = ui.ctx().read_response(f)
         && r.layer_id == ui.layer_id()
     {
-        let in_view = ui.clip_rect().contains_rect(r.rect);
         let gained = layout.last_focused != Some(f);
-        let holder = if in_view {
-            rects.iter().find(|(_, b)| b.contains_rect(r.rect))
-        } else if gained {
-            extra.iter().find(|(_, b)| b.contains_rect(r.rect))
-        } else {
-            None
-        };
-        if let Some(&(i, _)) = holder {
+        if let Some(&(i, _)) = rects
+            .iter()
+            .find(|(_, b)| shown(r.rect) && b.contains_rect(r.rect))
+        {
             layout.focus = Some((f, i));
-            if !in_view {
-                ui.scroll_to_rect(r.rect, None);
-            }
+        } else if let Some(&(i, _)) = extra
+            .iter()
+            .find(|(_, b)| gained && b.contains_rect(r.rect))
+        {
+            // Scrolled to next frame, once the blocks above it are
+            // measured.
+            layout.focus = Some((f, i));
+            layout.reveal = Some(f);
+            ui.ctx().request_repaint();
+        }
+    } else if let Some(f) = layout.reveal
+        && revealing.is_some()
+        && let Some(r) = ui.ctx().read_response(f)
+    {
+        if shown(r.rect) {
+            layout.reveal = None;
+        } else {
+            // Its exact place is known now: the next pass starts there
+            // (an offset, not an animation that might head elsewhere).
+            let clip = ui.clip_rect();
+            let spacing = ui.spacing().item_spacing.y;
+            let by = if r.rect.top() < clip.top() {
+                r.rect.top() - clip.top() - spacing
+            } else {
+                (r.rect.bottom() - clip.bottom() + spacing).min(r.rect.top() - clip.top())
+            };
+            layout.scroll_to = Some((viewport.min.y + by).max(0.0));
+            ui.ctx().request_repaint();
         }
     }
-
     layout.last_focused = focused;
     // Keep the first block drawn where it is if heights above it changed
     // this frame; at the end, stay at the end.
