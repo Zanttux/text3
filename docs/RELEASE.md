@@ -55,8 +55,8 @@ with version, license, Package URL and Cargo.lock checksum), and the
 release notes are the matching CHANGELOG.md section
 (`scripts/release-notes.py`: `## [x.y.z]` for a `v*` tag, Unreleased for
 nightly; a tag without its section fails the release). Still missing for
-a stable release: Windows signing (SignPath, pending; owner steps
-below). A `v*` tag also uploads the Mac
+a stable release: Windows signing (SignPath Foundation declined on
+2026-12-03; reapply after the launch, #174, #366). A `v*` tag also uploads the Mac
 App Store package to App Store Connect (`package (Mac App Store)` job,
 docs/APP_STORE.md); a manual run of the workflow only validates it.
 
@@ -124,6 +124,9 @@ Cert:\LocalMachine\TrustedPeople`), then `Add-AppxPackage <msix>`; remove
 both afterwards. Never ship a test-signed package.
 
 ## Windows signing through SignPath Foundation (owner steps, #174)
+Status 2026-12-03: the owner applied; SignPath declined (project too new,
+too little public history and visibility). Reapply with the same steps
+after the launch (#366).
 The application is made in the owner's name, so only the owner can send
 it. Prepared: docs/CODE_SIGNING_POLICY.md (the policy page SignPath
 Foundation asks for: what is signed, team roles, privacy).

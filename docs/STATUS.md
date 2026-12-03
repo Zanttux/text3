@@ -2,33 +2,33 @@
 
 Updated 2026-12-03. Version 0.2.4 (pre-alpha, M2 done; tagged v0.2.4). Unsigned `nightly`
 pre-release published automatically from main (D23).
-M0 complete except trademark search. M1 and M2 done; next
-are cross-platform verification and release readiness.
+M0 complete except trademark search. M1 and M2 done; now:
+store releases, Windows verification and the public launch.
 
 ## Summary for the owner
-- 0.1.0 published as an unsigned pre-release (installers and portable
-  builds for Windows, macOS and Linux); nightly builds follow every
-  change; website at https://zanttux.github.io/text3/.
-- 102 pull requests merged; every one passed CI on Linux, Windows and
-  macOS plus the dependency check. 513 automated tests pass. Reviews by
-  fresh Claude agents and by Codex found and fixed several bugs (#74,
-  #118).
-- Text³ is a usable everyday editor on macOS: tabs and split view (with
-  Markdown preview and data views in either pane), multiple cursors,
-  rectangular selection, macros, word wrap, syntax-aware folding,
-  find/replace with preview, Replace in Files, Markdown preview with an
-  outline, data views (JSON/XML/YAML/CSV), comparison, local history,
-  crash recovery, a log viewer for huge files, themes, Finder/Explorer/
-  Linux "Open With", 39 highlighted languages, 26 UI languages (24
-  machine-translated, accepted for now per D24).
-- Robustness checked by stress tests: 147 MB file, 2.7 MB single line,
-  full disk, missing permissions, random binary data, deeply nested JSON.
-- Not verified yet by a person: Windows and Linux at runtime (owner
-  testing Windows now: #95 flicker, re-run installer for #115), screen
-  readers and IME input.
-- Waiting on the owner: Windows test results (#95), the GitHub Sponsors
-  page going public (#93), code-signing certificates and store accounts
-  (#79).
+- 0.2.4 published (2026-12-03): installers and portable builds for
+  Windows, macOS (signed and notarized) and Linux; nightly builds follow
+  every change; website https://zanttux.github.io/text3/, user wiki
+  https://github.com/Zanttux/text3/wiki.
+- 242 pull requests merged, each with CI on Linux, Windows and macOS;
+  independent code review on every PR since 2026-11-28 (G8); 783
+  automated tests pass on macOS (fewer apply on Linux and Windows).
+- Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
+  bar buttons in every theme (#341), Local History, Markdown split view,
+  minimap drag (#402), installer icon in Explorer (#405).
+- Mac App Store: 0.2.3 upload rejected (ITMS-90334, embedded bundle id);
+  fixed in 0.2.4 (#400) and uploaded again; waiting for Apple.
+- Microsoft Store (#79): price 4.99 € (D40); owner created the Partner
+  Center account 2026-12-03. Next: name reservation and first submission
+  (Claude, in the owner's browser) after the owner fills in the payout
+  and tax profile. Listing texts #406, screenshots #408, package hand
+  check done, all items passed (#407, results #414). Later updates by API (#417).
+- Windows signing: SignPath Foundation declined (2026-12-03: project too
+  new, too little visibility); reapply after the launch (#174, #366).
+  Once listed, Microsoft Store builds are signed by Microsoft.
+- Not verified by a person yet: Linux at runtime, screen readers, IME.
+- Waiting on the owner: Microsoft Store payout and tax profile; launch
+  posts (#366).
 
 ## Done
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
