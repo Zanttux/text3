@@ -51,9 +51,10 @@ attribute = #9cdcfe
 ```
 
 `name` is required; missing colours come from the Text³ dark theme (or
-the light one with `dark = false`). Files over 64 KB, unknown keys and
-colours that are not `#RRGGBB` are reported in Settings and the file is
-skipped. Themes are read when Settings opens the Appearance page.
+the light one with `dark = false`). Files over 64 KB or not UTF-8,
+unknown keys and colours that are not `#RRGGBB` are reported in Settings,
+with the line and in the interface language, and the file is skipped;
+only the first 100 files are read. Themes are read when Settings opens the Appearance page.
 
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page

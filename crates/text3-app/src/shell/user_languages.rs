@@ -30,7 +30,7 @@ pub(super) struct UserLanguages {
     pub errors: Vec<FileError>,
     stamp: Stamp,
     /// The read in progress: `None` from it when nothing changed.
-    loading: Option<JoinHandle<Option<Loaded>>>,
+    pub(super) loading: Option<JoinHandle<Option<Loaded>>>,
     /// Read again once the current read is done (a file was saved
     /// meanwhile).
     again: bool,
@@ -38,6 +38,9 @@ pub(super) struct UserLanguages {
     report: Option<String>,
     /// The language menu was open last frame.
     pub menu_open: bool,
+    /// The menu opened and its current language is not yet scrolled into
+    /// view (#481).
+    pub reveal: bool,
     /// Reads used (tests: nothing is read again when nothing changed).
     #[cfg(test)]
     applied: usize,

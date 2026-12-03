@@ -22,13 +22,14 @@ and has no regular expressions: it only lists words and marks.
    language loaded, or what is wrong and on which line.
 5. Open a file with one of the language's extensions, for example
    `hello.pas`. It is highlighted with your language. Your language
-   is also in the status bar's language menu, in the same list as the
+   is also in the status bar's language menu and in
+   **Tools › Choose Syntax Language…**, in the same list as the
    built-in ones.
 
 Each time you save the language file from Text³, open files that use
 it are highlighted again. If you edit the file in another program,
-open the status bar's language menu: Text³ reads the folder again when
-a file has changed.
+open the status bar's language menu or **Choose Syntax Language…**:
+Text³ reads the folder again when a file has changed.
 
 ## Where the languages folder is
 
@@ -108,8 +109,8 @@ If two of your files claim the same extension or file name, the file
 whose name comes first in byte order wins (`B.language` before
 `a.language`, since capital letters come first).
 
-A language you choose by hand in the status bar stays chosen for that
-tab. If you delete or rename that language, the tab goes back to
+A language you choose by hand in the status bar or with
+**Choose Syntax Language…** stays chosen for that tab. If you delete or rename that language, the tab goes back to
 choosing automatically.
 
 ## Complete example

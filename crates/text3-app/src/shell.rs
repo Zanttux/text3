@@ -109,10 +109,12 @@ mod default_apps;
 #[cfg(test)]
 mod frame_bench;
 mod goto_anything;
+mod language_pick;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod theme_errors;
 mod user_languages;
 mod words;
 
@@ -578,7 +580,10 @@ pub struct Shell {
     /// Window focus and system theme last frame, to notice those changes.
     seen_system: (bool, Option<egui::Theme>),
     /// Bundled and user colour themes, and user theme files that failed.
-    themes: (Vec<crate::themes::ThemeEntry>, Vec<(String, String)>),
+    themes: (
+        Vec<crate::themes::ThemeEntry>,
+        Vec<crate::themes::ThemeError>,
+    ),
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// Tabs whose unsaved text hot exit kept for the next start during the
@@ -1964,7 +1969,7 @@ impl Shell {
             Vec::new()
         };
         let theme_list = self.themes.0.clone();
-        let theme_errors = self.themes.1.clone();
+        let theme_errors: Vec<String> = self.themes.1.iter().map(|e| self.theme_error(e)).collect();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
         let mut open_themes = false;
         let mut open = true;
@@ -2432,13 +2437,10 @@ impl Shell {
                                                     open_themes = true;
                                                 }
                                                 let warning = theme::palette(ui.ctx()).warning;
-                                                for (file, err) in &theme_errors {
-                                                    detail_text_at(
-                                                        ui,
-                                                        &format!("{file}: {err}"),
-                                                        warning,
-                                                        0.0,
-                                                    );
+                                                // Wrapped at the column, never cut
+                                                // short (#479).
+                                                for err in &theme_errors {
+                                                    detail_text_at(ui, err, warning, 0.0);
                                                 }
                                             });
                                             ui.end_row();
@@ -3741,6 +3743,10 @@ impl Shell {
             }
             Mode::Anything => {
                 self.goto_anything(ctx);
+                None
+            }
+            Mode::Language => {
+                self.language_palette(ctx);
                 None
             }
             Mode::Commands => None,
@@ -6545,6 +6551,11 @@ impl Shell {
         if let Some(choice) = self.lang_override.get(&id) {
             return choice.clone();
         }
+        self.detected_language(ed)
+    }
+
+    /// The language automatic detection gives a tab.
+    fn detected_language(&self, ed: &Editor) -> Option<Language> {
         let path = ed.file().map(|f| f.path.as_path());
         if let Some(u) = path.and_then(|p| text3_language::user::detect(&self.user_langs.list, p)) {
             return Some(Language::User(u.clone()));
@@ -7396,6 +7407,10 @@ impl Shell {
                 self.palette.open(crate::palette::Mode::Bookmarks);
                 return;
             }
+            MenuAction::ChooseLanguage => {
+                self.open_language_pick();
+                return;
+            }
             MenuAction::ClearBookmarks => {
                 self.ws.active_mut().marks.clear();
                 self.status = Some((self.t("bookmark-cleared", &[]), false));
@@ -8061,7 +8076,7 @@ impl Shell {
         }
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
-        let mut choice: Option<Option<Option<Language>>> = None;
+        let mut choice: Option<language_pick::LangChoice> = None;
         let mut action: Option<MenuAction> = None;
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
@@ -8073,10 +8088,11 @@ impl Shell {
             Some(_) => None,
         };
         let goto_tip = self.t("status-position-choose", &[]);
-        let auto_l = self.t("language-auto", &[]);
         let plain_l = self.t("language-plain", &[]);
         let tip = self.t("language-choose", &[]);
-        let current_choice = self.lang_override.get(&id).cloned();
+        // The menu's first shown frame: scroll to the current choice.
+        let reveal_lang = !self.user_langs.menu_open || self.user_langs.reveal;
+        let mut revealed = false;
         let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
         // Character and word count; not for the log viewer.
@@ -8214,35 +8230,46 @@ impl Shell {
                 let r = ui
                     .menu_button(muted(lang), |ui| {
                         lang_menu_open = true;
-                        if ui
-                            .selectable_label(current_choice.is_none(), &auto_l)
-                            .clicked()
-                        {
-                            choice = Some(None);
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(current_choice == Some(None), &plain_l)
-                            .clicked()
-                        {
-                            choice = Some(Some(None));
-                            ui.close();
+                        // The palette's Choose Syntax Language… list has
+                        // the same rows (#479): Detect automatically and
+                        // Plain Text, then bundled and user languages in
+                        // one list by name (#467).
+                        let rows = self.language_rows();
+                        let current = self.language_row(id, &rows);
+                        let (fixed, langs) = rows.split_at(2);
+                        for (i, (label, c)) in fixed.iter().enumerate() {
+                            if ui.selectable_label(i == current, label).clicked() {
+                                choice = Some(c.clone());
+                                ui.close();
+                            }
                         }
                         ui.separator();
-                        // Bundled and user languages in one list by name
-                        // (#467); user names never repeat a bundled one.
-                        let all = self.languages_by_name();
-                        egui::ScrollArea::vertical()
-                            .max_height(320.0)
-                            .show(ui, |ui| {
-                                for l in all {
-                                    let on = current_choice.as_ref() == Some(&Some(l.clone()));
-                                    if ui.selectable_label(on, l.name()).clicked() {
-                                        choice = Some(Some(Some(l)));
-                                        ui.close();
-                                    }
+                        let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
+                        // The current choice in view as the menu opens
+                        // (#481); not in the invisible sizing pass of its
+                        // first frame, whose scrolling is not kept.
+                        if reveal_lang && !ui.is_sizing_pass() {
+                            revealed = true;
+                            if let Some(row) = current.checked_sub(2) {
+                                let s = ui.spacing();
+                                let text = ui.text_style_height(&egui::TextStyle::Button);
+                                let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
+                                    + s.item_spacing.y;
+                                let offset =
+                                    crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
+                                list = list.vertical_scroll_offset(offset);
+                            }
+                        }
+                        list.show(ui, |ui| {
+                            for (i, (label, c)) in langs.iter().enumerate() {
+                                let on = i + 2 == current;
+                                let r = ui.selectable_label(on, label);
+                                if r.clicked() {
+                                    choice = Some(c.clone());
+                                    ui.close();
                                 }
-                            });
+                            }
+                        });
                         self.language_menu_footer(ui, &mut action);
                     })
                     .response
@@ -8302,6 +8329,7 @@ impl Shell {
             self.refresh_user_languages();
         }
         self.user_langs.menu_open = lang_menu_open;
+        self.user_langs.reveal = lang_menu_open && reveal_lang && !revealed;
         if open_notice {
             self.open_update_notice();
         }
@@ -8309,21 +8337,8 @@ impl Shell {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
         }
-        match choice {
-            Some(None) => {
-                self.lang_override.remove(&id);
-            }
-            Some(Some(l)) => {
-                self.lang_override.insert(id, l);
-            }
-            None => return,
-        }
-        // Highlight again with the new language (and its keywords).
-        self.requested.remove(&id);
-        self.words.forget(id);
-        self.spans.remove(&id);
-        if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
-            t.editor.clear_syntax_folds();
+        if let Some(c) = choice {
+            self.choose_language(id, c);
         }
     }
 
@@ -11916,6 +11931,9 @@ fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> 
     });
     r
 }
+
+/// The height of the status-bar language menu's list.
+const LANG_LIST_HEIGHT: f32 = 320.0;
 
 /// Explanation text indented by `indent` (a check box's text, or 0 under a
 /// combo box), wrapped at 440 px. Laid out top-down so that every wrapped

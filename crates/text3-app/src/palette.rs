@@ -32,6 +32,8 @@ pub enum Mode {
     MacroDeleteSaved,
     /// Goto Anything: files, `:line`, `@symbol`, `#text`.
     Anything,
+    /// Pick the syntax language of the active tab (#479).
+    Language,
 }
 
 /// One runnable entry as shown in the palette.
@@ -51,6 +53,9 @@ pub struct Palette {
     focus: bool,
     /// Start the list at the top when the palette opens.
     scroll_reset: bool,
+    /// Scroll the selected row into view on the next shown frame
+    /// ([`Self::open_at`]).
+    reveal_selected: bool,
     /// The input field's widget id, last shown.
     pub field: Option<egui::Id>,
     /// The last choice was made with Cmd/Ctrl+Enter.
@@ -58,6 +63,15 @@ pub struct Palette {
 }
 
 const MAX_ROWS: usize = 12;
+
+/// The scroll offset that puts row `row` of a list in the middle of its
+/// scroll area, `view` tall, when every row takes `step` (its height and
+/// the spacing after it): the current choice when a list opens (#479,
+/// #481). Set before the rows are laid out, so the first shown frame is
+/// already scrolled. The scroll area keeps it within the list.
+pub fn centred_offset(row: usize, step: f32, view: f32) -> f32 {
+    (row as f32 * step + step / 2.0 - view / 2.0).max(0.0)
+}
 
 impl Palette {
     pub fn open(&mut self, mode: Mode) {
@@ -68,6 +82,15 @@ impl Palette {
         self.selected = 0;
         self.focus = true;
         self.command_enter = false;
+        self.reveal_selected = false;
+    }
+
+    /// Open on row `row` of the unfiltered list (the current choice),
+    /// scrolled into view on the first frame.
+    pub fn open_at(&mut self, mode: Mode, row: usize) {
+        self.open(mode);
+        self.selected = row;
+        self.reveal_selected = true;
     }
 
     /// Put back text typed before (the palette reopened).
@@ -153,6 +176,7 @@ impl Palette {
                         if r.changed() {
                             self.selected = 0;
                         }
+
                         ui.add_space(4.0);
                         // Row: text, frame margins (2 × 4) and the spacing between rows.
                         // (A horizontal row is at least `interact_size.y` tall.)
@@ -164,6 +188,17 @@ impl Palette {
                         let mut list = egui::ScrollArea::vertical();
                         if std::mem::take(&mut self.scroll_reset) {
                             list = list.vertical_scroll_offset(0.0);
+                        }
+                        // The current choice in view ([`Self::open_at`]);
+                        // not in an invisible sizing pass, whose scrolling
+                        // is not kept.
+                        if !ui.is_sizing_pass() && std::mem::take(&mut self.reveal_selected) {
+                            let view = row_h * MAX_ROWS as f32;
+                            list = list.vertical_scroll_offset(centred_offset(
+                                self.selected,
+                                row_h,
+                                view,
+                            ));
                         }
                         // For screen readers: a list box whose options
                         // carry the selection; the selected one is spoken
