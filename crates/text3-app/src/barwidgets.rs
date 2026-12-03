@@ -38,9 +38,11 @@ pub fn check_box(ui: &mut Ui, checked: &mut bool, text: impl Into<egui::WidgetTe
         (ui.available_width() - icon - gap).max(0.0),
         egui::TextStyle::Body,
     );
-    // The first line centred in the box's row.
+    // The box and the first line centred in one row, as tall as the
+    // larger of the two.
     let first = galley.rows.first().map_or(row, |r| r.height());
-    let text_top = ((row - first) / 2.0).max(0.0);
+    let row = row.max(first);
+    let text_top = (row - first) / 2.0;
     let size = egui::vec2(
         icon + gap + galley.size().x,
         row.max(text_top + galley.size().y),

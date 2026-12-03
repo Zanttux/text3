@@ -7429,6 +7429,7 @@ impl Shell {
                                     ui.ctx().accesskit_node_builder(btn.id, |n| {
                                         n.set_label(close_tab_l.as_str());
                                     });
+                                    theme::focus_ring_at(ui.ctx(), btn.id, theme::RingAt::Inside);
                                     close_rect = Some(btn.rect);
                                     close_id = Some(btn.id);
                                     if btn.clicked() {

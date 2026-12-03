@@ -450,6 +450,8 @@ pub fn csv(
                             .desired_width(f32::INFINITY),
                     )
                     .accessible_name(tr("a11y-edit-field", &[("item", name.into())]));
+                // In the cell: the ring stays off the neighbouring cells.
+                crate::theme::focus_ring_at(ui.ctx(), resp.id, crate::theme::RingAt::Inside);
                 if ed.focus {
                     resp.request_focus();
                     ed.focus = false;
@@ -1233,6 +1235,8 @@ fn edit_field(
                 .desired_width(width.clamp(120.0, 600.0)),
         )
         .accessible_name(name);
+    // In the row: the ring stays off the neighbouring rows.
+    crate::theme::focus_ring_at(ui.ctx(), resp.id, crate::theme::RingAt::Inside);
     if ed.focus {
         resp.request_focus();
         ed.focus = false;

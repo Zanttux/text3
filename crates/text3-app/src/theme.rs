@@ -220,9 +220,6 @@ pub fn set_high_contrast(ctx: &egui::Context, on: bool) {
             for v in [&mut w.inactive, &mut w.hovered, &mut w.active] {
                 v.bg_stroke.width = stroke;
             }
-            // A clearly visible edge on a focused text field (the
-            // focus ring itself is `paint_focus_ring`).
-            s.visuals.selection.stroke.width = if on { 2.0 } else { 1.0 };
         });
     }
 }
@@ -263,6 +260,10 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             v.override_text_color = Some(p.text);
             v.selection.bg_fill = p.selection_fill();
             v.selection.stroke.color = p.text;
+            // A focused text field's only outline is the focus ring
+            // (#438): egui's focused edge (this stroke) is drawn 0 px.
+            // Its colour stays the text of selected buttons and text.
+            v.selection.stroke.width = 0.0;
             v.hyperlink_color = p.accent;
             v.error_fg_color = p.error;
             v.widgets.noninteractive.bg_stroke.color = p.border;
@@ -316,7 +317,7 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
 /// Width of the keyboard focus ring (#438).
 pub const FOCUS_RING_WIDTH: f32 = 2.0;
 /// The gap between a widget and a ring drawn outside it.
-const FOCUS_RING_GAP: f32 = 1.0;
+const FOCUS_RING_GAP: f32 = 2.0;
 
 impl Palette {
     /// egui's selection fill (selected buttons, rows and text fields'
@@ -338,10 +339,16 @@ impl Palette {
         let under = [self.canvas, self.surface]
             .map(|bg| [bg, over(self.selection_fill(), bg)])
             .concat();
-        let extreme = if self.dark {
-            Color32::WHITE
-        } else {
+        let worst = |c: Color32| {
+            under
+                .iter()
+                .map(|&bg| contrast(c, bg))
+                .fold(f32::MAX, f32::min)
+        };
+        let extreme = if worst(Color32::BLACK) >= worst(Color32::WHITE) {
             Color32::BLACK
+        } else {
+            Color32::WHITE
         };
         let color = [self.accent, self.text]
             .into_iter()
@@ -365,7 +372,7 @@ fn over(fg: Color32, bg: Color32) -> Color32 {
 /// Where a widget's focus ring goes (#438).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RingAt {
-    /// Outside the widget, 1 px away: buttons, check boxes, fields.
+    /// Outside the widget, 2 px away: buttons, check boxes, fields.
     Outside,
     /// Inset 1 px: widgets that fill a strip or a row (tabs, status-bar
     /// items, tool-bar glyphs, list rows).
@@ -429,7 +436,7 @@ pub fn focus_ring_at(ctx: &egui::Context, id: egui::Id, at: RingAt) {
     }
 }
 
-/// Draw the ring of palette `p` around `rect` (outside, 1 px away) or
+/// Draw the ring of palette `p` around `rect` (outside, 2 px away) or
 /// inset 1 px in it.
 pub fn stroke_focus_ring(painter: &egui::Painter, rect: egui::Rect, p: &Palette, at: RingAt) {
     let ring = p.focus_ring();
@@ -464,19 +471,21 @@ pub fn own_focus_ring(ui: &egui::Ui, id: egui::Id, rect: egui::Rect) {
 
 /// The one focus ring of the frame (#438), drawn last, around the focused
 /// widget's rectangle on its layer: text fields always, other widgets when
-/// rings show ([`focus_visible`]). Pop-ups and menus (but not dialogs) keep
-/// their highlight instead, and widgets that placed their own ring
+/// rings show ([`focus_visible`]). Other widgets in pop-ups and menus (but
+/// not dialogs) keep their highlight instead, and widgets that placed their own ring
 /// ([`focus_ring_at`]) are left to it.
 pub fn paint_focus_ring(ctx: &egui::Context) {
+    // Every frame, focus or not, so no key or pointer press is missed.
+    let (pass, own, keyboard) = ring_state(ctx, |s| (s.pass, s.at.take(), s.keyboard));
     let Some(id) = ctx.memory(|m| m.focused()) else {
         return;
     };
-    let (pass, own) = ring_state(ctx, |s| (s.pass, s.at.take()));
     let at = match own {
         Some((own, at_pass, at)) if own == id && at_pass == pass => at,
         _ => RingAt::Outside,
     };
-    if at == RingAt::None || !(focus_visible(ctx) || ctx.text_edit_focused()) {
+    let text = ctx.text_edit_focused();
+    if at == RingAt::None || !(keyboard || text) {
         return;
     }
     let Some(w) = ctx.viewport(|v| v.this_pass.widgets.get(id).copied()) else {
@@ -487,7 +496,7 @@ pub fn paint_focus_ring(ctx: &egui::Context) {
         layer.order,
         egui::Order::Foreground | egui::Order::Tooltip | egui::Order::Debug
     ) && ctx.memory(|m| m.top_modal_layer()) != Some(layer);
-    if popup || !w.visible || !w.rect.is_positive() || !w.interact_rect.is_positive() {
+    if (popup && !text) || !w.visible || !w.rect.is_positive() || !w.interact_rect.is_positive() {
         return;
     }
     // Clipped where the widget is (a scrolled-off edge cuts the ring
@@ -846,7 +855,7 @@ mod tests {
         }
     }
 
-    /// #438: Tab to the check box draws one 2 px accent ring 1 px outside
+    /// #438: Tab to the check box draws one 2 px accent ring 2 px outside
     /// its whole rectangle (box and label); a pointer press hides it.
     #[test]
     fn tab_rings_the_focused_check_box_and_a_click_does_not() {
@@ -855,7 +864,11 @@ mod tests {
             let shapes = page.key(egui::Key::Tab);
             assert_eq!(page.focused(), Some(page.ids[0]), "Tab focuses the box");
             let rings = page.rings(&shapes);
-            assert_eq!(rings, vec![page.rects[0].expand(1.0)], "dark {dark}");
+            assert_eq!(
+                rings,
+                vec![page.rects[0].expand(FOCUS_RING_GAP)],
+                "dark {dark}"
+            );
             let p = palette(&page.ctx);
             assert_eq!(p.focus_ring().color, p.accent);
             // The label is inside the ring, not only the box.
@@ -877,7 +890,10 @@ mod tests {
         let mut page = Page::new(false);
         let shapes = page.click(page.rects[2].center());
         assert_eq!(page.focused(), Some(page.ids[2]));
-        assert_eq!(page.rings(&shapes), vec![page.rects[2].expand(1.0)]);
+        assert_eq!(
+            page.rings(&shapes),
+            vec![page.rects[2].expand(FOCUS_RING_GAP)]
+        );
         // A clicked check box (focused or not) has none.
         let shapes = page.click(page.rects[0].center());
         assert!(page.checked);
@@ -933,6 +949,151 @@ mod tests {
         // Not focused: no ring at all.
         ctx.memory_mut(|m| m.surrender_focus(id));
         assert!(frame(Vec::new()).0.is_empty());
+    }
+
+    fn key_event(key: egui::Key) -> egui::Event {
+        egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    /// #438 review: a pointer press while nothing has focus still hides
+    /// rings, so focus given by code afterwards (a dialog's default button)
+    /// shows none.
+    #[test]
+    fn a_click_with_nothing_focused_still_hides_rings() {
+        let mut page = Page::new(false);
+        let shapes = page.key(egui::Key::Tab);
+        assert_eq!(page.rings(&shapes).len(), 1);
+        // Escape gives up focus; the click lands on nothing.
+        page.key(egui::Key::Escape);
+        assert_eq!(page.focused(), None);
+        page.click(egui::pos2(390.0, 290.0));
+        assert_eq!(page.focused(), None);
+        let button = page.ids[1];
+        page.ctx.memory_mut(|m| m.request_focus(button));
+        page.frame(Vec::new());
+        let shapes = page.frame(Vec::new());
+        assert_eq!(page.focused(), Some(button));
+        assert!(page.rings(&shapes).is_empty());
+        // The next key press shows it.
+        let shapes = page.key(egui::Key::ArrowRight);
+        assert_eq!(page.focused(), Some(button));
+        assert_eq!(page.rings(&shapes).len(), 1);
+    }
+
+    /// #438: Space on the focused check box toggles it, as egui's does.
+    #[test]
+    fn space_toggles_the_focused_check_box() {
+        let mut page = Page::new(false);
+        page.key(egui::Key::Tab);
+        assert_eq!(page.focused(), Some(page.ids[0]));
+        assert!(!page.checked);
+        page.key(egui::Key::Space);
+        assert!(page.checked);
+        page.key(egui::Key::Space);
+        assert!(!page.checked);
+    }
+
+    /// One frame with `build`, then the frame's ring; the ring rectangles.
+    fn ring_frame(
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+        build: &mut dyn FnMut(&mut egui::Ui),
+    ) -> Vec<egui::Rect> {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(400.0, 300.0),
+            )),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| {
+            build(ui);
+            paint_focus_ring(ui.ctx());
+        });
+        out.textures_delta.clear();
+        let ring = palette(ctx).focus_ring();
+        flat(out.shapes)
+            .into_iter()
+            .filter_map(|s| match s {
+                egui::Shape::Rect(r) if r.stroke == ring => Some(r.rect),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// #438: a button in a pop-up keeps its highlight (no ring), a text
+    /// field there and a button in a dialog (the top modal) get one.
+    #[test]
+    fn rings_in_pop_ups_and_dialogs() {
+        let cases: [(&str, bool); 3] = [("popup", false), ("popup-field", true), ("modal", true)];
+        for (kind, want) in cases {
+            let ctx = egui::Context::default();
+            install(&ctx);
+            let got = std::cell::Cell::new((egui::Rect::NOTHING, egui::Id::NULL));
+            let mut text = String::new();
+            let mut build = |ui: &mut egui::Ui| {
+                let ctx = ui.ctx().clone();
+                let add = |ui: &mut egui::Ui, text: &mut String| {
+                    if kind == "popup-field" {
+                        ui.text_edit_singleline(text)
+                    } else {
+                        ui.button("Keep")
+                    }
+                };
+                let r = if kind == "modal" {
+                    egui::Modal::new(egui::Id::unique("ring-modal"))
+                        .show(&ctx, |ui| add(ui, &mut text))
+                        .inner
+                } else {
+                    egui::Area::new(egui::Id::unique("ring-popup"))
+                        .order(egui::Order::Foreground)
+                        .fixed_pos(egui::pos2(40.0, 40.0))
+                        .show(&ctx, |ui| add(ui, &mut text))
+                        .inner
+                };
+                got.set((r.rect, r.id));
+            };
+            ring_frame(&ctx, Vec::new(), &mut build);
+            let (_, id) = got.get();
+            ctx.memory_mut(|m| m.request_focus(id));
+            ring_frame(&ctx, Vec::new(), &mut build);
+            let rings = ring_frame(&ctx, vec![key_event(egui::Key::A)], &mut build);
+            let (rect, id) = got.get();
+            assert_eq!(ctx.memory(|m| m.focused()), Some(id), "{kind}");
+            let expect = if want {
+                vec![rect.expand(FOCUS_RING_GAP)]
+            } else {
+                Vec::new()
+            };
+            assert_eq!(rings, expect, "{kind}");
+        }
+    }
+
+    /// #438: a strip widget's ring goes inside it, inset 1 px.
+    #[test]
+    fn strip_widgets_ring_inside() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        let got = std::cell::Cell::new((egui::Rect::NOTHING, egui::Id::NULL));
+        let mut build = |ui: &mut egui::Ui| {
+            let r = ui.button("Tab");
+            focus_ring_at(ui.ctx(), r.id, RingAt::Inside);
+            got.set((r.rect, r.id));
+        };
+        ring_frame(&ctx, Vec::new(), &mut build);
+        ctx.memory_mut(|m| m.request_focus(got.get().1));
+        ring_frame(&ctx, Vec::new(), &mut build);
+        let rings = ring_frame(&ctx, vec![key_event(egui::Key::A)], &mut build);
+        let (rect, id) = got.get();
+        assert_eq!(ctx.memory(|m| m.focused()), Some(id));
+        assert_eq!(rings, vec![rect.shrink(1.0)]);
     }
 
     /// #438: in high contrast, check marks and scroll handles are in the
