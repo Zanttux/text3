@@ -31,6 +31,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
+- (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority: extensions ADR and threat model (#464), word and keyword completion (#465), Git change marks (#466), user-defined syntax highlighting (#467), print (#468).
 
 ## Cross-cutting gates
 M0: name clearance/competition review, brand approval, i18n spike, repository governance approval. M1 onward: localized UI keys and regression tests on every slice. M6: launch locale review, GitHub ruleset verification, security and release dry run. M7: owner-approved name, license, actual funding accounts and verified release artifacts.
