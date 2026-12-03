@@ -1,8 +1,10 @@
 //! Background syntax highlighting. The UI thread submits a document
 //! snapshot tagged with its revision; a worker thread highlights it and
 //! sends back char-range spans and syntax fold ranges. Newer submissions
-//! cancel running work, and results for old revisions are recognisable by
-//! their revision tag.
+//! cancel running work. Each submission also gets a sequence number that
+//! its result carries, so a result is recognisable as that of a given
+//! request even when two requests share a revision (the language changed,
+//! #509).
 //!
 //! The worker keeps the last analysis ([`Syntax`]) of a few recently
 //! highlighted documents and updates it incrementally from the next
@@ -46,6 +48,7 @@ pub struct CharSpan {
 struct Request {
     tab: TabId,
     revision: Revision,
+    seq: u64,
     lang: Language,
     /// Converted to a string on the worker thread.
     rope: ropey::Rope,
@@ -62,6 +65,8 @@ enum Msg {
 pub struct Highlighted {
     pub tab: TabId,
     pub revision: Revision,
+    /// The sequence number [`SyntaxWorker::submit`] gave the request.
+    pub seq: u64,
     pub spans: Vec<CharSpan>,
     /// Fold ranges in document lines (see
     /// [`text3_language::Highlighter::folds`]), or `None` when the syntax
@@ -74,6 +79,8 @@ pub struct SyntaxWorker {
     tx: Sender<Msg>,
     rx: Receiver<Highlighted>,
     cancel: Arc<AtomicUsize>,
+    /// The last sequence number given out.
+    seq: u64,
 }
 
 impl Default for SyntaxWorker {
@@ -94,27 +101,37 @@ impl SyntaxWorker {
         if let Err(e) = spawned {
             eprintln!("text3: syntax highlighting disabled: {e}");
         }
-        Self { tx, rx, cancel }
+        Self {
+            tx,
+            rx,
+            cancel,
+            seq: 0,
+        }
     }
 
     /// Queue a snapshot for highlighting; cancels work in progress.
+    /// Returns the request's sequence number, which its results carry;
+    /// later requests get larger numbers.
     pub fn submit(
-        &self,
+        &mut self,
         tab: TabId,
         revision: Revision,
         lang: impl Into<Language>,
         rope: ropey::Rope,
-    ) {
+    ) -> u64 {
+        self.seq += 1;
         if rope.len_bytes() > MAX_BYTES {
-            return;
+            return self.seq;
         }
         self.cancel.store(1, Ordering::Relaxed);
         let _ = self.tx.send(Msg::Highlight(Request {
             tab,
             revision,
+            seq: self.seq,
             lang: lang.into(),
             rope,
         }));
+        self.seq
     }
 
     /// Forget a closed tab's syntax state.
@@ -130,6 +147,7 @@ impl SyntaxWorker {
 /// What the worker keeps of a highlighted document.
 struct Kept {
     revision: Revision,
+    seq: u64,
     syntax: Syntax,
     /// Whether syntax folds apply (Tree-sitter's lines are the editor's).
     folds_apply: bool,
@@ -210,6 +228,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                 let result = Highlighted {
                     tab: req.tab,
                     revision: req.revision,
+                    seq: req.seq,
                     spans: to_char_spans(syntax.text(), syntax.spans()),
                     folds: folds_apply.then(|| syntax.folds().to_vec()),
                 };
@@ -221,6 +240,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                     req.tab,
                     Kept {
                         revision: req.revision,
+                        seq: req.seq,
                         settled: syntax.is_fresh(),
                         syntax,
                         folds_apply,
@@ -267,6 +287,7 @@ fn settle(
                 let result = Highlighted {
                     tab,
                     revision: k.revision,
+                    seq: k.seq,
                     spans: to_char_spans(fresh.text(), fresh.spans()),
                     folds: k.folds_apply.then(|| fresh.folds().to_vec()),
                 };
@@ -333,7 +354,7 @@ mod tests {
 
     #[test]
     fn highlights_in_background_with_char_offsets() {
-        let w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start();
         // "ä" is two bytes; the keyword after it must start at char 2.
         w.submit(7, Revision(3), Lang::Rust, "//ä\nfn x() {}".into());
         let h = wait(&w);
@@ -344,7 +365,7 @@ mod tests {
 
     #[test]
     fn folds_come_with_spans() {
-        let w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start();
         w.submit(1, Revision(1), Lang::Json, "{\n}\n".into());
         assert_eq!(wait(&w).folds, Some(vec![]), "nothing to hide");
         w.submit(
@@ -392,7 +413,7 @@ mod tests {
 
     #[test]
     fn edits_update_incrementally_and_match_a_fresh_highlight() {
-        let w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start();
         let base = "fn a() -> u32 { 1 }\n// c\nstruct S { x: String }\n".repeat(50);
         let mut rope = ropey::Rope::from_str(&base);
         w.submit(1, Revision(1), Lang::Rust, rope.clone());
@@ -420,7 +441,7 @@ mod tests {
 
     #[test]
     fn latest_submission_wins() {
-        let w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start();
         let big = "fn f() {}\n".repeat(20_000);
         w.submit(1, Revision(1), Lang::Rust, ropey::Rope::from_str(&big));
         w.submit(1, Revision(2), Lang::Rust, "fn g() {}".into());
@@ -530,7 +551,7 @@ mod bench {
     }
 
     fn run(name: &str, lang: Lang, text: &str) {
-        let w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start();
         let mut rope = ropey::Rope::from_str(text);
         let t = Instant::now();
         w.submit(1, Revision(0), lang, rope.clone());

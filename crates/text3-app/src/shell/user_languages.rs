@@ -149,8 +149,9 @@ impl Shell {
         {
             self.user_langs.applied += 1;
         }
-        // Ask again for every tab: unchanged languages and texts come back
-        // from the worker at once.
+        // Highlight every tab again (`highlight_again`): unchanged
+        // languages and texts come back from the worker at once, and the
+        // shown tabs keep their colours until the new ones arrive.
         self.requested.clear();
         self.ctx.request_repaint();
     }
@@ -434,8 +435,15 @@ mod tests {
         assert!(refresh(&mut s));
         s.open(&code);
         let code_tab = s.ws.active().id;
-        s.requested
-            .insert(code_tab, s.editor().document().revision());
+        let revision = s.editor().document().revision();
+        s.requested.insert(
+            code_tab,
+            crate::shell::SyntaxAsk {
+                revision,
+                seq: 1,
+                since: 1,
+            },
+        );
         s.open(&def);
         // Rename the language and save.
         s.editor_mut().replace_range(7..13, "Delphi");
