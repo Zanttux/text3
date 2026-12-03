@@ -12100,12 +12100,12 @@ mod history_tests {
             .unwrap();
         let folders = || std::fs::read_dir(&root).unwrap().count();
         assert_eq!(folders(), 1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        std::thread::sleep(std::time::Duration::from_millis(50));
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap()
-            .as_millis();
-        std::fs::write(root.join("clearing"), now.to_string()).unwrap();
+            .as_nanos();
+        std::fs::write(root.join(format!("clearing-1-{now}")), b"").unwrap();
         let store = HistoryStore::open(&root).unwrap();
         let mut shell = shell_with(&store);
         settle(&mut shell);
