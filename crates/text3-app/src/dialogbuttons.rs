@@ -78,21 +78,27 @@ pub fn on_accent(p: &Palette) -> Color32 {
     }
 }
 
+/// WCAG relative luminance of a colour.
+pub fn luminance(c: Color32) -> f32 {
+    let ch = |v: u8| {
+        let s = v as f32 / 255.0;
+        if s <= 0.04045 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
+}
+
+/// WCAG contrast ratio of two relative luminances.
+pub fn contrast_of(x: f32, y: f32) -> f32 {
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
 /// WCAG contrast ratio of two colours.
 pub fn contrast(a: Color32, b: Color32) -> f32 {
-    fn lum(c: Color32) -> f32 {
-        let ch = |v: u8| {
-            let s = v as f32 / 255.0;
-            if s <= 0.04045 {
-                s / 12.92
-            } else {
-                ((s + 0.055) / 1.055).powf(2.4)
-            }
-        };
-        0.2126 * ch(c.r()) + 0.7152 * ch(c.g()) + 0.0722 * ch(c.b())
-    }
-    let (x, y) = (lum(a), lum(b));
-    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+    contrast_of(luminance(a), luminance(b))
 }
 
 /// One button of the row.

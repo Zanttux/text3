@@ -18,7 +18,8 @@ one preview shows the chosen theme, font and size together:
 The bundled themes re-create the published colour palettes; no theme files
 are copied. A few colours are adjusted so that text has at least 4.5:1
 contrast with the background (WCAG 2.2 AA) and syntax colours, comments
-and line numbers at least 3:1; a test checks every bundled theme.
+and line numbers at least 3:1, and control edges at least 3:1; a test
+checks every bundled theme.
 
 ## Your own themes
 
@@ -35,7 +36,7 @@ text = #d4d4d4
 muted = #8a8a8a       # line numbers, hints
 accent = #4fc1ff      # selection, links
 border = #3c3c3c      # separators and panel edges
-control = #6e6e6e     # button and field edges (default: border)
+control = #6e6e6e     # button and field edges (default: border, adjusted to 3:1)
 error = #f48771
 warning = #cca700
 keyword = #569cd6
