@@ -84,7 +84,8 @@ Claude, accepted like the interface (D24) and open to corrections.
 every interface language has a folder with every file and that each text
 is within the limits: name and subtitle 30 characters, keywords 100
 (comma-separated, no spaces), promotional text 170, description and
-release notes 4000.
+release notes 4000; and that the screenshots are of an App Store size,
+without alpha (below).
 
 The listing describes the store build only: no update check, command-line
 registration or default-app offer, and no claim about folder search until
@@ -127,8 +128,17 @@ Only `en-US` and `fi` are kept in the repository (about 5 MB per language,
 so all 26 would add 130 MB); the others are ignored by git and made again
 before an upload. App Store Connect shows the primary language's
 screenshots for a localization that has none. The sample documents are
-English in every language; only the interface is translated. All 26 were
-taken successfully on 2026-11-28 (MacBook Pro, macOS 27.2, 5K display).
+English in every language; only the interface is translated, and spell
+check uses English in every language so the samples are not underlined
+(#429). Each image is flattened to opaque sRGB RGB without an alpha
+channel (`scripts/screenshots/flatten.swift`; the window's transparent
+rounded corners take its edge colour), and `check_metadata.py` checks
+every screenshot's size (1280×800, 1440×900, 2560×1600 or 2880×1800),
+that it is an 8-bit still PNG without an alpha channel, and that a
+language has at most ten (#430). en-US and fi, the sets kept here, were
+retaken this way on 2026-12-03 (MacBook Pro, macOS 27.2, 5K display); the
+other 24 were last taken on 2026-11-28, before these fixes, so take them
+again before an upload.
 
 ### App Store Connect answers
 - **Category:** primary Developer Tools, secondary Productivity.
