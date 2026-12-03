@@ -356,6 +356,51 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## Spell check of very long lines (2026-12-04, #493)
+A spell-checked file (.txt) holding one very long line: before this
+change the spell check copied the whole line and split it into words on
+every frame, ran out of its 4 ms engine time per frame before the last
+word, dropped what it had and asked for another frame, so the window
+drew frames for ever. Now lines longer than `LONG_LINE` (4096 chars) are
+read only around the parts drawn (the visible columns, or the wrapped
+rows in view); shorter lines exactly as before.
+
+`cargo test -p text3-app --release --bin text3 long_spelled_line_frame_times
+pagedown_frame_times -- --ignored --nocapture`, Apple M5, the same bench
+built from main b147e47 and from this branch, alternating (long line: 3
+rounds; 10 MB of short lines: 5 rounds), per-frame p50 / p95, median run.
+Files: one line of different made-up words (none in the dictionary, so
+each is asked of macOS's checker once) and a short last line. *Idle
+after*: frames drawn after opening until the window stops asking for
+another (at most 10 s). Load average 3.3–21 (other builds on the
+machine).
+
+| Case | main | branch |
+|---|---|---|
+| 10 MB line, unwrapped: pointer move | 232 / 250 ms | 0.040 / 0.046 ms |
+| 10 MB line, unwrapped: Page Down | 464 / 475 ms | 0.081 / 0.144 ms |
+| 10 MB line, unwrapped: idle after | never (still asking after 10 s) | at once |
+| 10 MB line, wrapped: pointer move | 238 / 243 ms | 0.157 / 0.169 ms |
+| 10 MB line, wrapped: Page Down | 462 / 482 ms | 8.7 / 8.8 ms (see below) |
+| 10 MB line, wrapped: idle after | never | 24–25 frames, 0.25 s |
+| 100 MB line, unwrapped: pointer move | 2,254 / 3,354 ms | 0.039 / 0.046 ms |
+| 100 MB line, unwrapped: Page Down | 4,508 / 4,552 ms | 0.080 / 0.131 ms |
+| 100 MB line, wrapped\*: pointer move | 2,236 / 2,322 ms | 0.033 / 0.037 ms |
+| 100 MB line, wrapped\*: Page Down | 4,525 / 4,658 ms | 0.067 / 0.119 ms |
+| 100 MB line: idle after | never | at once |
+
+\* The 100 MB line is still being wrapped in the background during the
+run, so it is drawn unwrapped. Wrapped, a page of the line is about 600
+words the checker has not seen; they take the engine time of the next
+frames (4 ms per pass, two passes for a Page Down) until all are
+checked, as a page of new words does in any file, and then the window
+is idle.
+
+10 MB of short lines (the Page Down file above), branch against main,
+p50 / p95: Page Down `ui` 0.429 / 0.476 → 0.425 / 0.477 ms, pointer
+move 0.071 / 0.077 → 0.071 / 0.077 ms, typing 0.646 / 0.685 → 0.641 /
+0.680 ms: unchanged.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

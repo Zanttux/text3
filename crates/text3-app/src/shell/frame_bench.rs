@@ -71,6 +71,8 @@ struct Times {
     ui: f64,
     tessellate: f64,
     passes: usize,
+    /// When the frame asked for the next one (`Duration::MAX`: not at all).
+    repaint: std::time::Duration,
 }
 
 impl Harness {
@@ -163,6 +165,10 @@ impl Harness {
             ui: (t1 - t0).as_secs_f64() * 1e3,
             tessellate: (t2 - t1).as_secs_f64() * 1e3,
             passes,
+            repaint: out
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map_or(std::time::Duration::MAX, |v| v.repaint_delay),
         }
     }
 
@@ -229,6 +235,83 @@ fn frames_after_page_down_read_only_new_lines() {
     h.pointer_move(0);
     h.pointer_move(1);
     assert_eq!(h.shell.spell_lines_read(), before, "nothing new in view");
+}
+
+/// Knows every word and counts the words asked.
+struct CountedWords(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+impl text3_app::spell::Engine for CountedWords {
+    fn check(&mut self, _w: &str) -> bool {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// `n` different words of letters, as prose has.
+fn word(n: usize) -> String {
+    let mut w = String::new();
+    let mut k = n + 26 * 26;
+    while k > 0 {
+        w.push(char::from(b'a' + (k % 26) as u8));
+        k /= 26;
+    }
+    w
+}
+
+/// One line of `bytes` of different words and a short last line.
+fn one_line(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes + 16);
+    for n in 0.. {
+        let w = word(n);
+        if out.len() + w.len() + 1 > bytes {
+            break;
+        }
+        out.push_str(&w);
+        out.push(' ');
+    }
+    out.push_str("\nlast line\n");
+    out
+}
+
+/// #493: a spell-checked line far longer than the view is checked only
+/// where it is drawn, so its words are done in a frame or two and the
+/// window stops asking for frames. Before, every frame read the whole
+/// line again; with more different words than the answer cache keeps
+/// (here about 70,000) its 4 ms of spelling time per frame never reached
+/// the end, and the window drew frames for ever.
+#[test]
+fn a_long_spelled_line_is_checked_where_drawn_and_repaints_stop() {
+    for wrap in [false, true] {
+        let settings = Settings {
+            word_wrap: wrap,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("long.txt", &one_line(300_000), settings);
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        h.shell
+            .set_spell_engine("en_US", Box::new(CountedWords(checked.clone())));
+        let mut last = h.frame(Vec::new());
+        for _ in 0..60 {
+            if !last.repaint.is_zero() {
+                break;
+            }
+            last = h.frame(Vec::new());
+        }
+        assert!(
+            last.repaint > std::time::Duration::from_millis(100),
+            "wrap {wrap}: still repainting ({:?})",
+            last.repaint
+        );
+        let n = checked.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((10..3000).contains(&n), "wrap {wrap}: {n} words checked");
+        // Nothing more is read while nothing changes.
+        let read = h.shell.spell_lines_read();
+        h.pointer_move(0);
+        h.pointer_move(1);
+        assert_eq!(h.shell.spell_lines_read(), read, "wrap {wrap}");
+    }
 }
 
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -351,6 +434,51 @@ fn typing_with_word_list_frame_times() {
             .collect();
         println!("suggest_words={on}: list open in {open} of 200 frames");
         report(&format!("typing words ui (suggest_words={on})"), ui);
+    }
+}
+
+/// One spell-checked line of 10 MB and of 100 MB (a .txt), unwrapped and
+/// wrapped: 30 pointer moves and 10 Page Downs each (#493; run with
+/// `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_spelled_line_frame_times() {
+    for mib in [10, 100] {
+        let text = one_line(mib << 20);
+        for wrap in [false, true] {
+            let settings = Settings {
+                word_wrap: wrap,
+                ..Settings::default()
+            };
+            let mut h = Harness::with_file("long.txt", &text, settings);
+            let name = format!("{mib} MB line, wrap {wrap}");
+            // Frames until the window stops asking for more (at most 10 s):
+            // the spelling of the words in view done.
+            let t0 = Instant::now();
+            let mut frames = 0;
+            while h.frame(Vec::new()).repaint.is_zero() && t0.elapsed().as_secs() < 10 {
+                frames += 1;
+            }
+            println!(
+                "{name}: idle after {frames} frames, {:.0} ms{}",
+                t0.elapsed().as_secs_f64() * 1e3,
+                if t0.elapsed().as_secs() >= 10 {
+                    " (still asking)"
+                } else {
+                    ""
+                }
+            );
+            report(
+                &format!("{name}, pointer move ui"),
+                (0..30).map(|i| h.pointer_move(i).ui).collect(),
+            );
+            report(
+                &format!("{name}, Page Down ui"),
+                (0..10).map(|_| h.key(Key::PageDown).ui).collect(),
+            );
+            let idle = h.frame(Vec::new());
+            println!("{name}: next frame asked after {:?}", idle.repaint);
+        }
     }
 }
 
