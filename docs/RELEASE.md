@@ -100,8 +100,8 @@ What the package is:
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›
-   MSIX or PWA app) and set the price (the Mac App Store price is 4.99 €,
-   D31).
+   MSIX or PWA app) and set the price: 4.99 € (D40, the same as the Mac
+   App Store, D31).
 2. From Product management › Product identity, copy **Package/Identity/Name**,
    **Package/Identity/Publisher** (`CN=…`) and
    **Package/Properties/PublisherDisplayName**, and store them as repository

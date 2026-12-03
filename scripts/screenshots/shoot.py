@@ -20,10 +20,15 @@ their translated names from locales/<locale>/main.ftl.
 
 Every scene starts Text³ with an empty config and recovery folder, so the
 user's own settings and files are never shown or touched. The sample
-files are repository files plus generated data (no personal content).
+files are repository files plus generated data (no personal content);
+the Markdown scene opens checkout-flow.md from this folder (our own
+text, with Mermaid diagrams, #422). No scene shows the README's text.
 Output: docs/screenshots/<scene>.png (window only, no shadow), and the
 website copy in website/screenshots/ when that folder exists; with --mas,
-store/mas/<App Store code>/screenshots/<n>-<scene>.png.
+store/mas/<App Store code>/screenshots/<n>-<scene>.png. The Markdown
+scene also writes docs/screenshots/markdown.webp, the README's top image:
+the same pixels, lossless WebP (about a third of the PNG's size), made by
+cwebp (`brew install webp`).
 """
 
 import os
@@ -140,7 +145,9 @@ Steps for a **Text³** release. Each step is small and can be checked off.
 
 
 def samples(d: Path) -> dict:
-    """Sample files: the README, the selection module, a CSV and a log."""
+    """Sample files: the README (shown only as a tab title), the selection
+    module, release notes, a design note with Mermaid diagrams, a CSV and
+    a log."""
     files = {
         "readme": d / "README.md",
         "rust": d / "selection.rs",
@@ -150,6 +157,8 @@ def samples(d: Path) -> dict:
     shutil.copy(ROOT / "README.md", files["readme"])
     files["notes"] = d / "release-notes.md"
     files["notes"].write_text(NOTES)
+    files["mermaid"] = d / "checkout-flow.md"
+    shutil.copy(Path(__file__).with_name("checkout-flow.md"), files["mermaid"])
     shutil.copy(ROOT / "crates/text3-core/src/selection.rs", files["rust"])
     rnd = random.Random(7)
     items = ["Notebook", "Pencil", "Stapler", "Desk lamp", "Monitor arm", "USB cable",
@@ -273,13 +282,13 @@ def main() -> None:
     scenes = {
         "editor": dict(theme="dark", sess=session(three, 2)),
         "find": dict(theme="dark", sess=session([(f["readme"], None), (f["csv"], None), (f["rust"], 0)], 2), act=find),
-        "markdown": dict(theme="dark", sess=session([(f["notes"], 0)], 0),
+        "markdown": dict(theme="dark", sess=session([(f["mermaid"], 0)], 0),
                          act=lambda: menu("menu-view", "view-markdown-split")),
         "csv": dict(theme="dark", sess=session([(f["csv"], 0)], 0),
                     act=lambda: menu("menu-view", "view-structured")),
         "light": dict(theme="light", sess=session([(f["rust"], caret_at(f["rust"], 186, 1))], 0)),
         "split": dict(theme="dark", sess=session(
-            [(f["rust"], caret_at(f["rust"], 186, 1)), (f["readme"], 0)], 0,
+            [(f["rust"], caret_at(f["rust"], 186, 1)), (f["notes"], 0)], 0,
             "split=right\ngroup=0.5\npane=0,1\ngroup=0.5\npane=1,1\nfocus=0\n"), act=front),
         "log": dict(theme="dark", sess="", act=log),
         "contrast": dict(theme="high-contrast", sess=session(
@@ -302,9 +311,17 @@ def main() -> None:
     if not mas:
         want = want or list(scenes)
         LOCALE = locales[0] if locales else "en-US"
+        cwebp = shutil.which("cwebp")
+        if "markdown" in want and not cwebp:
+            raise SystemExit("the markdown scene needs cwebp for the README image: brew install webp")
         for name in want:
             s = scenes[name]
             run(name, f, s["theme"], s["sess"], OUT / f"{name}.png", act=s.get("act"))
+        if "markdown" in want:
+            # The README's top image: the same pixels, lossless (#422).
+            subprocess.run([cwebp, "-quiet", "-lossless", "-z", "9", "-metadata", "none",
+                            str(OUT / "markdown.png"), "-o", str(OUT / "markdown.webp")], check=True)
+            print(f"markdown: {(OUT / 'markdown.webp').relative_to(ROOT)}")
         site = ROOT / "website/screenshots"
         if site.is_dir() and LOCALE == "en-US":
             for name in want:

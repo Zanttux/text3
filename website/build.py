@@ -47,7 +47,7 @@ T = {
         "perf_alt": "Time to first window: Text³ compared with other editors",
         "perf_more": "Method, machine, versions and all numbers",
         "shots_h": "Screenshots",
-        "shots": [("editor.png", "Editor with tabs and syntax highlighting"), ("markdown.png", "Markdown source and preview"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
+        "shots": [("markdown.png", "Markdown source and preview with a Mermaid diagram"), ("editor.png", "Editor with tabs and syntax highlighting"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
         "dl_h": "Download",
         "dl_p": "Builds are made automatically from every change and published as the nightly pre-release.",
         "dl_head": ["System", "Installer", "Portable"],

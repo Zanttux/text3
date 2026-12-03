@@ -65,6 +65,36 @@ pub struct ContextLabels {
     pub select_all: String,
 }
 
+/// The widest a spelling suggestion is drawn in the right-click menu
+/// (points); a longer one ends in "…" (#413).
+const SUGGESTION_MAX_WIDTH: f32 = 320.0;
+
+/// A suggestion in the right-click menu: bold, on one line, cut short with
+/// "…" past [`SUGGESTION_MAX_WIDTH`]. Its accessible name is the whole
+/// word, shown as a tooltip only when it is cut short.
+fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
+    let text = egui::RichText::new(word).strong();
+    let full = egui::WidgetText::from(text.clone())
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        )
+        .size()
+        .x
+        + 2.0 * ui.spacing().button_padding.x;
+    if full <= SUGGESTION_MAX_WIDTH {
+        return ui.add(egui::Button::new(text));
+    }
+    ui.scope(|ui| {
+        ui.set_max_width(SUGGESTION_MAX_WIDTH);
+        ui.add(egui::Button::new(text).truncate())
+    })
+    .inner
+    .on_hover_text(word)
+}
+
 /// Unwrapped lines longer than this (chars) are laid out only around the
 /// visible columns: a multi-megabyte line would otherwise produce more
 /// vertices than the GPU accepts.
@@ -267,6 +297,10 @@ pub struct EditorView {
     pub visible_lines: std::ops::Range<usize>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
+    /// The spelling part (word and suggestions) the right-click menu was
+    /// last drawn with, while it is open: when it changes the menu is
+    /// measured again before it is shown (#413).
+    menu_spell: Option<Option<(String, Vec<String>)>>,
     /// The minimap's blocks in strip coordinates, kept until the text, the
     /// first row shown, the strip height, the theme or the highlighting
     /// change.
@@ -928,20 +962,39 @@ impl EditorView {
             let has_selection = editor.selections().iter().any(|s| !s.is_empty());
             let caret = editor.selections().primary().head;
             let mut spell_action = None;
-            response.context_menu(|ui| {
+            let spell_menu = opts
+                .spell_menu
+                .as_ref()
+                .filter(|m| m.range.start <= caret && caret <= m.range.end);
+            let spell_key = spell_menu.map(|m| (m.word.clone(), m.suggestions.clone()));
+            // The menu is sized on the frame it opens; when its spelling
+            // part arrives or changes later it is measured again, unseen,
+            // and the frame is run again: no frame shows it too narrow and
+            // wrapped (#413).
+            let popup = egui::Popup::context_menu(&response);
+            let resize = popup.is_open()
+                && self
+                    .menu_spell
+                    .as_ref()
+                    .is_some_and(|shown| *shown != spell_key);
+            if resize {
+                ui.ctx().request_discard("spelling menu resized");
+            }
+            let mut menu_shown = false;
+            popup.sizing_pass(resize).show(|ui| {
+                menu_shown = true;
+                // Menu items stay on one line; the menu is as wide as its
+                // widest item.
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
                 let labels = &opts.menu;
                 let mut done = false;
                 // A misspelled word under the caret: suggestions first.
-                if let Some(m) = opts
-                    .spell_menu
-                    .as_ref()
-                    .filter(|m| m.range.start <= caret && caret <= m.range.end)
-                {
+                if let Some(m) = spell_menu {
                     if m.suggestions.is_empty() {
                         ui.add_enabled(false, egui::Button::new(&m.no_suggestions));
                     }
                     for sug in m.suggestions.iter().take(5) {
-                        if ui.button(egui::RichText::new(sug).strong()).clicked() {
+                        if suggestion_button(ui, sug).clicked() {
                             editor.execute(Command::SetSelections(vec![(
                                 m.range.start,
                                 m.range.end,
@@ -1000,6 +1053,7 @@ impl EditorView {
                     ui.close();
                 }
             });
+            self.menu_spell = menu_shown.then_some(spell_key);
 
             if spell_action.is_some() {
                 self.spell_action = spell_action;
