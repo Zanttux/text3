@@ -1866,6 +1866,42 @@ mod tests {
         }
     }
 
+    /// An edit at several carets is not a line shift below one change:
+    /// its folds are looked up line by line (#435).
+    #[test]
+    fn syntax_folds_after_a_multi_caret_edit_are_looked_up() {
+        use text3_core::{Change, Transaction};
+        let src = "a\nb\nc\nd\ne\nf\ng\nh\n";
+        let mut ed = Editor::new();
+        ed.execute(Command::Insert(src.into()));
+        let folds = vec![0..3, 2..5, 4..7, 5..8];
+        let rev = ed.document().revision();
+        ed.set_syntax_folds(rev, Some(folds.clone()));
+        let before = ed.document().rope().clone();
+        // Carets at the ends of lines 1 and 4; Enter at both.
+        ed.execute(Command::SetSelections(vec![(3, 3), (9, 9)]));
+        ed.execute(Command::Insert("\n".into()));
+        let after = ed.document().rope().clone();
+        let mut tx = Transaction::new();
+        tx.push(Change::insert(3, "\n"));
+        tx.push(Change::insert(10, "\n"));
+        assert_eq!(after.to_string(), {
+            let mut r = before.clone();
+            r.insert(3, "\n");
+            r.insert(10, "\n");
+            r.to_string()
+        });
+        let exact = |line: usize| {
+            let at = tx.map_pos(before.line_to_char(line.min(before.len_lines())));
+            after.char_to_line(at.min(after.len_chars()))
+        };
+        let want: Vec<std::ops::Range<usize>> =
+            folds.iter().map(|r| exact(r.start)..exact(r.end)).collect();
+        // Lines between the carets move by one, lines below both by two.
+        assert_eq!(want, vec![0..4, 3..7, 5..9, 7..10]);
+        assert_eq!(ed.syntax_folds.as_ref().map(|(_, f)| f.clone()), Some(want));
+    }
+
     #[test]
     fn syntax_folds_replace_indentation_folds() {
         let src = "int main(void)\n{\nif (x) {\nreturn 1;\n}\n  return 0;\n    }\n";

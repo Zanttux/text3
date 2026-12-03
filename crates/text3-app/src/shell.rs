@@ -115,11 +115,11 @@ mod preview_bench;
 mod spelling;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
-/// their digest for the preview's layout.
+/// their digest for the preview's layout (made when the preview needs it).
 type MdModel = (
     Revision,
     std::sync::Arc<Vec<text3_markdown::Block>>,
-    std::sync::Arc<preview::Digest>,
+    Option<std::sync::Arc<preview::Digest>>,
 );
 
 /// Markdown outline (level, title, line) for a tab at a revision.
@@ -542,12 +542,12 @@ pub struct Shell {
     /// Parses Markdown of large documents off the UI thread after edits;
     /// started with the first such edit.
     md_parser: Option<crate::mdparse::MdParser>,
+    /// The worker died (a parser panic): everything parses in place.
+    md_parser_lost: bool,
     /// Revision last handed to `md_parser`, per tab.
     md_requested: HashMap<TabId, Revision>,
-    /// Caret line the preview was last scrolled to, per tab and pane, and
-    /// whether the model it scrolled in was the current text's (if not,
-    /// it scrolls again once that arrives).
-    md_synced: HashMap<(TabId, usize), (usize, bool)>,
+    /// Caret line the preview was last scrolled to, per tab and pane.
+    md_synced: HashMap<(TabId, usize), usize>,
     /// Block heights of the preview, per tab and pane (#387).
     md_layout: HashMap<(TabId, usize), preview::Layout>,
     /// Heading anchor to scroll the preview to, per tab.
@@ -947,6 +947,7 @@ impl Shell {
             md_pane_width: None,
             md_cache: HashMap::new(),
             md_parser: None,
+            md_parser_lost: false,
             md_requested: HashMap::new(),
             md_synced: HashMap::new(),
             md_layout: HashMap::new(),
@@ -1534,7 +1535,11 @@ impl Shell {
                     self.requested.remove(&id);
                     self.syntax.forget(id);
                     self.counts.forget(id);
-                    self.md_cache.remove(&id);
+                    if let Some(model) = self.md_cache.remove(&id)
+                        && let Some(parser) = &self.md_parser
+                    {
+                        parser.retire(model);
+                    }
                     self.md_requested.remove(&id);
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
@@ -3919,15 +3924,17 @@ impl Shell {
     }
 
     /// Markdown headings (level, title, 1-based line) of the active tab,
-    /// parsed once per revision. With `stale_ok`, a document the preview
-    /// could show may keep its last headings while its new text is parsed
-    /// off the UI thread (see `md_model`).
+    /// parsed once per revision. They come from the preview's model when
+    /// the tab has one or is large enough to parse off the UI thread
+    /// (#435); with `stale_ok` the last headings then stay while the new
+    /// text is parsed. Otherwise the blocks are not kept.
     fn outline(&mut self, stale_ok: bool) -> Vec<(u8, String, usize)> {
         let id = self.ws.active().id;
         let mut key = (id, self.editor().document().revision());
-        let model = (self.editor().document().rope().len_bytes() <= preview::MAX_PREVIEW_BYTES)
-            .then(|| self.md_model(id, stale_ok))
-            .flatten();
+        let len = self.editor().document().rope().len_bytes();
+        let shared = len <= preview::MAX_PREVIEW_BYTES
+            && (self.md_cache.contains_key(&id) || len >= crate::mdparse::BACKGROUND_FROM);
+        let model = shared.then(|| self.md_model(id, stale_ok, false)).flatten();
         if let Some((rev, blocks, _)) = model {
             key.1 = rev;
             if self.headings.as_ref().map(|(k, _)| *k) != Some(key) {
@@ -6084,20 +6091,27 @@ impl Shell {
                 return;
             }
         }
-        self.ctx = ui.ctx().clone();
-        let Some((model, blocks, digest)) = self.md_model(id, true) else {
+        let Some((model, blocks, digest)) = self.md_model(id, true, true) else {
             return;
         };
-        let current = model == rev;
+        // A model the outline parsed has no digest yet.
+        let digest = digest.unwrap_or_else(|| {
+            let d = std::sync::Arc::new(preview::digest(&blocks));
+            if let Some(m) = self.md_cache.get_mut(&id)
+                && std::sync::Arc::ptr_eq(&m.1, &blocks)
+            {
+                m.2 = Some(d.clone());
+            }
+            d
+        });
         let ed = &self.ws.tabs()[i].editor;
         let head = ed.selections().primary().head;
         let caret_line = text3_core::selection::line_col(ed.document().rope(), head).0 + 1;
-        // The caret's block, once more when the model it was found in was
-        // an older text's and the current one is in.
-        let scroll = match self.md_synced.get(&(id, pane)) {
-            Some(&(line, fresh)) => line != caret_line || (!fresh && current),
-            None => true,
-        };
+        // The caret's block when its line changed; while an older text's
+        // model is shown, once the current one is in (its blocks' lines
+        // are the caret's).
+        let current = model == rev;
+        let scroll = current && self.md_synced.get(&(id, pane)) != Some(&caret_line);
         // An anchor click scrolls once, on the next frame, in the focused
         // pane (the one clicked).
         let focused = self.split.as_ref().is_none_or(|s| s.focused().slot == pane);
@@ -6107,8 +6121,8 @@ impl Shell {
             None
         };
         let mut event = None;
-        if scroll {
-            self.md_synced.insert((id, pane), (caret_line, current));
+        if current {
+            self.md_synced.insert((id, pane), caret_line);
         }
         let l10n = &self.l10n;
         let untranslated = |key: &str| tr(l10n, key, &[]);
@@ -6227,17 +6241,21 @@ impl Shell {
     }
 
     /// The parsed Markdown of tab `id` and the revision it was parsed at:
-    /// the current text's, parsed here if need be. With `stale_ok`, a
-    /// document of [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM)
-    /// bytes or more that has a model keeps it while its new text is
-    /// parsed off the UI thread (#435); the worker asks for a frame when
-    /// it is done, and the newer model replaces it here.
-    fn md_model(&mut self, id: TabId, stale_ok: bool) -> Option<MdModel> {
-        if let Some(parsed) = self.md_parser.as_ref().map(|p| p.poll()) {
-            self.take_parsed(parsed);
+    /// the current text's, parsed here if need be (with the layout's
+    /// digest when `digest`). With `stale_ok`, a document of
+    /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
+    /// that has a model keeps it while its new text is parsed off the UI
+    /// thread (#435); the worker asks for a frame when it is done, and the
+    /// newer model replaces it here.
+    fn md_model(&mut self, id: TabId, stale_ok: bool, digest: bool) -> Option<MdModel> {
+        match self.md_parser.as_ref().map(|p| p.poll()) {
+            Some(Some(parsed)) => self.take_parsed(parsed),
+            Some(None) => self.lose_md_parser(),
+            None => {}
         }
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let rev = doc.revision();
+        let mut lost = false;
         if let Some(model) = self.md_cache.get(&id) {
             if model.0 == rev {
                 return Some(model.clone());
@@ -6246,28 +6264,38 @@ impl Shell {
                 && model.0 < rev
                 && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
             {
-                if self.md_parser.is_none() {
+                if self.md_parser.is_none() && !self.md_parser_lost {
                     let ctx = self.ctx.clone();
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
-                    if self.md_requested.get(&id) != Some(&rev) {
-                        parser.submit(id, rev, doc.rope().clone());
+                    if self.md_requested.get(&id) == Some(&rev)
+                        || parser.submit(id, rev, doc.rope().clone())
+                    {
                         self.md_requested.insert(id, rev);
+                        return Some(model.clone());
                     }
-                    return Some(model.clone());
+                    lost = true;
                 }
             }
         }
+        if lost {
+            self.lose_md_parser();
+        }
+        let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let blocks = text3_markdown::parse(&doc.text());
-        let digest = preview::digest(&blocks);
-        let model = (
-            rev,
-            std::sync::Arc::new(blocks),
-            std::sync::Arc::new(digest),
-        );
+        let digest = digest.then(|| std::sync::Arc::new(preview::digest(&blocks)));
+        let model = (rev, std::sync::Arc::new(blocks), digest);
         self.keep_model(id, model.clone());
         Some(model)
+    }
+
+    /// The worker died (a parser panic): parse in place from now on.
+    fn lose_md_parser(&mut self) {
+        eprintln!("text3: background Markdown parsing stopped; parsing in place");
+        self.md_parser = None;
+        self.md_parser_lost = true;
+        self.md_requested.clear();
     }
 
     /// Keep the worker's results that are newer than what their tab has:
@@ -6280,7 +6308,7 @@ impl Shell {
                 .get(&r.tab)
                 .is_none_or(|(rev, ..)| *rev < r.revision);
             if newer && self.ws.position(r.tab).is_some() {
-                self.keep_model(r.tab, (r.revision, r.blocks, r.digest));
+                self.keep_model(r.tab, (r.revision, r.blocks, Some(r.digest)));
             }
         }
     }
@@ -10322,7 +10350,7 @@ mod page_key_tests {
         // The worker's answer, held back until the text has moved on.
         let start = std::time::Instant::now();
         let stale = loop {
-            let got = shell.md_parser.as_ref().unwrap().poll();
+            let got = shell.md_parser.as_ref().unwrap().poll().unwrap();
             if !got.is_empty() {
                 break got;
             }
@@ -10339,6 +10367,70 @@ mod page_key_tests {
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         assert_eq!(model_and_text(&shell), (text, text));
         assert!(shell.md_cache[&shell.ws.active().id].1.len() < 5);
+    }
+
+    /// A tab closed while its text is parsed: the result is dropped, and
+    /// the other tab's preview goes on (#435).
+    #[test]
+    fn tab_closed_while_parsing() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let closed = shell.ws.active().id;
+        shell.editor_mut().replace_range(0..0, "a");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_requested.contains_key(&closed));
+        let i = shell.ws.new_tab();
+        shell.ws.activate(i);
+        shell.editor_mut().replace_range(0..0, &uneven_markdown());
+        let other = shell.ws.active().id;
+        // As after "Don't save" in the close dialog.
+        shell.proceed(Then::CloseTab(closed), &ctx);
+        assert!(shell.ws.position(closed).is_none());
+        assert!(!shell.md_cache.contains_key(&closed));
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        shell.editor_mut().replace_range(0..0, "b");
+        until_current(&mut shell, &ctx, &mut time);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            !shell.md_cache.contains_key(&closed),
+            "a closed tab's model"
+        );
+        assert_eq!(model_and_text(&shell).0, model_and_text(&shell).1);
+        assert_eq!(shell.ws.active().id, other);
+    }
+
+    /// When the worker dies (a parser panic), the preview parses in place
+    /// again instead of keeping its old model for good (#435).
+    #[test]
+    fn dead_worker_falls_back_to_parsing_in_place() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        shell.md_parser = crate::mdparse::MdParser::start_with(
+            || {},
+            |_| panic!("parser bug (expected by the test)"),
+        );
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        until_current(&mut shell, &ctx, &mut time);
+        assert!(shell.md_parser.is_none() && shell.md_parser_lost);
+        // And from then on, without starting another worker.
+        shell.editor_mut().replace_range(0..0, "x");
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(model_and_text(&shell).0, model_and_text(&shell).1);
+        assert!(shell.md_parser.is_none());
     }
 
     /// When the caret moved while the preview showed an older text's
@@ -10370,7 +10462,8 @@ mod page_key_tests {
         shell.editor_mut().replace_range(0..0, &intro);
         let moved = heading_line(&format!("{intro}{text}"), 200);
         shell.editor_mut().go_to(moved, 0);
-        // The edit's frame scrolls in the old model, to the wrong block.
+        // The edit's frame shows the old model and does not scroll in it
+        // (its lines are not the caret's); the new model's frame does.
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         assert!(model_and_text(&shell).0 < model_and_text(&shell).1);
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
