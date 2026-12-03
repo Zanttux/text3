@@ -15,7 +15,9 @@
 #   TEXT3X_PRESENT=fifo   present mode
 #   TEXT3X_GAP_MS=<ms>    workload driver: one input every <ms> (0 = every frame)
 #   TEXT3X_FOLLOW_MS=<ms> hold the frame after an input frame until <ms>
-#                         after it started (the "hold" variant)
+#                         after it started (the "hold" variant, rounds 2-3)
+#   TEXT3X_HOLD=display   the shipped D44 rule: one refresh of the window's
+#                         display (round 4); needs text3_platform::refresh_rate_at
 #   TEXT3X_POS=x,y        window position (pick the display)
 # The setting under test was switched with TEXT3X_LATENCY on one binary
 # built from this tree; for the shipped change that equals main (1) and
@@ -361,10 +363,10 @@ index e746da7..0c5c681 100644
  
      fn bench_step(&mut self, d: &mut Driver, ctx: &egui::Context) {
 diff --git a/crates/text3-app/src/shell/pacing.rs b/crates/text3-app/src/shell/pacing.rs
-index c7d4c0d..05b9284 100644
+index c7d4c0d..262aad9 100644
 --- a/crates/text3-app/src/shell/pacing.rs
 +++ b/crates/text3-app/src/shell/pacing.rs
-@@ -27,7 +27,16 @@ impl super::Shell {
+@@ -27,7 +27,33 @@ impl super::Shell {
              return;
          }
          let input = ctx.input(|i| !i.events.is_empty() || !i.raw.dropped_files.is_empty());
@@ -377,6 +379,23 @@ index c7d4c0d..05b9284 100644
 +            && let Some(last) = self.last_frame
 +        {
 +            wait = Duration::from_millis(f).saturating_sub(last.elapsed());
++        }
++        // TEXT3X_HOLD=display: one refresh of the window's display (the
++        // shipped D44 rule: whole microseconds, 8.333..20 ms, 8.333 unknown).
++        if !input && PREV_INPUT.load(std::sync::atomic::Ordering::Relaxed)
++            && std::env::var("TEXT3X_HOLD").as_deref() == Ok("display")
++            && let Some(last) = self.last_frame
++        {
++            let hz = ctx
++                .input(|i| i.viewport().outer_rect.map(|r| r.center()))
++                .and_then(|c| text3_platform::refresh_rate_at([f64::from(c.x), f64::from(c.y)]));
++            let hold = match hz {
++                Some(hz) if hz.is_finite() && hz > 0.0 => Duration::from_micros((1e6 / hz) as u64)
++                    .clamp(MIN_FRAME, Duration::from_millis(20)),
++                _ => MIN_FRAME,
++            };
++            eframe::egui_wgpu::t3trace::mark(&format!("hold {}", hold.as_micros()));
++            wait = hold.saturating_sub(last.elapsed());
 +        }
 +        PREV_INPUT.store(input, std::sync::atomic::Ordering::Relaxed);
          if !wait.is_zero() {

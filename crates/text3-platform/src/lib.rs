@@ -432,6 +432,23 @@ pub fn work_areas() -> Vec<[f64; 4]> {
     }
 }
 
+/// The highest refresh rate (Hz) of the display under the point `at`,
+/// given in the coordinates of [`work_areas`] (macOS: points from the
+/// top-left corner of the main display). `None` when it cannot be known:
+/// other systems, no display there, or AppKit does not say (#492).
+/// Call on the main thread.
+pub fn refresh_rate_at(at: [f64; 2]) -> Option<f64> {
+    #[cfg(target_os = "macos")]
+    {
+        screens::refresh_rate_at(at)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = at;
+        None
+    }
+}
+
 #[cfg(windows)]
 fn windows_work_areas() -> Vec<[f64; 4]> {
     use windows_sys::Win32::Foundation::{BOOL, LPARAM, RECT};
@@ -639,6 +656,43 @@ mod screens {
             })
             .filter(|[l, t, r, b]| r > l && b > t)
             .collect()
+    }
+
+    pub(super) fn refresh_rate_at(at: [f64; 2]) -> Option<f64> {
+        // NSScreen needs the main thread.
+        objc2::MainThreadMarker::new()?;
+        let cls = AnyClass::get(c"NSScreen")?;
+        // SAFETY: as in `work_areas`.
+        #[allow(unsafe_code)]
+        let screens: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![cls, screens] };
+        let screens = screens?;
+        let mut top = None;
+        for screen in screens.iter() {
+            // SAFETY: `frame` is an NSRect property of NSScreen.
+            #[allow(unsafe_code)]
+            let f: NSRect = unsafe { msg_send![&*screen, frame] };
+            let top = *top.get_or_insert(f.origin.y + f.size.height);
+            let (l, t) = (f.origin.x, top - (f.origin.y + f.size.height));
+            let inside =
+                (l..l + f.size.width).contains(&at[0]) && (t..t + f.size.height).contains(&at[1]);
+            if !inside {
+                continue;
+            }
+            // `maximumFramesPerSecond` (macOS 12): 120 for ProMotion,
+            // 60 for most external displays.
+            // SAFETY: an NSInteger property of NSScreen; checked first.
+            #[allow(unsafe_code)]
+            let fps: isize = unsafe {
+                let ok: bool =
+                    msg_send![&*screen, respondsToSelector: objc2::sel!(maximumFramesPerSecond)];
+                if !ok {
+                    return None;
+                }
+                msg_send![&*screen, maximumFramesPerSecond]
+            };
+            return (fps > 0).then_some(fps as f64);
+        }
+        None
     }
 }
 
@@ -1563,6 +1617,13 @@ mod tests {
         assert_eq!(scale_from_dpi(0), None);
         assert_eq!(scale_from_dpi(47), None);
         assert_eq!(scale_from_dpi(481), None);
+    }
+
+    #[test]
+    fn refresh_rate_is_a_display_rate_or_unknown() {
+        // Off the main thread, as tests run, AppKit is not asked.
+        assert_eq!(refresh_rate_at([10.0, 10.0]), None);
+        assert_eq!(refresh_rate_at([f64::NAN, 0.0]), None);
     }
 
     /// #448: the call path works for a window on a monitor. The test

@@ -11,8 +11,9 @@
  "variants": {
   "base": "main: desired_maximum_frame_latency 1 (2 drawables), follow-up frame paced 8.33 ms",
   "lat2": "TEXT3X_LATENCY=2: 3 drawables",
-  "hold": "TEXT3X_FOLLOW_MS=17: frame after an input frame waits 17 ms (shipped, D44)",
-  "fifo": "TEXT3X_PRESENT=fifo"
+  "hold": "TEXT3X_FOLLOW_MS=17: fixed 17 ms hold (equals the shipped rule on a 60 Hz display)",
+  "fifo": "TEXT3X_PRESENT=fifo",
+  "hold-display": "TEXT3X_HOLD=display: the shipped D44 rule, one refresh of the window's display (16666 us at 60 Hz, 8333 us at 120 Hz)"
  },
  "groups": {
   "round1-lg-keys300": {
@@ -2660,6 +2661,876 @@
       3.2,
       4.7,
       6.1
+     ]
+    }
+   ]
+  },
+  "round4-lg-scroll-every-8ms": {
+   "display": "LG HDR 4K, 60 Hz",
+   "input_interval_ms": 8,
+   "workload": "scroll-50mb",
+   "runs": [
+    {
+     "run": "r4-lg8-base-1",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 59.5,
+     "key_to_screen_ms": {
+      "median": 63.43,
+      "p95": 65.29
+     },
+     "frame_ms": {
+      "p50": 16.677
+     },
+     "load_average_end": [
+      5.3,
+      13.8,
+      11.8
+     ]
+    },
+    {
+     "run": "r4-lg8-base-2",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 66.5,
+     "key_to_screen_ms": {
+      "median": 58.68,
+      "p95": 65.75
+     },
+     "frame_ms": {
+      "p50": 16.235
+     },
+     "load_average_end": [
+      4.7,
+      13.3,
+      11.7
+     ]
+    },
+    {
+     "run": "r4-lg8-base-3",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 82.5,
+     "key_to_screen_ms": {
+      "median": 14.12,
+      "p95": 39.08
+     },
+     "frame_ms": {
+      "p50": 4.954
+     },
+     "load_average_end": [
+      4.3,
+      9.0,
+      10.2
+     ]
+    },
+    {
+     "run": "r4-lg8-base-4",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 85.0,
+     "key_to_screen_ms": {
+      "median": 13.32,
+      "p95": 27.78
+     },
+     "frame_ms": {
+      "p50": 4.064
+     },
+     "load_average_end": [
+      3.5,
+      8.5,
+      10.0
+     ]
+    },
+    {
+     "run": "r4-lg8-base-5",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 81.2,
+     "key_to_screen_ms": {
+      "median": 13.36,
+      "p95": 27.75
+     },
+     "frame_ms": {
+      "p50": 3.704
+     },
+     "load_average_end": [
+      3.3,
+      8.2,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-lg8-hold-1",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 59.5,
+     "key_to_screen_ms": {
+      "median": 64.88,
+      "p95": 65.43
+     },
+     "frame_ms": {
+      "p50": 16.64
+     },
+     "load_average_end": [
+      5.3,
+      13.8,
+      11.8
+     ]
+    },
+    {
+     "run": "r4-lg8-hold-2",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 60.0,
+     "key_to_screen_ms": {
+      "median": 15.33,
+      "p95": 34.43
+     },
+     "frame_ms": {
+      "p50": 5.774
+     },
+     "load_average_end": [
+      4.7,
+      13.3,
+      11.7
+     ]
+    },
+    {
+     "run": "r4-lg8-hold-3",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 56.4,
+     "key_to_screen_ms": {
+      "median": 12.04,
+      "p95": 37.14
+     },
+     "frame_ms": {
+      "p50": 3.136
+     },
+     "load_average_end": [
+      4.0,
+      8.9,
+      10.2
+     ]
+    },
+    {
+     "run": "r4-lg8-hold-4",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 60.1,
+     "key_to_screen_ms": {
+      "median": 64.94,
+      "p95": 65.44
+     },
+     "frame_ms": {
+      "p50": 16.636
+     },
+     "load_average_end": [
+      3.5,
+      8.5,
+      10.0
+     ]
+    },
+    {
+     "run": "r4-lg8-hold-5",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 52.5,
+     "key_to_screen_ms": {
+      "median": 10.88,
+      "p95": 25.36
+     },
+     "frame_ms": {
+      "p50": 3.589
+     },
+     "load_average_end": [
+      3.3,
+      8.2,
+      9.9
+     ]
+    }
+   ]
+  },
+  "round4-lg-scroll-every-12ms": {
+   "display": "LG HDR 4K, 60 Hz",
+   "input_interval_ms": 12,
+   "workload": "scroll-50mb",
+   "runs": [
+    {
+     "run": "r4-lg12-base-1",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 60.1,
+     "key_to_screen_ms": {
+      "median": 64.91,
+      "p95": 65.45
+     },
+     "frame_ms": {
+      "p50": 16.649
+     },
+     "load_average_end": [
+      5.0,
+      13.6,
+      11.8
+     ]
+    },
+    {
+     "run": "r4-lg12-base-2",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 56.0,
+     "key_to_screen_ms": {
+      "median": 65.29,
+      "p95": 65.62
+     },
+     "frame_ms": {
+      "p50": 16.642
+     },
+     "load_average_end": [
+      4.8,
+      13.1,
+      11.6
+     ]
+    },
+    {
+     "run": "r4-lg12-base-3",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 54.1,
+     "key_to_screen_ms": {
+      "median": 13.95,
+      "p95": 29.12
+     },
+     "frame_ms": {
+      "p50": 4.373
+     },
+     "load_average_end": [
+      4.0,
+      8.9,
+      10.2
+     ]
+    },
+    {
+     "run": "r4-lg12-base-4",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 55.6,
+     "key_to_screen_ms": {
+      "median": 14.25,
+      "p95": 26.78
+     },
+     "frame_ms": {
+      "p50": 5.308
+     },
+     "load_average_end": [
+      3.5,
+      8.5,
+      10.0
+     ]
+    },
+    {
+     "run": "r4-lg12-base-5",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 52.8,
+     "key_to_screen_ms": {
+      "median": 12.79,
+      "p95": 36.38
+     },
+     "frame_ms": {
+      "p50": 5.379
+     },
+     "load_average_end": [
+      4.0,
+      8.3,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-lg12-hold-1",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 60.1,
+     "key_to_screen_ms": {
+      "median": 64.83,
+      "p95": 65.48
+     },
+     "frame_ms": {
+      "p50": 16.652
+     },
+     "load_average_end": [
+      5.0,
+      13.6,
+      11.8
+     ]
+    },
+    {
+     "run": "r4-lg12-hold-2",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 51.5,
+     "key_to_screen_ms": {
+      "median": 19.15,
+      "p95": 40.46
+     },
+     "frame_ms": {
+      "p50": 6.112
+     },
+     "load_average_end": [
+      4.8,
+      13.1,
+      11.6
+     ]
+    },
+    {
+     "run": "r4-lg12-hold-3",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 60.1,
+     "key_to_screen_ms": {
+      "median": 65.37,
+      "p95": 65.58
+     },
+     "frame_ms": {
+      "p50": 16.657
+     },
+     "load_average_end": [
+      3.7,
+      8.7,
+      10.1
+     ]
+    },
+    {
+     "run": "r4-lg12-hold-4",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 48.4,
+     "key_to_screen_ms": {
+      "median": 13.33,
+      "p95": 27.74
+     },
+     "frame_ms": {
+      "p50": 3.268
+     },
+     "load_average_end": [
+      3.4,
+      8.4,
+      10.0
+     ]
+    },
+    {
+     "run": "r4-lg12-hold-5",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      16666
+     ],
+     "inputs_per_s": 54.7,
+     "key_to_screen_ms": {
+      "median": 11.15,
+      "p95": 65.63
+     },
+     "frame_ms": {
+      "p50": 4.241
+     },
+     "load_average_end": [
+      4.0,
+      8.3,
+      9.9
+     ]
+    }
+   ]
+  },
+  "round4-builtin-scroll-every-8ms": {
+   "display": "Built-in Retina XDR, ProMotion",
+   "input_interval_ms": 8,
+   "workload": "scroll-50mb",
+   "runs": [
+    {
+     "run": "r4-bi8-base-1",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 98.8,
+     "key_to_screen_ms": {
+      "median": 7.8,
+      "p95": 13.77
+     },
+     "frame_ms": {
+      "p50": 2.64
+     },
+     "load_average_end": [
+      5.0,
+      13.6,
+      11.8
+     ]
+    },
+    {
+     "run": "r4-bi8-base-2",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 95.2,
+     "key_to_screen_ms": {
+      "median": 10.46,
+      "p95": 18.39
+     },
+     "frame_ms": {
+      "p50": 3.423
+     },
+     "load_average_end": [
+      4.5,
+      12.9,
+      11.6
+     ]
+    },
+    {
+     "run": "r4-bi8-base-3",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 94.6,
+     "key_to_screen_ms": {
+      "median": 32.11,
+      "p95": 32.71
+     },
+     "frame_ms": {
+      "p50": 8.002
+     },
+     "load_average_end": [
+      3.7,
+      8.7,
+      10.1
+     ]
+    },
+    {
+     "run": "r4-bi8-base-4",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 84.6,
+     "key_to_screen_ms": {
+      "median": 9.3,
+      "p95": 30.57
+     },
+     "frame_ms": {
+      "p50": 3.557
+     },
+     "load_average_end": [
+      3.4,
+      8.4,
+      10.0
+     ]
+    },
+    {
+     "run": "r4-bi8-base-5",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 90.9,
+     "key_to_screen_ms": {
+      "median": 13.8,
+      "p95": 32.73
+     },
+     "frame_ms": {
+      "p50": 3.823
+     },
+     "load_average_end": [
+      3.8,
+      8.2,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-bi8-hold-1",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 95.8,
+     "key_to_screen_ms": {
+      "median": 7.38,
+      "p95": 20.51
+     },
+     "frame_ms": {
+      "p50": 3.466
+     },
+     "load_average_end": [
+      5.0,
+      13.4,
+      11.7
+     ]
+    },
+    {
+     "run": "r4-bi8-hold-2",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 84.7,
+     "key_to_screen_ms": {
+      "median": 18.25,
+      "p95": 32.37
+     },
+     "frame_ms": {
+      "p50": 5.09
+     },
+     "load_average_end": [
+      4.5,
+      12.9,
+      11.6
+     ]
+    },
+    {
+     "run": "r4-bi8-hold-3",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 93.6,
+     "key_to_screen_ms": {
+      "median": 7.84,
+      "p95": 23.31
+     },
+     "frame_ms": {
+      "p50": 3.776
+     },
+     "load_average_end": [
+      3.7,
+      8.7,
+      10.1
+     ]
+    },
+    {
+     "run": "r4-bi8-hold-4",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 92.9,
+     "key_to_screen_ms": {
+      "median": 7.45,
+      "p95": 32.6
+     },
+     "frame_ms": {
+      "p50": 2.575
+     },
+     "load_average_end": [
+      3.3,
+      8.3,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-bi8-hold-5",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 93.0,
+     "key_to_screen_ms": {
+      "median": 32.51,
+      "p95": 32.79
+     },
+     "frame_ms": {
+      "p50": 8.286
+     },
+     "load_average_end": [
+      3.8,
+      8.2,
+      9.9
+     ]
+    }
+   ]
+  },
+  "round4-builtin-scroll-every-12ms": {
+   "display": "Built-in Retina XDR, ProMotion",
+   "input_interval_ms": 12,
+   "workload": "scroll-50mb",
+   "runs": [
+    {
+     "run": "r4-bi12-base-1",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 54.1,
+     "key_to_screen_ms": {
+      "median": 7.14,
+      "p95": 14.79
+     },
+     "frame_ms": {
+      "p50": 2.728
+     },
+     "load_average_end": [
+      5.0,
+      13.4,
+      11.7
+     ]
+    },
+    {
+     "run": "r4-bi12-base-2",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 53.4,
+     "key_to_screen_ms": {
+      "median": 10.43,
+      "p95": 21.35
+     },
+     "frame_ms": {
+      "p50": 3.769
+     },
+     "load_average_end": [
+      4.5,
+      12.9,
+      11.6
+     ]
+    },
+    {
+     "run": "r4-bi12-base-3",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 54.2,
+     "key_to_screen_ms": {
+      "median": 9.68,
+      "p95": 19.35
+     },
+     "frame_ms": {
+      "p50": 3.385
+     },
+     "load_average_end": [
+      3.6,
+      8.6,
+      10.1
+     ]
+    },
+    {
+     "run": "r4-bi12-base-4",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 49.5,
+     "key_to_screen_ms": {
+      "median": 5.71,
+      "p95": 21.2
+     },
+     "frame_ms": {
+      "p50": 2.034
+     },
+     "load_average_end": [
+      3.3,
+      8.3,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-bi12-base-5",
+     "variant": "base",
+     "env": {},
+     "hold_us": [],
+     "inputs_per_s": 50.3,
+     "key_to_screen_ms": {
+      "median": 6.47,
+      "p95": 14.02
+     },
+     "frame_ms": {
+      "p50": 2.31
+     },
+     "load_average_end": [
+      3.8,
+      8.2,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-bi12-hold-1",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 54.9,
+     "key_to_screen_ms": {
+      "median": 7.56,
+      "p95": 17.85
+     },
+     "frame_ms": {
+      "p50": 2.391
+     },
+     "load_average_end": [
+      4.7,
+      13.3,
+      11.7
+     ]
+    },
+    {
+     "run": "r4-bi12-hold-2",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 56.6,
+     "key_to_screen_ms": {
+      "median": 11.65,
+      "p95": 28.87
+     },
+     "frame_ms": {
+      "p50": 2.938
+     },
+     "load_average_end": [
+      4.3,
+      9.0,
+      10.2
+     ]
+    },
+    {
+     "run": "r4-bi12-hold-3",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333,
+      83331067003212732208
+     ],
+     "inputs_per_s": 54.9,
+     "key_to_screen_ms": {
+      "median": 12.44,
+      "p95": 24.52
+     },
+     "frame_ms": {
+      "p50": 3.238
+     },
+     "load_average_end": [
+      3.6,
+      8.6,
+      10.1
+     ]
+    },
+    {
+     "run": "r4-bi12-hold-4",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333,
+      83331067019980684583
+     ],
+     "inputs_per_s": 49.0,
+     "key_to_screen_ms": {
+      "median": 6.19,
+      "p95": 13.12
+     },
+     "frame_ms": {
+      "p50": 2.203
+     },
+     "load_average_end": [
+      3.3,
+      8.2,
+      9.9
+     ]
+    },
+    {
+     "run": "r4-bi12-hold-5",
+     "variant": "hold-display",
+     "env": {
+      "TEXT3X_HOLD": "display"
+     },
+     "hold_us": [
+      8333
+     ],
+     "inputs_per_s": 49.9,
+     "key_to_screen_ms": {
+      "median": 5.76,
+      "p95": 26.84
+     },
+     "frame_ms": {
+      "p50": 2.11
+     },
+     "load_average_end": [
+      3.8,
+      8.1,
+      9.8
      ]
     }
    ]

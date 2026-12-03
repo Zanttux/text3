@@ -604,6 +604,9 @@ pub struct Shell {
     /// (shell/pacing.rs).
     last_frame: Option<std::time::Instant>,
     last_input: bool,
+    /// macOS: the wait after an input frame for the display the window is
+    /// on, keyed by the window's centre (shell/pacing.rs, D44).
+    display_hold: Option<([i32; 2], std::time::Duration)>,
 }
 
 impl Shell {
@@ -988,6 +991,7 @@ impl Shell {
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
             last_frame: None,
             last_input: false,
+            display_hold: None,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other
         // failures are reported together.

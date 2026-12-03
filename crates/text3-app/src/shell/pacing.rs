@@ -6,19 +6,33 @@
 //! this a running animation drew as fast as the CPU allowed, taking CPU
 //! time from background work such as a log filter (#300).
 //!
-//! macOS: the frame right after an input frame waits [`AFTER_INPUT`]
-//! (D44, #492). egui draws that frame after every input; presented sooner,
-//! it replaced the input's frame before the window server had shown it,
-//! and the change reached a 60 Hz display a refresh or more later.
+//! macOS: the frame right after an input frame waits one refresh of the
+//! display the window is on ([`hold_for`], D44, #492): 16.7 ms at 60 Hz,
+//! [`MIN_FRAME`] on a 120 Hz ProMotion display or when the rate is not
+//! known. egui draws that frame after every input; presented sooner, it
+//! replaced the input's frame before the window server had shown it, and
+//! the change reached a 60 Hz display a refresh or more later.
 
 use std::time::{Duration, Instant};
 
 /// About a 120 Hz refresh.
 pub(super) const MIN_FRAME: Duration = Duration::from_micros(8_333);
 
-/// One 60 Hz refresh: the window server has taken the input's frame by
-/// then (macOS).
-pub(super) const AFTER_INPUT: Duration = Duration::from_micros(16_667);
+/// The longest wait after an input frame (a 50 Hz refresh).
+pub(super) const MAX_HOLD: Duration = Duration::from_millis(20);
+
+/// The wait after an input frame on a display refreshing `hz` times a
+/// second: one refresh, from [`MIN_FRAME`] to [`MAX_HOLD`]; [`MIN_FRAME`]
+/// when the rate is unknown.
+pub(super) fn hold_for(hz: Option<f64>) -> Duration {
+    match hz {
+        Some(hz) if hz.is_finite() && hz > 0.0 => {
+            // Whole microseconds: 120 Hz is exactly `MIN_FRAME`.
+            Duration::from_micros((1e6 / hz) as u64).clamp(MIN_FRAME, MAX_HOLD)
+        }
+        _ => MIN_FRAME,
+    }
+}
 
 /// How long to wait before drawing a frame that starts at `now`, after the
 /// previous one started at `last` (with input if `last_input`); zero for
@@ -48,8 +62,8 @@ impl super::Shell {
             return;
         }
         let input = ctx.input(|i| !i.events.is_empty() || !i.raw.dropped_files.is_empty());
-        let hold = if cfg!(target_os = "macos") {
-            AFTER_INPUT
+        let hold = if cfg!(target_os = "macos") && self.last_input && !input {
+            self.display_hold(ctx)
         } else {
             MIN_FRAME
         };
@@ -65,6 +79,26 @@ impl super::Shell {
         }
         self.last_frame = Some(Instant::now());
         self.last_input = input;
+    }
+}
+
+impl super::Shell {
+    /// [`hold_for`] the display under the window's centre, asked again
+    /// when the window has moved (to another display, say).
+    fn display_hold(&mut self, ctx: &eframe::egui::Context) -> Duration {
+        let Some(c) = ctx.input(|i| i.viewport().outer_rect.map(|r| r.center())) else {
+            return MIN_FRAME;
+        };
+        let key = [c.x.round() as i32, c.y.round() as i32];
+        match self.display_hold {
+            Some((k, hold)) if k == key => hold,
+            _ => {
+                let hz = text3_platform::refresh_rate_at([f64::from(c.x), f64::from(c.y)]);
+                let hold = hold_for(hz);
+                self.display_hold = Some((key, hold));
+                hold
+            }
+        }
     }
 }
 
@@ -91,11 +125,13 @@ mod tests {
         );
     }
 
-    /// #492: egui's frame after a key waits a 60 Hz refresh on macOS, so it
-    /// does not replace the key's frame before it is shown; a second key is
-    /// still drawn at once.
+    /// #492: egui's frame after a key waits one refresh of the window's
+    /// display on macOS, so it does not replace the key's frame before it
+    /// is shown; a second key is still drawn at once.
     #[test]
     fn the_frame_after_input_waits_a_refresh() {
+        const AFTER_INPUT: Duration = Duration::from_micros(16_666);
+        assert_eq!(hold_for(Some(60.0)), AFTER_INPUT);
         let t = Instant::now();
         let soon = t + Duration::from_millis(2);
         assert_eq!(
@@ -121,6 +157,26 @@ mod tests {
         assert_eq!(
             delay(later, Some(t), true, false, AFTER_INPUT),
             Duration::ZERO
+        );
+    }
+
+    /// ProMotion (120 Hz) and unknown rates keep main's 8.3 ms, so events
+    /// every 8 ms (trackpad scrolling, dragging) still draw at 120 Hz.
+    #[test]
+    fn the_hold_follows_the_display_rate() {
+        assert_eq!(hold_for(Some(120.0)), MIN_FRAME);
+        assert_eq!(hold_for(Some(144.0)), MIN_FRAME);
+        assert_eq!(hold_for(None), MIN_FRAME);
+        assert_eq!(hold_for(Some(0.0)), MIN_FRAME);
+        assert_eq!(hold_for(Some(f64::NAN)), MIN_FRAME);
+        assert_eq!(hold_for(Some(75.0)), Duration::from_micros(13_333));
+        assert_eq!(hold_for(Some(30.0)), MAX_HOLD);
+        let t = Instant::now();
+        let soon = t + Duration::from_millis(2);
+        assert_eq!(
+            delay(soon, Some(t), true, false, hold_for(Some(120.0))),
+            MIN_FRAME - Duration::from_millis(2),
+            "120 Hz: as on main"
         );
     }
 }
