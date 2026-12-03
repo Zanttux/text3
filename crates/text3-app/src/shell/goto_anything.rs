@@ -250,7 +250,8 @@ impl Shell {
         {
             return s.clone();
         }
-        let lang = self.language(id, self.editor());
+        // User languages have no syntax tree and so no symbols.
+        let lang = self.language(id, self.editor()).and_then(|l| l.builtin());
         let symbols: Symbols = if Self::is_markdown(self.editor()) || lang == Some(Lang::Markdown) {
             self.outline(false)
                 .into_iter()
