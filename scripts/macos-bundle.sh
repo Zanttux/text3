@@ -9,6 +9,13 @@ features=${TEXT3_CARGO_FEATURES:+--features $TEXT3_CARGO_FEATURES}
 # TEXT3_NO_BUILD=1 bundles the binary already in target/: the signing jobs
 # build in an earlier step, so no build script or proc macro of a
 # dependency runs while the signing keys are on the machine (#174).
+# Fail fast with a clear message when cargo is missing (#439), before
+# anything in target/ is touched, so an old bundle is never mistaken for
+# a new one.
+if [ -z "${TEXT3_NO_BUILD:-}" ] && ! command -v cargo >/dev/null 2>&1; then
+  echo "macos-bundle.sh: cargo not found on PATH; install Rust (https://rustup.rs) or add ~/.cargo/bin to PATH" >&2
+  exit 127
+fi
 if [ -n "${TEXT3_NO_BUILD:-}" ]; then :
 elif [ "$profile" = release ]; then cargo build --release --locked -p text3-app $features; else cargo build --locked -p text3-app $features; fi
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)

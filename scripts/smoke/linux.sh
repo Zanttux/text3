@@ -4,8 +4,10 @@
 # on disk and leaves screenshots in /tmp. Runs in the Linux test VM
 # (docs/TESTING.md "Virtual machines") from a source copy in ~/text3 with
 # a release build; needs Xvfb, openbox, xdotool and ImageMagick.
+# No set -e: pkill and the checks below may fail and the run goes on to
+# report them; only a missing source copy stops it (#439).
 set -u
-cd ~/text3
+cd ~/text3 || exit 1
 export DISPLAY=:99
 pkill -f "Xvfb :99" 2>/dev/null; sleep 0.5
 Xvfb :99 -screen 0 1280x900x24 >/dev/null 2>&1 &
