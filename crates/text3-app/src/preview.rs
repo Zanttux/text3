@@ -61,14 +61,11 @@ pub struct Layout {
     /// The blocks `hashes` and `known` describe (weak: an old parse is
     /// not kept alive by a pane that no longer shows it).
     blocks: std::sync::Weak<Vec<Block>>,
-    /// Blocks that show images, measured again when their folder is
-    /// allowed.
-    images: Vec<usize>,
-    /// Blocks with links: the nearest one above and below the view is
-    /// drawn out of view, so Tab and Shift+Tab reach it.
-    links: Vec<usize>,
-    /// Content hash of each block.
-    hashes: Vec<u64>,
+    /// Hashes of the blocks, and which show images (measured again when
+    /// their folder is allowed) or have links (the nearest one above and
+    /// below the view is drawn out of view, so Tab and Shift+Tab reach
+    /// it).
+    digest: Arc<Digest>,
     /// Height of a block by content hash, laid out at `key`.
     heights: HashMap<u64, f32>,
     /// Heights laid out at an earlier key: estimates until measured again.
@@ -102,10 +99,45 @@ pub struct Layout {
     texts: Option<Vec<(Option<u8>, String)>>,
 }
 
+/// What the layout needs of each top-level block, made with the parse:
+/// for large documents off the UI thread (#435), where it is most of what
+/// a new model costs the layout.
+#[derive(Debug, Default)]
+pub struct Digest {
+    /// Content hash of each block.
+    hashes: Vec<u64>,
+    /// The same hashes as a set.
+    present: std::collections::HashSet<u64>,
+    /// Blocks that show images.
+    images: Vec<usize>,
+    /// Blocks with links.
+    links: Vec<usize>,
+}
+
+/// The [`Digest`] of `blocks`.
+pub fn digest(blocks: &[Block]) -> Digest {
+    let hashes: Vec<u64> = blocks.iter().map(block_hash).collect();
+    Digest {
+        present: hashes.iter().copied().collect(),
+        hashes,
+        images: (0..blocks.len())
+            .filter(|&i| {
+                any_block(
+                    &blocks[i],
+                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
+                )
+            })
+            .collect(),
+        links: (0..blocks.len())
+            .filter(|&i| any_block(&blocks[i], &has_link))
+            .collect(),
+    }
+}
+
 impl Layout {
-    /// Follow a new block list or a new `key`.
+    /// Follow a new block list (with its digest) or a new `key`.
     /// Returns whether `key` changed.
-    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, key: u64) -> bool {
+    fn prepare(&mut self, blocks: &Arc<Vec<Block>>, digest: &Arc<Digest>, key: u64) -> bool {
         let changed = key != self.key;
         if changed {
             self.key = key;
@@ -119,22 +151,13 @@ impl Layout {
         if std::sync::Weak::ptr_eq(&self.blocks, &Arc::downgrade(blocks)) {
             return changed;
         }
-        self.hashes = blocks.iter().map(block_hash).collect();
-        self.images = (0..blocks.len())
-            .filter(|&i| {
-                any_block(
-                    &blocks[i],
-                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
-                )
-            })
-            .collect();
-        self.links = (0..blocks.len())
-            .filter(|&i| any_block(&blocks[i], &has_link))
-            .collect();
-        let present: std::collections::HashSet<u64> = self.hashes.iter().copied().collect();
+        debug_assert_eq!(digest.hashes.len(), blocks.len());
+        self.digest = digest.clone();
+        let present = &digest.present;
         self.heights.retain(|h, _| present.contains(h));
         self.stale.retain(|h, _| present.contains(h));
         self.known = self
+            .digest
             .hashes
             .iter()
             .map(|h| self.heights.get(h).copied())
@@ -155,7 +178,7 @@ impl Layout {
             self.dirty = true;
         }
         if settled {
-            self.heights.insert(self.hashes[i], h);
+            self.heights.insert(self.digest.hashes[i], h);
             self.unsettled.retain(|&u| u != i);
         } else if !self.unsettled.contains(&i) {
             self.unsettled.push(i);
@@ -165,7 +188,7 @@ impl Layout {
     /// The known height of block `i`, also from an equal block's.
     fn known(&mut self, i: usize) -> Option<f32> {
         if self.known[i].is_none()
-            && let Some(&h) = self.heights.get(&self.hashes[i])
+            && let Some(&h) = self.heights.get(&self.digest.hashes[i])
         {
             self.known[i] = Some(h);
             self.dirty = true;
@@ -176,11 +199,11 @@ impl Layout {
     /// Measure the blocks with images again (their folder was allowed),
     /// keeping their height as the estimate until then.
     pub fn forget_images(&mut self) {
-        for &i in &self.images {
+        for &i in &self.digest.images {
             if let Some(h) = self.known[i].take() {
-                self.stale.insert(self.hashes[i], h);
+                self.stale.insert(self.digest.hashes[i], h);
             }
-            self.heights.remove(&self.hashes[i]);
+            self.heights.remove(&self.digest.hashes[i]);
             self.next = self.next.min(i);
             self.dirty = true;
         }
@@ -229,7 +252,7 @@ impl Layout {
         for (i, b) in blocks.iter().enumerate() {
             self.tops.push(y);
             let h = self.known[i]
-                .or_else(|| self.stale.get(&self.hashes[i]).copied())
+                .or_else(|| self.stale.get(&self.digest.hashes[i]).copied())
                 .unwrap_or_else(|| {
                     // Source lines up to the next block, blank ones too.
                     let lines = blocks
@@ -465,6 +488,7 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 pub fn show(
     ui: &mut egui::Ui,
     blocks: &Arc<Vec<Block>>,
+    digest: &Arc<Digest>,
     layout: &mut Layout,
     viewport: egui::Rect,
     st: &Style<'_>,
@@ -496,7 +520,7 @@ pub fn show(
     });
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
-    let resizing = layout.prepare(blocks, layout_key(ui, st, width)) && same;
+    let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
     layout.laid_out = 0;
     layout.retop(blocks, st.size, stride);
     let target = match anchor {
@@ -573,10 +597,10 @@ pub fn show(
     // Blocks drawn out of view, in document order: the focused link's
     // (so it keeps focus) and the nearest blocks with links above and
     // below the view (so Tab and Shift+Tab reach them).
-    let before = layout.links.partition_point(|&l| l < first);
+    let before = layout.digest.links.partition_point(|&l| l < first);
     let mut above: Vec<usize> = before
         .checked_sub(1)
-        .map(|p| layout.links[p])
+        .map(|p| layout.digest.links[p])
         .into_iter()
         .collect();
     above.extend(layout.focus.map(|(_, f)| f).filter(|&f| f < first));
@@ -658,8 +682,14 @@ pub fn show(
     }
 
     let below_from = drawn.end.max(first.min(n));
-    let after = layout.links.partition_point(|&l| l < below_from);
-    let mut below: Vec<usize> = layout.links.get(after).copied().into_iter().collect();
+    let after = layout.digest.links.partition_point(|&l| l < below_from);
+    let mut below: Vec<usize> = layout
+        .digest
+        .links
+        .get(after)
+        .copied()
+        .into_iter()
+        .collect();
     below.extend(
         layout
             .focus

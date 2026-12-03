@@ -18,6 +18,7 @@ mod focus;
 mod folderpanel;
 mod imagecache;
 mod logview;
+mod mdparse;
 mod menu;
 mod pagekeys;
 mod palette;
