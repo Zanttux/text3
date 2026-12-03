@@ -64,6 +64,24 @@ impl WordState {
         self.generation += 1;
     }
 
+    /// Index tab `id` again although its text is the same: its language
+    /// changed, and its keywords with it (#505). Only if it is indexed.
+    pub(super) fn resend(&mut self, id: TabId) {
+        self.requested.remove(&id);
+    }
+
+    /// The keywords indexed for tab `id`.
+    #[cfg(test)]
+    pub(super) fn keywords_of(&self, id: TabId) -> Option<&WordIndex> {
+        self.keywords.get(&id).map(|k| &**k)
+    }
+
+    /// Whether tab `id`'s text was sent to be indexed.
+    #[cfg(test)]
+    pub(super) fn sent(&self, id: TabId) -> bool {
+        self.requested.contains_key(&id)
+    }
+
     /// Drop the least recently active indexes of tabs other than
     /// `active` until those keep at most `budget` words.
     fn evict(&mut self, active: TabId, budget: usize) {
