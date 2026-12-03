@@ -101,6 +101,13 @@ pub const TITLE_BAR: f32 = 24.0;
 pub const TITLE_BAR_VISIBLE: f32 = 96.0;
 /// Largest coordinate or size read from a session file.
 pub const MAX_SAVED: f32 = 16384.0;
+/// Largest place read from a session file on Windows, in physical pixels
+/// (#433): a desktop of three or more 5K or 6K monitors goes beyond
+/// [`MAX_SAVED`], and Windows keeps desktop coordinates within ±32767.
+pub const MAX_SAVED_PIXELS: f32 = 32767.0;
+/// Where Windows puts a minimized window; a place at or beyond it is never
+/// a real one.
+pub const MINIMIZED: f32 = -32000.0;
 
 /// The window as the session keeps it: its last normal frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -115,11 +122,26 @@ pub struct Saved {
 }
 
 impl Saved {
-    /// Usable: finite, a positive size, nothing beyond [`MAX_SAVED`]. A
-    /// minimized window on Windows reports −32000, which fails here too.
+    /// Usable on this system: see [`Saved::valid_in`].
     pub fn valid(&self) -> bool {
+        self.valid_in(cfg!(windows))
+    }
+
+    /// Usable: finite, a positive size, nothing beyond [`MAX_SAVED`]. With
+    /// `pixels` (Windows) the place may go to [`MAX_SAVED_PIXELS`] either
+    /// way, but not to [`MINIMIZED`] (−32000, a minimized window), which
+    /// fails everywhere.
+    pub fn valid_in(&self, pixels: bool) -> bool {
         let ok = |v: f32| v.is_finite() && v.abs() <= MAX_SAVED;
-        self.outer_pos.iter().all(|&v| ok(v)) && self.inner_size.iter().all(|&v| ok(v) && v > 0.0)
+        let place = |v: f32| {
+            if pixels {
+                v.is_finite() && v > MINIMIZED && v <= MAX_SAVED_PIXELS
+            } else {
+                ok(v)
+            }
+        };
+        self.outer_pos.iter().all(|&v| place(v))
+            && self.inner_size.iter().all(|&v| ok(v) && v > 0.0)
     }
 }
 
@@ -133,12 +155,29 @@ pub struct Start {
     pub maximized: bool,
 }
 
-/// The first size, place and state of the window: the saved frame, shifted
-/// by [`CASCADE`] for each of `others` running instances (not a maximized
-/// one: it fills the screen either way), or the default window when
-/// nothing usable is saved. `place` is false where the window
+impl Start {
+    /// Shifted by [`CASCADE`] points for each of `others` running instances
+    /// (not a maximized window: it fills the screen either way). `scale` is
+    /// the place's units per point: 1 for points, the window's pixels per
+    /// point on Windows, which keeps the place in pixels (#433).
+    pub fn cascade(self, others: usize, scale: f32) -> Start {
+        if self.maximized || others == 0 {
+            return self;
+        }
+        // At most a screen's worth of shifting: the check moves it back anyway.
+        let shift = (CASCADE * scale * others.min(64) as f32).round();
+        Start {
+            outer_pos: self.outer_pos.map(|[x, y]| [x + shift, y + shift]),
+            ..self
+        }
+    }
+}
+
+/// The first size, place and state of the window: the saved frame, or the
+/// default window when nothing usable is saved; [`Start::cascade`] shifts
+/// it for other running instances. `place` is false where the window
 /// manager places windows (Linux): only size and maximized are restored.
-pub fn start(saved: Option<Saved>, others: usize, place: bool) -> Start {
+pub fn start(saved: Option<Saved>, place: bool) -> Start {
     let Some(s) = saved.filter(Saved::valid) else {
         return Start {
             inner_size: DEFAULT_INNER,
@@ -146,18 +185,12 @@ pub fn start(saved: Option<Saved>, others: usize, place: bool) -> Start {
             maximized: false,
         };
     };
-    // At most a screen's worth of shifting: the check moves it back anyway.
-    let shift = if s.maximized {
-        0.0
-    } else {
-        CASCADE * others.min(64) as f32
-    };
     Start {
         inner_size: [
             s.inner_size[0].max(MIN_INNER[0]),
             s.inner_size[1].max(MIN_INNER[1]),
         ],
-        outer_pos: place.then_some([s.outer_pos[0] + shift, s.outer_pos[1] + shift]),
+        outer_pos: place.then_some(s.outer_pos),
         maximized: s.maximized,
     }
 }
@@ -466,17 +499,17 @@ mod tests {
 
     #[test]
     fn first_start_is_the_default_window() {
-        let s = start(None, 0, true);
+        let s = start(None, true);
         assert_eq!(s.inner_size, DEFAULT_INNER);
         assert_eq!(s.outer_pos, None, "the system places it");
         assert!(!s.maximized);
         // Other instances do not shift a default window.
-        assert_eq!(start(None, 3, true), s);
+        assert_eq!(start(None, true).cascade(3, 1.0), s);
     }
 
     #[test]
     fn saved_frame_and_maximized_come_back() {
-        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), 0, true);
+        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), true);
         assert_eq!(s.inner_size, [1200.0, 800.0]);
         assert_eq!(s.outer_pos, Some([300.0, 120.0]));
         assert!(s.maximized);
@@ -484,7 +517,7 @@ mod tests {
 
     #[test]
     fn linux_restores_size_and_maximized_only() {
-        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), 2, false);
+        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), false).cascade(2, 1.0);
         assert_eq!(s.inner_size, [1200.0, 800.0]);
         assert_eq!(s.outer_pos, None);
         assert!(s.maximized);
@@ -492,16 +525,51 @@ mod tests {
 
     #[test]
     fn cascade_shifts_by_24_points_per_other_instance() {
-        let one = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), 1, true);
+        let one = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), true).cascade(1, 1.0);
         assert_eq!(one.outer_pos, Some([324.0, 144.0]));
-        let two = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), 2, true);
+        let two = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), true).cascade(2, 1.0);
         assert_eq!(two.outer_pos, Some([348.0, 168.0]));
         assert_eq!(two.inner_size, [1200.0, 800.0]);
     }
 
     #[test]
+    fn windows_cascade_is_24_points_in_the_windows_pixels() {
+        // Windows keeps the place in pixels: at 150 % one instance shifts
+        // 36 pixels (24 points), not 24 (16 points), #433.
+        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), true);
+        assert_eq!(s.cascade(1, 1.5).outer_pos, Some([336.0, 156.0]));
+        assert_eq!(s.cascade(2, 1.25).outer_pos, Some([360.0, 180.0]));
+        assert_eq!(s.cascade(1, 1.0).outer_pos, Some([324.0, 144.0]));
+        assert_eq!(s.cascade(0, 2.0), s);
+        // Whole pixels at an odd scale.
+        assert_eq!(s.cascade(1, 1.1).outer_pos, Some([326.0, 146.0]));
+    }
+
+    #[test]
+    fn wide_windows_desktops_keep_their_place() {
+        // Four 6K monitors side by side: 24576 pixels across (#433).
+        let far = saved([20000.0, 200.0], [1200.0, 800.0], false);
+        assert!(far.valid_in(true));
+        assert!(!far.valid_in(false), "points stay within MAX_SAVED");
+        let left = saved([-30000.0, -2000.0], [1200.0, 800.0], false);
+        assert!(left.valid_in(true));
+        assert!(saved([32767.0, 0.0], [800.0, 600.0], false).valid_in(true));
+        for bad in [
+            saved([32768.0, 0.0], [800.0, 600.0], false),
+            saved([-32000.0, -32000.0], [160.0, 28.0], false),
+            saved([-32000.0, 0.0], [800.0, 600.0], false),
+            saved([0.0, -40000.0], [800.0, 600.0], false),
+            // Sizes are points everywhere: the limit stays.
+            saved([0.0, 0.0], [20000.0, 600.0], false),
+        ] {
+            assert!(!bad.valid_in(true), "{bad:?}");
+        }
+        assert_eq!(far.valid(), cfg!(windows));
+    }
+
+    #[test]
     fn a_maximized_window_is_not_shifted() {
-        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), 2, true);
+        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), true).cascade(2, 1.0);
         assert_eq!(s.outer_pos, Some([300.0, 120.0]));
         assert!(s.maximized);
     }
@@ -530,9 +598,9 @@ mod tests {
                 [960.0, 680.0],
                 false,
             )),
-            1,
             true,
-        );
+        )
+        .cascade(1, 1.0);
         let w = window(s.outer_pos.unwrap(), s.inner_size);
         let f = check(w, &[FULL_HD], false).unwrap();
         assert_eq!(f.inner_size, None);
@@ -541,7 +609,7 @@ mod tests {
 
     #[test]
     fn too_small_saved_size_grows_to_the_minimum() {
-        let s = start(Some(saved([10.0, 10.0], [100.0, 50.0], false)), 0, true);
+        let s = start(Some(saved([10.0, 10.0], [100.0, 50.0], false)), true);
         assert_eq!(s.inner_size, MIN_INNER);
     }
 
@@ -556,7 +624,8 @@ mod tests {
             saved([0.0, f32::INFINITY], [800.0, 600.0], false),
         ] {
             assert!(!bad.valid(), "{bad:?}");
-            assert_eq!(start(Some(bad), 0, true).inner_size, DEFAULT_INNER);
+            assert!(!bad.valid_in(true) && !bad.valid_in(false), "{bad:?}");
+            assert_eq!(start(Some(bad), true).inner_size, DEFAULT_INNER);
         }
         assert!(saved([-1920.0, 0.0], [800.0, 600.0], false).valid());
     }
