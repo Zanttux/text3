@@ -12148,7 +12148,9 @@ mod settings_tests {
                             && b.x1 <= f64::from(size.x) + 0.5
                             && b.y1 <= f64::from(size.y) + 0.5
                     };
-                    if !inside(window) {
+                    // Clear of the main window's edges, too.
+                    let clear = window.x0 >= 4.0 && window.x1 <= f64::from(size.x) - 4.0;
+                    if !inside(window) || !clear {
                         wrong.push(format!("{size:?} {locale} {tab:?}: window {window:?}"));
                     }
                     let right = update

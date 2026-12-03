@@ -15,7 +15,8 @@ pub struct Size {
     pub height: Option<f32>,
     pub resizable: bool,
     /// The narrowest a person can drag its body (the frame comes on
-    /// top), or what the main window leaves when that is less (#445).
+    /// top), or what the main window leaves when that is less (#445),
+    /// less a margin on both sides.
     pub min_width: Option<f32>,
 }
 
@@ -95,10 +96,12 @@ pub fn window<R>(
         w = w.default_height(h);
     }
     // egui keeps the window's size within the main window; a minimum
-    // larger than that would push it past the edges again (#445).
+    // larger than that would push it past the edges again (#445). It
+    // keeps a margin's width clear of the main window's edges.
     if let Some(m) = size.min_width {
         let outer = m + frame.total_margin().sum().x;
-        w = w.min_width(outer.min(ctx.content_rect().width()));
+        let room = ctx.content_rect().width() - 2.0 * f32::from(frame.inner_margin.left);
+        w = w.min_width(outer.min(room));
     }
     let r = w.show(ctx, |ui| {
         let label = title.to_owned();
