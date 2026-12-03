@@ -7,45 +7,46 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Windows `FILE_FLAG_OPEN_REPARSE_POINT`: open a symbolic link or
-/// junction itself, not what it points to (with `create_new`, a link
-/// already there makes the open fail).
-#[cfg(windows)]
-const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-
 /// Create the report file `path` for writing, empty. Whatever is at
 /// `path` first (an old report, a symbolic link, a hard link to another
 /// file) is removed as a name, never followed; the file is then created
-/// only if nothing has taken its place meanwhile (`create_new`, which
-/// does not follow a link either), else this fails and no report is
-/// written. Write through the returned handle only: opening `path`
-/// again would follow a link put there later.
+/// only if nothing has taken its place meanwhile, else this fails and no
+/// report is written. `create_new` does not follow a link: `O_EXCL` on
+/// Unix, and on Windows std adds `FILE_FLAG_OPEN_REPARSE_POINT` to it.
+/// A directory at `path` is left alone and this fails. Write through
+/// the returned handle only: opening `path` again would follow a link
+/// put there later.
 pub(crate) fn create_report(path: &Path) -> io::Result<File> {
     match std::fs::remove_file(path) {
         Ok(()) => {}
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::custom_flags(&mut options, OPEN_REPARSE_POINT);
-    options.open(path)
+    OpenOptions::new().write(true).create_new(true).open(path)
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::Write as _;
     use std::path::PathBuf;
 
-    /// A new empty folder for one test.
-    fn folder(name: &str) -> PathBuf {
+    /// A new empty folder for one test, removed when dropped (also when
+    /// the test fails).
+    pub(crate) struct Folder(pub(crate) PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    pub(crate) fn folder(name: &str) -> Folder {
         let dir =
             std::env::temp_dir().join(format!("text3-report-file-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        dir
+        Folder(dir)
     }
 
     fn report(path: &Path, text: &str) -> io::Result<()> {
@@ -56,11 +57,10 @@ mod tests {
     #[test]
     fn old_report_is_replaced() {
         let dir = folder("old");
-        let path = dir.join("report.txt");
+        let path = dir.0.join("report.txt");
         report(&path, "first, longer report").unwrap();
         report(&path, "second").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "second");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// #354: a hard link at the report's name to another file leaves that
@@ -68,14 +68,13 @@ mod tests {
     #[test]
     fn hard_link_target_is_kept() {
         let dir = folder("hard");
-        let path = dir.join("report.txt");
-        let user = dir.join("notes.txt");
+        let path = dir.0.join("report.txt");
+        let user = dir.0.join("notes.txt");
         std::fs::write(&user, b"user's notes\r\n").unwrap();
         std::fs::hard_link(&user, &path).unwrap();
         report(&path, "report").unwrap();
         assert_eq!(std::fs::read(&user).unwrap(), b"user's notes\r\n");
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "report");
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// #354: a symbolic link at the report's name to another file leaves
@@ -84,9 +83,9 @@ mod tests {
     #[test]
     fn symlink_is_not_followed() {
         let dir = folder("sym");
-        let path = dir.join("report.txt");
-        let user = dir.join("notes.txt");
-        let missing = dir.join("missing.txt");
+        let path = dir.0.join("report.txt");
+        let user = dir.0.join("notes.txt");
+        let missing = dir.0.join("missing.txt");
         std::fs::write(&user, b"user's notes\n").unwrap();
         #[cfg(unix)]
         let link = |to: &Path| std::os::unix::fs::symlink(to, &path);
@@ -99,7 +98,6 @@ mod tests {
         linked.unwrap();
         #[cfg(windows)]
         if linked.is_err() {
-            std::fs::remove_dir_all(&dir).unwrap();
             return;
         }
         report(&path, "report").unwrap();
@@ -112,6 +110,18 @@ mod tests {
         report(&path, "report").unwrap();
         assert!(!missing.exists(), "nothing created at a dangling target");
         assert!(!std::fs::symlink_metadata(&path).unwrap().is_symlink());
-        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #354: a directory at the report's name is not removed or written
+    /// into; no report.
+    #[test]
+    fn directory_is_left_alone() {
+        let dir = folder("dir");
+        let path = dir.0.join("report.txt");
+        std::fs::create_dir(&path).unwrap();
+        let inner = path.join("notes.txt");
+        std::fs::write(&inner, b"user's notes\n").unwrap();
+        assert!(create_report(&path).is_err());
+        assert_eq!(std::fs::read(&inner).unwrap(), b"user's notes\n");
     }
 }

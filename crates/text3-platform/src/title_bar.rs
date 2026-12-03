@@ -287,7 +287,8 @@ fn repaint_frame(hwnd: HWND, foreground: bool) {
 /// Write a report of the title bar's state to `path` from now on (see the
 /// module documentation; Text³ passes a file of its own in the temporary
 /// folder); `note` (e.g. the renderer) heads it. The file is created
-/// afresh: a link at `path` is replaced, never followed (#354).
+/// afresh: a link at `path` is replaced, never followed (#354). With two
+/// instances running, the second one's report replaces the first's.
 pub fn debug_title_bar(path: PathBuf, note: &str) {
     debug::start(path, note);
 }
@@ -925,8 +926,8 @@ mod tests {
         // The report, as `TEXT3_DEBUG_TITLEBAR=1` starts it. The log is
         // global: the caption test, running alongside, may add its own
         // entries; only the lines this test causes are checked.
-        let log =
-            std::env::temp_dir().join(format!("text3-titlebar-test-{}.txt", std::process::id()));
+        let dir = crate::report_file::tests::folder("titlebar");
+        let log = dir.0.join("text3-titlebar.txt");
         debug_title_bar(log.clone(), "test");
 
         // Messages winit got from creating the window.
@@ -970,14 +971,30 @@ mod tests {
         );
 
         let report = debug::report(hwnd);
+
+        // #354: notes go through the open report, never by its name: with
+        // the name now a hard link to a user's file, the next note adds to
+        // the report (moved aside) and leaves the user's file alone.
+        let moved = dir.0.join("moved.txt");
+        let user = dir.0.join("notes.txt");
+        std::fs::rename(&log, &moved).unwrap();
+        std::fs::write(&user, b"user's notes\r\n").unwrap();
+        std::fs::hard_link(&user, &log).unwrap();
+        let changes = |s: &str| s.matches("] setting change").count();
+        let before_swap = changes(&std::fs::read_to_string(&moved).unwrap());
+        setting_change(hwnd);
+        let user_kept = std::fs::read(&user).unwrap();
+
         // SAFETY: the window was created above on this thread.
         #[allow(unsafe_code)]
         unsafe {
             DestroyWindow(hwnd)
         };
         let unwrapped = WINDOW.load(Ordering::Acquire) == 0;
-        let logged = std::fs::read_to_string(&log).unwrap_or_default();
-        let _ = std::fs::remove_file(&log);
+        let logged = std::fs::read_to_string(&moved).unwrap_or_default();
+
+        assert_eq!(user_kept, b"user's notes\r\n", "a note went by the name");
+        assert_eq!(changes(&logged), before_swap + 1, "{logged}");
 
         assert!(unwrapped, "the window is forgotten when destroyed");
         if crate::high_contrast() {
