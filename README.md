@@ -12,7 +12,7 @@ Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
 > Windows and Linux are published automatically as the
 > [nightly pre-release](https://github.com/Zanttux/text3/releases/tag/nightly)
 > (macOS builds are signed and notarized; Windows may show a SmartScreen
-> warning until Windows signing is in place). Tested by hand on macOS; Windows and Linux are
+> warning until Windows signing is in place). Tested by hand on macOS and Windows 11; Linux is
 > built and tested in CI but not yet tried interactively.
 
 ## Fast and light

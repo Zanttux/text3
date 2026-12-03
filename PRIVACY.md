@@ -36,8 +36,8 @@ itself. GitHub's privacy policy applies to that request.
 - **Crash recovery**: unsaved text, checkpointed so it survives a crash
   or a quit with hot exit. A copy is deleted when the document is saved
   or its changes are discarded.
-- **Session**: the list of open files (`session`), to reopen them on the
-  next start.
+- **Session**: the list of open files and the window size and place
+  (`session`), to reopen them on the next start.
 - **Local history**: when you save, a copy of the saved file; up to 50
   versions per file for 30 days, files over 10 MB skipped. Turn it off in
   Settings; File › Clear Local History deletes all copies.

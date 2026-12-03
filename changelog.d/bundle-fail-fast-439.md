@@ -1,0 +1,5 @@
+### Packaging
+- `scripts/macos-bundle.sh` stops at once with a clear message when `cargo` is not on PATH, and the Mac App Store package script no longer hides a failed installer signature check.
+
+## Status
+- Packaging scripts fail fast (#439). On main `macos-bundle.sh` already had `set -eu` and exits 127 without cargo (`env PATH=/usr/bin:/bin sh scripts/macos-bundle.sh debug`); the exit 0 seen in #429/#430 came from a pipeline around the call (`… | tail` reports the last command's status). The script now checks `command -v cargo` before touching `target/` (unless `TEXT3_NO_BUILD=1`) and exits 127 with "cargo not found on PATH; install Rust … or add ~/.cargo/bin to PATH". Same pattern in the other scripts: `package-mas.sh` piped `pkgutil --check-signature` into `head`, which masked its status; it now writes to a file first. `scripts/smoke/linux.sh` stays without `set -e` by design (it reports failed steps) but stops if `~/text3` is missing. Checked by hand: no cargo → 127 with the message; `TEXT3_NO_BUILD=1` without a binary → `cp` error, exit 1; `sh -n` on all three scripts.
