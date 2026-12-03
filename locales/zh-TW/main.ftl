@@ -743,3 +743,18 @@ sidebar-failed = 無法讀取此資料夾：{ $reason }
 sidebar-open = 開啟
 sidebar-open-other-pane = 在另一窗格中開啟
 goto-anything-no-folder = 儲存檔案或開啟資料夾以列出其中的檔案。
+
+language-open-folder = 開啟語言定義資料夾
+language-folder-failed = 無法開啟語言定義資料夾：{ $reason }
+language-loaded = 已載入語言「{ $name }」。
+language-error-line = { $file }，第 { $line } 行：{ $reason }
+language-error-format = 應為「鍵 = 值」
+language-error-key = 未知的鍵「{ $key }」
+language-error-value = 「{ $key }」的值不被允許
+language-error-limit = 「{ $key }」的項目超過 { $max } 個
+language-error-name = { $file }：缺少名稱，或名稱已被其他語言使用
+language-error-size = { $file } 大於 { $max } KB
+language-error-read = 無法讀取 { $file }：{ $reason }
+language-error-encoding = { $file } 不是 UTF-8 文字
+language-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個語言檔案
+language-error-skipped = { $error }。此檔案未載入；其他語言仍可正常使用。請修正後重新儲存。

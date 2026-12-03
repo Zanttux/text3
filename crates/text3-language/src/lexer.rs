@@ -23,16 +23,21 @@ pub(crate) enum Escape {
 }
 
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Str {
-    pub open: &'static str,
-    pub close: &'static str,
+pub(crate) struct Str<'a> {
+    pub open: &'a str,
+    pub close: &'a str,
     pub escape: Escape,
     /// May span lines; otherwise an unclosed string ends at the line end.
     pub multiline: bool,
     pub style: Style,
 }
 
-const fn s(open: &'static str, close: &'static str, escape: Escape, multiline: bool) -> Str {
+const fn s(
+    open: &'static str,
+    close: &'static str,
+    escape: Escape,
+    multiline: bool,
+) -> Str<'static> {
     Str {
         open,
         close,
@@ -44,31 +49,35 @@ const fn s(open: &'static str, close: &'static str, escape: Escape, multiline: b
 
 /// What opens and closes a fold.
 #[derive(Debug, Clone, Copy)]
-pub(crate) enum Folds {
+pub(crate) enum Folds<'a> {
     None,
     /// `{ … }`.
     Braces,
     /// `( … )`.
     Parens,
     /// Keyword pairs, as Elixir's `do … end`.
-    Words(&'static [&'static str], &'static str),
+    Words(&'a [&'a str], &'a str),
 }
 
-/// One language's lexical rules. Word lists are sorted (byte order) and,
-/// for case-insensitive languages, lower case.
+/// One language's lexical rules: the bundled ones below are `'static`,
+/// a user's `.language` file borrows from its owner (crate::user). Word
+/// lists are sorted (byte order) and, for case-insensitive languages,
+/// lower case.
 #[derive(Debug)]
-pub(crate) struct Spec {
-    pub line_comments: &'static [&'static str],
+pub(crate) struct Spec<'a> {
+    pub line_comments: &'a [&'a str],
     /// Line comments only where nothing but spaces precede them (`#` in a
     /// Dockerfile).
     pub comment_at_line_start: bool,
-    pub block_comments: &'static [(&'static str, &'static str)],
+    pub block_comments: &'a [(&'a str, &'a str)],
     pub nested_comments: bool,
     /// Longer openers first (`"""` before `"`).
-    pub strings: &'static [Str],
-    pub keywords: &'static [&'static str],
-    pub constants: &'static [&'static str],
-    pub types: &'static [&'static str],
+    pub strings: &'a [Str<'a>],
+    pub keywords: &'a [&'a str],
+    pub constants: &'a [&'a str],
+    pub types: &'a [&'a str],
+    /// Words coloured as functions (a user's `functions` list).
+    pub functions: &'a [&'a str],
     pub case_insensitive: bool,
     /// `String`, `NSView`, `Enum.map`: capitalised words are types.
     pub capitalized_types: bool,
@@ -80,18 +89,18 @@ pub(crate) struct Spec {
     /// `#if`, `#import`, `#selector` are keywords.
     pub hash_words: bool,
     /// Variable sigils: `$x`, `@list`, `%hash`, `${VAR}`.
-    pub sigils: &'static [u8],
+    pub sigils: &'a [u8],
     /// Elixir atoms (`:ok`) and keyword keys (`do:`).
     pub atoms: bool,
     /// Characters an identifier may contain after its start (`x'`, `ok?`).
-    pub ident_extra: &'static [u8],
+    pub ident_extra: &'a [u8],
     /// Perl's POD blocks (`=pod` … `=cut`) are comments.
     pub pod: bool,
-    pub folds: Folds,
+    pub folds: Folds<'a>,
 }
 
-impl Spec {
-    const BASE: Spec = Spec {
+impl Spec<'static> {
+    pub(crate) const BASE: Spec<'static> = Spec {
         line_comments: &[],
         comment_at_line_start: false,
         block_comments: &[],
@@ -100,6 +109,7 @@ impl Spec {
         keywords: &[],
         constants: &[],
         types: &[],
+        functions: &[],
         case_insensitive: false,
         capitalized_types: false,
         calls: false,
@@ -164,7 +174,7 @@ pub(crate) fn lex(
 }
 
 struct Lexer<'a> {
-    spec: &'a Spec,
+    spec: &'a Spec<'a>,
     src: &'a [u8],
     pos: usize,
     /// Line of `pos`.
@@ -401,7 +411,7 @@ impl Lexer<'_> {
             Some(Style::Constant)
         } else if in_list(spec.types, key) {
             Some(Style::Type)
-        } else if spec.calls && next == Some(b'(') {
+        } else if in_list(spec.functions, key) || (spec.calls && next == Some(b'(')) {
             Some(Style::Function)
         } else if spec.capitalized_types && word.as_bytes()[0].is_ascii_uppercase() {
             Some(Style::Type)
@@ -502,7 +512,7 @@ impl Lexer<'_> {
 
 // Word lists: sorted, as `in_list` searches them (a test checks).
 
-pub(crate) static SQL: Spec = Spec {
+pub(crate) static SQL: Spec<'static> = Spec {
     line_comments: &["--"],
     block_comments: &[("/*", "*/")],
     strings: &[
@@ -651,7 +661,7 @@ pub(crate) static SQL: Spec = Spec {
 
 const C_STYLE_COMMENTS: &[(&str, &str)] = &[("/*", "*/")];
 
-pub(crate) static KOTLIN: Spec = Spec {
+pub(crate) static KOTLIN: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
     nested_comments: true,
@@ -733,7 +743,7 @@ pub(crate) static KOTLIN: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static SWIFT: Spec = Spec {
+pub(crate) static SWIFT: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
     nested_comments: true,
@@ -827,7 +837,7 @@ pub(crate) static SWIFT: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static DART: Spec = Spec {
+pub(crate) static DART: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
     nested_comments: true,
@@ -910,7 +920,7 @@ pub(crate) static DART: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static SCALA: Spec = Spec {
+pub(crate) static SCALA: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
     nested_comments: true,
@@ -970,7 +980,7 @@ pub(crate) static SCALA: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static HASKELL: Spec = Spec {
+pub(crate) static HASKELL: Spec<'static> = Spec {
     line_comments: &["--"],
     block_comments: &[("{-", "-}")],
     nested_comments: true,
@@ -1015,7 +1025,7 @@ pub(crate) static HASKELL: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static ELIXIR: Spec = Spec {
+pub(crate) static ELIXIR: Spec<'static> = Spec {
     line_comments: &["#"],
     strings: &[
         s("\"\"\"", "\"\"\"", Escape::Backslash, true),
@@ -1073,7 +1083,7 @@ pub(crate) static ELIXIR: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static PERL: Spec = Spec {
+pub(crate) static PERL: Spec<'static> = Spec {
     line_comments: &["#"],
     strings: &[
         s("\"", "\"", Escape::Backslash, true),
@@ -1093,7 +1103,7 @@ pub(crate) static PERL: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static OBJECTIVE_C: Spec = Spec {
+pub(crate) static OBJECTIVE_C: Spec<'static> = Spec {
     line_comments: &["//"],
     block_comments: C_STYLE_COMMENTS,
     strings: &[
@@ -1145,7 +1155,7 @@ pub(crate) static OBJECTIVE_C: Spec = Spec {
     ..Spec::BASE
 };
 
-pub(crate) static DOCKERFILE: Spec = Spec {
+pub(crate) static DOCKERFILE: Spec<'static> = Spec {
     line_comments: &["#"],
     comment_at_line_start: true,
     strings: &[
@@ -1181,7 +1191,7 @@ pub(crate) static DOCKERFILE: Spec = Spec {
 mod tests {
     use super::*;
 
-    const ALL: [(&str, &Spec); 10] = [
+    const ALL: [(&str, &Spec<'static>); 10] = [
         ("sql", &SQL),
         ("kotlin", &KOTLIN),
         ("swift", &SWIFT),
@@ -1210,7 +1220,7 @@ mod tests {
     #[test]
     fn word_lists_are_sorted_and_cased_for_lookup() {
         for (name, spec) in ALL {
-            for list in [spec.keywords, spec.constants, spec.types] {
+            for list in [spec.keywords, spec.constants, spec.types, spec.functions] {
                 assert!(list.is_sorted(), "{name}: {list:?}");
                 if spec.case_insensitive {
                     assert!(list.iter().all(|w| *w == w.to_ascii_lowercase()), "{name}");

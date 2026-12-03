@@ -771,3 +771,18 @@ sidebar-failed = Δεν ήταν δυνατή η ανάγνωση του φακ�
 sidebar-open = Άνοιγμα
 sidebar-open-other-pane = Άνοιγμα στο άλλο τμήμα
 goto-anything-no-folder = Αποθηκεύστε το αρχείο ή ανοίξτε έναν φάκελο για να εμφανιστούν τα αρχεία του.
+
+language-open-folder = Άνοιγμα φακέλου ορισμών γλωσσών
+language-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου ορισμών γλωσσών: { $reason }
+language-loaded = Η γλώσσα «{ $name }» φορτώθηκε.
+language-error-line = { $file }, γραμμή { $line }: { $reason }
+language-error-format = αναμενόταν κλειδί = τιμή
+language-error-key = άγνωστο κλειδί «{ $key }»
+language-error-value = το «{ $key }» έχει μη επιτρεπτή τιμή
+language-error-limit = το «{ $key }» έχει περισσότερες από { $max } καταχωρίσεις
+language-error-name = { $file }: το όνομα λείπει ή χρησιμοποιείται ήδη από άλλη γλώσσα
+language-error-size = το { $file } είναι μεγαλύτερο από { $max } KB
+language-error-read = Δεν ήταν δυνατή η ανάγνωση του { $file }: { $reason }
+language-error-encoding = Το { $file } δεν είναι κείμενο UTF-8
+language-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία γλωσσών
+language-error-skipped = { $error }. Αυτό το αρχείο δεν φορτώθηκε· οι άλλες γλώσσες λειτουργούν κανονικά. Διορθώστε το και αποθηκεύστε ξανά.

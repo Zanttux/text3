@@ -13,7 +13,7 @@ use text3_core::LineEnding;
 use text3_core::Revision;
 use text3_i18n::{FluentValue, Localizer};
 use text3_io::{LoadError, TextEncoding};
-use text3_language::Lang;
+use text3_language::{Lang, Language};
 
 use crate::find::{FindBar, FindEvent};
 use crate::focus::{Edge, Entry as FocusEntry, Region};
@@ -113,6 +113,7 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod user_languages;
 mod words;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
@@ -443,7 +444,9 @@ pub struct Shell {
     /// The Markdown outline side panel is shown.
     outline_open: bool,
     /// Languages chosen by hand per tab (`None` = plain text).
-    lang_override: HashMap<TabId, Option<Lang>>,
+    lang_override: HashMap<TabId, Option<Language>>,
+    /// The user's `.language` files (#467).
+    user_langs: user_languages::UserLanguages,
     /// Indentation chosen in the status bar for one tab, over
     /// `.editorconfig` and the settings (#194). Not kept across restarts.
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
@@ -908,6 +911,7 @@ impl Shell {
             default_apps: None,
             outline_open: false,
             lang_override: HashMap::new(),
+            user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
             settings_focus: false,
@@ -1184,10 +1188,15 @@ impl Shell {
         match outcome {
             SaveOutcome::Saved => {
                 self.record_history();
-                if let Some(path) = self.editor().file().map(|f| f.path.clone()) {
-                    self.note_recent(&path);
+                let path = self.editor().file().map(|f| f.path.clone());
+                if let Some(path) = &path {
+                    self.note_recent(path);
                 }
                 self.status = Some((self.t("status-saved", &[("name", name.into())]), false));
+                // A `.language` file: load it and say how that went.
+                if let Some(path) = &path {
+                    self.user_language_saved(path);
+                }
                 return true;
             }
             SaveOutcome::NeedsPath => return self.save_as(),
@@ -1312,6 +1321,7 @@ impl Shell {
             | A::FolderSidebar
             | A::OpenFolder
             | A::CheckUpdates
+            | A::OpenLanguagesFolder
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -1889,9 +1899,10 @@ impl Shell {
         }
     }
 
-    /// Create the user's themes folder if needed and show it in the file
-    /// manager; a failure is reported in the status bar.
-    fn open_themes_folder(&mut self, dir: &Path) {
+    /// Create a folder in the settings folder (themes, languages) if
+    /// needed and show it in the file manager; a failure is reported in
+    /// the status bar with the message `failed`.
+    fn open_settings_folder(&mut self, dir: &Path, failed: &str) {
         let result = std::fs::create_dir_all(dir).and_then(|()| {
             if text3_platform::open_in_finder(dir) {
                 return Ok(());
@@ -1911,10 +1922,7 @@ impl Shell {
                 .map(drop)
         });
         if let Err(e) = result {
-            let msg = self.t(
-                "settings-theme-folder-failed",
-                &[("reason", e.to_string().into())],
-            );
+            let msg = self.t(failed, &[("reason", e.to_string().into())]);
             self.status = Some((msg, true));
         }
     }
@@ -2754,7 +2762,7 @@ impl Shell {
             self.open_default_apps();
         }
         if open_themes && let Some(dir) = themes_dir {
-            self.open_themes_folder(&dir);
+            self.open_settings_folder(&dir, "settings-theme-folder-failed");
         }
         if scan_fonts {
             self.font_job(|| FontMsg::Families(text3_app::fonts::monospace_families()));
@@ -6530,19 +6538,24 @@ impl Shell {
         }
     }
 
-    /// Language of a tab: the user's choice, else the file name, else the
-    /// first line of the text.
-    fn language(&self, id: TabId, ed: &Editor) -> Option<Lang> {
+    /// Language of a tab: the user's choice, else the file name (a user
+    /// language's file names and extensions first, #467), else the first
+    /// line of the text.
+    fn language(&self, id: TabId, ed: &Editor) -> Option<Language> {
         if let Some(choice) = self.lang_override.get(&id) {
-            return *choice;
+            return choice.clone();
         }
-        ed.file()
-            .and_then(|f| Lang::from_path(&f.path))
+        let path = ed.file().map(|f| f.path.as_path());
+        if let Some(u) = path.and_then(|p| text3_language::user::detect(&self.user_langs.list, p)) {
+            return Some(Language::User(u.clone()));
+        }
+        path.and_then(Lang::from_path)
             .or_else(|| {
                 let rope = ed.document().rope();
                 let end = rope.len_chars().min(512);
                 Lang::from_content(&rope.slice(..end).to_string())
             })
+            .map(Language::Builtin)
     }
 
     /// Ask for highlighting of the tab in every shown pane (the active tab
@@ -6700,6 +6713,7 @@ impl Shell {
                     self.editor().file().is_some() && self.history.is_some()
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
+                MenuAction::OpenLanguagesFolder => self.settings_dir.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
@@ -6894,6 +6908,12 @@ impl Shell {
             }
             MenuAction::CommandPalette => {
                 self.palette.open(crate::palette::Mode::Commands);
+                return;
+            }
+            MenuAction::OpenLanguagesFolder => {
+                if let Some(dir) = self.languages_dir() {
+                    self.open_settings_folder(&dir, "language-folder-failed");
+                }
                 return;
             }
             MenuAction::PinTab | MenuAction::UnpinTab => {
@@ -7494,9 +7514,9 @@ impl Shell {
             MenuAction::ToggleComment => {
                 match self
                     .language(self.ws.active().id, self.editor())
-                    .and_then(|l| l.line_comment())
+                    .and_then(|l| l.line_comment().map(str::to_owned))
                 {
-                    Some(prefix) => editor_cmd(Command::ToggleComment(prefix.to_owned())),
+                    Some(prefix) => editor_cmd(Command::ToggleComment(prefix)),
                     None => {
                         self.status = Some((self.t("comment-unsupported", &[]), false));
                         None
@@ -8041,7 +8061,7 @@ impl Shell {
         }
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
-        let mut choice: Option<Option<Option<Lang>>> = None;
+        let mut choice: Option<Option<Option<Language>>> = None;
         let mut action: Option<MenuAction> = None;
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
@@ -8056,7 +8076,8 @@ impl Shell {
         let auto_l = self.t("language-auto", &[]);
         let plain_l = self.t("language-plain", &[]);
         let tip = self.t("language-choose", &[]);
-        let current_choice = self.lang_override.get(&id).copied();
+        let current_choice = self.lang_override.get(&id).cloned();
+        let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
         // Character and word count; not for the log viewer.
         let count_view = (self.settings.show_counts && !self.ws.active().viewer).then(|| {
@@ -8192,6 +8213,7 @@ impl Shell {
                 // Click the language to choose another one for this tab.
                 let r = ui
                     .menu_button(muted(lang), |ui| {
+                        lang_menu_open = true;
                         if ui
                             .selectable_label(current_choice.is_none(), &auto_l)
                             .clicked()
@@ -8207,19 +8229,21 @@ impl Shell {
                             ui.close();
                         }
                         ui.separator();
+                        // Bundled and user languages in one list by name
+                        // (#467); user names never repeat a bundled one.
+                        let all = self.languages_by_name();
                         egui::ScrollArea::vertical()
                             .max_height(320.0)
                             .show(ui, |ui| {
-                                for l in Lang::ALL {
-                                    if ui
-                                        .selectable_label(current_choice == Some(Some(l)), l.name())
-                                        .clicked()
-                                    {
+                                for l in all {
+                                    let on = current_choice.as_ref() == Some(&Some(l.clone()));
+                                    if ui.selectable_label(on, l.name()).clicked() {
                                         choice = Some(Some(Some(l)));
                                         ui.close();
                                     }
                                 }
                             });
+                        self.language_menu_footer(ui, &mut action);
                     })
                     .response
                     .on_hover_text(&tip);
@@ -8273,6 +8297,11 @@ impl Shell {
         }
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
+        // The language menu opened: pick up edited `.language` files.
+        if lang_menu_open && !self.user_langs.menu_open {
+            self.refresh_user_languages();
+        }
+        self.user_langs.menu_open = lang_menu_open;
         if open_notice {
             self.open_update_notice();
         }
@@ -8630,6 +8659,7 @@ impl eframe::App for Shell {
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
+        self.poll_user_languages();
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.

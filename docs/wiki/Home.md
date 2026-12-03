@@ -18,6 +18,8 @@ every change; see [[Install]].
 ## Guides
 
 - [[Make your own theme]]: write a colour theme file.
+- [[Make your own language]]: highlight a language Text³ does not
+  know yet.
 - [[Languages]]: interface languages and syntax highlighting.
 - [[Markdown]]: source, preview, diagrams and formatting commands.
 - [[Large files and logs]]: the log viewer and very large files.
