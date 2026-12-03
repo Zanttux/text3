@@ -1,4 +1,4 @@
-## Binary size (2026-12-01)
+## Binary size (2026-12-01, 2026-12-03)
 
 Where the bytes of the release binary go, and what the release profile does about them (#310, D39). macOS arm64 binary of main `45a251b` (46.06 MB), measured with `cargo bloat --crates` on the `profiling` build (the release build with its symbols) and the Mach-O section sizes (`size -m`); grammar sizes from each grammar crate's compiled library.
 
@@ -8,7 +8,7 @@ Where the bytes of the release binary go, and what the release profile does abou
 | Machine code | 15.6 MB | Rust and C, by crate (MiB): std 2.6, Text³'s own crates 1.9, C code (grammar lexers and scanners, Tree-sitter runtime) 1.8, egui and epaint 1.1, font shaping (harfrust, skrifa, read-fonts) 1.0, image codecs (WebP, JPEG, TIFF for clipboard images on macOS, PNG) 1.0, naga 0.9, wgpu 0.8, rustls and ring 0.5, regex 0.4, comrak 0.2, winit 0.2, the rest in about 190 smaller crates. |
 | Unwind tables | 1.8 MB | `__eh_frame`, `__gcc_except_tab`, `__unwind_info`: needed for panics to unwind (see below). |
 | egui's built-in fonts | 1.4 MB | Ubuntu Light, Hack, Noto Emoji, emoji icon font. |
-| Locales | 1.0 MB | 26 Fluent files, compiled in. |
+| Locales | 1.0 MB | 26 Fluent files, compiled in; deflated since 2026-12-03 (0.26 MB, see below). |
 | Other | 2.1 MB | Constants, strings, relocations, symbol stubs; icons 0.06 MB. |
 
 Release profiles tried, macOS arm64 binary (same commit, clean build on an Apple M5). CPU times from a headless benchmark of the hot paths on the same machine (index and filter a 200 MB log, find in 50 MB, Tree-sitter highlighting of a 450 KB Rust file, Windows-1252 decoding, egui's first frame), medians of 3 alternating runs of 7, against main:
@@ -36,9 +36,28 @@ Per platform, release binary and downloads from the Package workflow (main `45a2
 
 wgpu is built with only the backend each platform draws with (Metal, Direct3D 12, Vulkan): eframe's `wgpu` feature compiled in all four and their shader translators. On macOS the others were already left out by the target, so the binary is unchanged there. Run-time check of the fallback (2026-12-01): in the Linux VM (Xvfb) the default draws with glow and `TEXT3_RENDERER=wgpu` with "wgpu Vulkan llvmpipe" (Mesa lavapipe); in the Windows 11 ARM VM, which has no OpenGL driver, both the default (after the OpenGL failure) and `TEXT3_RENDERER=wgpu` draw with "wgpu Dx12 Microsoft Basic Render Driver" (WARP).
 
+### Second slice (2026-12-03): locales and downloads
+
+Main `11264d8`; macOS numbers from the release build on the Apple M5, the dmg and zip from `scripts/package.py --no-build` on the same binary (unsigned, default Finder layout); Linux aarch64 from the Ubuntu VM. `cargo bloat --crates` of the `profiling` build: `.text` 11.4 MiB of a 44.8 MiB file; `[Unknown]` (C: grammar lexers, Tree-sitter runtime) 2.1, std 1.4, Text³'s crates 2.0, egui 0.8, naga 0.5, image 0.4, wgpu-core 0.4, harfrust 0.4, skrifa 0.3 MiB. The largest single functions are the grammar lexers (`ts_lex`: C# 371 KiB, then 162, 162, 134, 120 KiB). Mach-O sections: `__const` 26.5 MB (parse tables, fonts, locales), `__text` 11.9 MB, unwind tables 1.27 MB.
+
+| What | main | this slice | Change |
+|---|---|---|---|
+| macOS arm64 binary | 41.17 MB | 40.43 MB | −1.8 % (−12.2 % from 46.06 MB before #323) |
+| Linux aarch64 binary | 45.61 MB | 44.88 MB | −1.6 % |
+| macOS dmg | 12.82 MB | 8.40 MB | −34 % (−42 % from 14.57 MB before #323) |
+| macOS portable zip | 11.34 MB | 11.28 MB | −0.5 % |
+
+- Locales: `crates/text3-i18n/build.rs` deflates every `locales/*/main.ftl` (miniz_oxide, already in the build for PNG); only the chosen locale and en-US are inflated, when the localizer is built. 1.0 → 0.26 MB in the binary. Building a localizer takes about 0.1 ms longer (en-US 0.06–0.12 → 0.16 ms, fi, ja, el about 0.12 → 0.21–0.25 ms; medians of 200 runs on the M5). Downloads hardly change, as they were compressed already.
+- macOS dmg: LZMA (`ULMO`, macOS 10.15 and later; Text³ needs 11) instead of zlib (`UDZO`). The parse tables compress far better with LZMA (the binary alone: zlib 11.4 MB, LZMA 7.6 MB). Mounting the image and copying Text³ to a folder takes about 1 s instead of 0.3 s on the M5, once per install.
+- Linux: the deb is built with `dpkg-deb -Zxz -z9` (Ubuntu's dpkg-deb defaults to zstd), and the portable archive is `.tar.xz` (preset 9) instead of `.tar.gz`; GNU tar unpacks it with `tar xf`. The binary alone: gzip -9 10.3 MB, zstd -3 10.0 MB, xz -9 7.1 MB.
+- Zips (macOS and Windows portable) at deflate level 9 instead of 6: about 0.6 % smaller.
+- Windows: the setup is already LZMA2 (Inno Setup's `lzma2`, maximum); the portable zip stays a zip, which Windows opens without other tools.
+- Tried and not kept: the 28 grammars' C code (lexers and scanners) at opt-level "z" instead of 3: 41.17 → 41.01 MB (−0.16 MB), too little for the risk to highlighting speed.
+
 Not done:
 - `panic = "abort"` (removes the unwind tables, about 2 MB): a panic in a background thread (syntax highlighting, find, word counts, file search) now ends only that thread; with abort it would close the editor with its unsaved edits.
 - The parse tables are half the binary and only fewer languages, or grammars loaded from files beside the binary, would shrink them; neither is a build setting. Their zero-heavy tables compress well, so downloads are about a quarter of the binary.
 - Duplicate crate versions (`cargo tree -d`: objc2 0.5/0.6, bitflags 1/2, hashbrown 0.15/0.16/0.17, windows-sys 0.52/0.59/0.61 and others) all come from egui, winit, glutin and AccessKit's own requirements; quick-xml 0.41 is a build-time macro only.
-- egui's built-in fonts (1.4 MB): the interface uses them as fallbacks, so leaving them out changes how text looks.
+- egui's built-in fonts (1.4 MB): the interface uses them as fallbacks, so leaving them out changes how text looks. Storing them deflated would save about 0.6 MB of binary but nothing in the downloads, and inflating 1.4 MB on the first frame costs a few milliseconds of start-up; as files beside the program they would be read on the first frame anyway.
+- The 20 % of #310 for the binary: after both slices the macOS binary is 12 % smaller than before #323. What is left is mostly the parse tables (24 MB of 40), which no build setting changes; only grammars outside the binary (loaded at run time, which needs native libraries per grammar or a WebAssembly runtime) or fewer languages would shrink them. The downloads, which users wait for, are 25–42 % smaller.
 - Build time: a clean release build takes about 40 s longer on the M5 (on the hosted runners, whose times vary: Windows 4.8 → 9.2 min, macOS 3.7 → 5.4 min, Linux 5.3 → 6.7 min per package job).
