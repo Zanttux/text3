@@ -20,6 +20,7 @@ import re
 import struct
 import sys
 import zipfile
+import zlib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
@@ -71,17 +72,17 @@ def check_sources():
         problems.append(f"text3.iss: SetupIconFile {icon} is not under {{#RepoRoot}}")
     if not iss_setting(iss, "UninstallDisplayIcon"):
         problems.append("text3.iss: UninstallDisplayIcon is not set")
-    paths = []
+    paths = {}  # path -> where; both files may name the same .ico
     if icon and icon.startswith("{#RepoRoot}"):
-        paths.append(("text3.iss SetupIconFile",
-                      os.path.join(ROOT, *re.split(r"[\\/]+", icon[len("{#RepoRoot}"):].strip("\\/")))))
+        path = os.path.join(ROOT, *re.split(r"[\\/]+", icon[len("{#RepoRoot}"):].strip("\\/")))
+        paths.setdefault(os.path.normpath(path), "text3.iss SetupIconFile")
     with open(RC, encoding="utf-8") as f:
         m = re.search(r'^\s*\w+\s+ICON\s+"([^"]+)"', f.read(), re.M)
     if not m:
         problems.append("text3.rc: no ICON resource")
     else:
-        paths.append(("text3.rc ICON", os.path.normpath(os.path.join(os.path.dirname(RC), m.group(1)))))
-    for where, path in paths:
+        paths.setdefault(os.path.normpath(os.path.join(os.path.dirname(RC), m.group(1))), "text3.rc ICON")
+    for path, where in paths.items():
         if not os.path.isfile(path):
             problems.append(f"{where}: {os.path.relpath(path, ROOT)} does not exist")
             continue
@@ -97,13 +98,19 @@ def pe_resources(data):
     """{(type, name): bytes} for the resources of a PE file (first language
     of each). Types are integers; names are integers or strings (Inno
     Setup's icon group is "MAINICON")."""
+    if data[:2] != b"MZ" or len(data) < 0x40:
+        raise ValueError("not a Windows executable")
     pe = struct.unpack_from("<I", data, 0x3C)[0]
-    if data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0":
+    if data[pe:pe + 4] != b"PE\0\0":
         raise ValueError("not a Windows executable")
     sections, opt_size = struct.unpack_from("<H", data, pe + 6)[0], struct.unpack_from("<H", data, pe + 20)[0]
     opt = pe + 24
     magic = struct.unpack_from("<H", data, opt)[0]
+    if magic not in (0x10B, 0x20B):  # PE32, PE32+
+        raise ValueError(f"unknown optional header magic {magic:#x}")
     dirs = opt + (96 if magic == 0x10B else 112)
+    if struct.unpack_from("<I", data, dirs - 4)[0] < 3:  # NumberOfRvaAndSizes
+        return {}  # no resource directory
     rsrc_rva, _ = struct.unpack_from("<II", data, dirs + 8 * 2)
     table = [struct.unpack_from("<IIII", data, opt + opt_size + 40 * i + 8) for i in range(sections)]
 
@@ -116,8 +123,14 @@ def pe_resources(data):
     if not rsrc_rva:
         return {}
     base = offset(rsrc_rva)
+    seen = set()
 
     def entries(off):
+        # Each directory once: a crafted file could point back to a
+        # directory and make the walk take practically forever.
+        if off in seen:
+            return
+        seen.add(off)
         named, ids = struct.unpack_from("<HH", data, base + off + 12)
         for i in range(named + ids):
             name, target = struct.unpack_from("<II", data, base + off + 16 + 8 * i)
@@ -178,7 +191,10 @@ def main(args):
     for path in args:
         try:
             problems += check_artifact(path)
-        except (OSError, ValueError, struct.error, zipfile.BadZipFile) as e:
+        # RuntimeError: encrypted zip entry; NotImplementedError: unknown
+        # compression method; zlib.error: corrupt deflate data.
+        except (OSError, ValueError, struct.error, zipfile.BadZipFile, zipfile.LargeZipFile,
+                RuntimeError, NotImplementedError, zlib.error) as e:
             problems.append(f"{os.path.basename(path)}: {e}")
     for p in problems:
         print(f"error: {p}", file=sys.stderr)
