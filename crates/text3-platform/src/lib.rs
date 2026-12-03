@@ -20,6 +20,10 @@
 //!   light as Text³ draws itself, also after system setting changes
 //!   (#341); [`repaint_caption`] repaints its caption buttons once the
 //!   window is shown; [`debug_title_bar`] reports its state to a file.
+//! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
+//!   keep the window on a connected screen (#342, #421).
+//! - Windows: [`place_window`] puts the window back at its saved place
+//!   before it is shown (#421).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -404,39 +408,198 @@ pub fn high_contrast_is_light() -> Option<bool> {
     None
 }
 
-/// The work area (the screen without the taskbar) of the monitor that
-/// holds most of `rect`, or the nearest one, as `[left, top, right,
-/// bottom]` in physical pixels of the virtual desktop (#342). Windows only.
-#[cfg(windows)]
-pub fn work_area(rect: [i32; 4]) -> Option<[i32; 4]> {
-    use windows_sys::Win32::Foundation::RECT;
-    use windows_sys::Win32::Graphics::Gdi::{
-        GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromRect,
-    };
-    let r = RECT {
-        left: rect[0],
-        top: rect[1],
-        right: rect[2],
-        bottom: rect[3],
-    };
-    // SAFETY: MonitorFromRect only reads the RECT passed by reference; with
-    // MONITOR_DEFAULTTONEAREST it returns a monitor handle, never null
-    // while a display is attached (null is checked anyway).
-    #[allow(unsafe_code)]
-    let monitor = unsafe { MonitorFromRect(&r, MONITOR_DEFAULTTONEAREST) };
-    if monitor.is_null() {
-        return None;
+/// The work area of every monitor (the screen without the taskbar, Dock
+/// or menu bar), as `[left, top, right, bottom]` in the coordinates the
+/// window library places windows in (#342, #421):
+/// - Windows: physical pixels of the virtual desktop;
+/// - macOS: points, from the top-left corner of the main display (AppKit's
+///   `NSScreen visibleFrame`, which counts from the bottom-left).
+///
+/// Empty elsewhere and when nothing can be asked. Call on the main thread.
+pub fn work_areas() -> Vec<[f64; 4]> {
+    #[cfg(windows)]
+    {
+        windows_work_areas()
     }
-    // SAFETY: zeroed is a valid MONITORINFO (integers and RECTs only).
+    #[cfg(target_os = "macos")]
+    {
+        screens::work_areas()
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        Vec::new()
+    }
+}
+
+#[cfg(windows)]
+fn windows_work_areas() -> Vec<[f64; 4]> {
+    use windows_sys::Win32::Foundation::{BOOL, LPARAM, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    };
+
+    /// # Safety
+    /// `data` must point at a live, unaliased `Vec<[f64; 4]>`: only
+    /// EnumDisplayMonitors below calls it, with the address of its `out`.
     #[allow(unsafe_code)]
-    let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
-    info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
-    // SAFETY: `monitor` came from MonitorFromRect above; GetMonitorInfoW
-    // fills the MONITORINFO whose size is in `cbSize` and keeps nothing.
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+        // SAFETY: zeroed is a valid MONITORINFO (integers and RECTs only).
+        #[allow(unsafe_code)]
+        let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
+        info.cbSize = std::mem::size_of::<MONITORINFO>() as u32;
+        // SAFETY: `monitor` is the handle EnumDisplayMonitors passes for
+        // this call; GetMonitorInfoW fills the MONITORINFO whose size is in
+        // `cbSize` and keeps nothing.
+        #[allow(unsafe_code)]
+        let ok = unsafe { GetMonitorInfoW(monitor, &mut info) };
+        let w = info.rcWork;
+        if ok != 0 && w.right > w.left && w.bottom > w.top {
+            // SAFETY: by this function's contract `data` is the address of
+            // the Vec in `windows_work_areas`, which outlives the synchronous
+            // EnumDisplayMonitors call and is not touched by anything else
+            // during it.
+            #[allow(unsafe_code)]
+            let out = unsafe { &mut *(data as *mut Vec<[f64; 4]>) };
+            out.push([w.left, w.top, w.right, w.bottom].map(f64::from));
+        }
+        1
+    }
+
+    let mut out: Vec<[f64; 4]> = Vec::new();
+    // SAFETY: a null HDC and clip rectangle enumerate every monitor of the
+    // virtual desktop. `each` is called synchronously, before
+    // EnumDisplayMonitors returns, with `data` = the address of `out`,
+    // which lives until then and is only used through that pointer.
     #[allow(unsafe_code)]
-    let ok = unsafe { GetMonitorInfoW(monitor, &mut info) };
-    let w = info.rcWork;
-    (ok != 0 && w.right > w.left && w.bottom > w.top).then_some([w.left, w.top, w.right, w.bottom])
+    unsafe {
+        EnumDisplayMonitors(
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            Some(each),
+            (&raw mut out) as LPARAM,
+        );
+    }
+    out
+}
+
+/// Windows: move the window, still hidden, so its frame's top-left corner
+/// is at `pos` (physical pixels of the virtual desktop) and, with
+/// `maximized`, maximize it there without showing it (#421). Places are
+/// kept in pixels because egui's points depend on the scale of the monitor
+/// the window is on: a window created on a 100 % monitor would put a place
+/// saved on a 150 % one too far left and up. Moving onto a monitor with
+/// another scale lets Windows rescale the window (`WM_DPICHANGED`), so its
+/// size in points stays. The size is left as it is; a maximized window
+/// returns to this frame when un-maximized. Returns false when the window
+/// could not be moved. Call before the window is first shown.
+#[cfg(windows)]
+pub fn place_window(hwnd: isize, pos: [i32; 2], maximized: bool) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SW_HIDE, SW_MAXIMIZE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    };
+    let hwnd = hwnd as HWND;
+    // SAFETY: SetWindowPos only moves the window `hwnd` (a handle from the
+    // window library; an invalid one makes the call fail). Without
+    // SWP_SHOWWINDOW a hidden window stays hidden.
+    #[allow(unsafe_code)]
+    let moved = unsafe {
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            pos[0],
+            pos[1],
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } != 0;
+    if !moved || !maximized {
+        return moved;
+    }
+    let cloak = |on: bool| {
+        let value = i32::from(on);
+        // SAFETY: DWMWA_CLOAK takes a BOOL; `value` lives for the call,
+        // whose size argument matches it.
+        #[allow(unsafe_code)]
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK as u32,
+                (&raw const value).cast(),
+                std::mem::size_of::<i32>() as u32,
+            )
+        }
+    };
+    // Maximizing shows the window: cloaked, the brief show is never drawn
+    // (as egui does for a window made maximized). It is hidden again until
+    // eframe shows it with its first frame; the window library records the
+    // maximized state from the resize.
+    let cloaked = cloak(true) >= 0;
+    // SAFETY: ShowWindow only changes the show state of `hwnd`.
+    #[allow(unsafe_code)]
+    unsafe {
+        ShowWindow(hwnd, SW_MAXIMIZE);
+        ShowWindow(hwnd, SW_HIDE);
+    }
+    if cloaked {
+        cloak(false);
+    }
+    true
+}
+
+#[cfg(target_os = "macos")]
+mod screens {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::{NSArray, NSRect};
+
+    pub(super) fn work_areas() -> Vec<[f64; 4]> {
+        // AppKit is loaded by the window library; NSScreen needs the main
+        // thread.
+        if objc2::MainThreadMarker::new().is_none() {
+            return Vec::new();
+        }
+        let Some(cls) = AnyClass::get(c"NSScreen") else {
+            return Vec::new();
+        };
+        // SAFETY: `+[NSScreen screens]` returns an NSArray of NSScreen (empty
+        // without displays), called on the main thread (checked above).
+        #[allow(unsafe_code)]
+        let screens: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![cls, screens] };
+        let Some(screens) = screens else {
+            return Vec::new();
+        };
+        let mut frames = Vec::with_capacity(screens.count());
+        for screen in screens.iter() {
+            // SAFETY: `frame` and `visibleFrame` are NSRect properties of
+            // NSScreen.
+            #[allow(unsafe_code)]
+            let (frame, visible): (NSRect, NSRect) = unsafe {
+                (
+                    msg_send![&*screen, frame],
+                    msg_send![&*screen, visibleFrame],
+                )
+            };
+            frames.push((frame, visible));
+        }
+        // Screen coordinates count up from the bottom of the first screen
+        // (the one with the menu bar); the window library counts down from
+        // its top.
+        let Some(top) = frames.first().map(|(f, _)| f.origin.y + f.size.height) else {
+            return Vec::new();
+        };
+        frames
+            .into_iter()
+            .map(|(_, v)| {
+                let (x, y, w, h) = (v.origin.x, v.origin.y, v.size.width, v.size.height);
+                [x, top - (y + h), x + w, top - y]
+            })
+            .filter(|[l, t, r, b]| r > l && b > t)
+            .collect()
+    }
 }
 
 #[cfg(windows)]
