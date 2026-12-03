@@ -49,7 +49,7 @@ are cross-platform verification and release readiness.
   with the view swinging 955–1537) and
   `minimap_drag_is_stable_while_the_strip_scrolls` (fixed point,
   monotonic).
-Mac App Store upload of 0.2.3 rejected (ITMS-90334); fixed for the next tag (#400).
+- #400 (2026-12-03): Mac App Store upload of 0.2.3 rejected (ITMS-90334); fixed for the next tag (#400).
 - #371 (2026-12-02): macOS CI find-50mb find_ms failed four jobs at
   651–1167 ms (budget 450) with no code change. In 105 macOS workloads
   jobs of 2026-12-01/02 (315 runs) find_ms is bimodal: 294 runs median

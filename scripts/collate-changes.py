@@ -51,7 +51,7 @@ def main():
         # Search from the blank line before i: with an empty Unreleased
         # section the next version heading starts right at i (#400 release).
         end = log.find("\n## [", i - 1)
-        unreleased = log[i : max(end, i)]
+        unreleased = log[i:end] if end != -1 else log[i:]
         heading = f"### {section}\n"
         if heading in unreleased:
             j = i + unreleased.index(heading) + len(heading)
