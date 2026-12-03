@@ -45,6 +45,9 @@ struct UiFonts {
 /// See [`apply_editor_font`].
 const CJK_Y_OFFSET: f32 = 0.2;
 
+/// Counts font installs, so cached text sizes know the fonts changed.
+static FONTS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 /// Install the fonts: the system interface font first for proportional
 /// text, `face` first for monospace (`None`: the built-in one), the CJK
 /// font after each, and egui's built-in fonts as fallbacks.
@@ -86,6 +89,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     ctx.set_fonts(fonts);
+    FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// Sections of the Settings window.
@@ -106,6 +110,8 @@ mod default_apps;
 mod frame_bench;
 mod goto_anything;
 mod pacing;
+#[cfg(test)]
+mod preview_bench;
 mod spelling;
 
 /// Markdown outline (level, title, line) for a tab at a revision.
@@ -279,10 +285,11 @@ const DIVIDER_HIT: f32 = 6.0;
 const MIN_PANE_PX: f32 = 120.0;
 
 /// Largest Markdown document that opens with the preview beside the
-/// source (#364). The preview lays out every block each frame, about 4 ms
-/// at 64 KiB on an M-class Mac and ten times that at 1 MiB, which would
-/// slow opening and typing; larger files open as the source, and the
-/// preview is a menu choice away (up to `preview::MAX_PREVIEW_BYTES`).
+/// source (#364); larger files open as the source, and the preview is a
+/// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
+/// out only the blocks in view (#387), but it parses the whole document
+/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
+/// Mac.
 const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
@@ -524,6 +531,8 @@ pub struct Shell {
     md_cache: HashMap<TabId, (Revision, std::sync::Arc<Vec<text3_markdown::Block>>)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
+    /// Block heights of the preview, per tab and pane (#387).
+    md_layout: HashMap<(TabId, usize), preview::Layout>,
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
@@ -921,6 +930,7 @@ impl Shell {
             md_pane_width: None,
             md_cache: HashMap::new(),
             md_synced: HashMap::new(),
+            md_layout: HashMap::new(),
             md_anchor: HashMap::new(),
             images: Default::default(),
             applied_theme: None,
@@ -1509,6 +1519,7 @@ impl Shell {
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
+                    self.md_layout.retain(|(t, _), _| *t != id);
                     self.md_anchor.remove(&id);
                     self.structured.remove(&id);
                     self.structured_cache.remove(&id);
@@ -5584,6 +5595,7 @@ impl Shell {
         {
             self.pane_views.retain(|(s, _), _| *s != closed.slot);
             self.md_synced.retain(|(_, s), _| *s != closed.slot);
+            self.md_layout.retain(|(_, s), _| *s != closed.slot);
         }
         self.activate_focused_pane();
         if self.split.as_ref().is_some_and(|s| !s.is_split()) {
@@ -6060,6 +6072,7 @@ impl Shell {
             untranslated: &untranslated,
             format: &format,
             image: &image,
+            generation: self.md_generation(),
         };
         // Focusable as a whole (Tab, F6), so a preview-only pane has a
         // keyboard stop; links inside follow it.
@@ -6073,47 +6086,55 @@ impl Shell {
                 .fill(p.canvas)
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
-                    let _scrolled = egui::ScrollArea::vertical()
+                    let layout = self.md_layout.entry((id, pane)).or_default();
+                    let mut area = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
-                        .auto_shrink(false)
-                        .show(ui, |ui| {
-                            ui.set_max_width(760.0_f32.min(ui.available_width()));
-                            // Page keys with the preview or a link in it
-                            // focused (#216), judged by last frame's
-                            // content rectangle. The caret does not move,
-                            // so the caret sync leaves the new position.
-                            let content_id = preview_focus_id(id, pane).with("content");
-                            let content: Option<egui::Rect> =
-                                ui.ctx().data(|d| d.get_temp(content_id));
-                            let layer = ui.layer_id();
-                            let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
-                                f == preview_focus_id(id, pane)
-                                    || ui.ctx().read_response(f).is_some_and(|r| {
-                                        r.layer_id == layer
-                                            && content.is_some_and(|c| c.contains(r.rect.center()))
-                                    })
-                            });
-                            if focus_in
-                                && let Some(n) = crate::pagekeys::take_where(ui, |n| {
-                                    use crate::pagekeys::Nav;
-                                    matches!(n, Nav::PageUp | Nav::PageDown)
-                                        || n.document_edge().is_some()
+                        .auto_shrink(false);
+                    if let Some(y) = layout.take_scroll() {
+                        area = area.vertical_scroll_offset(y);
+                    }
+                    let _scrolled = area.show_viewport(ui, |ui, viewport| {
+                        ui.set_max_width(760.0_f32.min(ui.available_width()));
+                        // Page keys with the preview or a link in it
+                        // focused (#216), judged by last frame's
+                        // content rectangle. The caret does not move,
+                        // so the caret sync leaves the new position.
+                        let content_id = preview_focus_id(id, pane).with("content");
+                        let content: Option<egui::Rect> = ui.ctx().data(|d| d.get_temp(content_id));
+                        let layer = ui.layer_id();
+                        let focus_in = ui.ctx().memory(|m| m.focused()).is_some_and(|f| {
+                            f == preview_focus_id(id, pane)
+                                || ui.ctx().read_response(f).is_some_and(|r| {
+                                    r.layer_id == layer
+                                        && content.is_some_and(|c| c.contains(r.rect.center()))
                                 })
-                            {
-                                let line_h = ui.text_style_height(&egui::TextStyle::Body);
-                                crate::pagekeys::scroll(ui, n, line_h);
-                            }
-                            event = preview::show(
-                                ui,
-                                &blocks,
-                                &style,
-                                caret_line,
-                                scroll,
-                                anchor.as_deref(),
-                            );
-                            let rect = ui.min_rect();
-                            ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                         });
+                        let mut to_end = false;
+                        if focus_in
+                            && let Some(n) = crate::pagekeys::take_where(ui, |n| {
+                                use crate::pagekeys::Nav;
+                                matches!(n, Nav::PageUp | Nav::PageDown)
+                                    || n.document_edge().is_some()
+                            })
+                        {
+                            let line_h = ui.text_style_height(&egui::TextStyle::Body);
+                            crate::pagekeys::scroll(ui, n, line_h);
+                            to_end = n.document_edge() == Some(true);
+                        }
+                        event = preview::show(
+                            ui,
+                            &blocks,
+                            layout,
+                            viewport,
+                            &style,
+                            caret_line,
+                            scroll,
+                            anchor.as_deref(),
+                            to_end,
+                        );
+                        let rect = ui.min_rect();
+                        ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
+                    });
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
                         let key = preview_focus_id(id, pane).with("offset");
@@ -6127,9 +6148,29 @@ impl Shell {
         }
         match event {
             Some(preview::Event::LinkClicked(url)) => self.follow_link(&url),
-            Some(preview::Event::AllowImages(dir)) => self.allowed_image_dirs.push(dir),
+            Some(preview::Event::AllowImages(dir)) => self.allow_images(dir),
             None => {}
         }
+    }
+
+    /// What else sizes preview blocks: the interface language and the
+    /// installed fonts (#387).
+    fn md_generation(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        self.l10n.locale().hash(&mut h);
+        FONTS_GENERATION
+            .load(std::sync::atomic::Ordering::Relaxed)
+            .hash(&mut h);
+        h.finish()
+    }
+
+    /// Show the preview's images from `dir` (for this session).
+    fn allow_images(&mut self, dir: std::path::PathBuf) {
+        self.allowed_image_dirs.push(dir);
+        self.md_layout
+            .values_mut()
+            .for_each(preview::Layout::forget_images);
     }
 
     /// Act on a link clicked in the preview. Web links need confirmation;
@@ -9755,11 +9796,23 @@ mod page_key_tests {
         time: &mut f64,
         events: Vec<Event>,
     ) -> egui::accesskit::TreeUpdate {
+        preview_frame_sized(shell, ctx, time, events, 800.0).0
+    }
+
+    /// A preview frame in a window `width` pt wide; also whether egui
+    /// asked for the next frame right away.
+    fn preview_frame_sized(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<Event>,
+        width: f32,
+    ) -> (egui::accesskit::TreeUpdate, bool) {
         *time += 0.05;
         let input = egui::RawInput {
             screen_rect: Some(egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
-                egui::vec2(800.0, 400.0),
+                egui::vec2(width, 400.0),
             )),
             time: Some(*time),
             events,
@@ -9772,7 +9825,11 @@ mod page_key_tests {
             });
         });
         out.textures_delta.clear();
-        out.platform_output.accesskit_update.unwrap()
+        let again = out
+            .viewport_output
+            .values()
+            .any(|v| v.repaint_delay.is_zero());
+        (out.platform_output.accesskit_update.unwrap(), again)
     }
 
     /// Page keys scroll the focused preview and the caret sync does not
@@ -9838,6 +9895,652 @@ mod page_key_tests {
             content_top(&ctx, id)
         };
         assert_eq!(top, start);
+    }
+
+    /// A focused link keeps focus when Page Down scrolls it out of view,
+    /// although the preview lays out only the blocks in view (#387), so
+    /// paging goes on.
+    #[test]
+    fn focused_preview_link_keeps_focus_out_of_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let mut text = String::from("[A link](https://example.org/)\n\n");
+        text.extend((1..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        shell.editor_mut().replace_range(0..0, &text);
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        // The link is the preview's only focusable widget.
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0), "Tab moved to the link");
+        let mut tops = vec![content_top(&ctx, id)];
+        for _ in 0..3 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::PageDown, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            tops.push(content_top(&ctx, id));
+            assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        }
+        for w in tops.windows(2) {
+            assert!(w[0] - w[1] > 200.0, "pages moved {tops:?}");
+        }
+    }
+
+    /// Ctrl/Cmd+End before the blocks below the view were measured still
+    /// goes to the very end (#387): the rest is measured at once.
+    #[test]
+    fn preview_end_key_reaches_the_end_before_everything_is_measured() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, &uneven_markdown());
+        shell.editor_mut().set_selection(0, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let end = |shell: &mut Shell, time: &mut f64| {
+            preview_frame(shell, &ctx, time, vec![key(Key::End, Modifiers::COMMAND)]);
+            let update = preview_frame(shell, &ctx, time, Vec::new());
+            // The lowest text drawn reaches the bottom of the 400 pt
+            // window: the view is not past the content.
+            let bottom = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+                .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
+                .fold(f64::MIN, f64::max);
+            assert!(bottom > 300.0, "text ends at {bottom}");
+            content_top(&ctx, id)
+        };
+        let early = end(&mut shell, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        let settled = end(&mut shell, &mut time);
+        assert_eq!(early, settled, "Cmd+End stopped short");
+    }
+
+    fn shell_with(text: &str) -> Shell {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.editor_mut().replace_range(0..0, text);
+        shell.editor_mut().set_selection(0, 0);
+        shell
+    }
+
+    fn heading_line(text: &str, k: usize) -> usize {
+        let want = format!("## Heading {k}");
+        text.lines().position(|l| l == want).unwrap()
+    }
+
+    /// A new width (window resize, divider drag) keeps the heading at the
+    /// top of the view in place while the blocks above it are measured
+    /// again a few at a time (#387).
+    #[test]
+    fn new_width_keeps_the_top_heading_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        shell.editor_mut().go_to(heading_line(&text, 150), 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut update = None;
+        for _ in 0..30 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let y = heading_y(&update.unwrap(), 150).expect("heading 150 drawn");
+        for width in [700.0, 700.0, 640.0, 640.0, 640.0] {
+            for _ in 0..4 {
+                let (update, _) =
+                    preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), width);
+                let now = heading_y(&update, 150).expect("heading 150 drawn");
+                assert!((now - y).abs() < 0.5, "moved from {y} to {now} at {width}");
+            }
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
+    }
+
+    /// Dragging to the end before everything is measured (no key, so the
+    /// view is found at the end) ends at the real end too.
+    #[test]
+    fn view_at_the_end_stays_at_the_end_while_measuring() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let wheel = || {
+            vec![
+                Event::PointerMoved(egui::pos2(400.0, 200.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -1.0e7),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ]
+        };
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        // Wheeled far down: the view lands on the estimated end.
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, wheel());
+        }
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let early = content_top(&ctx, id);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        preview_frame(&mut shell, &ctx, &mut time, wheel());
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
+    }
+
+    /// Once every block is measured the preview stops asking for frames.
+    #[test]
+    fn preview_stops_repainting_once_measured() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let mut frames = 0;
+        while !shell.md_layout.get(&(id, 0)).is_some_and(|l| l.measured()) {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            frames += 1;
+            assert!(frames < 5000, "never measured");
+        }
+        // egui itself may ask for a frame or two more after a change.
+        let quiet =
+            (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
+        assert!(quiet, "still repainting");
+        for _ in 0..3 {
+            let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            assert!(!again, "repainting again");
+        }
+    }
+
+    /// Tab and Shift+Tab reach links above and below the view, which are
+    /// not laid out with the view, and scroll to them (#387).
+    #[test]
+    fn tab_reaches_links_out_of_view() {
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((1..=100).map(|n| format!("Paragraph {n:03}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((101..=200).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let tab = |shell: &mut Shell, time: &mut f64, shift: bool| {
+            let m = if shift {
+                Modifiers::SHIFT
+            } else {
+                Modifiers::NONE
+            };
+            preview_frame(shell, &ctx, time, vec![key(Key::Tab, m)]);
+            for _ in 0..10 {
+                preview_frame(shell, &ctx, time, Vec::new());
+            }
+            (ctx.memory(|m| m.focused()), content_top(&ctx, id))
+        };
+        let (first, top) = tab(&mut shell, &mut time, false);
+        assert!(first.is_some_and(|f| f != preview_focus_id(id, 0)));
+        let (far, down) = tab(&mut shell, &mut time, false);
+        assert!(
+            far.is_some() && far != first,
+            "Tab did not reach the far link"
+        );
+        assert!(top - down > 1000.0, "not scrolled to it: {top} -> {down}");
+        let (back, up) = tab(&mut shell, &mut time, true);
+        assert_eq!(back, first, "Shift+Tab did not reach the first link");
+        assert!(up > down + 1000.0, "not scrolled back: {down} -> {up}");
+    }
+
+    /// A link reached by Tab past paragraphs whose heights are far from
+    /// any estimate (long, wrapping, never measured) ends up in view.
+    #[test]
+    fn tab_to_a_far_link_past_unmeasured_paragraphs_shows_it() {
+        let long = "word ".repeat(300);
+        let mut text = String::from("[First](https://example.org/1)\n\n");
+        text.extend((0..150).map(|n| format!("Paragraph {n} {long}\n\n")));
+        text.push_str("[Far](https://example.org/2)\n\n");
+        text.extend((0..20).map(|n| format!("After {n}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..2 {
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::Tab, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let far = ctx.memory(|m| m.focused()).expect("focus");
+        let rect = ctx.read_response(far).expect("far link drawn").rect;
+        assert!(
+            rect.top() >= 0.0 && rect.bottom() <= 400.0,
+            "far link at {rect:?}, outside the 400 pt window"
+        );
+    }
+
+    /// A focused block out of view below is read in its place: after the
+    /// text before it and before the text after it.
+    #[test]
+    fn focused_block_below_the_view_keeps_reading_order() {
+        let mut text: String = (1..=60).map(|n| format!("Paragraph {n:03}\n\n")).collect();
+        text.push_str("[Middle](https://example.org/)\n\n");
+        text.extend((61..=120).map(|n| format!("Paragraph {n:03}\n\n")));
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        // Show the link (caret on its line), focus it, back to the top.
+        let line = text
+            .lines()
+            .position(|l| l.starts_with("[Middle]"))
+            .unwrap();
+        shell.editor_mut().go_to(line, 0);
+        for _ in 0..20 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Tab, Modifiers::NONE)],
+        );
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let link = ctx.memory(|m| m.focused()).expect("focus");
+        assert_ne!(link, preview_focus_id(id, 0));
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::Home, Modifiers::COMMAND)],
+        );
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_eq!(ctx.memory(|m| m.focused()), Some(link), "focus lost");
+        assert!(content_top(&ctx, id) > -1.0, "not back at the top");
+        let order = tree_order(&update);
+        let at = |id: egui::accesskit::NodeId| order.iter().position(|&o| o == id).unwrap();
+        let text_node = |want: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(want) || n.value() == Some(want))
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no node {want}"))
+        };
+        let (before, after) = (text_node("Paragraph 060"), text_node("Paragraph 061"));
+        let focus = link.accesskit_id();
+        assert!(
+            at(before) < at(focus) && at(focus) < at(after),
+            "out of reading order"
+        );
+    }
+
+    /// Node ids of an accessibility tree, depth first.
+    fn tree_order(update: &egui::accesskit::TreeUpdate) -> Vec<egui::accesskit::NodeId> {
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        order
+    }
+
+    /// Opens `text` as docs/a.md in a fresh shell under `dir`, caret on
+    /// the line of `## Heading {k}`, and draws the preview until settled.
+    fn deep_preview(dir: &Path, text: &str, k: usize) -> (Shell, egui::Context, f64) {
+        let docs = dir.join("docs");
+        std::fs::create_dir_all(&docs).unwrap();
+        let md = docs.join("a.md");
+        std::fs::write(&md, text).unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        shell.open(&md);
+        let want = format!("## Heading {k}");
+        let line = text.lines().position(|l| l == want).unwrap();
+        shell.editor_mut().go_to(line, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        (shell, ctx, time)
+    }
+
+    /// Index of the first block of the preview matching `f`.
+    fn block_index(shell: &Shell, f: impl Fn(&text3_markdown::Block) -> bool) -> usize {
+        let id = shell.ws.active().id;
+        shell.md_cache[&id].1.iter().position(f).unwrap()
+    }
+
+    /// An image block above the view, measured while it showed the "allow"
+    /// note, is measured again once its folder is allowed and the image is
+    /// in, so scrolling up to it does not push the text down (#387).
+    #[test]
+    fn image_blocks_out_of_view_are_measured_again_when_allowed() {
+        let dir = tempfile::tempdir().unwrap();
+        let pics = dir.path().join("pics");
+        std::fs::create_dir_all(&pics).unwrap();
+        image::RgbaImage::new(40, 300)
+            .save(pics.join("tall.png"))
+            .unwrap();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n![tall](../pics/tall.png)\n\n{}\n\n",
+                    "word ".repeat(200)
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let pic = block_index(&shell, |b| {
+            matches!(&b.kind, text3_markdown::BlockKind::Paragraph(i)
+                if matches!(i.first(), Some(text3_markdown::Inline::Image { .. })))
+        });
+        let height = |s: &Shell| s.md_layout[&(id, 0)].height(pic).unwrap();
+        assert!(height(&shell) < 100.0, "note measured {}", height(&shell));
+        // The folder the "allow" note offers: the image's, canonical.
+        shell.allow_images(pics.canonicalize().unwrap());
+        // The block is measured again, which starts loading the image.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        shell.images.borrow_mut().wait(&ctx);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(
+            height(&shell) >= 300.0,
+            "image block still {} pt",
+            height(&shell)
+        );
+    }
+
+    /// A table measured out of view has the height it is drawn with, so
+    /// scrolling up past it does not move the text below (#387).
+    #[test]
+    fn tables_out_of_view_are_measured_as_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let rows: String = (0..10)
+            .map(|r| format!("| c | row {r} another fairly long centred cell text |\n"))
+            .collect();
+        let text: String = (0..60)
+            .map(|k| {
+                format!(
+                    "## Heading {k}\n\n| Name | Description |\n|---|:---:|\n\
+                     | a | a rather long sentence that is in this cell {k} |\n| b | short |\n{rows}\n"
+                )
+            })
+            .collect();
+        let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
+        let id = shell.ws.active().id;
+        let table = block_index(&shell, |b| {
+            matches!(b.kind, text3_markdown::BlockKind::Table { .. })
+        });
+        let measured = shell.md_layout[&(id, 0)].height(table).unwrap();
+        // Back to the top: the table is drawn, which records its height.
+        shell.editor_mut().go_to(0, 0);
+        for _ in 0..10 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let drawn = shell.md_layout[&(id, 0)].height(table).unwrap();
+        assert!(
+            (measured - drawn).abs() < 0.01,
+            "measured {measured}, drawn {drawn}"
+        );
+    }
+
+    /// Sections whose heights are far from any estimate: one-line
+    /// paragraphs that wrap many times and code blocks of up to 24 lines.
+    fn uneven_markdown() -> String {
+        let mut s = String::new();
+        for k in 0..300 {
+            s.push_str(&format!("## Heading {k}\n\n"));
+            s.push_str(&"word ".repeat(20 + (k * 37) % 400));
+            s.push_str("\n\n");
+            if k % 3 == 0 {
+                s.push_str("```\n");
+                for l in 0..k % 25 {
+                    s.push_str(&format!("line {l}\n"));
+                }
+                s.push_str("```\n\n");
+            }
+        }
+        s
+    }
+
+    /// Where heading `k` is drawn, if it is.
+    fn heading_y(update: &egui::accesskit::TreeUpdate, k: usize) -> Option<f64> {
+        let want = format!("Heading {k}");
+        let (_, node) = update.nodes.iter().find(|(_, n)| {
+            n.role() == egui::accesskit::Role::Label && n.value() == Some(want.as_str())
+        })?;
+        Some(node.bounds()?.y0)
+    }
+
+    /// Heading `k` is the first thing in the preview's view: where the
+    /// first heading is with the preview at its top (`top`, give or take
+    /// the item spacing a scroll to the heading leaves above it), and the
+    /// heading before it is not in view.
+    fn assert_heading_on_top(update: &egui::accesskit::TreeUpdate, k: usize, top: f64) {
+        let y = heading_y(update, k).unwrap_or_else(|| panic!("Heading {k} not drawn"));
+        assert!(
+            (top..top + 8.0).contains(&y),
+            "Heading {k} at {y}, top {top}"
+        );
+        if let Some(prev) = heading_y(update, k - 1) {
+            assert!(prev < top, "Heading {} is in view at {prev}", k - 1);
+        }
+    }
+
+    /// A screen reader reads the whole preview in document order with only
+    /// heading `shown` laid out among headings 0, `shown` and 299: far
+    /// blocks have plain-text nodes (#387).
+    fn assert_text_in_document_order(update: &egui::accesskit::TreeUpdate, shown: usize) {
+        use egui::accesskit::Role;
+        let find = |role: Role, k: usize| {
+            let want = format!("Heading {k}");
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == role
+                        && (n.label() == Some(want.as_str()) || n.value() == Some(want.as_str()))
+                })
+                .map(|(id, _)| *id)
+                .unwrap_or_else(|| panic!("no {role:?} node for Heading {k}"))
+        };
+        let (above, here, below) = (
+            find(Role::Heading, 0),
+            find(Role::Label, shown),
+            find(Role::Heading, 299),
+        );
+        let words = update.nodes.iter().any(|(_, n)| {
+            n.role() == Role::Paragraph && n.label().is_some_and(|l| l.starts_with("word word"))
+        });
+        assert!(words, "no paragraph text out of view");
+        // Depth-first order of the tree.
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut order = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            order.push(id);
+            if let Some(n) = nodes.get(&id) {
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        let at = |id| order.iter().position(|&o| o == id).unwrap();
+        assert!(
+            at(above) < at(here) && at(here) < at(below),
+            "out of document order"
+        );
+    }
+
+    /// The caret sync (as after an outline jump) and heading links put
+    /// their block at the top of the view although the preview lays out
+    /// only the blocks in view and the blocks above it were never drawn
+    /// (#387); once measured, a frame lays out only a screenful.
+    #[test]
+    fn preview_scrolls_to_far_blocks_laying_out_only_the_view() {
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        );
+        let text = uneven_markdown();
+        shell.editor_mut().replace_range(0..0, &text);
+        let line = |k: usize| {
+            let want = format!("## Heading {k}");
+            text.lines().position(|l| l == want).unwrap()
+        };
+        // As an outline jump does: the caret to the heading's line, here
+        // before the preview was ever drawn.
+        shell.editor_mut().go_to(line(200), 0);
+        let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
+            let mut update = preview_frame(shell, ctx, time, Vec::new());
+            for _ in 0..20 {
+                update = preview_frame(shell, ctx, time, Vec::new());
+            }
+            update
+        };
+        // Where the top of the view is: the first heading in a preview
+        // that has not scrolled.
+        let top = {
+            let mut fresh = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            fresh.editor_mut().replace_range(0..0, &text);
+            fresh.editor_mut().set_selection(0, 0);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            heading_y(&settle(&mut fresh, &ctx, &mut 0.0), 0).unwrap()
+        };
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let update = settle(&mut shell, &ctx, &mut time);
+        assert_heading_on_top(&update, 200, top);
+        assert_text_in_document_order(&update, 200);
+
+        // Every block gets measured a few at a time; then a frame lays
+        // out only the blocks in view.
+        let blocks = shell.md_cache[&id].1.len();
+        assert!(blocks > 500, "{blocks} blocks");
+        let few = (0..2000).any(|_| {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            shell.md_layout[&(id, 0)].laid_out < 20
+        });
+        assert!(
+            few,
+            "{} blocks laid out",
+            shell.md_layout[&(id, 0)].laid_out
+        );
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 200, top);
+
+        shell.editor_mut().go_to(line(50), 0);
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 50, top);
+        shell.md_anchor.insert(id, "heading-250".to_owned());
+        assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
     }
 
     /// The row area is a named keyboard stop for screen readers.
