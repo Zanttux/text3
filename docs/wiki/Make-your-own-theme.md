@@ -64,7 +64,7 @@ that folder.
 | `muted` | Line numbers, hints and secondary text, and operators and punctuation in code. |
 | `accent` | Links, and the selection (drawn as a see-through tint of this colour). |
 | `border` | Separators, panel edges and window edges. |
-| `control` | The edges of buttons, text fields and other controls. Without it, Text³ takes your `border` and moves it toward `text` just far enough for 3:1 contrast on `canvas` and `surface`. |
+| `control` | The edges of buttons, text fields and other controls. Without it, Text³ moves `border` (yours or the base theme's) toward `text` just far enough for 3:1 on `canvas` and `surface`, or uses `text` if even that is too faint; a file that sets none of these keeps the base theme's edges. |
 | `error` | Error messages. |
 | `warning` | Warnings, such as errors in theme files. |
 | `keyword` | Keywords such as `if`, `fn` or `class`. |
