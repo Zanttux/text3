@@ -356,69 +356,101 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
-## macOS key to screen in the window: three Metal drawables (2026-12-03, #492)
-Where the time between a key and the screen goes after Text³'s own frame
-(about 0.4 ms headless, #311), and what the number of Metal drawables
-does to it. Apple M5, macOS 27.2.1, release builds, wgpu Metal,
-`AutoNoVsync`. Load average 3–9 during the runs (other agents building).
+## macOS key to screen in the window (2026-12-03/04, #492, D44)
+Where the time between an input and the screen goes after Text³'s own
+frame (about 0.4 ms headless, #311), and two ways to cut it: a third
+Metal drawable, or holding egui's frame after the input. Apple M5, macOS
+27.2.1, release builds, wgpu Metal, `AutoNoVsync`. Load average 2.7–12
+(other agents building); reported per run in the raw data.
 
-Method (no synthetic system input, no screen capture): a throwaway build
-of main b147e47 with a patched wgpu-hal writes, for each present, the
-drawable's `presentedTime` (the time it reached the display, from
-`-[MTLDrawable addPresentedHandler:]`) and the command buffer's GPU
-times; `scripts/bench/workloads.py --quick --only pagedown-10mb` drives
-50 Page Downs with 300 ms between keys (a person pressing keys, display
-idle in between) or 33 ms (key repeat). *Key to screen* is from the frame
-start that takes the key to the first drawable presented after it that
-reached the screen. It leaves out the system's own event delivery (about
-3.4 ms in the owner's trace in #311), so it is lower than the editor
-comparison's numbers. The window was placed on each display; the two
-settings were alternated run by run in the same binary
-(`desired_maximum_frame_latency` 1 = two drawables, main; 2 = three
-drawables, CAMetalLayer's own default, this change).
+**Method** (no synthetic system input, no screen capture): a traced build
+of main b147e47 (`docs/performance/present-latency-492.patch`, not
+shipped) logs each drawable's `presentedTime` (when it reached the
+display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+`scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
+the input through the window's own code, one input every 300 ms (keys
+pressed by a person, display idle in between), every 33 ms (key repeat)
+or every frame (the scroll and type workloads). *Input to screen*: from
+the frame start that takes the input to the first drawable presented at
+or after it that reached the screen; the first 5 inputs are skipped. It
+leaves out the system's event delivery (about 3.4 ms in #311), so it is
+lower than the editor comparison. One binary; the variant was switched
+per run with environment variables and the variants alternated run by
+run; the window was placed on each display (`TEXT3X_POS`):
+- *main*: one queued frame (two drawables); egui's frame after an input
+  frame is held to 8.33 ms after it (`shell/pacing.rs`, #300).
+- *3 drawables*: `TEXT3X_LATENCY=2` (`desired_maximum_frame_latency` 2).
+- *hold* (shipped): two drawables; the frame after an input frame waits
+  until 17 ms after it started (`TEXT3X_FOLLOW_MS=17`; shipped as
+  `AFTER_INPUT`, 16.67 ms, macOS only).
 
-| Display, keys 300 ms apart | 2 drawables (main), median / p95 per run | 3 drawables, median / p95 per run |
-|---|---|---|
-| LG 4K external, 60 Hz, 5 runs | 60.4 / 68.5, 61.6 / 68.4, 57.9 / 67.7, 58.2 / 69.7, 58.0 / 66.7 ms | 42.8 / 51.6, 40.4 / 51.6, 41.3 / 51.0, 35.9 / 50.3, 26.7 / 47.2 ms |
-| Built-in ProMotion, up to 120 Hz, 5 runs | 3.9 / 7.9, 3.8 / 8.3, 4.9 / 12.1, 3.6 / 12.0, 3.8 / 9.3 ms | 3.3 / 15.1, 3.2 / 10.0, 3.1 / 7.0, 3.2 / 8.8, 3.1 / 11.8 ms |
+**What happens on main:** after every input egui draws one more frame
+(any input asks for an immediate repaint). Presented 8–10 ms after the
+input's frame, it replaced that frame before the window server had shown
+it: on the 60 Hz display the input's own frame never reached the screen
+for 17–37 of 45 inputs per run, and the change showed a refresh or more
+later. With two drawables `nextDrawable` also waited for the window
+server, up to 20 ms (with three, at most 4 ms in these runs).
 
-Why: with two drawables one is on screen and the other is often still
-held by the window server, so the next frame waits in `nextDrawable`
-(up to 20 ms; never with three). After every key egui draws one more
-frame (any input asks for an immediate repaint); with two drawables that
-frame waited for the key's frame to be taken, then replaced it before it
-was shown, a refresh or more later (60 Hz display: the key's own frame
-reached the screen for only 11–20 of 50 keys per run; with three
-drawables for 20–31).
+Median input to screen per run, ms (p95: median over runs):
 
-Key repeat (33 ms apart), median per run: LG 60 Hz 8.7, 49.4, 13.3,
-58.3, 58.3, 60.6 ms (main) against 37.5, 41.2, 40.7, 58.2, 65.3, 46.2 ms
-(three drawables), bimodal on both, no clear difference; built-in 3.4,
-3.5, 3.4 against 3.4, 3.3, 3.0 ms.
+| Display, input | main | 3 drawables | hold (shipped) |
+|---|---|---|---|
+| LG 4K, 60 Hz, keys 300 ms apart, round 2 (5 runs each) | 42.7, 41.6, 39.7, 42.8, 41.8 (p95 66.0) | 34.6, 39.5, 37.8, 38.2, 41.6 (p95 49.3) | 30.4, 40.0, 27.5, 41.5, 33.2 (p95 49.3) |
+| … input frame not shown, of 45 | 17–23 | 16–21 | 1–2 |
+| LG 4K, 60 Hz, keys 33 ms apart (5 each) | 7.8, 49.4, 49.4, 9.3, 46.4 (p95 49.4) | 65.5, 41.6, 65.7, 65.6, 41.7 (p95 65.7) | 65.6, 41.6, 45.5, 47.1, 49.9 (p95 55.1) |
+| LG 4K, 60 Hz, scrolling, input every frame (5 each) | 65.5, 12.8, 11.8, 65.6, 65.6 | 65.5, 65.7, 65.7, 65.5, 65.6 | 12.6, 65.7, 65.7, 65.6, 65.6 |
+| LG 4K, 60 Hz, typing, input every frame (5 each) | 13.5, 65.7, 65.7, 65.6, 65.6 | 65.5, 65.6, 65.7, 65.5, 65.6 | 65.6, 12.5, 12.1, 65.6, 65.5 |
+| Built-in ProMotion, keys 300 ms apart (3 each, round 3) | 3.8, 3.3, 3.4 (p95 6.2) | — | 3.4, 3.4, 3.5 (p95 5.5) |
+| Built-in ProMotion, keys 33 ms apart (3 each) | 3.6, 3.4, 3.7 (p95 17.2) | — | 3.1, 3.2, 3.1 (p95 13.2) |
+| Built-in ProMotion, typing every frame (3 each) | 13.7, 13.2, 13.1 (p95 30.9) | — | 14.9, 12.8, 13.2 (p95 32.0) |
 
-Cost and checks, main against this change (real builds, no tracing):
-- Memory: the third drawable exists once a frame needs it, i.e. after
-  the first key or pointer move. Footprint while pressing keys, 960 ×
-  680 pt window at 2×: 148 → 157–158 MB (IOSurface 20 → 30 MB, two
-  runs each). It is width × height × 4 bytes in pixels, so a full-screen
-  window on a 5K-backed display would hold about 56 MiB more. An empty
-  window that was never typed in is unchanged (52–53 MB, 3 runs each).
-- Idle CPU, empty window, 30 s from 5 s after start: 0.00–0.01 s on
-  both, 3 runs each, alternating.
-- `workloads.py --quick --runs 3`, two rounds in the order main, branch,
-  branch, main (load 7.7–9.8): open, log, find, scroll and Page Down
-  within noise or faster; peak memory within 1 %. In the typing
-  workloads (one character per frame, back to back) the frame-to-frame
-  time p50 is 4.6 → 16.6 ms and p95 18.3 → 16.9 ms: with three drawables
-  frames typed faster than the display follow its refresh instead of
-  being drawn and thrown away; the `ui` time per frame is unchanged
-  (type-50mb p95 3.41 → 3.42 ms).
-- Tearing: none possible; the window server composites the window
-  either way (`AutoNoVsync` is unchanged).
+Round 1 (the day before, main against 3 drawables only, 5 runs each,
+keys 300 ms apart): LG 60.1, 62.8, 58.3, 60.2, 58.0 against 43.5, 43.1,
+42.5, 39.5, 25.6 ms; built-in 3.8, 3.7, 4.8, 3.6, 3.8 against 3.2, 3.1,
+3.1, 3.2, 3.1 ms. The LG's level moved between the days (main 60 → 42 ms
+median) with nothing changed in Text³; compare within a round only.
 
-Not measured: the editor comparison (`scripts/bench/editors.py`, which
-posts system key events and reads the screen back) needs the owner's
-go-ahead for GUI automation.
+Reading:
+- With input every frame the LG run is in one of two states for the
+  whole run, about 12–13 ms or about 65 ms (four refreshes), for every
+  variant; with three drawables it never reached the fast state (0 of 10
+  runs, main 3 of 10, hold 3 of 10). At keys 33 ms apart three drawables
+  were also slower (median 65.5 against 46.4 ms). Three drawables keep
+  more frames queued under continuous input.
+- Holding the frame after an input frame gets the spaced-key gain (and
+  more) without the third drawable's memory, and leaves continuous input
+  and the built-in display as they were or slightly better.
+- Scrolling workload frame-to-frame time p50 16.6–16.7 ms in every
+  variant (60 Hz).
+
+**Rejected: three drawables.** Besides the continuous-input result, the
+third drawable is made once a frame needs it (the first key or pointer
+move): footprint while pressing keys in a 960 × 680 pt window at 2×,
+148 → 157–158 MB (IOSurface 20 → 30 MB, 2 runs each), ≈ +10 MB; about
+56 MiB on a 5K-backed display at full screen, more on larger displays.
+
+**Cost of the hold:** a key that arrives while the frame after the
+previous input waits is drawn when the wait ends: at most 16.7 ms after
+the previous input's frame started, against 8.3 ms before. Measured
+above at keys 33 ms apart: no slower. Memory and drawables unchanged.
+Not on Windows (not measured there).
+
+Checks against main 74de87d, real builds without tracing:
+- `workloads.py --quick --runs 3`, two rounds (main, branch, branch,
+  main; load 4.4 in the first, 25–28 in the second): every median within
+  the rounds' spread, peak memory within 1 %. Page Down again, three
+  alternating rounds (load 9): shown 68.5 / 67.3 ms, `ui` p95 0.86 /
+  0.82 ms, frame-to-frame p50 4.3 / 4.2 ms, main / branch medians.
+  Workloads put input in every frame, where the hold does not apply.
+- Idle CPU, empty window, 30 s from 5 s after start: 0.00 s on both;
+  footprint 52 / 43 MB (varies run to run, 43–53 MB on 2026-12-03 on
+  both builds). Raw per-run data:
+`bench/results/2026-12-04-present-latency-macos.json`.
+
+Not measured: the editor comparison (`scripts/bench/editors.py`, system
+key events and screen read-back) needs the owner's go-ahead for GUI
+automation.
 
 ## Earlier informal observations
 Single runs, not baselines:

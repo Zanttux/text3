@@ -600,8 +600,10 @@ pub struct Shell {
     menu_pending: bool,
     /// `TEXT3_BENCH`: the workload being measured (shell/bench.rs).
     bench: Option<bench::Driver>,
-    /// When the last frame started (shell/pacing.rs).
+    /// When the last frame started and whether it had input
+    /// (shell/pacing.rs).
     last_frame: Option<std::time::Instant>,
+    last_input: bool,
 }
 
 impl Shell {
@@ -985,6 +987,7 @@ impl Shell {
             menu_pending: false,
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
             last_frame: None,
+            last_input: false,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other
         // failures are reported together.

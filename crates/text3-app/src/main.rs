@@ -287,10 +287,15 @@ fn main() -> eframe::Result {
         viewport,
         // Installed below with the interface language (#185).
         system_font_fallback: false,
+        // One frame queued instead of eframe's two: a key press reaches the
+        // screen a frame sooner. An editor gives the GPU little to do, so
+        // throughput does not suffer (#290). macOS too: three drawables
+        // cost a drawable's memory and added latency under continuous
+        // input (#492, D44).
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             surface: eframe::egui_wgpu::SurfaceConfig {
                 present_mode: wgpu_present_mode(),
-                desired_maximum_frame_latency: Some(wgpu_frame_latency()),
+                ..eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY
             },
             ..Default::default()
         },
@@ -620,23 +625,6 @@ fn wgpu_present_mode() -> eframe::wgpu::PresentMode {
     }
 }
 
-/// How many frames wgpu may queue for the display.
-///
-/// Windows and Linux: one instead of eframe's two, so a key press reaches
-/// the screen a frame sooner; an editor gives the GPU little to do, so
-/// throughput does not suffer (#290).
-///
-/// macOS: two, i.e. three Metal drawables (CAMetalLayer's own default).
-/// With two drawables one is on screen and the other often still held by
-/// the window server, so the next frame waited for a drawable (up to
-/// 20 ms) and egui's frame after a key press replaced the key's frame
-/// before it was shown (D44). Measured in the window on an Apple M5 (#492): on a
-/// 60 Hz external display key to screen fell from about 60 to 27–43 ms
-/// (median), on the built-in ProMotion display from 3.6–4.9 to 3.1–3.3 ms.
-fn wgpu_frame_latency() -> u32 {
-    if cfg!(target_os = "macos") { 2 } else { 1 }
-}
-
 /// Which renderer and adapter drew the window, for the workload results
 /// (#300): CI runners differ in their software adapters.
 fn renderer_description(cc: &eframe::CreationContext<'_>) -> String {
@@ -661,19 +649,7 @@ fn remembered(version: &str) -> String {
 
 #[cfg(test)]
 mod renderer_tests {
-    use super::{glow_fallback, remembered, wgpu_frame_latency};
-
-    /// macOS keeps three Metal drawables (#492); one queued frame elsewhere
-    /// (#290). wgpu-hal's Metal surface uses this plus one as
-    /// `maximumDrawableCount`.
-    #[test]
-    fn frames_queued_for_the_display() {
-        if cfg!(target_os = "macos") {
-            assert_eq!(wgpu_frame_latency(), 2);
-        } else {
-            assert_eq!(wgpu_frame_latency(), 1);
-        }
-    }
+    use super::{glow_fallback, remembered};
 
     #[test]
     fn a_remembered_fallback_belongs_to_one_version() {
