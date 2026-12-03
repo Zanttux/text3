@@ -374,7 +374,7 @@ edit-add-cursor-above = Add Cursor Above
 edit-add-cursor-below = Add Cursor Below
 view-word-wrap = Word Wrap
 view-check-spelling = Check Spelling
-menu-spelling = Spelling
+menu-go-to = Go To
 edit-next-spelling-error = Next Spelling Error
 edit-prev-spelling-error = Previous Spelling Error
 spell-no-suggestions = No suggestions
@@ -393,6 +393,8 @@ status-wrap-on = Long lines now wrap to the window width.
 status-wrap-off = Long lines no longer wrap.
 settings-word-wrap = Wrap long lines
 settings-minimap = Show minimap
+settings-suggest-words = Suggest words while typing in code
+settings-suggest-words-detail = Shows matching words from your open tabs and the language’s keywords after three letters. In Markdown and plain text, use Complete Word in the Edit menu.
 edit-go-to-line = Go to Line…
 edit-go-to-heading = Go to Heading…
 goto-line-hint = Line or line:column
@@ -475,6 +477,7 @@ status-saved-all = { $count ->
    *[other] Saved { $count } files.
     }
 edit-toggle-comment = Toggle Line Comment
+edit-complete-word = Complete Word
 menu-bookmarks = Bookmarks
 edit-toggle-bookmark = Toggle Bookmark
 edit-next-bookmark = Next Bookmark
@@ -504,6 +507,12 @@ md-heading-removed = Heading removed.
 edit-indent = Indent Lines
 edit-outdent = Outdent Lines
 comment-unsupported = This file type has no line comments.
+completion-list = Suggestions
+completion-count = { $count ->
+    [one] One suggestion
+   *[other] { $count } suggestions
+    }
+completion-none = No suggestions
 tab-close-others = Close Other Tabs
 tab-close-all = Close All Tabs
 file-copy-path = Copy File Path
@@ -713,6 +722,7 @@ a11y-mermaid-mindmap = Mind map, { $root }. Ideas: { $ideas }.
 a11y-mermaid-quadrant = Quadrant chart, { $title }. Points: { $list }.
 a11y-mermaid-quadrant-untitled = Quadrant chart. Points: { $list }.
 preview-mermaid-pie-ignored = Slices with zero or negative values are not shown.
+a11y-task-empty = Empty task
 a11y-shortcut-change = Change shortcut for { $command }
 a11y-shortcut-change-current = Change shortcut for { $command }, now { $keys }
 a11y-shortcut-reset = Reset shortcut for { $command }
@@ -763,3 +773,22 @@ sidebar-failed = This folder could not be read: { $reason }
 sidebar-open = Open
 sidebar-open-other-pane = Open in Other Pane
 goto-anything-no-folder = Save the file or open a folder to list its files.
+
+# User-defined syntax languages (#467). “Language” in the language-open-folder,
+# language-folder-failed, language-loaded and language-error-… messages means a
+# programming or markup language (syntax highlighting), not the interface
+# language or a spelling language.
+language-open-folder = Open Languages Folder
+language-folder-failed = The languages folder could not be opened: { $reason }
+language-loaded = Language “{ $name }” loaded.
+language-error-line = { $file }, line { $line }: { $reason }
+language-error-format = expected key = value
+language-error-key = unknown key “{ $key }”
+language-error-value = “{ $key }” has a value that is not allowed
+language-error-limit = “{ $key }” has more than { $max } entries
+language-error-name = { $file }: the name is missing or already used by another language
+language-error-size = { $file } is larger than { $max } KB
+language-error-read = { $file } could not be read: { $reason }
+language-error-encoding = { $file } is not UTF-8 text
+language-error-too-many = { $file } was not read: only the first { $max } language files are read
+language-error-skipped = { $error }. This file was not loaded; other languages still work. Fix it and save again.

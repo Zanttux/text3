@@ -375,7 +375,7 @@ edit-add-cursor-above = Legg til markør over
 edit-add-cursor-below = Legg til markør under
 view-word-wrap = Tekstbryting
 view-check-spelling = Kontroller stavemåte
-menu-spelling = Stavekontroll
+menu-go-to = Gå til
 edit-next-spelling-error = Neste stavefeil
 edit-prev-spelling-error = Forrige stavefeil
 spell-no-suggestions = Ingen forslag
@@ -394,6 +394,8 @@ status-wrap-on = Lange linjer brytes nå ved vindusbredden.
 status-wrap-off = Lange linjer brytes ikke lenger.
 settings-word-wrap = Bryt lange linjer
 settings-minimap = Vis minikart
+settings-suggest-words = Foreslå ord mens du skriver kode
+settings-suggest-words-detail = Viser samsvarende ord fra de åpne fanene og språkets nøkkelord etter tre bokstaver. I Markdown og ren tekst bruker du Fullfør ord i Rediger-menyen.
 edit-go-to-line = Gå til linje…
 edit-go-to-heading = Gå til overskrift…
 goto-line-hint = Linje eller linje:kolonne
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } filer er lagret.
     }
 edit-toggle-comment = Slå linjekommentar av/på
+edit-complete-word = Fullfør ord
 menu-bookmarks = Bokmerker
 edit-toggle-bookmark = Slå bokmerke av/på
 edit-next-bookmark = Neste bokmerke
@@ -505,6 +508,12 @@ md-heading-removed = Overskrift fjernet.
 edit-indent = Rykk inn linjer
 edit-outdent = Fjern innrykk for linjer
 comment-unsupported = Denne filtypen har ingen linjekommentarer.
+completion-list = Forslag
+completion-count = { $count ->
+    [one] Ett forslag
+   *[other] { $count } forslag
+    }
+completion-none = Ingen forslag
 tab-close-others = Lukk andre faner
 tab-close-all = Lukk alle faner
 file-copy-path = Kopier filbane
@@ -711,6 +720,7 @@ a11y-mermaid-mindmap = Tankekart, { $root }. Ideer: { $ideas }.
 a11y-mermaid-quadrant = Kvadrantdiagram, { $title }. Punkter: { $list }.
 a11y-mermaid-quadrant-untitled = Kvadrantdiagram. Punkter: { $list }.
 preview-mermaid-pie-ignored = Sektorer med null eller negative verdier vises ikke.
+a11y-task-empty = Tom oppgave
 a11y-shortcut-change = Endre hurtigtast for { $command }
 a11y-shortcut-change-current = Endre hurtigtast for { $command }, nå { $keys }
 a11y-shortcut-reset = Tilbakestill hurtigtast for { $command }
@@ -761,3 +771,18 @@ sidebar-failed = Mappen kunne ikke leses: { $reason }
 sidebar-open = Åpne
 sidebar-open-other-pane = Åpne i den andre ruten
 goto-anything-no-folder = Lagre filen eller åpne en mappe for å vise filene.
+
+language-open-folder = Åpne mappen med språkdefinisjoner
+language-folder-failed = Mappen med språkdefinisjoner kunne ikke åpnes: { $reason }
+language-loaded = Språket «{ $name }» er lastet inn.
+language-error-line = { $file }, linje { $line }: { $reason }
+language-error-format = forventet nøkkel = verdi
+language-error-key = ukjent nøkkel «{ $key }»
+language-error-value = «{ $key }» har en verdi som ikke er tillatt
+language-error-limit = «{ $key }» har mer enn { $max } oppføringer
+language-error-name = { $file }: navnet mangler eller brukes allerede av et annet språk
+language-error-size = { $file } er større enn { $max } KB
+language-error-read = { $file } kunne ikke leses: { $reason }
+language-error-encoding = { $file } er ikke UTF-8-tekst
+language-error-too-many = { $file } ble ikke lest: bare de første { $max } språkfilene leses
+language-error-skipped = { $error }. Denne filen ble ikke lastet inn; andre språk virker fortsatt. Rett den og lagre på nytt.

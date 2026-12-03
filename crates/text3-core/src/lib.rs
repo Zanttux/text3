@@ -14,6 +14,7 @@ pub mod search;
 pub mod selection;
 pub mod stats;
 mod transaction;
+pub mod words;
 pub mod wrap;
 
 pub use document::{Document, LineEnding, Revision};

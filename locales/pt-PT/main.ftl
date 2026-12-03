@@ -388,7 +388,7 @@ edit-add-cursor-above = Adicionar cursor acima
 edit-add-cursor-below = Adicionar cursor abaixo
 view-word-wrap = Moldar texto
 view-check-spelling = Verificar ortografia
-menu-spelling = Ortografia
+menu-go-to = Ir para
 edit-next-spelling-error = Erro ortográfico seguinte
 edit-prev-spelling-error = Erro ortográfico anterior
 spell-no-suggestions = Sem sugestões
@@ -407,6 +407,8 @@ status-wrap-on = As linhas longas são agora moldadas à largura da janela.
 status-wrap-off = As linhas longas já não são moldadas.
 settings-word-wrap = Moldar linhas longas
 settings-minimap = Mostrar minimapa
+settings-suggest-words = Sugerir palavras ao escrever código
+settings-suggest-words-detail = Mostra, após três letras, palavras correspondentes dos separadores abertos e as palavras-chave da linguagem. Em Markdown e texto simples, utilize Completar palavra no menu Editar.
 edit-go-to-line = Ir para a linha…
 edit-go-to-heading = Ir para o título…
 goto-line-hint = Linha ou linha:coluna
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } ficheiros guardados.
     }
 edit-toggle-comment = Alternar comentário de linha
+edit-complete-word = Completar palavra
 menu-bookmarks = Marcadores
 edit-toggle-bookmark = Alternar marcador
 edit-next-bookmark = Marcador seguinte
@@ -523,6 +526,13 @@ md-heading-removed = Título removido.
 edit-indent = Avançar linhas
 edit-outdent = Recuar linhas
 comment-unsupported = Este tipo de ficheiro não tem comentários de linha.
+completion-list = Sugestões
+completion-count = { $count ->
+    [one] Uma sugestão
+    [many] { $count } sugestões
+   *[other] { $count } sugestões
+    }
+completion-none = Sem sugestões
 tab-close-others = Fechar outros separadores
 tab-close-all = Fechar todos os separadores
 file-copy-path = Copiar caminho do ficheiro
@@ -735,6 +745,7 @@ a11y-mermaid-mindmap = Mapa mental, { $root }. Ideias: { $ideas }.
 a11y-mermaid-quadrant = Gráfico de quadrantes, { $title }. Pontos: { $list }.
 a11y-mermaid-quadrant-untitled = Gráfico de quadrantes. Pontos: { $list }.
 preview-mermaid-pie-ignored = As fatias com valor zero ou negativo não são mostradas.
+a11y-task-empty = Tarefa vazia
 a11y-shortcut-change = Alterar o atalho de { $command }
 a11y-shortcut-change-current = Alterar o atalho de { $command }, atual: { $keys }
 a11y-shortcut-reset = Repor o atalho de { $command }
@@ -785,3 +796,18 @@ sidebar-failed = Não foi possível ler esta pasta: { $reason }
 sidebar-open = Abrir
 sidebar-open-other-pane = Abrir no outro painel
 goto-anything-no-folder = Guarde o ficheiro ou abra uma pasta para listar os ficheiros.
+
+language-open-folder = Abrir pasta de definições de linguagem
+language-folder-failed = Não foi possível abrir a pasta de definições de linguagem: { $reason }
+language-loaded = Linguagem «{ $name }» carregada.
+language-error-line = { $file }, linha { $line }: { $reason }
+language-error-format = esperado chave = valor
+language-error-key = chave desconhecida «{ $key }»
+language-error-value = «{ $key }» tem um valor não permitido
+language-error-limit = «{ $key }» tem mais de { $max } entradas
+language-error-name = { $file }: o nome está em falta ou já é usado por outra linguagem
+language-error-size = { $file } é maior do que { $max } KB
+language-error-read = Não foi possível ler { $file }: { $reason }
+language-error-encoding = { $file } não é texto UTF-8
+language-error-too-many = { $file } não foi lido: só são lidos os primeiros { $max } ficheiros de linguagem
+language-error-skipped = { $error }. Este ficheiro não foi carregado; as outras linguagens continuam a funcionar. Corrija-o e guarde novamente.
