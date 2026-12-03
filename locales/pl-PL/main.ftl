@@ -763,6 +763,7 @@ a11y-mermaid-mindmap = Mapa myśli, { $root }. Pomysły: { $ideas }.
 a11y-mermaid-quadrant = Wykres ćwiartkowy, { $title }. Punkty: { $list }.
 a11y-mermaid-quadrant-untitled = Wykres ćwiartkowy. Punkty: { $list }.
 preview-mermaid-pie-ignored = Wycinki o wartości zero lub ujemnej nie są pokazywane.
+a11y-task-empty = Puste zadanie
 a11y-shortcut-change = Zmień skrót dla { $command }
 a11y-shortcut-change-current = Zmień skrót dla { $command }, obecnie { $keys }
 a11y-shortcut-reset = Przywróć skrót dla { $command }

@@ -711,6 +711,7 @@ a11y-mermaid-mindmap = Zihin haritası, { $root }. Fikirler: { $ideas }.
 a11y-mermaid-quadrant = Dörtlü grafik, { $title }. Noktalar: { $list }.
 a11y-mermaid-quadrant-untitled = Dörtlü grafik. Noktalar: { $list }.
 preview-mermaid-pie-ignored = Sıfır veya negatif değerli dilimler gösterilmez.
+a11y-task-empty = Boş görev
 a11y-shortcut-change = { $command } kısayolunu değiştir
 a11y-shortcut-change-current = { $command } kısayolunu değiştir, şu an { $keys }
 a11y-shortcut-reset = { $command } kısayolunu sıfırla
