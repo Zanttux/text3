@@ -362,7 +362,7 @@ edit-add-cursor-above = Thêm con trỏ phía trên
 edit-add-cursor-below = Thêm con trỏ phía dưới
 view-word-wrap = Ngắt dòng tự động
 view-check-spelling = Kiểm tra chính tả
-menu-spelling = Chính tả
+menu-go-to = Đi tới
 edit-next-spelling-error = Lỗi chính tả tiếp theo
 edit-prev-spelling-error = Lỗi chính tả trước
 spell-no-suggestions = Không có gợi ý
@@ -381,6 +381,8 @@ status-wrap-on = Các dòng dài giờ được ngắt theo chiều rộng cửa
 status-wrap-off = Các dòng dài không còn được ngắt nữa.
 settings-word-wrap = Ngắt các dòng dài
 settings-minimap = Hiện bản đồ thu nhỏ
+settings-suggest-words = Gợi ý từ khi gõ mã
+settings-suggest-words-detail = Sau ba chữ cái, hiện các từ khớp trong các thẻ đang mở và từ khóa của ngôn ngữ. Trong Markdown và văn bản thuần, hãy dùng Hoàn thành từ trong menu Sửa.
 edit-go-to-line = Đi tới dòng…
 edit-go-to-heading = Đi tới tiêu đề…
 goto-line-hint = Dòng hoặc dòng:cột
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] Đã lưu { $count } tệp.
     }
 edit-toggle-comment = Bật/tắt chú thích dòng
+edit-complete-word = Hoàn thành từ
 menu-bookmarks = Dấu trang
 edit-toggle-bookmark = Bật/tắt dấu trang
 edit-next-bookmark = Dấu trang tiếp theo
@@ -487,6 +490,11 @@ md-heading-removed = Đã bỏ tiêu đề.
 edit-indent = Thụt lề dòng
 edit-outdent = Giảm thụt lề dòng
 comment-unsupported = Loại tệp này không có chú thích dòng.
+completion-list = Gợi ý
+completion-count = { $count ->
+   *[other] { $count } gợi ý
+    }
+completion-none = Không có gợi ý
 tab-close-others = Đóng các thẻ khác
 tab-close-all = Đóng tất cả thẻ
 file-copy-path = Sao chép đường dẫn tệp
@@ -684,6 +692,7 @@ a11y-mermaid-mindmap = Sơ đồ tư duy, { $root }. Ý tưởng: { $ideas }.
 a11y-mermaid-quadrant = Biểu đồ góc phần tư, { $title }. Điểm: { $list }.
 a11y-mermaid-quadrant-untitled = Biểu đồ góc phần tư. Điểm: { $list }.
 preview-mermaid-pie-ignored = Không hiển thị các phần có giá trị bằng 0 hoặc âm.
+a11y-task-empty = Nhiệm vụ trống
 a11y-shortcut-change = Đổi phím tắt cho { $command }
 a11y-shortcut-change-current = Đổi phím tắt cho { $command }, hiện tại { $keys }
 a11y-shortcut-reset = Đặt lại phím tắt cho { $command }
@@ -734,3 +743,18 @@ sidebar-failed = Không đọc được thư mục này: { $reason }
 sidebar-open = Mở
 sidebar-open-other-pane = Mở trong khung còn lại
 goto-anything-no-folder = Lưu tệp hoặc mở một thư mục để liệt kê các tệp.
+
+language-open-folder = Mở thư mục định nghĩa ngôn ngữ
+language-folder-failed = Không thể mở thư mục định nghĩa ngôn ngữ: { $reason }
+language-loaded = Đã tải ngôn ngữ “{ $name }”.
+language-error-line = { $file }, dòng { $line }: { $reason }
+language-error-format = cần dạng khóa = giá trị
+language-error-key = khóa không xác định “{ $key }”
+language-error-value = “{ $key }” có giá trị không được phép
+language-error-limit = “{ $key }” có hơn { $max } mục
+language-error-name = { $file }: thiếu tên hoặc tên đã được ngôn ngữ khác sử dụng
+language-error-size = { $file } lớn hơn { $max } KB
+language-error-read = Không thể đọc { $file }: { $reason }
+language-error-encoding = { $file } không phải văn bản UTF-8
+language-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp ngôn ngữ đầu tiên
+language-error-skipped = { $error }. Tệp này chưa được tải; các ngôn ngữ khác vẫn hoạt động. Hãy sửa rồi lưu lại.

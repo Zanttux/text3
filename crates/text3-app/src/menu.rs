@@ -79,6 +79,7 @@ pub enum MenuAction {
     OpenLog,
     PinTab,
     UnpinTab,
+    OpenLanguagesFolder,
     AddCursorAbove,
     AddCursorBelow,
     WordWrap,
@@ -123,6 +124,7 @@ pub enum MenuAction {
     SaveAll,
     Revert,
     ToggleComment,
+    CompleteWord,
     MdBold,
     MdItalic,
     MdCode,
@@ -141,7 +143,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 131] = [
+    pub const ALL: [MenuAction; 133] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -214,6 +216,7 @@ impl MenuAction {
         Self::OpenLog,
         Self::PinTab,
         Self::UnpinTab,
+        Self::OpenLanguagesFolder,
         Self::AddCursorAbove,
         Self::AddCursorBelow,
         Self::WordWrap,
@@ -258,6 +261,7 @@ impl MenuAction {
         Self::SaveAll,
         Self::Revert,
         Self::ToggleComment,
+        Self::CompleteWord,
         Self::MdBold,
         Self::MdItalic,
         Self::MdCode,
@@ -350,6 +354,7 @@ impl MenuAction {
             Self::OpenLog => "file.open-log",
             Self::PinTab => "window.pin-tab",
             Self::UnpinTab => "window.unpin-tab",
+            Self::OpenLanguagesFolder => "view.open-languages-folder",
             Self::AddCursorAbove => "edit.add-cursor-above",
             Self::AddCursorBelow => "edit.add-cursor-below",
             Self::WordWrap => "view.word-wrap",
@@ -395,6 +400,7 @@ impl MenuAction {
             Self::SaveAll => "file.save-all",
             Self::Revert => "file.revert",
             Self::ToggleComment => "edit.toggle-comment",
+            Self::CompleteWord => "edit.complete-word",
             Self::MdBold => "edit.md-bold",
             Self::MdItalic => "edit.md-italic",
             Self::MdCode => "edit.md-code",
@@ -493,6 +499,7 @@ impl MenuAction {
             Self::OpenLog => "file-open-log",
             Self::PinTab => "tab-pin",
             Self::UnpinTab => "tab-unpin",
+            Self::OpenLanguagesFolder => "language-open-folder",
             Self::AddCursorAbove => "edit-add-cursor-above",
             Self::AddCursorBelow => "edit-add-cursor-below",
             Self::WordWrap => "view-word-wrap",
@@ -537,6 +544,7 @@ impl MenuAction {
             Self::SaveAll => "file-save-all",
             Self::Revert => "file-revert",
             Self::ToggleComment => "edit-toggle-comment",
+            Self::CompleteWord => "edit-complete-word",
             Self::MdBold => "edit-md-bold",
             Self::MdItalic => "edit-md-italic",
             Self::MdCode => "edit-md-code",
@@ -606,6 +614,9 @@ impl MenuAction {
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
             Self::ToggleComment => (cmd, Key::Slash),
+            // Real Ctrl on macOS too, as in VS Code and Sublime Text
+            // (#465); rebind it where Ctrl+Space switches input sources.
+            Self::CompleteWord => (Modifiers::CTRL, Key::Space),
             Self::MdBold => (cmd, Key::B),
             Self::MdItalic => (cmd, Key::I),
             Self::MdCode => (cmd, Key::E),
@@ -698,6 +709,7 @@ impl MenuAction {
             | Self::OpenLog
             | Self::PinTab
             | Self::UnpinTab
+            | Self::OpenLanguagesFolder
             | Self::WordWrap
             | Self::Minimap
             | Self::About
@@ -969,6 +981,7 @@ const VIEW_ITEMS: &[Item] = &[
 const LINE_ITEMS: &[Item] = &[
     A(MenuAction::IndentLines),
     A(MenuAction::OutdentLines),
+    A(MenuAction::ToggleComment),
     Sep,
     A(MenuAction::DuplicateLine),
     A(MenuAction::DeleteLine),
@@ -1005,10 +1018,16 @@ const BOOKMARK_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::ClearBookmarks),
 ];
-const SPELLING_ITEMS: &[Item] = &[
+/// Navigation (#471): the Go to commands, then the spelling errors.
+const GO_TO_ITEMS: &[Item] = &[
+    A(MenuAction::GotoAnything),
+    A(MenuAction::GoToLine),
+    A(MenuAction::GoToHeading),
+    Sep,
     A(MenuAction::NextSpellingError),
     A(MenuAction::PrevSpellingError),
 ];
+/// Edit, regrouped to 17 entries (#471 G1).
 const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Undo),
     A(MenuAction::Redo),
@@ -1018,6 +1037,7 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Paste),
     Sep,
     A(MenuAction::SelectAll),
+    Sub("menu-cursors", CURSOR_ITEMS),
     Sep,
     A(MenuAction::Find),
     A(MenuAction::FindNext),
@@ -1025,16 +1045,12 @@ const EDIT_ITEMS: &[Item] = &[
     A(MenuAction::Replace),
     A(MenuAction::FindInFolder),
     Sep,
-    A(MenuAction::GotoAnything),
-    A(MenuAction::GoToLine),
-    A(MenuAction::GoToHeading),
+    Sub("menu-go-to", GO_TO_ITEMS),
     Sub("menu-bookmarks", BOOKMARK_ITEMS),
     Sep,
-    A(MenuAction::ToggleComment),
-    Sub("menu-markdown", MARKDOWN_ITEMS),
+    A(MenuAction::CompleteWord),
     Sub("menu-lines", LINE_ITEMS),
-    Sub("menu-cursors", CURSOR_ITEMS),
-    Sub("menu-spelling", SPELLING_ITEMS),
+    Sub("menu-markdown", MARKDOWN_ITEMS),
 ];
 
 /// How a check item shows its state.
@@ -1151,13 +1167,16 @@ fn draw_items(
                     &text,
                     column.then_some(false),
                 ));
-                let (r, _) = button.ui(ui, |ui| {
+                let (r, open) = button.ui(ui, |ui| {
                     ui.set_min_width(200.0);
                     draw_items(ui, sub, label, state, keymap, chosen);
                 });
                 r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::MenuItem, true, &text));
+                // Screen readers hear whether the submenu is open (#471).
+                let expanded = open.is_some();
                 ui.ctx().accesskit_node_builder(r.id, |n| {
                     n.set_has_popup(egui::accesskit::HasPopup::Menu);
+                    n.set_expanded(expanded);
                 });
             }
             A(action) => {
@@ -1420,6 +1439,7 @@ mod native {
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
             MenuAction::ToggleComment => (cmd, ch("/")),
+            MenuAction::CompleteWord => (Modifiers::CONTROL, ch(" ")),
             MenuAction::MdBold => (cmd, ch("b")),
             MenuAction::MdItalic => (cmd, ch("i")),
             MenuAction::MdCode => (cmd, ch("e")),
@@ -1517,6 +1537,7 @@ mod native {
             | MenuAction::OpenLog
             | MenuAction::PinTab
             | MenuAction::UnpinTab
+            | MenuAction::OpenLanguagesFolder
             | MenuAction::WordWrap
             | MenuAction::Minimap
             | MenuAction::About
@@ -1886,18 +1907,23 @@ mod tests {
     }
     use super::*;
 
-    fn walk(items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
+    fn walk_menu(menu: &str, items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
         // Menus are at most two levels: top level and one submenu (#188).
         assert!(depth <= 1, "submenu inside a submenu");
         let entries = items.iter().filter(|i| !matches!(i, Item::Sep)).count();
         // Top level at most 20 (File with Settings, Updates and Quit),
-        // submenus at most 10.
-        let max = if depth == 0 { 20 } else { 10 };
-        assert!(entries <= max, "{entries} entries in one menu level");
+        // submenus at most 10; Edit at most 17 (#471): the next addition
+        // goes back to design review.
+        let max = match (depth, menu) {
+            (0, "menu-edit") => 17,
+            (0, _) => 20,
+            _ => 10,
+        };
+        assert!(entries <= max, "{entries} entries in {menu} at one level");
         for i in items {
             match i {
                 Item::A(a) => out.push(*a),
-                Item::Sub(_, sub) => walk(sub, depth + 1, out),
+                Item::Sub(_, sub) => walk_menu(menu, sub, depth + 1, out),
                 Item::Sep => {}
             }
         }
@@ -1906,8 +1932,8 @@ mod tests {
     #[test]
     fn menus_are_short_one_level_deep_and_complete() {
         let mut seen = Vec::new();
-        for (_, items) in top_level() {
-            walk(&items, 0, &mut seen);
+        for (menu, items) in top_level() {
+            walk_menu(menu, &items, 0, &mut seen);
         }
         let mut sorted: Vec<&str> = seen.iter().map(|a| a.id()).collect();
         sorted.sort_unstable();
@@ -2018,6 +2044,46 @@ mod tests {
             }
         }
     }
+
+    /// Edit › Complete Word (#465, placed by #471): at the top level
+    /// directly before Lines ▸, which holds Toggle Line Comment; real
+    /// Ctrl+Space by default on every platform, Ctrl+Enter in the
+    /// Notepad++ preset (its Word Completion), and Notepad++'s own
+    /// shortcut imports.
+    #[test]
+    fn complete_word_sits_before_lines_with_ctrl_space() {
+        let at = EDIT_ITEMS
+            .iter()
+            .position(|i| matches!(i, A(MenuAction::CompleteWord)))
+            .unwrap();
+        assert!(matches!(EDIT_ITEMS[at + 1], Sub("menu-lines", _)));
+        assert!(
+            !EDIT_ITEMS
+                .iter()
+                .any(|i| matches!(i, A(MenuAction::ToggleComment)))
+        );
+        let at = LINE_ITEMS
+            .iter()
+            .position(|i| matches!(i, A(MenuAction::OutdentLines)))
+            .unwrap();
+        assert!(matches!(LINE_ITEMS[at + 1], A(MenuAction::ToggleComment)));
+        let s = MenuAction::CompleteWord
+            .shortcut(&Keymap::default())
+            .unwrap();
+        assert_eq!(s, KeyboardShortcut::new(Modifiers::CTRL, Key::Space));
+        assert!(!s.modifiers.command && !s.modifiers.mac_cmd, "real Ctrl");
+        let npp = Keymap {
+            preset: Preset::NotepadPlusPlus,
+            ..Keymap::default()
+        };
+        assert_eq!(
+            MenuAction::CompleteWord.shortcut(&npp),
+            Some(KeyboardShortcut::new(Modifiers::COMMAND, Key::Enter))
+        );
+        assert!(
+            text3_app::npp_shortcuts::INTERNAL_COMMANDS.contains(&(50001, "edit.complete-word"))
+        );
+    }
 }
 
 #[cfg(test)]
@@ -2030,6 +2096,8 @@ mod in_window_tests {
         ctx: egui::Context,
         time: f64,
         keymap: Keymap,
+        /// Real en-US labels instead of the message ids.
+        en: Option<text3_i18n::Localizer>,
     }
 
     fn state(a: MenuAction) -> ItemState {
@@ -2048,6 +2116,14 @@ mod in_window_tests {
                 ctx,
                 time: 0.0,
                 keymap: Keymap::default(),
+                en: None,
+            }
+        }
+
+        fn english() -> Self {
+            Self {
+                en: Some(text3_i18n::Localizer::new(&["en-US"]).unwrap()),
+                ..Self::new()
             }
         }
 
@@ -2063,8 +2139,12 @@ mod in_window_tests {
                 ..Default::default()
             };
             let keymap = &self.keymap;
+            let en = &self.en;
             let mut out = self.ctx.run_ui(input, |ui| {
-                let label = |id: &str| id.to_owned();
+                let label = |id: &str| match en {
+                    Some(l) => l.get(id),
+                    None => id.to_owned(),
+                };
                 in_window(ui, &label, &state, keymap);
             });
             out.textures_delta.clear();
@@ -2146,6 +2226,26 @@ mod in_window_tests {
                 .any(|(_, n)| n.label().is_some_and(|l| l.ends_with("view-unfold-all"))),
             "the submenu closed on the way to it"
         );
+    }
+
+    /// Edit › Go To (#471): a submenu that opens on hover, exposes its
+    /// expanded state and holds Go to Line… by its English name.
+    #[test]
+    fn edit_go_to_submenu_holds_go_to_line() {
+        let mut bar = Bar::english();
+        let nodes = bar.frame(Vec::new());
+        let nodes = bar.click(center(find(&nodes, "Edit")));
+        let go_to = find(&nodes, "Go To");
+        assert_eq!(go_to.has_popup(), Some(HasPopup::Menu));
+        assert_eq!(go_to.is_expanded(), Some(false), "closed at first");
+        let title = go_to.bounds().unwrap();
+        let at = Pos2::new(title.x1 as f32 - 4.0, ((title.y0 + title.y1) / 2.0) as f32);
+        bar.frame(vec![Event::PointerMoved(at)]);
+        let nodes = bar.frame(Vec::new());
+        let line = find(&nodes, "Go to Line…");
+        assert_eq!(line.role(), Role::MenuItem);
+        assert_eq!(find(&nodes, "Go To").is_expanded(), Some(true));
+        find(&nodes, "Next Spelling Error");
     }
 }
 

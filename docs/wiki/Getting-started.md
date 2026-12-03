@@ -19,7 +19,7 @@ unchanged.
 - **File › Open…** (Ctrl+O), or drag files onto the window.
 - **File › Open Recent…** (Ctrl+Shift+E) lists the files you opened
   before. Type a few letters to filter.
-- **Edit › Go to Anything…** (Ctrl+P) finds a file among your tabs,
+- **Edit › Go To › Go to Anything…** (Ctrl+P) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
   with `:` for a line (`:120`), `@` for a symbol such as a function,
   or `#` for text in the current file.
@@ -53,9 +53,13 @@ Text³ has the usual editing commands, plus:
 - Multiple cursors: **Edit › Multiple Cursors** (Alt+click adds a
   cursor; Option+click on macOS), and
   **Edit › Multiple Cursors › Select Next Occurrence** (Ctrl+D).
-- Line commands in **Edit › Lines**: duplicate, delete, move up and
-  down, indent and outdent.
-- **Edit › Toggle Line Comment** (Ctrl+/).
+- Line commands in **Edit › Lines**: indent and outdent, comment,
+  duplicate, delete, move up and down.
+- **Edit › Lines › Toggle Line Comment** (Ctrl+/).
+- Word completion: in code files a list suggests words after three
+  letters (Tab accepts, Return after Up or Down, Esc closes);
+  **Edit › Complete Word** (Ctrl+Space, also on macOS) asks for it
+  anywhere, also in Markdown and plain text.
 - **Edit › Bookmarks** marks lines to come back to.
 - Keyboard macros in **Tools › Macros**.
 - Text tools in the **Tools** menu: sort and clean lines, change case,

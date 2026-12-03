@@ -3,7 +3,7 @@
   "download_max_bytes": 15000000,
   "unpacked_binary_max_bytes": 53000000,
   "workloads": {
-    "_comment": "Large-file workloads (#206, scripts/bench/workloads.py --check). Each value bounds the median over the runs (ms or MiB; ui_ms_p95 and frame_ms_p95 are each run's per-frame p95). About 3x the Apple M5 medians of 2026-11-28 (bench/results/2026-11-28-workloads-macos.json; peak memory from 2026-11-29-workloads-macos.json after #220), rounded up; per-frame app time at most one 60 Hz frame (16 ms); frame_ms includes painting, which CI runners do in software. CI runs the --quick set (log-200mb, find-50mb, 100 typed characters and scroll steps). Raising one needs a decision in the pull request.",
+    "_comment": "Large-file workloads (#206, scripts/bench/workloads.py --check). Each value bounds the median over the runs, counted after one uncounted warm-up launch; a time median above 85 % of its limit gets 4 more runs and the median of all 7 decides either way, so a ~1 s runner stall in two of three runs no longer fails a job and a median just under a limit can still fail (#397, docs/TESTING.md). Values are in ms or MiB (ui_ms_p95 and frame_ms_p95 are each run's per-frame p95). About 3x the Apple M5 medians of 2026-11-28 (bench/results/2026-11-28-workloads-macos.json; peak memory from 2026-11-29-workloads-macos.json after #220), rounded up; per-frame app time at most one 60 Hz frame (16 ms); frame_ms includes painting, which CI runners do in software. CI runs the --quick set (log-200mb, find-50mb, 100 typed characters and scroll steps). Raising one needs a decision in the pull request.",
     "open-10mb": {
       "shown_ms": 250,
       "peak_rss_mib": 360
@@ -46,6 +46,12 @@
       "frame_ms_p95": 100,
       "peak_rss_mib": 820
     },
+    "type-4mb-rs": {
+      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames (workloads.py fails a run whose list was open in fewer than 40 % of the typed frames). Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.69 ms (main 0.66), ui_ms_p50 0.43 (main 0.38), frame_ms_p95 17 ms, peak memory 472 MiB (main 464: the 4 MB syntax tree). First CI run (PR #476, 3 runs each, before the review's faster lookup), medians ui_ms_p95 / frame_ms_p95: ubuntu 1.8 / 9.0, windows-latest (faster adapter) 9.5 / 21.7, macOS 5.1 / 19.5; peak memory 165 (ubuntu), 91 (Windows working set), 311 MiB (macOS). Limits about 3x those, rounded up; Windows frame as type-50mb's for the WARP runners; memory about 2x the M5. One CI run: revisit after more.",
+      "ui_ms_p95": 2,
+      "frame_ms_p95": 100,
+      "peak_rss_mib": 950
+    },
     "scroll-50mb": {
       "ui_ms_p95": 16,
       "frame_ms_p95": 100,
@@ -83,6 +89,10 @@
         "ui_ms_p95": 70,
         "frame_ms_p95": 650
       },
+      "type-4mb-rs": {
+        "ui_ms_p95": 30,
+        "frame_ms_p95": 650
+      },
       "scroll-50mb": {
         "ui_ms_p95": 30,
         "frame_ms_p95": 650
@@ -113,6 +123,10 @@
         "ui_ms_p95": 45,
         "frame_ms_p95": 150
       },
+      "type-4mb-rs": {
+        "ui_ms_p95": 16,
+        "frame_ms_p95": 150
+      },
       "scroll-50mb": {
         "ui_ms_p95": 22,
         "frame_ms_p95": 150
@@ -139,6 +153,10 @@
       "type-50mb": {
         "ui_ms_p95": 35,
         "frame_ms_p95": 51
+      },
+      "type-4mb-rs": {
+        "ui_ms_p95": 6,
+        "frame_ms_p95": 30
       },
       "scroll-50mb": {
         "ui_ms_p95": 7,

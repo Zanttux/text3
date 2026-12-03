@@ -312,6 +312,50 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Word completion while typing (2026-12-03, #465)
+main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
+(not committed there), branch = word completion after the code review
+(bounded lookups). Apple M5, macOS 27.2, release, load average 4.9 to 9
+(other agents' work).
+
+`scripts/bench/workloads.py --only type-4mb-rs` (4 MB of generated Rust,
+under the 8 MB highlighting limit; types
+`request_handler.process(value_42, timeout_17)?;` and `let config = `
+over and over, 200 characters, one per frame; the list is open in 101 of
+200 frames, narrowing as typing goes on), three alternating rounds of
+five runs, medians of the runs' medians:
+
+| Metric | main | branch |
+|---|---|---|
+| `ui` p50 | 0.38 ms | 0.43 ms |
+| `ui` p95 | 0.66 ms | 0.69 ms |
+| frame p95 | 16.9 ms | 17.0 ms |
+| peak memory | 464 MiB | 472 MiB |
+
+The +0.05 ms at p50 is the list itself (lookup and drawing) in the frames
+that show it. The lookup (`completion::tests::lookup_times`, release):
+p50 / p95 0.013 / 0.036 ms in a 50 000-word index, 0.009 / 0.023 ms over
+five tabs of 50 000 words (the 50 k + 200 k budgets), 0.002 / 0.004 ms
+for the workload's prefixes; a prefix matching thousands of words walks
+the index by count instead of sorting the matches. Complete Word with
+fuzzy matches (the current document only): about 1 ms, then narrowed
+from the list while typing. A 4 MB document indexes in 26 ms on the
+indexer thread.
+
+Headless (`typing_with_word_list_frame_times` in
+crates/text3-app/src/shell/frame_bench.rs, same file and text, before
+the review's lookup change): typing `ui` p50 / p95 0.28 / 0.42 ms with
+suggestions off and 0.30 / 0.43 ms with the list.
+
+Unchanged against main: `type-50mb` (two alternating rounds of three
+runs, `ui` p95 3.2 → 3.0 ms; nothing is indexed in a .txt or over 8 MB;
+its peak memory is 191 or 292 MiB from run to run on both builds), and
+`scripts/measure-startup.py --baseline` (20 runs, first version):
+empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
+Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
+footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
+until a code tab is typed in or Complete Word is used.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
