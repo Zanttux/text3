@@ -1940,9 +1940,9 @@ impl Shell {
             self.reload_themes();
         }
         // Spelling languages, asked of the system once Settings › Editor
-        // is shown.
-        let spell_langs: Vec<String> = if self.settings_tab == SettingsTab::Editor {
-            self.spell_languages().to_vec()
+        // is shown, with their names (#451); the setting keeps the code.
+        let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
+            self.spell_language_names().to_vec()
         } else {
             Vec::new()
         };
@@ -2287,30 +2287,50 @@ impl Shell {
                                                 l("settings-show-counts"),
                                             );
                                             ui.end_row();
-                                            ui.label(l("settings-spelling-language"));
+                                            let name = l("settings-spelling-language");
+                                            ui.label(&name);
                                             let match_l = l("settings-spelling-match");
+                                            // A code not on this system (set
+                                            // elsewhere) is named among the
+                                            // system's, so it keeps its region.
+                                            let selected = match &s.spelling_language {
+                                                None => match_l.clone(),
+                                                Some(code) => spell_langs
+                                                    .iter()
+                                                    .find(|(c, _)| c == code)
+                                                    .map(|(_, n)| n.clone())
+                                                    .unwrap_or_else(|| {
+                                                        let mut codes: Vec<String> = spell_langs
+                                                            .iter()
+                                                            .map(|(c, _)| c.clone())
+                                                            .collect();
+                                                        codes.push(code.clone());
+                                                        text3_i18n::dictionary_names(&codes)
+                                                            .pop()
+                                                            .unwrap_or_default()
+                                                    }),
+                                            };
                                             let r =
                                                 egui::ComboBox::from_id_salt("settings-spelling")
-                                                    .selected_text(
-                                                        s.spelling_language
-                                                            .clone()
-                                                            .unwrap_or_else(|| match_l.clone()),
-                                                    )
+                                                    .selected_text(selected)
                                                     .show_ui(ui, |ui| {
                                                         ui.selectable_value(
                                                             &mut s.spelling_language,
                                                             None,
                                                             match_l,
                                                         );
-                                                        for lang in &spell_langs {
+                                                        for (code, lang) in &spell_langs {
                                                             ui.selectable_value(
                                                                 &mut s.spelling_language,
-                                                                Some(lang.clone()),
+                                                                Some(code.clone()),
                                                                 lang,
                                                             );
                                                         }
                                                     })
                                                     .response;
+                                            ui.ctx().accesskit_node_builder(r.id, |n| {
+                                                n.set_label(name)
+                                            });
                                             reveal(&r);
                                             ui.end_row();
                                         });
@@ -12733,6 +12753,105 @@ mod settings_tests {
                 .and_then(|(_, n)| n.bounds())
                 .expect("the Preset label");
             assert!(label.y1 - label.y0 < 18.0, "{locale}: Preset is {label:?}");
+        }
+    }
+
+    /// Settings › Editor names the spelling dictionaries, not their codes
+    /// (#451): the combo box is named "Spelling language" and shows the
+    /// chosen dictionary's name, the list names each one (with the region
+    /// where two share a language), and choosing one keeps its code.
+    #[test]
+    fn spelling_languages_are_named() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
+        const UK: &str = "English (United Kingdom)";
+        const US: &str = "English (United States)";
+        for locale in ["en-US", "fi-FI"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.spell.langs = Some(vec!["en_US".into(), "en_GB".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Editor;
+            let run = |shell: &mut Shell, events| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 1000.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let click = |target_node| {
+                vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                    action: Action::Click,
+                    target_tree: TreeId::ROOT,
+                    target_node,
+                    data: None,
+                })]
+            };
+            let find = |u: &TreeUpdate, label: &str| {
+                u.nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(id, n)| (*id, n.clone()))
+            };
+            let no_codes = |u: &TreeUpdate| {
+                for (_, n) in &u.nodes {
+                    for text in [n.label(), n.value()].into_iter().flatten() {
+                        for code in ["en_US", "en_GB", "fi_FI"] {
+                            assert!(!text.contains(code), "{locale}: {code} shown in {text:?}");
+                        }
+                    }
+                }
+            };
+            let name = shell.t("settings-spelling-language", &[]);
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (combo, node) =
+                find(&update, &name).unwrap_or_else(|| panic!("{locale}: the combo box"));
+            assert_eq!(node.role(), Role::ComboBox);
+            assert_eq!(node.value(), Some(UK), "{locale}: the selected text");
+            no_codes(&update);
+            run(&mut shell, click(combo));
+            let update = run(&mut shell, Vec::new());
+            no_codes(&update);
+            let match_l = shell.t("settings-spelling-match", &[]);
+            for item in [match_l.as_str(), US, UK, "Suomi"] {
+                assert!(find(&update, item).is_some(), "{locale}: {item} listed");
+            }
+            let (suomi, _) = find(&update, "Suomi").unwrap();
+            run(&mut shell, click(suomi));
+            run(&mut shell, Vec::new());
+            assert_eq!(
+                shell.settings.spelling_language.as_deref(),
+                Some("fi_FI"),
+                "{locale}: the setting keeps the code"
+            );
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some("Suomi"), "{locale}");
+            // A stored dictionary this system lacks keeps its region, and
+            // a new list is named again.
+            shell.spell.langs = Some(vec!["en_US".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some(UK), "{locale}: a missing code");
+            let named: Vec<&str> = shell
+                .spell_language_names()
+                .iter()
+                .map(|(_, n)| n.as_str())
+                .collect();
+            assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
     }
 

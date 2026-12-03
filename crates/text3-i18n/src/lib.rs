@@ -7,6 +7,9 @@
 
 use std::collections::HashMap;
 
+mod dictionary_names;
+pub use dictionary_names::dictionary_names;
+
 use fluent_bundle::FluentResource;
 use fluent_bundle::concurrent::FluentBundle;
 use unic_langid::LanguageIdentifier;
