@@ -38,9 +38,16 @@ mark `unsafe`.
 - Windows: `attach_parent_console` calls `AttachConsole(ATTACH_PARENT_PROCESS)`
   only for CLI paths that print and exit, never for normal GUI launches.
   It returns whether attachment succeeded (false on non-Windows), without
-  allocating a console. Bindings: Windows-only `windows-sys` 0.59, already
-  locked, with only `Win32_System_Console` and `Win32_Foundation` enabled
-  directly (MIT OR Apache-2.0).
+  allocating a console. `AttachConsole` replaces standard handles the
+  shell redirected (#369). Stdout and stderr handles that were valid
+  before attaching (`GetHandleInformation`) and are not the console
+  afterwards (`GetConsoleMode` fails: a file, pipe or `NUL`) are put back
+  with `SetStdHandle`. Rust's std writes UTF-8 bytes to them, and to the
+  console `WriteConsoleW` (plain UTF-8 when its code page is UTF-8). It
+  must run before the first write: std caches the handle then.
+  Bindings: Windows-only `windows-sys` 0.59, already locked, with only
+  `Win32_System_Console` and `Win32_Foundation` enabled directly (MIT OR
+  Apache-2.0).
 
 ## Consequences
 - The existing macOS unsafe sites and one Windows unsafe block stay in
