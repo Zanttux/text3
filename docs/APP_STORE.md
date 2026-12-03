@@ -135,10 +135,11 @@ channel (`scripts/screenshots/flatten.swift`; the window's transparent
 rounded corners take its edge colour), and `check_metadata.py` checks
 every screenshot's size (1280×800, 1440×900, 2560×1600 or 2880×1800),
 that it is an 8-bit still PNG without an alpha channel, and that a
-language has at most ten (#430). en-US and fi, the sets kept here, were
-retaken this way on 2026-12-03 (MacBook Pro, macOS 27.2, 5K display); the
-other 24 were last taken on 2026-11-28, before these fixes, so take them
-again before an upload.
+language has at most ten (#430). All 26 languages were retaken this way
+on 2026-12-03 from one store build of main 4a9d1a1 (MacBook Pro, macOS
+27.2, 5K display, #442); the 24 not kept here are in the local
+`store/mas/<code>/screenshots/` folders of the checkout that took them,
+so take them again on another machine or after a visible UI change.
 
 ### App Store Connect answers
 - **Category:** primary Developer Tools, secondary Productivity.
