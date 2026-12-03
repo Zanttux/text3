@@ -71,7 +71,8 @@ struct Times {
     ui: f64,
     tessellate: f64,
     passes: usize,
-    /// The first pass's share of `ui` when egui ran a second one.
+    /// From the start of `ui` to the start of egui's second pass (the
+    /// first pass and egui's switch between passes), when it ran one.
     first_pass: f64,
 }
 
@@ -82,16 +83,21 @@ impl Harness {
     /// builds the accessibility tree each frame, as when a screen reader
     /// (or the editor comparison's window lookup) is active.
     fn new(bytes: usize) -> Self {
+        Self::with("pagedown.txt", text(bytes), Settings::default())
+    }
+
+    /// The same with `contents` open as `name`, with these settings.
+    fn with(name: &str, contents: String, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("pagedown.txt");
-        std::fs::write(&path, text(bytes)).unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, contents).unwrap();
         let shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
             Vec::new(),
             0,
             None,
-            Settings::default(),
+            settings,
             None,
         );
         let ctx = egui::Context::default();
@@ -268,7 +274,7 @@ fn pagedown_frame_times() {
     }
     println!("Page Down moved {} lines", h.caret_line() - line0);
     report("Page Down ui", ui);
-    report("Page Down ui, first pass", first);
+    report("Page Down ui, first pass incl. pass switch", first);
     report("Page Down tessellate", tess);
     report("Page Down ui + tessellate", total);
     report(
@@ -284,6 +290,44 @@ fn pagedown_frame_times() {
             })
             .collect(),
     );
+}
+
+/// One very long line, unwrapped: every frame draws only the columns in
+/// view (`LONG_LINE` clipping), so a frame must not cost time in the
+/// line's length (#311 review). 10 MB and 100 MB, 200 pointer moves and
+/// 50 Page Downs each (run with `--release --ignored --nocapture`). A
+/// .log file, as minified or log data usually is: no spell check, which
+/// reads a whole line again on every frame until it has checked every
+/// word of it.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_line_frame_times() {
+    for mib in [10, 100] {
+        let mut one = String::with_capacity((mib << 20) + 64);
+        for n in 0.. {
+            let l = line(n);
+            if one.len() + l.len() > mib << 20 {
+                break;
+            }
+            one.push_str(l.trim_end_matches('\n'));
+            one.push(' ');
+        }
+        one.push_str("\nlast line\n");
+        let settings = Settings {
+            word_wrap: false,
+            ..Settings::default()
+        };
+        let mut h = Harness::with("one-line.log", one, settings);
+        assert_eq!(h.shell.editor().document().rope().len_lines(), 3);
+        report(
+            &format!("{mib} MB line, pointer move ui"),
+            (0..200).map(|i| h.pointer_move(i).ui).collect(),
+        );
+        report(
+            &format!("{mib} MB line, Page Down ui"),
+            (0..50).map(|_| h.key(Key::PageDown).ui).collect(),
+        );
+    }
 }
 
 /// Pages down and up for 12 s, for a sampling profiler (`sample` on

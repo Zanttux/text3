@@ -8,7 +8,7 @@ use eframe::egui::{
 use std::sync::Arc;
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
-use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end, line_span};
+use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
 use crate::theme;
 
@@ -826,12 +826,7 @@ impl EditorView {
                 }
             };
             let layout_row = |ui: &Ui, seg: Seg, editor: &Editor| -> RowLayout {
-                let rope = editor.document().rope();
-                let at = LineAt {
-                    span: line_span(rope, seg.line),
-                    text: rope.line(seg.line),
-                };
-                layout_line(ui, seg, at)
+                layout_line(ui, seg, LineAt::of(editor.document().rope(), seg.line))
             };
             let row_at = |pos: Pos2, rows: &Rows| -> usize {
                 (((pos.y - origin.y) / row_h).floor().max(0.0) as usize)
@@ -1444,7 +1439,7 @@ impl EditorView {
                         },
                     );
                 }
-                let folded = editor.is_folded(line);
+                let folded = editor.is_folded_at(line_start);
                 if seg.start == 0
                     && opts.gutter
                     && (folded || ((gutter_hover || caret_line) && editor.is_fold_start(line, tab)))
