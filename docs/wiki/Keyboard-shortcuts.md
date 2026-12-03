@@ -52,6 +52,7 @@ On macOS, Settings… and Quit Text³ are in the Text³ menu.
 | Next Bookmark | `F2` | `F2` |
 | Previous Bookmark | `Shift+F2` | `Shift+F2` |
 | Toggle Line Comment | `Ctrl+/` | `Cmd+/` |
+| Complete Word | `Ctrl+Space` | `Ctrl+Space` |
 | Bold | `Ctrl+B` | `Cmd+B` |
 | Italic | `Ctrl+I` | `Cmd+I` |
 | Inline Code | `Ctrl+E` | `Cmd+E` |
@@ -144,6 +145,7 @@ duplicates the line, as in Notepad++).
 | Unfold All | `Alt+Shift+0` | `Option+Shift+0` |
 | Fold | `Ctrl+Alt+F` | `Cmd+Option+F` |
 | Unfold | `Ctrl+Alt+Shift+F` | `Cmd+Option+Shift+F` |
+| Complete Word | `Ctrl+Enter` | `Cmd+Enter` |
 
 ### Import your Notepad++ shortcuts
 

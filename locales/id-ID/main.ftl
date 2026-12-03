@@ -362,7 +362,7 @@ edit-add-cursor-above = Tambah Kursor di Atas
 edit-add-cursor-below = Tambah Kursor di Bawah
 view-word-wrap = Bungkus Kata
 view-check-spelling = Periksa Ejaan
-menu-spelling = Ejaan
+menu-go-to = Pergi Ke
 edit-next-spelling-error = Kesalahan Ejaan Berikutnya
 edit-prev-spelling-error = Kesalahan Ejaan Sebelumnya
 spell-no-suggestions = Tidak ada saran
@@ -381,6 +381,8 @@ status-wrap-on = Baris panjang kini dibungkus sesuai lebar jendela.
 status-wrap-off = Baris panjang tidak lagi dibungkus.
 settings-word-wrap = Bungkus baris panjang
 settings-minimap = Tampilkan peta mini
+settings-suggest-words = Sarankan kata saat mengetik kode
+settings-suggest-words-detail = Menampilkan kata yang cocok dari tab yang terbuka dan kata kunci bahasa setelah tiga huruf. Di Markdown dan teks biasa, gunakan Lengkapi Kata di menu Edit.
 edit-go-to-line = Ke Baris…
 edit-go-to-heading = Ke Judul…
 goto-line-hint = Baris atau baris:kolom
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] { $count } berkas disimpan.
     }
 edit-toggle-comment = Alihkan Komentar Baris
+edit-complete-word = Lengkapi Kata
 menu-bookmarks = Penanda
 edit-toggle-bookmark = Alihkan Penanda
 edit-next-bookmark = Penanda Berikutnya
@@ -487,6 +490,11 @@ md-heading-removed = Judul dihapus.
 edit-indent = Indentasi Baris
 edit-outdent = Kurangi Indentasi Baris
 comment-unsupported = Jenis file ini tidak memiliki komentar baris.
+completion-list = Saran
+completion-count = { $count ->
+   *[other] { $count } saran
+    }
+completion-none = Tidak ada saran
 tab-close-others = Tutup Tab Lain
 tab-close-all = Tutup Semua Tab
 file-copy-path = Salin Jalur File
