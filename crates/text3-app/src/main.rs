@@ -267,12 +267,16 @@ fn main() -> eframe::Result {
         .with_min_inner_size(text3_app::screenfit::MIN_INNER)
         .with_icon(app_icon());
     // In the builder, so the window does not jump on its first frame; a
-    // maximized window gets its normal frame too, to return to.
-    if let Some(pos) = start.outer_pos {
-        viewport = viewport.with_position(pos);
-    }
-    if start.maximized {
-        viewport = viewport.with_maximized(true);
+    // maximized window gets its normal frame too, to return to. Windows
+    // keeps the place in physical pixels, which egui cannot take before the
+    // window exists: it is placed (and maximized) below, still hidden.
+    if !cfg!(windows) {
+        if let Some(pos) = start.outer_pos {
+            viewport = viewport.with_position(pos);
+        }
+        if start.maximized {
+            viewport = viewport.with_maximized(true);
+        }
     }
     let options = eframe::NativeOptions {
         renderer: renderer(renderer_file.as_deref()),
@@ -321,9 +325,14 @@ fn main() -> eframe::Result {
             shell.set_history(history);
             shell.set_owner_lock(owner_lock);
             shell.set_split(split);
+            // Before the first frame, while the window is hidden.
+            #[cfg(windows)]
+            if let Some(pos) = start.outer_pos {
+                place_window(cc, pos, start.maximized);
+            }
             // A restored window keeps its place while its title bar is on
             // a screen; a shifted one (another instance) is kept inside.
-            shell.set_window_start(saved_window.map(|_| start), others == 0);
+            shell.set_window_start(start, saved_window, others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
             shell.start_editor_font(&cc.egui_ctx);
@@ -377,6 +386,20 @@ fn main() -> eframe::Result {
         }
     }
     result
+}
+
+/// Windows: put the new, still hidden window at its saved place, in
+/// physical pixels (#421).
+#[cfg(windows)]
+fn place_window(cc: &eframe::CreationContext<'_>, pos: [f32; 2], maximized: bool) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = cc.window_handle() else {
+        return;
+    };
+    if let RawWindowHandle::Win32(h) = handle.as_raw() {
+        let px = |v: f32| v.round() as i32;
+        text3_platform::place_window(h.hwnd.get(), [px(pos[0]), px(pos[1])], maximized);
+    }
 }
 
 /// An OpenGL error from starting the glow renderer.

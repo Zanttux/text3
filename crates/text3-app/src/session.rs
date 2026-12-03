@@ -36,9 +36,15 @@
 //!
 //! ```text
 //! window=X,Y,W,H         the last normal frame: its top-left corner, then
-//!                        the content size, all in points
+//!                        the content size
 //! maximized              only when the window was maximized
 //! ```
+//!
+//! Units: W,H are points (the size looks the same at any scale). X,Y are
+//! physical pixels of the virtual desktop on Windows, where egui's points
+//! depend on the scale of the monitor the window is on (#421), and points
+//! on macOS, whose desktop is laid out in points. Linux writes points but
+//! never reads the place (the window manager places the window).
 //!
 //! These lines are read on every start, also when files are opened from
 //! the command line or session restore is off, but not with

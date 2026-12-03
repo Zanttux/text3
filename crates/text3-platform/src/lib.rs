@@ -22,6 +22,8 @@
 //!   window is shown; [`debug_title_bar`] reports its state to a file.
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
+//! - Windows: [`place_window`] puts the window back at its saved place
+//!   before it is shown (#421).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -354,9 +356,11 @@ fn windows_work_areas() -> Vec<[f64; 4]> {
         EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
     };
 
-    // Called only by EnumDisplayMonitors below, with `data` pointing at
-    // its `out` (private, like the title bar's window procedure).
-    extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
+    /// # Safety
+    /// `data` must point at a live, unaliased `Vec<[f64; 4]>`: only
+    /// EnumDisplayMonitors below calls it, with the address of its `out`.
+    #[allow(unsafe_code)]
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: zeroed is a valid MONITORINFO (integers and RECTs only).
         #[allow(unsafe_code)]
         let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
@@ -368,8 +372,8 @@ fn windows_work_areas() -> Vec<[f64; 4]> {
         let ok = unsafe { GetMonitorInfoW(monitor, &mut info) };
         let w = info.rcWork;
         if ok != 0 && w.right > w.left && w.bottom > w.top {
-            // SAFETY: `data` is the address of the Vec in
-            // `windows_work_areas`, which outlives the synchronous
+            // SAFETY: by this function's contract `data` is the address of
+            // the Vec in `windows_work_areas`, which outlives the synchronous
             // EnumDisplayMonitors call and is not touched by anything else
             // during it.
             #[allow(unsafe_code)]
@@ -394,6 +398,73 @@ fn windows_work_areas() -> Vec<[f64; 4]> {
         );
     }
     out
+}
+
+/// Windows: move the window, still hidden, so its frame's top-left corner
+/// is at `pos` (physical pixels of the virtual desktop) and, with
+/// `maximized`, maximize it there without showing it (#421). Places are
+/// kept in pixels because egui's points depend on the scale of the monitor
+/// the window is on: a window created on a 100 % monitor would put a place
+/// saved on a 150 % one too far left and up. Moving onto a monitor with
+/// another scale lets Windows rescale the window (`WM_DPICHANGED`), so its
+/// size in points stays. The size is left as it is; a maximized window
+/// returns to this frame when un-maximized. Returns false when the window
+/// could not be moved. Call before the window is first shown.
+#[cfg(windows)]
+pub fn place_window(hwnd: isize, pos: [i32; 2], maximized: bool) -> bool {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        SW_HIDE, SW_MAXIMIZE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, ShowWindow,
+    };
+    let hwnd = hwnd as HWND;
+    // SAFETY: SetWindowPos only moves the window `hwnd` (a handle from the
+    // window library; an invalid one makes the call fail). Without
+    // SWP_SHOWWINDOW a hidden window stays hidden.
+    #[allow(unsafe_code)]
+    let moved = unsafe {
+        SetWindowPos(
+            hwnd,
+            std::ptr::null_mut(),
+            pos[0],
+            pos[1],
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        )
+    } != 0;
+    if !moved || !maximized {
+        return moved;
+    }
+    let cloak = |on: bool| {
+        let value = i32::from(on);
+        // SAFETY: DWMWA_CLOAK takes a BOOL; `value` lives for the call,
+        // whose size argument matches it.
+        #[allow(unsafe_code)]
+        unsafe {
+            DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CLOAK as u32,
+                (&raw const value).cast(),
+                std::mem::size_of::<i32>() as u32,
+            )
+        }
+    };
+    // Maximizing shows the window: cloaked, the brief show is never drawn
+    // (as egui does for a window made maximized). It is hidden again until
+    // eframe shows it with its first frame; the window library records the
+    // maximized state from the resize.
+    let cloaked = cloak(true) >= 0;
+    // SAFETY: ShowWindow only changes the show state of `hwnd`.
+    #[allow(unsafe_code)]
+    unsafe {
+        ShowWindow(hwnd, SW_MAXIMIZE);
+        ShowWindow(hwnd, SW_HIDE);
+    }
+    if cloaked {
+        cloak(false);
+    }
+    true
 }
 
 #[cfg(target_os = "macos")]

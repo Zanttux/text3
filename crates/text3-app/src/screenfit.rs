@@ -105,7 +105,8 @@ pub const MAX_SAVED: f32 = 16384.0;
 /// The window as the session keeps it: its last normal frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Saved {
-    /// Top-left corner of the frame.
+    /// Top-left corner of the frame: physical pixels of the virtual desktop
+    /// on Windows (see [`pixels`]), points elsewhere.
     pub outer_pos: [f32; 2],
     /// Size of the content area.
     pub inner_size: [f32; 2],
@@ -126,14 +127,16 @@ impl Saved {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Start {
     pub inner_size: [f32; 2],
-    /// Top-left corner of the frame; `None` lets the system place it.
+    /// Top-left corner of the frame, in [`Saved::outer_pos`]'s units;
+    /// `None` lets the system place it.
     pub outer_pos: Option<[f32; 2]>,
     pub maximized: bool,
 }
 
 /// The first size, place and state of the window: the saved frame, shifted
-/// by [`CASCADE`] for each of `others` running instances, or the default
-/// window when nothing usable is saved. `place` is false where the window
+/// by [`CASCADE`] for each of `others` running instances (not a maximized
+/// one: it fills the screen either way), or the default window when
+/// nothing usable is saved. `place` is false where the window
 /// manager places windows (Linux): only size and maximized are restored.
 pub fn start(saved: Option<Saved>, others: usize, place: bool) -> Start {
     let Some(s) = saved.filter(Saved::valid) else {
@@ -144,7 +147,11 @@ pub fn start(saved: Option<Saved>, others: usize, place: bool) -> Start {
         };
     };
     // At most a screen's worth of shifting: the check moves it back anyway.
-    let shift = CASCADE * others.min(64) as f32;
+    let shift = if s.maximized {
+        0.0
+    } else {
+        CASCADE * others.min(64) as f32
+    };
     Start {
         inner_size: [
             s.inner_size[0].max(MIN_INNER[0]),
@@ -153,6 +160,18 @@ pub fn start(saved: Option<Saved>, others: usize, place: bool) -> Start {
         outer_pos: place.then_some([s.outer_pos[0] + shift, s.outer_pos[1] + shift]),
         maximized: s.maximized,
     }
+}
+
+/// A place in egui's points (physical pixels divided by the window's own
+/// scale) as physical pixels, the unit Windows keeps it in: with monitors
+/// at different scales, points mean different pixels on each (#421).
+pub fn pixels(pos: [f32; 2], scale: f32) -> [f32; 2] {
+    [(pos[0] * scale).round(), (pos[1] * scale).round()]
+}
+
+/// A place in physical pixels as egui's points for a window at `scale`.
+pub fn points(pos: [f32; 2], scale: f32) -> [f32; 2] {
+    [pos[0] / scale, pos[1] / scale]
 }
 
 fn overlap(a0: f32, a1: f32, b0: f32, b1: f32) -> f32 {
@@ -478,6 +497,28 @@ mod tests {
         let two = start(Some(saved([300.0, 120.0], [1200.0, 800.0], false)), 2, true);
         assert_eq!(two.outer_pos, Some([348.0, 168.0]));
         assert_eq!(two.inner_size, [1200.0, 800.0]);
+    }
+
+    #[test]
+    fn a_maximized_window_is_not_shifted() {
+        let s = start(Some(saved([300.0, 120.0], [1200.0, 800.0], true)), 2, true);
+        assert_eq!(s.outer_pos, Some([300.0, 120.0]));
+        assert!(s.maximized);
+    }
+
+    #[test]
+    fn mixed_scale_places_are_kept_in_pixels() {
+        // A 150 % laptop panel at the left, a 100 % monitor right of it at
+        // 2880 px. The window sits on the panel at 2400,150 px: egui gives
+        // 1600,100 points (pixels over the window's own scale).
+        let saved_px = pixels([1600.0, 100.0], 1.5);
+        assert_eq!(saved_px, [2400.0, 150.0]);
+        // Next start the window is made on the 100 % monitor: in its points
+        // the same pixels are 2400,150; the old points (1600) would have
+        // meant 1600 px, a monitor-width off.
+        assert_eq!(points(saved_px, 1.0), [2400.0, 150.0]);
+        assert_eq!(pixels(points(saved_px, 1.0), 1.0), saved_px);
+        assert_eq!(pixels(points([-1441.0, 7.0], 1.25), 1.25), [-1441.0, 7.0]);
     }
 
     #[test]

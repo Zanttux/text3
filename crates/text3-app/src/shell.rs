@@ -733,22 +733,19 @@ impl Shell {
         self.split = split.filter(|s| s.is_split());
     }
 
-    /// How the window was created from the session's window lines (`None`:
-    /// the default window); with `keep_visible` it is at its saved place.
+    /// How the window was created from the session's window lines `saved`
+    /// (`None`: the default window); with `keep_visible` it is at its saved
+    /// place. The saved frame is kept until the window shows a normal one
+    /// (with its place on Linux and Wayland, which do not report it).
     pub fn set_window_start(
         &mut self,
-        start: Option<text3_app::screenfit::Start>,
+        start: text3_app::screenfit::Start,
+        saved: Option<text3_app::screenfit::Saved>,
         keep_visible: bool,
     ) {
-        self.window.start = start;
+        self.window.start = saved.map(|_| start);
         self.window.keep_visible = keep_visible;
-        self.window.tracker =
-            text3_app::screenfit::Tracker::new(start.map(|s| text3_app::screenfit::Saved {
-                // Linux: no place was given; it is not used there.
-                outer_pos: s.outer_pos.unwrap_or_default(),
-                inner_size: s.inner_size,
-                maximized: s.maximized,
-            }));
+        self.window.tracker = text3_app::screenfit::Tracker::new(saved);
     }
 
     /// Follow the window's last normal frame and whether it is maximized,
@@ -785,8 +782,14 @@ impl Shell {
             }
             w.zoomed
         };
+        // Windows keeps the place in physical pixels (see `screenfit::pixels`).
+        let scale = if cfg!(windows) {
+            ctx.pixels_per_point()
+        } else {
+            1.0
+        };
         self.window.tracker.see(text3_app::screenfit::Seen {
-            outer_pos: outer.map(|r| r.min.into()),
+            outer_pos: outer.map(|r| text3_app::screenfit::pixels(r.min.into(), scale)),
             inner_size: inner.into(),
             minimized,
             maximized,
@@ -8765,7 +8768,14 @@ impl Shell {
         // A maximized window is placed by the system; the normal frame it
         // returns to must be reachable too.
         if let Some(s) = start.filter(|s| s.maximized) {
-            let Some(pos) = s.outer_pos else { return };
+            let Some(saved_pos) = s.outer_pos else { return };
+            // Windows: saved in pixels; this window's points.
+            let scale = if cfg!(windows) {
+                ctx.pixels_per_point()
+            } else {
+                1.0
+            };
+            let pos = text3_app::screenfit::points(saved_pos, scale);
             let frame = (outer.size() - inner.size()).max(egui::Vec2::ZERO);
             let normal = Window {
                 outer_pos: pos,
@@ -8784,7 +8794,7 @@ impl Shell {
             ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
             self.window.tracker =
                 text3_app::screenfit::Tracker::new(Some(text3_app::screenfit::Saved {
-                    outer_pos: pos,
+                    outer_pos: text3_app::screenfit::pixels(pos, scale),
                     inner_size: size,
                     maximized: true,
                 }));
