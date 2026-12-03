@@ -544,8 +544,9 @@ pub struct Shell {
     md_parser: Option<crate::mdparse::MdParser>,
     /// The worker died (a parser panic): everything parses in place.
     md_parser_lost: bool,
-    /// Revision last handed to `md_parser`, per tab.
-    md_requested: HashMap<TabId, Revision>,
+    /// Revision last handed to `md_parser`, per tab, and whether for the
+    /// headings only.
+    md_requested: HashMap<TabId, (Revision, bool)>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
     /// Block heights of the preview, per tab and pane (#387).
@@ -3925,22 +3926,26 @@ impl Shell {
 
     /// Markdown headings (level, title, 1-based line) of the active tab,
     /// parsed once per revision. They come from the preview's model when
-    /// the tab has one or is large enough to parse off the UI thread
-    /// (#435); with `stale_ok` the last headings then stay while the new
-    /// text is parsed. Otherwise the blocks are not kept.
+    /// the tab has one. With `stale_ok`, a document of
+    /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
+    /// keeps its last headings while its new text is parsed off the UI
+    /// thread (#435): the model's, or without one only the headings, so
+    /// no blocks are kept for a document nobody previews.
     fn outline(&mut self, stale_ok: bool) -> Vec<(u8, String, usize)> {
         let id = self.ws.active().id;
         let mut key = (id, self.editor().document().revision());
         let len = self.editor().document().rope().len_bytes();
-        let shared = len <= preview::MAX_PREVIEW_BYTES
-            && (self.md_cache.contains_key(&id) || len >= crate::mdparse::BACKGROUND_FROM);
-        let model = shared.then(|| self.md_model(id, stale_ok, false)).flatten();
+        let model = (len <= preview::MAX_PREVIEW_BYTES && self.md_cache.contains_key(&id))
+            .then(|| self.md_model(id, stale_ok, false))
+            .flatten();
         if let Some((rev, blocks, _)) = model {
             key.1 = rev;
             if self.headings.as_ref().map(|(k, _)| *k) != Some(key) {
                 self.headings = Some((key, text3_markdown::outline(&blocks)));
             }
-        } else if self.headings.as_ref().map(|(k, _)| *k) != Some(key) {
+        } else if self.headings.as_ref().map(|(k, _)| *k) != Some(key)
+            && !(stale_ok && len >= crate::mdparse::BACKGROUND_FROM && self.outline_later(key))
+        {
             let text = self.editor().document().text();
             let outline = text3_markdown::outline(&text3_markdown::parse(&text));
             self.headings = Some((key, outline));
@@ -6269,10 +6274,10 @@ impl Shell {
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
-                    if self.md_requested.get(&id) == Some(&rev)
-                        || parser.submit(id, rev, doc.rope().clone())
+                    if self.md_requested.get(&id) == Some(&(rev, false))
+                        || parser.submit(id, rev, doc.rope().clone(), false)
                     {
-                        self.md_requested.insert(id, rev);
+                        self.md_requested.insert(id, (rev, false));
                         return Some(model.clone());
                     }
                     lost = true;
@@ -6290,6 +6295,43 @@ impl Shell {
         Some(model)
     }
 
+    /// Have the active tab's headings at `key` made off the UI thread while
+    /// its older ones stay. Whether that is under way: false when there
+    /// are no older headings of the tab or no worker.
+    fn outline_later(&mut self, key: (TabId, Revision)) -> bool {
+        let (id, rev) = key;
+        if let Some(parsed) = self.md_parser.as_ref().map(|p| p.poll()) {
+            match parsed {
+                Some(parsed) => self.take_parsed(parsed),
+                None => self.lose_md_parser(),
+            }
+        }
+        if self.headings.as_ref().is_some_and(|(k, _)| *k == key) {
+            return true;
+        }
+        let older = self
+            .headings
+            .as_ref()
+            .is_some_and(|((t, r), _)| *t == id && *r < rev);
+        if !older {
+            return false;
+        }
+        if self.md_parser.is_none() && !self.md_parser_lost {
+            let ctx = self.ctx.clone();
+            self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
+        }
+        let Some(parser) = &self.md_parser else {
+            return false;
+        };
+        let rope = self.editor().document().rope().clone();
+        if self.md_requested.get(&id) == Some(&(rev, true)) || parser.submit(id, rev, rope, true) {
+            self.md_requested.insert(id, (rev, true));
+            return true;
+        }
+        self.lose_md_parser();
+        false
+    }
+
     /// The worker died (a parser panic): parse in place from now on.
     fn lose_md_parser(&mut self) {
         eprintln!("text3: background Markdown parsing stopped; parsing in place");
@@ -6302,13 +6344,32 @@ impl Shell {
     /// never an older model over a newer one (a parse in place may have
     /// overtaken the worker), and nothing for closed tabs.
     fn take_parsed(&mut self, parsed: Vec<crate::mdparse::Parsed>) {
+        use crate::mdparse::Content;
         for r in parsed {
-            let newer = self
-                .md_cache
-                .get(&r.tab)
-                .is_none_or(|(rev, ..)| *rev < r.revision);
-            if newer && self.ws.position(r.tab).is_some() {
-                self.keep_model(r.tab, (r.revision, r.blocks, Some(r.digest)));
+            if self.ws.position(r.tab).is_none() {
+                continue;
+            }
+            match r.content {
+                Content::Model { blocks, digest } => {
+                    let newer = self
+                        .md_cache
+                        .get(&r.tab)
+                        .is_none_or(|(rev, ..)| *rev < r.revision);
+                    if newer {
+                        self.keep_model(r.tab, (r.revision, blocks, Some(digest)));
+                    }
+                }
+                // Headings for the outline alone: kept when they are the
+                // active tab's and newer than its headings.
+                Content::Outline(outline) => {
+                    if self
+                        .headings
+                        .as_ref()
+                        .is_some_and(|((t, rev), _)| *t == r.tab && *rev < r.revision)
+                    {
+                        self.headings = Some(((r.tab, r.revision), outline));
+                    }
+                }
             }
         }
     }
@@ -10367,6 +10428,28 @@ mod page_key_tests {
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         assert_eq!(model_and_text(&shell), (text, text));
         assert!(shell.md_cache[&shell.ws.active().id].1.len() < 5);
+    }
+
+    /// The outline alone (no preview) of a large document follows edits
+    /// from the worker too, with only the headings kept, not the blocks;
+    /// Go to Heading parses in place (#435).
+    #[test]
+    fn outline_alone_gets_headings_from_the_background() {
+        let mut shell = shell_with(&uneven_markdown());
+        let id = shell.ws.active().id;
+        assert_eq!(shell.outline(true).len(), 300);
+        shell.editor_mut().replace_range(0..0, "# New\n\n");
+        assert_eq!(shell.outline(true).len(), 300, "parsed on the UI thread");
+        let start = std::time::Instant::now();
+        while shell.outline(true).len() == 300 {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert_eq!(shell.outline(true)[0], (1, "New".to_owned(), 1));
+        assert!(!shell.md_cache.contains_key(&id), "blocks kept");
+        shell.editor_mut().replace_range(0..0, "# Newer\n\n");
+        assert_eq!(shell.outline(false)[0], (1, "Newer".to_owned(), 1));
+        assert!(!shell.md_cache.contains_key(&id), "blocks kept");
     }
 
     /// A tab closed while its text is parsed: the result is dropped, and

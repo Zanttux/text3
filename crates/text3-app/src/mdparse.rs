@@ -8,7 +8,8 @@
 //!
 //! The worker also makes the layout's [`Digest`] of the blocks, and frees
 //! the models the UI replaced: both cost the UI thread milliseconds at
-//! 1–2 MiB.
+//! 1–2 MiB. For the outline alone it sends only the headings, so no
+//! blocks are kept for a document nobody previews.
 //!
 //! The thread starts with the first request, so nothing of this runs on
 //! the first frame or for documents that never need it. Should it die (a
@@ -37,6 +38,8 @@ struct Job {
     revision: Revision,
     /// Converted to a string on the worker thread.
     rope: ropey::Rope,
+    /// Only the headings are wanted.
+    outline: bool,
 }
 
 enum Msg {
@@ -50,8 +53,18 @@ enum Msg {
 pub struct Parsed {
     pub tab: TabId,
     pub revision: Revision,
-    pub blocks: Arc<Vec<Block>>,
-    pub digest: Arc<Digest>,
+    pub content: Content,
+}
+
+#[derive(Debug)]
+pub enum Content {
+    /// The blocks, for the preview.
+    Model {
+        blocks: Arc<Vec<Block>>,
+        digest: Arc<Digest>,
+    },
+    /// The headings (level, title, 1-based line), for the outline.
+    Outline(Vec<(u8, String, usize)>),
 }
 
 pub struct MdParser {
@@ -91,15 +104,16 @@ impl MdParser {
         }
     }
 
-    /// Queue tab `tab`'s text at `revision` for parsing. False when the
-    /// worker is gone.
+    /// Queue tab `tab`'s text at `revision` for parsing, for its blocks or
+    /// with `outline` its headings only. False when the worker is gone.
     #[must_use]
-    pub fn submit(&self, tab: TabId, revision: Revision, rope: ropey::Rope) -> bool {
+    pub fn submit(&self, tab: TabId, revision: Revision, rope: ropey::Rope, outline: bool) -> bool {
         self.tx
             .send(Msg::Parse(Job {
                 tab,
                 revision,
                 rope,
+                outline,
             }))
             .is_ok()
     }
@@ -190,12 +204,18 @@ fn run(jobs: &Receiver<Msg>, out: &Sender<Parsed>, wake: &dyn Fn(), parse: fn(&s
         };
         let blocks = parse(&job.rope.to_string());
         drop(job.rope);
-        let digest = digest(&blocks);
+        let content = if job.outline {
+            Content::Outline(text3_markdown::outline(&blocks))
+        } else {
+            Content::Model {
+                digest: Arc::new(digest(&blocks)),
+                blocks: Arc::new(blocks),
+            }
+        };
         let parsed = Parsed {
             tab: job.tab,
             revision: job.revision,
-            blocks: Arc::new(blocks),
-            digest: Arc::new(digest),
+            content,
         };
         if out.send(parsed).is_err() {
             return;
@@ -230,12 +250,18 @@ mod tests {
             w.fetch_add(1, Ordering::Relaxed);
         })
         .unwrap();
-        assert!(p.submit(3, Revision(7), "# Title\n\ntext\n".into()));
+        assert!(p.submit(3, Revision(7), "# Title\n\ntext\n".into(), false));
         let got = wait(&p);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].tab, got[0].revision), (3, Revision(7)));
-        assert_eq!(got[0].blocks.len(), 2);
+        assert!(matches!(&got[0].content, Content::Model { blocks, .. } if blocks.len() == 2));
         assert_eq!(woken.load(Ordering::Relaxed), 1);
+        assert!(p.submit(3, Revision(8), "# Title\n\ntext\n".into(), true));
+        let got = wait(&p);
+        assert!(
+            matches!(&got[0].content, Content::Outline(o) if o == &[(1, "Title".to_owned(), 1)])
+        );
+        assert_eq!(woken.load(Ordering::Relaxed), 2);
     }
 
     fn wait_for(p: &MdParser, mut done: impl FnMut(&[Parsed]) -> bool) -> Vec<Parsed> {
@@ -254,12 +280,17 @@ mod tests {
     fn newest_submission_wins_and_tabs_take_turns() {
         let p = MdParser::start(|| {}).unwrap();
         let big = "# Head\n\nSome *text* and a [link](x).\n\n".repeat(20_000);
-        assert!(p.submit(1, Revision(1), big.as_str().into()));
-        assert!(p.submit(2, Revision(100), "# Two\n".into()));
+        assert!(p.submit(1, Revision(1), big.as_str().into(), false));
+        assert!(p.submit(2, Revision(100), "# Two\n".into(), false));
         for r in 2..=20 {
-            assert!(p.submit(1, Revision(r), format!("{big}# Last {r}\n").as_str().into()));
+            assert!(p.submit(
+                1,
+                Revision(r),
+                format!("{big}# Last {r}\n").as_str().into(),
+                false
+            ));
         }
-        assert!(p.submit(3, Revision(200), "# Three\n".into()));
+        assert!(p.submit(3, Revision(200), "# Three\n".into(), false));
         let seen = wait_for(&p, |s| {
             [(1, 20), (2, 100), (3, 200)]
                 .iter()
@@ -297,14 +328,14 @@ mod tests {
     fn results_are_sent_while_newer_snapshots_wait() {
         let p = MdParser::start(|| {}).unwrap();
         let big = "# Head\n\nSome *text* and a [link](x).\n\n".repeat(20_000);
-        assert!(p.submit(1, Revision(1), big.as_str().into()));
+        assert!(p.submit(1, Revision(1), big.as_str().into(), false));
         // Keep a newer snapshot waiting until two results are in.
         let mut r = 1;
         let mut got = Vec::new();
         let start = Instant::now();
         while got.len() < 2 {
             r += 1;
-            assert!(p.submit(1, Revision(r), big.as_str().into()));
+            assert!(p.submit(1, Revision(r), big.as_str().into(), false));
             got.extend(p.poll().unwrap());
             assert!(start.elapsed() < Duration::from_secs(20), "starved");
             thread::sleep(Duration::from_millis(5));
@@ -324,13 +355,13 @@ mod tests {
             |_| panic!("parser bug (expected by the test)"),
         )
         .unwrap();
-        let _ = p.submit(1, Revision(1), "x".into());
+        let _ = p.submit(1, Revision(1), "x".into(), false);
         let start = Instant::now();
         while p.poll().is_some() {
             assert!(start.elapsed() < Duration::from_secs(10), "still alive");
             thread::sleep(Duration::from_millis(2));
         }
         assert_eq!(woken.load(Ordering::Relaxed), 1);
-        assert!(!p.submit(1, Revision(2), "x".into()));
+        assert!(!p.submit(1, Revision(2), "x".into(), false));
     }
 }
