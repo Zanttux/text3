@@ -16,7 +16,10 @@ localization:
     python3 scripts/screenshots/shoot.py --mas --all-locales
 
 The interface language comes from TEXT3_LOCALE; menu items are clicked by
-their translated names from locales/<locale>/main.ftl.
+their translated names from locales/<locale>/main.ftl. The sample files
+are English in every language, so spell check uses English too (#429).
+Each --mas image is flattened by flatten.swift to opaque sRGB RGB without
+an alpha channel, as App Store Connect wants (#430).
 
 Every scene starts Text³ with an empty config and recovery folder, so the
 user's own settings and files are never shown or touched. The sample
@@ -215,6 +218,9 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             f"theme={theme}\nrestore_session=true\ncheck_updates=false\n"
             "last_update_check=0\nlocal_history=false\nword_wrap=false\nhot_exit=false\n"
             "show_counts=false\ndefault_apps_asked=true\nupdates_asked=true\n"
+            # English samples: no underlines from another language's
+            # dictionary (#429); en-US already checks in English.
+            + ("" if LOCALE == "en-US" else "spelling_language=en_US\n")
         )
         if sess:
             (tmp / "state/session").write_text(sess)
@@ -248,6 +254,8 @@ def run(name: str, files: dict, theme: str, sess: str, out: Path, size=SIZE, arg
             if size != SIZE and px != (size[0] * 2, size[1] * 2):
                 raise SystemExit(f"{out}: {px[0]}×{px[1]} pixels, want {size[0] * 2}×{size[1] * 2} "
                                  "(needs a Retina screen of at least 1440×900 points)")
+            if size != SIZE:
+                subprocess.run([str(FLATTEN), str(out)], check=True)  # no alpha (#430)
             print(f"{name}: {out.relative_to(ROOT)} ({px[0]}×{px[1]})")
         finally:
             p.terminate()
@@ -340,8 +348,10 @@ def main() -> None:
 
 
 WINID = Path(os.environ.get("TEXT3_WINID", Path(tempfile.gettempdir()) / "text3-winid"))
+FLATTEN = Path(tempfile.gettempdir()) / "text3-flatten"
 if __name__ == "__main__":
-    if not WINID.exists():
-        subprocess.run(["swiftc", "-O", str(Path(__file__).with_name("winid.swift")), "-o", str(WINID)],
-                       check=True)
+    for tool, src in ((WINID, "winid.swift"), (FLATTEN, "flatten.swift")):
+        src = Path(__file__).with_name(src)
+        if not tool.exists() or tool.stat().st_mtime < src.stat().st_mtime:
+            subprocess.run(["swiftc", "-O", str(src), "-o", str(tool)], check=True)
     main()

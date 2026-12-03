@@ -4,11 +4,15 @@
 Every interface language in locales/ has an App Store localization folder
 (LOCALES below maps them), every folder has every file, and each text is
 within App Store Connect's limits. Lengths are counted in Unicode code
-points, as App Store Connect does. Standard library only; runs in CI.
+points, as App Store Connect does. Screenshots (`<code>/screenshots/`,
+optional per localization) are PNG files of a Mac App Store size, without
+an alpha channel, at most ten per localization (#430). Standard library
+only; runs in CI.
 
     python3 scripts/store/check_metadata.py
 """
 
+import struct
 import sys
 from pathlib import Path
 
@@ -38,6 +42,53 @@ FILES = {
     "release_notes.txt": 4000,
 }
 
+# Mac App Store screenshot sizes in pixels (16:10; App Store Connect Help,
+# "Screenshot specifications", checked 2026-12-03) and the most per
+# localization.
+SHOT_SIZES = {(1280, 800), (1440, 900), (2560, 1600), (2880, 1800)}
+SHOTS_MAX = 10
+
+
+def png_info(data: bytes):
+    """(width, height, has alpha) of a PNG, or None when it is not one.
+    Alpha: a colour type with an alpha sample (4, 6) or a tRNS chunk."""
+    if data[:8] != b"\x89PNG\r\n\x1a\n" or data[12:16] != b"IHDR" or len(data) < 33:
+        return None
+    width, height, _depth, colour = struct.unpack(">IIBB", data[16:26])
+    alpha = colour in (4, 6)
+    pos = 8
+    while pos + 8 <= len(data):
+        length, kind = struct.unpack(">I4s", data[pos:pos + 8])
+        if kind == b"tRNS":
+            alpha = True
+        if kind in (b"IDAT", b"IEND"):
+            break
+        pos += 12 + length
+    return width, height, alpha
+
+
+def check_shots(d: Path) -> list:
+    errors = []
+    shots = d / "screenshots"
+    if not shots.is_dir():
+        return errors
+    files = sorted(p for p in shots.iterdir() if not p.name.startswith("."))
+    if len(files) > SHOTS_MAX:
+        errors.append(f"{shots.relative_to(ROOT)}: {len(files)} screenshots, at most {SHOTS_MAX}")
+    for f in files:
+        rel = f.relative_to(ROOT)
+        info = png_info(f.read_bytes()) if f.is_file() and f.suffix == ".png" else None
+        if info is None:
+            errors.append(f"{rel}: not a PNG file")
+            continue
+        width, height, alpha = info
+        if (width, height) not in SHOT_SIZES:
+            sizes = ", ".join(f"{w}×{h}" for w, h in sorted(SHOT_SIZES))
+            errors.append(f"{rel}: {width}×{height} pixels, not a Mac App Store size ({sizes})")
+        if alpha:
+            errors.append(f"{rel}: has an alpha channel (flatten it: scripts/screenshots/shoot.py --mas)")
+    return errors
+
 
 def check() -> list:
     errors = []
@@ -52,6 +103,7 @@ def check() -> list:
                 errors.append(f"store/mas/{d.name}: not an expected App Store localization")
     for code in sorted(wanted):
         d = STORE / code
+        errors += check_shots(d)
         for name, limit in FILES.items():
             f = d / name
             rel = f.relative_to(ROOT)
