@@ -1916,9 +1916,7 @@ impl Shell {
         // Spelling languages, asked of the system once Settings › Editor
         // is shown, with their names (#451); the setting keeps the code.
         let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
-            let codes = self.spell_languages().to_vec();
-            let names = text3_i18n::dictionary_names(&codes);
-            codes.into_iter().zip(names).collect()
+            self.spell_language_names().to_vec()
         } else {
             Vec::new()
         };
@@ -2267,7 +2265,8 @@ impl Shell {
                                             ui.label(&name);
                                             let match_l = l("settings-spelling-match");
                                             // A code not on this system (set
-                                            // elsewhere) is named on its own.
+                                            // elsewhere) is named among the
+                                            // system's, so it keeps its region.
                                             let selected = match &s.spelling_language {
                                                 None => match_l.clone(),
                                                 Some(code) => spell_langs
@@ -2275,10 +2274,14 @@ impl Shell {
                                                     .find(|(c, _)| c == code)
                                                     .map(|(_, n)| n.clone())
                                                     .unwrap_or_else(|| {
-                                                        text3_i18n::dictionary_names(
-                                                            std::slice::from_ref(code),
-                                                        )
-                                                        .concat()
+                                                        let mut codes: Vec<String> = spell_langs
+                                                            .iter()
+                                                            .map(|(c, _)| c.clone())
+                                                            .collect();
+                                                        codes.push(code.clone());
+                                                        text3_i18n::dictionary_names(&codes)
+                                                            .pop()
+                                                            .unwrap_or_default()
                                                     }),
                                             };
                                             let r =
@@ -12306,18 +12309,9 @@ mod settings_tests {
     #[test]
     fn spelling_languages_are_named() {
         use egui::accesskit::{Action, ActionRequest, Role, TreeId, TreeUpdate};
-        for (locale, uk, us) in [
-            (
-                "en-US",
-                "English (United Kingdom)",
-                "English (United States)",
-            ),
-            (
-                "fi-FI",
-                "English (United Kingdom)",
-                "English (United States)",
-            ),
-        ] {
+        const UK: &str = "English (United Kingdom)";
+        const US: &str = "English (United States)";
+        for locale in ["en-US", "fi-FI"] {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
             let mut shell = localized_shell(locale);
@@ -12370,13 +12364,13 @@ mod settings_tests {
             let (combo, node) =
                 find(&update, &name).unwrap_or_else(|| panic!("{locale}: the combo box"));
             assert_eq!(node.role(), Role::ComboBox);
-            assert_eq!(node.value(), Some(uk), "{locale}: the selected text");
+            assert_eq!(node.value(), Some(UK), "{locale}: the selected text");
             no_codes(&update);
             run(&mut shell, click(combo));
             let update = run(&mut shell, Vec::new());
             no_codes(&update);
             let match_l = shell.t("settings-spelling-match", &[]);
-            for item in [match_l.as_str(), us, uk, "Suomi"] {
+            for item in [match_l.as_str(), US, UK, "Suomi"] {
                 assert!(find(&update, item).is_some(), "{locale}: {item} listed");
             }
             let (suomi, _) = find(&update, "Suomi").unwrap();
@@ -12390,6 +12384,20 @@ mod settings_tests {
             let update = run(&mut shell, Vec::new());
             let (_, node) = find(&update, &name).unwrap();
             assert_eq!(node.value(), Some("Suomi"), "{locale}");
+            // A stored dictionary this system lacks keeps its region, and
+            // a new list is named again.
+            shell.spell.langs = Some(vec!["en_US".into(), "fi_FI".into()]);
+            shell.settings.spelling_language = Some("en_GB".into());
+            run(&mut shell, Vec::new());
+            let update = run(&mut shell, Vec::new());
+            let (_, node) = find(&update, &name).unwrap();
+            assert_eq!(node.value(), Some(UK), "{locale}: a missing code");
+            let named: Vec<&str> = shell
+                .spell_language_names()
+                .iter()
+                .map(|(_, n)| n.as_str())
+                .collect();
+            assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
     }
 

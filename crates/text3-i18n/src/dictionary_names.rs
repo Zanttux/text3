@@ -74,6 +74,8 @@ const MORE_LANGUAGES: &[(&str, &str)] = &[
 /// Region names in the dictionary's language, for the regions systems
 /// ship dictionaries for. Others show their region code.
 const REGIONS: &[(&str, &str, &str)] = &[
+    ("ca", "AD", "Andorra"),
+    ("ca", "ES", "Espanya"),
     ("de", "AT", "Österreich"),
     ("de", "BE", "Belgien"),
     ("de", "CH", "Schweiz"),
@@ -137,10 +139,20 @@ const REGIONS: &[(&str, &str, &str)] = &[
     ("sv", "SE", "Sverige"),
 ];
 
-/// A dictionary code split into language and region: "en_US-large" →
-/// ("en", Some("US")), "zh-Hans-CN" → ("zh", Some("CN")), "en" → ("en",
-/// None). None when the code does not start with a language.
-fn parse(code: &str) -> Option<(String, Option<String>)> {
+/// Names of a language in another script than its usual one.
+const SCRIPT_NAMES: &[(&str, &str, &str)] = &[("sr", "Latn", "Srpski")];
+
+/// A dictionary code split into language, script and region:
+/// "en_US-large" → ("en", None, Some("US")), "zh-Hans-CN" → ("zh",
+/// Some("Hans"), Some("CN")), "sr_RS@latin" → ("sr", Some("Latn"),
+/// Some("RS")), "en" → ("en", None, None). A POSIX charset (".UTF-8") is
+/// ignored. None when the code does not start with a language.
+fn parse(code: &str) -> Option<(String, Option<String>, Option<String>)> {
+    let (code, modifier) = match code.split_once('@') {
+        Some((head, m)) => (head, Some(m)),
+        None => (code, None),
+    };
+    let code = code.split('.').next().unwrap_or_default();
     let mut parts = code.split(['_', '-']);
     let lang = parts.next()?;
     if !(2..=3).contains(&lang.len()) || !lang.chars().all(|c| c.is_ascii_alphabetic()) {
@@ -148,8 +160,18 @@ fn parse(code: &str) -> Option<(String, Option<String>)> {
     }
     let mut next = parts.next();
     // A script ("Hans", "Latn") comes before the region.
-    if next.is_some_and(|s| s.len() == 4 && s.chars().all(|c| c.is_ascii_alphabetic())) {
+    let mut script = None;
+    if let Some(s) = next.filter(|s| s.len() == 4 && s.chars().all(|c| c.is_ascii_alphabetic())) {
+        script = Some(format!(
+            "{}{}",
+            s[..1].to_ascii_uppercase(),
+            s[1..].to_ascii_lowercase()
+        ));
         next = parts.next();
+    }
+    // The POSIX modifier "@latin" is the Latin script.
+    if modifier.is_some_and(|m| m.eq_ignore_ascii_case("latin")) {
+        script = Some("Latn".to_owned());
     }
     let region = next.filter(|r| {
         r.len() == 2 && r.chars().all(|c| c.is_ascii_alphabetic())
@@ -157,12 +179,19 @@ fn parse(code: &str) -> Option<(String, Option<String>)> {
     });
     Some((
         lang.to_ascii_lowercase(),
+        script,
         region.map(|r| r.to_ascii_uppercase()),
     ))
 }
 
-/// The language's name in that language, if known.
-fn language_name(lang: &str) -> Option<&'static str> {
+/// The language's name in that language (and script), if known.
+fn language_name(lang: &str, script: Option<&str>) -> Option<&'static str> {
+    if let Some((_, _, name)) = SCRIPT_NAMES
+        .iter()
+        .find(|(l, s, _)| *l == lang && Some(*s) == script)
+    {
+        return Some(name);
+    }
     MORE_LANGUAGES
         .iter()
         .find(|(l, _)| *l == lang)
@@ -204,13 +233,19 @@ pub fn dictionary_names(codes: &[String]) -> Vec<String> {
         .iter()
         .zip(&parsed)
         .map(|(code, p)| {
-            let Some((lang, region)) = p else {
+            let Some((lang, script, region)) = p else {
                 return code.clone();
             };
-            let Some(base) = language_name(lang) else {
+            let Some(base) = language_name(lang, script.as_deref()) else {
                 return code.clone();
             };
-            let shared = parsed.iter().flatten().filter(|(l, _)| l == lang).count() > 1;
+            // Another dictionary with the same name before its region.
+            let shared = parsed
+                .iter()
+                .flatten()
+                .filter(|(l, s, _)| language_name(l, s.as_deref()) == Some(base))
+                .count()
+                > 1;
             match region {
                 Some(r) if shared => regional_name(lang, r, base),
                 _ => base.to_owned(),
@@ -287,6 +322,19 @@ mod tests {
             ]
         );
         assert_eq!(names(&["xx_YY", "1234", ""]), ["xx_YY", "1234", ""]);
+        // POSIX charsets and modifiers: "@latin" is the Latin script.
+        assert_eq!(
+            names(&["sr_RS", "sr_RS@latin", "en_US.UTF-8"]),
+            ["Српски", "Srpski", "English"]
+        );
+        assert_eq!(names(&["sr-Latn-RS"]), ["Srpski"]);
+        assert_eq!(
+            names(&["ca_ES@valencia", "ca_ES"]),
+            [
+                "Català (Espanya, ca_ES@valencia)",
+                "Català (Espanya, ca_ES)"
+            ]
+        );
         // Hunspell's lower-case or odd file names still parse.
         assert_eq!(names(&["hu_hu", "ca-valencia"]), ["Magyar", "Català"]);
     }
@@ -302,7 +350,7 @@ mod tests {
                 !REGIONS[..i].iter().any(|(m, s, _)| m == l && s == r),
                 "{l}-{r}"
             );
-            assert!(language_name(l).is_some(), "{l}");
+            assert!(language_name(l, None).is_some(), "{l}");
         }
     }
 }
