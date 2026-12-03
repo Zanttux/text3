@@ -93,6 +93,13 @@ impl Palette {
         self.reveal_selected = true;
     }
 
+    /// Select row `row` of the unfiltered list and scroll it into view on
+    /// the next shown frame (the list changed under an empty query).
+    pub fn select(&mut self, row: usize) {
+        self.selected = row;
+        self.reveal_selected = true;
+    }
+
     /// Put back text typed before (the palette reopened).
     pub fn set_query(&mut self, query: &str) {
         query.clone_into(&mut self.query);

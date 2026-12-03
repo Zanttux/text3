@@ -504,6 +504,8 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "theme"))
+        // Files only: a folder is skipped, and a pipe would block the read.
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
         .collect();
     files.sort();
     let file_name = |path: &Path| {
@@ -765,12 +767,12 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("a-big.theme"), "#".repeat(64 * 1024 + 1)).unwrap();
         std::fs::write(dir.join("b-latin1.theme"), b"name = Caf\xe9\n").unwrap();
-        // A folder with the extension cannot be read as a file.
+        // A folder with the extension is not a theme file: skipped.
         std::fs::create_dir(dir.join("c-folder.theme")).unwrap();
         std::fs::write(dir.join("d-ok.theme"), "name = Fine\n").unwrap();
         let (list, errors) = all(Some(d.path()));
         assert_eq!(list.last().unwrap().name, "Fine");
-        assert_eq!(errors.len(), 3, "{errors:?}");
+        assert_eq!(errors.len(), 2, "{errors:?}");
         assert_eq!(
             errors[0],
             ThemeError::TooLarge {
@@ -783,12 +785,6 @@ mod tests {
                 file: "b-latin1.theme".into()
             }
         );
-        assert!(
-            matches!(&errors[2], ThemeError::Read { file, reason }
-                if file == "c-folder.theme" && !reason.is_empty()),
-            "{:?}",
-            errors[2]
-        );
         // Exactly 64 KB still loads.
         std::fs::write(
             dir.join("a-big.theme"),
@@ -797,7 +793,50 @@ mod tests {
         .unwrap();
         let (list, errors) = all(Some(d.path()));
         assert!(list.iter().any(|t| t.name == "Big"));
-        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// A theme file that cannot be opened is reported with the system's
+    /// reason.
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_theme_files_are_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("locked.theme");
+        std::fs::write(&file, "name = Locked\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&file).is_ok() {
+            return; // Run as root: permissions are not enforced.
+        }
+        let (_, errors) = all(Some(d.path()));
+        assert!(
+            matches!(&errors[..], [ThemeError::Read { file, reason }]
+                if file == "locked.theme" && !reason.is_empty()),
+            "{errors:?}"
+        );
+    }
+
+    /// A named pipe with the extension is skipped, never read (a read
+    /// would wait for a writer).
+    #[cfg(unix)]
+    #[test]
+    fn pipes_in_the_themes_folder_are_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        let fifo = dir.join("pipe.theme");
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::fs::write(dir.join("ok.theme"), "name = Fine\n").unwrap();
+        let (list, errors) = all(Some(d.path()));
+        assert_eq!(list.last().unwrap().name, "Fine");
+        assert!(errors.is_empty(), "{errors:?}");
     }
 
     #[test]

@@ -4,6 +4,7 @@
 //! the same order.
 
 use eframe::egui;
+use text3_app::Editor;
 use text3_app::workspace::TabId;
 use text3_language::Language;
 
@@ -41,10 +42,9 @@ impl Shell {
         rows.iter().position(|(_, c)| *c == current).unwrap_or(0)
     }
 
-    /// What automatic detection gives for the active tab, as the status bar
-    /// would show it.
-    fn detected_label(&self) -> String {
-        let ed = self.editor();
+    /// What automatic detection gives for a tab, as the status bar would
+    /// show it.
+    fn detected_label(&self, ed: &Editor) -> String {
         match self.detected_language(ed) {
             Some(l) => l.name().to_owned(),
             None => match Self::data_kind(ed) {
@@ -83,24 +83,51 @@ impl Shell {
     /// status-bar menu opens.
     pub(super) fn open_language_pick(&mut self) {
         self.refresh_user_languages();
+        let tab = self.ws.active().id;
         let rows = self.language_rows();
-        let row = self.language_row(self.ws.active().id, &rows);
+        let row = self.language_row(tab, &rows);
+        self.lang_pick = Some(LanguagePick {
+            tab,
+            detected: self.detected_label(self.editor()),
+            rows,
+            generation: self.user_langs.generation,
+        });
         self.palette.open_at(Mode::Language, row);
     }
 
     /// The palette list of [`Mode::Language`]. The Detect automatically
     /// row shows, muted, what detection gives.
     pub(super) fn language_palette(&mut self, ctx: &egui::Context) {
-        let rows = self.language_rows();
-        let detected = self.detected_label();
-        let entries: Vec<Entry<usize>> = rows
+        // For the tab it was opened on only: another tab closes it.
+        let Some(mut pick) = self
+            .lang_pick
+            .take()
+            .filter(|p| p.tab == self.ws.active().id)
+        else {
+            self.palette.open = false;
+            return;
+        };
+        // The languages were read again meanwhile (the read started on
+        // opening): list them as they are now, and while nothing is typed
+        // keep the tab's choice selected (a user language may have moved,
+        // or gone, which makes the tab automatic again).
+        if pick.generation != self.user_langs.generation {
+            pick.generation = self.user_langs.generation;
+            pick.rows = self.language_rows();
+            pick.detected = self.detected_label(self.editor());
+            if self.palette.query().is_empty() {
+                self.palette.select(self.language_row(pick.tab, &pick.rows));
+            }
+        }
+        let entries: Vec<Entry<usize>> = pick
+            .rows
             .iter()
             .enumerate()
             .map(|(i, (label, _))| Entry {
                 action: i,
                 label: label.clone(),
                 shortcut: if i == 0 {
-                    detected.clone()
+                    pick.detected.clone()
                 } else {
                     String::new()
                 },
@@ -109,12 +136,25 @@ impl Shell {
             .collect();
         let hint = self.t("language-pick-hint", &[]);
         if let Some(i) = self.palette.show(ctx, &entries, &hint)
-            && let Some((_, choice)) = rows.into_iter().nth(i)
+            && let Some((_, choice)) = pick.rows.get(i)
         {
-            let id = self.ws.active().id;
-            self.choose_language(id, choice);
+            self.choose_language(pick.tab, choice.clone());
+        }
+        if self.palette.open {
+            self.lang_pick = Some(pick);
         }
     }
+}
+
+/// The open Choose Syntax Language… list: its tab, and its rows as of the
+/// languages read last.
+pub(super) struct LanguagePick {
+    tab: TabId,
+    rows: Vec<(String, LangChoice)>,
+    /// What detection gives the tab, shown on the Detect automatically row.
+    detected: String,
+    /// [`super::user_languages::UserLanguages::generation`] of `rows`.
+    generation: u64,
 }
 
 #[cfg(test)]
@@ -172,7 +212,7 @@ mod tests {
     impl Harness {
         fn settle(&mut self) {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while self.shell.user_langs.loading.is_some() {
+            while self.shell.user_langs.is_loading() {
                 assert!(std::time::Instant::now() < deadline, "no result");
                 std::thread::sleep(std::time::Duration::from_millis(2));
                 self.shell.poll_user_languages();
@@ -244,6 +284,16 @@ mod tests {
             } else {
                 self.frame(Vec::new())
             }
+        }
+
+        /// Run the command and draw the list before the languages folder
+        /// read it starts is used.
+        fn pick_unsettled(&mut self) -> Vec<Node> {
+            let ctx = self.ctx.clone();
+            self.shell.dispatch(MenuAction::ChooseLanguage, &ctx);
+            assert!(self.shell.user_langs.is_loading(), "a read started");
+            self.frame(Vec::new());
+            self.frame(Vec::new())
         }
 
         fn status_language(&self) -> String {
@@ -413,14 +463,19 @@ mod tests {
             first.y1 <= f.y1,
             "scrolled: the first row is above the list"
         );
-        // Esc changes nothing and closes the list; the field lets go.
+        // Esc changes nothing, closes the list and gives the editor the
+        // keyboard focus back.
         h.frame(vec![egui::Event::Text("plain".into())]);
+        let tab = h.shell.ws.active().id;
+        h.shell.active_view(tab).take_focus_request();
         h.key(egui::Key::Escape);
-        h.frame(Vec::new());
         assert!(!h.shell.palette.open);
+        assert!(
+            h.shell.active_view(tab).take_focus_request(),
+            "the editor asks for the focus"
+        );
+        h.frame(Vec::new());
         assert_eq!(h.status_language(), "Pascal");
-        let field_id = h.shell.palette.field;
-        assert!(h.ctx.memory(|m| m.focused()) != field_id || field_id.is_none());
         // Plain Text, then back to automatic.
         h.pick();
         h.frame(vec![egui::Event::Text("plain".into())]);
@@ -434,6 +489,72 @@ mod tests {
         h.key(egui::Key::Enter);
         assert_eq!(h.shell.language_choice(id), None);
         assert_eq!(h.status_language(), "Python");
+    }
+
+    /// The folder read that opening starts ends while the list is shown:
+    /// a language added before the tab's choice does not move the
+    /// selection off it, and Enter keeps the choice.
+    #[test]
+    fn a_language_read_while_the_list_is_open_keeps_the_selection() {
+        let (mut h, cfg) = harness();
+        let id = h.shell.ws.active().id;
+        h.shell
+            .choose_language(id, Some(Some(Language::Builtin(Lang::Python))));
+        let dir = cfg.path().join(text3_app::languages::FOLDER);
+        std::fs::write(dir.join("ada.language"), "name = Ada\nextensions = adb\n").unwrap();
+        let nodes = h.pick_unsettled();
+        assert_eq!(selected(&nodes).label(), Some("Python"));
+        h.settle();
+        let nodes = h.frame(Vec::new());
+        assert!(options(&nodes).iter().any(|n| n.label() == Some("Ada")));
+        assert_eq!(selected(&nodes).label(), Some("Python"));
+        h.key(egui::Key::Enter);
+        assert!(!h.shell.palette.open);
+        assert_eq!(h.status_language(), "Python");
+    }
+
+    /// The tab's user language is removed while the list is open: the tab
+    /// is automatic again, and so is the selection.
+    #[test]
+    fn a_removed_user_language_selects_detect_automatically() {
+        let (mut h, cfg) = harness();
+        let id = h.shell.ws.active().id;
+        let pascal = h.shell.user_langs.list[0].clone();
+        h.shell
+            .choose_language(id, Some(Some(Language::User(pascal))));
+        let dir = cfg.path().join(text3_app::languages::FOLDER);
+        std::fs::remove_file(dir.join("pascal.language")).unwrap();
+        let nodes = h.pick_unsettled();
+        assert_eq!(selected(&nodes).label(), Some("Pascal"));
+        h.settle();
+        let nodes = h.frame(Vec::new());
+        assert!(!options(&nodes).iter().any(|n| n.label() == Some("Pascal")));
+        assert_eq!(
+            selected(&nodes).label(),
+            Some("Detect automatically  Python")
+        );
+        h.key(egui::Key::Enter);
+        assert_eq!(h.shell.language_choice(id), None);
+        assert_eq!(h.status_language(), "Python");
+    }
+
+    /// The list belongs to the tab it was opened on: switching tabs
+    /// closes it, and nothing is chosen for either tab.
+    #[test]
+    fn another_tab_closes_the_list() {
+        let (mut h, cfg) = harness();
+        let first = h.shell.ws.active().id;
+        h.pick();
+        h.frame(vec![egui::Event::Text("rust".into())]);
+        let other = cfg.path().join("notes.md");
+        std::fs::write(&other, "# Notes\n").unwrap();
+        h.shell.open(&other);
+        let second = h.shell.ws.active().id;
+        assert_ne!(first, second);
+        h.key(egui::Key::Enter);
+        assert!(!h.shell.palette.open);
+        assert!(h.shell.lang_pick.is_none());
+        assert!(h.shell.lang_override.is_empty(), "nothing chosen");
     }
 
     /// #481: the status-bar menu opens with the current language in view,

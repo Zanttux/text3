@@ -447,6 +447,8 @@ pub struct Shell {
     outline_open: bool,
     /// Languages chosen by hand per tab (`None` = plain text).
     lang_override: HashMap<TabId, Option<Language>>,
+    /// The Choose Syntax Language… list while it is open (#479).
+    lang_pick: Option<language_pick::LanguagePick>,
     /// The user's `.language` files (#467).
     user_langs: user_languages::UserLanguages,
     /// Indentation chosen in the status bar for one tab, over
@@ -916,6 +918,7 @@ impl Shell {
             default_apps: None,
             outline_open: false,
             lang_override: HashMap::new(),
+            lang_pick: None,
             user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,

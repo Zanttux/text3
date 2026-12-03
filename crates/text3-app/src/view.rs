@@ -611,6 +611,13 @@ impl EditorView {
         self.focus_requested = true;
     }
 
+    /// Whether keyboard focus was asked for since the last call (tests:
+    /// the view is not drawn there).
+    #[cfg(test)]
+    pub fn take_focus_request(&mut self) -> bool {
+        std::mem::take(&mut self.focus_requested)
+    }
+
     /// Paint the minimap in `strip` and let a click or drag there move the
     /// view (centred on the pointer). Never touches the caret, selection or
     /// keyboard focus; hidden from screen readers.
