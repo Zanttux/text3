@@ -244,7 +244,15 @@ pub fn set_override(ctx: &egui::Context, p: Option<&'static Palette>) {
     }
 }
 
+/// Put Text³'s palettes on egui's light and dark styles. On Windows also
+/// leave the title bar to `text3_platform::keep_title_bar_theme` (#341):
+/// egui's own window theme sync repaints the caption by sending
+/// `WM_NCACTIVATE` through winit, which reports a focus loss and gain to
+/// the app on every theme switch, dropping held keys and modifiers (#365).
 pub fn install(ctx: &egui::Context) {
+    if cfg!(windows) {
+        ctx.options_mut(|o| o.sync_window_theme = false);
+    }
     for (theme, p) in [(Theme::Light, &LIGHT), (Theme::Dark, &DARK)] {
         apply(ctx, theme, p);
     }
@@ -562,6 +570,16 @@ pub fn syntax(p: &Palette, style: text3_language::Style) -> Color32 {
 mod tests {
     use super::*;
     use crate::dialogbuttons::contrast;
+
+    /// #365: on Windows egui does not set the window theme itself (its
+    /// caption refresh would tell the app it lost and regained focus);
+    /// Text³'s title bar hook does. Elsewhere egui keeps it in sync.
+    #[test]
+    fn window_theme_sync_left_to_the_title_bar_hook_on_windows() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        assert_eq!(ctx.options(|o| o.sync_window_theme), !cfg!(windows));
+    }
 
     /// #341: the title bar follows the theme Text³ draws: a chosen theme,
     /// the system's under "Match system" (as egui resolves it, so it flips

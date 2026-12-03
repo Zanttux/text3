@@ -106,6 +106,16 @@ impl Harness {
         (5000, total)
     }
 
+    /// The preview shows the current text.
+    fn preview_current(&self) -> bool {
+        let tab = self.shell.ws.active();
+        let rev = tab.editor.document().revision();
+        self.shell
+            .md_cache
+            .get(&tab.id)
+            .is_some_and(|(r, ..)| *r == rev)
+    }
+
     /// How far the preview is scrolled down.
     fn offset(&self) -> f32 {
         let id = self.shell.ws.active().id;
@@ -259,5 +269,80 @@ fn preview_frame_times() {
                 })
                 .collect(),
         );
+        // A character typed, then frames until the preview shows it: the
+        // wall time from the keystroke frame's start to the end of the
+        // frame that shows the new text (#435), and that frame's cost.
+        // The frames in between carry a pointer move over the source, so
+        // frame pacing does not hold them (it would add up to 8.3 ms).
+        h.settle();
+        let mut until = Vec::new();
+        let mut shown = Vec::new();
+        for i in 0..10 {
+            let c = char::from(b'a' + (i % 26) as u8);
+            let t0 = Instant::now();
+            let mut last = sum(h.frame(vec![Event::Text(c.to_string())]));
+            while !h.preview_current() {
+                assert!(t0.elapsed().as_secs() < 10, "the preview never updated");
+                std::thread::sleep(std::time::Duration::from_micros(500));
+                last = sum(h.frame(vec![Event::PointerMoved(egui::pos2(
+                    300.0,
+                    400.0 + (i % 2) as f32,
+                ))]));
+            }
+            until.push(t0.elapsed().as_secs_f64() * 1e3);
+            shown.push(last);
+            h.settle();
+        }
+        report(
+            &format!("{name} keystroke until the preview shows it"),
+            until,
+        );
+        report(&format!("{name} frame that shows it"), shown);
     }
+}
+
+/// Resident memory of this process in KiB (`ps`).
+fn rss_kib() -> u64 {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
+}
+
+/// Resident memory with a 2 MiB Markdown tab as source only and the
+/// outline panel open (`TEXT3_OUTLINE_BENCH=0` without the panel), after
+/// opening and after typing (#435). One case per process: run with
+/// `--release --ignored --nocapture --exact shell::preview_bench::outline_memory`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn outline_memory() {
+    let outline = std::env::var("TEXT3_OUTLINE_BENCH").as_deref() != Ok("0");
+    let mut h = Harness::new((2 << 20) - 4096);
+    let id = h.shell.ws.active().id;
+    h.shell.md_modes.insert(id, MdMode::Source);
+    h.shell.outline_open = outline;
+    let idle = |h: &mut Harness| {
+        for _ in 0..20 {
+            h.settle();
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        h.settle();
+    };
+    idle(&mut h);
+    let opened = rss_kib();
+    for i in 0..20 {
+        let c = char::from(b'a' + (i % 26) as u8);
+        h.frame(vec![Event::Text(c.to_string())]);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+        h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
+    }
+    idle(&mut h);
+    let typed = rss_kib();
+    println!(
+        "outline {}: RSS after opening {:.1} MiB, after typing 20 characters {:.1} MiB",
+        if outline { "open" } else { "closed" },
+        opened as f64 / 1024.0,
+        typed as f64 / 1024.0
+    );
 }

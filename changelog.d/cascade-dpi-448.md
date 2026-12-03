@@ -1,0 +1,5 @@
+### Fixed
+- Windows: with monitors at different display scales, a second Text³ window opens 24 points down and right of the first on the monitor it was on, not twice or half as far.
+
+## Status
+- Cascade scale (#448, from the #447 review): on Windows `place_window` (main.rs) first moves the hidden window to its saved place, then reads the scale of the monitor it is on, `text3_platform::window_monitor_scale` (`MonitorFromWindow` nearest + `GetDpiForMonitor` effective DPI ÷ 96, windows-sys feature `Win32_UI_HiDpi`, no new crate, Cargo.lock unchanged), and moves it again by the shift. Not the monitor at the saved corner: it includes the invisible resize border, so a window flush with a monitor's left edge has its corner on the neighbour. Only with other instances running; it falls back to the hidden window's pixels per point (the primary monitor's). Tests: `scale_from_monitor_dpi` (all platforms), `window_monitor_scale_is_read` (Windows, skipped without a monitor). Two monitors at different scales still untested by hand.
