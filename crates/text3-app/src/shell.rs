@@ -1939,11 +1939,25 @@ impl Shell {
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
         let close_l = l("window-close");
+        const SECTIONS: [(SettingsTab, &str); 4] = [
+            (SettingsTab::General, "settings-tab-general"),
+            (SettingsTab::Editor, "settings-tab-editor"),
+            (SettingsTab::Appearance, "settings-tab-appearance"),
+            (SettingsTab::Shortcuts, "settings-shortcuts"),
+        ];
+        let list_w = settings_list_width(ctx, SECTIONS.iter().map(|(_, id)| l(id)));
+        let separator = settings_separator(&ctx.global_style());
+        // Dragged no narrower than the layout needs without wrapping; only
+        // a narrow main window makes Settings narrower (#445).
+        let size = crate::floating::Size {
+            min_width: Some(list_w + separator + SETTINGS_PAGE),
+            ..crate::floating::SETTINGS
+        };
         let (_, shown) = crate::floating::window(
             ctx,
             "text3-settings",
             &title,
-            crate::floating::SETTINGS,
+            size,
             &mut open,
             &close_l,
             !was_recording,
@@ -1952,22 +1966,15 @@ impl Shell {
                     // Section list: a tab list. Only the selected tab is a
                     // Tab stop; arrow keys move between the tabs, Tab goes on
                     // into the section.
-                    const SECTIONS: [(SettingsTab, &str); 4] = [
-                        (SettingsTab::General, "settings-tab-general"),
-                        (SettingsTab::Editor, "settings-tab-editor"),
-                        (SettingsTab::Appearance, "settings-tab-appearance"),
-                        (SettingsTab::Shortcuts, "settings-shortcuts"),
-                    ];
                     ui.vertical(|ui| {
                         // Left-aligned items, 8 px in from the selection
                         // fill, as wide as the longest translated name
-                        // (#361); a longer one wraps.
+                        // (#361); a longer one wraps. In a narrow main
+                        // window, where the page would get less than its
+                        // 440 px, the list gives way down to 140 px (#445).
                         ui.spacing_mut().button_padding.x = 8.0;
-                        let w = settings_list_width(
-                            ui,
-                            SECTIONS.iter().map(|(_, id)| l(id)),
-                            ui.available_width(),
-                        );
+                        let room = ui.available_width() - separator - SETTINGS_PAGE;
+                        let w = list_w.min(room.max(140.0));
                         ui.set_width(w);
                         ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                             n.set_role(egui::accesskit::Role::TabList);
@@ -2069,7 +2076,7 @@ impl Shell {
                         // 440 px, or what a narrow main window leaves
                         // (#445): the page wraps and scrolls instead of
                         // pushing Settings past the window's edges.
-                        ui.set_min_width(ui.available_width().min(440.0));
+                        ui.set_min_width(ui.available_width().min(SETTINGS_PAGE));
                         match *tab {
                             SettingsTab::General => {
                                 // A long page scrolls; the window keeps its
@@ -2093,8 +2100,12 @@ impl Shell {
                                                     |(_, name)| (*name).to_owned(),
                                                 );
                                             let id = "settings-language";
+                                            // Cut short with "…" in a narrow
+                                            // main window (#445).
+                                            let hint = current.clone();
                                             let lang = egui::ComboBox::from_id_salt(id)
                                                 .selected_text(current)
+                                                .truncate()
                                                 .show_ui(ui, |ui| {
                                                     ui.selectable_value(
                                                         &mut s.locale,
@@ -2111,6 +2122,7 @@ impl Shell {
                                                     }
                                                 })
                                                 .response;
+                                            let lang = cut_hint(ui, lang, &hint);
                                             reveal(&lang);
                                             ui.end_row();
                                             setting_detail_at(
@@ -2413,17 +2425,26 @@ impl Shell {
                                 });
                             }
                             SettingsTab::Shortcuts => {
-                                // Wraps in a narrow main window (#445).
-                                ui.horizontal_wrapped(|ui| {
-                                    ui.label(l("settings-keymap-preset"));
-                                    use text3_app::keymap::Preset;
-                                    for (p, id) in [
-                                        (Preset::Default, "settings-keymap-default"),
-                                        (Preset::NotepadPlusPlus, "settings-keymap-notepadpp"),
-                                    ] {
-                                        ui.radio_value(&mut s.keymap.preset, p, l(id));
+                                use text3_app::keymap::Preset;
+                                let presets = [
+                                    (Preset::Default, l("settings-keymap-default")),
+                                    (Preset::NotepadPlusPlus, l("settings-keymap-notepadpp")),
+                                ];
+                                let preset_l = l("settings-keymap-preset");
+                                let row = |ui: &mut egui::Ui| {
+                                    ui.label(&preset_l);
+                                    for (p, name) in &presets {
+                                        ui.radio_value(&mut s.keymap.preset, *p, name);
                                     }
-                                });
+                                };
+                                // One row; it wraps only in a narrow main
+                                // window (#445), where it would not fit.
+                                if preset_row_width(ui, &preset_l, &presets) <= ui.available_width()
+                                {
+                                    ui.horizontal(row);
+                                } else {
+                                    ui.horizontal_wrapped(row);
+                                }
                                 ui.horizontal_wrapped(|ui| {
                                     if ui
                                         .button(l("settings-shortcut-import-npp"))
@@ -10973,30 +10994,72 @@ mod floating_tests {
     }
 }
 
+/// The width of the Settings Preset row on one line (#445): the label
+/// and a radio button per preset, with the spacing between them.
+fn preset_row_width<P>(ui: &egui::Ui, label: &str, presets: &[(P, String)]) -> f32 {
+    let text = |t: &str| {
+        egui::WidgetText::from(t)
+            .into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Body,
+            )
+            .size()
+            .x
+    };
+    let sp = ui.spacing();
+    let radios: f32 = presets
+        .iter()
+        .map(|(_, name)| sp.icon_width + sp.icon_spacing + text(name))
+        .sum();
+    text(label) + radios + sp.item_spacing.x * presets.len() as f32
+}
+
+/// The whole name of a drop-down as its tooltip when a narrow main
+/// window cuts it short with "…" (#445).
+fn cut_hint(ui: &egui::Ui, r: egui::Response, text: &str) -> egui::Response {
+    let sp = ui.spacing();
+    let full = egui::WidgetText::from(text)
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        )
+        .size()
+        .x
+        + sp.icon_spacing
+        + sp.icon_width
+        + 2.0 * sp.button_padding.x;
+    if r.rect.width() + 1.0 < full {
+        r.on_hover_text(text)
+    } else {
+        r
+    }
+}
+
+/// The width of a Settings page when the main window leaves room for it.
+const SETTINGS_PAGE: f32 = 440.0;
+
 /// The width of the Settings section list (#361): the widest name plus
-/// the 8 px padding on both sides, between 140 and 200 px. In a narrow
-/// main window, where `room` (the window's body) leaves the page less
-/// than 440 px, the list gives way down to 140 px and its names wrap
-/// (#445).
-fn settings_list_width(ui: &egui::Ui, names: impl Iterator<Item = String>, room: f32) -> f32 {
+/// the 8 px padding on both sides, between 140 and 200 px.
+fn settings_list_width(ctx: &egui::Context, names: impl Iterator<Item = String>) -> f32 {
+    let font = egui::TextStyle::Button.resolve(&ctx.global_style());
     let widest = names
         .map(|n| {
-            egui::WidgetText::from(n)
-                .into_galley(
-                    ui,
-                    Some(egui::TextWrapMode::Extend),
-                    f32::INFINITY,
-                    egui::TextStyle::Button,
-                )
+            ctx.fonts_mut(|f| f.layout_no_wrap(n, font.clone(), egui::Color32::PLACEHOLDER))
                 .size()
                 .x
         })
         .fold(0.0, f32::max);
-    // The separator's 6 px and the spacing on both sides of it.
-    let separator = ui.spacing().item_spacing.x * 2.0 + 6.0;
-    (widest + 2.0 * 8.0)
-        .clamp(140.0, 200.0)
-        .min((room - 440.0 - separator).max(140.0))
+    (widest + 2.0 * 8.0).clamp(140.0, 200.0)
+}
+
+/// The separator between the Settings section list and the page: its
+/// 6 px and the item spacing on both sides of it.
+fn settings_separator(style: &egui::Style) -> f32 {
+    style.spacing.item_spacing.x * 2.0 + 6.0
 }
 
 /// A shortcut table row: the command, its name and its formatted keys.
@@ -11016,7 +11079,8 @@ struct ShortcutColumns {
 /// Measure the shortcut table: the keys column fits the widest shortcut
 /// shown (at least 64 px), the actions column fits Change and Reset (Reset
 /// always reserved), and the command name takes the rest (at least
-/// 120 px), so the table fills the page at any width.
+/// 64 px, in a narrow main window, #445), so the table fills the page at
+/// any width.
 fn shortcut_columns<'a>(
     ui: &egui::Ui,
     keys: impl Iterator<Item = &'a str>,
@@ -11043,7 +11107,7 @@ fn shortcut_columns<'a>(
     let actions = (button(change) + ui.spacing().item_spacing.x + button(reset)).ceil();
     let name = (ui.available_width() - keys - actions - 2.0 * SHORTCUT_COL_GAP)
         .floor()
-        .max(120.0);
+        .max(64.0);
     ShortcutColumns {
         name,
         keys,
@@ -12035,7 +12099,14 @@ mod settings_tests {
             egui::Vec2::from(text3_app::screenfit::MIN_INNER),
         ] {
             let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
-            for locale in ["en-US", "el-GR"] {
+            // Every language at 560 pt; at the smallest window English
+            // and Greek, the widest section list.
+            let locales: Vec<&str> = if size.x >= 560.0 {
+                text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect()
+            } else {
+                vec!["en-US", "el-GR"]
+            };
+            for &locale in &locales {
                 for tab in [
                     SettingsTab::General,
                     SettingsTab::Editor,
@@ -12088,8 +12159,9 @@ mod settings_tests {
                         .map(|b| b.x1)
                         .fold(0.0, f64::max);
                     // At 560 pt every page fits without sideways
-                    // scrolling: nothing runs past the window.
-                    if size.x >= 560.0 && right > window.x1 + 0.5 {
+                    // scrolling: nothing runs into the window's 12 px
+                    // margin and 1 px stroke.
+                    if size.x >= 560.0 && right > window.x1 - 13.0 + 0.5 {
                         wrong.push(format!(
                             "{size:?} {locale} {tab:?}: content to {right}, window {window:?}"
                         ));
@@ -12098,6 +12170,110 @@ mod settings_tests {
             }
         }
         assert!(wrong.is_empty(), "outside: {wrong:#?}");
+    }
+
+    /// Dragged narrower in a wide main window, Settings stops at its
+    /// layout's natural width (#445): the section list, the separator and
+    /// the 440 px page, so Change buttons and rows never need sideways
+    /// scrolling there. The Preset row stays one line of label height.
+    #[test]
+    fn settings_drag_stops_at_its_natural_width() {
+        use egui::accesskit::Role;
+        for locale in ["en-US", "hu-HU", "el-GR"] {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut shell = localized_shell(locale);
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Shortcuts;
+            let mut step = |events: Vec<egui::Event>| {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(900.0, 700.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                out.textures_delta.clear();
+                out.platform_output.accesskit_update.unwrap()
+            };
+            let mut update = step(Vec::new());
+            for _ in 0..3 {
+                update = step(Vec::new());
+            }
+            let edge = update
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.role() == Role::Splitter
+                        && n.label().is_some_and(|l| l.contains("right edge"))
+                })
+                .and_then(|(_, n)| n.bounds())
+                .expect("the right resize edge");
+            let y = ((edge.y0 + edge.y1) / 2.0) as f32;
+            let at = egui::pos2(((edge.x0 + edge.x1) / 2.0) as f32, y);
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            step(vec![egui::Event::PointerMoved(at)]);
+            step(vec![button(at, true)]);
+            for x in [at.x - 100.0, at.x - 300.0, 0.0] {
+                step(vec![egui::Event::PointerMoved(egui::pos2(x, y))]);
+            }
+            step(vec![button(egui::pos2(0.0, y), false)]);
+            for _ in 0..3 {
+                update = step(Vec::new());
+            }
+            let window = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| n.role() == Role::Window)
+                .find_map(|(_, n)| n.bounds())
+                .expect("the Settings window");
+            let names = [
+                "settings-tab-general",
+                "settings-tab-editor",
+                "settings-tab-appearance",
+                "settings-shortcuts",
+            ]
+            .map(|id| shell.t(id, &[]));
+            // The body plus the 12 px margin and 1 px stroke on both sides.
+            let natural = settings_list_width(&ctx, names.into_iter())
+                + settings_separator(&ctx.global_style())
+                + SETTINGS_PAGE
+                + 26.0;
+            let width = (window.x1 - window.x0) as f32;
+            assert!(
+                (width - natural).abs() < 1.5,
+                "{locale}: dragged to {width} px, natural {natural}"
+            );
+            let right = update
+                .nodes
+                .iter()
+                .filter(|(_, n)| !matches!(n.role(), Role::Window | Role::Splitter))
+                .filter_map(|(_, n)| n.bounds())
+                .map(|b| b.x1)
+                .fold(0.0, f64::max);
+            assert!(
+                right <= window.x1 - 12.5,
+                "{locale}: content to {right}: {window:?}"
+            );
+            let preset = shell.t("settings-keymap-preset", &[]);
+            let label = update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::Label && n.value() == Some(preset.as_str()))
+                .and_then(|(_, n)| n.bounds())
+                .expect("the Preset label");
+            assert!(label.y1 - label.y0 < 18.0, "{locale}: Preset is {label:?}");
+        }
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).
@@ -12396,6 +12572,7 @@ fn grouped_picker<V: PartialEq + Clone>(
     } else {
         ui.available_width().clamp(120.0, 240.0)
     };
+    let hint = current.clone();
     let r = egui::ComboBox::from_id_salt(id_salt)
         .selected_text(current)
         .width(width)
@@ -12522,7 +12699,7 @@ fn grouped_picker<V: PartialEq + Clone>(
     }
     let name = name.to_owned();
     ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));
-    r
+    cut_hint(ui, r, &hint)
 }
 
 #[cfg(test)]

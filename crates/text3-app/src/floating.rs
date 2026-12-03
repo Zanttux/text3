@@ -14,8 +14,8 @@ pub struct Size {
     pub width: f32,
     pub height: Option<f32>,
     pub resizable: bool,
-    /// The narrowest a person can drag it, or what the main window
-    /// leaves when that is less (#445).
+    /// The narrowest a person can drag its body (the frame comes on
+    /// top), or what the main window leaves when that is less (#445).
     pub min_width: Option<f32>,
 }
 
@@ -23,7 +23,8 @@ pub const SETTINGS: Size = Size {
     width: 680.0,
     height: Some(480.0),
     resizable: true,
-    min_width: Some(480.0),
+    // Set from its layout by `Shell::settings_window`.
+    min_width: None,
 };
 pub const INSPECTOR: Size = Size {
     width: 640.0,
@@ -80,6 +81,7 @@ pub fn window<R>(
     }
     let mut close = false;
     let center = ctx.content_rect().center();
+    let frame = egui::Frame::window(&ctx.global_style()).inner_margin(12);
     let mut w = egui::Window::new(title)
         .id(egui::Id::unique(id))
         .title_bar(false)
@@ -88,14 +90,15 @@ pub fn window<R>(
         .pivot(egui::Align2::CENTER_CENTER)
         .default_pos(center)
         .default_width(size.width)
-        .frame(egui::Frame::window(&ctx.global_style()).inner_margin(12));
+        .frame(frame);
     if let Some(h) = size.height {
         w = w.default_height(h);
     }
     // egui keeps the window's size within the main window; a minimum
     // larger than that would push it past the edges again (#445).
     if let Some(m) = size.min_width {
-        w = w.min_width(m.min(ctx.content_rect().width()));
+        let outer = m + frame.total_margin().sum().x;
+        w = w.min_width(outer.min(ctx.content_rect().width()));
     }
     let r = w.show(ctx, |ui| {
         let label = title.to_owned();
