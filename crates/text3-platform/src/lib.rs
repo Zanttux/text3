@@ -23,8 +23,8 @@
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
 //! - Windows: [`place_window`] puts the window back at its saved place
-//!   before it is shown (#421); [`monitor_scale_at`] gives the scale of
-//!   the monitor there, for the second-instance shift (#448).
+//!   before it is shown (#421); [`window_monitor_scale`] gives the scale
+//!   of the monitor there, for the second-instance shift (#448).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -550,33 +550,33 @@ pub fn place_window(hwnd: isize, pos: [i32; 2], maximized: bool) -> bool {
     true
 }
 
-/// Windows: the scale of the monitor at `pos` (physical pixels of the
-/// virtual desktop), or of the nearest one: its pixels per point, the
-/// effective DPI over 96. A window not created there yet gets the scale it
-/// will have once moved there, which the window's own scale (from the
-/// primary monitor, where the window library creates it) is not (#448).
-/// `None` when it cannot be asked. Call after the window library has made
-/// the process per-monitor DPI aware.
+/// Windows: the scale of the monitor the window `hwnd` is on (most of it,
+/// or the nearest monitor): its pixels per point, the effective DPI over
+/// 96. Asked after [`place_window`] has moved the still hidden window to
+/// its saved place, where it may differ from the window's own scale (from
+/// the primary monitor, where the window library creates it, #448). The
+/// saved corner is not used to find the monitor: it includes the invisible
+/// resize border, so a window flush with a monitor's left or top edge has
+/// its corner on the neighbouring monitor. `None` when it cannot be asked.
+/// A process that is not DPI aware always gets 1 (96 DPI); the window
+/// library makes Text³ per-monitor aware before the window exists.
 #[cfg(windows)]
-pub fn monitor_scale_at(pos: [i32; 2]) -> Option<f32> {
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromPoint};
+pub fn window_monitor_scale(hwnd: isize) -> Option<f32> {
+    use windows_sys::Win32::Foundation::HWND;
+    use windows_sys::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
     use windows_sys::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-    let point = POINT {
-        x: pos[0],
-        y: pos[1],
-    };
-    // SAFETY: MonitorFromPoint takes the point by value and returns a
-    // monitor handle (null only when there is no monitor at all).
+    // SAFETY: MonitorFromWindow only reads the window's rectangle; a
+    // handle that is not a window makes it return null (checked below).
     #[allow(unsafe_code)]
-    let monitor = unsafe { MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST) };
+    let monitor = unsafe { MonitorFromWindow(hwnd as HWND, MONITOR_DEFAULTTONEAREST) };
     if monitor.is_null() {
         return None;
     }
     let (mut x, mut y) = (0u32, 0u32);
-    // SAFETY: `monitor` was just returned by MonitorFromPoint (an invalid
-    // handle makes the call fail); the DPI is written into `x` and `y`,
-    // which live for the call. Nothing is kept.
+    // SAFETY: `monitor` is a non-null handle just returned by
+    // MonitorFromWindow (monitor handles are not owned or released);
+    // the DPI is written into `x` and `y`, which live for the call.
+    // A failure is reported in the HRESULT, checked below.
     #[allow(unsafe_code)]
     let hr = unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut x, &mut y) };
     if hr < 0 { None } else { scale_from_dpi(x) }
@@ -1565,16 +1565,24 @@ mod tests {
         assert_eq!(scale_from_dpi(481), None);
     }
 
-    /// #448: every point of the desktop has a monitor (the nearest one), so
-    /// a connected display always gives a scale.
+    /// #448: the call path works for a window on a monitor. The test
+    /// process is not DPI aware, so it always gets 1 (96 DPI): this checks
+    /// that a scale comes back, not which. Sessions without a monitor (a
+    /// service, some CI) are skipped.
     #[cfg(windows)]
     #[test]
-    fn monitor_scale_far_off_the_desktop() {
-        // Windows test machines (CI runners, VMs) have a display.
-        for pos in [[0, 0], [-30000, -30000], [30000, 30000]] {
-            let scale = monitor_scale_at(pos).expect("a monitor near every point");
-            assert!((0.5..=5.0).contains(&scale), "{scale}");
+    fn window_monitor_scale_is_read() {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetDesktopWindow, GetSystemMetrics, SM_CMONITORS,
+        };
+        // SAFETY: plain queries without arguments to keep.
+        #[allow(unsafe_code)]
+        let (monitors, desktop) = unsafe { (GetSystemMetrics(SM_CMONITORS), GetDesktopWindow()) };
+        if monitors == 0 {
+            return;
         }
+        let scale = window_monitor_scale(desktop as isize).expect("the desktop's monitor scale");
+        assert!((0.5..=5.0).contains(&scale), "{scale}");
     }
 
     /// #369: a handle the shell redirected survives `AttachConsole`; the

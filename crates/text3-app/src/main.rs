@@ -250,7 +250,8 @@ fn main() -> eframe::Result {
     let others = workspace.other_instances();
     let start = text3_app::screenfit::start(saved_window, cfg!(any(windows, target_os = "macos")));
     // Other instances shift the window 24 points; Windows keeps the place
-    // in pixels, shifted once the window's scale is known (below, #433).
+    // in pixels, shifted once the window is on its monitor (below, #433,
+    // #448).
     #[cfg(not(windows))]
     let start = start.cascade(others, 1.0);
 
@@ -327,24 +328,8 @@ fn main() -> eframe::Result {
             shell.set_owner_lock(owner_lock);
             shell.set_split(split);
             // Before the first frame, while the window is hidden.
-            // The shift is in the scale of the monitor the window goes to;
-            // the window's own is the primary monitor's, where eframe
-            // created it (#448). Asked only when there is a shift.
             #[cfg(windows)]
-            let start = {
-                let scale = start
-                    .outer_pos
-                    .filter(|_| others > 0)
-                    .and_then(|[x, y]| {
-                        text3_platform::monitor_scale_at([x.round() as i32, y.round() as i32])
-                    })
-                    .unwrap_or_else(|| cc.egui_ctx.pixels_per_point());
-                start.cascade(others, scale)
-            };
-            #[cfg(windows)]
-            if let Some(pos) = start.outer_pos {
-                place_window(cc, pos, start.maximized);
-            }
+            let start = place_window(cc, start, others);
             // A restored window keeps its place while its title bar is on
             // a screen; a shifted one (another instance) is kept inside.
             shell.set_window_start(start, saved_window, others == 0);
@@ -404,17 +389,45 @@ fn main() -> eframe::Result {
 }
 
 /// Windows: put the new, still hidden window at its saved place, in
-/// physical pixels (#421).
+/// physical pixels (#421), then shift it for `others` running instances
+/// in the scale of the monitor it is now on (#448). Returns the start as
+/// placed.
 #[cfg(windows)]
-fn place_window(cc: &eframe::CreationContext<'_>, pos: [f32; 2], maximized: bool) {
+fn place_window(
+    cc: &eframe::CreationContext<'_>,
+    start: text3_app::screenfit::Start,
+    others: usize,
+) -> text3_app::screenfit::Start {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    let Ok(handle) = cc.window_handle() else {
-        return;
+    let window_scale = || cc.egui_ctx.pixels_per_point();
+    let Some(pos) = start.outer_pos else {
+        return start;
     };
-    if let RawWindowHandle::Win32(h) = handle.as_raw() {
-        let px = |v: f32| v.round() as i32;
-        text3_platform::place_window(h.hwnd.get(), [px(pos[0]), px(pos[1])], maximized);
+    let hwnd = match cc.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get(),
+        _ => return start.cascade(others, window_scale()),
+    };
+    let px = |p: [f32; 2]| [p[0].round() as i32, p[1].round() as i32];
+    let placed = text3_platform::place_window(hwnd, px(pos), start.maximized);
+    if others == 0 {
+        return start;
     }
+    // The monitor the window is on now, not the window's own scale (the
+    // primary monitor's, where eframe created it) and not the monitor at
+    // the saved corner: that corner includes the invisible resize border,
+    // so a window flush with a monitor's left or top edge has it on the
+    // neighbouring monitor.
+    let scale = placed
+        .then(|| text3_platform::window_monitor_scale(hwnd))
+        .flatten()
+        .unwrap_or_else(window_scale);
+    let shifted = start.cascade(others, scale);
+    if shifted != start
+        && let Some(to) = shifted.outer_pos
+    {
+        text3_platform::place_window(hwnd, px(to), shifted.maximized);
+    }
+    shifted
 }
 
 /// An OpenGL error from starting the glow renderer.
