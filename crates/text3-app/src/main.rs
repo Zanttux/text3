@@ -3,9 +3,9 @@
 //! Release builds on Windows use the GUI subsystem, so starting Text³ does
 //! not open a console window. CLI commands that print and exit attach to
 //! the parent's console; output the shell redirected to a file or pipe
-//! stays there (UTF-8). Their console output may appear after the shell prompt
-//! because the shell does not wait for GUI-subsystem programs; this is
-//! normal Windows behaviour. Debug builds keep the console for development.
+//! stays there as UTF-8 bytes. Their console output may appear after the
+//! shell prompt because the shell does not wait for GUI-subsystem
+//! programs; this is normal Windows behaviour. Debug builds keep the console for development.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 

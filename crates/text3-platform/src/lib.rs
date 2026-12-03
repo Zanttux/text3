@@ -62,16 +62,19 @@ static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 /// Returns true only when attachment succeeds; returns false on other
 /// platforms, when there is no parent console, or when already attached.
 /// Never allocates a console window. Do not call on the normal GUI path.
+/// Call before anything writes to stdout or stderr: Rust's std (1.100+)
+/// caches the handle at the first write.
 ///
 /// On Windows, attachment points the standard handles at the console, so
-/// Rust's `println!`/`eprintln!` (which use `GetStdHandle`, and
-/// `WriteConsoleW` for a console handle) show every character whatever
-/// the console's code page. `AttachConsole` also replaces handles the
-/// shell had redirected (`text3 --help > out.txt`, a pipe, `NUL`), which
-/// lost the output (#369); those are put back, so redirected output stays
-/// UTF-8 bytes in the file or pipe. Output may appear after the shell
-/// prompt because the shell does not wait for GUI-subsystem programs; this
-/// is not an error.
+/// Rust's `println!`/`eprintln!` reach it; std writes a console with
+/// `WriteConsoleW` (or plain UTF-8 when the console's code page is
+/// UTF-8), so every character shows whatever the code page. `AttachConsole`
+/// also replaces handles the shell had redirected (`text3 --help >
+/// out.txt`, a pipe, `NUL`), which lost the output (#369); those are put
+/// back and get UTF-8 bytes (cmd stores them as they are; PowerShell
+/// decodes a pipe with `[Console]::OutputEncoding`). Output may appear
+/// after the shell prompt because the shell does not wait for
+/// GUI-subsystem programs; this is not an error.
 pub fn attach_parent_console() -> bool {
     #[cfg(windows)]
     {
@@ -79,15 +82,28 @@ pub fn attach_parent_console() -> bool {
             ATTACH_PARENT_PROCESS, AttachConsole, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
         };
 
-        let before = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| (id, std_handle(id)));
+        // Validity is judged before attaching: AttachConsole's own new
+        // handles may reuse the value of a stale one.
+        let before = [STD_OUTPUT_HANDLE, STD_ERROR_HANDLE].map(|id| {
+            let handle = std_handle(id);
+            (id, handle, handle_valid(handle))
+        });
         // SAFETY: ATTACH_PARENT_PROCESS is a valid process selector. This
         // call takes no pointers and requires no owned resources; failure
         // (including an existing attachment) is reported by a zero result.
         #[allow(unsafe_code)]
         let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) != 0 };
         if attached {
-            for (id, handle) in before {
-                restore_redirect(id, handle);
+            for (id, handle, valid) in before {
+                if keep_redirect(valid, is_console(handle)) {
+                    // SAFETY: `handle` was a valid handle the process
+                    // inherited as this standard handle before attaching;
+                    // putting it back transfers no ownership.
+                    #[allow(unsafe_code)]
+                    unsafe {
+                        windows_sys::Win32::System::Console::SetStdHandle(id, handle);
+                    }
+                }
             }
         }
         attached
@@ -98,29 +114,15 @@ pub fn attach_parent_console() -> bool {
     }
 }
 
-/// Where a standard handle that existed before [`attach_parent_console`]
-/// sends its output, judged after attaching.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum StdTarget {
-    /// No usable handle (started from Explorer, or a closed handle): the
-    /// console's handle is used.
-    Missing,
-    /// The parent's console itself: written with `WriteConsoleW`.
-    Console,
-    /// A file, pipe or device the shell redirected to: kept, written as
-    /// UTF-8 bytes.
-    Redirected,
-}
-
-/// `valid`: the handle was set and the system knows it; `console`: the
-/// console accepts it (`GetConsoleMode`) once attached.
+/// Whether a standard handle replaced by `AttachConsole` is put back:
+/// `valid_before`, it was a real handle before attaching (not missing,
+/// as when started from Explorer, nor closed); `console_after`, the
+/// console accepts it (`GetConsoleMode`) once attached. A valid handle
+/// that is not the console is a file, pipe or device the shell
+/// redirected to.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn std_target(valid: bool, console: bool) -> StdTarget {
-    match (valid, console) {
-        (false, _) => StdTarget::Missing,
-        (true, true) => StdTarget::Console,
-        (true, false) => StdTarget::Redirected,
-    }
+fn keep_redirect(valid_before: bool, console_after: bool) -> bool {
+    valid_before && !console_after
 }
 
 #[cfg(windows)]
@@ -129,42 +131,40 @@ fn std_handle(
 ) -> windows_sys::Win32::Foundation::HANDLE {
     // SAFETY: GetStdHandle takes a valid standard-device id and returns a
     // handle value (possibly null or INVALID_HANDLE_VALUE) without
-    // transferring ownership; the value is only compared and passed to
-    // the checks in `restore_redirect`, never closed.
+    // transferring ownership; the value is only checked and possibly put
+    // back with SetStdHandle, never closed.
     #[allow(unsafe_code)]
     unsafe {
         windows_sys::Win32::System::Console::GetStdHandle(id)
     }
 }
 
-/// Puts a redirected standard handle back after `AttachConsole` replaced
-/// it.
+/// The handle is set and the system knows it.
 #[cfg(windows)]
-fn restore_redirect(
-    id: windows_sys::Win32::System::Console::STD_HANDLE,
-    handle: windows_sys::Win32::Foundation::HANDLE,
-) {
+fn handle_valid(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
     use windows_sys::Win32::Foundation::{GetHandleInformation, INVALID_HANDLE_VALUE};
-    use windows_sys::Win32::System::Console::{GetConsoleMode, SetStdHandle};
-
+    if handle.is_null() || handle == INVALID_HANDLE_VALUE {
+        return false;
+    }
     let mut flags = 0u32;
-    let mut mode = 0u32;
-    let present = !handle.is_null() && handle != INVALID_HANDLE_VALUE;
-    // SAFETY: both calls only read `handle` (any value is allowed; an
-    // invalid one makes them return zero) and write one u32 through a
-    // pointer to a live local variable.
+    // SAFETY: GetHandleInformation only reads `handle` (an invalid value
+    // makes it return zero) and writes one u32 to a live local.
     #[allow(unsafe_code)]
-    let (valid, console) = unsafe {
-        let valid = present && GetHandleInformation(handle, &mut flags) != 0;
-        (valid, valid && GetConsoleMode(handle, &mut mode) != 0)
-    };
-    if std_target(valid, console) == StdTarget::Redirected {
-        // SAFETY: `handle` is a valid handle the process inherited as this
-        // standard handle; putting it back transfers no ownership.
-        #[allow(unsafe_code)]
-        unsafe {
-            SetStdHandle(id, handle);
-        }
+    unsafe {
+        GetHandleInformation(handle, &mut flags) != 0
+    }
+}
+
+/// The handle is a console this process is attached to.
+#[cfg(windows)]
+fn is_console(handle: windows_sys::Win32::Foundation::HANDLE) -> bool {
+    let mut mode = 0u32;
+    // SAFETY: GetConsoleMode only reads `handle` (any value is allowed;
+    // a non-console or invalid one makes it return zero) and writes one
+    // u32 to a live local.
+    #[allow(unsafe_code)]
+    unsafe {
+        windows_sys::Win32::System::Console::GetConsoleMode(handle, &mut mode) != 0
     }
 }
 
@@ -1349,13 +1349,31 @@ mod tests {
     }
 
     /// #369: a handle the shell redirected survives `AttachConsole`; the
-    /// console and a missing handle use the console (`WriteConsoleW`).
+    /// console and a missing or stale handle use the console.
     #[test]
-    fn std_handle_targets() {
-        assert_eq!(std_target(false, false), StdTarget::Missing);
-        assert_eq!(std_target(false, true), StdTarget::Missing);
-        assert_eq!(std_target(true, true), StdTarget::Console);
-        assert_eq!(std_target(true, false), StdTarget::Redirected);
+    fn redirect_choice() {
+        assert!(keep_redirect(true, false));
+        assert!(!keep_redirect(true, true));
+        assert!(!keep_redirect(false, false));
+        assert!(!keep_redirect(false, true));
+    }
+
+    /// #369: a file handle (as `> out.txt` hands over) counts as a valid
+    /// redirect; null and INVALID_HANDLE_VALUE do not.
+    #[cfg(windows)]
+    #[test]
+    fn file_handle_is_a_redirect() {
+        use std::os::windows::io::AsRawHandle;
+        let exe = std::env::current_exe().expect("test binary path");
+        let file = std::fs::File::open(exe).expect("open test binary");
+        let handle = file.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
+        assert!(handle_valid(handle));
+        assert!(!is_console(handle));
+        assert!(keep_redirect(handle_valid(handle), is_console(handle)));
+        assert!(!handle_valid(std::ptr::null_mut()));
+        assert!(!handle_valid(
+            windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE
+        ));
     }
 
     #[test]
