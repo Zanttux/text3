@@ -15,15 +15,22 @@
 //! skipped, so cleared history does not come back; a record made after
 //! the request first finishes the deletion, so it is never deleted.
 //!
+//! A clear deletes only what was saved before it: versions named (unix
+//! milliseconds) before its cutoff, the request time or just after the
+//! newest version this process wrote, whichever is later, and other files
+//! older than it; folders left empty go too. Other instances share the
+//! folder without sharing the lock, so a version one of them saves while
+//! the deletion runs is kept. Versions this process writes after a clear
+//! are named from its cutoff on.
+//!
 //! `finish_purge` first writes a `clearing` file into the root holding
-//! the request time, removed once the deletion is done. A clear cut off
-//! by the end of the process is then still pending (hidden, then finished
-//! by [`HistoryStore::resume_purge`] or the next record) at the next
-//! [`HistoryStore::open`], in this or another instance. Such an inherited
-//! clear deletes only what was saved before the request time, so versions
-//! another instance saved after its own clear finished are kept. A failed
-//! clear is reported once, by `finish_purge` (or `resume_purge` for an
-//! inherited one); it never stops later versions from being recorded.
+//! the cutoff, removed once the deletion is done. A clear cut off by the
+//! end of the process is then still pending (hidden, then finished by
+//! [`HistoryStore::resume_purge`] or the next record) at the next
+//! [`HistoryStore::open`], in this or another instance, with the same
+//! cutoff. A failed clear is reported once, by `finish_purge` (or
+//! `resume_purge` for an inherited one); it never stops later versions
+//! from being recorded.
 
 use std::fs;
 use std::io;
@@ -80,10 +87,13 @@ pub struct HistoryStore {
     purged: Arc<AtomicU64>,
     /// When the latest clear was asked for, in unix milliseconds.
     requested: Arc<AtomicU64>,
-    /// A clear left pending by a process that ended while deleting
-    /// (its `clearing` marker was found at open): only versions saved
-    /// before this time (unix milliseconds) are deleted, so versions
-    /// other instances saved after that clear are kept.
+    /// The newest version name (unix milliseconds) this process wrote.
+    newest_written: Arc<AtomicU64>,
+    /// The cutoff of the last finished clear: later versions are named
+    /// from it on, so no clear with that cutoff can delete them.
+    cleared_before: Arc<AtomicU64>,
+    /// The cutoff of a clear left pending by a process that ended while
+    /// deleting (its `clearing` marker was found at open).
     inherited: Option<u64>,
 }
 
@@ -199,6 +209,8 @@ impl HistoryStore {
             generation: Arc::new(AtomicU64::new(u64::from(inherited.is_some()))),
             purged: Arc::default(),
             requested: Arc::default(),
+            newest_written: Arc::default(),
+            cleared_before: Arc::default(),
             inherited,
         })
     }
@@ -230,9 +242,18 @@ impl HistoryStore {
         self.inherited.filter(|_| want == 1)
     }
 
-    fn write_marker(&self) -> io::Result<()> {
-        let at = self.requested.load(Ordering::SeqCst);
-        fs::write(self.root.join(CLEARING), at.to_string())
+    /// The cutoff of a clear up to generation `want`: versions named
+    /// before it are deleted. Covers every version this process wrote
+    /// before the request, also ones named ahead of the clock.
+    fn cutoff(&self, want: u64) -> u64 {
+        self.only_inherited(want).unwrap_or_else(|| {
+            let newest = self.newest_written.load(Ordering::SeqCst);
+            (self.requested.load(Ordering::SeqCst)).max(newest.saturating_add(1))
+        })
+    }
+
+    fn write_marker(&self, cutoff: u64) -> io::Result<()> {
+        fs::write(self.root.join(CLEARING), cutoff.to_string())
     }
 
     /// Take the store lock, first finishing a pending clear. Its error,
@@ -243,7 +264,9 @@ impl HistoryStore {
         let want = self.generation();
         if self.purged.load(Ordering::SeqCst) < want {
             let inherited = self.only_inherited(want);
-            let result = self.delete_all(inherited);
+            let cutoff = self.cutoff(want);
+            let result = self.delete_all(cutoff);
+            self.cleared_before.fetch_max(cutoff, Ordering::SeqCst);
             self.purged.store(want, Ordering::SeqCst);
             if let Err(e) = result {
                 match inherited {
@@ -255,29 +278,25 @@ impl HistoryStore {
         guard
     }
 
-    /// Delete every file's history, or for an inherited clear only what
-    /// was saved before it (`before`, unix milliseconds). A missing root
-    /// or folder counts as deleted; after a failure the other folders are
+    /// Delete from every file's history what was saved before `cutoff`
+    /// (unix milliseconds), marking the root meanwhile. A missing root or
+    /// folder counts as deleted; after a failure the other folders are
     /// still deleted and the first error is returned.
-    fn delete_all(&self, before: Option<u64>) -> io::Result<()> {
+    fn delete_all(&self, cutoff: u64) -> io::Result<()> {
         let marker = self.root.join(CLEARING);
         let entries = match fs::read_dir(&self.root) {
             Ok(e) => e,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
             Err(e) => return Err(e),
         };
-        // An inherited clear's marker is there already, with its time.
-        let mut first = match before {
-            Some(_) => None,
-            None => gone(self.write_marker()).err(),
-        };
+        let mut first = gone(self.write_marker(cutoff)).err();
         for entry in entries {
             let result = entry.and_then(|entry| {
                 let p = entry.path();
-                match before {
-                    _ if !p.is_dir() => Ok(()),
-                    None => fs::remove_dir_all(&p),
-                    Some(before) => delete_older(&p, before),
+                if p.is_dir() {
+                    delete_older(&p, cutoff)
+                } else {
+                    Ok(())
                 }
             });
             if let Err(e) = gone(result) {
@@ -375,8 +394,12 @@ impl HistoryStore {
                         private_file(),
                     )?;
                 }
-                let floor = newest.as_ref().map(|v| v.saved);
-                Self::write_version(&dir, bytes, floor)?;
+                let floor = newest
+                    .as_ref()
+                    .map_or(0, |v| unix_millis(v.saved).saturating_add(1))
+                    .max(self.cleared_before.load(Ordering::SeqCst));
+                let name = Self::write_version(&dir, bytes, floor)?;
+                self.newest_written.fetch_max(name, Ordering::SeqCst);
                 added += 1;
             }
             last = Some(bytes);
@@ -388,13 +411,18 @@ impl HistoryStore {
     }
 
     /// Write a version named by the current time in milliseconds, but
-    /// after `floor` (the newest stored version) so it sorts last even if
-    /// the clock went back. A taken name moves to the next millisecond;
-    /// an existing version is never replaced.
-    fn write_version(dir: &Path, bytes: &[u8], floor: Option<SystemTime>) -> io::Result<()> {
-        let start = unix_millis(SystemTime::now()).max(floor.map_or(0, |f| unix_millis(f) + 1));
+    /// at least `floor` (after the newest stored version, and not before
+    /// the last clear's cutoff) so it sorts last even if the clock went
+    /// back. A taken name moves to the next millisecond; an existing
+    /// version is never replaced. Returns the name used.
+    fn write_version(dir: &Path, bytes: &[u8], floor: u64) -> io::Result<u64> {
+        let start = unix_millis(SystemTime::now()).max(floor);
         let names = (0..10_000u64).map(|i| dir.join(format!("{}.v", start + i)));
-        write_new(dir, bytes, private_file(), names).map(|_| ())
+        let written = write_new(dir, bytes, private_file(), names)?;
+        Ok(written
+            .file_stem()
+            .and_then(|n| n.to_str()?.parse().ok())
+            .unwrap_or(start))
     }
 
     /// Versions of `path`, newest first (none while a clear is pending).
@@ -464,7 +492,8 @@ impl HistoryStore {
     /// open. Returns the first error of a clear asked for here and not
     /// reported yet, also one another call finished.
     pub fn finish_purge(&self) -> io::Result<()> {
-        let wrote = self.purge_pending() && self.write_marker().is_ok();
+        let wrote =
+            self.purge_pending() && self.write_marker(self.cutoff(self.generation())).is_ok();
         let mut guard = self.lock();
         // Another call may have finished the clear and removed the marker
         // before this one wrote it: never leave it behind.
@@ -816,7 +845,9 @@ mod tests {
         std::thread::sleep(Duration::from_millis(5));
         // What a clear leaves when the process ends before deleting.
         store.begin_purge();
-        store.write_marker().unwrap();
+        store
+            .write_marker(store.cutoff(store.generation()))
+            .unwrap();
         drop(store);
         let store = HistoryStore::open(&root).unwrap();
         assert!(store.purge_pending());
@@ -848,7 +879,7 @@ mod tests {
         a.record(&b_file, b"b0", r).unwrap();
         std::thread::sleep(Duration::from_millis(5));
         a.begin_purge();
-        a.write_marker().unwrap(); // A is about to delete.
+        a.write_marker(a.cutoff(a.generation())).unwrap(); // A is about to delete.
         let b = HistoryStore::open(&root).unwrap();
         assert!(b.purge_pending(), "B inherits the clear");
         a.finish_purge().unwrap();
@@ -880,7 +911,7 @@ mod tests {
         let dir = a.dir_for(&file);
         std::thread::sleep(Duration::from_millis(5));
         a.begin_purge();
-        a.write_marker().unwrap();
+        a.write_marker(a.cutoff(a.generation())).unwrap();
         drop(a);
         let b = HistoryStore::open(&root).unwrap();
         b.resume_purge().unwrap();
@@ -901,7 +932,7 @@ mod tests {
         let a = HistoryStore::open(&root).unwrap();
         a.record(&file, b"old", r).unwrap();
         a.begin_purge();
-        a.write_marker().unwrap();
+        a.write_marker(a.cutoff(a.generation())).unwrap();
         drop(a);
         let b = HistoryStore::open(&root).unwrap();
         let mode = |m| fs::set_permissions(&root, fs::Permissions::from_mode(m));
@@ -918,6 +949,37 @@ mod tests {
         b.finish_purge().unwrap();
         assert!(b.resume_purge().is_err(), "reported as the inherited one's");
         assert!(b.resume_purge().is_ok(), "once");
+    }
+
+    /// A clear asked for here deletes only what was saved before it: a
+    /// version another instance (sharing the folder, not the lock) saves
+    /// before the deletion runs is kept (#384 review).
+    #[test]
+    fn purge_keeps_another_instances_later_version() {
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().join("h");
+        let (file, other) = (d.path().join("doc.txt"), d.path().join("other.txt"));
+        let r = Retention::default();
+        let a = HistoryStore::open(&root).unwrap();
+        a.record(&file, b"a0", r).unwrap();
+        a.record(&other, b"o0", r).unwrap();
+        a.begin_purge();
+        std::thread::sleep(Duration::from_millis(5));
+        let b = HistoryStore::open(&root).unwrap();
+        assert!(b.record(&file, b"b1", r).unwrap(), "saved by B meanwhile");
+        a.finish_purge().unwrap();
+        let read = |f: &Path| -> Vec<Vec<u8>> {
+            let list = a.list(f).unwrap();
+            list.iter().map(|v| v.read().unwrap()).collect()
+        };
+        assert_eq!(read(&file), [b"b1".to_vec()], "B's version survives");
+        assert!(read(&other).is_empty());
+        assert!(!a.dir_for(&other).exists(), "emptied folder removed");
+        assert!(a.dir_for(&file).join("path").exists(), "kept folder intact");
+        assert!(!root.join(CLEARING).exists());
+        // A's own later versions are named from the cutoff on.
+        assert!(a.record(&file, b"a2", r).unwrap());
+        assert_eq!(read(&file)[0], b"a2");
     }
 
     /// A version file is never replaced, even when the clock gives the
