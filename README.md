@@ -6,7 +6,7 @@ Text³ ("Text Cubed") is a native, open-source text editor
 for everyday text, code, configuration files, Markdown and data, written in
 Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
 
-![Text³ editing a Rust file with tabs and syntax highlighting](docs/screenshots/editor.png)
+![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
 > **Status: pre-alpha (0.2.4).** Unsigned development builds for macOS,
 > Windows and Linux are published automatically as the
@@ -90,9 +90,9 @@ from the latest runs. Method, machines, versions and all numbers:
   exists and links to it. A daily check can be turned on in Settings; it
   is off by default. Text³ never downloads or installs anything itself.
 
-| Markdown split view | Find and replace |
+| Editor | Find and replace |
 |---|---|
-| ![Markdown source and preview side by side](docs/screenshots/markdown.png) | ![Find bar with highlighted matches](docs/screenshots/find.png) |
+| ![A Rust file with tabs and syntax highlighting](docs/screenshots/editor.png) | ![Find bar with highlighted matches](docs/screenshots/find.png) |
 | **CSV grid** | **Light theme** |
 | ![CSV file shown as a table](docs/screenshots/csv.png) | ![Editor in the light theme](docs/screenshots/light.png) |
 | **Split editor** | **Log viewer** |

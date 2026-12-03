@@ -1,0 +1,5 @@
+### Documentation
+- The README and the website now open with the Markdown split view: source on the left, the preview with a Mermaid sequence diagram and flowchart on the right, in the dark theme.
+
+## Status
+- #422 (macOS and README part): `scripts/screenshots/checkout-flow.md` is our own sample (sequence diagram with `loop`/`alt`, an `LR` flowchart, a table); the `markdown` scene of `shoot.py` opens it, and also writes `docs/screenshots/markdown.webp` (lossless WebP of the same capture, about a third of the PNG) for the README's top image. The `split` scene shows the release-notes sample instead of the README, so no screenshot can show README text again (D32: the earlier Mac App Store `5-split.png` showed the previous name; removed with `docs/screenshots/rebrand/website.png`). Captures still to be taken on the Mac with the owner's go-ahead (agents do not run GUI automation there): `python3 scripts/screenshots/shoot.py markdown split` and `python3 scripts/screenshots/shoot.py --mas --locale en-US --locale fi-FI`. The Microsoft Store shot comes from #408.
