@@ -67,6 +67,8 @@ pub struct Workspace {
     next_id: TabId,
     /// Restored tabs whose file changed or vanished (see [`Restored`]).
     restore_notes: Vec<(TabId, Restored)>,
+    /// Other instances running at start-up (sharing the recovery folder).
+    others: usize,
 }
 
 const CLOSED_HISTORY: usize = 20;
@@ -83,6 +85,7 @@ impl Workspace {
             store,
             next_id: 1,
             restore_notes: Vec::new(),
+            others: 0,
         };
         ws.push(Editor::new(), None);
         ws
@@ -109,6 +112,7 @@ impl Workspace {
             .map(RecoveryStore::live_owners)
             .unwrap_or_default();
         let me = ws.store.as_ref().and_then(|s| s.owner().map(str::to_owned));
+        ws.others = live.iter().filter(|o| me.as_ref() != Some(*o)).count();
         for entry in snapshots {
             if let Some(o) = &entry.owner
                 && live.contains(o)
@@ -434,6 +438,12 @@ impl Workspace {
         out
     }
 
+    /// How many other instances were running when this one started (each
+    /// shifts the window, #421).
+    pub fn other_instances(&self) -> usize {
+        self.others
+    }
+
     /// Files open in this window, in tab order, and the split layout (if
     /// any), for session restore. Untitled tabs are left out, as are panes
     /// showing them.
@@ -496,6 +506,7 @@ impl Workspace {
             active,
             pinned,
             layout,
+            window: None,
         }
     }
 
@@ -1113,6 +1124,7 @@ mod tests {
         let (_lock_b, store_b) = base.claim_owner().unwrap();
         let (mut b, _, restored) = Workspace::startup(Some(store_b.clone()), snapshots(&base), &[]);
         assert_eq!(restored, 0, "A's snapshot is not B's to restore");
+        assert_eq!(b.other_instances(), 1, "A runs; B shifts its window");
         b.hot_exit(usize::MAX, WAIT);
 
         a.active_mut()
@@ -1132,6 +1144,7 @@ mod tests {
         let (c, _, restored) = Workspace::startup(Some(store_c), snapshots(&base), &[]);
         assert_eq!(restored, 1);
         assert_eq!(c.active().editor.document().text(), "old newer");
+        assert_eq!(c.other_instances(), 1, "B still runs, A is gone");
     }
 
     /// A restored snapshot moves to the tab's own id; the old one goes only
