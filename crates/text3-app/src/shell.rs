@@ -266,6 +266,11 @@ enum PaneContent {
 /// How long hot exit waits for one tab's text to reach disk before asking
 /// about that tab instead.
 const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+/// How long quitting waits for local history still being written (a save
+/// made just before quitting is copied on a background thread). Counted
+/// from the start of the exit, so it overlaps the hot exit; usually the
+/// copy is done long before and there is no wait at all.
+const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -400,6 +405,8 @@ pub struct Shell {
     history: Option<text3_io::history::HistoryStore>,
     /// The latest local-history thread; the next one waits for it.
     history_job: Option<std::thread::JoinHandle<()>>,
+    /// Deleting cleared local history in the background.
+    purge_job: Option<std::thread::JoinHandle<std::io::Result<()>>>,
     history_open: bool,
     /// The last recorded macro.
     macro_cmds: Vec<Command>,
@@ -723,6 +730,22 @@ impl Shell {
     }
 
     pub fn set_history(&mut self, store: Option<text3_io::history::HistoryStore>) {
+        // A clear cut off when the app last ended is finished in the
+        // background (rare: only when its marker was found).
+        if let Some(store) = store.clone().filter(|s| s.purge_pending()) {
+            let previous = self.history_job.take();
+            self.history_job = std::thread::Builder::new()
+                .name("text3-history".into())
+                .spawn(move || {
+                    if let Some(previous) = previous {
+                        let _ = previous.join();
+                    }
+                    if let Err(e) = store.resume_purge() {
+                        eprintln!("text3: earlier local history clear not finished: {e}");
+                    }
+                })
+                .ok();
+        }
         self.history = store;
     }
 
@@ -773,6 +796,7 @@ impl Shell {
             settings_open: false,
             history: None,
             history_job: None,
+            purge_job: None,
             history_open: false,
             macro_cmds: Vec::new(),
             saved_macros,
@@ -1330,6 +1354,7 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
+        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
@@ -1347,6 +1372,9 @@ impl Shell {
             self.save_session();
         }
         self.ws.flush();
+        if !self.wait_for_history(history_deadline) {
+            eprintln!("text3: local history was still being written at exit");
+        }
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -1587,14 +1615,7 @@ impl Shell {
         if self.themes.0.is_empty() {
             self.reload_themes();
         }
-        let chosen = self.settings.color_theme.as_ref().and_then(|id| {
-            self.themes
-                .0
-                .iter()
-                .find(|t| &t.id == id)
-                .map(|t| t.palette)
-        });
-        if let Some(p) = chosen {
+        if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
         } else {
             theme::set_override(ctx, None);
@@ -1782,9 +1803,25 @@ impl Shell {
         }
     }
 
-    /// Read the bundled themes and the user's `.theme` files again.
+    /// Read the bundled themes and the user's `.theme` files again, and
+    /// apply the chosen theme again when its colours changed (#394):
+    /// `apply_theme` only notices a different choice, not an edited file.
     fn reload_themes(&mut self) {
+        let before = self.chosen_palette().copied();
         self.themes = crate::themes::all(self.settings_dir.as_deref());
+        if before != self.chosen_palette().copied() {
+            self.applied_theme = None;
+        }
+    }
+
+    /// The palette of the chosen colour theme, if it is in the list.
+    fn chosen_palette(&self) -> Option<&'static theme::Palette> {
+        let id = self.settings.color_theme.as_ref()?;
+        self.themes
+            .0
+            .iter()
+            .find(|t| &t.id == id)
+            .map(|t| t.palette)
     }
 
     fn settings_window(&mut self, ctx: &egui::Context) {
@@ -3023,6 +3060,9 @@ impl Shell {
         let Some(path) = self.editor().file().map(|f| f.path.clone()) else {
             return;
         };
+        // Taken now: if history is cleared before the copy runs, it is
+        // dropped instead of landing after the clear.
+        let generation = store.generation();
         let previous = self.history_job.take();
         self.history_job = std::thread::Builder::new()
             .name("text3-history".into())
@@ -3031,6 +3071,7 @@ impl Shell {
                     let _ = previous.join();
                 }
                 if let Err(e) = store.record_save(
+                    generation,
                     &path,
                     saved.before.as_deref(),
                     saved.after.as_deref(),
@@ -3040,6 +3081,78 @@ impl Shell {
                 }
             })
             .ok();
+    }
+
+    /// Wait until `deadline` for the local-history threads (queued
+    /// records and a clear) and return whether they finished. A thread
+    /// still running then is cut off when the process ends: versions are
+    /// written atomically, so a record is missing at worst, never
+    /// half-written.
+    fn wait_for_history(&mut self, deadline: std::time::Instant) -> bool {
+        let running = |s: &Self| {
+            s.history_job.as_ref().is_some_and(|j| !j.is_finished())
+                || s.purge_job.as_ref().is_some_and(|j| !j.is_finished())
+        };
+        while running(self) {
+            if std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        if let Some(job) = self.history_job.take() {
+            let _ = job.join();
+        }
+        true
+    }
+
+    /// Clear all local history. The UI thread only marks it cleared (so
+    /// records still queued are dropped and the list is empty at once);
+    /// the files are deleted in the background, which may wait for a
+    /// record being written.
+    fn purge_history(&mut self) {
+        let Some(store) = self.history.clone() else {
+            return;
+        };
+        self.history_open = false;
+        store.begin_purge();
+        let ctx = self.ctx.clone();
+        let previous = self.purge_job.take();
+        let worker = store.clone();
+        let job = std::thread::Builder::new()
+            .name("text3-history-purge".into())
+            .spawn(move || {
+                // An earlier clear's error is not dropped: it is shown.
+                let earlier = previous.map_or(Ok(()), |p| {
+                    p.join()
+                        .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()))
+                });
+                let result = worker.finish_purge();
+                ctx.request_repaint();
+                earlier.and(result)
+            });
+        match job {
+            Ok(job) => self.purge_job = Some(job),
+            // No thread: delete here rather than leave it pending.
+            Err(_) => self.purge_done(store.finish_purge()),
+        }
+    }
+
+    fn poll_purge(&mut self) {
+        if self.purge_job.as_ref().is_some_and(|j| j.is_finished())
+            && let Some(job) = self.purge_job.take()
+        {
+            let result = job
+                .join()
+                .unwrap_or_else(|_| Err(std::io::ErrorKind::Other.into()));
+            self.purge_done(result);
+        }
+    }
+
+    fn purge_done(&mut self, result: std::io::Result<()>) {
+        self.status = Some(match result {
+            Ok(()) => (self.t("history-purged", &[]), false),
+            Err(e) => (e.to_string(), true),
+        });
     }
 
     fn history_window(&mut self, ctx: &egui::Context) {
@@ -8034,19 +8147,7 @@ impl Shell {
                 }
                 Some(Action::Revert) => self.revert(),
                 Some(Action::ReplaceInFiles) => self.replace_in_files(ctx),
-                Some(Action::PurgeHistory) => {
-                    let msg = match self
-                        .history
-                        .as_ref()
-                        .map(text3_io::history::HistoryStore::purge_all)
-                    {
-                        Some(Ok(())) => (self.t("history-purged", &[]), false),
-                        Some(Err(e)) => (e.to_string(), true),
-                        None => return,
-                    };
-                    self.status = Some(msg);
-                    self.history_open = false;
-                }
+                Some(Action::PurgeHistory) => self.purge_history(),
                 Some(Action::Overwrite) => {
                     let o = self.editor_mut().save_overwrite();
                     self.handle_save(o);
@@ -8376,6 +8477,7 @@ impl eframe::App for Shell {
         self.take_focus_go();
 
         self.poll_update();
+        self.poll_purge();
         self.dialogs(&ctx);
         self.floating_last = self.floating_now.take();
         self.one_floating_window();
@@ -10128,6 +10230,43 @@ mod settings_tests {
             Settings::default(),
             None,
         )
+    }
+
+    /// Reading the themes folder again shows the edits to the theme in
+    /// use without choosing it again (#394), and leaves a theme alone
+    /// whose file did not change.
+    #[test]
+    fn reloading_themes_reapplies_an_edited_current_theme() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        let file = d.path().join("themes/ocean.theme");
+        std::fs::write(&file, "name = Ocean\ncanvas = #001122\n").unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            Some(d.path().to_path_buf()),
+        );
+        s.settings.color_theme = Some("user:ocean".to_owned());
+        s.reload_themes();
+        let key = (s.settings.theme, s.settings.color_theme.clone(), None);
+        s.applied_theme = Some(key.clone());
+
+        s.reload_themes();
+        assert_eq!(s.applied_theme, Some(key.clone()), "unchanged file");
+
+        std::fs::write(&file, "name = Ocean\ncanvas = #334455\n").unwrap();
+        s.reload_themes();
+        assert_eq!(s.applied_theme, None, "the edited theme is applied again");
+
+        // A removed file falls back to the plain theme, applied again too.
+        std::fs::remove_file(&file).unwrap();
+        s.applied_theme = Some(key.clone());
+        s.reload_themes();
+        assert_eq!(s.applied_theme, None, "the fallback is applied");
     }
 
     fn frame(
@@ -11911,6 +12050,9 @@ mod history_tests {
         if let Some(job) = shell.history_job.take() {
             job.join().unwrap();
         }
+        if let Some(job) = shell.purge_job.take() {
+            job.join().unwrap().unwrap();
+        }
     }
 
     fn contents(store: &HistoryStore, path: &Path) -> Vec<Vec<u8>> {
@@ -11990,6 +12132,136 @@ mod history_tests {
             [b"a\n".to_vec(), b"old b\n".to_vec()]
         );
         assert!(store.list(&path).unwrap().is_empty(), "a.txt was not saved");
+    }
+
+    /// A history thread that runs until `release` is dropped or sent to,
+    /// standing in for a slow earlier record the next one queues behind.
+    fn block_history(shell: &mut Shell) -> std::sync::mpsc::Sender<()> {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        shell.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+        }));
+        release
+    }
+
+    /// Saving and quitting at once still keeps the save in history: exit
+    /// waits for the queued record (#384).
+    #[test]
+    fn exit_waits_for_queued_record() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let release = block_history(&mut shell);
+        shell.editor_mut().execute(Command::Insert("after ".into()));
+        assert!(shell.save());
+        // The earlier record ends while quitting; exit waits for the
+        // queued one behind it, whenever that is.
+        std::thread::spawn(move || release.send(()));
+        shell.exiting();
+        assert_eq!(
+            contents(&store, &path),
+            [b"after before\n".to_vec(), b"before\n".to_vec()]
+        );
+    }
+
+    /// A clear cut off when the app last ended is finished at start, in
+    /// the background, without a save.
+    #[test]
+    fn cut_off_clear_is_finished_at_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        let root = dir.path().join("History");
+        let store = HistoryStore::open(&root).unwrap();
+        store
+            .record(&path, b"old", text3_io::history::Retention::default())
+            .unwrap();
+        let folders = || {
+            std::fs::read_dir(&root)
+                .unwrap()
+                .filter(|e| e.as_ref().unwrap().file_name() != "clearing")
+                .count()
+        };
+        assert_eq!(folders(), 1);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::fs::create_dir_all(root.join("clearing")).unwrap();
+        std::fs::write(root.join("clearing").join(format!("1-{now}")), b"").unwrap();
+        let store = HistoryStore::open(&root).unwrap();
+        let mut shell = shell_with(&store);
+        settle(&mut shell);
+        assert!(!store.purge_pending());
+        assert_eq!(folders(), 0, "old version and marker deleted");
+    }
+
+    /// Waiting returns only once the history thread has ended.
+    #[test]
+    fn wait_for_history_waits_for_the_job_to_end() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        let ended = std::sync::Arc::new(AtomicBool::new(false));
+        let flag = ended.clone();
+        shell.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+            flag.store(true, Ordering::SeqCst);
+        }));
+        std::thread::spawn(move || release.send(()));
+        let far = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        assert!(shell.wait_for_history(far));
+        assert!(ended.load(Ordering::SeqCst));
+        assert!(shell.history_job.is_none());
+    }
+
+    /// The wait at exit is bounded: a stuck history thread does not keep
+    /// the app from quitting.
+    #[test]
+    fn exit_wait_for_history_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let _release = block_history(&mut shell);
+        let start = std::time::Instant::now();
+        let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
+        assert!(!done, "still running");
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// Records still queued when history is cleared do not come back
+    /// after it, and saves made after clearing are kept (#384).
+    #[test]
+    fn purge_drops_queued_records_and_keeps_later_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "one\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        shell.editor_mut().execute(Command::Insert("a".into()));
+        assert!(shell.save());
+        settle(&mut shell);
+        assert_eq!(contents(&store, &path).len(), 2);
+        let release = block_history(&mut shell);
+        shell.editor_mut().execute(Command::Insert("b".into()));
+        assert!(shell.save());
+        shell.purge_history();
+        drop(release);
+        settle(&mut shell);
+        assert!(contents(&store, &path).is_empty(), "queued record dropped");
+        shell.editor_mut().execute(Command::Insert("c".into()));
+        assert!(shell.save());
+        settle(&mut shell);
+        assert_eq!(
+            contents(&store, &path),
+            [b"abcone\n".to_vec(), b"abone\n".to_vec()]
+        );
     }
 }
 
