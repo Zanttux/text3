@@ -8,8 +8,9 @@
 //!
 //! The worker also makes the layout's [`Digest`] of the blocks (with their
 //! screen reader text while accessibility is on), and frees the models
-//! the UI replaced: both cost the UI thread milliseconds at 1–2 MiB. For the outline alone it sends only the headings, so no
-//! blocks are kept for a document nobody previews.
+//! the UI replaced: both cost the UI thread milliseconds at 1–2 MiB. For
+//! the outline alone it sends only the headings, so no blocks are kept
+//! for a document nobody previews.
 //!
 //! The thread starts with the first request, so nothing of this runs on
 //! the first frame or for documents that never need it. Should it die (a

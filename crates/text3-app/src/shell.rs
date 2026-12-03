@@ -544,6 +544,9 @@ pub struct Shell {
     md_parser: Option<crate::mdparse::MdParser>,
     /// The worker died (a parser panic): everything parses in place.
     md_parser_lost: bool,
+    /// Accessibility was on for the preview drawn last: the worker makes
+    /// the blocks' screen reader text with each model (#443).
+    md_speaks: bool,
     /// Revision last handed to `md_parser`, per tab, and whether for the
     /// headings only.
     md_requested: HashMap<TabId, (Revision, bool)>,
@@ -949,6 +952,7 @@ impl Shell {
             md_cache: HashMap::new(),
             md_parser: None,
             md_parser_lost: false,
+            md_speaks: false,
             md_requested: HashMap::new(),
             md_synced: HashMap::new(),
             md_layout: HashMap::new(),
@@ -6286,6 +6290,10 @@ impl Shell {
                     });
                 });
         });
+        self.md_speaks = self
+            .md_layout
+            .get(&(id, pane))
+            .is_some_and(preview::Layout::speaks);
         // The whole preview is one stop: its ring goes inside the pane.
         theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
         if event.is_some() {
@@ -6328,7 +6336,7 @@ impl Shell {
                     self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
                 }
                 if let Some(parser) = &self.md_parser {
-                    parser.speak(self.md_layout.values().any(preview::Layout::speaks));
+                    parser.speak(self.md_speaks);
                     if self.md_requested.get(&id) == Some(&(rev, false))
                         || parser.submit(id, rev, doc.rope().clone(), false)
                     {
@@ -10454,6 +10462,98 @@ mod page_key_tests {
         preview_frame(&mut small, &ctx, &mut time, Vec::new());
         let (model, text) = model_and_text(&small);
         assert_eq!(model, text);
+    }
+
+    /// Screen reader nodes of the preview out of view: (role, label) in
+    /// tree order.
+    fn text_nodes_of(update: &egui::accesskit::TreeUpdate) -> Vec<(egui::accesskit::Role, String)> {
+        use egui::accesskit::Role;
+        let nodes: std::collections::HashMap<_, _> = update.nodes.iter().cloned().collect();
+        let mut out = Vec::new();
+        let mut stack = vec![update.tree.as_ref().unwrap().root];
+        while let Some(id) = stack.pop() {
+            if let Some(n) = nodes.get(&id) {
+                if matches!(n.role(), Role::Heading | Role::Paragraph)
+                    && let Some(l) = n.label()
+                {
+                    out.push((n.role(), l.to_owned()));
+                }
+                stack.extend(n.children().iter().rev());
+            }
+        }
+        out
+    }
+
+    /// With accessibility off no screen reader text is made, neither for
+    /// the first model nor by the worker after an edit (#443).
+    #[test]
+    fn no_screen_reader_text_without_accessibility() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        let mut time = 0.0;
+        let mut frame = |shell: &mut Shell| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 400.0),
+                )),
+                time: Some(time),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    let id = shell.ws.active().id;
+                    shell.preview_area(ui, id, 0);
+                });
+            });
+            out.textures_delta.clear();
+            assert!(out.platform_output.accesskit_update.is_none());
+        };
+        for _ in 0..3 {
+            frame(&mut shell);
+        }
+        let id = shell.ws.active().id;
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+        shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
+        let rev = shell.editor().document().revision();
+        let start = std::time::Instant::now();
+        while shell.md_cache[&id].0 != rev {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            frame(&mut shell);
+        }
+        frame(&mut shell);
+        assert!(shell.md_parser.is_some(), "not parsed by the worker");
+        assert_eq!(shell.md_cache[&id].2.as_ref().unwrap().spoken(), None);
+        assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
+    }
+
+    /// The screen reader nodes are the same whether their text was made
+    /// on the UI thread (the first, in-place parse) or by the worker with
+    /// the model (#443).
+    #[test]
+    fn screen_reader_text_from_the_worker_matches_the_ui_threads() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut update = None;
+        for _ in 0..3 {
+            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+        }
+        let id = shell.ws.active().id;
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_none());
+        let lazy = text_nodes_of(&update.unwrap());
+        assert!(lazy.len() > 100, "{} nodes", lazy.len());
+        // An edit undone in the same frame: the same text, now parsed by
+        // the worker.
+        shell.editor_mut().replace_range(0..0, "x");
+        shell.editor_mut().replace_range(0..1, "");
+        until_current(&mut shell, &ctx, &mut time);
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_some());
+        assert_eq!(text_nodes_of(&update), lazy);
     }
 
     /// A result of the worker older than the model shown is dropped: here
