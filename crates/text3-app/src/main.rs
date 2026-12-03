@@ -18,6 +18,7 @@ mod focus;
 mod folderpanel;
 mod imagecache;
 mod logview;
+mod mdparse;
 mod menu;
 mod pagekeys;
 mod palette;
@@ -248,11 +249,11 @@ fn main() -> eframe::Result {
     // window manager places it (Wayland cannot be told where).
     let saved_window = session.and_then(|s| s.window);
     let others = workspace.other_instances();
-    let start = text3_app::screenfit::start(
-        saved_window,
-        others,
-        cfg!(any(windows, target_os = "macos")),
-    );
+    let start = text3_app::screenfit::start(saved_window, cfg!(any(windows, target_os = "macos")));
+    // Other instances shift the window 24 points; Windows keeps the place
+    // in pixels, shifted once the window's scale is known (below, #433).
+    #[cfg(not(windows))]
+    let start = start.cascade(others, 1.0);
 
     // Before the event loop starts, so a file opened from Finder at launch
     // is not missed; the app wakes up itself once it is running.
@@ -327,6 +328,8 @@ fn main() -> eframe::Result {
             shell.set_owner_lock(owner_lock);
             shell.set_split(split);
             // Before the first frame, while the window is hidden.
+            #[cfg(windows)]
+            let start = start.cascade(others, cc.egui_ctx.pixels_per_point());
             #[cfg(windows)]
             if let Some(pos) = start.outer_pos {
                 place_window(cc, pos, start.maximized);

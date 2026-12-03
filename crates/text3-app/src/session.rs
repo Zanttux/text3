@@ -609,6 +609,10 @@ mod tests {
             assert_eq!(s.window, None, "{line}");
             assert_eq!(s.paths(), vec![PathBuf::from("/a")]);
         }
+        // Windows keeps the place in pixels: a wide desktop goes beyond
+        // the points' limit (#433).
+        let s = Session::decode("text3-session 1\nactive=0\nwindow=20000,-3000,800,600\n");
+        assert_eq!(s.unwrap().window.is_some(), cfg!(windows));
         // `maximized` without a usable frame means nothing.
         let s = Session::decode("text3-session 1\nactive=0\nmaximized\n").unwrap();
         assert_eq!(s.window, None);
