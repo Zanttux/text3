@@ -10805,6 +10805,7 @@ mod page_key_tests {
         // result before it asks for a frame, so the frame may take the
         // result before the wake comes (late on a slow runner, #506).
         let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        assert!(shell.md_parser.is_none(), "a worker was started already");
         shell.md_parser = crate::mdparse::MdParser::start_with(
             {
                 let (ctx, woke) = (ctx.clone(), woke.clone());
@@ -10818,10 +10819,12 @@ mod page_key_tests {
         shell.editor_mut().replace_range(0..0, "# New\n\n");
         until_current(&mut shell, &ctx, &mut time);
         // The parse's wake has come: what follows is the shell's own.
-        let mut polls = 0;
+        let start = std::time::Instant::now();
         while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            polls += 1;
-            assert!(polls < 20_000, "the worker never woke the UI");
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "the worker never woke the UI"
+            );
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         measured(&mut shell, &mut time);
