@@ -714,6 +714,7 @@ a11y-mermaid-mindmap = Miellekartta, { $root }. Ajatuksia: { $ideas }.
 a11y-mermaid-quadrant = Nelikenttä, { $title }. Pisteet: { $list }.
 a11y-mermaid-quadrant-untitled = Nelikenttä. Pisteet: { $list }.
 preview-mermaid-pie-ignored = Nolla- tai negatiivisia arvoja ei näytetä.
+a11y-task-empty = Tyhjä tehtävä
 a11y-shortcut-change = Vaihda komennon { $command } pikanäppäin
 a11y-shortcut-change-current = Vaihda komennon { $command } pikanäppäin, nyt { $keys }
 a11y-shortcut-reset = Palauta komennon { $command } pikanäppäin
