@@ -110,8 +110,13 @@ impl Shell {
 
     /// The language menu opened: read the folder again if a file's size
     /// or modification time changed (or one was added or removed).
+    /// Most users have no folder: then one `is_dir` check and no thread,
+    /// unless languages were loaded before (the folder was removed).
     pub(super) fn refresh_user_languages(&mut self) {
-        self.read_user_languages(false);
+        let exists = self.languages_dir().is_some_and(|d| d.is_dir());
+        if exists || self.user_langs.stamp != Stamp::default() {
+            self.read_user_languages(false);
+        }
     }
 
     /// Use a fresh read of the folder. Tabs on automatic detection detect
@@ -281,7 +286,11 @@ impl Shell {
         // spaces of wrapped lines.
         ui.set_max_width(crate::view::MENU_TEXT_MAX_WIDTH);
         ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-            for e in &self.user_langs.errors {
+            for (i, e) in self.user_langs.errors.iter().enumerate() {
+                // A little air between errors so wrapped ones stay apart.
+                if i > 0 {
+                    ui.add_space(2.0);
+                }
                 let text = egui::RichText::new(self.user_language_error(e)).color(warning);
                 ui.add(egui::Label::new(text).wrap());
             }
@@ -359,7 +368,9 @@ mod tests {
         assert!(s.user_langs.loading.is_none(), "no thread without a folder");
         s.open(&file);
         assert_eq!(current(&s).as_deref(), Some("Objective-C"));
-        // Opening the language menu finds nothing new.
+        // Opening the language menu starts no read at all.
+        s.refresh_user_languages();
+        assert!(s.user_langs.loading.is_none(), "no thread without a folder");
         assert!(!refresh(&mut s));
         assert!(!cfg.path().join(languages::FOLDER).exists());
     }
@@ -497,6 +508,15 @@ mod tests {
         // Removed: the tab detects its language again.
         std::fs::remove_file(&def).unwrap();
         assert!(refresh(&mut s));
+        assert!(!s.lang_override.contains_key(&id));
+        // The whole folder removed after a load: read once more, then idle.
+        std::fs::write(&def, PASCAL).unwrap();
+        assert!(refresh(&mut s));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(refresh(&mut s), "the removed folder empties the list");
+        assert!(s.user_langs.list.is_empty());
+        s.refresh_user_languages();
+        assert!(s.user_langs.loading.is_none());
         assert!(!s.lang_override.contains_key(&id));
         assert!(s.user_langs.list.is_empty());
     }
