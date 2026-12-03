@@ -32,16 +32,21 @@ jobs:
       - run: cargo test --workspace --locked
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483). One cargo call per
-      # crate on purpose; text3-app depends on all of them, so the
-      # workspace build above already covers it.
+      # crate on purpose; all failures are reported, then the step fails.
+      # text3-app is skipped here because it is already built on its own
+      # by the disk-full drill below (`cargo test -p text3-app --test
+      # disk_full`, all three OS) and by the workloads job's
+      # `cargo build --release -p text3-app`; keep those -p builds.
       - name: per-crate check
         shell: bash
         run: |
+          rc=0
           for dir in crates/*/; do
             crate=$(basename "$dir")
             [ "$crate" = text3-app ] && continue
-            cargo check -p "$crate" --all-targets --locked
+            cargo check -p "$crate" --all-targets --locked || { echo "::error::$crate does not build on its own"; rc=1; }
           done
+          exit $rc
       # Disk-full drill (crates/text3-app/tests/disk_full.rs) on a real
       # tiny filesystem; the test fills it itself. Built-in tools only.
       - name: disk-full drill (4 MiB tmpfs)
