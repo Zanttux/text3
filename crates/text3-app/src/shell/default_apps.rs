@@ -42,6 +42,9 @@ pub(super) enum Done {
     Applied(std::io::Result<Applied>, [Option<bool>; 5]),
 }
 
+/// The Set Up window's column width, text and controls included.
+const SETUP_WIDTH: f32 = 460.0;
+
 /// Run `work` on its own thread; the window polls the answer each frame.
 /// Should no thread start, the channel closes and the window stops
 /// waiting.
@@ -299,7 +302,7 @@ impl Shell {
             &window_close,
             true,
             |ui| {
-                ui.set_max_width(460.0);
+                ui.set_max_width(SETUP_WIDTH);
                 if state.apps {
                     ui.label(body);
                     ui.add_space(8.0);
@@ -777,7 +780,7 @@ mod tests {
 
     /// The update detail (#340, the #334 pattern): laid out top-down
     /// under the check box's text, so every wrapped line pushes the
-    /// buttons down, wrapped inside the window's 460 px column, and the
+    /// buttons down, wrapped inside the window's column, and the
     /// check box's accessible description.
     #[test]
     fn update_detail_sits_under_the_check_box_text() {
@@ -826,7 +829,10 @@ mod tests {
                     (d.x0 - (cb.x0 + f64::from(indent))).abs() < 1.0,
                     "under the check box text: {ctx_msg}"
                 );
-                assert!(d.x1 - cb.x0 <= 460.5, "inside the column: {ctx_msg}");
+                assert!(
+                    d.x1 - cb.x0 <= f64::from(SETUP_WIDTH) + 0.5,
+                    "inside the column: {ctx_msg}"
+                );
                 // Every wrapped line counts: the buttons start below it.
                 let buttons_top = update
                     .nodes
@@ -839,7 +845,7 @@ mod tests {
                     .fold(f64::INFINITY, f64::min);
                 assert!(buttons_top.is_finite(), "{ctx_msg}: buttons below");
                 assert!(d.y1 <= buttons_top, "{ctx_msg}: buttons at {buttons_top}");
-                if nightly && locale != "en-US" {
+                if nightly {
                     assert!(d.height() > 30.0, "{ctx_msg}: wraps, or proves nothing");
                 }
             }
