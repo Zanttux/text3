@@ -82,23 +82,58 @@ impl super::Shell {
     }
 }
 
+/// Where the window is, for the display rate: its centre, the monitor's
+/// size and its scale, rounded (a monitor change moves at least one).
+pub(super) type HoldKey = [i32; 5];
+
+/// How long a display rate is trusted: the rate of a display can change
+/// without the window moving (display settings, another display mode).
+pub(super) const RATE_MAX_AGE: Duration = Duration::from_secs(2);
+
+/// Whether to ask the display rate again for a hold at `now`.
+pub(super) fn ask_rate(cached: Option<(HoldKey, Instant)>, key: HoldKey, now: Instant) -> bool {
+    match cached {
+        Some((k, at)) => k != key || now.saturating_duration_since(at) >= RATE_MAX_AGE,
+        None => true,
+    }
+}
+
 impl super::Shell {
     /// [`hold_for`] the display under the window's centre, asked again
-    /// when the window has moved (to another display, say).
+    /// when the window has moved or changed monitor, or after
+    /// [`RATE_MAX_AGE`].
     fn display_hold(&mut self, ctx: &eframe::egui::Context) -> Duration {
-        let Some(c) = ctx.input(|i| i.viewport().outer_rect.map(|r| r.center())) else {
+        let (centre, monitor, ppp) = ctx.input(|i| {
+            let v = i.viewport();
+            (
+                v.outer_rect.map(|r| r.center()),
+                v.monitor_size,
+                v.native_pixels_per_point,
+            )
+        });
+        let Some(c) = centre else {
             return MIN_FRAME;
         };
-        let key = [c.x.round() as i32, c.y.round() as i32];
-        match self.display_hold {
-            Some((k, hold)) if k == key => hold,
-            _ => {
-                let hz = text3_platform::refresh_rate_at([f64::from(c.x), f64::from(c.y)]);
-                let hold = hold_for(hz);
-                self.display_hold = Some((key, hold));
-                hold
-            }
+        let m = monitor.unwrap_or_default();
+        let key = [
+            c.x.round() as i32,
+            c.y.round() as i32,
+            m.x.round() as i32,
+            m.y.round() as i32,
+            (ppp.unwrap_or(0.0) * 100.0).round() as i32,
+        ];
+        let now = Instant::now();
+        if let Some((k, at, hold)) = self.display_hold
+            && !ask_rate(Some((k, at)), key, now)
+        {
+            return hold;
         }
+        let hold = hold_for(text3_platform::refresh_rate_at([
+            f64::from(c.x),
+            f64::from(c.y),
+        ]));
+        self.display_hold = Some((key, now, hold));
+        hold
     }
 }
 
@@ -177,6 +212,27 @@ mod tests {
             delay(soon, Some(t), true, false, hold_for(Some(120.0))),
             MIN_FRAME - Duration::from_millis(2),
             "120 Hz: as on main"
+        );
+    }
+
+    /// The display rate is asked again when the window moves, changes
+    /// monitor (size or scale) or the answer is older than 2 s.
+    #[test]
+    fn the_display_rate_is_asked_again_when_stale() {
+        let t = Instant::now();
+        let key = [100, 100, 2560, 1440, 200];
+        assert!(ask_rate(None, key, t), "first time");
+        let cached = Some((key, t));
+        assert!(!ask_rate(cached, key, t + Duration::from_millis(500)));
+        assert!(ask_rate(cached, key, t + RATE_MAX_AGE), "too old");
+        assert!(ask_rate(cached, [101, 100, 2560, 1440, 200], t), "moved");
+        assert!(
+            ask_rate(cached, [100, 100, 1512, 982, 200], t),
+            "other monitor"
+        );
+        assert!(
+            ask_rate(cached, [100, 100, 2560, 1440, 100], t),
+            "other scale"
         );
     }
 }

@@ -449,8 +449,9 @@ Per-run medians on the LG are again in two states (about 11–15 or
 8.333 ms, so the two rows differ only by noise. The cost on a 60 Hz
 display: with events every 8 ms the window draws about 60 input frames a
 second instead of 81 (the display shows 60); each frame then takes the
-events that arrived meanwhile. Input to screen there is within the
-spread between runs.
+events that arrived meanwhile. With events every 12 ms, about +5 ms is
+expected for events landing inside the hold (median 14.2 → 19.1 ms, p95
+36.4 → 65.5 ms); runs are bimodal.
 
 **Rejected: three drawables.** Besides the continuous-input result, the
 third drawable is made once a frame needs it (the first key or pointer

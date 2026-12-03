@@ -605,8 +605,9 @@ pub struct Shell {
     last_frame: Option<std::time::Instant>,
     last_input: bool,
     /// macOS: the wait after an input frame for the display the window is
-    /// on, keyed by the window's centre (shell/pacing.rs, D44).
-    display_hold: Option<([i32; 2], std::time::Duration)>,
+    /// on, when and for which window place it was asked (shell/pacing.rs,
+    /// D44).
+    display_hold: Option<(pacing::HoldKey, std::time::Instant, std::time::Duration)>,
 }
 
 impl Shell {
