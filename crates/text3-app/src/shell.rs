@@ -8699,9 +8699,11 @@ pub fn describe_load_error(l10n: &Localizer, path: &Path, e: &LoadError) -> Stri
 #[derive(Debug, Default)]
 struct WindowPlace {
     /// How the window was created from the session; `None` for the
-    /// default window.
+    /// default window. Linux: the window manager keeps it on the screen.
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     start: Option<text3_app::screenfit::Start>,
     /// A restored window at its saved place (no other instance running).
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     keep_visible: bool,
     tracker: text3_app::screenfit::Tracker,
     /// macOS: the last frame seen, and whether it filled a work area.
