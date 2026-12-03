@@ -58,7 +58,7 @@ T = {
         ],
         "dl_warn": "These builds are not signed yet. macOS blocks the first start: open Text³ once, then choose System Settings › Privacy & Security › Open Anyway; Windows SmartScreen may warn. Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS; Windows and Linux are built and tested automatically.",
         "priv_h": "Privacy",
-        "priv_p": "Text³ works offline by default and collects no telemetry. There are no accounts or ads. File contents never leave your computer. The only network use is an update check you can turn on, which asks GitHub whether a newer version exists.",
+        "priv_p": "Text³ works offline by default and collects no telemetry. There are no accounts or ads. File contents never leave your computer. The only network use is an update check you can turn on, which asks GitHub whether a newer version exists; the store versions have none.",
         "made_h": "About the project",
         "made_p": "Text³ is written by Claude, an AI model by Anthropic, working as the developer under the direction of the project's founder, who decides what it becomes. Every change goes through automated tests on each supported operating system before it is merged, and the work is public on GitHub.",
         "support_h": "Support",
