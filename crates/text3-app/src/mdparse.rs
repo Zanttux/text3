@@ -6,10 +6,11 @@
 //! sent, so under sustained typing the preview still moves on, a parse
 //! behind; the UI ignores results older than what it shows.
 //!
-//! The worker also makes the layout's [`Digest`] of the blocks, and frees
-//! the models the UI replaced: both cost the UI thread milliseconds at
-//! 1–2 MiB. For the outline alone it sends only the headings, so no
-//! blocks are kept for a document nobody previews.
+//! The worker also makes the layout's [`Digest`] of the blocks (with their
+//! screen reader text while accessibility is on), and frees the models
+//! the UI replaced: both cost the UI thread milliseconds at 1–2 MiB. For
+//! the outline alone it sends only the headings, so no blocks are kept
+//! for a document nobody previews.
 //!
 //! The thread starts with the first request, so nothing of this runs on
 //! the first frame or for documents that never need it. Should it die (a
@@ -18,6 +19,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::thread;
 
@@ -70,6 +72,8 @@ pub enum Content {
 pub struct MdParser {
     tx: Sender<Msg>,
     rx: Receiver<Parsed>,
+    /// Models come with their blocks' screen reader text.
+    spoken: Arc<AtomicBool>,
 }
 
 impl MdParser {
@@ -88,15 +92,17 @@ impl MdParser {
     ) -> Option<Self> {
         let (tx, jobs) = channel::<Msg>();
         let (out, rx) = channel();
+        let spoken = Arc::new(AtomicBool::new(false));
+        let speak = spoken.clone();
         let spawned = thread::Builder::new()
             .name("text3-markdown".into())
             .spawn(move || {
                 // Also when a parse panics, so the UI sees the loss.
                 let _wake = OnDrop(&wake);
-                run(&jobs, &out, &wake, parse);
+                run(&jobs, &out, &wake, parse, &speak);
             });
         match spawned {
-            Ok(_) => Some(Self { tx, rx }),
+            Ok(_) => Some(Self { tx, rx, spoken }),
             Err(e) => {
                 eprintln!("text3: background Markdown parsing unavailable: {e}");
                 None
@@ -116,6 +122,12 @@ impl MdParser {
                 outline,
             }))
             .is_ok()
+    }
+
+    /// Whether the models parsed from now on come with the screen reader
+    /// text of their blocks (accessibility is on, #443).
+    pub fn speak(&self, on: bool) {
+        self.spoken.store(on, Ordering::Relaxed);
     }
 
     /// Free `model` on the worker thread (freeing tens of thousands of
@@ -185,7 +197,13 @@ impl Pending {
     }
 }
 
-fn run(jobs: &Receiver<Msg>, out: &Sender<Parsed>, wake: &dyn Fn(), parse: fn(&str) -> Vec<Block>) {
+fn run(
+    jobs: &Receiver<Msg>,
+    out: &Sender<Parsed>,
+    wake: &dyn Fn(),
+    parse: fn(&str) -> Vec<Block>,
+    spoken: &AtomicBool,
+) {
     let mut pending = Pending::default();
     loop {
         if pending.order.is_empty() {
@@ -208,7 +226,7 @@ fn run(jobs: &Receiver<Msg>, out: &Sender<Parsed>, wake: &dyn Fn(), parse: fn(&s
             Content::Outline(text3_markdown::outline(&blocks))
         } else {
             Content::Model {
-                digest: Arc::new(digest(&blocks)),
+                digest: Arc::new(digest(&blocks, spoken.load(Ordering::Relaxed))),
                 blocks: Arc::new(blocks),
             }
         };
@@ -262,6 +280,25 @@ mod tests {
             matches!(&got[0].content, Content::Outline(o) if o == &[(1, "Title".to_owned(), 1)])
         );
         assert_eq!(woken.load(Ordering::Relaxed), 2);
+    }
+
+    /// While accessibility is on, models come with their blocks' screen
+    /// reader text, made here instead of on the UI thread (#443).
+    #[test]
+    fn models_come_with_screen_reader_text_while_asked() {
+        let p = MdParser::start(|| {}).unwrap();
+        let spoken = |p: &MdParser, rev| {
+            assert!(p.submit(1, Revision(rev), "# Title\n\ntext\n".into(), false));
+            match &wait(p)[0].content {
+                Content::Model { digest, .. } => digest.spoken().map(str::to_owned),
+                Content::Outline(_) => panic!("no model"),
+            }
+        };
+        assert_eq!(spoken(&p, 1), None);
+        p.speak(true);
+        assert_eq!(spoken(&p, 2).as_deref(), Some("Title\ntext"));
+        p.speak(false);
+        assert_eq!(spoken(&p, 3), None);
     }
 
     fn wait_for(p: &MdParser, mut done: impl FnMut(&[Parsed]) -> bool) -> Vec<Parsed> {

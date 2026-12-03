@@ -5,7 +5,8 @@
 //!
 //! `cargo test -p text3-app --release --bin text3 preview_frame_times --
 //! --ignored --nocapture` prints per-frame times at 64 KiB, 256 KiB, 1 MiB
-//! and 2 MiB (docs/BENCHMARKS.md).
+//! and 2 MiB (docs/BENCHMARKS.md). `TEXT3_PREVIEW_HEADINGS=few` uses a
+//! document with a heading every 100 sections instead of every section.
 
 use std::time::Instant;
 
@@ -17,13 +18,19 @@ use text3_i18n::Localizer;
 use super::{MdMode, Shell};
 
 /// Generated Markdown of `size` bytes, as `scripts/measure-startup.py`
-/// writes `1mb.md`.
-pub(super) fn markdown(size: usize) -> String {
+/// writes `1mb.md`; with `few_headings` only every 100th section has a
+/// heading (the others a paragraph instead).
+pub(super) fn markdown(size: usize, few_headings: bool) -> String {
     let mut text = String::from("# Benchmark document\n\n");
     let mut n = 0;
     while text.len() < size {
+        let head = if few_headings && n % 100 != 0 {
+            format!("Part {n}.")
+        } else {
+            format!("## Section {n}")
+        };
         text.push_str(&format!(
-            "## Section {n}\n\nSome *emphasis*, **strong** text, `code` and a \
+            "{head}\n\nSome *emphasis*, **strong** text, `code` and a \
              [link](https://example.org/{n}).\n\n- item one\n- item two\n  \
              - nested {n}\n\n```rust\nfn f{n}() -> u32 {{ {n} }}\n```\n\n\
              | a | b |\n|---|---|\n| {n} | x |\n\n> quoted {n}\n\n"
@@ -62,7 +69,8 @@ impl Harness {
     fn new(bytes: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
-        std::fs::write(&path, markdown(bytes)).unwrap();
+        let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
+        std::fs::write(&path, markdown(bytes, few)).unwrap();
         let shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
