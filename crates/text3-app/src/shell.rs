@@ -1978,7 +1978,7 @@ impl Shell {
                                                 || l("settings-language-system"),
                                                 |(_, name)| (*name).to_owned(),
                                             );
-                                        egui::ComboBox::from_id_salt("settings-language")
+                                        let lang = egui::ComboBox::from_id_salt("settings-language")
                                             .selected_text(current)
                                             .show_ui(ui, |ui| {
                                                 ui.selectable_value(
@@ -1994,25 +1994,33 @@ impl Shell {
                                                         *name,
                                                     );
                                                 }
-                                            });
+                                            })
+                                            .response;
                                         ui.end_row();
+                                        setting_detail_at(
+                                            ui,
+                                            &lang,
+                                            &l("settings-language-note"),
+                                            0.0,
+                                        );
                                         ui.label("");
-                                        let p = theme::palette(ui.ctx());
-                                        ui.colored_label(p.muted, l("settings-language-note"));
-                                        ui.end_row();
-                                        ui.label("");
-                                        ui.checkbox(
+                                        setting_check(
+                                            ui,
                                             &mut s.restore_session,
                                             l("settings-restore-session"),
                                         );
                                         ui.end_row();
                                         ui.label("");
-                                        let r =
-                                            ui.checkbox(&mut s.hot_exit, l("settings-hot-exit"));
+                                        let r = setting_check(
+                                            ui,
+                                            &mut s.hot_exit,
+                                            l("settings-hot-exit"),
+                                        );
                                         ui.end_row();
                                         setting_detail(ui, &r, &l("settings-hot-exit-detail"));
                                         ui.label("");
-                                        let r = ui.checkbox(
+                                        let r = setting_check(
+                                            ui,
                                             &mut s.local_history,
                                             l("settings-local-history"),
                                         );
@@ -2083,19 +2091,28 @@ impl Shell {
                                         );
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(
+                                        setting_check(
+                                            ui,
                                             &mut s.insert_spaces,
                                             l("settings-insert-spaces"),
                                         );
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(&mut s.word_wrap, l("settings-word-wrap"));
+                                        setting_check(
+                                            ui,
+                                            &mut s.word_wrap,
+                                            l("settings-word-wrap"),
+                                        );
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(&mut s.minimap, l("settings-minimap"));
+                                        setting_check(ui, &mut s.minimap, l("settings-minimap"));
                                         ui.end_row();
                                         ui.label("");
-                                        ui.checkbox(&mut s.show_counts, l("settings-show-counts"));
+                                        setting_check(
+                                            ui,
+                                            &mut s.show_counts,
+                                            l("settings-show-counts"),
+                                        );
                                         ui.end_row();
                                         ui.label(l("settings-spelling-language"));
                                         let match_l = l("settings-spelling-match");
@@ -10058,16 +10075,34 @@ fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> 
 /// line counts toward the row's height and pushes the next row down
 /// (#318); a horizontal row centred the text on one line's height instead.
 fn detail_text_at(ui: &mut egui::Ui, text: &str, color: egui::Color32, indent: f32) {
-    egui::Frame::NONE
-        .inner_margin(egui::Margin {
-            left: indent.round() as i8,
-            ..Default::default()
-        })
-        .show(ui, |ui| {
-            // Never wider than the column it is in (#362).
-            ui.set_max_width(ui.available_width().min(440.0));
-            ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
-        });
+    // Top-down, so the row is as tall as the text: in a grid cell's
+    // centred row the text kept the height of the first, narrow layout
+    // pass when the column was not known yet (#390).
+    ui.vertical(|ui| {
+        egui::Frame::NONE
+            .inner_margin(egui::Margin {
+                left: indent.round() as i8,
+                ..Default::default()
+            })
+            .show(ui, |ui| {
+                // Never wider than the column it is in (#362).
+                ui.set_max_width(ui.available_width().min(440.0));
+                ui.add(egui::Label::new(egui::RichText::new(text).color(color)).wrap());
+            });
+    });
+}
+
+/// A check box in the settings grid's second column whose label wraps at
+/// the column's width, 440 px at most like [`detail_text_at`], so a long
+/// translation never widens Settings (#390). Only the check box wraps:
+/// a combo box would wrap its selected text too.
+fn setting_check(ui: &mut egui::Ui, checked: &mut bool, text: String) -> egui::Response {
+    ui.vertical(|ui| {
+        ui.set_max_width(ui.available_width().min(440.0));
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+        ui.checkbox(checked, text)
+    })
+    .inner
 }
 
 /// The explanation under a setting (#190), in a row of its own in the
@@ -10634,21 +10669,37 @@ mod settings_tests {
         assert_eq!(update.focus, ids[0].0, "the focus stays on Theme");
     }
 
-    /// Appearance does not widen Settings in Greek (#362): with the widest
-    /// section list it ends where Keyboard Shortcuts ends, at the default
-    /// width, and the page is the narrowest the layout allows (440 px plus
-    /// the separator), where the shortcut table still lines up (#363).
-    /// General and Editor are not checked: their long check boxes do not
-    /// wrap yet.
+    /// No translation widens Settings (#362, #390): on every page and in
+    /// every language the window ends where English Keyboard Shortcuts
+    /// ends, at the default width. With Greek's widest section list the
+    /// page is the narrowest the layout allows (440 px plus the
+    /// separator), where the shortcut table still lines up (#363). Long
+    /// check boxes and the language note wrap instead: in Greek, Restore
+    /// session takes more than one line and keeps its whole name, and the
+    /// note is the Language list's description.
     #[test]
-    fn long_translations_do_not_widen_appearance() {
-        let mut edges = Vec::new();
-        for tab in [SettingsTab::Shortcuts, SettingsTab::Appearance] {
+    fn long_translations_do_not_widen_settings() {
+        use egui::accesskit::Role;
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+        let mut locales: Vec<String> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        locales.sort();
+        assert_eq!(locales.len(), text3_i18n::RESOURCES.len(), "{locales:?}");
+        let tabs = [
+            SettingsTab::Shortcuts,
+            SettingsTab::General,
+            SettingsTab::Editor,
+            SettingsTab::Appearance,
+        ];
+        let render = |locale: &str, tab: SettingsTab| {
             let ctx = egui::Context::default();
             ctx.enable_accesskit();
-            let mut shell = localized_shell("el-GR");
+            let mut shell = localized_shell(locale);
             shell.settings_open = true;
             shell.settings_tab = tab;
+            // No font scan: Editor and Appearance list these.
             shell.font_families = Some(text3_app::fonts::FontList {
                 recommended: vec!["Menlo".into()],
                 others: Vec::new(),
@@ -10656,7 +10707,9 @@ mod settings_tests {
             for _ in 0..3 {
                 frame(&ctx, &mut shell, None);
             }
-            let update = frame(&ctx, &mut shell, None);
+            (frame(&ctx, &mut shell, None), shell)
+        };
+        let edges = |update: &egui::accesskit::TreeUpdate| {
             let right = update
                 .nodes
                 .iter()
@@ -10667,20 +10720,75 @@ mod settings_tests {
             let list = update
                 .nodes
                 .iter()
-                .filter(|(_, n)| n.role() == egui::accesskit::Role::Tab)
+                .filter(|(_, n)| n.role() == Role::Tab)
                 .filter_map(|(_, n)| n.bounds())
                 .map(|b| b.x1)
                 .fold(0.0, f64::max);
-            edges.push((tab, right, right - list));
+            (right, right - list)
+        };
+        let (en_shortcuts, _) = render("en-US", SettingsTab::Shortcuts);
+        let (first, _) = edges(&en_shortcuts);
+        let mut wide = Vec::new();
+        for locale in &locales {
+            for tab in tabs {
+                let (update, _) = render(locale, tab);
+                let (right, page) = edges(&update);
+                // Greek has the widest section list, so the narrowest page.
+                let narrow = locale.as_str() != "el-GR" || page < 500.0;
+                if (right - first).abs() >= 0.5 || !narrow {
+                    wide.push(format!("{locale} {tab:?}: ends at {right}, page {page}"));
+                }
+            }
         }
-        let (_, first, _) = edges[0];
-        for (tab, right, page) in &edges {
-            assert!(
-                (right - first).abs() < 0.5,
-                "{tab:?} ends at {right}, Shortcuts at {first}: {edges:?}"
-            );
-            assert!(*page < 500.0, "{tab:?}: the page is {page} px wide");
-        }
+        assert!(
+            wide.is_empty(),
+            "en-US Shortcuts ends at {first}; wider: {wide:#?}"
+        );
+
+        // Wrapped, not cut: the Greek check box is taller and named in full.
+        let restore = |locale: &str| {
+            let (update, shell) = render(locale, SettingsTab::General);
+            let name = shell.t("settings-restore-session", &[]);
+            let node = update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.role() == Role::CheckBox && n.label() == Some(name.as_str()))
+                .map(|(_, n)| n.clone())
+                .unwrap_or_else(|| panic!("{locale}: Restore session by its whole name"));
+            let b = node.bounds().unwrap();
+            b.y1 - b.y0
+        };
+        let (en, el) = (restore("en-US"), restore("el-GR"));
+        assert!(el > en + 1.0, "Greek wraps: {el} px, English {en} px");
+
+        // Each row is as tall as its wrapped text: the narrow first layout
+        // pass leaves no gap under the Greek Keep unsaved changes detail.
+        let (update, shell) = render("el-GR", SettingsTab::General);
+        let bounds = |key: &str| {
+            let text = shell.t(key, &[]);
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(text.as_str()) || n.value() == Some(text.as_str()))
+                .and_then(|(_, n)| n.bounds())
+                .unwrap_or_else(|| panic!("{key} is shown"))
+        };
+        let detail = bounds("settings-hot-exit-detail");
+        let next = bounds("settings-local-history");
+        let gap = next.y0 - detail.y1;
+        assert!((gap - 10.0).abs() < 1.0, "{gap} px under the detail");
+
+        // The language note describes the Language list.
+        let (update, shell) = render("el-GR", SettingsTab::General);
+        let note = shell.t("settings-language-note", &[]);
+        let system = shell.t("settings-language-system", &[]);
+        let combo = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::ComboBox && n.value() == Some(system.as_str()))
+            .map(|(_, n)| n)
+            .expect("the Language list");
+        assert_eq!(combo.description(), Some(note.as_str()));
     }
 
     /// The Theme list has three groups (#362): the Text³ themes (Match
