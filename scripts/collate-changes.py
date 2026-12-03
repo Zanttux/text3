@@ -48,8 +48,10 @@ def main():
     for path, section, entry, done in parsed:
         head = "## [Unreleased]\n\n"
         i = log.index(head) + len(head)
-        end = log.find("\n## [", i)
-        unreleased = log[i:end]
+        # Search from the blank line before i: with an empty Unreleased
+        # section the next version heading starts right at i (#400 release).
+        end = log.find("\n## [", i - 1)
+        unreleased = log[i : max(end, i)]
         heading = f"### {section}\n"
         if heading in unreleased:
             j = i + unreleased.index(heading) + len(heading)

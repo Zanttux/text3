@@ -4,6 +4,29 @@ All notable changes are listed here. Versions follow Semantic Versioning.
 
 ## [Unreleased]
 
+## [0.2.4] — 2026-12-03
+
+### Fixed
+- Holding or dragging the minimap with the mouse button pressed keeps
+  the view steady under the pointer instead of jittering, in short and
+  long documents.
+- Mac App Store build: the program's built-in bundle id now matches the
+  store app's id, which App Store validation rejected in 0.2.3
+  (ITMS-90334, #400).
+
+### Performance
+- The find benchmark times the search alone: opening the find bar is
+  measured separately, so a slow first frame on a CI runner no longer
+  reads as a slow search.
+
+### Documentation
+- A user wiki: install, getting started, every keyboard shortcut and
+  the Notepad++ preset, settings, making your own theme (with a complete
+  example), languages, Markdown, large files and logs, comparison and
+  data files, spell check, troubleshooting, building from source,
+  contributing and translating, and an FAQ. The pages are written in
+  `docs/wiki`, and the GitHub wiki is updated from there.
+
 ## [0.2.3] — 2026-12-02
 
 ### Security

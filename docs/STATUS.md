@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-02. Version 0.2.3 (pre-alpha, M2 done; tagged v0.2.3). Unsigned `nightly`
+Updated 2026-12-03. Version 0.2.4 (pre-alpha, M2 done; tagged v0.2.4). Unsigned `nightly`
 pre-release published automatically from main (D23).
 M0 complete except trademark search. M1 and M2 done; next
 are cross-platform verification and release readiness.
@@ -31,6 +31,61 @@ are cross-platform verification and release readiness.
   (#79).
 
 ## Done
+- #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
+  sent egui a scroll delta measured against this frame's offset, but
+  egui applies a delta through its animation target a frame late, so
+  deltas added up, overshot to the end and swung back and forth while
+  the pointer was held still (all documents); the drag now sets an
+  absolute offset. (2) The strip's top came from the content origin,
+  which egui rounds to pixels, so it moved by part of a pixel with the
+  offset and the drag (about 6 scroll points per strip point) turned
+  that into a new offset each frame; the strip now takes its top from
+  the scroll area's clip. (3) In documents longer than the strip the
+  pointer was mapped through the strip's current window, which moves
+  with the view; the mapping now depends on the pointer only and uses
+  the real scroll range (text plus 4 end rows). Tests:
+  `minimap_hold_still_keeps_the_view_still` (press and hold in a 100-
+  and a 3000-line document at 1.0, 1.25 and 1.5 scale; failed before
+  with the view swinging 955–1537) and
+  `minimap_drag_is_stable_while_the_strip_scrolls` (fixed point,
+  monotonic).
+Mac App Store upload of 0.2.3 rejected (ITMS-90334); fixed for the next tag (#400).
+- #371 (2026-12-02): macOS CI find-50mb find_ms failed four jobs at
+  651–1167 ms (budget 450) with no code change. In 105 macOS workloads
+  jobs of 2026-12-01/02 (315 runs) find_ms is bimodal: 294 runs median
+  153 ms (p95 295), 21 runs at 1077–1250 ms, i.e. a fixed ~1 s stall,
+  only on the 3-vCPU "Apple M1 (Virtual)" runners (0 of 15 runs on the
+  5-vCPU M2 Pro ones) and on both runner images (20261123.0526.1 and
+  20261130.0538.1). find_regex_ms stalled once in 315 runs. Plain and
+  regex search use the same regex engine (the plain query is escaped),
+  so no CPU-feature path; stalls hit runs 1–3 alike, so no first-run or
+  page-cache effect. The plain find was the only timed search that
+  started in the frame that opened the bar. The driver now opens the bar,
+  waits five frames (`find_bar_ms`), then times both searches, and
+  records frames and the longest frame per search. Apple M5, 10 runs:
+  find_ms median 29.6 → 33.2 ms (p95 43.0 → 38.6), find_regex_ms 30.9 →
+  28.3 ms, find_bar_ms 69.3 ms. New find_bar_ms limits, about 3x the
+  medians: 210 ms shared (M5), Linux 380 (ubuntu 125.8), macOS 720 (M1
+  runners 232-242), Windows 2650 (WARP, 856-877); find_ms and
+  find_regex_ms limits unchanged.
+- #358 wiki content (2026-12-02): 15 pages plus `_Sidebar.md` and
+  `_Footer.md` in `docs/wiki`, wiki-style links. Settings placement
+  follows #385 (Font and Font size under Appearance). Checks:
+  `menu::wiki_check` compares the shortcut tables with the default and
+  Notepad++ keymaps on the platform the tests run on (Windows and Linux
+  column, or macOS column; CI covers all three) and requires every
+  command with a shortcut to be listed; bold `Menu › Item` and
+  `Settings › Section › Setting` paths must exist (menu tree, settings
+  sections, `settings-*` labels that shell.rs uses); `[[links]]` must
+  resolve and every page be in the sidebar; no previous name (D32).
+  `themes::slot` replaces the parser's match (same behaviour), and the
+  test-only `COLOUR_KEYS` lists its keys; tests load `docs/wiki/examples/harbour-night.theme`
+  with the real parser and the themes folder, check the contrast rules
+  the page recommends, that the page shows the file unchanged, that its
+  key table equals `COLOUR_KEYS`, and that every `ini` snippet parses.
+  Not checked: which section a setting sits in (moves between sections
+  pass as long as the label exists), and prose outside bold paths and
+  the shortcut tables. The PM copies the pages to text3.wiki.git.
 - #367 Local History keeps the opened version (2026-12-02):
   `text3_io::save_replacing` returns `Written { before, after }`, the
   bytes the save replaced (already read for the conflict check) and
