@@ -60,6 +60,7 @@ status-recovered = Đã khôi phục các thay đổi chưa lưu từ phiên tr�
 status-recovery-failed = Không thể lưu bản sao khôi phục: { $reason }
 status-hot-exit-failed = Không thể giữ các thay đổi chưa lưu cho lần khởi động sau ({ $reason }); thay vào đó sẽ hỏi bạn.
 status-hot-exit-too-large = { $name } quá lớn để giữ đến lần khởi động sau; thay vào đó sẽ hỏi bạn.
+end-session-saving = Đang giữ các thay đổi chưa lưu cho lần khởi động sau
 status-restored-changed = { $name } đã thay đổi trên đĩa sau khi các thay đổi chưa lưu của bạn được giữ lại. Văn bản của bạn nằm trong thẻ; tệp không bị động đến.
 status-restored-missing = { $name } không còn trên đĩa. Văn bản chưa lưu vẫn nằm trong thẻ; lưu sẽ tạo lại tệp.
 edit-duplicate-line = Nhân đôi dòng

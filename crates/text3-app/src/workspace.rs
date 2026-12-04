@@ -474,18 +474,38 @@ impl Workspace {
     }
 
     /// Write every tab with unsaved changes to the recovery store now and
-    /// wait for each write (hot exit), giving up on a tab after `limit`.
+    /// wait for the writes (hot exit), giving up after `limit` in all.
     /// Texts over `max_len` bytes are not written. Nothing is closed or
     /// removed: kept tabs stay as they are until the process exits.
     pub fn hot_exit(&mut self, max_len: usize, limit: Duration) -> HotExit {
+        self.hot_exit_by(max_len, Instant::now() + limit)
+    }
+
+    /// [`Self::hot_exit`], waiting for nothing past `deadline`. Every tab's
+    /// text is sent to its writer first and the writes are waited for
+    /// after, so the tabs are written side by side and one that does not
+    /// answer cannot use up the others' time (#603).
+    pub fn hot_exit_by(&mut self, max_len: usize, deadline: Instant) -> HotExit {
         let mut out = HotExit::default();
-        for tab in &mut self.tabs {
+        let mut sent = Vec::new();
+        for (i, tab) in self.tabs.iter_mut().enumerate() {
             if !tab.editor.document().is_dirty() {
                 continue;
             }
             let result = match &mut tab.recovery {
-                Some(r) => r.write_now(&tab.editor, max_len, limit),
+                Some(r) => r.send_now(&tab.editor, max_len),
                 None => Err(KeepError::Failed("recovery is off".into())),
+            };
+            match result {
+                Ok(write) => sent.push((i, write)),
+                Err(e) => out.failed.push((tab.id, e)),
+            }
+        }
+        for (i, write) in sent {
+            let tab = &mut self.tabs[i];
+            let result = match (write, &mut tab.recovery) {
+                (Some(write), Some(r)) => r.confirm(write, deadline),
+                _ => Ok(()), // already on disk at this revision
             };
             match result {
                 Ok(()) => out.kept.push((tab.id, tab.editor.document().revision())),
@@ -644,12 +664,24 @@ impl Workspace {
 
     /// Wait for pending checkpoint I/O; call before exiting.
     pub fn flush(&self) {
+        self.flush_by(None);
+    }
+
+    /// [`Self::flush`], waiting for nothing past `until` (#603).
+    pub fn flush_by(&self, until: Option<Instant>) {
         for tab in &self.tabs {
             if let Some(r) = &tab.recovery {
-                r.flush(Duration::from_secs(2));
+                r.flush(left(Duration::from_secs(2), until));
             }
         }
     }
+}
+
+/// `limit`, or less when `until` comes sooner.
+fn left(limit: Duration, until: Option<Instant>) -> Duration {
+    until.map_or(limit, |u| {
+        limit.min(u.saturating_duration_since(Instant::now()))
+    })
 }
 
 #[cfg(test)]
@@ -1019,6 +1051,80 @@ mod tests {
     }
 
     const WAIT: Duration = Duration::from_secs(10);
+
+    /// Two unsaved tabs, each with its own recovery writer.
+    fn two_unsaved(store: &RecoveryStore) -> Workspace {
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("one".into()));
+        ws.new_tab();
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("two".into()));
+        ws
+    }
+
+    fn stall_all(ws: &Workspace) -> Vec<std::sync::mpsc::Sender<()>> {
+        ws.tabs
+            .iter()
+            .map(|t| t.recovery.as_ref().unwrap().stall())
+            .collect()
+    }
+
+    /// Writers that do not answer (a stuck disk) keep hot exit and the
+    /// flush no longer than their deadline, for all tabs together (#603).
+    #[test]
+    fn hot_exit_and_flush_end_by_the_deadline_with_stuck_writers() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut ws = two_unsaved(&store);
+        let _held = stall_all(&ws);
+        let start = Instant::now();
+        let r = ws.hot_exit_by(usize::MAX, start + Duration::from_millis(200));
+        let took = start.elapsed();
+        assert!(r.kept.is_empty());
+        assert_eq!(r.failed.len(), 2);
+        // One deadline for both: not 200 ms per tab.
+        assert!(took < Duration::from_millis(390), "{took:?}");
+        let start = Instant::now();
+        ws.flush_by(Some(start + Duration::from_millis(100)));
+        assert!(start.elapsed() < Duration::from_millis(500));
+    }
+
+    /// Every tab's text is sent before hot exit waits: writers that answer
+    /// only after a while are all confirmed within the one wait.
+    #[test]
+    fn hot_exit_writes_tabs_side_by_side() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut ws = two_unsaved(&store);
+        let held = stall_all(&ws);
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        let r = ws.hot_exit(usize::MAX, WAIT);
+        assert!(r.failed.is_empty(), "{:?}", r.failed);
+        assert_eq!(r.kept.len(), 2);
+        let mut texts: Vec<_> = snapshots(&store)
+            .into_iter()
+            .map(|e| e.snapshot.text)
+            .collect();
+        texts.sort();
+        assert_eq!(texts, ["one", "two"]);
+    }
+
+    /// A wait at the end of the session never goes past its end (#603).
+    #[test]
+    fn waits_end_by_the_deadline() {
+        assert_eq!(left(WAIT, None), WAIT);
+        let past = Instant::now();
+        std::thread::sleep(Duration::from_millis(2));
+        assert_eq!(left(WAIT, Some(past)), Duration::ZERO);
+        let soon = left(WAIT, Some(Instant::now() + Duration::from_secs(1)));
+        assert!(soon <= Duration::from_secs(1) && soon > Duration::ZERO);
+    }
 
     /// Quit with hot exit, then start again: untitled and edited tabs come
     /// back with their text, still unsaved, in order, with the selection,

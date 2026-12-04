@@ -62,6 +62,7 @@ status-recovered = Ripristinate le modifiche non salvate dell’ultima sessione
 status-recovery-failed = Impossibile salvare una copia di ripristino: { $reason }
 status-hot-exit-failed = Impossibile conservare le modifiche non salvate per il prossimo avvio ({ $reason }); verrà chiesto invece.
 status-hot-exit-too-large = { $name } è troppo grande per essere conservato fino al prossimo avvio; verrà chiesto invece.
+end-session-saving = Conservazione delle modifiche non salvate per il prossimo avvio
 status-restored-changed = { $name } è cambiato sul disco dopo che le tue modifiche non salvate erano state conservate. Il tuo testo è nella scheda; il file non è stato toccato.
 status-restored-missing = { $name } non è più sul disco. Il suo testo non salvato resta nella scheda; salvando, il file viene ricreato.
 edit-duplicate-line = Duplica riga
