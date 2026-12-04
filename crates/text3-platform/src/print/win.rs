@@ -565,6 +565,8 @@ struct Doc {
     font: PrintFont,
     done: Mutex<Option<Finish>>,
     registration: Mutex<Option<Registration>>,
+    /// The modern dialog's state (for its late events).
+    phase: Arc<Phase>,
 }
 
 struct State {
@@ -600,6 +602,7 @@ impl Doc {
             font: job.font,
             done: Mutex::new(Some(done)),
             registration: Mutex::new(None),
+            phase: Arc::default(),
         }
     }
 
@@ -843,6 +846,14 @@ impl Doc {
         Ok(())
     }
 
+    /// Ends the job from an event of the modern dialog, unless the job has
+    /// gone to the classic dialog since.
+    fn finish_modern(self: &Arc<Self>, end: End) {
+        if self.phase.modern_counts() {
+            self.finish(end);
+        }
+    }
+
     /// Ends the job once: frees the print guard and tells the caller.
     /// [`End::RetryClassic`] keeps the job for [`retry_classic`].
     fn finish(self: &Arc<Self>, end: End) {
@@ -1084,6 +1095,7 @@ pub(super) fn retry_classic(window: Option<isize>, done: Finish) -> Result<(), P
         *lock(&RETRY) = Some(doc);
         return Err(PrintError::Busy);
     }
+    doc.phase.retry();
     *lock(&doc.done) = Some(done);
     classic::print(doc, hwnd);
     Ok(())
@@ -1096,17 +1108,18 @@ fn modern(doc: &Arc<Doc>, hwnd: HWND) -> windows::core::Result<()> {
     // SAFETY: the editor's window, on its own thread.
     #[allow(unsafe_code)]
     let manager: PrintManager = unsafe { interop.GetForWindow(hwnd)? };
-    let requested = Arc::new(AtomicBool::new(false));
     let handler = {
-        let (doc, requested) = (doc.clone(), requested.clone());
+        let doc = doc.clone();
         TypedEventHandler::<PrintManager, PrintTaskRequestedEventArgs>::new(move |_, args| {
-            // One task per dialog (the registration goes when the job ends).
-            if requested.swap(true, Ordering::AcqRel) {
+            // One task per dialog (the registration goes when the job
+            // ends); none after the watchdog gave the job to the classic
+            // dialog.
+            if !doc.phase.request() {
                 return Ok(());
             }
             let made = create_task(&doc, args.ok()?);
             if made.is_err() {
-                doc.finish(End::Failed);
+                doc.finish_modern(End::Failed);
             }
             made
         })
@@ -1124,18 +1137,102 @@ fn modern(doc: &Arc<Doc>, hwnd: HWND) -> windows::core::Result<()> {
             return Err(e);
         }
     };
-    // When the dialog could not be shown, no task ends the job: the
-    // caller retries with the classic dialog on its UI thread.
-    let doc = doc.clone();
+    // When the dialog could not be shown and asked for no task, nothing
+    // else ends the job: the caller retries with the classic dialog on its
+    // UI thread. Shown, or asked for a task, the task's events end it.
+    let ended = doc.clone();
     op.SetCompleted(&AsyncOperationCompletedHandler::new(move |op, status| {
         let shown = status == AsyncStatus::Completed
             && op.ok().and_then(|o| o.GetResults()).unwrap_or(false);
-        if !shown || !requested.load(Ordering::Acquire) {
-            doc.finish(End::RetryClassic);
+        if let Some(end) = ended.phase.after_show(shown) {
+            ended.finish_modern(end);
         }
         Ok(())
     }))?;
+    // A broker that never asks for the task: the classic dialog after
+    // WATCHDOG instead of a minute of nothing.
+    let late = doc.clone();
+    // Without the watchdog thread the show call's result still ends it.
+    let _ = watchdog(doc.phase.clone(), WATCHDOG, move || {
+        let _ = op.Cancel();
+        late.finish(End::RetryClassic);
+    });
     Ok(())
+}
+
+/// How long the modern dialog may take to ask for its print task.
+const WATCHDOG: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Where a modern dialog is: asked for its task, given up on by the
+/// watchdog, or handed to the classic dialog. Events of the modern dialog
+/// that come after it was given up on are ignored, so they cannot end the
+/// classic retry's job.
+#[derive(Debug, Default)]
+pub(super) struct Phase {
+    requested: AtomicBool,
+    timed_out: AtomicBool,
+    retried: AtomicBool,
+}
+
+impl Phase {
+    /// The dialog asks for its task: true the first time, unless the
+    /// watchdog has already given the job to the classic dialog.
+    pub(super) fn request(&self) -> bool {
+        !self.requested.swap(true, Ordering::AcqRel)
+    }
+
+    /// The watchdog's turn: true when no task was asked for (the job then
+    /// goes to the classic dialog, and a late request is ignored).
+    pub(super) fn time_out(&self) -> bool {
+        if self.requested.swap(true, Ordering::AcqRel) {
+            return false;
+        }
+        self.timed_out.store(true, Ordering::Release);
+        true
+    }
+
+    /// How the show call's result ends the job: never shown and no task
+    /// asked for → the classic dialog; a task asked for but not shown →
+    /// failed; shown → the task's own events end it. Nothing after the
+    /// watchdog has given up on the dialog.
+    pub(super) fn after_show(&self, shown: bool) -> Option<End> {
+        if self.timed_out.load(Ordering::Acquire) {
+            return None;
+        }
+        if !self.requested.load(Ordering::Acquire) {
+            // Nothing can ask for a task once the job has gone.
+            self.requested.store(true, Ordering::Release);
+            return Some(End::RetryClassic);
+        }
+        (!shown).then_some(End::Failed)
+    }
+
+    /// The job goes to the classic dialog: the modern dialog's events stop
+    /// counting.
+    pub(super) fn retry(&self) {
+        self.retried.store(true, Ordering::Release);
+    }
+
+    /// Whether an event of the modern dialog may still end the job.
+    pub(super) fn modern_counts(&self) -> bool {
+        !self.retried.load(Ordering::Acquire) && !self.timed_out.load(Ordering::Acquire)
+    }
+}
+
+/// After `wait`, calls `take_over` unless the dialog asked for its task.
+pub(super) fn watchdog(
+    phase: Arc<Phase>,
+    wait: std::time::Duration,
+    take_over: impl FnOnce() + Send + 'static,
+) -> std::io::Result<std::thread::JoinHandle<()>> {
+    std::thread::Builder::new()
+        .name("text3-print-watchdog".into())
+        .spawn(move || {
+            std::thread::sleep(wait);
+            if phase.time_out() {
+                take_over();
+            }
+        })
 }
 
 /// The dialog's PrintTaskRequested registration on the window's print
@@ -1169,7 +1266,7 @@ fn create_task(doc: &Arc<Doc>, args: &PrintTaskRequestedEventArgs) -> windows::c
     task.Completed(
         &TypedEventHandler::<PrintTask, PrintTaskCompletedEventArgs>::new(move |_, args| {
             let how = args.ok().and_then(|a| a.Completion());
-            end.finish(match how {
+            end.finish_modern(match how {
                 Ok(PrintTaskCompletion::Submitted) => End::Printed,
                 Ok(PrintTaskCompletion::Canceled | PrintTaskCompletion::Abandoned) => {
                     End::Cancelled
@@ -1704,6 +1801,66 @@ mod tests {
         assert_eq!(selection_only(""), None);
         assert_eq!(selection_only("Selection"), None);
         assert!(!OPTION_IDS.contains(&RANGE_ID));
+    }
+
+    /// #557 review: the modern dialog's phases. Not asked for a task →
+    /// the classic dialog; asked but not shown → failed; shown → the task
+    /// ends it; after a retry or the watchdog, its events no longer count.
+    #[test]
+    fn modern_dialog_phases() {
+        let p = Phase::default();
+        assert_eq!(p.after_show(false), Some(End::RetryClassic));
+        assert!(!p.request(), "no task once the job has gone");
+
+        let p = Phase::default();
+        assert!(p.request());
+        assert!(!p.request(), "one task per dialog");
+        assert_eq!(p.after_show(false), Some(End::Failed));
+        assert_eq!(p.after_show(true), None);
+        assert!(p.modern_counts());
+        p.retry();
+        assert!(!p.modern_counts(), "late events after a retry");
+
+        let p = Phase::default();
+        assert!(p.time_out());
+        assert!(!p.request(), "a late request after the watchdog");
+        assert_eq!(p.after_show(false), None, "the cancelled show call");
+        assert!(!p.modern_counts());
+
+        let p = Phase::default();
+        assert!(p.request());
+        assert!(!p.time_out(), "the dialog asked in time");
+        assert!(p.modern_counts());
+    }
+
+    /// #557 review: the watchdog takes over only when the dialog did not
+    /// ask for its task in time (a short wait stands in for 10 s).
+    #[test]
+    fn watchdog_takes_over_only_without_a_request() {
+        use std::sync::atomic::AtomicUsize;
+        let wait = std::time::Duration::from_millis(30);
+        let fired = Arc::new(AtomicUsize::new(0));
+        let silent = Arc::new(Phase::default());
+        let f = fired.clone();
+        watchdog(silent.clone(), wait, move || {
+            f.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+        assert_eq!(fired.load(Ordering::SeqCst), 1);
+        assert!(!silent.request());
+
+        let asked = Arc::new(Phase::default());
+        assert!(asked.request());
+        let f = fired.clone();
+        watchdog(asked, wait, move || {
+            f.fetch_add(1, Ordering::SeqCst);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+        assert_eq!(fired.load(Ordering::SeqCst), 1, "asked in time");
     }
 
     /// #536: margins are 0.5 in, or the printer's unprintable edge where it
