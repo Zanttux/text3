@@ -61,6 +61,10 @@ status-recovered = Restored unsaved changes from the last session
 status-recovery-failed = Could not save a recovery copy: { $reason }
 status-hot-exit-failed = Could not keep unsaved changes for the next start ({ $reason }); asking about them instead.
 status-hot-exit-too-large = { $name } is too large to keep for the next start; asking about it instead.
+# Windows shows this under Text³'s name on the sign-out, restart or shutdown
+# screen while Text³ writes unsaved changes to disk so they come back at the
+# next start (a few seconds at most). Keep it short.
+end-session-saving = Keeping unsaved changes for the next start…
 status-restored-changed = { $name } changed on disk after your unsaved changes were kept. Your text is in the tab; the file was not touched.
 status-restored-missing = { $name } is no longer on disk. Its unsaved text is kept in the tab; saving creates the file again.
 edit-duplicate-line = Duplicate Line

@@ -60,6 +60,7 @@ status-recovered = 已恢复上次会话中未存储的更改
 status-recovery-failed = 无法存储恢复副本：{ $reason }
 status-hot-exit-failed = 无法为下次启动保留未保存的更改（{ $reason }），将改为询问。
 status-hot-exit-too-large = { $name } 太大，无法保留到下次启动，将改为询问。
+end-session-saving = 正在保留未保存的更改，供下次启动时使用…
 status-restored-changed = 保留未保存的更改后，{ $name } 在磁盘上被修改。你的文本仍在标签页中，文件未被改动。
 status-restored-missing = { $name } 已不在磁盘上。其未保存的文本保留在标签页中；保存会重新创建该文件。
 edit-duplicate-line = 复制行

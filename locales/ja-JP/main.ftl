@@ -60,6 +60,7 @@ status-recovered = 前回のセッションの未保存の変更を復元しま�
 status-recovery-failed = 復元用コピーを保存できませんでした: { $reason }
 status-hot-exit-failed = 未保存の変更を次回の起動まで保持できませんでした（{ $reason }）。代わりに確認します。
 status-hot-exit-too-large = { $name } は大きすぎて次回の起動まで保持できません。代わりに確認します。
+end-session-saving = 次回の起動のために未保存の変更を保持しています…
 status-restored-changed = 未保存の変更を保持した後で、{ $name } がディスク上で変更されました。テキストはタブにあり、ファイルには手を加えていません。
 status-restored-missing = { $name } はディスク上にありません。未保存のテキストはタブに残っています。保存するとファイルが再作成されます。
 edit-duplicate-line = 行を複製

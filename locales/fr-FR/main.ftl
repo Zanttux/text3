@@ -64,6 +64,7 @@ status-recovered = Modifications non enregistrées de la dernière session resta
 status-recovery-failed = Impossible d’enregistrer une copie de récupération : { $reason }
 status-hot-exit-failed = Impossible de conserver les modifications non enregistrées pour le prochain démarrage ({ $reason }) ; une confirmation est demandée à la place.
 status-hot-exit-too-large = { $name } est trop volumineux pour être conservé jusqu’au prochain démarrage ; une confirmation est demandée à la place.
+end-session-saving = Conservation des modifications non enregistrées pour le prochain démarrage…
 status-restored-changed = { $name } a changé sur le disque après la conservation de vos modifications non enregistrées. Votre texte est dans l’onglet ; le fichier n’a pas été modifié.
 status-restored-missing = { $name } n’existe plus sur le disque. Son texte non enregistré est conservé dans l’onglet ; l’enregistrer recrée le fichier.
 edit-duplicate-line = Dupliquer la ligne

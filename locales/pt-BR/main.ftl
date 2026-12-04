@@ -64,6 +64,7 @@ status-recovered = As alterações não salvas da última sessão foram restaura
 status-recovery-failed = Não foi possível salvar uma cópia de recuperação: { $reason }
 status-hot-exit-failed = Não foi possível manter as alterações não salvas para a próxima inicialização ({ $reason }); em vez disso, será perguntado.
 status-hot-exit-too-large = { $name } é grande demais para ser mantido até a próxima inicialização; em vez disso, será perguntado.
+end-session-saving = Guardando alterações não salvas para a próxima inicialização…
 status-restored-changed = { $name } mudou no disco depois que suas alterações não salvas foram mantidas. Seu texto está na aba; o arquivo não foi alterado.
 status-restored-missing = { $name } não está mais no disco. O texto não salvo continua na aba; salvar cria o arquivo novamente.
 edit-duplicate-line = Duplicar linha

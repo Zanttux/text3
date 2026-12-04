@@ -478,11 +478,24 @@ impl Workspace {
     /// Texts over `max_len` bytes are not written. Nothing is closed or
     /// removed: kept tabs stay as they are until the process exits.
     pub fn hot_exit(&mut self, max_len: usize, limit: Duration) -> HotExit {
+        self.hot_exit_by(max_len, limit, None)
+    }
+
+    /// [`Self::hot_exit`], waiting for nothing past `until` either (the
+    /// system ending the session, #603): a tab reached after it is still
+    /// sent to the writer, only not waited for.
+    pub fn hot_exit_by(
+        &mut self,
+        max_len: usize,
+        limit: Duration,
+        until: Option<Instant>,
+    ) -> HotExit {
         let mut out = HotExit::default();
         for tab in &mut self.tabs {
             if !tab.editor.document().is_dirty() {
                 continue;
             }
+            let limit = left(limit, until);
             let result = match &mut tab.recovery {
                 Some(r) => r.write_now(&tab.editor, max_len, limit),
                 None => Err(KeepError::Failed("recovery is off".into())),
@@ -644,12 +657,24 @@ impl Workspace {
 
     /// Wait for pending checkpoint I/O; call before exiting.
     pub fn flush(&self) {
+        self.flush_by(None);
+    }
+
+    /// [`Self::flush`], waiting for nothing past `until` (#603).
+    pub fn flush_by(&self, until: Option<Instant>) {
         for tab in &self.tabs {
             if let Some(r) = &tab.recovery {
-                r.flush(Duration::from_secs(2));
+                r.flush(left(Duration::from_secs(2), until));
             }
         }
     }
+}
+
+/// `limit`, or less when `until` comes sooner.
+fn left(limit: Duration, until: Option<Instant>) -> Duration {
+    until.map_or(limit, |u| {
+        limit.min(u.saturating_duration_since(Instant::now()))
+    })
 }
 
 #[cfg(test)]
@@ -1019,6 +1044,17 @@ mod tests {
     }
 
     const WAIT: Duration = Duration::from_secs(10);
+
+    /// A wait at the end of the session never goes past its end (#603).
+    #[test]
+    fn waits_end_by_the_deadline() {
+        assert_eq!(left(WAIT, None), WAIT);
+        let past = Instant::now();
+        std::thread::sleep(Duration::from_millis(2));
+        assert_eq!(left(WAIT, Some(past)), Duration::ZERO);
+        let soon = left(WAIT, Some(Instant::now() + Duration::from_secs(1)));
+        assert!(soon <= Duration::from_secs(1) && soon > Duration::ZERO);
+    }
 
     /// Quit with hot exit, then start again: untitled and edited tabs come
     /// back with their text, still unsaved, in order, with the selection,

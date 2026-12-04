@@ -62,6 +62,7 @@ status-recovered = Edellisen istunnon tallentamattomat muutokset palautettiin
 status-recovery-failed = Palautuskopiota ei voitu tallentaa: { $reason }
 status-hot-exit-failed = Tallentamattomia muutoksia ei voitu säilyttää seuraavaan käynnistykseen ({ $reason }), joten niistä kysytään.
 status-hot-exit-too-large = { $name } on liian suuri säilytettäväksi seuraavaan käynnistykseen, joten siitä kysytään.
+end-session-saving = Tallentamattomia muutoksia säilytetään seuraavaa käynnistystä varten…
 status-restored-changed = { $name } muuttui levyllä sen jälkeen, kun tallentamattomat muutoksesi säilytettiin. Tekstisi on välilehdellä, eikä tiedostoon ole koskettu.
 status-restored-missing = Tiedostoa { $name } ei enää ole levyllä. Sen tallentamaton teksti on tallessa välilehdellä; tallentaminen luo tiedoston uudelleen.
 edit-duplicate-line = Monista rivi

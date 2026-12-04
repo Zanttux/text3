@@ -1,0 +1,5 @@
+### Fixed
+- Windows: signing out, restarting or shutting down no longer loses the last unsaved edits. Text³ now keeps them for the next start, as when you quit, and the shutdown screen says so while it does (a few seconds at most).
+
+## Status
+- #603: winit 0.30 does not handle `WM_QUERYENDSESSION`/`WM_ENDSESSION`, so at Windows log-off/shutdown Text³ ended without `on_exit` (edits since the last 2 s checkpoint, the session and a local-history record in flight were lost). The title bar's window procedure (text3-platform) now agrees to end the session at once and, on `WM_ENDSESSION`, runs the shell's exit path (`Shell::end_session` → the same work as `exiting`, every wait bounded by one 4 s deadline) with `ShutdownBlockReasonCreate` showing a localized reason (26 locales). The shell is shared with the window procedure through `Rc<RefCell<_>>` on Windows; while it is borrowed (a native file dialog open) the work is skipped. docs/STATUS.md E06 corrected: Linux SIGTERM remains a known limit.

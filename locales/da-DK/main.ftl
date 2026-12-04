@@ -62,6 +62,7 @@ status-recovered = Ikke-gemte ændringer fra sidste session er gendannet
 status-recovery-failed = Kunne ikke gemme en gendannelseskopi: { $reason }
 status-hot-exit-failed = Ikke-gemte ændringer kunne ikke bevares til næste start ({ $reason }); spørger i stedet.
 status-hot-exit-too-large = { $name } er for stor til at blive bevaret til næste start; spørger i stedet.
+end-session-saving = Gemmer ikke-gemte ændringer til næste start…
 status-restored-changed = { $name } er ændret på disken, efter dine ikke-gemte ændringer blev bevaret. Din tekst er i fanen; filen er ikke rørt.
 status-restored-missing = { $name } findes ikke længere på disken. Den ikke-gemte tekst er bevaret i fanen; når du gemmer, oprettes filen igen.
 edit-duplicate-line = Dupliker linje

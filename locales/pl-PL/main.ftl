@@ -66,6 +66,7 @@ status-recovered = Przywrócono niezapisane zmiany z poprzedniej sesji
 status-recovery-failed = Nie można zapisać kopii odzyskiwania: { $reason }
 status-hot-exit-failed = Nie można zachować niezapisanych zmian do następnego uruchomienia ({ $reason }); zamiast tego pojawi się pytanie.
 status-hot-exit-too-large = { $name } jest zbyt duży, aby zachować go do następnego uruchomienia; zamiast tego pojawi się pytanie.
+end-session-saving = Zachowywanie niezapisanych zmian do następnego uruchomienia…
 status-restored-changed = { $name } zmienił się na dysku po zachowaniu niezapisanych zmian. Tekst jest w karcie; plik pozostał nietknięty.
 status-restored-missing = { $name } nie istnieje już na dysku. Niezapisany tekst pozostaje w karcie; zapisanie utworzy plik ponownie.
 edit-duplicate-line = Duplikuj wiersz

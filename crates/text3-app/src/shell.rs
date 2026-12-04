@@ -106,6 +106,7 @@ const MACRO_TIMES_MAX: usize = 10_000;
 
 mod bench;
 mod default_apps;
+pub(crate) mod end_session;
 #[cfg(test)]
 mod frame_bench;
 mod goto_anything;
@@ -296,6 +297,10 @@ const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// from the start of the exit, so it overlaps the hot exit; usually the
 /// copy is done long before and there is no wait at all.
 const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// The longest the end of a Windows session (log-off, shutdown, restart)
+/// waits for all of that together (#603). Windows offers to end an app
+/// that keeps the session from ending after about 5 s.
+const END_SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -1513,12 +1518,30 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+        self.exit_by(None);
+    }
+
+    /// The system is ending the session (Windows log-off, shutdown or
+    /// restart, #603): Windows ends the process once this returns, without
+    /// `on_exit`. Does what [`Self::exiting`] does, waiting at most
+    /// [`END_SESSION_WAIT`] in all; `block` is first given the reason
+    /// Windows shows while it waits.
+    pub fn end_session(&mut self, block: &dyn Fn(&str)) {
+        block(&self.tr("end-session-saving"));
+        self.exit_by(Some(std::time::Instant::now() + END_SESSION_WAIT));
+    }
+
+    /// [`Self::exiting`]; with `until`, no wait goes past it.
+    fn exit_by(&mut self, until: Option<std::time::Instant>) {
+        let mut history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+        if let Some(until) = until {
+            history_deadline = history_deadline.min(until);
+        }
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
             .ws
-            .hot_exit(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT);
+            .hot_exit_by(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT, until);
         for (id, e) in &result.failed {
             eprintln!("text3: unsaved tab {id} could not be kept: {e:?}");
         }
@@ -1530,7 +1553,7 @@ impl Shell {
             };
             self.save_session();
         }
-        self.ws.flush();
+        self.ws.flush_by(until);
         if !self.wait_for_history(history_deadline) {
             eprintln!("text3: local history was still being written at exit");
         }
@@ -15685,6 +15708,19 @@ mod history_tests {
         let start = std::time::Instant::now();
         let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
         assert!(!done, "still running");
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// The end of a Windows session waits no longer than its bound for a
+    /// stuck history thread either (#603).
+    #[test]
+    fn end_session_wait_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let _release = block_history(&mut shell);
+        let start = std::time::Instant::now();
+        shell.exit_by(Some(start + std::time::Duration::from_millis(50)));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 

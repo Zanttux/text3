@@ -34,11 +34,20 @@
 //! its DPI when it moves to a monitor of another scale (#529,
 //! window_icon.rs).
 //!
+//! The same window procedure handles the end of the Windows session,
+//! which winit 0.30 leaves to the default procedure (#603): it agrees to
+//! end it at once (`WM_QUERYENDSESSION`) and, when the session does end
+//! (`WM_ENDSESSION`), runs the work [`on_end_session`] registered before
+//! returning, since Windows may end the process any time after that. While
+//! it runs, the shutdown screen shows the reason it was given
+//! (`ShutdownBlockReasonCreate`).
+//!
 //! [`debug_title_bar`] (`TEXT3_DEBUG_TITLEBAR=1`) writes what the window
 //! and DWM report at each of those moments, and when the window is
 //! activated, to a text file: the facts to compare where the title bar
 //! looks wrong on one PC and right in the test VM.
 
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
@@ -50,12 +59,13 @@ use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, CombineRgn, CreateRectRgn, DeleteObject, RDW_FRAME, RDW_INVALIDATE,
     RDW_NOCHILDREN, RDW_UPDATENOW, RGN_DIFF, RedrawWindow,
 };
+use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
 use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetForegroundWindow,
     GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SetTimer, SetWindowLongPtrW,
-    WM_ACTIVATE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER, WNDPROC,
-    WS_VISIBLE,
+    WM_ACTIVATE, WM_DPICHANGED, WM_ENDSESSION, WM_NCACTIVATE, WM_NCDESTROY, WM_QUERYENDSESSION,
+    WM_SETTINGCHANGE, WM_TIMER, WNDPROC, WS_VISIBLE,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -69,6 +79,14 @@ static PREVIOUS: AtomicIsize = AtomicIsize::new(0);
 static WANTED_DARK: AtomicBool = AtomicBool::new(false);
 /// Text³ follows the system's mode ("Match system").
 static FOLLOWS_SYSTEM: AtomicBool = AtomicBool::new(false);
+
+/// What the end of the session runs (UI thread only, like the window
+/// procedure): given a function that shows a reason on the shutdown
+/// screen.
+type EndSession = Box<dyn FnMut(&dyn Fn(&str))>;
+thread_local! {
+    static END_SESSION: RefCell<Option<EndSession>> = const { RefCell::new(None) };
+}
 
 /// The window whose caption [`repaint_caption`] repaints, when it did so
 /// first, and whether it is done.
@@ -169,6 +187,53 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
         };
         debug::note(hwnd as HWND, event);
     }
+}
+
+/// Run `work` when the Windows session ends (log-off, shutdown, restart)
+/// while the main window's procedure is wrapped ([`keep_title_bar_theme`];
+/// #603). It runs on the UI thread inside `WM_ENDSESSION`, before Windows
+/// may end the process; it should finish within about 5 s, after which
+/// Windows offers to end Text³. It may call the function it is given
+/// with a reason, which the shutdown screen shows until `work` returns.
+/// Call on the UI thread; a later call replaces the work.
+pub fn on_end_session(work: impl FnMut(&dyn Fn(&str)) + 'static) {
+    END_SESSION.with(|e| *e.borrow_mut() = Some(Box::new(work)));
+}
+
+/// The session is ending: run the registered work, with the shutdown
+/// screen showing its reason meanwhile.
+fn end_session(hwnd: HWND) {
+    // Taken out while it runs: a message it causes cannot run it again.
+    let Some(mut work) = END_SESSION.with(|e| e.borrow_mut().take()) else {
+        debug::note(hwnd, "session ending, nothing to run");
+        return;
+    };
+    let blocked = Cell::new(false);
+    let block = |reason: &str| {
+        let wide: Vec<u16> = reason.encode_utf16().chain([0]).collect();
+        // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives
+        // the call; `hwnd` is the live window whose procedure runs on this
+        // thread, as the function requires.
+        #[allow(unsafe_code)]
+        let ok = unsafe { ShutdownBlockReasonCreate(hwnd, wide.as_ptr()) } != 0;
+        blocked.set(blocked.get() || ok);
+    };
+    work(&block);
+    if blocked.get() {
+        // SAFETY: the same window, on its own thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            ShutdownBlockReasonDestroy(hwnd)
+        };
+    }
+    // Back for a later session end, should this one be cancelled.
+    END_SESSION.with(|e| {
+        let mut e = e.borrow_mut();
+        if e.is_none() {
+            *e = Some(work);
+        }
+    });
+    debug::note(hwnd, "session ending, work done");
 }
 
 /// Repaint the caption of `hwnd` (Text³'s main window) on the first frame
@@ -384,6 +449,17 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         };
         WINDOW.store(0, Ordering::Release);
         PREVIOUS.store(0, Ordering::Release);
+    }
+    if msg == WM_QUERYENDSESSION {
+        // Nothing to ask: unsaved changes are kept for the next start.
+        return 1;
+    }
+    if msg == WM_ENDSESSION {
+        // `wp` is FALSE when the end was cancelled.
+        if wp != 0 {
+            end_session(hwnd);
+        }
+        return 0;
     }
     if msg == WM_TIMER && wp == SETTLE_TIMER {
         // Ours alone: not handed on to winit.

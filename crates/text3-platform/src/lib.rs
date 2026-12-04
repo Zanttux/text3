@@ -19,7 +19,8 @@
 //! - Windows: [`keep_title_bar_theme`] keeps the native title bar dark or
 //!   light as Text³ draws itself, also after system setting changes
 //!   (#341); [`repaint_caption`] repaints its caption buttons once the
-//!   window is shown; [`debug_title_bar`] reports its state to a file.
+//!   window is shown; [`debug_title_bar`] reports its state to a file;
+//!   [`on_end_session`] runs work when the Windows session ends (#603).
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
 //! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
@@ -45,7 +46,7 @@ mod thread_cpu;
 mod title_bar;
 pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
-pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+pub use title_bar::{debug_title_bar, keep_title_bar_theme, on_end_session, repaint_caption};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod window_icon;
 #[cfg(all(windows, target_pointer_width = "64"))]

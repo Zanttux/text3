@@ -62,6 +62,7 @@ status-recovered = Nicht gesicherte Änderungen der letzten Sitzung wiederherges
 status-recovery-failed = Wiederherstellungskopie konnte nicht gesichert werden: { $reason }
 status-hot-exit-failed = Ungespeicherte Änderungen konnten nicht für den nächsten Start behalten werden ({ $reason }); stattdessen wird nachgefragt.
 status-hot-exit-too-large = { $name } ist zu groß, um für den nächsten Start behalten zu werden; stattdessen wird nachgefragt.
+end-session-saving = Ungespeicherte Änderungen werden für den nächsten Start aufbewahrt…
 status-restored-changed = { $name } wurde auf dem Datenträger geändert, nachdem Ihre ungespeicherten Änderungen behalten wurden. Ihr Text ist im Tab; die Datei blieb unverändert.
 status-restored-missing = { $name } ist nicht mehr auf dem Datenträger. Der ungespeicherte Text bleibt im Tab; beim Speichern wird die Datei neu angelegt.
 edit-duplicate-line = Zeile duplizieren
