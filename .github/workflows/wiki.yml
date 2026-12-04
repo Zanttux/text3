@@ -23,8 +23,9 @@ on:
 
 permissions: {}
 
+# Dry runs queue apart, so one never replaces a waiting publish.
 concurrency:
-  group: wiki
+  group: wiki-${{ (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)) && 'dry-run' || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -37,7 +38,8 @@ jobs:
       # push steps see the token.
       contents: write
     env:
-      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+      # Only main publishes; a run on another branch is always a dry run.
+      DRY_RUN: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,16 +53,15 @@ jobs:
           echo "::add-mask::$basic"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" \
             clone --quiet --depth 1 "https://github.com/$REPO.wiki.git" "$RUNNER_TEMP/wiki"
+      # Lists every page it adds, updates and removes.
       - name: Copy docs/wiki into the clone
         run: python3 scripts/wiki-publish.py "$RUNNER_TEMP/wiki"
-      - name: Commit and push
+      - name: Commit
         env:
-          TOKEN: ${{ github.token }}
           SHA: ${{ github.sha }}
         run: |
           cd "$RUNNER_TEMP/wiki"
           git add --all
-          git status --short
           if git diff --cached --quiet; then
             echo "The wiki already matches docs/wiki."
           else
@@ -68,6 +69,13 @@ jobs:
               -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
               commit --quiet -m "Publish wiki from docs/wiki at ${SHA:0:7}"
           fi
+      # A dry run still asks the server, so it shows whether the push
+      # would be accepted.
+      - name: Push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/wiki"
           basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
           echo "::add-mask::$basic"
           push=(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" push origin HEAD)

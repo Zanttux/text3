@@ -12,8 +12,10 @@ what a publish would change:
 Files are copied byte for byte (links stay `[[Page]]` wiki links, which
 the wiki needs and docs/wiki already uses). Files in the wiki that are not
 in docs/wiki are removed and listed; they stay in the wiki's history.
-Nothing is written when a file names the previous product (D32) or is a
-symbolic link. The target must be a git clone, or empty or missing, so a
+Nothing is written when a file names the previous product (D32), is a
+symbolic link, or has a name that differs only in case from one in the
+wiki (macOS and Windows would merge them); the log never shows the
+previous name. The target must be a git clone, or empty or missing, so a
 wrong path never loses files. Standard library only (Python 3.9+).
 """
 import argparse
@@ -44,11 +46,20 @@ def files(base: Path, skip_git: bool = False) -> list:
     return out
 
 
+def shows_old_name(rel: Path) -> bool:
+    return OLD_NAME in rel.as_posix().lower().encode()
+
+
+def shown(rel: Path) -> str:
+    """A path for the (public) log, never the previous name (D32)."""
+    return "(a file named after the previous product)" if shows_old_name(rel) else rel.as_posix()
+
+
 def check(src: Path, names: list) -> None:
     """Fail if a file name or file names the previous product (D32)."""
     for rel in names:
-        if OLD_NAME in rel.as_posix().lower().encode():
-            raise PublishError(f"{rel}: the file name shows the previous product name (D32)")
+        if shows_old_name(rel):
+            raise PublishError(f"{shown(rel)}: the file name shows the previous product name (D32)")
         if OLD_NAME in (src / rel).read_bytes().lower():
             raise PublishError(f"{rel} shows the previous product name (D32)")
 
@@ -62,27 +73,37 @@ def mirror(src: Path, dst: Path, dry_run: bool = False) -> tuple:
     wanted = files(src)
     check(src, wanted)
     present = files(dst, skip_git=True) if dst.exists() else []
+    # Names that differ only in case would overwrite and then remove the
+    # same file on macOS and Windows (case-insensitive file systems).
+    by_case = {rel.as_posix().lower(): rel for rel in wanted}
+    for rel in present:
+        twin = by_case.get(rel.as_posix().lower())
+        if twin is not None and twin != rel:
+            raise PublishError(f"{shown(rel)} in the wiki and {shown(twin)} differ only in case; rename one")
 
+    wanted_set = set(wanted)
+    removed = [rel for rel in present if rel not in wanted_set]
     added, changed = [], []
     for rel in wanted:
         target = dst / rel
-        if not target.exists():
+        if rel not in present:
             added.append(rel)
         elif target.read_bytes() != (src / rel).read_bytes():
             changed.append(rel)
-    removed = [rel for rel in present if rel not in set(wanted)]
     if dry_run:
         return added, changed, removed
 
-    for rel in added + changed:
-        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src / rel, dst / rel)
+    # Removals first, so a file can replace a folder of the same name and
+    # the other way round.
     for rel in removed:
         (dst / rel).unlink()
     # Folders left empty by removals (never .git or the root).
     for d in sorted({p for rel in removed for p in rel.parents if p != Path(".")}, reverse=True):
         if not any((dst / d).iterdir()):
             (dst / d).rmdir()
+    for rel in added + changed:
+        (dst / rel).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src / rel, dst / rel)
     return added, changed, removed
 
 
@@ -101,7 +122,7 @@ def main(argv=None) -> int:
     for title, items in (("add", added), ("update", changed), ("remove (not in docs/wiki)", removed)):
         print(f"{verb} {title}: {len(items)}")
         for rel in items:
-            print(f"  {rel.as_posix()}")
+            print(f"  {shown(rel)}")
     return 0
 
 

@@ -89,9 +89,34 @@ class MirrorTest(unittest.TestCase):
 
     def test_previous_name_in_a_file_name_blocks_the_publish(self):
         (self.src / f"{OLD}.md").write_bytes(b"x\n")
-        code, _, _ = self.run_main()
+        code, _, err = self.run_main()
         self.assertEqual(code, 1)
+        self.assertNotIn(OLD.lower(), err.lower())
         self.assertEqual(set(tree(self.dst)), {".git/HEAD"})
+
+    def test_removed_page_with_the_previous_name_is_not_named_in_the_log(self):
+        (self.dst / f"{OLD}.md").write_bytes(b"old\n")
+        code, out, _ = self.run_main()
+        self.assertEqual(code, 0)
+        self.assertIn("Did remove (not in docs/wiki): 1", out)
+        self.assertNotIn(OLD.lower(), out.lower())
+        self.assertFalse((self.dst / f"{OLD}.md").exists())
+
+    def test_names_that_differ_only_in_case_are_refused(self):
+        (self.dst / "home.md").write_bytes(b"old home\n")
+        code, _, err = self.run_main()
+        self.assertEqual(code, 1)
+        self.assertIn("differ only in case", err)
+        self.assertEqual(set(tree(self.dst)), {".git/HEAD", "home.md"})
+
+    def test_a_file_can_replace_a_folder_and_back(self):
+        (self.dst / "Home.md").mkdir()
+        (self.dst / "Home.md" / "x.md").write_bytes(b"x\n")
+        (self.dst / "examples").write_bytes(b"was a file\n")
+        code, out, _ = self.run_main()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(tree(self.dst).keys() - {".git/HEAD"}, tree(self.src).keys())
+        self.assertEqual((self.dst / "Home.md").read_bytes(), (self.src / "Home.md").read_bytes())
 
     def test_refuses_a_folder_that_is_not_a_clone(self):
         (self.dst / ".git" / "HEAD").unlink()
