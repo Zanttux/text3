@@ -142,7 +142,10 @@ pub fn keep_title_bar_theme(hwnd: isize, dark: bool, follows_system: bool) {
         };
         if failed {
             WINDOW.store(0, Ordering::Release);
-            // Not kept from now on, but at least set now.
+            // Not kept from now on, but at least set now. The window's
+            // icons keep the sizes of its first DPI too: without this
+            // procedure nothing sees WM_DPICHANGED for them (#529).
+            debug::note(hwnd as HWND, "hook failed, icons not kept for the DPI");
             let changed = ensure(hwnd as HWND);
             debug::note(
                 hwnd as HWND,
@@ -433,7 +436,9 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
         // DPI is in the low word (x and y are the same).
         crate::window_icon::dpi_changed(hwnd, (wp & 0xFFFF) as u32);
     } else if msg == WM_NCDESTROY {
-        // The window is gone: its icons may be destroyed.
+        // The window is gone: its icons may be destroyed. (When AccessKit
+        // has put its procedure back first, at exit, this never runs and
+        // Windows frees them with the process.)
         crate::window_icon::forget(hwnd);
     } else if msg == WM_ACTIVATE {
         debug::note(

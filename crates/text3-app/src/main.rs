@@ -569,6 +569,12 @@ fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
     {
         return std::sync::Arc::new(eframe::egui::IconData::default());
     }
+    png_icon()
+}
+
+/// The 256 px window icon, decoded (empty if it cannot be). Windows also
+/// falls back to it when the executable's icon cannot be loaded (#529).
+fn png_icon() -> std::sync::Arc<eframe::egui::IconData> {
     let png = include_bytes!("../../../packaging/icons/text3-256.png");
     let icon = image::load_from_memory(png)
         .map(|i| i.into_rgba8())

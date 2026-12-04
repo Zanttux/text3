@@ -43,9 +43,10 @@ mod window_icon;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use window_icon::{program_icon_embedded, use_program_icons};
 
-/// Only 64-bit Windows executables carry the program icon that
-/// [`use_program_icons`] loads (#529); elsewhere the window library's icon
-/// stays.
+/// The program icon is loaded only on 64-bit Windows (#529): the code
+/// needs the title bar's window procedure, which is 64-bit only. 32-bit
+/// Windows builds (not shipped; their executables embed the icon too) and
+/// other platforms keep the window library's icon.
 #[cfg(not(all(windows, target_pointer_width = "64")))]
 pub fn program_icon_embedded() -> bool {
     false

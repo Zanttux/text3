@@ -1834,10 +1834,17 @@ impl Shell {
             {
                 self.debug_title_bar(ctx, frame, path);
             }
-            if self.title_bar_dark.is_none() {
+            if self.title_bar_dark.is_none()
+                && !text3_platform::use_program_icons(hwnd)
+                && text3_platform::program_icon_embedded()
+            {
                 // Once, before the window is shown; the title bar's
-                // window procedure keeps them for its DPI (#529).
-                text3_platform::use_program_icons(hwnd);
+                // window procedure keeps them for its DPI (#529). eframe
+                // was given no icon because the executable has one: if it
+                // could not be loaded, the window gets the PNG instead of
+                // none.
+                eprintln!("text3: window icon not loaded; using the built-in one");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(crate::png_icon())));
             }
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);

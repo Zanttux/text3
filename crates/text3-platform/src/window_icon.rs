@@ -2,23 +2,35 @@
 //! the program's own icon (resource 1, packaging/windows/text3.rc) at the
 //! sizes the window's DPI asks for (#529).
 //!
-//! Without this the window library sets only the small icon and eframe
-//! makes both from a 256 px PNG shrunk at the primary monitor's scale at
-//! start, so the title bar showed the large bust scaled down instead of
-//! the .ico's images drawn for small sizes (#321, #528). Loading the .ico
-//! from the executable also spares the PNG decoding, resizing and
-//! re-encoding at start.
+//! Before, eframe made both icons once at start from a 256 px PNG shrunk
+//! to the primary monitor's sizes and kept them after scale changes, so
+//! the title bar showed the large bust scaled down instead of the .ico's
+//! images drawn for small sizes (#321, #528). Loading the .ico from the
+//! executable also spares the PNG decoding, resizing and re-encoding at
+//! start.
 //!
 //! [`use_program_icons`] loads the small and big icon for the window's DPI
-//! (`LoadImageW` takes the .ico image nearest the size asked for) and sends
-//! them with `WM_SETICON`, big first: Windows makes a missing small icon
-//! from the big one. The title bar's window procedure (title_bar.rs) calls
-//! [`dpi_changed`] when the window moves to a monitor of another scale and
-//! [`forget`] when it is destroyed; nothing runs per frame. `WM_SETICON`
-//! does not take the icons over, so ours are destroyed when replaced.
+//! and sends them with `WM_SETICON`, big first: Windows makes a missing
+//! small icon from the big one. `LoadIconWithScaleDown` (comctl32 6)
+//! would take the .ico image of that size or scale the next larger one
+//! down with good filtering, but the comctl32 a process gets without a
+//! common controls 6 manifest (Text³ has none) lacks it (checked on
+//! Windows 11 26H2, 2026-12-04): it is looked up at run time, and where it
+//! is missing `LoadImageW` takes the image nearest the size instead. The
+//! title bar's window procedure (title_bar.rs) calls [`dpi_changed`] when
+//! the window moves to a monitor of another scale and [`forget`] when it
+//! is destroyed; nothing runs per frame. Without that procedure (wrapping
+//! failed) the icons keep their first sizes.
 //!
-//! The sizes ([`icon_sizes`]) are plain arithmetic, tested on every
-//! platform; the rest is 64-bit Windows only, like the title bar module.
+//! `WM_SETICON` does not take the icons over, so ours are destroyed when
+//! replaced ([`swap`]) or when the window is gone ([`take_for`]). At exit
+//! AccessKit's adapter may put back the procedure it saw before the window
+//! is destroyed, so [`forget`] never runs: Windows frees the icons with
+//! the process.
+//!
+//! The sizes ([`icon_sizes`]) and the bookkeeping ([`swap`], [`take_for`])
+//! are plain code, tested on every platform; the rest is 64-bit Windows
+//! only, like the title bar module.
 
 /// 100 % scale.
 const BASE_DPI: u32 = 96;
@@ -48,6 +60,35 @@ pub(crate) fn icon_sizes(dpi: u32, small: i32, big: i32) -> (i32, i32) {
     )
 }
 
+/// The icons we set on a window (handles as integers, so they can live in
+/// a static).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Icons {
+    pub(crate) hwnd: isize,
+    pub(crate) small: isize,
+    pub(crate) big: isize,
+}
+
+/// Put `new` in `slot`; returns the (small, big) icons to destroy: those
+/// it replaces on the same window. Another window's icons (not expected:
+/// one window per process) may still be shown by it, so they are left
+/// alone (not destroyed) rather than risk destroying icons in use.
+pub(crate) fn swap(slot: &mut Option<Icons>, new: Icons) -> Option<(isize, isize)> {
+    slot.replace(new)
+        .filter(|old| old.hwnd == new.hwnd)
+        .map(|old| (old.small, old.big))
+}
+
+/// `hwnd` is gone: empty `slot` if it holds that window's icons and return
+/// them to destroy; another window's stay.
+pub(crate) fn take_for(slot: &mut Option<Icons>, hwnd: isize) -> Option<(isize, isize)> {
+    if slot.is_some_and(|i| i.hwnd == hwnd) {
+        slot.take().map(|old| (old.small, old.big))
+    } else {
+        None
+    }
+}
+
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub(crate) use imp::{dpi_changed, forget};
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -55,26 +96,25 @@ pub use imp::{program_icon_embedded, use_program_icons};
 
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod imp {
-    use std::sync::Mutex;
+    use std::sync::{Mutex, OnceLock};
 
-    use windows_sys::Win32::Foundation::HWND;
-    use windows_sys::Win32::System::LibraryLoader::{FindResourceW, GetModuleHandleW};
+    use windows_sys::Win32::Foundation::{HINSTANCE, HWND};
+    use windows_sys::Win32::System::LibraryLoader::{
+        FindResourceW, GetModuleHandleW, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32,
+        LoadLibraryExW,
+    };
     use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
         RT_GROUP_ICON, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
     };
+    use windows_sys::core::{HRESULT, PCWSTR};
+
+    use super::Icons;
 
     /// `MAKEINTRESOURCEW(1)`: the icon's id in packaging/windows/text3.rc.
-    const ICON_ID: windows_sys::core::PCWSTR = std::ptr::without_provenance(1);
+    const ICON_ID: PCWSTR = std::ptr::without_provenance(1);
 
-    /// The icons we set on a window (handles as integers, to keep them in
-    /// a static): destroyed when replaced or when the window is gone.
-    struct Icons {
-        hwnd: isize,
-        small: isize,
-        big: isize,
-    }
     static ICONS: Mutex<Option<Icons>> = Mutex::new(None);
 
     /// The executable carries the program icon (resource 1). False for a
@@ -113,7 +153,7 @@ mod imp {
     pub(crate) fn dpi_changed(hwnd: HWND, dpi: u32) {
         let ours = ICONS
             .lock()
-            .is_ok_and(|i| i.as_ref().is_some_and(|i| i.hwnd == hwnd as isize));
+            .is_ok_and(|i| i.is_some_and(|i| i.hwnd == hwnd as isize));
         if ours {
             set(hwnd, dpi);
         }
@@ -122,16 +162,13 @@ mod imp {
     /// `hwnd` is destroyed (`WM_NCDESTROY`, after its own procedure saw
     /// it): destroy our icons it used.
     pub(crate) fn forget(hwnd: HWND) {
-        let Ok(mut icons) = ICONS.lock() else {
-            return;
-        };
-        if icons.as_ref().is_some_and(|i| i.hwnd == hwnd as isize) {
-            let old = icons.take();
-            drop(icons);
-            if let Some(old) = old {
-                destroy(old.small);
-                destroy(old.big);
-            }
+        let old = ICONS
+            .lock()
+            .ok()
+            .and_then(|mut i| super::take_for(&mut i, hwnd as isize));
+        if let Some((small, big)) = old {
+            destroy(small);
+            destroy(big);
         }
     }
 
@@ -160,55 +197,92 @@ mod imp {
             SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, big);
             SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, small);
         }
-        let old = ICONS.lock().ok().and_then(|mut i| {
-            i.replace(Icons {
-                hwnd: hwnd as isize,
-                small,
-                big,
-            })
-        });
-        // Another window's icons (not expected: one window per process)
-        // may still be shown by it; they are left alone.
-        if let Some(old) = old.filter(|o| o.hwnd == hwnd as isize) {
-            destroy(old.small);
-            destroy(old.big);
+        let new = Icons {
+            hwnd: hwnd as isize,
+            small,
+            big,
+        };
+        let old = ICONS.lock().ok().and_then(|mut i| super::swap(&mut i, new));
+        if let Some((small, big)) = old {
+            destroy(small);
+            destroy(big);
         }
         true
     }
 
+    type ScaleDown = unsafe extern "system" fn(HINSTANCE, PCWSTR, i32, i32, *mut HICON) -> HRESULT;
+
+    /// `LoadIconWithScaleDown` from the system's comctl32.dll, if it has
+    /// it. Looked up at run time rather than imported: an import missing
+    /// from the comctl32 a process gets without a common controls 6
+    /// manifest (Text³ has none) would stop the program from starting.
+    fn scale_down() -> Option<ScaleDown> {
+        static FN: OnceLock<Option<ScaleDown>> = OnceLock::new();
+        *FN.get_or_init(|| {
+            let name: Vec<u16> = "comctl32.dll".encode_utf16().chain([0]).collect();
+            // SAFETY: `name` is a NUL-terminated UTF-16 string; the library
+            // is loaded from System32 only and never freed, so the function
+            // pointer stays valid. GetProcAddress takes a NUL-terminated
+            // ANSI name and returns null when the export is missing. The
+            // transmute turns the returned (nullable) pointer into the
+            // documented signature of LoadIconWithScaleDown.
+            #[allow(unsafe_code)]
+            unsafe {
+                let module = LoadLibraryExW(
+                    name.as_ptr(),
+                    std::ptr::null_mut(),
+                    LOAD_LIBRARY_SEARCH_SYSTEM32,
+                );
+                if module.is_null() {
+                    return None;
+                }
+                GetProcAddress(module, c"LoadIconWithScaleDown".as_ptr().cast()).map(|f| {
+                    std::mem::transmute::<unsafe extern "system" fn() -> isize, ScaleDown>(f)
+                })
+            }
+        })
+    }
+
     /// The program icon at `size` pixels square, or 0.
     fn load(size: i32) -> isize {
-        // SAFETY: as in `program_icon_embedded`; LoadImageW creates a new
-        // icon (no LR_SHARED), which we own and destroy, or returns null.
+        // SAFETY: as in `program_icon_embedded`. Both loaders create a new
+        // icon (LoadImageW without LR_SHARED), which we own and destroy, or
+        // fail: LoadIconWithScaleDown with an error HRESULT, leaving
+        // `icon` null, LoadImageW with null.
         #[allow(unsafe_code)]
-        let icon = unsafe {
-            LoadImageW(
-                GetModuleHandleW(std::ptr::null()),
-                ICON_ID,
-                IMAGE_ICON,
-                size,
-                size,
-                LR_DEFAULTCOLOR,
-            )
-        };
-        icon as isize
+        unsafe {
+            let module = GetModuleHandleW(std::ptr::null());
+            if let Some(scale_down) = scale_down() {
+                let mut icon: HICON = std::ptr::null_mut();
+                if scale_down(module, ICON_ID, size, size, &mut icon) >= 0 && !icon.is_null() {
+                    return icon as isize;
+                }
+            }
+            LoadImageW(module, ICON_ID, IMAGE_ICON, size, size, LR_DEFAULTCOLOR) as isize
+        }
     }
 
     fn destroy(icon: isize) {
         if icon != 0 {
-            // SAFETY: `icon` came from LoadImageW without LR_SHARED and is
-            // no longer set on any window.
+            // SAFETY: `icon` is ours (see `load`) and no longer set on any
+            // window.
             #[allow(unsafe_code)]
             unsafe {
                 DestroyIcon(icon as HICON)
             };
         }
     }
+
+    /// Whether the system's comctl32 has `LoadIconWithScaleDown` (tests).
+    #[cfg(test)]
+    pub(crate) fn has_scale_down() -> bool {
+        scale_down().is_some()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::icon_sizes;
+    use super::{Icons, icon_sizes, swap, take_for};
 
     /// #529: the system's sizes win; without them the 100 % sizes are
     /// scaled for the DPI (125 % gives a 20 px title bar icon).
@@ -226,6 +300,39 @@ mod tests {
         assert_eq!(icon_sizes(0, 0, 0), (16, 32));
         assert_eq!(icon_sizes(10, 0, 0), (8, 16));
         assert_eq!(icon_sizes(u32::MAX, 0, 0), (80, 160));
+    }
+
+    fn icons(hwnd: isize, small: isize, big: isize) -> Icons {
+        Icons { hwnd, small, big }
+    }
+
+    /// #529: new icons for the same window hand back the old ones to
+    /// destroy; the first set hands back nothing.
+    #[test]
+    fn swap_on_the_same_window_returns_the_old_icons() {
+        let mut slot = None;
+        assert_eq!(swap(&mut slot, icons(1, 10, 11)), None);
+        assert_eq!(swap(&mut slot, icons(1, 20, 21)), Some((10, 11)));
+        assert_eq!(slot, Some(icons(1, 20, 21)));
+    }
+
+    /// #529: another window's icons are never handed back to destroy.
+    #[test]
+    fn swap_leaves_another_windows_icons() {
+        let mut slot = Some(icons(1, 10, 11));
+        assert_eq!(swap(&mut slot, icons(2, 20, 21)), None);
+        assert_eq!(slot, Some(icons(2, 20, 21)));
+    }
+
+    /// #529: only the destroyed window's icons are taken.
+    #[test]
+    fn take_only_for_the_matching_window() {
+        let mut slot = Some(icons(1, 10, 11));
+        assert_eq!(take_for(&mut slot, 2), None);
+        assert_eq!(slot, Some(icons(1, 10, 11)));
+        assert_eq!(take_for(&mut slot, 1), Some((10, 11)));
+        assert_eq!(slot, None);
+        assert_eq!(take_for(&mut slot, 1), None);
     }
 
     /// #529: what Windows reports at 100 %, 125 %, 150 % and 200 %, as the
@@ -260,5 +367,17 @@ mod tests {
     fn test_program_has_no_icon() {
         assert!(!super::program_icon_embedded());
         assert!(!super::use_program_icons(0));
+    }
+
+    /// #529: looking up `LoadIconWithScaleDown` is safe whether or not the
+    /// comctl32 this process gets has it. A process without a common
+    /// controls 6 manifest (this test program, Text³) gets one without it
+    /// on Windows 11 26H2; the icons then load through `LoadImageW`.
+    #[cfg(all(windows, target_pointer_width = "64"))]
+    #[test]
+    fn scale_down_lookup_is_safe() {
+        let found = super::imp::has_scale_down();
+        eprintln!("LoadIconWithScaleDown found: {found}");
+        assert_eq!(super::imp::has_scale_down(), found);
     }
 }
