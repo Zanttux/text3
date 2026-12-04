@@ -798,3 +798,12 @@ theme-error-size = { $file } är större än { $max } kB
 theme-error-encoding = { $file } är inte UTF-8-text
 theme-error-read = { $file } kunde inte läsas: { $reason }
 theme-error-too-many = { $file } lästes inte: bara de första { $max } temafilerna läses
+
+file-print = Skriv ut…
+print-line-numbers = Radnummer
+print-syntax-colors = Syntaxfärger
+print-header-footer = Sidhuvud och sidfot
+print-page-of = Sida { $page } av { $pages }
+print-preparing = Förbereder { $name } för utskrift…
+print-failed = { $name } skrevs inte ut: { $reason }. Din text är oförändrad.
+goto-anything-moved = Det här kortkommandot skriver nu ut. Gå till vad som helst är { $shortcut }.

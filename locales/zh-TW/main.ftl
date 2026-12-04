@@ -770,3 +770,12 @@ theme-error-size = { $file } 大於 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文字
 theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
+
+file-print = 列印…
+print-line-numbers = 行號
+print-syntax-colors = 語法顏色
+print-header-footer = 頁首和頁尾
+print-page-of = 第 { $page } 頁，共 { $pages } 頁
+print-preparing = 正在準備列印 { $name }…
+print-failed = 未列印 { $name }：{ $reason }。你的文字未變更。
+goto-anything-moved = 此快捷鍵現在用於列印。移至任何位置為 { $shortcut }。

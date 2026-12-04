@@ -811,3 +811,22 @@ theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+
+# Printing (#468).
+# File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
+file-print = Print…
+# Check box in the print dialog: print a line number before each line.
+print-line-numbers = Line numbers
+# Check box in the print dialog: print code in the colors of the syntax highlighting (always on white paper). Off prints black text.
+print-syntax-colors = Syntax colors
+# Check box in the print dialog: print the file name and date at the top of each page and the page number at the bottom.
+print-header-footer = Header and footer
+# Footer on each printed page, e.g. “Page 2 of 5”.
+print-page-of = Page { $page } of { $pages }
+# Status bar while a long document is split into pages. $name is a file name.
+print-preparing = Preparing { $name } for printing…
+# Status bar error. $name is a file name, $reason a short system message. Says what is kept.
+print-failed = { $name } was not printed: { $reason }. Your text is unchanged.
+# Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
+# $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
+goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.

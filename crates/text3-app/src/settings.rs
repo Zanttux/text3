@@ -195,6 +195,13 @@ pub struct Settings {
     /// Spell check language as the engine names it ("en_US", "fi");
     /// `None` matches the interface language.
     pub spelling_language: Option<String>,
+    /// The print dialog's Text³ options as last left there (#468); not in
+    /// the Settings window.
+    pub print: text3_platform::print::PrintOptions,
+    /// The one-time "Go to Anything moved" notice is done (shown, or not
+    /// needed). False only for a settings file from before Mod+P printed,
+    /// so new installs never see it (#468).
+    pub goto_moved_notice: bool,
 }
 
 impl Default for Settings {
@@ -222,6 +229,8 @@ impl Default for Settings {
             project_folder: None,
             sidebar_open: false,
             spelling_language: None,
+            print: text3_platform::print::PrintOptions::default(),
+            goto_moved_notice: true,
         }
     }
 }
@@ -303,6 +312,19 @@ impl Settings {
         if let Some(l) = &self.spelling_language {
             out.push_str(&format!("spelling_language={l}\n"));
         }
+        let p = self.print;
+        for (key, on) in [
+            ("print_line_numbers", p.line_numbers),
+            ("print_syntax_colors", p.syntax_colors),
+            ("print_header_footer", p.header_footer),
+        ] {
+            if !on {
+                out.push_str(&format!("{key}=false\n"));
+            }
+        }
+        if self.goto_moved_notice {
+            out.push_str("goto_moved_notice=1\n");
+        }
         out.push_str(&self.keymap.encode());
         out
     }
@@ -314,7 +336,11 @@ impl Settings {
         if !matches!(lines.next()?.trim(), HEADER | LEGACY_HEADER) {
             return None;
         }
-        let mut s = Settings::default();
+        let mut s = Settings {
+            // A file without the key was written before Mod+P printed.
+            goto_moved_notice: false,
+            ..Settings::default()
+        };
         // `update_channel` wins over the earlier `check_updates`, in
         // whichever order they appear.
         let mut channel = None;
@@ -370,6 +396,10 @@ impl Settings {
                     s.project_folder = Some(PathBuf::from(v))
                 }
                 "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
+                "print_line_numbers" => s.print.line_numbers = v.parse().unwrap_or(true),
+                "print_syntax_colors" => s.print.syntax_colors = v.parse().unwrap_or(true),
+                "print_header_footer" => s.print.header_footer = v.parse().unwrap_or(true),
+                "goto_moved_notice" => s.goto_moved_notice = !v.is_empty(),
                 "spelling_language" if !v.is_empty() && v.len() <= 35 => {
                     s.spelling_language = Some(v.to_owned())
                 }
@@ -415,6 +445,24 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
+
+    /// #468: the print options round-trip, and the Go to Anything notice
+    /// is due only for a settings file written before Mod+P printed.
+    #[test]
+    fn print_options_and_goto_notice() {
+        let fresh = Settings::default();
+        assert!(fresh.goto_moved_notice);
+        assert_eq!(Settings::decode(&fresh.encode()), Some(fresh.clone()));
+        let old = Settings::decode(&format!("{HEADER}\nfont_size=14\n")).unwrap();
+        assert!(!old.goto_moved_notice);
+        assert_eq!(old.print, text3_platform::print::PrintOptions::default());
+        let mut s = fresh;
+        s.print.syntax_colors = false;
+        s.print.header_footer = false;
+        let back = Settings::decode(&s.encode()).unwrap();
+        assert_eq!(back.print, s.print);
+        assert!(back.goto_moved_notice);
+    }
 
     #[test]
     fn portable_marker() {
@@ -545,6 +593,12 @@ mod tests {
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
             spelling_language: Some("en_GB".into()),
+            print: text3_platform::print::PrintOptions {
+                line_numbers: false,
+                syntax_colors: true,
+                header_footer: false,
+            },
+            goto_moved_notice: true,
         };
         assert_eq!(Settings::decode(&s.encode()), Some(s.clone()));
         let hc = Settings {

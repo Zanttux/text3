@@ -852,3 +852,12 @@ theme-error-size = { $file } больше { $max } КБ
 theme-error-encoding = { $file } — не текст в UTF-8
 theme-error-read = Не удалось прочитать { $file }: { $reason }
 theme-error-too-many = { $file } не прочитан: читаются только первые { $max } файлов тем
+
+file-print = Печать…
+print-line-numbers = Номера строк
+print-syntax-colors = Цвета синтаксиса
+print-header-footer = Колонтитулы
+print-page-of = Страница { $page } из { $pages }
+print-preparing = Подготовка { $name } к печати…
+print-failed = { $name } не напечатан: { $reason }. Ваш текст не изменился.
+goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.

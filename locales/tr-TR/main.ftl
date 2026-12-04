@@ -798,3 +798,12 @@ theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil
 theme-error-read = { $file } okunamadı: { $reason }
 theme-error-too-many = { $file } okunmadı: yalnızca ilk { $max } tema dosyası okunur
+
+file-print = Yazdır…
+print-line-numbers = Satır numaraları
+print-syntax-colors = Sözdizimi renkleri
+print-header-footer = Üst bilgi ve alt bilgi
+print-page-of = Sayfa { $page }/{ $pages }
+print-preparing = { $name } yazdırmaya hazırlanıyor…
+print-failed = { $name } yazdırılmadı: { $reason }. Metniniz değişmedi.
+goto-anything-moved = Bu kısayol artık yazdırıyor. Herhangi Bir Yere Git: { $shortcut }.

@@ -799,3 +799,12 @@ theme-error-size = { $file } supera { $max } KB
 theme-error-encoding = { $file } non è testo UTF-8
 theme-error-read = Impossibile leggere { $file }: { $reason }
 theme-error-too-many = { $file } non è stato letto: vengono letti solo i primi { $max } file di tema
+
+file-print = Stampa…
+print-line-numbers = Numeri di riga
+print-syntax-colors = Colori della sintassi
+print-header-footer = Intestazione e piè di pagina
+print-page-of = Pagina { $page } di { $pages }
+print-preparing = Preparazione di { $name } per la stampa…
+print-failed = { $name } non è stato stampato: { $reason }. Il testo non è cambiato.
+goto-anything-moved = Questa scorciatoia ora stampa. Vai a qualsiasi cosa è { $shortcut }.

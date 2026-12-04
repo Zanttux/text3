@@ -62,7 +62,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-11-30, #306): start 661 ms against 191 ms (Sublime Text first of 5). Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
-| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+P with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
+| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Ctrl+P (Cmd+T on macOS, where Cmd+P prints) with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
 | 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Folder Sidebar |
@@ -102,7 +102,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 5 | Spelling and grammar as you type, autocorrect, word completion [S26][S30] | Partly — spell check (macOS spell checker); no grammar, autocorrect or completion (#465) |
 | 6 | Autosave and Versions [S29] | Partly — hot exit keeps unsaved text, Local History keeps saved versions; no automatic save to the file |
 | 7 | HTML editing and preview [S26] | Partly — HTML highlighting; preview for Markdown only |
-| 8 | Printing with headers and footers [S26] | No (#468) |
+| 8 | Printing with headers and footers [S26] | Partly — macOS: File › Print… (Cmd+P) with header, footer, line numbers and syntax colours in the system print panel (#535); Windows and Linux next (#536, #538) |
 
 ### Gaps
 Ranked by how many of the five have the feature, how strong the evidence is that users value it, and fit with Text³'s mission:
@@ -111,7 +111,7 @@ Ranked by how many of the five have the feature, how strong the evidence is that
 2. **Completion while typing** — words, keywords, later brackets; Notepad++, Sublime Text, VS Code, TextEdit: #465 (`ready`).
 3. **Git change marks and Compare with Committed Version** — VS Code, Sublime Text. Needs a safe way to read a repository first: #466.
 4. **User-defined syntax highlighting** — Notepad++'s 90 languages and 405 user definitions against Text³'s 39, without growing the binary (#333): #467 (`ready`).
-5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468.
+5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468. macOS prints since #535 (docs/adr/0005-printing.md); Windows (#536), Export as PDF and Linux (#538) follow.
 
 Not ranked: remote editing over SSH (VS Code; a network feature, against offline by default unless the owner asks), autocorrect and grammar, Goto Anything preview, Windows start-up on a real PC (#373). Out of scope by design: rich text and Word documents, terminal, debugger, built-in AI. Since the 2026-11 map Text³ gained hot exit, Goto Anything, character and word count, spell check (macOS and Windows spell checkers, Hunspell dictionaries on Linux), folder sidebar, Column Editor, bookmarks, minimap and Markdown formatting commands (docs/ROADMAP.md). Out of the box it has what none of the five has built in: editable JSON, XML and YAML trees and Mermaid diagrams in the Markdown preview; of the five, only VS Code also has a built-in comparison. Unchanged files save byte for byte; for speed and memory, see the per-machine numbers above.
 

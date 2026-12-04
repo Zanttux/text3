@@ -852,3 +852,12 @@ theme-error-size = { $file } je větší než { $max } KB
 theme-error-encoding = { $file } není text v kódování UTF-8
 theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
+
+file-print = Tisk…
+print-line-numbers = Čísla řádků
+print-syntax-colors = Barvy syntaxe
+print-header-footer = Záhlaví a zápatí
+print-page-of = Strana { $page } z { $pages }
+print-preparing = Příprava { $name } k tisku…
+print-failed = { $name } nebyl vytištěn: { $reason }. Váš text se nezměnil.
+goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.

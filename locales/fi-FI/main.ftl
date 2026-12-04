@@ -801,3 +801,12 @@ theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
 theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
+
+file-print = Tulosta…
+print-line-numbers = Rivinumerot
+print-syntax-colors = Syntaksivärit
+print-header-footer = Ylä- ja alatunniste
+print-page-of = Sivu { $page }/{ $pages }
+print-preparing = Valmistellaan tiedostoa { $name } tulostusta varten…
+print-failed = Tiedostoa { $name } ei tulostettu: { $reason }. Tekstisi on ennallaan.
+goto-anything-moved = Tämä pikanäppäin tulostaa nyt. Siirry mihin tahansa on { $shortcut }.

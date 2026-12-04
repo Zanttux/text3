@@ -770,3 +770,12 @@ theme-error-size = { $file } が { $max } KB を超えています
 theme-error-encoding = { $file } は UTF-8 テキストではありません
 theme-error-read = { $file } を読み込めませんでした: { $reason }
 theme-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個のテーマファイルだけです
+
+file-print = プリント…
+print-line-numbers = 行番号
+print-syntax-colors = 構文の色
+print-header-footer = ヘッダとフッタ
+print-page-of = { $page }/{ $pages } ページ
+print-preparing = { $name } をプリントの準備中…
+print-failed = { $name } はプリントされませんでした: { $reason }。テキストは変更されていません。
+goto-anything-moved = このショートカットはプリントになりました。どこへでも移動は { $shortcut } です。

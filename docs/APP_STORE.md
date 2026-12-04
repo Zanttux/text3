@@ -22,7 +22,8 @@ The store app and the download are separate apps with separate settings.
   (menus, palette, Settings, start-up), the default-app offer and shell
   registration; CLI explains instead.
 - `packaging/macos/store.entitlements`: app sandbox,
-  user-selected read-write files, app-scoped bookmarks. No network.
+  user-selected read-write files, app-scoped bookmarks, printing
+  (`com.apple.security.print`, #535). No network.
 - `scripts/package-mas.sh`: builds the store flavour, sets the bundle id
   and build number, embeds the provisioning profile, signs the app with
   entitlements and the hardened runtime, wraps it in a signed `.pkg`.

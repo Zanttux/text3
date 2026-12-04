@@ -852,3 +852,12 @@ theme-error-size = { $file } jest większy niż { $max } KB
 theme-error-encoding = { $file } nie jest tekstem UTF-8
 theme-error-read = Nie można odczytać { $file }: { $reason }
 theme-error-too-many = Nie odczytano { $file }: odczytywanych jest tylko pierwszych { $max } plików motywów
+
+file-print = Drukuj…
+print-line-numbers = Numery wierszy
+print-syntax-colors = Kolory składni
+print-header-footer = Nagłówek i stopka
+print-page-of = Strona { $page } z { $pages }
+print-preparing = Przygotowywanie { $name } do druku…
+print-failed = Nie wydrukowano { $name }: { $reason }. Twój tekst się nie zmienił.
+goto-anything-moved = Ten skrót teraz drukuje. Przejdź do dowolnego miejsca to { $shortcut }.

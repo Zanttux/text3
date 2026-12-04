@@ -29,6 +29,10 @@ check, for the newest Text³ release or, with Nightly builds, the
 you or your files is sent. Text³ does not download or install anything by
 itself. GitHub's privacy policy applies to that request.
 
+Printing (File › Print…) goes through your system's print dialog. Text³
+sends nothing itself; the system may look for printers on your network
+and sends the job to the printer you pick.
+
 ## What Text³ keeps on your computer
 
 - **Settings** (`settings`), your themes, spell check words, macros and
