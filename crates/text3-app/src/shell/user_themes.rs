@@ -48,6 +48,17 @@ impl Shell {
         );
         self.themes.list = list;
         self.themes.errors = errors;
+        // A chosen user theme not found by its file name (missing for now,
+        // or a name the settings cannot spell): look for it in the folder,
+        // in the background.
+        let user = self
+            .settings
+            .color_theme
+            .as_deref()
+            .is_some_and(|id| id.starts_with("user:"));
+        if user && self.chosen_palette().is_none() && self.themes.errors.is_empty() {
+            self.read_themes();
+        }
     }
 
     /// List and read the themes folder on a background thread. One read at
@@ -58,19 +69,23 @@ impl Shell {
             return;
         }
         let dir = self.settings_dir.clone();
+        let keep = self.settings.color_theme.clone();
         let ctx = self.ctx.clone();
         let (tx, rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("text3-themes".into())
             .spawn(move || {
                 // Sent before the repaint, so that frame finds it.
-                let _ = tx.send(themes::all(dir.as_deref()));
+                let _ = tx.send(themes::all_keeping(dir.as_deref(), keep.as_deref()));
                 ctx.request_repaint();
             });
         match spawned {
             Ok(_) => self.themes.loading = Some(rx),
             // No thread: read here rather than show no user themes.
-            Err(_) => self.use_themes(themes::all(self.settings_dir.as_deref())),
+            Err(_) => self.use_themes(themes::all_keeping(
+                self.settings_dir.as_deref(),
+                self.settings.color_theme.as_deref(),
+            )),
         }
     }
 
@@ -144,7 +159,7 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::super::*;
-    use crate::themes::{BUNDLED, folder_reads};
+    use crate::themes::{self, BUNDLED, folder_reads};
 
     fn shell_in(dir: &std::path::Path, chosen: Option<&str>) -> Shell {
         let settings = Settings {
@@ -183,8 +198,9 @@ mod tests {
         };
         let mut out = ctx.run_ui(input, |ui| {
             let ctx = ui.ctx().clone();
-            shell.settings_window(&ctx);
+            // In `update`'s order.
             shell.poll_themes();
+            shell.settings_window(&ctx);
             // Not `apply_theme`: its palette override is global, shared
             // by tests running at once.
             if let Some(key) = shell.theme_to_apply(&ctx) {
@@ -333,12 +349,128 @@ mod tests {
         s.settings_open = true;
         s.settings_tab = SettingsTab::Appearance;
         run(&ctx, &mut s);
-        assert!(s.themes.is_loading() || s.themes.used == 1);
+        // Started this frame, used no earlier than the next one.
+        assert!(s.themes.is_loading());
         std::fs::write(d.path().join("themes/new.theme"), "name = New\n").unwrap();
         s.themes_maybe_edited();
+        assert!(s.themes.again, "a second read is queued");
         run_until_read(&ctx, &mut s);
-        assert!(s.themes.list.iter().any(|t| t.id == "user:new"));
+        assert_eq!(s.themes.used, 2);
         assert!(!s.themes.again);
-        assert!(s.themes.used >= 1);
+        assert!(s.themes.list.iter().any(|t| t.id == "user:new"));
+    }
+
+    /// A chosen user theme whose file is not there at start is looked for
+    /// in the folder in the background, and drawn once it is found.
+    #[test]
+    fn a_chosen_theme_not_found_at_start_is_looked_for() {
+        let d = themes_dir();
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:later"));
+        let reads = folder_reads();
+        run(&ctx, &mut s);
+        assert_eq!(drawn(&s), None, "the plain theme meanwhile");
+        assert!(
+            s.themes.is_loading(),
+            "the folder is read in the background"
+        );
+        run_until_read(&ctx, &mut s);
+        assert_eq!(folder_reads(), reads, "not on this thread");
+        assert_eq!(drawn(&s), None, "still missing");
+
+        std::fs::write(
+            d.path().join("themes/later.theme"),
+            "name = Later\ncanvas = #102030\n",
+        )
+        .unwrap();
+        s.reload_themes();
+        assert_eq!(s.applied_theme, None, "applied again once found");
+        run(&ctx, &mut s);
+        assert_eq!(drawn(&s), Some(egui::Color32::from_rgb(0x10, 0x20, 0x30)));
+    }
+
+    /// Linux: a file name that is not UTF-8 cannot be opened by its id
+    /// (the id holds replacement characters); the background read finds
+    /// it and draws it.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_theme_with_a_non_utf8_file_name_is_drawn_after_the_read() {
+        use std::os::unix::ffi::OsStrExt;
+        let d = themes_dir();
+        let name = std::ffi::OsStr::from_bytes(b"caf\xe9.theme");
+        std::fs::write(
+            d.path().join("themes").join(name),
+            "name = Cafe\ncanvas = #405060\n",
+        )
+        .unwrap();
+        let id = format!("user:{}", String::from_utf8_lossy(b"caf\xe9"));
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some(&id));
+        run(&ctx, &mut s);
+        assert!(s.themes.is_loading());
+        run_until_read(&ctx, &mut s);
+        assert_eq!(drawn(&s), Some(egui::Color32::from_rgb(0x40, 0x50, 0x60)));
+    }
+
+    /// The chosen theme stays drawn when the folder is read although its
+    /// file is past the first 100, which are all that is listed.
+    #[test]
+    fn a_chosen_theme_past_the_file_limit_stays_drawn() {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("themes");
+        std::fs::create_dir(&t).unwrap();
+        for i in 0..themes::MAX_FILES + 2 {
+            std::fs::write(t.join(format!("t{i:03}.theme")), format!("name = T{i}\n")).unwrap();
+        }
+        let last = format!("t{:03}", themes::MAX_FILES + 1);
+        std::fs::write(
+            t.join(format!("{last}.theme")),
+            "name = Last\ncanvas = #123456\n",
+        )
+        .unwrap();
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some(&format!("user:{last}")));
+        run(&ctx, &mut s);
+        let canvas = Some(egui::Color32::from_rgb(0x12, 0x34, 0x56));
+        assert_eq!(drawn(&s), canvas);
+        s.settings_open = true;
+        s.settings_tab = SettingsTab::Appearance;
+        run(&ctx, &mut s);
+        run_until_read(&ctx, &mut s);
+        assert_eq!(drawn(&s), canvas, "kept after the read");
+        let files: Vec<&str> = s.themes.errors.iter().map(|e| e.file()).collect();
+        assert_eq!(files, [format!("t{:03}.theme", themes::MAX_FILES)]);
+    }
+
+    /// A case-insensitive file system (macOS, Windows): the chosen
+    /// `user:ocean` opens `Ocean.theme` at start and stays drawn, listed
+    /// once, when the folder is read.
+    #[test]
+    fn a_chosen_theme_differing_in_case_stays_drawn() {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("themes");
+        std::fs::create_dir(&t).unwrap();
+        std::fs::write(t.join("Ocean.theme"), "name = Ocean\ncanvas = #001122\n").unwrap();
+        if !t.join("ocean.theme").exists() {
+            return; // A case-sensitive file system: nothing to keep.
+        }
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), Some("user:ocean"));
+        run(&ctx, &mut s);
+        let canvas = Some(egui::Color32::from_rgb(0x00, 0x11, 0x22));
+        assert_eq!(drawn(&s), canvas);
+        s.settings_open = true;
+        s.settings_tab = SettingsTab::Appearance;
+        run(&ctx, &mut s);
+        run_until_read(&ctx, &mut s);
+        assert_eq!(drawn(&s), canvas, "kept after the read");
+        let users: Vec<&str> = s
+            .themes
+            .list
+            .iter()
+            .filter(|t| t.id.starts_with("user:"))
+            .map(|t| t.id.as_str())
+            .collect();
+        assert_eq!(users, ["user:ocean"], "listed once");
     }
 }

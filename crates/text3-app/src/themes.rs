@@ -320,8 +320,8 @@ pub enum ThemeError {
     },
 }
 
-#[cfg(test)]
 impl ThemeError {
+    /// The file the error is about.
     pub fn file(&self) -> &str {
         match self {
             Self::Parse { file, .. }
@@ -456,20 +456,48 @@ fn leaked_equal_to(p: &Palette) -> usize {
     leaked.iter().filter(|old| ***old == *p).count()
 }
 
-/// At most [`MAX_KB`] KB of `path` (one byte more tells that it is
-/// larger), however large the file has become since it was listed.
-fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+/// Open `path` for reading and give it back only if it is a regular
+/// file, with its length, checked on the open handle: nothing can swap
+/// the file between the check and the read. On Unix the open does not
+/// wait for a writer, so a FIFO (or a link to one) never blocks.
+fn open_regular(path: &Path) -> std::io::Result<Option<(std::fs::File, u64)>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NONBLOCK);
+    }
+    let f = options.open(path)?;
+    let meta = f.metadata()?;
+    Ok(meta.is_file().then_some((f, meta.len())))
+}
+
+/// At most [`MAX_KB`] KB of `f` (one byte more tells that it is larger),
+/// however large the file has become since it was listed.
+fn read_bounded(f: std::fs::File) -> std::io::Result<Vec<u8>> {
     use std::io::Read;
     let mut buf = Vec::new();
-    std::fs::File::open(path)?
-        .take(MAX_KB * 1024 + 1)
-        .read_to_end(&mut buf)?;
+    f.take(MAX_KB * 1024 + 1).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
 /// Read and parse one user theme file.
 fn load(path: &Path, file: String) -> Result<(String, Palette), ThemeError> {
-    let bytes = read_bounded(path).map_err(|e| ThemeError::Read {
+    let read_error = |reason: String| ThemeError::Read {
+        file: file.clone(),
+        reason,
+    };
+    match open_regular(path) {
+        Ok(Some((f, _))) => load_from(f, file),
+        Ok(None) => Err(read_error("not a regular file".into())),
+        Err(e) => Err(read_error(e.to_string())),
+    }
+}
+
+/// Read and parse an open theme file.
+fn load_from(f: std::fs::File, file: String) -> Result<(String, Palette), ThemeError> {
+    let bytes = read_bounded(f).map_err(|e| ThemeError::Read {
         file: file.clone(),
         reason: e.to_string(),
     })?;
@@ -500,27 +528,19 @@ fn file_name(path: &Path) -> String {
         .unwrap_or_default()
 }
 
-/// Read one user theme file into an entry with the id `user:<stem>`.
-fn user_entry(path: &Path, stem: &str) -> Result<ThemeEntry, ThemeError> {
-    let (name, p) = load(path, file_name(path))?;
-    Ok(ThemeEntry {
+/// A user theme entry with the id `user:<stem>`.
+fn user_entry(stem: &str, (name, p): (String, Palette)) -> ThemeEntry {
+    ThemeEntry {
         id: format!("user:{stem}"),
         name,
         palette: intern(p),
-    })
+    }
 }
 
 /// Only a regular file is read: a folder is skipped, and a pipe would
 /// block the read.
 fn is_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file())
-}
-
-/// The chosen file at start: also not empty (no theme is), so that a
-/// device name in a hand-edited settings file (Windows `COM1`, `NUL`)
-/// is never opened before the first frame.
-fn is_theme_file(path: &Path) -> bool {
-    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
 }
 
 #[cfg(test)]
@@ -537,8 +557,10 @@ pub fn folder_reads() -> usize {
 
 /// What the first frame needs (#501): the bundled themes and, when `id`
 /// names a user theme (`user:<stem>`), that one file from
-/// `config_dir/themes`, without listing the folder. A missing file gives
-/// the bundled themes alone, so the plain theme is shown.
+/// `config_dir/themes`, without listing the folder. A missing file, or
+/// one that is not a regular, non-empty file (no device such as Windows
+/// `COM1`, no FIFO), gives the bundled themes alone, so the plain theme
+/// is shown.
 pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     let mut out = bundled();
     let mut errors = Vec::new();
@@ -552,9 +574,11 @@ pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, 
     });
     if let (Some(dir), Some(stem)) = (config_dir, stem) {
         let path = dir.join("themes").join(format!("{stem}.theme"));
-        if is_theme_file(&path) {
-            match user_entry(&path, stem) {
-                Ok(entry) => out.push(entry),
+        if let Ok(Some((f, len))) = open_regular(&path)
+            && len > 0
+        {
+            match load_from(f, file_name(&path)) {
+                Ok(theme) => out.push(user_entry(stem, theme)),
                 Err(e) => errors.push(e),
             }
         }
@@ -589,8 +613,8 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
             .file_stem()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match user_entry(&path, &stem) {
-            Ok(entry) => out.push(entry),
+        match load(&path, file_name(&path)) {
+            Ok(theme) => out.push(user_entry(&stem, theme)),
             Err(e) => errors.push(e),
         }
     }
@@ -598,6 +622,35 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
         rest.iter()
             .map(|p| ThemeError::TooMany { file: file_name(p) }),
     );
+    (out, errors)
+}
+
+/// [`all`], keeping the chosen user theme `keep` (#501): the first
+/// frame drew it from its own file ([`chosen`]), and it stays when the
+/// folder listing misses it: past the first [`MAX_FILES`] files, or its
+/// file name differs in case only (a case-insensitive file system).
+pub fn all_keeping(
+    config_dir: Option<&Path>,
+    keep: Option<&str>,
+) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
+    let (mut out, mut errors) = all(config_dir);
+    let Some(id) = keep.filter(|id| id.starts_with("user:")) else {
+        return (out, errors);
+    };
+    if out.iter().any(|t| t.id == id) {
+        return (out, errors);
+    }
+    let (mut own, _) = chosen(config_dir, Some(id));
+    if own.len() > BUNDLED.len()
+        && let Some(entry) = own.pop()
+    {
+        // The same file listed under another case, or reported as past
+        // the limit.
+        let file = format!("{}.theme", &id["user:".len()..]);
+        out.retain(|t| !t.id.eq_ignore_ascii_case(id));
+        errors.retain(|e| !e.file().eq_ignore_ascii_case(&file));
+        out.push(entry);
+    }
     (out, errors)
 }
 
@@ -720,6 +773,9 @@ mod tests {
             Some("user:../outside"),
             Some("user:.."),
             Some("user:empty"),
+            Some("user:/abs/path"),
+            Some("user:sub/ocean"),
+            Some("user:."),
         ] {
             let (list, errors) = chosen(dir, id);
             assert_eq!(list.len(), BUNDLED.len(), "{id:?}");
@@ -727,6 +783,26 @@ mod tests {
         }
         assert_eq!(chosen(None, Some("user:ocean")).0.len(), BUNDLED.len());
         assert_eq!(folder_reads(), reads, "the folder is never listed");
+    }
+
+    /// The chosen file is opened without waiting for a writer and read
+    /// only if the open handle is a regular file: a link to a FIFO gives
+    /// the plain theme at once instead of hanging start-up.
+    #[cfg(unix)]
+    #[test]
+    fn chosen_skips_a_link_to_a_fifo() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        let fifo = d.path().join("pipe");
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::os::unix::fs::symlink(&fifo, d.path().join("themes/pipe.theme")).unwrap();
+        let (list, errors) = chosen(Some(d.path()), Some("user:pipe"));
+        assert_eq!(list.len(), BUNDLED.len());
+        assert!(errors.is_empty());
     }
 
     /// The bundled edge colours are the ones the user-theme rule gives,
