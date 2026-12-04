@@ -3354,6 +3354,61 @@ mod tests {
     }
 
     #[test]
+    fn window_rows_agree_with_the_whole_wrap_and_with_themselves() {
+        // Lines of 0 to 40 chars at 7 columns, folds near the window's
+        // edges: inside the window the rows are the whole wrap's rows,
+        // outside one per visible line; every row maps back to itself.
+        use text3_core::folding::FoldMap;
+        let text: String = (0..120)
+            .map(|i| format!("{}\n", "ab cd ".repeat(i * 7 % 8)))
+            .collect();
+        let rope = ropey::Rope::from_str(&text);
+        let rev = text3_core::Revision::fresh();
+        for folds in [
+            FoldMap::default(),
+            FoldMap::new(vec![3..6, 40..44, 49..52, 70..75]),
+            FoldMap::new(std::iter::once(1..60).collect()),
+        ] {
+            let full = text3_core::wrap::RowMap::build(&rope, &folds, 7);
+            for anchor in [0, 2, 30, 45, 50, 60, 72, 119, 120] {
+                let Some(w) = Window::new(&rope, rev, folds.clone(), 7, anchor, 5) else {
+                    panic!("no window at {anchor}");
+                };
+                assert!(!folds.is_hidden(w.start), "starts on a visible line");
+                assert!(w.start <= anchor.min(119) && anchor.min(119) < w.end.max(1));
+                let rows = Rows::Partial(Arc::new(w));
+                let Rows::Partial(w) = &rows else {
+                    unreachable!()
+                };
+                let shift = full.row_of(w.start, 0) - w.base;
+                for line in w.start..w.end {
+                    for col in [0, 3, 7, 20] {
+                        assert_eq!(
+                            rows.row_of(line, col) + shift,
+                            full.row_of(line, col),
+                            "{anchor}: {line}:{col}"
+                        );
+                    }
+                }
+                for r in 0..rows.count() {
+                    let seg = rows.at(r);
+                    assert!(!folds.is_hidden(seg.line), "{anchor}: row {r}");
+                    assert_eq!(rows.row_of(seg.line, seg.start), r, "{anchor}: row {r}");
+                }
+                for line in 0..rope.len_lines() {
+                    let r = rows.row_of(line, 0);
+                    assert!(r < rows.count(), "{anchor}: line {line}");
+                    let shown = rows.at(r).line;
+                    assert!(
+                        shown == line || (folds.is_hidden(line) && shown < line),
+                        "{anchor}: line {line} at row {r} shows {shown}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_large_file_shows_wrapped_rows_before_its_wrap_is_done() {
         // #547: the lines in view are wrapped at once; the whole file's
         // rows come from a thread.
