@@ -1,0 +1,268 @@
+//! Printing through the operating system's own print API
+//! (docs/adr/0005-printing.md). The caller lays pages out
+//! (`text3_core::print`); this module measures the font and the paper,
+//! asks for that layout, and draws each page with the platform's drawing
+//! API. macOS: NSPrintOperation with a paginating NSView, the print panel
+//! as a sheet on the editor window and Text³'s three options in its
+//! accessory view. Other platforms follow in later slices
+//! ([`available`] is false there). Nothing here runs or loads before the
+//! user prints.
+
+use std::path::PathBuf;
+
+/// Whether this platform can print yet.
+pub const fn available() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// Text³'s print options: the check boxes in the print dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PrintOptions {
+    pub line_numbers: bool,
+    pub syntax_colors: bool,
+    pub header_footer: bool,
+}
+
+impl Default for PrintOptions {
+    fn default() -> Self {
+        Self {
+            line_numbers: true,
+            syntax_colors: true,
+            header_footer: true,
+        }
+    }
+}
+
+/// One piece of a printed row, drawn from column `col` in colour `rgb`.
+/// Each run is either only one-column characters or a single wide
+/// character (a fallback font does not keep the editor font's advance).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub col: usize,
+    pub text: String,
+    pub rgb: [u8; 3],
+}
+
+/// Header (left and right) and footer (centred) text of one page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decor {
+    pub left: String,
+    pub right: String,
+    pub footer: String,
+}
+
+/// What gets printed. Called on the thread that lays it out first (the
+/// caller's preparing thread), then on the main thread for the dialog's
+/// preview and on the print operation's own thread while printing, never
+/// two at once (it sits behind a mutex); it draws only from its own
+/// snapshot. `layout` is called again when the user picks another paper
+/// size, scale or option.
+pub trait PrintSource: Send {
+    /// Lays the document (or with `selection_only` the selection) out on
+    /// pages of `cols` × `rows` and returns the number of pages (≥ 1).
+    fn layout(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        options: PrintOptions,
+        selection_only: bool,
+    ) -> usize;
+    /// Header and footer of page `page` of `pages` (0-based).
+    fn decor(&self, page: usize, pages: usize) -> Decor;
+    /// Rows of page `page` (0-based) as last laid out, with `options`
+    /// (syntax colours change the ink only, never the layout).
+    fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>>;
+}
+
+/// The font for the printed text: font file data (and the face's index
+/// in a collection), else an installed family, else the system's
+/// monospaced font.
+#[derive(Debug, Clone, Default)]
+pub struct PrintFont {
+    pub data: Option<(Vec<u8>, u32)>,
+    pub family: Option<String>,
+    pub size: f64,
+}
+
+/// Localized text the print dialog shows.
+#[derive(Debug, Clone, Default)]
+pub struct Labels {
+    /// The print job's name (the file name).
+    pub job: String,
+    /// Line numbers, Syntax colors, Header and footer.
+    pub options: [String; 3],
+    /// Title of Text³'s part of the panel's summary (the app's name).
+    pub summary: String,
+}
+
+/// The layout a source already has, made by [`lay_out_for_default_paper`]
+/// off the main thread, so the dialog's first preview does not lay the
+/// document out again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Prelaid {
+    key: LayoutKey,
+    pages: usize,
+}
+
+/// What a layout depends on: columns, rows, line numbers and "Selection
+/// only" (syntax colours change only the ink).
+type LayoutKey = (usize, usize, bool, bool);
+
+/// A print job.
+pub struct Job {
+    pub source: Box<dyn PrintSource>,
+    pub font: PrintFont,
+    pub options: PrintOptions,
+    /// Offer "Selection only" in the dialog.
+    pub has_selection: bool,
+    pub labels: Labels,
+    pub prelaid: Option<Prelaid>,
+}
+
+impl std::fmt::Debug for Job {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Job")
+            .field("options", &self.options)
+            .field("has_selection", &self.has_selection)
+            .field("prelaid", &self.prelaid)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Where the pages go.
+#[derive(Debug, Clone)]
+pub enum Destination {
+    /// The system print dialog, as a sheet on the main window.
+    Dialog,
+    /// Straight into a PDF file through the same print path, no panels
+    /// (tests): on A4, or US Letter with `letter`, at `scale` (1.0 is
+    /// 100 %). With `sheet` it runs as the dialog does, as a sheet of a
+    /// hidden window with the job on the operation's own thread; `done`
+    /// then runs from the main run loop ([`wait`]).
+    File {
+        path: PathBuf,
+        letter: bool,
+        scale: f64,
+        sheet: bool,
+    },
+}
+
+/// How a print job ended: printed (or saved) or cancelled, and the
+/// options as the user left them in the dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Outcome {
+    pub printed: bool,
+    pub pages: usize,
+    pub options: PrintOptions,
+}
+
+/// Why printing did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PrintError {
+    /// This platform cannot print yet.
+    Unavailable,
+    /// Not called on the main thread.
+    NotMainThread,
+    /// Another print dialog or job is still running.
+    Busy,
+}
+
+/// Starts printing `job`. `done` runs on the main thread when the dialog
+/// closes and the job has finished (at once for a file without `sheet`).
+pub fn print(
+    job: Job,
+    to: Destination,
+    done: Box<dyn FnOnce(Outcome) + Send>,
+) -> Result<(), PrintError> {
+    #[cfg(target_os = "macos")]
+    return macos::print(job, to, done);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (job, to, done);
+        Err(PrintError::Unavailable)
+    }
+}
+
+/// Lays `source` out for the default paper (the system's page setup with
+/// Text³'s margins at 100 %), from any thread, so the dialog opens on a
+/// finished layout. `None` where printing is not available.
+pub fn lay_out_for_default_paper(
+    source: &mut dyn PrintSource,
+    font: &PrintFont,
+    options: PrintOptions,
+) -> Option<Prelaid> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::lay_out_for_default_paper(source, font, options));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (source, font, options);
+        None
+    }
+}
+
+/// Whether a print dialog is open or a job is running, in this process.
+pub fn busy() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Acquire)
+}
+
+static BUSY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Runs the main thread's run loop until no job is running or `timeout`
+/// passes (tests of the sheet path). Returns whether the jobs finished.
+pub fn wait(timeout: std::time::Duration) -> bool {
+    #[cfg(target_os = "macos")]
+    return macos::wait(timeout);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = timeout;
+        !busy()
+    }
+}
+
+/// Where text lies in a PDF file, read back with the system's PDF reader
+/// (tests of the print path, #540).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdfTextBox {
+    /// Page width in points.
+    pub width: f64,
+    /// The furthest right any character reaches, on any page.
+    pub right: f64,
+    /// Median height of a character's box.
+    pub glyph_height: f64,
+    /// Every character lies within its page.
+    pub inside: bool,
+}
+
+/// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
+/// PDF reader (other platforms) or the file is not a PDF.
+#[doc(hidden)]
+pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_text_box(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// Today's date in the local time zone as ISO 8601 (2026-12-04), for the
+/// page header. `None` where the platform's calendar is not reached.
+pub fn local_date() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::local_date();
+    #[cfg(not(target_os = "macos"))]
+    None
+}
+
+/// Rows above and below the text when the header and footer are on: the
+/// header and a blank row, a blank row and the footer.
+#[cfg(target_os = "macos")]
+const DECOR_ROWS: usize = 4;
+
+/// Grey for the header and footer: the Light theme's muted text colour.
+pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
+
+#[cfg(target_os = "macos")]
+mod macos;
