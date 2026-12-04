@@ -7,6 +7,8 @@ machine, versions and method next to it. No dependencies: the charts are
 plain SVG written here, readable in GitHub's light and dark themes.
 
 Usage: scripts/bench/report.py   (from the repository root or anywhere)
+       scripts/bench/report.py --check   (exit 1 if the committed page or a
+       chart differs from what this script writes; run by test_report.py)
 """
 import json
 from pathlib import Path
@@ -16,6 +18,13 @@ REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "bench" / "results"
 OUT = REPO / "docs" / "PERFORMANCE.md"
 CHARTS = REPO / "docs" / "performance"
+
+def write(path, text):
+    """UTF-8 with LF line endings on every system, so a run on Windows
+    writes the same bytes (Path.write_text has no newline= before 3.10)."""
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
 
 ACCENT = "#788B53"  # BRAND.md accent: Text³'s bars
 OTHER = "#A3A3A3"   # neutral gray for the other editors
@@ -43,13 +52,14 @@ def bar_chart(title, unit, rows, path, log=False):
     for i, (label, v, ours) in enumerate(rows):
         y = top + i * (bar_h + gap)
         w = max(2, span * scale(v))
+        weight = ' font-weight="600"' if ours else ""
         out.append(f'<text x="{left - 8}" y="{y + 16}" text-anchor="end"'
-                   f'{" font-weight=\"600\"" if ours else ""}>{escape(label)}</text>')
+                   f'{weight}>{escape(label)}</text>')
         out.append(f'<rect x="{left}" y="{y}" width="{w:.1f}" height="{bar_h}" rx="3" '
                    f'fill="{ACCENT if ours else OTHER}"/>')
         out.append(f'<text x="{left + w + 6:.1f}" y="{y + 16}">{v:,.0f} {unit}</text>')
     out.append("</svg>")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    write(path, "\n".join(out) + "\n")
 
 
 def other_systems(loads):
@@ -184,7 +194,12 @@ def large_files(w):
         "runners paint in software, so their *on screen* times are not comparable "
         "with these. On the Windows runner (Direct3D's software adapter, about "
         "200 ms per frame) the end of a find or filter is noticed a frame later, "
-        "so it has its own looser limits (`workloads_by_os`).",
+        "so it has its own looser limits (`workloads_by_os`). The find workload "
+        "opens the find bar and lets it draw five frames before the first search "
+        "(`find_bar_ms`, with its own limit since #393), so `find_ms` and "
+        "`find_regex_ms` both time a search from an open bar; `find_frame_max_ms` "
+        "is the longest frame during a search, which shows a stalled frame apart "
+        "from a slow search (#371).",
         "",
     ]
     return out
@@ -193,7 +208,7 @@ def large_files(w):
 EDITOR_TITLES = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}
 
 
-def editors_section(e):
+def editors_section(e, charts_dir):
     """A "Compared with other editors" section from an editors.py result."""
     plat = e["platform"]
     wl = e["workloads"]
@@ -250,7 +265,7 @@ def editors_section(e):
         rows = sorted([r for r in rows if r[1]], key=lambda r: r[1])
         if rows:
             fname = f"editors-{plat}-{name}-{key}.svg"
-            bar_chart(title, unit, rows, CHARTS / fname, log=log)
+            bar_chart(title, unit, rows, charts_dir / fname, log=log)
             md += [f"![{title}](performance/{fname})", ""]
     md += [
         "| Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | "
@@ -308,11 +323,11 @@ def line_chart(title, unit, series, path):
         parts.append(f'<rect x="{width - right + 12}" y="{ly}" width="10" height="10" fill="{c}"/>')
         parts.append(f'<text x="{width - right + 28}" y="{ly + 9}" fill="#888">{escape(name)}</text>')
     parts.append("</svg>")
-    path.write_text("\n".join(parts) + "\n", encoding="utf-8")
+    write(path, "\n".join(parts) + "\n")
     return True
 
 
-def history_section():
+def history_section(charts_dir):
     """Charts of the CI workloads per main commit (scripts/bench/history.py)."""
     path = RESULTS / "history.json"
     if not path.exists():
@@ -342,7 +357,7 @@ def history_section():
                 if key in values:
                     series.setdefault(system, []).append((i, values[key]))
         name = f"history-{key}.svg"
-        if line_chart(label, unit, series, CHARTS / name):
+        if line_chart(label, unit, series, charts_dir / name):
             md += [f"![{label} over time](performance/{name})", ""]
     return md
 
@@ -456,14 +471,16 @@ def scoreboard(editors, mac, path):
             out.append(f'<text x="{x + 32}" y="{y + 36}" class="m" font-size="11">'
                        f'{word}: {escape(oname)} {fmt(ov, unit)}</text>')
     out.append("</svg>")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    write(path, "\n".join(out) + "\n")
 
 
-def main():
+def generate(out, charts_dir):
+    """Write the page to `out` and its charts to `charts_dir`. The
+    hand-written parts are always read from docs/performance/."""
     files = sorted(RESULTS.glob("*.json"))
     compares = [json.loads(f.read_text(encoding="utf-8")) for f in files]
     compares = [c for c in compares if c.get("kind") == "compare"]
-    CHARTS.mkdir(parents=True, exist_ok=True)
+    charts_dir.mkdir(parents=True, exist_ok=True)
     md = [
         "# Performance",
         "",
@@ -520,21 +537,21 @@ def main():
         ]
         bar_chart("Time to first window (median)", "ms",
                   [(n, apps[n]["window_ms"]["median"], n == "Text³") for n in order],
-                  CHARTS / "compare-window.svg")
+                  charts_dir / "compare-window.svg")
         mem_order = sorted(apps, key=lambda n: apps[n]["idle_rss_mib"]["median"])
         bar_chart("Memory after opening a 4 KB file (median)", "MiB",
                   [(n, apps[n]["idle_rss_mib"]["median"], n == "Text³") for n in mem_order],
-                  CHARTS / "compare-memory.svg", log=True)
+                  charts_dir / "compare-memory.svg", log=True)
     editors = {}
     for f in files:
         e = json.loads(f.read_text(encoding="utf-8"))
         if e.get("kind") == "editors":
             e["_file"] = f.name
             editors[e["platform"]] = e  # files sort by date: the latest wins
-    scoreboard(editors, compares[-1] if compares else None, CHARTS / "scoreboard.svg")
+    scoreboard(editors, compares[-1] if compares else None, charts_dir / "scoreboard.svg")
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
-            md += editors_section(editors[plat])
+            md += editors_section(editors[plat], charts_dir)
     loads = [json.loads(f.read_text(encoding="utf-8")) for f in files]
     loads = [w for w in loads if w.get("kind") == "workloads" and w.get("set") == "full"]
     mac = [w for w in loads if w["machine"].get("os", "").startswith("macOS")]
@@ -560,7 +577,7 @@ def main():
         "results file here, so the history accumulates with the code.",
         "",
     ]
-    md += history_section()
+    md += history_section(charts_dir)
     md += [
         "## Not measured yet",
         "",
@@ -571,7 +588,49 @@ def main():
         "  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).",
         "",
     ]
-    OUT.write_text("\n".join(md), encoding="utf-8")
+    write(out, "\n".join(md))
+
+
+def stale():
+    """Generate into a scratch directory and return the committed files
+    that differ from it (#490): the page, every chart it writes, and any
+    committed chart it no longer writes. The hand-written docs/performance/
+    *.md parts are inputs, not output, so they are left out."""
+    import tempfile
+
+    docs = REPO / "docs"
+    with tempfile.TemporaryDirectory() as tmp:
+        tmp = Path(tmp)
+        generate(tmp / OUT.name, tmp / CHARTS.name)
+        made = [tmp / OUT.name] + sorted((tmp / CHARTS.name).iterdir())
+        bad = []
+        for f in made:
+            rel = f.relative_to(tmp)
+            committed = docs / rel
+            if not committed.is_file() or committed.read_bytes() != f.read_bytes():
+                bad.append(str(Path("docs") / rel))
+        for f in sorted(CHARTS.glob("*.svg")):
+            if not (tmp / CHARTS.name / f.name).is_file():
+                bad.append(f"{f.relative_to(REPO)} (no longer generated)")
+        return bad
+
+
+def main():
+    import sys
+
+    args = sys.argv[1:]
+    if args not in ([], ["--check"]):
+        print("usage: scripts/bench/report.py [--check]", file=sys.stderr)
+        sys.exit(2)
+    if args == ["--check"]:
+        bad = stale()
+        if bad:
+            print("Not what scripts/bench/report.py writes (run it and commit):")
+            print("\n".join(f"  {f}" for f in bad))
+            sys.exit(1)
+        print(f"{OUT.relative_to(REPO)} and its charts are up to date")
+        return
+    generate(OUT, CHARTS)
     print(f"wrote {OUT.relative_to(REPO)} and {CHARTS.relative_to(REPO)}/")
 
 
