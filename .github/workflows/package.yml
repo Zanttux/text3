@@ -58,7 +58,8 @@ jobs:
           persist-credentials: false
       - run: rustup toolchain install
       - run: ${{ matrix.python }} scripts/package.py
-      # The installer and text3.exe carry the icon, small sizes as bitmaps (#313).
+      # The installer and text3.exe carry the icon, small sizes as bitmaps
+      # (#313); text3.exe also its application manifest (#533).
       - if: matrix.os == 'windows-latest'
         shell: bash
         run: ${{ matrix.python }} scripts/check-windows-icon.py target/dist/*-setup.exe target/dist/*-portable.zip
@@ -110,6 +111,10 @@ jobs:
           TEXT3_MSIX_IDENTITY_NAME: ${{ vars.TEXT3_MSIX_IDENTITY_NAME }}
           TEXT3_MSIX_PUBLISHER: ${{ vars.TEXT3_MSIX_PUBLISHER }}
           TEXT3_MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.TEXT3_MSIX_PUBLISHER_DISPLAY_NAME }}
+      # The packaged text3.exe keeps its icon and application manifest
+      # (common controls 6, DPI awareness; #533).
+      - shell: pwsh
+        run: python scripts/check-windows-icon.py (Get-ChildItem target/dist/*.msix).FullName
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text3-msix-${{ matrix.arch }}

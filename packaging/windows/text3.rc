@@ -1,2 +1,4 @@
-// Windows resources: application icon and version information.
+// Windows resources: application icon and application manifest.
 1 ICON "../icons/text3.ico"
+// CREATEPROCESS_MANIFEST_RESOURCE_ID (1), RT_MANIFEST (24) (#533).
+1 24 "text3.exe.manifest"
