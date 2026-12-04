@@ -26,9 +26,10 @@
 //! in broken or ambiguous code, so [`Syntax::is_fresh`] tells callers when
 //! to analyse again from scratch to get the canonical result. Without
 //! syntax errors they differ only where Tree-sitter's own incremental
-//! parse does (#594: where a trailing JavaScript comment hangs, Markdown
-//! emphasis after an edit); the tests reproduce each with Tree-sitter
-//! alone and fail on any other difference.
+//! parse does (#594: which node a JavaScript line comment after a
+//! declaration without a semicolon belongs to, Markdown emphasis lost
+//! after an edit); the tests reproduce each with Tree-sitter alone and
+//! fail on any other difference.
 
 use std::ops::{ControlFlow, Range};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -646,14 +647,25 @@ mod tests {
     /// in `known_quirks_come_from_tree_sitter_itself`.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Quirk {
-        /// JavaScript: a trailing `//` comment is attached to the
-        /// statement before it or to the program (automatic semicolon
-        /// insertion by the external scanner), only where it hangs.
+        /// JavaScript: a `//` comment right after a declaration without a
+        /// semicolon, anywhere in the file, belongs to the declaration in
+        /// a fresh parse and to the enclosing block after an edit before
+        /// it (automatic semicolon insertion in the external scanner).
+        /// The same comments, under another parent; highlights and folds
+        /// are the same.
         JsCommentPlacement,
-        /// Markdown inline: emphasis is found or not depending on which
-        /// delimiter tokens are reused (the inline scanner's delimiter
-        /// state), the rest of the tree equal.
+        /// Markdown inline: emphasis a fresh parse finds is lost after an
+        /// edit after it (the inline scanner's delimiter state); the rest
+        /// of the tree is the same. One inline layer at a time.
         MdEmphasis,
+    }
+
+    /// How many nodes of kind `kind` the s-expression has.
+    fn count_nodes(sexp: &str, kind: &str) -> usize {
+        sexp_without(sexp, &[], &[])
+            .iter()
+            .filter(|t| t.strip_prefix('(') == Some(kind))
+            .count()
     }
 
     /// The s-expression's tokens, without the nodes named in `drop` and
@@ -699,7 +711,9 @@ mod tests {
     }
 
     /// The known quirk explaining why the incremental layers `inc` differ
-    /// from the fresh ones, or `None` when it is something new.
+    /// from the fresh ones, or `None` when it is something new. Layers are
+    /// compared by grammar, ranges and `to_sexp`, which has node kinds and
+    /// fields but no positions (the layer ranges carry those).
     fn known_quirk(
         inc: &[(Grammar, Vec<Range<usize>>, String)],
         fresh: &[(Grammar, Vec<Range<usize>>, String)],
@@ -708,6 +722,7 @@ mod tests {
             return None;
         }
         let mut quirk = None;
+        let mut inline_layers = 0;
         for (a, b) in inc.iter().zip(fresh) {
             if a == b {
                 continue;
@@ -717,15 +732,24 @@ mod tests {
             }
             let this = match a.0 {
                 Grammar::Lang(Lang::JavaScript)
-                    if sexp_without(&a.2, &["comment"], &[])
-                        == sexp_without(&b.2, &["comment"], &[]) =>
+                    if count_nodes(&a.2, "comment") == count_nodes(&b.2, "comment")
+                        && sexp_without(&a.2, &["comment"], &[])
+                            == sexp_without(&b.2, &["comment"], &[]) =>
                 {
                     Quirk::JsCommentPlacement
                 }
                 Grammar::MdInline => {
                     let unwrap = ["emphasis", "strong_emphasis"];
                     let drop = ["emphasis_delimiter"];
-                    if sexp_without(&a.2, &drop, &unwrap) != sexp_without(&b.2, &drop, &unwrap) {
+                    let emphasis =
+                        |t: &str| count_nodes(t, "emphasis") + count_nodes(t, "strong_emphasis");
+                    inline_layers += 1;
+                    if inline_layers > 1
+                        || emphasis(&a.2) >= emphasis(&b.2)
+                        || count_nodes(&a.2, "emphasis_delimiter")
+                            >= count_nodes(&b.2, "emphasis_delimiter")
+                        || sexp_without(&a.2, &drop, &unwrap) != sexp_without(&b.2, &drop, &unwrap)
+                    {
                         return None;
                     }
                     Quirk::MdEmphasis
@@ -738,6 +762,35 @@ mod tests {
             quirk = Some(this);
         }
         quirk
+    }
+
+    /// Where `inc` and `fresh` first differ, for a failure message: the
+    /// layer counts, the index and grammar of the layer, and both trees.
+    fn layer_difference(
+        inc: &[(Grammar, Vec<Range<usize>>, String)],
+        fresh: &[(Grammar, Vec<Range<usize>>, String)],
+    ) -> String {
+        let i = inc
+            .iter()
+            .zip(fresh)
+            .position(|(a, b)| a != b)
+            .unwrap_or(inc.len().min(fresh.len()));
+        let show = |l: Option<&(Grammar, Vec<Range<usize>>, String)>| {
+            l.map(|l| trim(&format!("{:?} {:?} {}", l.0, l.1, l.2)).to_owned())
+        };
+        format!(
+            "{} layers incremental, {} fresh; layer {i} differs:\nincremental {:?}\nfresh       {:?}",
+            inc.len(),
+            fresh.len(),
+            show(inc.get(i)),
+            show(fresh.get(i))
+        )
+    }
+
+    /// Up to 60 bytes of `text` on each side of byte `at`.
+    fn excerpt(text: &str, at: usize) -> &str {
+        let start = char_boundary(text, at.saturating_sub(60));
+        &text[start..char_boundary(text, at + 60)]
     }
 
     /// Counts per language from [`check_random_edits`].
@@ -779,6 +832,7 @@ mod tests {
                         text.clone_from(&good);
                     }
                     mutate(&mut rng, lang, &mut text);
+                    let edited = diff(syn.text(), &text).map_or(0, |d| d.0);
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
                     let errors = syn.top.as_ref().unwrap().has_error();
@@ -819,21 +873,24 @@ mod tests {
                     } else {
                         let inc = syn.top.as_ref().unwrap().fingerprint();
                         let fresh = new.top.as_ref().unwrap().fingerprint();
-                        if known_quirk(&inc, &fresh).is_none() {
-                            let (a, b) = inc
-                                .iter()
-                                .zip(&fresh)
-                                .find(|(a, b)| a != b)
-                                .map_or((&inc[0], &fresh[0]), |(a, b)| (a, b));
-                            panic!(
+                        match known_quirk(&inc, &fresh) {
+                            None => panic!(
                                 "{at}: the incremental tree is unlike a fresh parse in a new \
                                  way (#594). Minimise the edit; fix the edit or range \
                                  bookkeeping, or, when Tree-sitter alone does the same, \
-                                 add a Quirk with that reproduction.\nincremental {:?}\n\
-                                 fresh       {:?}",
-                                trim(&format!("{a:?}")),
-                                trim(&format!("{b:?}"))
-                            );
+                                 add a Quirk with that reproduction.\n{}\nnear the edit: {:?}",
+                                layer_difference(&inc, &fresh),
+                                excerpt(&text, edited)
+                            ),
+                            Some(Quirk::JsCommentPlacement) => {
+                                assert!(
+                                    syn.spans() == new.spans(),
+                                    "{at}: spans differ from fresh\n{}",
+                                    first_difference(syn.spans(), new.spans(), &text)
+                                );
+                                assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                            }
+                            Some(Quirk::MdEmphasis) => {}
                         }
                         counts.diverged += 1;
                         if rng.below(2) == 0 {
@@ -874,54 +931,91 @@ mod tests {
         }
     }
 
-    /// Parse `a`, edit it into `b` and parse again reusing the tree, with
+    /// Parse `a`, apply `edit` and parse `b` reusing the tree, with
     /// Tree-sitter alone: the incremental and the fresh tree of `b`.
-    fn tree_sitter_only(lang: tree_sitter::Language, a: &str, b: &str) -> (String, String) {
+    fn tree_sitter_only(
+        lang: tree_sitter::Language,
+        a: &str,
+        edit: &InputEdit,
+        b: &str,
+    ) -> (String, String) {
         let mut p = Parser::new();
         p.set_language(&lang).unwrap();
         let mut old = p.parse(a, None).unwrap();
-        old.edit(&input_edit(a, b, diff(a, b).unwrap()));
+        old.edit(edit);
         let inc = p.parse(b, Some(&old)).unwrap();
         p.reset();
         let fresh = p.parse(b, None).unwrap();
         (inc.root_node().to_sexp(), fresh.root_node().to_sexp())
     }
 
+    /// An insertion at `start` (byte, row, column) of `len` bytes
+    /// ending at `end` (row, column).
+    fn insertion(start: (usize, usize, usize), len: usize, end: (usize, usize)) -> InputEdit {
+        let at = Point::new(start.1, start.2);
+        InputEdit {
+            start_byte: start.0,
+            old_end_byte: start.0,
+            new_end_byte: start.0 + len,
+            start_position: at,
+            old_end_position: at,
+            new_end_position: Point::new(end.0, end.1),
+        }
+    }
+
     /// The minimised edits behind the known divergences (#594). Each one
-    /// is Tree-sitter's own: its incremental parse alone gives the same
-    /// tree as ours, unlike its fresh parse, and [`known_quirk`] names it.
-    /// When a grammar update makes the trees equal, this fails: drop the
-    /// quirk so the stress test catches it coming back.
+    /// is Tree-sitter's own: its incremental parse alone, given the edit
+    /// written out here, gives the same tree as ours, unlike its fresh
+    /// parse, and [`known_quirk`] names it. When a grammar update makes
+    /// the trees equal, this fails: drop the quirk so the stress test
+    /// catches it coming back.
     #[test]
     fn known_quirks_come_from_tree_sitter_itself() {
-        let cases: [(Lang, tree_sitter::Language, &str, &str, Grammar, Quirk); 2] = [
+        let js = Grammar::Lang(Lang::JavaScript);
+        let cases = [
             (
-                // A line comment ending the file without a newline; a
-                // line inserted above it.
+                // A line comment after a declaration without a semicolon,
+                // more code after it, a line inserted above (as in the
+                // stress test's `const r26 = /a+b/g//;`).
                 Lang::JavaScript,
-                tree_sitter_javascript::LANGUAGE.into(),
+                "const r = /a+b/g//;\nfunction f(x) {}\n",
+                insertion((0, 0, 0), 1, (1, 0)),
+                "\nconst r = /a+b/g//;\nfunction f(x) {}\n",
+                js,
+                Quirk::JsCommentPlacement,
+            ),
+            (
+                // The same at the end of the file, without a newline.
+                Lang::JavaScript,
                 "const r=g//",
+                insertion((0, 0, 0), 1, (1, 0)),
                 "\nconst r=g//",
-                Grammar::Lang(Lang::JavaScript),
+                js,
                 Quirk::JsCommentPlacement,
             ),
             (
                 // Emphasis after a space; a character typed after it.
                 Lang::Markdown,
-                tree_sitter_md::INLINE_LANGUAGE.into(),
                 " */*",
+                insertion((4, 0, 4), 1, (0, 5)),
                 " */*<",
                 Grammar::MdInline,
                 Quirk::MdEmphasis,
             ),
         ];
         let mut h = Highlighter::new();
-        for (lang, grammar, a, b, layer, quirk) in cases {
-            let (ts_inc, ts_fresh) = tree_sitter_only(grammar, a, b);
+        for (lang, a, edit, b, layer, quirk) in cases {
+            let grammar = match layer {
+                Grammar::MdInline => tree_sitter_md::INLINE_LANGUAGE.into(),
+                _ => tree_sitter_javascript::LANGUAGE.into(),
+            };
+            let (ts_inc, ts_fresh) = tree_sitter_only(grammar, a, &edit, b);
             assert_ne!(
                 ts_inc, ts_fresh,
                 "{quirk:?}: fixed upstream? drop the quirk"
             );
+            // Our edit is the one written out above.
+            assert_eq!(input_edit(a, b, diff(a, b).unwrap()), edit, "{quirk:?}");
             let prev = h.analyze(lang, a.into(), None, None).unwrap();
             let syn = h.analyze(lang, b.into(), Some(&prev), None).unwrap();
             let fresh = h.analyze(lang, b.into(), None, None).unwrap();
@@ -933,6 +1027,10 @@ mod tests {
             assert_eq!(ours(&inc), ts_inc, "{quirk:?}: ours is Tree-sitter's");
             assert_eq!(ours(&new), ts_fresh, "{quirk:?}");
             assert_eq!(known_quirk(&inc, &new), Some(quirk));
+            if quirk == Quirk::JsCommentPlacement {
+                assert_eq!(syn.spans(), fresh.spans(), "{quirk:?}: same colours");
+                assert_eq!(syn.folds(), fresh.folds(), "{quirk:?}");
+            }
         }
     }
 
@@ -970,6 +1068,19 @@ mod tests {
             "(inline)".to_owned(),
         )];
         assert_eq!(known_quirk(&md("(inline)"), &moved), None, "other ranges");
+        assert_eq!(
+            known_quirk(&e, &md("(inline (code_span))")),
+            None,
+            "emphasis added, not lost"
+        );
+        let two = |x: &str| [md(x), md(x)].concat();
+        assert_eq!(
+            known_quirk(&two("(inline (code_span))"), &two(&e[0].2)),
+            None,
+            "two inline layers at once"
+        );
+        let d = js("(program (expression_statement (identifier) (comment) (comment)))");
+        assert_eq!(known_quirk(&a, &d), None, "a comment more");
         assert_eq!(known_quirk(&a, &md("(inline)")), None, "other grammar");
     }
 
