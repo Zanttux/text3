@@ -52,5 +52,31 @@ class CommittedPageTest(unittest.TestCase):
             self.assertIn("usage:", run.stderr)
 
 
+
+class UiCpuTime(unittest.TestCase):
+    """#524: the UI thread's CPU time is shown beside *app* when a
+    results file has it, and older files read as before."""
+
+    @staticmethod
+    def results(**scroll):
+        summary = {k: {"median": v} for k, v in
+                   {"ui_ms_p50": 2.3, "ui_ms_p95": 10.8, "frame_ms_p50": 13.2,
+                    "frame_ms_p95": 14.0, **scroll}.items()}
+        return {"machine": {"machine": "arm64", "os": "test"}, "date": "2026-12-04",
+                "method": "workloads.py", "runs": 3,
+                "workloads": {"scroll-50mb": {"summary": summary}}}
+
+    def test_shown_when_measured(self):
+        md = "\n".join(report.large_files(
+            self.results(ui_cpu_ms_p50=2.1, ui_cpu_ms_p95=2.9)))
+        self.assertIn("app 2.3 ms / p95 11 ms (CPU 2.1 ms / p95 2.9 ms); on screen", md)
+        self.assertIn("`ui_cpu_ms`, report only", md)
+
+    def test_older_results_unchanged(self):
+        md = "\n".join(report.large_files(self.results()))
+        self.assertIn("app 2.3 ms / p95 11 ms; on screen", md)
+        self.assertNotIn("CPU", md)
+
+
 if __name__ == "__main__":
     unittest.main()

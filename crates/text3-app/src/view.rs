@@ -103,7 +103,7 @@ fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
 /// Unwrapped lines longer than this (chars) are laid out only around the
 /// visible columns: a multi-megabyte line would otherwise produce more
 /// vertices than the GPU accepts.
-const LONG_LINE: usize = 4096;
+pub(crate) const LONG_LINE: usize = 4096;
 
 /// A laid-out display row: chars `from..to` of the document, drawn
 /// `x` points right of the text origin (non-zero only for clipped long
@@ -304,6 +304,10 @@ pub struct EditorView {
     pub widget_id: Option<egui::Id>,
     /// Document lines drawn in the last frame (for spell checking).
     pub visible_lines: std::ops::Range<usize>,
+    /// The document chars drawn in the last frame on lines longer than
+    /// [`LONG_LINE`], one range per run of rows: spell checking reads
+    /// only these parts of such lines (#493).
+    pub long_parts: Vec<std::ops::Range<usize>>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
     /// The spelling part (word and suggestions) the right-click menu was
@@ -1535,6 +1539,7 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
             for row in first..last {
@@ -1554,6 +1559,14 @@ impl EditorView {
                     content_end,
                     end: line_end,
                 } = at.span;
+                if content_end - line_start > LONG_LINE {
+                    match self.long_parts.last_mut() {
+                        Some(p) if p.end >= start && p.start <= start => {
+                            p.end = p.end.max(clip_end)
+                        }
+                        _ => self.long_parts.push(start..clip_end),
+                    }
+                }
                 self.max_width = self.max_width.max(if clipped {
                     (content_end - line_start) as f32 * char_w
                 } else {

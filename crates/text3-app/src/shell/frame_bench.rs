@@ -74,6 +74,8 @@ struct Times {
     /// From the start of `ui` to the start of egui's second pass (the
     /// first pass and egui's switch between passes), when it ran one.
     first_pass: f64,
+    /// When the frame asked for the next one (`Duration::MAX`: not at all).
+    repaint: std::time::Duration,
 }
 
 impl Harness {
@@ -171,7 +173,24 @@ impl Harness {
             tessellate: (t2 - t1).as_secs_f64() * 1e3,
             passes,
             first_pass: (second.unwrap_or(t1) - t0).as_secs_f64() * 1e3,
+            repaint: out
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map_or(std::time::Duration::MAX, |v| v.repaint_delay),
         }
+    }
+
+    /// Frames as the window asks for them (waiting the time it asks to
+    /// wait, so background threads such as the word counts can finish)
+    /// until it asks for none sooner than 100 ms, at most `limit` of wall
+    /// time; the last frame's times.
+    fn until_idle(&mut self, mut last: Times, limit: std::time::Duration) -> Times {
+        let t0 = Instant::now();
+        while last.repaint < std::time::Duration::from_millis(100) && t0.elapsed() < limit {
+            std::thread::sleep(last.repaint);
+            last = self.frame(Vec::new());
+        }
+        last
     }
 
     fn key(&mut self, key: Key) -> Times {
@@ -237,6 +256,81 @@ fn frames_after_page_down_read_only_new_lines() {
     h.pointer_move(0);
     h.pointer_move(1);
     assert_eq!(h.shell.spell_lines_read(), before, "nothing new in view");
+}
+
+/// Knows every word and counts the words asked.
+struct CountedWords(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+impl text3_app::spell::Engine for CountedWords {
+    fn check(&mut self, _w: &str) -> bool {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// `n` different words of letters, as prose has.
+fn word(n: usize) -> String {
+    let mut w = String::new();
+    let mut k = n + 26 * 26;
+    while k > 0 {
+        w.push(char::from(b'a' + (k % 26) as u8));
+        k /= 26;
+    }
+    w
+}
+
+/// One line of `bytes` of different words and a short last line.
+fn one_line(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes + 16);
+    for n in 0.. {
+        let w = word(n);
+        if out.len() + w.len() + 1 > bytes {
+            break;
+        }
+        out.push_str(&w);
+        out.push(' ');
+    }
+    out.push_str("\nlast line\n");
+    out
+}
+
+/// #493: a spell-checked line far longer than the view is checked only
+/// where it is drawn, so its words are done in a frame or two and the
+/// window stops asking for frames. Before, every frame read the whole
+/// line again: about 70,000 words here (with the 4 ms engine time per
+/// frame it never reached the end and the window drew frames for ever).
+#[test]
+fn a_long_spelled_line_is_checked_where_drawn_and_repaints_stop() {
+    for wrap in [false, true] {
+        let settings = Settings {
+            word_wrap: wrap,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("long.txt", &one_line(300_000), settings);
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        h.shell
+            .set_spell_engine("en_US", Box::new(CountedWords(checked.clone())));
+        // No frame runs out of engine time, however busy the machine
+        // (#503): what is checked is the number of words read.
+        h.shell
+            .set_spell_budget(std::time::Duration::from_secs(24 * 3600));
+        let first = h.frame(Vec::new());
+        let last = h.until_idle(first, std::time::Duration::from_secs(20));
+        assert!(
+            last.repaint > std::time::Duration::from_millis(100),
+            "wrap {wrap}: still repainting ({:?})",
+            last.repaint
+        );
+        let n = checked.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((10..3000).contains(&n), "wrap {wrap}: {n} words checked");
+        // Nothing more is read while nothing changes.
+        let read = h.shell.spell_lines_read();
+        h.pointer_move(0);
+        h.pointer_move(1);
+        assert_eq!(h.shell.spell_lines_read(), read, "wrap {wrap}");
+    }
 }
 
 fn percentile(sorted: &[f64], p: f64) -> f64 {
@@ -403,6 +497,139 @@ fn typing_with_word_list_frame_times() {
     }
 }
 
+/// Knows every word but one.
+struct AllBut(&'static str);
+impl text3_app::spell::Engine for AllBut {
+    fn check(&mut self, w: &str) -> bool {
+        w != self.0
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// #498 review: a jump to the end of a long line (End, no scroll
+/// animation) draws parts the spell check has not read; the window asks
+/// for one more frame, which checks and underlines them without further
+/// input.
+#[test]
+fn a_jump_along_a_long_line_is_checked_without_more_input() {
+    let mut line = one_line(60_000);
+    line.truncate(line.find('\n').unwrap());
+    line.push_str("zzbad end\nlast line\n");
+    let settings = Settings {
+        word_wrap: false,
+        ..Settings::default()
+    };
+    let mut h = Harness::with_file("long.txt", &line, settings);
+    h.ctx
+        .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    h.shell.set_spell_engine("en_US", Box::new(AllBut("zzbad")));
+    h.shell
+        .set_spell_budget(std::time::Duration::from_secs(24 * 3600));
+    h.settle();
+    let at = line.find("zzbad").unwrap();
+    let bad = at..at + 5;
+    assert!(!h.shell.spell_found().contains(&bad), "not in view yet");
+    let t = h.key(Key::End);
+    h.until_idle(t, std::time::Duration::from_secs(20));
+    assert!(
+        h.shell.spell_found().contains(&bad),
+        "checked after the jump"
+    );
+}
+
+/// One spell-checked line of 10 MB and of 100 MB (a .txt), unwrapped and
+/// wrapped: 30 pointer moves and 10 Page Downs each (#493; run with
+/// `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_spelled_line_frame_times() {
+    for mib in [10, 100] {
+        let text = one_line(mib << 20);
+        for wrap in [false, true] {
+            let settings = Settings {
+                word_wrap: wrap,
+                ..Settings::default()
+            };
+            let mut h = Harness::with_file("long.txt", &text, settings);
+            let name = format!("{mib} MB line, wrap {wrap}");
+            // Frames until the window stops asking for more (at most 10 s):
+            // the spelling of the words in view done.
+            let t0 = Instant::now();
+            let mut frames = 0;
+            while h.frame(Vec::new()).repaint.is_zero() && t0.elapsed().as_secs() < 10 {
+                frames += 1;
+            }
+            println!(
+                "{name}: idle after {frames} frames, {:.0} ms{}",
+                t0.elapsed().as_secs_f64() * 1e3,
+                if t0.elapsed().as_secs() >= 10 {
+                    " (still asking)"
+                } else {
+                    ""
+                }
+            );
+            report(
+                &format!("{name}, pointer move ui"),
+                (0..30).map(|i| h.pointer_move(i).ui).collect(),
+            );
+            report(
+                &format!("{name}, Page Down ui"),
+                (0..10).map(|_| h.key(Key::PageDown).ui).collect(),
+            );
+            let idle = h.frame(Vec::new());
+            println!("{name}: next frame asked after {:?}", idle.repaint);
+        }
+    }
+}
+
+/// Knows no word: every word is misspelled and kept.
+struct NoWords;
+impl text3_app::spell::Engine for NoWords {
+    fn check(&mut self, _w: &str) -> bool {
+        false
+    }
+    fn suggest(&mut self, _w: &str) -> Vec<String> {
+        Vec::new()
+    }
+}
+
+/// The spelling results kept after moving through a 2.7 MB line of words
+/// no dictionary knows, wrapped (#498 review): 4000 rows down one at a
+/// time (Down arrow; the view scrolls a row each time once the caret is
+/// at the bottom), then 100 Page Downs, each followed by the frames the
+/// window asks for. Run with `--release --ignored --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_line_spell_cache_after_scrolling() {
+    let mut h = Harness::with_file("long.txt", &one_line(2_700_000), Settings::default());
+    h.ctx
+        .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+    h.shell.set_spell_engine("en_US", Box::new(NoWords));
+    let mut frames = 0;
+    let t0 = Instant::now();
+    for (key, n) in [(Key::ArrowDown, 4000), (Key::PageDown, 100)] {
+        for _ in 0..n {
+            let mut t = h.key(key);
+            frames += 1;
+            for _ in 0..50 {
+                if !t.repaint.is_zero() {
+                    break;
+                }
+                t = h.frame(Vec::new());
+                frames += 1;
+            }
+        }
+        let (entries, ranges, bytes) = h.shell.spell_kept();
+        println!(
+            "after {n} x {key:?} ({frames} frames, {:.0} ms): {entries} results kept, {ranges} misspellings, about {} KiB",
+            t0.elapsed().as_secs_f64() * 1e3,
+            bytes / 1024
+        );
+    }
+}
+
 /// Pages down and up for 12 s, for a sampling profiler (`sample` on
 /// macOS, `perf` on Linux; build with `--profile profiling`).
 #[test]
@@ -416,5 +643,136 @@ fn pagedown_profile_loop() {
             h.key(if down { Key::PageDown } else { Key::PageUp });
         }
         down = !down;
+    }
+}
+
+/// One Markdown line of about `bytes` of different words, some of them in
+/// inline code, links and HTML tags, and a short last line.
+fn markdown_line(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes + 64);
+    for n in 0.. {
+        let w = word(n);
+        let piece = match n % 31 {
+            7 => format!("`{w}`"),
+            17 => format!("[{w}](http://x/{n})"),
+            29 => format!("<b>{w}</b>"),
+            _ => w,
+        };
+        if out.len() + piece.len() + 1 > bytes {
+            break;
+        }
+        out.push_str(&piece);
+        out.push(' ');
+    }
+    out.push_str("\nlast line\n");
+    out
+}
+
+/// #502: one Markdown line of 10 MB, unwrapped and wrapped: 50 typed
+/// characters at its start, 10 Page Downs, 50 more typed characters, End
+/// and 50 typed at the line's end (run with `--release --ignored
+/// --nocapture`). Before #502, every edit made the spell check's Markdown
+/// pass copy the whole line twice.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_markdown_line_frame_times() {
+    let text = markdown_line(10 << 20);
+    for wrap in [false, true] {
+        let settings = Settings {
+            word_wrap: wrap,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("long.md", &text, settings);
+        h.ctx
+            .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        h.shell.set_spell_engine("en_US", Box::new(AllWords));
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        let name = format!("10 MB Markdown line, wrap {wrap}");
+        let typing = |h: &mut Harness, what: &str| {
+            report(
+                &format!("{name}, typing {what} ui"),
+                (0..50)
+                    .map(|i| {
+                        let c = char::from(b'a' + (i % 26) as u8);
+                        h.frame(vec![Event::Text(c.to_string())]).ui
+                    })
+                    .collect(),
+            );
+        };
+        typing(&mut h, "at the start");
+        report(
+            &format!("{name}, Page Down ui"),
+            (0..10).map(|_| h.key(Key::PageDown).ui).collect(),
+        );
+        typing(&mut h, "after Page Downs");
+        let t = h.key(Key::End);
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        typing(&mut h, "after End");
+    }
+}
+
+/// #502: Next Spelling Error on one line of 100 MB (Markdown and .txt),
+/// one unknown word 1 MB after the line's start and one near its end:
+/// from the start (finds the first), from the first (the next is 99 MB
+/// away: the search's 300 ms limit, then pressed again until found), and
+/// from near the end (run with
+/// `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn next_spelling_error_long_line_times() {
+    let mut text = markdown_line(100 << 20);
+    let first = text[1 << 20..].find(' ').unwrap() + (1 << 20) + 1;
+    text.insert_str(first, "zz'bad ");
+    let near_end = text.len() - 20_000;
+    let last = text[near_end..].find(' ').unwrap() + near_end + 1;
+    text.insert_str(last, "zz'bad ");
+    for name in ["long.md", "long.txt"] {
+        let settings = Settings {
+            word_wrap: false,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file(name, &text, settings);
+        h.shell
+            .set_spell_engine("en_US", Box::new(AllBut("zz'bad")));
+        let next = |h: &mut Harness, from: usize, forward: bool, what: &str| {
+            h.shell
+                .editor_mut()
+                .execute(text3_app::Command::PlaceCaret {
+                    at: from,
+                    extend: false,
+                });
+            let t0 = Instant::now();
+            h.shell.next_spelling_error(&h.ctx, forward);
+            let ms = t0.elapsed().as_secs_f64() * 1e3;
+            let sel = h.shell.editor().selections().primary().range();
+            let found = h.shell.editor().document().rope().slice(sel.clone()) == "zz'bad";
+            println!(
+                "100 MB line {name}, {what}: {ms:.1} ms, {}",
+                if found {
+                    format!("found at {}", sel.start)
+                } else {
+                    "not found".to_owned()
+                }
+            );
+        };
+        next(&mut h, 0, true, "next from the start");
+        next(&mut h, first + 6, true, "next from the first error");
+        // Pressed again until found: each press goes on from where the
+        // last stopped.
+        let t0 = Instant::now();
+        let mut presses = 1;
+        while h.shell.editor().selections().primary().range().len() != 6 && presses < 1000 {
+            h.shell.next_spelling_error(&h.ctx, true);
+            presses += 1;
+        }
+        let sel = h.shell.editor().selections().primary().range();
+        println!(
+            "100 MB line {name}, the error 99 MB on: found at {} after {presses} presses, {:.0} ms more",
+            sel.start,
+            t0.elapsed().as_secs_f64() * 1e3
+        );
+        next(&mut h, last - 3000, true, "next from near the end");
+        next(&mut h, last + 3000, false, "previous from near the end");
     }
 }

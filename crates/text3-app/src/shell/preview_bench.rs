@@ -48,6 +48,8 @@ struct Harness {
     time: f64,
     /// Window width in points.
     width: f32,
+    /// The 0-based line of the document's last heading.
+    last_heading: usize,
     _dir: tempfile::TempDir,
 }
 
@@ -67,17 +69,30 @@ impl Harness {
     /// also builds the accessibility tree each frame, as when a screen
     /// reader is active.
     fn new(bytes: usize) -> Self {
+        Self::with_settings(bytes, Settings::default())
+    }
+
+    /// The same with `settings`.
+    fn with_settings(bytes: usize, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
         let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
-        std::fs::write(&path, markdown(bytes, few)).unwrap();
+        let text = markdown(bytes, few);
+        let last_heading = text
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with('#'))
+            .last()
+            .unwrap()
+            .0;
+        std::fs::write(&path, text).unwrap();
         let shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
             Vec::new(),
             0,
             None,
-            Settings::default(),
+            settings,
             None,
         );
         let ctx = egui::Context::default();
@@ -90,6 +105,7 @@ impl Harness {
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
             width: 1200.0,
+            last_heading,
             _dir: dir,
         };
         h.frame(Vec::new());
@@ -177,6 +193,22 @@ impl Harness {
         self.frame(vec![Event::PointerMoved(p)])
     }
 
+    /// The pointer over the source (the left half of the window): an
+    /// event, so frame pacing does not hold the frame.
+    fn pointer_over_source(&mut self, i: usize) -> Times {
+        self.frame(vec![Event::PointerMoved(egui::pos2(
+            300.0,
+            400.0 + (i % 2) as f32,
+        ))])
+    }
+
+    /// The caret to 0-based `line`, as an outline jump puts it, and the
+    /// frame that scrolls the preview there.
+    fn jump(&mut self, line: usize) -> Times {
+        self.shell.editor_mut().go_to(line, 0);
+        self.pointer_over_source(line)
+    }
+
     /// A wheel step down over the preview.
     fn wheel(&mut self) -> Times {
         self.wheel_by(120.0)
@@ -211,9 +243,11 @@ fn report(name: &str, mut v: Vec<f64>) {
 }
 
 /// Per-frame times (ui + tessellation) of a Markdown tab in Split at
-/// 64 KiB, 256 KiB, 1 MiB and 2 MiB: pointer moves over the preview, wheel scrolls
-/// in it and typing in the source (run with `--release --ignored
-/// --nocapture`).
+/// 64 KiB, 256 KiB, 1 MiB and 2 MiB: opening until the preview is shown,
+/// a jump to the last heading right after it, pointer moves over the
+/// preview, wheel scrolls in it, resizing a third of the way down and at
+/// the end, jumps after a width change and typing in the source (run
+/// with `--release --ignored --nocapture`).
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
 fn preview_frame_times() {
@@ -232,13 +266,35 @@ fn preview_frame_times() {
         }
         let mut h = Harness::new(bytes);
         let sum = |t: Times| t.ui + t.tessellate;
-        // The opening frame (the preview waits) and the first preview.
+        // The opening frame (the preview waits), then frames until the
+        // preview is shown: the slowest of them, and the wall time from
+        // the opening frame's start until it is shown.
+        let t0 = Instant::now();
         let opening = sum(h.frame(Vec::new()));
-        let first = sum(h.frame(Vec::new()));
+        let mut first = 0.0_f64;
+        let mut waited = 0;
+        while !h.preview_current() {
+            assert!(t0.elapsed().as_secs() < 10, "the preview never came");
+            if waited > 0 {
+                std::thread::sleep(std::time::Duration::from_micros(500));
+            }
+            first = first.max(sum(h.pointer_over_source(waited)));
+            waited += 1;
+        }
+        // The frame that draws it.
+        first = first.max(sum(h.pointer_over_source(waited)));
+        let shown = t0.elapsed().as_secs_f64() * 1e3;
+        // Right away, as an outline jump does: the caret to the last
+        // heading, before the blocks above it are measured.
+        let jump = sum(h.jump(h.last_heading));
         let (frames, total) = h.settle();
+        // Back to the top, where the frames below are measured.
+        h.shell.editor_mut().go_to(0, 0);
+        h.settle();
         println!(
-            "{name}: opening frame {opening:.1} ms, first preview {first:.1} ms, \
-             then {frames} frames ({total:.0} ms) until idle"
+            "{name}: opening frame {opening:.1} ms, slowest frame until the preview \
+             is shown {first:.1} ms ({waited} frames, shown after {shown:.1} ms), \
+             jump to the last heading {jump:.1} ms, then {frames} frames ({total:.0} ms) until idle"
         );
         report(
             &format!("{name} pointer move"),
@@ -266,7 +322,40 @@ fn preview_frame_times() {
                 })
                 .collect(),
         );
+        // The same at the end of the document (a window resized with the
+        // view at the end): 20 frames.
         h.width = 1200.0;
+        h.wheel_by(f32::MAX / 4.0);
+        h.settle();
+        report(
+            &format!("{name} resize at the end"),
+            (0..20)
+                .map(|i| {
+                    h.width = 1200.0 - (i % 20) as f32;
+                    sum(h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]))
+                })
+                .collect(),
+        );
+        // A new width, then a jump: the blocks above the target have only
+        // estimates of their height at the new width.
+        report(
+            &format!("{name} jump after a width change"),
+            (0..10)
+                .map(|i| {
+                    h.width = 1100.0 + i as f32;
+                    h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
+                    let to = if i % 2 == 0 {
+                        h.last_heading
+                    } else {
+                        h.last_heading / 2
+                    };
+                    sum(h.jump(to))
+                })
+                .collect(),
+        );
+        h.width = 1200.0;
+        h.settle();
+        h.shell.editor_mut().go_to(0, 0);
         h.settle();
         report(
             &format!("{name} typing"),
@@ -282,6 +371,12 @@ fn preview_frame_times() {
         // frame that shows the new text (#435), and that frame's cost.
         // The frames in between carry a pointer move over the source, so
         // frame pacing does not hold them (it would add up to 8.3 ms).
+        // First the preview catches up with the typing above, so the first
+        // keystroke does not wait for the worker's last parse.
+        while !h.preview_current() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            h.pointer_over_source(0);
+        }
         h.settle();
         let mut until = Vec::new();
         let mut shown = Vec::new();
@@ -353,4 +448,123 @@ fn outline_memory() {
         opened as f64 / 1024.0,
         typed as f64 / 1024.0
     );
+}
+
+/// A frame with only a pointer move over the source (the left half of the
+/// window): an event, so frame pacing does not hold it (its sleep would
+/// be counted as the frame's time).
+fn over_source(h: &mut Harness, i: usize) -> Times {
+    h.frame(vec![Event::PointerMoved(egui::pos2(
+        300.0,
+        400.0 + (i % 2) as f32,
+    ))])
+}
+
+fn ctrl_end() -> Event {
+    Event::Key {
+        key: egui::Key::End,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    }
+}
+
+/// The frames after a far jump in a Markdown tab in Split (#519), at
+/// 1 MiB and 10 MiB, wrapped and unwrapped: Cmd/Ctrl+End from the start
+/// and Go to line back to the middle, ten of each: the jump's frame, the
+/// slowest of the 30 frames after it and all of them. The first Cmd+End
+/// of each case is the first time the view is far down. Then typing at
+/// the end. Every frame carries an event (a pointer move over the
+/// source), so frame pacing does not hold it. Run with `--release
+/// --ignored --nocapture`; `TEXT3_JUMP_BENCH=1` (or `10`) runs one size.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn jump_frame_times() {
+    let only = std::env::var("TEXT3_JUMP_BENCH").unwrap_or_default();
+    for mib in [1usize, 10] {
+        if !only.is_empty() && only != mib.to_string() {
+            continue;
+        }
+        for wrap in [true, false] {
+            let settings = Settings {
+                word_wrap: wrap,
+                ..Settings::default()
+            };
+            let mut h = Harness::with_settings(mib << 20, settings);
+            let id = h.shell.ws.active().id;
+            h.settle();
+            let sum = |t: Times| t.ui + t.tessellate;
+            // The 30 frames after a jump: the slowest, and all of them.
+            let after = |h: &mut Harness, worst: &mut Vec<f64>, all: &mut Vec<f64>| {
+                let mut most = 0.0_f64;
+                for i in 0..30 {
+                    let t = sum(over_source(h, i));
+                    most = most.max(t);
+                    all.push(t);
+                }
+                worst.push(most);
+                h.settle();
+            };
+            let (mut end, mut end_worst, mut end_all) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut go, mut go_worst, mut go_all) = (Vec::new(), Vec::new(), Vec::new());
+            for _ in 0..10 {
+                h.shell
+                    .editor_mut()
+                    .execute(text3_app::Command::PlaceCaret {
+                        at: 0,
+                        extend: false,
+                    });
+                h.shell.active_view(id).reveal();
+                over_source(&mut h, 0);
+                h.settle();
+                end.push(sum(h.frame(vec![ctrl_end()])));
+                after(&mut h, &mut end_worst, &mut end_all);
+                let mid = h.shell.editor().document().rope().len_lines() / 2;
+                h.shell.editor_mut().go_to(mid, 0);
+                h.shell.active_view(id).reveal();
+                go.push(sum(over_source(&mut h, 1)));
+                after(&mut h, &mut go_worst, &mut go_all);
+            }
+            let case = format!("{mib} MiB wrap={wrap}");
+            println!(
+                "{case} first Cmd+End: slowest frame after {:.2} ms",
+                end_worst[0]
+            );
+            report(&format!("{case} Cmd+End frame"), end);
+            report(&format!("{case} Cmd+End slowest frame after"), end_worst);
+            report(&format!("{case} Cmd+End frames after"), end_all);
+            report(&format!("{case} Go to line frame"), go);
+            report(&format!("{case} Go to line slowest frame after"), go_worst);
+            report(&format!("{case} Go to line frames after"), go_all);
+            h.frame(vec![ctrl_end()]);
+            h.settle();
+            report(
+                &format!("{case} typing at the end"),
+                (0..30)
+                    .map(|i| {
+                        let c = char::from(b'a' + (i % 26) as u8);
+                        sum(h.frame(vec![Event::Text(c.to_string())]))
+                    })
+                    .collect(),
+            );
+        }
+    }
+}
+
+/// Cmd/Ctrl+End in a freshly opened 10 MiB Markdown tab in Split, again
+/// and again for 20 s, for a sampling profiler (`sample` on macOS, `perf`
+/// on Linux; build with `--profile profiling`).
+#[test]
+#[ignore = "profiling loop"]
+fn jump_profile_loop() {
+    let end = Instant::now() + std::time::Duration::from_secs(20);
+    while Instant::now() < end {
+        let mut h = Harness::new(10 << 20);
+        h.settle();
+        h.frame(vec![ctrl_end()]);
+        for i in 0..30 {
+            over_source(&mut h, i);
+        }
+    }
 }
