@@ -484,7 +484,8 @@ impl Shell {
                 .is_some_and(|t| t.elapsed() >= QUIT_WAIT);
             if self.print.quit_after || waited_out {
                 self.print.quit_after = false;
-                text3_platform::print::cancel();
+                // The spooler job goes first, synchronously; then the file.
+                text3_platform::print::abort_export();
                 let plan = plan.clone();
                 self.drop_partial(&plan);
                 return false;

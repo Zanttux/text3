@@ -245,6 +245,22 @@ pub fn replace_file(
     }
 }
 
+/// Stops a running export now and removes its spooler job (Windows; a
+/// forced Quit), before its partial file is removed.
+pub fn abort_export() {
+    #[cfg(windows)]
+    win::abort_export();
+}
+
+/// Whether US Letter is this machine's default paper (Windows; tests).
+#[doc(hidden)]
+pub fn default_paper_is_letter() -> bool {
+    #[cfg(windows)]
+    return win::default_paper_is_letter();
+    #[cfg(not(windows))]
+    false
+}
+
 /// Stops a running export (Windows; macOS has its progress panel's Stop).
 /// Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
