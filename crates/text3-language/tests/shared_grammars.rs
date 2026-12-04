@@ -40,6 +40,28 @@ fn grammars_load_in_the_background_once_per_process() {
     let (_, calls) = until_loaded(Lang::Rust, b"struct S;\n");
     assert_eq!(calls, 1);
 
+    // `prepare` compiles a language with the grammars its injections name
+    // (HTML: JavaScript and CSS) in the background; then HTML with a
+    // script and a style is highlighted at the first call.
+    assert!(!text3_language::compiled(Lang::Html));
+    text3_language::prepare(&[Lang::Html]);
+    let start = std::time::Instant::now();
+    while !text3_language::compiled(Lang::Html) {
+        assert!(start.elapsed() < Duration::from_secs(30), "never compiled");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(text3_language::compiled(Lang::JavaScript));
+    assert!(text3_language::compiled(Lang::Css));
+    let html = b"<p>x</p><script>let a = 1;</script><style>p { color: red }</style>\n";
+    let (spans, calls) = until_loaded(Lang::Html, html);
+    assert_eq!(calls, 1);
+    assert_eq!(
+        spans,
+        Highlighter::new()
+            .highlight(Lang::Html, html, None)
+            .unwrap()
+    );
+
     // Markdown injects its inline grammar and the fence's language: each
     // missing one is loaded before the spans come, which are then the
     // same as `highlight`'s.
@@ -57,4 +79,5 @@ fn grammars_load_in_the_background_once_per_process() {
     // Languages without a grammar never wait.
     let (_, calls) = until_loaded(Lang::Sql, b"SELECT 1;\n");
     assert_eq!(calls, 1);
+    assert!(text3_language::compiled(Lang::Sql));
 }

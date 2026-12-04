@@ -27,7 +27,7 @@ use text3_app::workspace::TabId;
 use text3_core::Revision;
 use text3_markdown::Block;
 
-use crate::preview::{Digest, digest, load_languages};
+use crate::preview::{Digest, digest};
 
 /// Documents at least this large are parsed again on the worker after an
 /// edit; smaller ones parse on the UI thread within a millisecond or two,
@@ -228,14 +228,14 @@ fn run(
         let content = if job.outline {
             Content::Outline(text3_markdown::outline(&blocks))
         } else {
-            let digest = digest(&blocks, spoken.load(Ordering::Relaxed));
-            // The code blocks' grammars, so the preview colours them as soon
-            // as it shows them (once per language and process, #573).
-            load_languages(&digest);
             Content::Model {
-                digest: Arc::new(digest),
+                digest: Arc::new(digest(&blocks, spoken.load(Ordering::Relaxed))),
                 blocks: Arc::new(blocks),
             }
+        };
+        let blocks = match &content {
+            Content::Model { blocks, .. } => Some(blocks.clone()),
+            Content::Outline(_) => None,
         };
         let parsed = Parsed {
             tab: job.tab,
@@ -246,6 +246,12 @@ fn run(
             return;
         }
         wake();
+        // Then the code blocks' grammars, compiled on the grammar thread
+        // (once per language and process, #573), so the preview colours
+        // them soon; it draws them in the text colour until then.
+        if let Some(blocks) = blocks {
+            text3_language::prepare(&crate::preview::code_langs(&blocks));
+        }
     }
 }
 
@@ -289,18 +295,27 @@ mod tests {
         assert_eq!(woken.load(Ordering::Relaxed), 2);
     }
 
-    /// A model comes with its code blocks' grammars compiled, here rather
-    /// than on the UI thread, so the preview colours them from its first
-    /// frame (#573).
+    /// A model's code blocks' grammars, and those their injections name
+    /// (HTML: JavaScript and CSS), are compiled on the grammar thread once
+    /// the model is sent, without a highlighter asking (#573). Checked
+    /// through `compiled` only; another test in this binary compiling Zig
+    /// or HTML first would let it pass without the worker, never fail it.
     #[test]
-    fn models_come_with_their_code_grammars_compiled() {
+    fn model_code_grammars_are_compiled_after_the_model() {
         let p = MdParser::start(|| {}).unwrap();
-        let md = "# Code\n\n> - ```zig\n>   const x: u8 = 1;\n>   ```\n";
+        let md = "# Code\n\n> - ```zig\n>   const x: u8 = 1;\n>   ```\n\n```html\n<p>x</p>\n```\n";
         assert!(p.submit(1, Revision(1), md.into(), false));
         wait(&p);
-        let mut h = text3_language::Highlighter::new();
-        let spans = h.highlight_loaded(text3_language::Lang::Zig, b"const x: u8 = 1;\n", || {});
-        assert!(spans.is_some_and(|s| !s.is_empty()), "Zig not compiled");
+        let start = Instant::now();
+        while !(text3_language::compiled(text3_language::Lang::Zig)
+            && text3_language::compiled(text3_language::Lang::Html))
+        {
+            assert!(start.elapsed() < Duration::from_secs(30), "not compiled");
+            thread::sleep(Duration::from_millis(5));
+        }
+        for l in [text3_language::Lang::JavaScript, text3_language::Lang::Css] {
+            assert!(text3_language::compiled(l), "{l:?} not compiled");
+        }
     }
 
     /// While accessibility is on, models come with their blocks' screen

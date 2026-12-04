@@ -491,19 +491,34 @@ are noise (single runs overlap).
 ## Markdown preview: syntax grammars off the UI thread (2026-12-04, #573)
 The frame a preview model arrived in cost 17–18 ms in a fresh process at
 any size: about 10 ms was compiling the first code block's grammar
-(`Highlighter::new` and a first Rust highlight, 8.7–10.3 ms; every
-highlighter compiled its own copy), the rest the 3 ms measuring budget
-spent twice (egui runs that frame's pass twice) and the view. Now the
-grammars are compiled once per process and shared; the preview uses only
-compiled ones and has missing ones compiled on a background thread
-(drawing the block in the text colour, same size, until then); the
-Markdown worker compiles a model's code grammars before sending it; the
-measuring budget is per frame.
+(`Highlighter::new` and a first Rust highlight, 8.7–10.3 ms; JavaScript,
+PHP or C# take 50–60 ms; every highlighter compiled its own copy), the
+rest the 3 ms measuring budget spent twice (egui runs that frame's pass
+twice) and the view. Now the grammars are compiled once per process on
+one grammar thread and shared; the preview uses only compiled ones and
+queues missing ones first in line, drawing the block in the text colour,
+same size, until then; the Markdown worker sends a model first and then
+queues its code blocks' languages (with the grammars their injections
+name); the measuring budget is per frame.
+
+A document with several languages (`preview_languages`, new: 100 KiB of
+sections with JavaScript, TypeScript, Python, Bash and C# blocks in
+turn, fresh process each run, 5 alternating runs, load average 15–35):
+
+| | main | branch |
+|---|---|---|
+| Slowest frame until the preview is shown | 55.7–61.7 ms | 4.9–5.0 ms |
+| Opening until the preview is shown (wall) | 80.1–85.0 ms | 28.0–30.4 ms |
+| Opening until every grammar is compiled (wall) | (in the frame above) | 53.3–55.4 ms, frames meanwhile ≤ 3.5 ms |
+
+On main the five grammars were compiled in the frame that drew the
+preview; on the branch the preview is shown in plain colours after
+30 ms and is fully coloured after 54 ms, still before main showed it.
 
 Headless `preview_frame_times`, Apple M5, release, main = 776d473,
 alternating runs, load average 5 to 9:
 
-Fresh process, 2 MiB only (`TEXT3_PREVIEW_BENCH="2 MiB"`, 5 runs each):
+Fresh process, 2 MiB only (`TEXT3_PREVIEW_BENCH="2 MiB"`, 5 runs each on the first version, which compiled the grammars on the Markdown worker before sending; 3 more runs on the final one: main 16.4–27.4, branch 4.6–6.7 ms):
 
 | | main | branch |
 |---|---|---|

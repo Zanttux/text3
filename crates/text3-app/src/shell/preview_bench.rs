@@ -74,10 +74,14 @@ impl Harness {
 
     /// The same with `settings`.
     fn with_settings(bytes: usize, settings: Settings) -> Self {
+        let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
+        Self::with_text(markdown(bytes, few), settings)
+    }
+
+    /// The same with `text` as the document.
+    fn with_text(text: String, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
-        let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
-        let text = markdown(bytes, few);
         let last_heading = text
             .lines()
             .enumerate()
@@ -402,6 +406,93 @@ fn preview_frame_times() {
         );
         report(&format!("{name} frame that shows it"), shown);
     }
+}
+
+/// Generated Markdown of `size` bytes whose sections hold code blocks in
+/// JavaScript, TypeScript, Python, Bash and C# in turn (#573).
+fn markdown_with_languages(size: usize) -> String {
+    let langs = [
+        (
+            "javascript",
+            "function f{n}(a) {{ return a.map(x => x * {n}); }}",
+        ),
+        (
+            "typescript",
+            "export function f{n}(a: number[]): number {{ return a.length + {n}; }}",
+        ),
+        ("python", "def f{n}(a):\n    return [x * {n} for x in a]"),
+        ("bash", "for f in *.txt; do echo \"$f {n}\"; done"),
+        (
+            "csharp",
+            "public static int F{n}(int[] a) {{ return a.Length + {n}; }}",
+        ),
+    ];
+    let mut text = String::from("# Languages\n\n");
+    let mut n = 0;
+    while text.len() < size {
+        let (lang, code) = langs[n % langs.len()];
+        let code = code
+            .replace("{n}", &n.to_string())
+            .replace("{{", "{")
+            .replace("}}", "}");
+        text.push_str(&format!(
+            "## Section {n}\n\nSome *text* and `code`.\n\n```{lang}\n{code}\n```\n\n"
+        ));
+        n += 1;
+    }
+    text.truncate(size);
+    text
+}
+
+/// Opening a 100 KiB Markdown file with code blocks in five languages, in
+/// a fresh process (no grammar compiled yet): the slowest frame until the
+/// preview is shown, the wall time until it is shown and until every
+/// language's grammar is compiled (#573). One run per process: run with
+/// `--release --ignored --nocapture --exact shell::preview_bench::preview_languages`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn preview_languages() {
+    let mut h = Harness::with_text(markdown_with_languages(100 << 10), Settings::default());
+    let sum = |t: Times| t.ui + t.tessellate;
+    let t0 = Instant::now();
+    let opening = sum(h.frame(Vec::new()));
+    let mut slowest = 0.0_f64;
+    let mut i = 0;
+    while !h.preview_current() {
+        assert!(t0.elapsed().as_secs() < 10, "the preview never came");
+        if i > 0 {
+            std::thread::sleep(std::time::Duration::from_micros(500));
+        }
+        slowest = slowest.max(sum(h.pointer_over_source(i)));
+        i += 1;
+    }
+    slowest = slowest.max(sum(h.pointer_over_source(i)));
+    let shown = t0.elapsed().as_secs_f64() * 1e3;
+    // COLOURED-BEGIN (not on builds before #573)
+    use text3_language::Lang;
+    let langs = [
+        Lang::JavaScript,
+        Lang::TypeScript,
+        Lang::Python,
+        Lang::Bash,
+        Lang::CSharp,
+    ];
+    let mut after = 0.0_f64;
+    while !langs.iter().all(|&l| text3_language::compiled(l)) {
+        assert!(t0.elapsed().as_secs() < 10, "never compiled");
+        std::thread::sleep(std::time::Duration::from_micros(500));
+        i += 1;
+        after = after.max(sum(h.pointer_over_source(i)));
+    }
+    let coloured = t0.elapsed().as_secs_f64() * 1e3;
+    println!(
+        "100 KiB, 5 languages: all grammars compiled after {coloured:.1} ms (slowest frame meanwhile {after:.1} ms)"
+    );
+    // COLOURED-END
+    println!(
+        "100 KiB, 5 languages: opening frame {opening:.1} ms, slowest frame until the preview \
+         is shown {slowest:.1} ms, shown after {shown:.1} ms"
+    );
 }
 
 /// Resident memory of this process in KiB (`ps`).

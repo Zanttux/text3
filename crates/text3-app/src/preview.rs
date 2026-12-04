@@ -207,8 +207,6 @@ pub struct Digest {
     links: Vec<usize>,
     /// The blocks' screen reader text, when asked for.
     spoken: Option<Arc<Spoken>>,
-    /// The languages of the code blocks that get syntax colours.
-    langs: Vec<text3_language::Lang>,
 }
 
 impl Digest {
@@ -238,13 +236,12 @@ pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
         links: (0..blocks.len())
             .filter(|&i| any_block(&blocks[i], &has_link))
             .collect(),
-        langs: code_langs(blocks),
     }
 }
 
 /// The languages of the code blocks in `blocks` that get syntax colours,
-/// each once.
-fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
+/// each once, in the order they first appear.
+pub fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
     let langs = std::cell::RefCell::new(Vec::new());
     for b in blocks {
         any_block(b, &|b| {
@@ -259,15 +256,6 @@ fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
         });
     }
     langs.into_inner()
-}
-
-/// Compile the grammars of `digest`'s code blocks if no thread has, so
-/// the preview colours them from its first frame (#573). Takes about
-/// 10 ms per language, once per process: for a worker thread, not the UI.
-pub fn load_languages(digest: &Digest) {
-    for &l in &digest.langs {
-        text3_language::load(l);
-    }
 }
 
 impl Layout {
@@ -1549,7 +1537,7 @@ thread_local! {
 }
 
 /// `code`'s syntax colours, once its language's grammar is compiled: that
-/// takes about 10 ms, so it is done on a background thread (#573), and
+/// takes 10 to 60 ms, so it is done on the grammar thread (#573), and
 /// `ctx` repaints once it is. Until then the block is drawn in the text
 /// colour, the same size.
 fn spans_for(
