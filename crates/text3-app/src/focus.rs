@@ -108,9 +108,8 @@ pub fn tab_strip_stops(
 
 /// The status bar's keyboard stops, left to right, from its buttons in
 /// the order they are created (right to left: encoding, indentation, line
-/// endings, language, the character count, then Ln/Col). Absent ones (no
-/// indentation detected, the count hidden in Settings or a log open) are
-/// `None`.
+/// endings, language, the character count, then Ln/Col). Absent ones
+/// (the count hidden in Settings) are `None`.
 pub fn status_bar_stops(
     right_to_left: impl IntoIterator<Item = Option<egui::Id>>,
 ) -> Vec<egui::Id> {
@@ -480,9 +479,9 @@ mod tests {
         assert_eq!(stops.first(), Some(&id(5)));
         assert_eq!(stop_step(stops.len(), 0, true), Some(1));
         assert_eq!(stop_step(stops.len(), 4, true), None);
-        // Hidden count and no detected indentation: the language first.
-        let some = status_bar_stops([Some(id(1)), None, Some(id(3)), Some(id(4)), None]);
-        assert_eq!(some, [id(4), id(3), id(1)]);
+        // Hidden count: the language first.
+        let some = status_bar_stops([Some(id(1)), Some(id(2)), Some(id(3)), Some(id(4)), None]);
+        assert_eq!(some, [id(4), id(3), id(2), id(1)]);
     }
 
     #[test]

@@ -24,6 +24,10 @@ Workloads (full set; --quick is the smaller CI set):
                          limit): word completion's list opens and narrows
                          as in real use (#465); its index is built before
                          typing starts
+  type-4mb-rs-highlighted  the same, but typing starts only once syntax
+                         highlighting has finished (the syntax tree is
+                         built, as after a pause in typing; #600).
+                         Informational: no budget, reported only
   pagedown-10mb          one Page Down per frame through 10 MB, 200 times
                          (--quick: 50)
 
@@ -70,6 +74,11 @@ RUST_GENERATOR = "r1"
 # the suggestion list opens after three letters and narrows (#465).
 RUST_TEXT = "request_handler.process(value_42, timeout_17)?;\n    let config = "
 
+# type-4mb-rs-highlighted (#600): on main every keystroke of type-4mb-rs
+# cancels the first full parse, so it measures a file without a syntax
+# tree; this variant waits for the tree, which a user who pauses gets.
+HIGHLIGHTED = {"TEXT": RUST_TEXT, "HIGHLIGHTED": "1"}
+
 FIND_WORD = "timeout"
 FIND_REGEX = r"time\w*out after \d+ ms"
 LOG_QUERY = "ERROR"
@@ -86,6 +95,7 @@ def workloads(quick):
             "find-50mb": ("find", 50 * MIB, {"QUERY": FIND_WORD, "REGEX": FIND_REGEX}),
             "type-50mb": ("type", 50 * MIB, {"STEPS": "100"}),
             "type-4mb-rs": ("type", 4 * MIB, {"STEPS": "100", "TEXT": RUST_TEXT}),
+            "type-4mb-rs-highlighted": ("type", 4 * MIB, HIGHLIGHTED | {"STEPS": "100"}),
             "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "100"}),
             "pagedown-10mb": ("pagedown", 10 * MIB, {"STEPS": "50"}),
         }
@@ -98,6 +108,8 @@ def workloads(quick):
         "type-50mb": ("type", 50 * MIB, {"STEPS": "200"}),
         # Under the 8 MB highlighting limit, with word completion (#465).
         "type-4mb-rs": ("type", 4 * MIB, {"STEPS": "200", "TEXT": RUST_TEXT}),
+        # The same with the syntax tree built first (#600, no budget).
+        "type-4mb-rs-highlighted": ("type", 4 * MIB, HIGHLIGHTED | {"STEPS": "200"}),
         "scroll-50mb": ("scroll", 50 * MIB, {"STEPS": "200"}),
         # Smaller sizes, for word wrap (--setting word_wrap=true).
         "type-1mb": ("type", 1 * MIB, {"STEPS": "200"}),
@@ -408,16 +420,35 @@ def check_workload(name, summary, limits, runs=None, quiet=False, env=None):
     return over, hard, near
 
 
+# Reported for a workload without limits (type-4mb-rs-highlighted, #600).
+INFO_METRICS = ("peak_rss_mib", "highlighted_ms", "ui_ms_p95", "frame_ms_p95")
+
+
 def check(results, budgets):
-    """Compare each workload's median against bench/budgets.json."""
+    """Compare each workload's median against bench/budgets.json. A
+    workload without limits there is informational: its medians are
+    printed and never fail, but a run that measured nothing (no input
+    reached the editor, the word list never open) still fails, so the
+    printed numbers can be trusted."""
     failed = []
-    for name, limits in limits_table(budgets).items():
+    table = limits_table(budgets)
+    for name, limits in table.items():
         w = results["workloads"].get(name)
         if not w:
             continue
         over, hard, _ = check_workload(name, w["summary"], limits, len(w["runs"]),
                                        env=w.get("env"))
         failed += hard + over
+    for name, w in results["workloads"].items():
+        if name in table:
+            continue
+        _, hard, _ = check_workload(name, w["summary"], {}, len(w["runs"]),
+                                    env=w.get("env"))
+        failed += hard
+        for key in INFO_METRICS:
+            got = w["summary"].get(key)
+            if isinstance(got, dict):
+                print(f"  info {name:23} {key:24} {got['median']:10.1f}  (no budget)")
     return failed
 
 
@@ -462,8 +493,9 @@ def warmup_workload(chosen):
 
 
 def dataset_for(name, data, size):
-    """The input file of a workload: generated Rust for "-rs" names."""
-    return (rust_dataset if name.endswith("-rs") else dataset)(data, size)
+    """The input file of a workload: generated Rust for names with "-rs"
+    (type-4mb-rs, type-4mb-rs-highlighted: the same file)."""
+    return (rust_dataset if "rs" in name.split("-") else dataset)(data, size)
 
 
 def run_workload(name, count, label, launch):

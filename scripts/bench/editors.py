@@ -981,6 +981,9 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         if kind == "open":
             time.sleep(1)
             out.update(be.memory(run))
+            marks = start_marks(profile / PROBE)
+            if marks:
+                out["marks_ms"] = marks
             return out, profile
         be.find(run, name)
         rect = be.prepare(win)

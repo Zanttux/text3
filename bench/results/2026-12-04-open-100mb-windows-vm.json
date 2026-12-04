@@ -1,0 +1,777 @@
+{
+ "kind": "editors-before-after",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "#312 before/after: \"Text³\" is main 501b6a0, \"Text³ candidate\" the #312 branch; Windows 11 ARM64 VM, glow on GLOn12/WARP. Not an editor comparison for docs/PERFORMANCE.md (kind differs on purpose).",
+ "commit": null,
+ "date": "2026-12-04",
+ "platform": "windows",
+ "os": "Windows-11-10.0.26300-SP0",
+ "machine": "ARM64",
+ "cpus": 4,
+ "screen": "1920x1080",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.4",
+   "size_mib": 39.2,
+   "size_note": "executable"
+  },
+  {
+   "app": "Text³ candidate",
+   "version": "0.2.4",
+   "size_mib": 39.2,
+   "size_note": "binary"
+  },
+  {
+   "app": "Notepad++",
+   "version": "8.9.9.1",
+   "size_mib": 27.4,
+   "size_note": "portable folder"
+  }
+ ],
+ "skipped": [
+  "Sublime Text"
+ ],
+ "workloads": {
+  "open-100mb": {
+   "Text³": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 326.5,
+     "window_ms_p95": 346.907833001751,
+     "ready_ms_median": 584.6,
+     "ready_ms_p95": 696.7327910024324,
+     "ws_mib_median": 218.0,
+     "private_mib_median": 185.0,
+     "marks_ms_median": {
+      "settings": 1.8,
+      "files": 189.4,
+      "window": 249.6,
+      "app": 251.3,
+      "first_ui": 266.5,
+      "first_frame": 297.6,
+      "text_frame": 297.6
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 346.907833001751,
+      "ready_ms": 696.7327910024324,
+      "ws_mib": 219.8,
+      "private_mib": 184.1,
+      "marks_ms": {
+       "settings": 0.743,
+       "files": 218.924,
+       "window": 283.095,
+       "app": 285.166,
+       "first_ui": 301.242,
+       "first_frame": 331.998,
+       "text_frame": 331.998
+      }
+     },
+     {
+      "window_ms": 332.71454100031406,
+      "ready_ms": 619.9139160016784,
+      "ws_mib": 221.0,
+      "private_mib": 185.6,
+      "marks_ms": {
+       "settings": 2.112,
+       "files": 186.29,
+       "window": 248.758,
+       "app": 250.558,
+       "first_ui": 266.507,
+       "first_frame": 296.408,
+       "text_frame": 296.408
+      }
+     },
+     {
+      "window_ms": 331.8455830012681,
+      "ready_ms": 533.8783330007573,
+      "ws_mib": 220.1,
+      "private_mib": 184.4,
+      "marks_ms": {
+       "settings": 1.604,
+       "files": 189.425,
+       "window": 249.605,
+       "app": 251.343,
+       "first_ui": 266.37,
+       "first_frame": 297.551,
+       "text_frame": 297.551
+      }
+     },
+     {
+      "window_ms": 316.73058299929835,
+      "ready_ms": 576.4207920001354,
+      "ws_mib": 218.0,
+      "private_mib": 185.2,
+      "marks_ms": {
+       "settings": 0.71,
+       "files": 201.995,
+       "window": 260.237,
+       "app": 262.063,
+       "first_ui": 277.576,
+       "first_frame": 302.659,
+       "text_frame": 302.659
+      }
+     },
+     {
+      "window_ms": 331.27858400257537,
+      "ready_ms": 584.6319590054918,
+      "ws_mib": 217.8,
+      "private_mib": 185.3,
+      "marks_ms": {
+       "settings": 1.797,
+       "files": 193.241,
+       "window": 252.375,
+       "app": 256.613,
+       "first_ui": 272.03,
+       "first_frame": 297.696,
+       "text_frame": 297.696
+      }
+     },
+     {
+      "window_ms": 312.01179200434126,
+      "ready_ms": 557.6199580027605,
+      "ws_mib": 218.2,
+      "private_mib": 185.4,
+      "marks_ms": {
+       "settings": 1.818,
+       "files": 180.671,
+       "window": 238.037,
+       "app": 239.625,
+       "first_ui": 255.033,
+       "first_frame": 280.921,
+       "text_frame": 280.921
+      }
+     },
+     {
+      "window_ms": 316.5987079992192,
+      "ready_ms": 605.9039160027169,
+      "ws_mib": 217.7,
+      "private_mib": 184.3,
+      "marks_ms": {
+       "settings": 2.664,
+       "files": 183.118,
+       "window": 242.487,
+       "app": 247.028,
+       "first_ui": 261.979,
+       "first_frame": 285.241,
+       "text_frame": 285.241
+      }
+     },
+     {
+      "window_ms": 298.05054199823644,
+      "ready_ms": 518.9702919960837,
+      "ws_mib": 217.8,
+      "private_mib": 184.3,
+      "marks_ms": {
+       "settings": 1.123,
+       "files": 173.968,
+       "window": 234.019,
+       "app": 235.764,
+       "first_ui": 250.81,
+       "first_frame": 276.189,
+       "text_frame": 276.189
+      }
+     },
+     {
+      "window_ms": 326.4758340010303,
+      "ready_ms": 587.4564170007943,
+      "ws_mib": 217.9,
+      "private_mib": 185.0,
+      "marks_ms": {
+       "settings": 2.382,
+       "files": 194.223,
+       "window": 256.461,
+       "app": 258.105,
+       "first_ui": 275.336,
+       "first_frame": 301.425,
+       "text_frame": 301.425
+      }
+     }
+    ]
+   },
+   "Text³ candidate": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 195.4,
+     "window_ms_p95": 208.86400000017602,
+     "ready_ms_median": 442.7,
+     "ready_ms_p95": 484.0590419989894,
+     "ws_mib_median": 219.9,
+     "private_mib_median": 185.2,
+     "marks_ms_median": {
+      "settings": 2.1,
+      "files": 4.7,
+      "window": 90.5,
+      "app": 127.7,
+      "first_ui": 144.4,
+      "first_frame": 170.3,
+      "text_frame": 170.3
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 190.86083300499013,
+      "ready_ms": 437.88833299913676,
+      "ws_mib": 222.2,
+      "private_mib": 185.3,
+      "marks_ms": {
+       "settings": 1.201,
+       "files": 3.068,
+       "window": 84.974,
+       "app": 113.009,
+       "first_ui": 128.789,
+       "first_frame": 162.032,
+       "text_frame": 162.032
+      }
+     },
+     {
+      "window_ms": 201.3163750016247,
+      "ready_ms": 442.72016700415406,
+      "ws_mib": 222.5,
+      "private_mib": 185.6,
+      "marks_ms": {
+       "settings": 2.569,
+       "files": 5.806,
+       "window": 101.478,
+       "app": 130.196,
+       "first_ui": 146.221,
+       "first_frame": 176.414,
+       "text_frame": 176.414
+      }
+     },
+     {
+      "window_ms": 194.15237499924842,
+      "ready_ms": 427.10320899641374,
+      "ws_mib": 221.4,
+      "private_mib": 184.5,
+      "marks_ms": {
+       "settings": 1.641,
+       "files": 4.503,
+       "window": 91.882,
+       "app": 129.444,
+       "first_ui": 144.396,
+       "first_frame": 174.287,
+       "text_frame": 174.287
+      }
+     },
+     {
+      "window_ms": 187.1620840029209,
+      "ready_ms": 435.91791699873284,
+      "ws_mib": 218.8,
+      "private_mib": 184.4,
+      "marks_ms": {
+       "settings": 2.429,
+       "files": 4.98,
+       "window": 89.431,
+       "app": 122.881,
+       "first_ui": 137.856,
+       "first_frame": 161.539,
+       "text_frame": 161.539
+      }
+     },
+     {
+      "window_ms": 192.81320799927926,
+      "ready_ms": 400.22591700108023,
+      "ws_mib": 220.0,
+      "private_mib": 185.6,
+      "marks_ms": {
+       "settings": 2.065,
+       "files": 4.971,
+       "window": 85.283,
+       "app": 123.527,
+       "first_ui": 139.077,
+       "first_frame": 160.547,
+       "text_frame": 160.547
+      }
+     },
+     {
+      "window_ms": 195.4039170013857,
+      "ready_ms": 444.89145900297444,
+      "ws_mib": 219.6,
+      "private_mib": 185.2,
+      "marks_ms": {
+       "settings": 2.055,
+       "files": 4.52,
+       "window": 85.383,
+       "app": 122.102,
+       "first_ui": 137.139,
+       "first_frame": 162.974,
+       "text_frame": 162.974
+      }
+     },
+     {
+      "window_ms": 208.86400000017602,
+      "ready_ms": 466.47412500169594,
+      "ws_mib": 218.7,
+      "private_mib": 184.3,
+      "marks_ms": {
+       "settings": 1.999,
+       "files": 4.725,
+       "window": 90.54,
+       "app": 130.288,
+       "first_ui": 146.103,
+       "first_frame": 174.11,
+       "text_frame": 174.11
+      }
+     },
+     {
+      "window_ms": 203.6322089988971,
+      "ready_ms": 484.0590419989894,
+      "ws_mib": 219.9,
+      "private_mib": 185.5,
+      "marks_ms": {
+       "settings": 1.802,
+       "files": 4.486,
+       "window": 97.156,
+       "app": 127.722,
+       "first_ui": 145.23,
+       "first_frame": 170.332,
+       "text_frame": 170.332
+      }
+     },
+     {
+      "window_ms": 207.40920899697812,
+      "ready_ms": 447.03891699464293,
+      "ws_mib": 219.0,
+      "private_mib": 184.4,
+      "marks_ms": {
+       "settings": 2.973,
+       "files": 6.121,
+       "window": 113.141,
+       "app": 127.767,
+       "first_ui": 146.38,
+       "first_frame": 174.602,
+       "text_frame": 174.602
+      }
+     }
+    ]
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 335.3,
+     "window_ms_p95": 385.2527499984717,
+     "ready_ms_median": 434.7,
+     "ready_ms_p95": 485.558915999718,
+     "ws_mib_median": 263.9,
+     "private_mib_median": 232.4
+    },
+    "raw": [
+     {
+      "window_ms": 385.2527499984717,
+      "ready_ms": 485.558915999718,
+      "ws_mib": 266.2,
+      "private_mib": 232.6
+     },
+     {
+      "window_ms": 355.6060420014546,
+      "ready_ms": 456.3700840008096,
+      "ws_mib": 266.3,
+      "private_mib": 232.6
+     },
+     {
+      "window_ms": 332.96654199511977,
+      "ready_ms": 332.9700419999426,
+      "ws_mib": 263.9,
+      "private_mib": 232.5
+     },
+     {
+      "window_ms": 325.2602080028737,
+      "ready_ms": 325.26354100264143,
+      "ws_mib": 263.9,
+      "private_mib": 232.4
+     },
+     {
+      "window_ms": 334.29337500274414,
+      "ready_ms": 434.7095420016558,
+      "ws_mib": 263.8,
+      "private_mib": 232.2
+     },
+     {
+      "window_ms": 335.2750829944853,
+      "ready_ms": 335.2767499964102,
+      "ws_mib": 263.9,
+      "private_mib": 232.4
+     },
+     {
+      "window_ms": 345.58554099930916,
+      "ready_ms": 448.24208300269675,
+      "ws_mib": 263.9,
+      "private_mib": 232.4
+     },
+     {
+      "window_ms": 336.7540420003934,
+      "ready_ms": 336.75599999696715,
+      "ws_mib": 263.9,
+      "private_mib": 232.5
+     },
+     {
+      "window_ms": 335.2795840037288,
+      "ready_ms": 438.26183400233276,
+      "ws_mib": 263.8,
+      "private_mib": 232.4
+     }
+    ]
+   }
+  },
+  "start": {
+   "Text³": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 146.6,
+     "window_ms_p95": 226.01262500393204,
+     "ws_mib_median": 79.7,
+     "private_mib_median": 34.5,
+     "marks_ms_median": {
+      "settings": 1.6,
+      "files": 6.2,
+      "window": 82.8,
+      "app": 84.9,
+      "first_ui": 92.9,
+      "first_frame": 115.6,
+      "text_frame": 115.6
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 146.59733299777145,
+      "ws_mib": 79.9,
+      "private_mib": 35.2,
+      "marks_ms": {
+       "settings": 1.553,
+       "files": 5.53,
+       "window": 82.819,
+       "app": 84.856,
+       "first_ui": 92.905,
+       "first_frame": 118.964,
+       "text_frame": 118.964
+      }
+     },
+     {
+      "window_ms": 138.9272499945946,
+      "ws_mib": 79.6,
+      "private_mib": 34.3,
+      "marks_ms": {
+       "settings": 1.578,
+       "files": 9.503,
+       "window": 80.038,
+       "app": 81.404,
+       "first_ui": 88.608,
+       "first_frame": 113.214,
+       "text_frame": 113.214
+      }
+     },
+     {
+      "window_ms": 143.7074159985059,
+      "ws_mib": 79.7,
+      "private_mib": 34.5,
+      "marks_ms": {
+       "settings": 1.445,
+       "files": 5.564,
+       "window": 77.83,
+       "app": 82.578,
+       "first_ui": 89.835,
+       "first_frame": 113.236,
+       "text_frame": 113.236
+      }
+     },
+     {
+      "window_ms": 154.30175000074087,
+      "ws_mib": 79.4,
+      "private_mib": 33.4,
+      "marks_ms": {
+       "settings": 1.442,
+       "files": 6.839,
+       "window": 83.133,
+       "app": 84.917,
+       "first_ui": 97.937,
+       "first_frame": 121.915,
+       "text_frame": 121.915
+      }
+     },
+     {
+      "window_ms": 144.68266699986998,
+      "ws_mib": 79.9,
+      "private_mib": 35.3,
+      "marks_ms": {
+       "settings": 1.663,
+       "files": 6.225,
+       "window": 80.058,
+       "app": 81.749,
+       "first_ui": 88.818,
+       "first_frame": 113.082,
+       "text_frame": 113.082
+      }
+     },
+     {
+      "window_ms": 226.01262500393204,
+      "ws_mib": 79.7,
+      "private_mib": 34.5,
+      "marks_ms": {
+       "settings": 2.29,
+       "files": 7.812,
+       "window": 130.555,
+       "app": 134.19,
+       "first_ui": 155.389,
+       "first_frame": 210.781,
+       "text_frame": 210.781
+      }
+     },
+     {
+      "window_ms": 164.27787500288105,
+      "ws_mib": 79.7,
+      "private_mib": 34.4,
+      "marks_ms": {
+       "settings": 1.106,
+       "files": 4.12,
+       "window": 87.667,
+       "app": 89.748,
+       "first_ui": 101.282,
+       "first_frame": 134.447,
+       "text_frame": 134.447
+      }
+     },
+     {
+      "window_ms": 151.6550830056076,
+      "ws_mib": 79.7,
+      "private_mib": 34.4,
+      "marks_ms": {
+       "settings": 1.965,
+       "files": 6.34,
+       "window": 83.708,
+       "app": 85.443,
+       "first_ui": 93.117,
+       "first_frame": 115.554,
+       "text_frame": 115.554
+      }
+     },
+     {
+      "window_ms": 113.79295799997635,
+      "ws_mib": 79.9,
+      "private_mib": 35.3,
+      "marks_ms": {
+       "settings": 0.662,
+       "files": 2.644,
+       "window": 68.835,
+       "app": 73.216,
+       "first_ui": 80.653,
+       "first_frame": 105.709,
+       "text_frame": 105.709
+      }
+     }
+    ]
+   },
+   "Text³ candidate": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 145.8,
+     "window_ms_p95": 280.72129099746235,
+     "ws_mib_median": 79.8,
+     "private_mib_median": 34.6,
+     "marks_ms_median": {
+      "settings": 2.0,
+      "files": 4.9,
+      "window": 81.2,
+      "app": 82.6,
+      "first_ui": 89.9,
+      "first_frame": 113.8,
+      "text_frame": 113.8
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 151.9866250018822,
+      "ws_mib": 79.9,
+      "private_mib": 34.6,
+      "marks_ms": {
+       "settings": 2.472,
+       "files": 5.179,
+       "window": 83.624,
+       "app": 85.526,
+       "first_ui": 93.939,
+       "first_frame": 121.664,
+       "text_frame": 121.664
+      }
+     },
+     {
+      "window_ms": 150.2991250017658,
+      "ws_mib": 79.6,
+      "private_mib": 34.2,
+      "marks_ms": {
+       "settings": 2.05,
+       "files": 4.588,
+       "window": 86.099,
+       "app": 87.808,
+       "first_ui": 95.328,
+       "first_frame": 120.526,
+       "text_frame": 120.526
+      }
+     },
+     {
+      "window_ms": 145.75470799900359,
+      "ws_mib": 79.3,
+      "private_mib": 33.7,
+      "marks_ms": {
+       "settings": 2.033,
+       "files": 4.941,
+       "window": 80.409,
+       "app": 82.286,
+       "first_ui": 89.861,
+       "first_frame": 113.303,
+       "text_frame": 113.303
+      }
+     },
+     {
+      "window_ms": 144.92891700501787,
+      "ws_mib": 80.0,
+      "private_mib": 35.5,
+      "marks_ms": {
+       "settings": 2.084,
+       "files": 4.65,
+       "window": 77.111,
+       "app": 79.85,
+       "first_ui": 87.068,
+       "first_frame": 110.075,
+       "text_frame": 110.075
+      }
+     },
+     {
+      "window_ms": 145.74241700029233,
+      "ws_mib": 79.1,
+      "private_mib": 33.5,
+      "marks_ms": {
+       "settings": 1.903,
+       "files": 4.869,
+       "window": 81.161,
+       "app": 82.633,
+       "first_ui": 89.734,
+       "first_frame": 113.798,
+       "text_frame": 113.798
+      }
+     },
+     {
+      "window_ms": 280.72129099746235,
+      "ws_mib": 79.8,
+      "private_mib": 34.7,
+      "marks_ms": {
+       "settings": 1.425,
+       "files": 5.14,
+       "window": 161.617,
+       "app": 164.889,
+       "first_ui": 190.745,
+       "first_frame": 260.399,
+       "text_frame": 260.399
+      }
+     },
+     {
+      "window_ms": 157.80183400056558,
+      "ws_mib": 79.8,
+      "private_mib": 33.8,
+      "marks_ms": {
+       "settings": 2.2,
+       "files": 4.993,
+       "window": 83.041,
+       "app": 85.099,
+       "first_ui": 93.465,
+       "first_frame": 119.446,
+       "text_frame": 119.446
+      }
+     },
+     {
+      "window_ms": 143.77345799584873,
+      "ws_mib": 80.1,
+      "private_mib": 35.5,
+      "marks_ms": {
+       "settings": 1.984,
+       "files": 4.222,
+       "window": 80.328,
+       "app": 82.024,
+       "first_ui": 89.658,
+       "first_frame": 112.682,
+       "text_frame": 112.682
+      }
+     },
+     {
+      "window_ms": 119.62104099802673,
+      "ws_mib": 79.9,
+      "private_mib": 35.3,
+      "marks_ms": {
+       "settings": 0.805,
+       "files": 2.133,
+       "window": 64.03,
+       "app": 65.715,
+       "first_ui": 73.169,
+       "first_frame": 99.922,
+       "text_frame": 99.922
+      }
+     }
+    ]
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 9,
+     "failed": 0,
+     "window_ms_median": 206.3,
+     "window_ms_p95": 433.0782079996425,
+     "ws_mib_median": 48.9,
+     "private_mib_median": 15.8
+    },
+    "raw": [
+     {
+      "window_ms": 206.3152920018183,
+      "ws_mib": 49.0,
+      "private_mib": 15.8
+     },
+     {
+      "window_ms": 198.53812500514323,
+      "ws_mib": 48.9,
+      "private_mib": 15.7
+     },
+     {
+      "window_ms": 192.05016599880764,
+      "ws_mib": 48.9,
+      "private_mib": 15.7
+     },
+     {
+      "window_ms": 198.17670799966436,
+      "ws_mib": 49.0,
+      "private_mib": 15.8
+     },
+     {
+      "window_ms": 433.0782079996425,
+      "ws_mib": 48.9,
+      "private_mib": 15.7
+     },
+     {
+      "window_ms": 418.11033300473355,
+      "ws_mib": 48.9,
+      "private_mib": 15.7
+     },
+     {
+      "window_ms": 213.1740830009221,
+      "ws_mib": 48.9,
+      "private_mib": 15.8
+     },
+     {
+      "window_ms": 237.4189580004895,
+      "ws_mib": 48.9,
+      "private_mib": 15.8
+     },
+     {
+      "window_ms": 185.57475000125123,
+      "ws_mib": 48.9,
+      "private_mib": 15.8
+     }
+    ]
+   }
+  }
+ }
+}
