@@ -8927,6 +8927,10 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        #[cfg(windows)]
+        if self.print.window.is_none() {
+            self.print.window = print::native_window(frame);
+        }
         if self.printing() {
             self.poll_print(&ctx);
         }
