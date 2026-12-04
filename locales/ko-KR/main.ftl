@@ -772,3 +772,13 @@ theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
 theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
+
+file-print = 프린트…
+print-line-numbers = 줄 번호
+print-syntax-colors = 구문 색상
+print-header-footer = 머리글 및 바닥글
+print-page-of = { $page }/{ $pages } 페이지
+print-preparing = { $name } 프린트 준비 중…
+print-failed = { $name }을(를) 프린트하지 못했습니다. 텍스트는 변경되지 않았습니다.
+goto-anything-moved = 이 단축키는 이제 프린트합니다. 어디로든 이동은 { $shortcut }입니다.
+macos-local-network-usage = 프린트 대화상자가 로컬 네트워크의 프린터를 찾을 수 있게 합니다. Text³는 다른 용도로 사용하지 않습니다.

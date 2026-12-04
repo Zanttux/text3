@@ -113,6 +113,7 @@ mod language_pick;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
+mod print;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
@@ -491,6 +492,11 @@ pub struct Shell {
     syntax: SyntaxWorker,
     /// Word completion's indexes (#465).
     words: words::WordState,
+    /// File › Print… in progress (#468).
+    print: print::PrintState,
+    /// This frame's Print came from its keyboard shortcut (for the
+    /// one-time "Go to Anything moved" notice).
+    print_keyed: bool,
     /// Latest highlight result, with its request's sequence number, and
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
@@ -977,6 +983,8 @@ impl Shell {
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
             words: words::WordState::default(),
+            print: print::PrintState::default(),
+            print_keyed: false,
             spans: HashMap::new(),
             requested: HashMap::new(),
             counts: text3_app::counts::Counter::start(),
@@ -1499,6 +1507,10 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     fn request_quit(&mut self, ctx: &egui::Context) {
+        // A print job still running goes first; quitting goes on after it.
+        if self.quit_waits_for_print() {
+            return;
+        }
         // Keep unsaved tabs on every step of the flow (a tab already on
         // disk at its revision is not written again). The session is
         // recorded once per attempt, before the flow starts closing tabs;
@@ -2714,6 +2726,7 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                                             .map(|a| {
                                                 let label = l(a.label_id())
                                                     .trim_end_matches('…')
@@ -6963,6 +6976,7 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
+                MenuAction::Print => menu::PRINTS && !self.printing(),
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -7346,6 +7360,13 @@ impl Shell {
             MenuAction::Reveal => {
                 let id = self.ws.active().id;
                 self.reveal(id);
+                return;
+            }
+            MenuAction::Print => {
+                self.start_print(ctx);
+                if self.print_keyed {
+                    self.goto_moved_notice();
+                }
                 return;
             }
             MenuAction::OpenRecent => {
@@ -8891,6 +8912,9 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        if self.printing() {
+            self.poll_print(&ctx);
+        }
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
@@ -8931,9 +8955,16 @@ impl eframe::App for Shell {
                 actions.push(MenuAction::ZoomIn);
             }
         }
+        // Which of them came from a keyboard shortcut.
+        let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
-            actions.extend(m.poll());
+            for (a, key) in m.poll() {
+                actions.push(a);
+                if key {
+                    keyed.push(a);
+                }
+            }
         }
         // Without a native menu, file, tab and quit shortcuts are handled
         // here; editing shortcuts arrive as key events in the view.
@@ -8991,6 +9022,7 @@ impl eframe::App for Shell {
                     })
                 {
                     actions.push(a);
+                    keyed.push(a);
                 }
             }
         }
@@ -9008,9 +9040,11 @@ impl eframe::App for Shell {
                 }
             });
         }
+        self.print_keyed = keyed.contains(&MenuAction::Print);
         for a in actions {
             self.dispatch(a, &ctx);
         }
+        self.print_keyed = false;
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
             m.update(&|a| self.item_state(a), &|id: &str| self.t(id, &[]));
@@ -9211,6 +9245,7 @@ impl eframe::App for Shell {
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
+                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -14045,6 +14080,7 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
+                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();

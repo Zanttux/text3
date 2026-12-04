@@ -825,3 +825,13 @@ theme-error-size = { $file } é maior do que { $max } KB
 theme-error-encoding = { $file } não é texto UTF-8
 theme-error-read = Não foi possível ler { $file }: { $reason }
 theme-error-too-many = { $file } não foi lido: só são lidos os primeiros { $max } ficheiros de tema
+
+file-print = Imprimir…
+print-line-numbers = Números de linha
+print-syntax-colors = Cores de sintaxe
+print-header-footer = Cabeçalho e rodapé
+print-page-of = Página { $page } de { $pages }
+print-preparing = A preparar { $name } para impressão…
+print-failed = { $name } não foi impresso. O seu texto não foi alterado.
+goto-anything-moved = Este atalho agora imprime. Ir para qualquer coisa é { $shortcut }.
+macos-local-network-usage = Permite que a janela de impressão encontre impressoras na sua rede local. O Text³ não usa isto para mais nada.
