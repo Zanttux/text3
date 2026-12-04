@@ -857,6 +857,36 @@ struct Queue {
 
 const MAX_WAITING: usize = 8;
 
+impl Queue {
+    /// Queue `grammars` in their order: before everything else when
+    /// `urgent` (also those already queued), else after it.
+    fn enqueue(&mut self, grammars: &[Grammar], urgent: bool) {
+        if urgent {
+            // Pushed to the front last to first, so the first is first.
+            for &g in grammars.iter().rev() {
+                match self.order.iter().position(|&o| o == g) {
+                    Some(at) => {
+                        self.order.remove(at);
+                    }
+                    // Being compiled now.
+                    None if self.waiting.contains_key(&g) => continue,
+                    None => {
+                        self.waiting.insert(g, Vec::new());
+                    }
+                }
+                self.order.push_front(g);
+            }
+        } else {
+            for &g in grammars {
+                if let std::collections::hash_map::Entry::Vacant(e) = self.waiting.entry(g) {
+                    e.insert(Vec::new());
+                    self.order.push_back(g);
+                }
+            }
+        }
+    }
+}
+
 static QUEUE: std::sync::LazyLock<(std::sync::Mutex<Queue>, std::sync::Condvar)> =
     std::sync::LazyLock::new(Default::default);
 
@@ -947,7 +977,8 @@ fn compile_and_tell(grammar: Grammar) {
     }
     let told = queue().waiting.remove(&grammar).unwrap_or_default();
     for f in told {
-        f();
+        // A panicking caller must not end the grammar thread for good.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
     }
 }
 
@@ -983,23 +1014,7 @@ fn request(grammars: &[Grammar], urgent: bool, ready: Option<Box<dyn FnOnce() + 
         }
     }
     let mut q = queue();
-    for &g in all.iter().rev() {
-        if q.waiting.contains_key(&g) {
-            if urgent && let Some(at) = q.order.iter().position(|&o| o == g) {
-                q.order.remove(at);
-                q.order.push_front(g);
-            }
-            continue;
-        }
-        q.waiting.insert(g, Vec::new());
-        if urgent {
-            q.order.push_front(g);
-        } else {
-            q.order.push_back(g);
-        }
-    }
-    // `all` is in `grammars`' order: `urgent` ones were pushed to the
-    // front last to first, so the first is first.
+    q.enqueue(&all, urgent);
     let mut ready = ready;
     if let Some(first) = all.first()
         && let Some(w) = q.waiting.get_mut(first)
@@ -1275,6 +1290,31 @@ impl Highlighter {
 
 #[cfg(test)]
 mod tests {
+    /// Prepared languages are compiled in the order asked for; a
+    /// highlighter's grammars go before them, also when already queued
+    /// (#573).
+    #[test]
+    fn grammar_queue_order() {
+        use super::{Grammar, Lang, Queue};
+        let (zig, html, rust) = (
+            Grammar::Lang(Lang::Zig),
+            Grammar::Lang(Lang::Html),
+            Grammar::Lang(Lang::Rust),
+        );
+        let mut q = Queue::default();
+        q.enqueue(&[zig, html], false);
+        q.enqueue(&[zig], false);
+        assert_eq!(q.order, [zig, html]);
+        q.enqueue(&[rust, html], true);
+        assert_eq!(q.order, [rust, html, zig]);
+        // One being compiled (taken from the queue) is not queued again.
+        let taken = q.order.pop_front();
+        assert_eq!(taken, Some(rust));
+        q.enqueue(&[rust], true);
+        q.enqueue(&[rust], false);
+        assert_eq!(q.order, [html, zig]);
+    }
+
     #[test]
     fn by_name_lists_every_language_in_name_order() {
         assert!(Lang::BY_NAME.is_sorted_by(|a, b| name_order(a.name(), b.name()).is_lt()));
