@@ -522,6 +522,40 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
+After a jump to the end of a large Markdown file, frames were slow
+because of spell check's Markdown pass, not the caret follow, the wrap
+map or the preview (`sample` on a profiling build of
+`preview_bench::jump_profile_loop`: `md_skips` and ropey's line lookups
+filled the profile). It read every line from the document's start to the
+view, once on the first look far down and again after every edit, so
+every keystroke near the end paid for it too. Now the state that matters
+(front matter, an open fence) is kept at every 512th line and read at
+most 2 ms a frame. The 10–12 ms in #518's notes were frame pacing's
+8.3 ms sleep counted in frames without input; every frame of this bench
+carries a pointer move.
+
+Headless `preview_bench::jump_frame_times` (whole window `ui` +
+tessellation, Markdown in Split, 1200 × 800 pt at 2 px/pt, Apple M5,
+release), main 2b2ef2f against the branch, 5 rounds alternating, load
+average 7.7–12.8 (other agents building). Median of the rounds, ms:
+
+| Frame | 1 MiB main → branch | 10 MiB main → branch |
+|---|---|---|
+| Slowest frame after the first Cmd+End, wrapped | 32.3 → 2.5 | 280.3 → 2.4 |
+| The same, unwrapped | 33.6 → 2.5 | 278.1 → 2.2 |
+| Typing at the end, p50 / p95, wrapped | 34.7 / 43.6 → 0.46 / 1.20 | 275.7 / 304.3 → 0.82 / 1.87 |
+| Typing at the end, p50 / p95, unwrapped | 34.3 / 42.3 → 0.36 / 0.86 | 274.5 / 302.6 → 0.56 / 0.74 |
+| Cmd+End frame p50, wrapped / unwrapped | 0.34 / 0.33 → 0.33 / 0.31 | 0.35 / 0.36 → 0.17 / 0.17 |
+| Go to line (middle) frame p50, wrapped / unwrapped | 0.37 / 0.37 → 0.35 / 0.35 | 0.38 / 0.40 → 0.20 / 0.22 |
+| Frames after a jump, p50 / p95, wrapped | 0.22 / 0.41 → 0.19 / 0.48 | 0.23 / 0.37 → 0.13 / 2.09 |
+
+At 10 MiB (840,000 lines) the first look at the end reads the starts of
+the lines above over about 25 frames of 2 ms (the p95 of 2.09 ms);
+underlines in view appear after them. Later jumps and typing read at most
+512 lines above the view. Not measured: other platforms, a document with
+the view at the end when it opens (the same reading, spread the same way).
+
 ## macOS key to screen in the window (2026-12-03/04, #492, D44)
 Where the time between an input and the screen goes after Text³'s own
 frame (about 0.4 ms headless, #311), and two ways to cut it: a third

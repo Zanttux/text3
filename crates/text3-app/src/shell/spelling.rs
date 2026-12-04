@@ -26,6 +26,26 @@ const LINES_KEPT: usize = 4096;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
+/// Underlines a view showed: tab, lines read, revision, ranges.
+type Shown = (TabId, Range<usize>, Revision, Vec<Range<usize>>);
+
+/// Lines between the kept Markdown states (#519): finding the state at a
+/// line reads the start of at most this many lines.
+const MD_STEP: usize = 512;
+/// Time per frame for reading the starts of the lines above the view.
+const MD_BUDGET: Duration = Duration::from_millis(2);
+
+/// `at[k]`: the Markdown state at the start of line `k * MD_STEP`, at
+/// revision `rev`.
+struct MdStates {
+    rev: Revision,
+    at: Vec<spell::MdState>,
+    /// The last lines the views asked for at `rev` (one range per pane,
+    /// most recent last) and their non-prose parts, for the frames that
+    /// move nothing.
+    last: Vec<(Range<usize>, Vec<Range<usize>>)>,
+}
+
 #[derive(Default)]
 pub(super) struct SpellState {
     /// Check Spelling turned on or off for a tab (else the default by
@@ -39,7 +59,13 @@ pub(super) struct SpellState {
     personal: Option<Personal>,
     /// Ignore in This Document (this session only).
     pub ignored: HashMap<TabId, HashSet<String>>,
-    md_skips: HashMap<TabId, (Revision, usize, Vec<Range<usize>>)>,
+    /// Per Markdown tab, what is open (front matter, a fence) at every
+    /// [`MD_STEP`]th line start, as far down as read (#519).
+    md_states: HashMap<TabId, MdStates>,
+    /// The underlines each view showed last: tab, the lines read (with
+    /// the margin), revision, ranges (one entry per pane, most recent
+    /// last); shown while the lines above are read (#519).
+    shown: Vec<Shown>,
     /// Per tab: (revision, caret) last frame and the revision when the
     /// caret last moved without an edit; while they differ the user is
     /// typing, and the word at the caret is not underlined yet.
@@ -59,6 +85,9 @@ pub(super) struct SpellState {
     /// Lines `spell_has_words` has read (tests).
     #[cfg(test)]
     words_scanned: usize,
+    /// Lines `md_skips` has read, in whole or only their start (tests).
+    #[cfg(test)]
+    md_lines_read: usize,
     /// The languages the system offers, instead of asking it (tests).
     #[cfg(test)]
     system_langs: Option<Vec<String>>,
@@ -66,6 +95,10 @@ pub(super) struct SpellState {
     /// runs out under load, #503).
     #[cfg(test)]
     budget: Option<Duration>,
+    /// Time per frame for the Markdown lines above the view instead of
+    /// `budget` or `MD_BUDGET` (tests).
+    #[cfg(test)]
+    md_budget: Option<Duration>,
 }
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
@@ -400,30 +433,121 @@ impl Shell {
         Some(ok)
     }
 
-    /// Non-prose ranges of a Markdown tab up to `line` (cached).
-    fn md_skips(&mut self, id: TabId, line: usize) -> Vec<Range<usize>> {
+    /// Non-prose ranges of `lines` of a Markdown tab. Reads those lines
+    /// and the starts of at most [`MD_STEP`] lines above them, after the
+    /// starts of the lines above, read once (and again from an edit above
+    /// them) and only until `deadline`: `None` when the lines above were
+    /// not all read by then (#519: every frame of a view far down, and
+    /// every keystroke there, read every line above the view; reading
+    /// the starts of 10 MiB of lines takes about 30 ms). A view's lines
+    /// are `remember`ed for its next frames.
+    fn md_skips(
+        &mut self,
+        id: TabId,
+        lines: Range<usize>,
+        deadline: Option<Instant>,
+        remember: bool,
+    ) -> Option<Vec<Range<usize>>> {
         let Some(i) = self.ws.position(id) else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let ed = &self.ws.tabs()[i].editor;
         if !Self::is_markdown(ed) {
-            return Vec::new();
+            return Some(Vec::new());
         }
-        let rev = ed.document().revision();
-        if let Some((r, upto, skips)) = self.spell.md_skips.get(&id)
-            && *r == rev
-            && *upto >= line
+        let doc = ed.document();
+        let rope = doc.rope();
+        let rev = doc.revision();
+        let states = self.spell.md_states.entry(id).or_insert_with(|| MdStates {
+            rev,
+            at: vec![spell::MdState::default()],
+            last: Vec::new(),
+        });
+        if states.rev != rev {
+            // The lines above the first edit are as they were, and so is
+            // the state at their starts. (Its line is taken from the char
+            // before, in case the edit joined or split a CR LF.)
+            let keep = doc.edits_since(states.rev).map_or(1, |edits| {
+                edits
+                    .iter()
+                    .map(|(r, _)| r.start)
+                    .min()
+                    .map_or(usize::MAX, |c| {
+                        let c = c.saturating_sub(1).min(rope.len_chars());
+                        rope.char_to_line(c) / MD_STEP + 1
+                    })
+            });
+            states.at.truncate(keep.max(1));
+            states.rev = rev;
+            states.last.clear();
+        }
+        if let Some((_, skips)) = states.last.iter().find(|(l, _)| *l == lines) {
+            return Some(skips.clone());
+        }
+        let k = lines.start.min(rope.len_lines()) / MD_STEP;
+        while states.at.len() <= k {
+            let n = states.at.len();
+            let last = states.at[n - 1];
+            states.at.push(spell::markdown_state(
+                rope,
+                (n - 1) * MD_STEP,
+                n * MD_STEP,
+                last,
+            ));
+            #[cfg(test)]
+            {
+                self.spell.md_lines_read += MD_STEP;
+            }
+            // At least one step a call, so later frames get there.
+            if states.at.len() <= k && deadline.is_some_and(|d| Instant::now() > d) {
+                return None;
+            }
+        }
+        let state = spell::markdown_state(rope, k * MD_STEP, lines.start, states.at[k]);
+        #[cfg(test)]
         {
-            return skips.clone();
+            self.spell.md_lines_read += lines.end.saturating_sub(k * MD_STEP);
         }
-        let skips = spell::markdown_skips(ed.document().rope(), line);
-        self.spell.md_skips.insert(id, (rev, line, skips.clone()));
-        skips
+        let skips = spell::markdown_skips_in(rope, lines.clone(), state);
+        if remember {
+            states.last.retain(|(l, _)| *l != lines);
+            states.last.push((lines, skips.clone()));
+            if states.last.len() > text3_app::panes::MAX_PANES {
+                states.last.remove(0);
+            }
+        }
+        Some(skips)
+    }
+
+    /// Until when this pass may read the starts of Markdown lines above
+    /// the view: [`MD_BUDGET`] in a frame's first pass, one step in a
+    /// second pass (as after a jump).
+    fn md_deadline(&self, ctx: &egui::Context) -> Instant {
+        #[cfg(not(test))]
+        let budget = MD_BUDGET;
+        // Tests: wall-clock time runs out under load (#503).
+        #[cfg(test)]
+        let budget = self
+            .spell
+            .md_budget
+            .or(self.spell.budget)
+            .unwrap_or(MD_BUDGET);
+        if ctx.current_pass_index() == 0 {
+            Instant::now() + budget
+        } else {
+            Instant::now()
+        }
     }
 
     /// Whether `lines` (± the margin) of tab `id` have a word to check,
     /// outside Markdown's code and markup.
-    fn spell_has_words(&mut self, id: TabId, lines: Range<usize>, long: &[Range<usize>]) -> bool {
+    fn spell_has_words(
+        &mut self,
+        ctx: &egui::Context,
+        id: TabId,
+        lines: Range<usize>,
+        long: &[Range<usize>],
+    ) -> bool {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
@@ -451,8 +575,21 @@ impl Shell {
             for (start, text) in texts {
                 for r in spell::words(&text) {
                     let abs = start + r.start..start + r.end;
-                    let skips = skips.get_or_insert_with(|| self.md_skips(id, to));
-                    if !spell::skipped(skips, &abs) {
+                    if skips.is_none() {
+                        // Not known yet (a view far down a long Markdown
+                        // document): no words until it is, so all-code
+                        // Markdown loads no engine (#325).
+                        let deadline = self.md_deadline(ctx);
+                        let Some(s) = self.md_skips(id, from..to, Some(deadline), true) else {
+                            ctx.request_repaint();
+                            return false;
+                        };
+                        skips = Some(s);
+                    }
+                    if skips
+                        .as_ref()
+                        .is_some_and(|skips| !spell::skipped(skips, &abs))
+                    {
                         return true;
                     }
                 }
@@ -490,7 +627,7 @@ impl Shell {
         // read when there is nothing to check them with (#332).
         if self.spell.engine.is_none()
             && self.spell.loading.is_none()
-            && (self.spell_unavailable() || !self.spell_has_words(id, lines.clone(), long))
+            && (self.spell_unavailable() || !self.spell_has_words(ctx, id, lines.clone(), long))
         {
             return (Vec::new(), None);
         }
@@ -520,7 +657,15 @@ impl Shell {
         };
         let from = lines.start.saturating_sub(MARGIN);
         let to = (lines.end + MARGIN).min(n_lines);
-        let skips = self.md_skips(id, to);
+        // Far down a long Markdown document, the lines above are read for
+        // a few frames first; meanwhile the underlines last shown stay,
+        // moved through the edits since (an edit far above, typing in
+        // another pane at the top).
+        let deadline = self.md_deadline(ctx);
+        let Some(skips) = self.md_skips(id, from..to, Some(deadline), true) else {
+            ctx.request_repaint();
+            return (self.spell_shown_before(id, from..to), None);
+        };
         #[cfg(not(test))]
         let budget = BUDGET;
         #[cfg(test)]
@@ -674,7 +819,56 @@ impl Shell {
         if typing && let Some(r) = &at_caret {
             out.retain(|x| x != r);
         }
+        self.spell
+            .shown
+            .retain(|(t, l, ..)| !(*t == id && *l == (from..to)));
+        self.spell.shown.push((id, from..to, rev, out.clone()));
+        if self.spell.shown.len() > text3_app::panes::MAX_PANES {
+            self.spell.shown.remove(0);
+        }
         (out, menu)
+    }
+
+    /// The underlines last shown for tab `id` that lie in `lines`, moved
+    /// through the edits made since (none when those are not known).
+    fn spell_shown_before(&mut self, id: TabId, lines: Range<usize>) -> Vec<Range<usize>> {
+        let Some(i) = self.ws.position(id) else {
+            return Vec::new();
+        };
+        let doc = self.ws.tabs()[i].editor.document();
+        let rev = doc.revision();
+        let rope = doc.rope();
+        let (a, b) = (
+            rope.line_to_char(lines.start.min(rope.len_lines())),
+            rope.line_to_char(lines.end.min(rope.len_lines())),
+        );
+        let mut out = Vec::new();
+        for (_, _, r, found) in self.spell.shown.iter_mut().filter(|(t, ..)| *t == id) {
+            if *r != rev {
+                let mut ends: Vec<usize> = found.iter().flat_map(|x| [x.start, x.end]).collect();
+                if !doc.map_since(*r, &mut ends) {
+                    ends.clear();
+                }
+                *found = ends
+                    .chunks(2)
+                    .map(|e| e[0]..e[1])
+                    .filter(|x| x.start < x.end)
+                    .collect();
+                *r = rev;
+            }
+            out.extend(found.iter().filter(|x| x.start >= a && x.end <= b).cloned());
+        }
+        out.sort_by_key(|x| (x.start, x.end));
+        out.dedup();
+        out
+    }
+
+    /// Forget what spell check keeps for a closed tab.
+    pub(super) fn spell_forget(&mut self, id: TabId) {
+        self.spell.md_states.remove(&id);
+        self.spell.shown.retain(|(t, ..)| *t != id);
+        self.spell.nav.remove(&id);
+        self.spell.lines.retain(|m| m.id != id);
     }
 
     /// Act on Add to Dictionary / Ignore in This Document.
@@ -721,7 +915,8 @@ impl Shell {
                 ed.document().rope().len_lines(),
             )
         };
-        let skips = self.md_skips(id, n_lines);
+        // The non-prose parts of the lines searched, a block at a time.
+        let mut block: Option<(usize, Vec<Range<usize>>)> = None;
         let caret_line = self.editor().document().rope().char_to_line(caret.start);
         let deadline = Instant::now() + Duration::from_millis(300);
         // Lines in search order, starting with the caret's line.
@@ -761,7 +956,15 @@ impl Shell {
                 {
                     continue;
                 }
-                if spell::skipped(&skips, &abs) {
+                let b = l / MD_STEP;
+                if block.as_ref().is_none_or(|(at, _)| *at != b) {
+                    let skips = self.md_skips(id, b * MD_STEP..(b + 1) * MD_STEP, None, false);
+                    block = Some((b, skips.unwrap_or_default()));
+                }
+                if block
+                    .as_ref()
+                    .is_some_and(|(_, skips)| spell::skipped(skips, &abs))
+                {
                     continue;
                 }
                 let word: String = chars[r].iter().collect();
@@ -1272,6 +1475,234 @@ mod tests {
         assert_eq!(edited[0], line(19) + 9..line(19) + 14);
         s.spell_action(id, SpellAction::Ignore("wrnog".into()));
         assert!(s.spell_view(&ctx, id, 39..79).0.is_empty());
+    }
+
+    /// A Markdown document of `n` lines with a fenced block (its words
+    /// not prose) every 50 lines, front matter and `ending` line breaks.
+    fn long_markdown(n: usize, ending: &str) -> String {
+        let mut text = format!("---{ending}title: Tset{ending}---{ending}");
+        for l in 3..n {
+            let line = match l % 50 {
+                10 => "```rust".to_owned(),
+                11 => format!("fn cdoe_{l}() {{}} wrnog"),
+                12 => "```".to_owned(),
+                _ => format!("Line {l} has `cdoe` and wrnog [lnik](http://x/{l})"),
+            };
+            text.push_str(&line);
+            text.push_str(ending);
+        }
+        text
+    }
+
+    /// `md_skips` of `lines`, and the same read from the document's start.
+    fn skips_both_ways(
+        s: &mut Shell,
+        lines: Range<usize>,
+    ) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+        let id = s.ws.active().id;
+        let kept = s.md_skips(id, lines.clone(), None, true).unwrap();
+        let rope = s.editor().document().rope();
+        let start = rope.line_to_char(lines.start);
+        let end = rope.line_to_char(lines.end.min(rope.len_lines()));
+        let full = spell::markdown_skips(rope, lines.end)
+            .into_iter()
+            .filter(|r| r.start >= start && r.start < end.max(start + 1))
+            .collect();
+        (kept, full)
+    }
+
+    /// The kept Markdown states give the same non-prose parts as reading
+    /// from the start, after edits above, inside and below them that
+    /// open and close fences and join or split CR LF line breaks (#519).
+    #[test]
+    fn kept_markdown_states_follow_edits() {
+        for ending in ["\n", "\r\n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let md = dir.path().join("long.md");
+            std::fs::write(&md, long_markdown(3000, ending)).unwrap();
+            let (mut s, _ctx) = unloaded();
+            s.open(&md);
+            let check = |s: &mut Shell, what: &str| {
+                for lines in [0..60, 500..530, 1020..1030, 2940..3001] {
+                    let (kept, full) = skips_both_ways(s, lines.clone());
+                    assert!(!full.is_empty(), "{what} {lines:?}");
+                    assert_eq!(kept, full, "{what} {lines:?} {ending:?}");
+                }
+            };
+            check(&mut s, "opened");
+            let at = |s: &Shell, l: usize| s.editor().document().rope().line_to_char(l);
+            // A fence opened at line 1000 (never closed after it: every
+            // later fence turns around), then removed again.
+            let p = at(&s, 1000);
+            s.editor_mut().replace_range(p..p, &format!("~~~{ending}"));
+            check(&mut s, "fence opened");
+            let p = at(&s, 1000);
+            s.editor_mut().replace_range(p..p + 3 + ending.len(), "");
+            check(&mut s, "fence removed");
+            // A fence line's break removed at a kept state's line, and put
+            // back (a CR LF split into CR and LF and joined again).
+            let p = at(&s, 1024) - 1;
+            s.editor_mut().replace_range(p..p + 1, "");
+            check(&mut s, "break removed");
+            s.editor_mut().replace_range(p..p, "\n");
+            check(&mut s, "break put back");
+            // Front matter closed late: a line above everything.
+            s.editor_mut().replace_range(0..0, &format!("---{ending}"));
+            check(&mut s, "front matter");
+            s.editor_mut().execute(text3_app::Command::Undo);
+            check(&mut s, "undo");
+        }
+    }
+
+    /// `long_markdown(n)` opened in a shell with an engine that knows the
+    /// prose words but "wrnog", with no time limits.
+    fn markdown_shell(n: usize) -> (Shell, egui::Context, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("long.md");
+        std::fs::write(&md, long_markdown(n, "\n")).unwrap();
+        let (mut s, ctx) = unloaded();
+        s.open(&md);
+        s.set_spell_engine("en_US", Box::new(Words(vec!["line", "has", "and", "lnik"])));
+        s.spell.budget = Some(Duration::from_secs(24 * 3600));
+        (s, ctx, dir)
+    }
+
+    /// While the lines above are read again after an edit far above (or
+    /// typing in another pane at the top), the view keeps its underlines,
+    /// moved through the edit, instead of showing none for a few frames
+    /// (#519 review).
+    #[test]
+    fn underlines_stay_while_the_lines_above_are_read_again() {
+        let (mut s, ctx, _dir) = markdown_shell(20_000);
+        let id = s.ws.active().id;
+        let view = 19_900..19_940;
+        let (before, _) = s.spell_view(&ctx, id, view.clone());
+        assert!(before.len() > 30, "{} underlines", before.len());
+        // Out of time at once: the lines above take many frames now.
+        s.spell.md_budget = Some(Duration::ZERO);
+        s.editor_mut().replace_range(0..0, "xy");
+        let (during, _) = s.spell_view(&ctx, id, view.clone());
+        let moved: Vec<_> = before.iter().map(|r| r.start + 2..r.end + 2).collect();
+        assert_eq!(during, moved, "underlines while reading");
+        assert!(s.md_skips(id, 0..1, None, false).is_some());
+        assert!(
+            s.spell.md_states[&id].at.len() < 19_900 / MD_STEP,
+            "still reading"
+        );
+        // Read through: the same underlines, now checked again.
+        s.spell.md_budget = None;
+        let (after, _) = s.spell_view(&ctx, id, view);
+        assert_eq!(after, moved);
+    }
+
+    /// The parts kept for each pane's view stay when another pane or Next
+    /// Spelling Error reads other lines (#519 review).
+    #[test]
+    fn kept_parts_of_each_pane_outlive_other_reads() {
+        let (mut s, ctx, _dir) = markdown_shell(3000);
+        let id = s.ws.active().id;
+        let (top, bottom) = (0..60, 2900..2960);
+        s.md_skips(id, top.clone(), None, true).unwrap();
+        s.md_skips(id, bottom.clone(), None, true).unwrap();
+        // No misspelling: the search reads every block of lines.
+        let all = vec!["line", "has", "and", "lnik", "wrnog"];
+        s.set_spell_engine("en_US", Box::new(Words(all)));
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.status.as_ref().unwrap().0, s.t("spell-no-errors", &[]));
+        let read = s.spell.md_lines_read;
+        s.md_skips(id, top, None, true).unwrap();
+        s.md_skips(id, bottom, None, true).unwrap();
+        assert_eq!(s.spell.md_lines_read, read, "both views read again");
+    }
+
+    /// Far down a Markdown document of code only, no engine is loaded
+    /// while the lines above are read, nor after (#325); with prose there,
+    /// it is once they are read (#519 review).
+    #[test]
+    fn far_down_markdown_code_loads_no_engine_while_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, code) in [("code.md", true), ("prose.md", false)] {
+            let mut text = String::new();
+            for l in 0..20_000 {
+                let line = if code && l % 3 != 1 {
+                    "```".to_owned()
+                } else if code {
+                    format!("let words_{l} = here;")
+                } else {
+                    format!("Some words on line {l}.")
+                };
+                text.push_str(&line);
+                text.push('\n');
+            }
+            // Code: fences open and close around each code line.
+            let md = dir.path().join(name);
+            std::fs::write(&md, text).unwrap();
+            let (mut s, ctx) = unloaded();
+            s.open(&md);
+            let id = s.ws.active().id;
+            s.spell.md_budget = Some(Duration::ZERO);
+            for _ in 0..19_900 / MD_STEP + 2 {
+                s.spell_view(&ctx, id, 19_900..19_940);
+                if !code && s.spell.md_states[&id].at.len() <= 19_900 / MD_STEP {
+                    assert!(!engine_requested(&s), "{name}: loaded while reading");
+                }
+            }
+            assert_eq!(engine_requested(&s), !code, "{name}");
+        }
+    }
+
+    /// Closing a tab drops what spell check kept for it.
+    #[test]
+    fn closing_a_tab_forgets_its_markdown_states() {
+        let (mut s, ctx, _dir) = markdown_shell(2000);
+        let id = s.ws.active().id;
+        s.spell_view(&ctx, id, 1900..1940);
+        assert!(s.spell.md_states.contains_key(&id));
+        assert!(s.spell.shown.iter().any(|(t, ..)| *t == id));
+        s.proceed(super::super::Then::CloseTab(id), &ctx);
+        assert!(!s.spell.md_states.contains_key(&id));
+        assert!(!s.spell.shown.iter().any(|(t, ..)| *t == id));
+    }
+
+    /// Typing far down a long Markdown document reads the lines near the
+    /// edit, not every line above it (#519: 24 ms a keystroke at 1 MiB,
+    /// 230 ms at 10 MiB). A first look far down reads the starts of the
+    /// lines above once, a step at a time when out of time.
+    #[test]
+    fn far_down_a_markdown_document_reads_only_near_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("long.md");
+        std::fs::write(&md, long_markdown(20_000, "\n")).unwrap();
+        let (mut s, _ctx) = unloaded();
+        s.open(&md);
+        let id = s.ws.active().id;
+        let view = 19_900..19_960;
+        // Out of time at once: one step of the lines above per call.
+        let past = Some(Instant::now());
+        let mut calls = 0;
+        while s.md_skips(id, view.clone(), past, true).is_none() {
+            calls += 1;
+            assert_eq!(s.spell.md_lines_read, calls * MD_STEP);
+        }
+        assert_eq!(calls, 19_900 / MD_STEP - 1);
+        // In view: no more than a step above the view.
+        let read = s.spell.md_lines_read;
+        s.md_skips(id, view.clone(), past, true).unwrap();
+        assert!(s.spell.md_lines_read - read <= MD_STEP + view.len());
+        // Typing at the end of the view.
+        let p = s.editor().document().rope().line_to_char(19_950);
+        for c in ["a", "b", "c"] {
+            s.editor_mut().replace_range(p..p, c);
+            let read = s.spell.md_lines_read;
+            s.md_skips(id, view.clone(), past, true).unwrap();
+            assert!(
+                s.spell.md_lines_read - read <= 2 * MD_STEP + view.len(),
+                "{} lines read for a keystroke",
+                s.spell.md_lines_read - read
+            );
+        }
+        let (kept, full) = skips_both_ways(&mut s, view);
+        assert_eq!(kept, full);
     }
 
     /// Counts the words it is asked about.
