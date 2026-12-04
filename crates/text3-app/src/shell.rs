@@ -8132,6 +8132,24 @@ impl Shell {
         (label, spoken)
     }
 
+    /// The counts in their wider form (the selection's of the document's,
+    /// with the document's numbers), for the room the bar keeps for them.
+    fn count_widest_label(&self, v: &text3_app::counts::View) -> String {
+        let num = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| self.l10n.number(n));
+        let doc = v.doc.map(|s| s.counts);
+        let chars = num(doc.map(|c| c.chars));
+        let words = num(doc.map(|c| c.words));
+        self.t(
+            "count-status-selection",
+            &[
+                ("chars", chars.clone().into()),
+                ("total-chars", chars.into()),
+                ("words", words.clone().into()),
+                ("total-words", words.into()),
+            ],
+        )
+    }
+
     /// The counts summary: characters with and without spaces, words,
     /// lines and bytes, for the selection and the document.
     fn count_summary(&self, ui: &mut egui::Ui, v: &text3_app::counts::View, enc: TextEncoding) {
@@ -8323,25 +8341,41 @@ impl Shell {
         });
         let pos_g = text(&pos);
         let selections = selections.map(|s| (text(&s), s));
+        // The counts' room at the wider of their two forms, so the bar
+        // does not change as a selection starts and ends.
+        let counts_w = count_view.as_ref().map_or(0.0, |v| {
+            width(&text(&self.count_label(v).0)).max(width(&text(&self.count_widest_label(v))))
+        });
         let counts = counts.map(|(label, spoken)| (text(&label), spoken));
         let message = self.status.clone();
         let message_w = message.as_ref().map_or(0.0, |(m, _)| width(&text(m)));
-        let notice = notice.map(|n| (text(&n), n));
+        let notice_w = notice.as_ref().map_or(0.0, |n| width(&text(n)));
         let [indent_g, enc_g, le_g, lang_g] = [&indent, &encoding, &le, &lang].map(|t| text(t));
-        let fixed = recording.as_ref().map_or(0.0, |(g, _)| width(g))
-            + width(&pos_g)
-            + notice.as_ref().map_or(0.0, |(g, _)| width(g))
-            + width(&enc_g)
-            + width(&le_g)
-            + width(&lang_g);
         let fit = bw::fit_status(
             ui.available_width(),
-            fixed,
-            message_w,
-            counts.as_ref().map_or(0.0, |(g, _)| width(g)),
-            selections.as_ref().map_or(0.0, |(g, _)| width(g)),
-            width(&indent_g),
+            bw::StatusWidths {
+                fixed: recording.as_ref().map_or(0.0, |(g, _)| width(g)) + width(&pos_g),
+                message: message_w,
+                counts: counts.as_ref().map_or(0.0, |_| counts_w),
+                selections: selections.as_ref().map_or(0.0, |(g, _)| width(g)),
+                notice: notice_w,
+                indent: width(&indent_g),
+                encoding: width(&enc_g),
+                line_ending: width(&le_g),
+                language: width(&lang_g),
+            },
         );
+        // Encoding, line endings and language, elided as a last resort.
+        let fitted = |g: std::sync::Arc<egui::Galley>, t: &str, w: f32| {
+            if w.is_finite() {
+                bw::status_text(ui, bw::status_job(ui, t), Some(w))
+            } else {
+                g
+            }
+        };
+        let enc_g = fitted(enc_g, &encoding, fit.encoding);
+        let le_g = fitted(le_g, &le, fit.line_ending);
+        let lang_g = fitted(lang_g, &lang, fit.language);
         let right = width(&enc_g)
             + width(&le_g)
             + width(&lang_g)
@@ -8350,38 +8384,57 @@ impl Shell {
         let mut stops: Vec<Option<egui::Id>> = Vec::new();
         let mut open_notice = false;
         bw::status_row(ui, |ui| {
+            // A stop only when wholly in the bar (#549): never a clipped
+            // one in a window narrower than the bar's minimum.
+            let row = ui.max_rect();
+            let stop = |r: &egui::Response| (r.rect.right() <= row.right() + 0.5).then_some(r.id);
             if let Some((g, name)) = recording {
-                bw::status_segment(ui, g, p.text, Segment::Static, &name, None);
+                bw::status_segment(ui, "recording", g, p.text, Segment::Static, &name, None);
             }
             // Click for Go to Line.
-            let r = bw::status_segment(ui, pos_g, p.muted, Segment::Button, &pos, Some(&goto_tip));
+            let r = bw::status_segment(
+                ui,
+                "position",
+                pos_g,
+                p.muted,
+                Segment::Button,
+                &pos,
+                Some(&goto_tip),
+            );
             if r.clicked() {
                 action = Some(MenuAction::GoToLine);
             }
-            stops.push(Some(r.id));
+            stops.push(stop(&r));
             if let Some((g, name)) = selections.filter(|_| fit.selections) {
-                bw::status_segment(ui, g, p.muted, Segment::Static, &name, None);
+                bw::status_segment(ui, "selections", g, p.muted, Segment::Static, &name, None);
             }
             // Characters and words: click for the full summary.
             let mut count_stop = None;
             if let (Some(v), Some((g, spoken))) = (&count_view, counts.filter(|_| fit.counts)) {
-                let r =
-                    bw::status_segment(ui, g, p.muted, Segment::Menu, &spoken, Some(&count_tip));
+                let r = bw::status_segment(
+                    ui,
+                    "counts",
+                    g,
+                    p.muted,
+                    Segment::Menu,
+                    &spoken,
+                    Some(&count_tip),
+                );
                 bw::status_menu(ui, &r, |ui| {
                     counts_open = true;
                     self.count_summary(ui, v, editor.encoding());
                 });
-                count_stop = Some(r.id);
+                count_stop = stop(&r);
             }
             stops.push(count_stop);
             if let Some((msg, is_error)) = &message {
                 let color = if *is_error { p.error } else { p.muted };
-                bw::status_message(ui, msg, color, fit.message);
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
             }
-            let notice_stop = notice.map(|(g, text)| {
-                let r = self.notice_segment(ui, g, &text);
+            let notice_stop = notice.and_then(|text| {
+                let r = self.notice_segment(ui, &text, fit.notice);
                 open_notice = r.clicked();
-                r.id
+                fit.notice.and(stop(&r))
             });
             stops.push(notice_stop);
             ui.add_space((ui.available_width() - right).max(0.0));
@@ -8391,6 +8444,7 @@ impl Shell {
             if fit.indent {
                 let r = bw::status_segment(
                     ui,
+                    "indentation",
                     indent_g,
                     p.muted,
                     Segment::Menu,
@@ -8421,12 +8475,19 @@ impl Shell {
                         }
                     }
                 });
-                indent_stop = Some(r.id);
+                indent_stop = stop(&r);
             }
             stops.push(indent_stop);
             // Encoding: reopen or save with another one.
-            let r =
-                bw::status_segment(ui, enc_g, p.muted, Segment::Menu, &encoding, Some(&enc_tip));
+            let r = bw::status_segment(
+                ui,
+                "encoding",
+                enc_g,
+                p.muted,
+                Segment::Menu,
+                &encoding,
+                Some(&enc_tip),
+            );
             bw::status_menu(ui, &r, |ui| {
                 for (a, enabled) in [
                     (MenuAction::ReopenWithEncoding, can_reopen),
@@ -8441,9 +8502,17 @@ impl Shell {
                     }
                 }
             });
-            stops.push(Some(r.id));
+            stops.push(stop(&r));
             // Line endings: convert the document.
-            let r = bw::status_segment(ui, le_g, p.muted, Segment::Menu, &le, Some(&le_tip));
+            let r = bw::status_segment(
+                ui,
+                "line-endings",
+                le_g,
+                p.muted,
+                Segment::Menu,
+                &le,
+                Some(&le_tip),
+            );
             bw::status_menu(ui, &r, |ui| {
                 for (a, label, on) in [
                     (
@@ -8463,9 +8532,17 @@ impl Shell {
                     }
                 }
             });
-            stops.push(Some(r.id));
+            stops.push(stop(&r));
             // Click the language to choose another one for this tab.
-            let r = bw::status_segment(ui, lang_g, p.muted, Segment::Menu, &lang, Some(&lang_tip));
+            let r = bw::status_segment(
+                ui,
+                "language",
+                lang_g,
+                p.muted,
+                Segment::Menu,
+                &lang,
+                Some(&lang_tip),
+            );
             bw::status_menu(ui, &r, |ui| {
                 lang_menu_open = true;
                 // The palette's Choose Syntax Language… list has the
@@ -8509,7 +8586,7 @@ impl Shell {
                 });
                 self.language_menu_footer(ui, &mut action);
             });
-            stops.push(Some(r.id));
+            stops.push(stop(&r));
         });
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
@@ -8555,27 +8632,34 @@ impl Shell {
         let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
         let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
         let items: Vec<_> = items.into_iter().map(|t| (text(&t), t)).collect();
-        let notice = self.update_notice_text().map(|n| (text(&n), n));
+        let notice = self.update_notice_text();
         let message = self.status.clone();
         let right: f32 = items.iter().map(|(g, _)| width(g)).sum();
-        let fixed = right + notice.as_ref().map_or(0.0, |(g, _)| width(g));
-        let message_w = message.as_ref().map_or(0.0, |(m, _)| width(&text(m)));
-        let fit = bw::fit_status(ui.available_width(), fixed, message_w, 0.0, 0.0, 0.0);
+        let fit = bw::fit_status(
+            ui.available_width(),
+            bw::StatusWidths {
+                fixed: right,
+                message: message.as_ref().map_or(0.0, |(m, _)| width(&text(m))),
+                notice: notice.as_ref().map_or(0.0, |n| width(&text(n))),
+                ..Default::default()
+            },
+        );
         let mut open_notice = false;
         let mut notice_stop = None;
         bw::status_row(ui, |ui| {
             if let Some((msg, is_error)) = &message {
                 let color = if *is_error { p.error } else { p.muted };
-                bw::status_message(ui, msg, color, fit.message);
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
             }
-            if let Some((g, text)) = notice {
-                let r = self.notice_segment(ui, g, &text);
+            if let Some(text) = notice {
+                let r = self.notice_segment(ui, &text, fit.notice);
                 open_notice = r.clicked();
-                notice_stop = Some(r.id);
+                notice_stop = fit.notice.map(|_| r.id);
             }
             ui.add_space((ui.available_width() - right).max(0.0));
-            for (g, item) in items {
-                bw::status_segment(ui, g, p.muted, Segment::Static, &item, None);
+            for (i, (g, item)) in items.into_iter().enumerate() {
+                let salt = format!("viewer-{i}");
+                bw::status_segment(ui, &salt, g, p.muted, Segment::Static, &item, None);
             }
         });
         self.focus.now.status = notice_stop.into_iter().collect();
@@ -8600,12 +8684,13 @@ impl Shell {
     /// The update notice in the status bar (#295, #549): a flat segment
     /// in the accent (the text colour where a theme's accent is below
     /// 4.5:1 on the bar) that opens the Update dialog, announced politely
-    /// when it appears.
+    /// when it appears; elided (or, `fit` `None`, hidden) for lack of
+    /// room.
     fn notice_segment(
         &self,
         ui: &mut egui::Ui,
-        galley: std::sync::Arc<egui::Galley>,
         text: &str,
+        fit: crate::barwidgets::Shown,
     ) -> egui::Response {
         use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
@@ -8614,9 +8699,7 @@ impl Shell {
         } else {
             p.text
         };
-        let r = bw::status_segment(ui, galley, color, Segment::Button, text, None);
-        crate::structured::announce(ui, r.id);
-        r
+        bw::status_elastic(ui, "notice", text, color, Segment::Button, fit)
     }
 
     /// Clicking the notice: the Update dialog, and the notice is gone.
@@ -10239,7 +10322,7 @@ mod count_tests {
     }
 
     /// #549: in a narrow window the message elides first (its whole text
-    /// stays its name and tooltip), then hides; then the counts, the
+    /// stays its name), then hides; then the counts, the
     /// selections and the indentation give way. Position, encoding, line
     /// endings and language stay, on one row.
     #[test]
@@ -10259,8 +10342,9 @@ mod count_tests {
         let has = |s: &[(String, Option<String>, f64, f64, f64)], name: &str| {
             s.iter().any(|x| x.0 == name && x.3 > 0.0)
         };
-        // Narrow it until the message is elided: same name, narrower,
-        // its text in the tooltip.
+        // Narrow it until the message is elided: same (whole) name,
+        // narrower, the name again in the tooltip but not as a
+        // description.
         let mut width = h.width;
         let elided = loop {
             width -= 10.0;
@@ -10271,7 +10355,7 @@ mod count_tests {
                 break (s, m);
             }
         };
-        assert_eq!(elided.1.1.as_deref(), Some(msg.as_str()));
+        assert_eq!(elided.1.1, None);
         assert_eq!(elided.0.len(), wide.len(), "only the message gave way");
         // Order of giving way, width by width.
         let mut gone: Vec<String> = Vec::new();
@@ -10309,6 +10393,207 @@ mod count_tests {
                 .iter()
                 .any(|(_, n)| n.value() == Some(msg.as_str()))
         );
+    }
+
+    /// The status bar fits the window (#549 review): its last segment ends
+    /// 4 px from the right edge, and every keyboard stop lies wholly in
+    /// the bar. Returns the stops' names.
+    fn assert_fits(h: &mut Harness, what: &str) -> Vec<String> {
+        let all = segments(h);
+        let right = all
+            .iter()
+            .filter(|s| s.3 > 0.0)
+            .map(|s| s.2 + s.3)
+            .fold(0.0, f64::max);
+        let edge = f64::from(h.width) - 4.0;
+        assert!(
+            right <= edge + 0.01,
+            "{what}: ends at {right} > {edge}: {all:?}"
+        );
+        let names: Vec<String> = h
+            .shell
+            .focus
+            .last
+            .status
+            .iter()
+            .map(|id| {
+                let rect = h.ctx.read_response(*id).unwrap().rect;
+                assert!(
+                    h.panel.contains_rect(rect) && rect.width() > 0.0,
+                    "{what}: stop {rect:?} outside {:?}",
+                    h.panel
+                );
+                let x = f64::from(rect.left());
+                all.iter()
+                    .find(|s| s.2 == x)
+                    .map_or_else(String::new, |s| s.0.clone())
+            })
+            .collect();
+        names
+    }
+
+    /// #549 review: with a nightly's notice, long labels and narrow
+    /// windows nothing is pushed off the bar: the notice elides or hides
+    /// after the message and the optional items, then the language and
+    /// encoding elide. Encoding, line endings and language stay stops.
+    #[test]
+    fn long_labels_and_the_notice_stay_in_the_bar() {
+        for locale in ["fi-FI", "de-DE", "fr-FR"] {
+            for width in [360.0, 420.0, 500.0] {
+                let mut h = Harness::with_locale(Settings::default(), locale);
+                h.width = width;
+                h.shell.update_found(nightly_found(), false);
+                h.shell.editor_mut().replace_range(0..0, "yksi kaksi");
+                h.shell.status = Some(("Tallennettu muistiinpanot.txt".into(), false));
+                h.settle();
+                let stops = assert_fits(&mut h, &format!("{locale} at {width}"));
+                assert!(stops.len() >= 4, "{locale} at {width}: {stops:?}");
+                let enc = stops[stops.len() - 3].clone();
+                assert!(enc.starts_with("UTF-8"), "{locale} at {width}: {stops:?}");
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vanha.txt");
+        std::fs::write(&path, b"caf\xe9\r\nna\xefve\nfin\r\n").unwrap();
+        for locale in ["pl-PL", "fi-FI"] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = 360.0;
+            h.shell.update_found(nightly_found(), false);
+            let legacy = text3_io::TextEncoding::Legacy(encoding_rs::WINDOWS_1252);
+            h.shell.ws.open_as(&path, legacy).unwrap();
+            assert_eq!(h.shell.editor().line_ending(), LineEnding::Mixed);
+            h.settle();
+            let stops = assert_fits(&mut h, locale);
+            // Encoding, line endings and language: still stops, named in
+            // full.
+            let n = stops.len();
+            assert!(n >= 4, "{locale}: {stops:?}");
+            let ids = h.shell.focus.last.status.clone();
+            let names: Vec<String> = h
+                .frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .filter(|(id, _)| ids[n - 3..].iter().any(|s| s.accesskit_id() == *id))
+                .filter_map(|(_, node)| node.label().map(str::to_owned))
+                .collect();
+            let mixed = h.shell.t("line-ending-mixed", &[]);
+            assert!(
+                names.contains(&"windows-1252".to_owned()),
+                "{locale}: {names:?}"
+            );
+            assert!(names.contains(&mixed), "{locale}: {names:?}");
+        }
+    }
+
+    /// #549 review: segments keep their ids as others appear, so the
+    /// message (a live region) is not read out again when a second
+    /// cursor shows the selections count, and an open menu stays open.
+    #[test]
+    fn status_segment_ids_are_stable() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.editor_mut().replace_range(0..0, "one two\nthree");
+        h.shell.status = Some(("Saved notes.txt".into(), false));
+        h.settle();
+        let id_of = |h: &mut Harness, name: &str| {
+            h.frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .find(|(_, n)| n.label().or(n.value()) == Some(name))
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let message = id_of(&mut h, "Saved notes.txt");
+        let enc = *h.shell.focus.last.status.iter().rev().nth(2).unwrap();
+        click(&mut h, enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        h.settle();
+        assert_eq!(id_of(&mut h, "Saved notes.txt"), message);
+        assert!(segments(&mut h).iter().any(|s| s.0 == "2 selections"));
+        assert_eq!(*h.shell.focus.last.status.iter().rev().nth(2).unwrap(), enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+    }
+
+    /// #549 review: the "…" of an elided status text has a glyph with the
+    /// fonts a Chinese interface installs (the system UI and CJK fonts,
+    /// egui's own fonts after them), so it never shows as a box.
+    #[test]
+    fn the_ellipsis_has_a_glyph_in_chinese() {
+        let ctx = egui::Context::default();
+        let fonts = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk: text3_app::fonts::cjk_face("zh-CN"),
+        };
+        apply_editor_font(&ctx, None, &fonts);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+        assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '…')));
+        let wrap = egui::text::TextWrapping::truncate_at_width(48.0);
+        assert_eq!(wrap.overflow_character, Some('…'));
+    }
+
+    /// #549 review: a log tab's status bar: the message and the notice at
+    /// the left, the line count and the encoding at the right; the notice
+    /// is its only keyboard stop; a long message elides, with its whole
+    /// text as its name and tooltip and no separate description.
+    #[test]
+    fn viewer_status_bar_uses_the_same_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        h.shell.open_log(&path, &ctx);
+        assert!(h.shell.active_log().is_some());
+        h.shell.update_found(nightly_found(), false);
+        let msg = "Reading the whole of a very long log file name takes a while.log".to_owned();
+        h.shell.status = Some((msg.clone(), false));
+        let mut names = Vec::new();
+        for _ in 0..200 {
+            names = segments(&mut h)
+                .into_iter()
+                .map(|s| s.0)
+                .collect::<Vec<_>>();
+            if names.iter().any(|n| n.contains("lines")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let lines = names.iter().find(|n| n.contains("lines")).cloned().unwrap();
+        assert_eq!(
+            names,
+            [
+                msg.clone(),
+                "A newer nightly build is available (2026-12-01)".to_owned(),
+                lines,
+                "UTF-8".into(),
+            ]
+        );
+        let stops = h.shell.focus.last.status.clone();
+        assert_eq!(stops.len(), 1, "the notice only");
+        let notice = h.ctx.read_response(stops[0]).unwrap().rect;
+        let all = segments(&mut h);
+        assert_eq!(f64::from(notice.left()), all[1].2);
+        // Narrow: the message elides first.
+        let full = all[0].3;
+        h.width = 560.0;
+        let all = segments(&mut h);
+        let m = all.iter().find(|s| s.0 == msg).unwrap();
+        assert!(m.3 > 0.0 && m.3 < full, "{} < {full}", m.3);
+        assert_eq!(m.1, None, "the tooltip says no more than the name");
+        assert_eq!(all.len(), 4);
+        assert_fits(&mut h, "log at 560");
     }
 
     #[test]

@@ -18,9 +18,15 @@ against these before it is built.
    (`barwidgets::hover_shape`, also the + and × buttons). Left: macro
    recording, Ln/Col, selections, counts, the message, the update notice
    (accent text); right: indentation, encoding, line endings, language.
-   Tab order is left to right. In a narrow window the message elides,
-   then the counts, the selections and the indentation hide; the rest
-   never do. ToolBar (`barwidgets::toolbar`, #193): field
+   Tab order is left to right; segments keep their ids as others come
+   and go. In a narrow window the message elides, then hides; then the
+   counts, the selections and the indentation hide; then the update
+   notice elides and hides; last the language and encoding elide.
+   Ln/Col, encoding, line endings and language never hide, and a
+   segment cut off by the window edge is not a Tab stop. An elided
+   message or notice keeps its whole text as its accessible name (and
+   in its tooltip), with no separate description: the transient message
+   is complete only for screen readers and on hover. ToolBar (`barwidgets::toolbar`, #193): field
    (`field_width`), glyph toggles, status (elided), spacer, actions, ×
    (`close_button`, 24 px, named "Close …"); 30 px rows, a border line
    under the last. Transient bars (Find) close on Esc; panels (folder
