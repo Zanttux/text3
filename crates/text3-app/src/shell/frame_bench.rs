@@ -180,6 +180,19 @@ impl Harness {
         }
     }
 
+    /// Frames as the window asks for them (waiting the time it asks to
+    /// wait, so background threads such as the word counts can finish)
+    /// until it asks for none sooner than 100 ms, at most `limit` of wall
+    /// time; the last frame's times.
+    fn until_idle(&mut self, mut last: Times, limit: std::time::Duration) -> Times {
+        let t0 = Instant::now();
+        while last.repaint < std::time::Duration::from_millis(100) && t0.elapsed() < limit {
+            std::thread::sleep(last.repaint);
+            last = self.frame(Vec::new());
+        }
+        last
+    }
+
     fn key(&mut self, key: Key) -> Times {
         self.frame(vec![Event::Key {
             key,
@@ -286,9 +299,8 @@ fn one_line(bytes: usize) -> String {
 /// #493: a spell-checked line far longer than the view is checked only
 /// where it is drawn, so its words are done in a frame or two and the
 /// window stops asking for frames. Before, every frame read the whole
-/// line again; with more different words than the answer cache keeps
-/// (here about 70,000) its 4 ms of spelling time per frame never reached
-/// the end, and the window drew frames for ever.
+/// line again: about 70,000 words here (with the 4 ms engine time per
+/// frame it never reached the end and the window drew frames for ever).
 #[test]
 fn a_long_spelled_line_is_checked_where_drawn_and_repaints_stop() {
     for wrap in [false, true] {
@@ -300,13 +312,12 @@ fn a_long_spelled_line_is_checked_where_drawn_and_repaints_stop() {
         let checked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         h.shell
             .set_spell_engine("en_US", Box::new(CountedWords(checked.clone())));
-        let mut last = h.frame(Vec::new());
-        for _ in 0..60 {
-            if !last.repaint.is_zero() {
-                break;
-            }
-            last = h.frame(Vec::new());
-        }
+        // No frame runs out of engine time, however busy the machine
+        // (#503): what is checked is the number of words read.
+        h.shell
+            .set_spell_budget(std::time::Duration::from_secs(24 * 3600));
+        let first = h.frame(Vec::new());
+        let last = h.until_idle(first, std::time::Duration::from_secs(20));
         assert!(
             last.repaint > std::time::Duration::from_millis(100),
             "wrap {wrap}: still repainting ({:?})",
@@ -514,17 +525,14 @@ fn a_jump_along_a_long_line_is_checked_without_more_input() {
     h.ctx
         .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
     h.shell.set_spell_engine("en_US", Box::new(AllBut("zzbad")));
+    h.shell
+        .set_spell_budget(std::time::Duration::from_secs(24 * 3600));
     h.settle();
     let at = line.find("zzbad").unwrap();
     let bad = at..at + 5;
     assert!(!h.shell.spell_found().contains(&bad), "not in view yet");
-    let mut t = h.key(Key::End);
-    for _ in 0..10 {
-        if !t.repaint.is_zero() {
-            break;
-        }
-        t = h.frame(Vec::new());
-    }
+    let t = h.key(Key::End);
+    h.until_idle(t, std::time::Duration::from_secs(20));
     assert!(
         h.shell.spell_found().contains(&bad),
         "checked after the jump"

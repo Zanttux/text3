@@ -817,6 +817,12 @@ impl Shell {
         self.spell.engine = Some((lang.to_owned(), engine));
     }
 
+    /// Engine time per frame instead of `BUDGET` (tests, #503).
+    #[cfg(test)]
+    pub(super) fn set_spell_budget(&mut self, budget: Duration) {
+        self.spell.budget = Some(budget);
+    }
+
     /// Lines `spell_view` has read and checked so far (tests).
     pub(super) fn spell_lines_read(&self) -> usize {
         self.spell.lines_read
