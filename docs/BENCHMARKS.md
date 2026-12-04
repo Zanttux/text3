@@ -784,28 +784,26 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
-## Owner's Windows PC, 0.2.4 (2026-12-04)
+## Owner's Windows PC, nightly 5e02d73 (2026-12-04)
 The editor comparison on a Windows PC with a graphics driver, the
 machine most Windows users have. It replaces the Windows VM as the
 Windows column of the scoreboard and docs/PERFORMANCE.md ("Compared with
 other editors: Windows"); the VM run stays in
 bench/results/2026-11-30-editors-windows-vm.json.
 
-Machine: the owner's Windows 11 PC (build 26300), x64, 12 logical CPUs,
-AMD Radeon 660M graphics with the vendor driver (GPU name from the
-owner's earlier reports, docs/STATUS.md; the output does not name the
-CPU or GPU), the owner's desktop session. Method: the owner ran
+Machine: the owner's Windows 11 PC (build 26300), AMD Ryzen 5 7535HS
+(x64, 12 logical CPUs) with AMD Radeon 660M graphics and the vendor
+driver, 1920 × 1080 screen, the owner's desktop session. Method: the owner ran
 `scripts/bench/editors.py --text3-wgpu` (as `scripts/bench/run-windows.ps1`
 does): every editor started and driven from outside the same way, a
 fresh scratch profile per launch, one warm-up, alternating order; 10 runs
 for start, 5 per open, 3 × 40 typed keys and 3 × 30 Page Downs per editor,
-median / p95. Text³ 0.2.4 as the binary reports it (`run-windows.ps1`
-takes the nightly build, so this can be main after the 0.2.4 tag; the
-commit was not in the output). Text³ draws with its default OpenGL
+median / p95. Text³ is the nightly build of main 5e02d73 (after the
+0.2.4 tag; the binary reports 0.2.4). Text³ draws with its default OpenGL
 (glow); "Text³ (wgpu)" is the same executable with
-`TEXT3_RENDERER=wgpu` (Direct3D 12 on the same GPU). Only the markdown
-output was kept: bench/results/2026-12-04-editors-windows-pc.json is a
-faithful conversion of it (values as printed, no per-run data).
+`TEXT3_RENDERER=wgpu` (Direct3D 12 on the same GPU). Raw data, every
+run: bench/results/2026-12-04-editors-windows-pc.json, the file
+editors.py wrote on the PC.
 
 | Test | Text³ | Text³ (wgpu) | Notepad++ 8.9.9.1 | Sublime Text 4215 | VS Code 1.148.0 | Notepad 11.2609 |
 |---|---|---|---|---|---|---|

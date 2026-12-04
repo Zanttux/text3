@@ -93,7 +93,7 @@ Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
 
 ## Compared with other editors: Windows (2026-12-04)
 
-Owner's Windows 11 PC, x64 (AMD64), 12 logical CPUs, AMD Radeon 660M graphics with the vendor driver, in the owner's own desktop session; Text³ draws with its default OpenGL (glow) renderer, and "Text³ (wgpu)" is the same executable with TEXT3_RENDERER=wgpu (Direct3D 12 on the same GPU, `--text3-wgpu`). Text³ 0.2.4 (commit not recorded). Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
+Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M. Text³ commit `5e02d73`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -103,7 +103,7 @@ Owner's Windows 11 PC, x64 (AMD64), 12 logical CPUs, AMD Radeon 660M graphics wi
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| Notepad++ | 351 ms | 498 ms | 626 ms | 274 MiB | 15 ms / 17 ms | 182 ms / 184 ms | 15 ms / 16 ms |
+| Notepad++ | 351 ms | 498 ms | 626 ms | 274 MiB | 15 ms / 17 ms | 182 ms / 184 ms | 15 ms / 17 ms |
 | **Text³** | 321 ms | 368 ms | 877 ms | 233 MiB | 16 ms / 17 ms | 16 ms / 17 ms | 16 ms / 17 ms |
 | Text³ (wgpu) | 414 ms | 440 ms | 946 ms | 319 MiB | 16 ms / 17 ms | 16 ms / 18 ms | 16 ms / 17 ms |
 | Sublime Text | 190 ms | 774 ms | 3,666 ms | 328 MiB | 16 ms / 34 ms | 15 ms / 16 ms | 15 ms / 33 ms |
@@ -116,10 +116,8 @@ Owner's Windows 11 PC, x64 (AMD64), 12 logical CPUs, AMD Radeon 660M graphics wi
 | Text³ (wgpu) | 0.2.4 | 44.1 MiB (executable) |
 | Notepad++ | 8.9.9.1 | 26.4 MiB (portable folder) |
 | Sublime Text | 4215 | 65.8 MiB (portable folder) |
-| Visual Studio Code | 1.148.0 | 1,088.0 MiB (zip folder) |
+| Visual Studio Code | 1.148.0 | 1,088.4 MiB (zip folder) |
 | Notepad | 11.2609.11.0 | 17.7 MiB (package folder) |
-
-Reading: Text³ is first in opening a 10 MB file (368 ms, Notepad++ 498 ms) and in memory with the 100 MB file open (233 MiB working set, Notepad++ 274 MiB); second in start-up (321 ms, Sublime Text 190 ms), in opening 100 MB (877 ms, Notepad++ 626 ms; #312) and in typing into the 10 MB file (16.1 ms, Sublime Text 15.1 ms, Notepad++ 182 ms); third in memory with the small file (88.5 MiB, Notepad++ 58.3 MiB; #309). Typing into the small file and Page Down: the first four editors are within 1 ms of each other, so their order there is not meaningful. Text³'s own marks: window and OpenGL renderer made 149 ms after main(), first frame 194 ms; most of the start is eframe's window and context creation (#554). "Text³ (wgpu)" is the same build on Direct3D 12, measured to choose the Windows renderer (#327): slower to start (414 ms) and with 3.6 times the private memory (332 MiB), so OpenGL stays the default (D36); it is not counted in the ranks. The earlier run on this PC (2026-11-30, #306) had invalid typing numbers and is not kept as a results file.
 
 Raw data: `bench/results/2026-12-04-editors-windows-pc.json`.
 

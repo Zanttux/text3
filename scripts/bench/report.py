@@ -230,6 +230,19 @@ def is_variant(app):
     return app.startswith("Text³ ")
 
 
+def gpu_name(e):
+    """The GPU a Windows result was measured on: its `gpu` field, or the
+    last item of the note `run-windows.ps1` writes ("Owner's Windows PC:
+    <CPU>, <GPU>"); None when the result does not name one."""
+    if e.get("gpu"):
+        return e["gpu"]
+    note = e.get("note") or ""
+    if e.get("platform") == "windows" and note.startswith("Owner's Windows PC:") \
+            and ", " in note:
+        return note.rsplit(", ", 1)[1]
+    return None
+
+
 def measured_build(e):
     """Text³'s commit, or its version when the commit was not recorded."""
     if e.get("commit"):
@@ -430,7 +443,7 @@ def score_cells(editors, mac):
             if "Text³" in vals and len(vals) > 1:
                 cells[label] = rank_of(vals, unit)
         note = e.get("note") or ""
-        gpu = (e.get("gpu") or ("VM, no GPU" if "virtual machine" in note else
+        gpu = (gpu_name(e) or ("VM, no GPU" if "virtual machine" in note else
                note.split(",")[0] if plat == "macos" else "no GPU"))
         n = sum(not is_variant(x["app"]) for x in e["editors"])
         cols[title] = (title, f"{n} editors · {gpu}", cells)
@@ -614,7 +627,7 @@ def generate(out, charts_dir):
         "- Search speed in other editors (their find dialogs differ too much to",
         "  drive the same way from outside); Text³'s own is above.",
     ]
-    if editors.get("windows", {}).get("gpu"):
+    if "windows" in editors and gpu_name(editors["windows"]):
         md += [
             "- Linux on real hardware with a graphics driver: that comparison runs",
             "  in a virtual machine and on CI runners, which paint in software.",
