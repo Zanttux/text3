@@ -715,7 +715,8 @@ fn long_markdown_line_frame_times() {
 /// #502: Next Spelling Error on one line of 100 MB (Markdown and .txt),
 /// one unknown word 1 MB after the line's start and one near its end:
 /// from the start (finds the first), from the first (the next is 99 MB
-/// away: the search's 300 ms limit), and from near the end (run with
+/// away: the search's 300 ms limit, then pressed again until found), and
+/// from near the end (run with
 /// `--release --ignored --nocapture`).
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
@@ -757,6 +758,20 @@ fn next_spelling_error_long_line_times() {
         };
         next(&mut h, 0, true, "next from the start");
         next(&mut h, first + 6, true, "next from the first error");
+        // Pressed again until found: each press goes on from where the
+        // last stopped.
+        let t0 = Instant::now();
+        let mut presses = 1;
+        while h.shell.editor().selections().primary().range().len() != 6 && presses < 1000 {
+            h.shell.next_spelling_error(&h.ctx, true);
+            presses += 1;
+        }
+        let sel = h.shell.editor().selections().primary().range();
+        println!(
+            "100 MB line {name}, the error 99 MB on: found at {} after {presses} presses, {:.0} ms more",
+            sel.start,
+            t0.elapsed().as_secs_f64() * 1e3
+        );
         next(&mut h, last - 3000, true, "next from near the end");
         next(&mut h, last + 3000, false, "previous from near the end");
     }

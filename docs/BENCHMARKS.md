@@ -815,16 +815,18 @@ a link or a tag, and a short last line. Per-frame `ui` p50 / p95.
 | 100 MB line (.md): Next Spelling Error, error 1 MB after the caret | 2,805 ms | 23–45 ms |
 | 100 MB line (.md): from near the end, error after the caret | 2,370 ms | 0.1–0.2 ms |
 | 100 MB line (.md): Previous from near the end | 2,327 ms | 0.1–0.2 ms |
-| 100 MB line (.md): next error 99 MB away | 3,680 ms, found | 300 ms, not found (limit) |
+| 100 MB line (.md): next error 99 MB away | 3,680 ms in one frozen press | 300 ms a press, says it is still looking; found on the 10th press (2.3 s in all, at load 31) |
 | 100 MB line (.txt): error 1 MB after the caret | 1,882 ms | 24–34 ms |
 
 The wrapped typing frames that remain (about 35 ms) are most likely
 not spell check: unwrapped, the same spell code runs in frames of about
 1 ms in all; the rest is probably the wrapped layout of the 10 MB line
 after an edit (not measured on its own here). Next Spelling Error now stops at its limit
-inside a line, as it did between lines: the second unknown word, 99 MB
-further along the line, is found after the caret moves nearer, not
-after 3.7 s of frozen window.
+inside a line too. When it does, it says it is still looking and names
+the shortcut (before, the limit between lines showed "No spelling
+errors."); pressing again continues where it stopped, so the second
+unknown word, 99 MB further along the line, is found on the tenth press
+instead of after 3.7 s of frozen window.
 
 Normal files, same builds (`pagedown_frame_times`, 10 MB of short
 lines; `preview_bench::jump_frame_times` with `TEXT3_JUMP_BENCH=10`,

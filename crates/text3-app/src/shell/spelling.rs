@@ -15,6 +15,7 @@ use text3_app::workspace::TabId;
 use text3_core::Revision;
 
 use super::Shell;
+use crate::menu::MenuAction;
 use crate::view::{LONG_LINE, SpellAction, SpellMenu};
 
 /// Engine time per frame for the visible lines.
@@ -48,6 +49,20 @@ struct MdStates {
     last: Vec<(Range<usize>, Vec<Range<usize>>)>,
 }
 
+/// Where Next or Previous Spelling Error stopped at its time limit
+/// (#502): the search's tab, revision, direction and selection, and the
+/// line (its place `k` in the search order) and block it had not read
+/// yet. Pressing again with nothing changed goes on from there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct NextResume {
+    id: TabId,
+    rev: Revision,
+    forward: bool,
+    caret: Range<usize>,
+    k: usize,
+    block: Option<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct SpellState {
     /// Check Spelling turned on or off for a tab (else the default by
@@ -73,6 +88,8 @@ pub(super) struct SpellState {
     /// typing, and the word at the caret is not underlined yet.
     nav: HashMap<TabId, (Revision, usize, Revision)>,
     suggest: Option<(String, Vec<String>)>,
+    /// Where the last Next/Previous Spelling Error stopped, out of time.
+    next_resume: Option<NextResume>,
     /// The languages the engine offers, listed in Settings.
     pub langs: Option<Vec<String>>,
     /// `langs` with their names (#451), named again when `langs` change.
@@ -939,14 +956,24 @@ impl Shell {
             self.toggle_spelling_message();
             return;
         }
-        let (caret, n_lines, markdown) = {
+        let (caret, n_lines, markdown, rev) = {
             let ed = self.editor();
             (
                 ed.selections().primary().range(),
                 ed.document().rope().len_lines(),
                 Self::is_markdown(ed),
+                ed.document().revision(),
             )
         };
+        // Pressed again after running out of time, with nothing changed:
+        // on from where it stopped.
+        let resume = self
+            .spell
+            .next_resume
+            .take()
+            .filter(|r| r.id == id && r.rev == rev && r.forward == forward && r.caret == caret);
+        let (from_k, from_block) = resume.map_or((0, None), |r| (r.k, r.block));
+        let mut read_any = false;
         // The non-prose parts of the lines searched, a block at a time.
         let mut md_block: Option<(usize, Vec<Range<usize>>)> = None;
         let caret_line = self.editor().document().rope().char_to_line(caret.start);
@@ -966,7 +993,7 @@ impl Shell {
         } else {
             Box::new((0..=caret_line).rev().chain((caret_line..n_lines).rev()))
         };
-        for (k, l) in order.enumerate() {
+        for (k, l) in order.enumerate().skip(from_k) {
             // On the caret's own line (first visit) only words after
             // (before) the selection; the wrapped second visit takes all.
             let first_visit = k == 0;
@@ -986,11 +1013,19 @@ impl Shell {
                 Some(end) => {
                     let n = (end - line_start).div_ceil(BLOCK);
                     let block_of = |c: usize| (c.saturating_sub(line_start) / BLOCK).min(n);
-                    let (a, b) = match (first_visit, forward) {
+                    let (mut a, mut b) = match (first_visit, forward) {
                         (true, true) => (block_of(caret.end).saturating_sub(1), n),
                         (true, false) => (0, (block_of(caret.start) + 1).min(n)),
                         _ => (0, n),
                     };
+                    // Resumed: from the block not read yet.
+                    if let (true, Some(fb)) = (k == from_k, from_block) {
+                        if forward {
+                            a = a.max(fb);
+                        } else {
+                            b = b.min(fb + 1);
+                        }
+                    }
                     if forward {
                         Box::new((a..b).map(Some))
                     } else {
@@ -999,10 +1034,21 @@ impl Shell {
                 }
             };
             for unit in units {
-                if Instant::now() > deadline {
-                    self.status = Some((self.t("spell-no-errors", &[]), false));
+                // Out of time: say so and remember where (at least one line
+                // or block a press, so pressing again goes on).
+                if read_any && Instant::now() > deadline {
+                    self.spell.next_resume = Some(NextResume {
+                        id,
+                        rev,
+                        forward,
+                        caret,
+                        k,
+                        block: unit,
+                    });
+                    self.spell_search_paused(ctx, forward);
                     return;
                 }
+                read_any = true;
                 let (start, text) = {
                     let rope = self.editor().document().rope();
                     match (unit, content_end) {
@@ -1065,6 +1111,29 @@ impl Shell {
             }
         }
         self.status = Some((self.t("spell-no-errors", &[]), false));
+    }
+
+    /// Say that the search stopped at its time limit and how to go on.
+    fn spell_search_paused(&mut self, ctx: &egui::Context, forward: bool) {
+        let action = if forward {
+            MenuAction::NextSpellingError
+        } else {
+            MenuAction::PrevSpellingError
+        };
+        let msg = match action.shortcut(&self.settings.keymap) {
+            Some(k) => self.t(
+                "spell-search-paused",
+                &[("shortcut", ctx.format_shortcut(&k).into())],
+            ),
+            None => {
+                let command = self.t(action.label_id(), &[]);
+                self.t(
+                    "spell-search-paused-no-shortcut",
+                    &[("command", command.trim_end_matches('…').to_owned().into())],
+                )
+            }
+        };
+        self.status = Some((msg, false));
     }
 
     /// Select the misspelled `word` at `range`, show it and read it out
@@ -2298,6 +2367,68 @@ mod tests {
         s.next_spelling_error(&ctx, true);
         let n = checked.load(std::sync::atomic::Ordering::Relaxed);
         assert!((1..5_000).contains(&n), "{n} words checked");
-        assert_eq!(s.status.as_ref().unwrap().0, s.t("spell-no-errors", &[]));
+        assert_eq!(s.status.as_ref().unwrap().0, paused(&s, &ctx, true));
+    }
+
+    /// The message for a search out of time, as `spell_search_paused`
+    /// words it.
+    fn paused(s: &Shell, ctx: &egui::Context, forward: bool) -> String {
+        let action = if forward {
+            MenuAction::NextSpellingError
+        } else {
+            MenuAction::PrevSpellingError
+        };
+        let keys = ctx.format_shortcut(&action.shortcut(&s.settings.keymap).unwrap());
+        s.t("spell-search-paused", &[("shortcut", keys.into())])
+    }
+
+    /// Out of time, Next and Previous Spelling Error say they are still
+    /// looking, never "No spelling errors" (#502 review), and pressing
+    /// again goes on from where they stopped until the word is found;
+    /// moving the caret starts over.
+    #[test]
+    fn a_search_out_of_time_says_so_and_goes_on() {
+        let mut long = "this is text ".repeat(40_000);
+        long.push_str("wrnog ");
+        long.push_str(&"this is text ".repeat(40_000));
+        let text = format!("this is text\n{long}\nthis is text\n");
+        let wrong = nth(&text, "wrnog", 0);
+        for forward in [true, false] {
+            let (mut s, ctx, _dir) = file_shell("long.md", &text);
+            // A block or so a press.
+            s.spell.next_budget = Some(Duration::ZERO);
+            let start = if forward { 0 } else { text.chars().count() };
+            s.editor_mut().select(start..start);
+            let mut presses = 0;
+            let mut units = Vec::new();
+            while s.editor().selections().primary().range() != wrong {
+                let before = s.spell.next_units_read;
+                s.next_spelling_error(&ctx, forward);
+                units.push(s.spell.next_units_read - before);
+                presses += 1;
+                if s.editor().selections().primary().range() != wrong {
+                    let msg = &s.status.as_ref().unwrap().0;
+                    assert_eq!(*msg, paused(&s, &ctx, forward), "press {presses}");
+                }
+                assert!(presses < 2_000, "not found in {presses} presses");
+            }
+            // Each block read once: about the line's blocks up to the word.
+            let blocks = (wrong.start - "this is text\n".len()) / BLOCK;
+            let half = (long.len() - blocks * BLOCK) / BLOCK;
+            let want = if forward { blocks } else { half };
+            assert!(
+                presses >= want / 2 && presses <= want + 4,
+                "{presses} presses for {want} blocks"
+            );
+            assert!(units.iter().all(|&n| n <= 2), "{units:?}");
+            // Out of time again, then the caret moved: a new search from it.
+            s.editor_mut().select(start..start);
+            s.next_spelling_error(&ctx, forward);
+            assert!(s.spell.next_resume.is_some());
+            let read = s.spell.next_units_read;
+            s.editor_mut().select(1..1);
+            s.next_spelling_error(&ctx, forward);
+            assert_eq!(s.spell.next_units_read - read, 1, "started over");
+        }
     }
 }
