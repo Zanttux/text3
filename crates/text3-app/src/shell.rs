@@ -1600,6 +1600,7 @@ impl Shell {
                     self.syntax.forget(id);
                     self.words.forget(id);
                     self.counts.forget(id);
+                    self.spell_forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
                     {
