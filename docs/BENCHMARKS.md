@@ -794,6 +794,67 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
+## Windows start-up: where the window time goes (2026-12-04, #554)
+On the owner's PC (AMD Radeon 660M, glow) 144 ms of the 194 ms from
+`main()` to the first frame passed between the `files` and `window`
+marks, inside eframe. That span split into steps, and what Text³ can
+move out of it.
+
+Method: Windows 11 ARM64 VM (as in the section above; OpenGL through
+GLOn12 on WARP, no GPU driver). Release builds for
+aarch64-pc-windows-gnullvm of main `7c8644f` and of the change, both
+with local copies of eframe 0.37.0, glutin 0.32.3 and glutin-winit
+0.5.0 that only add wall-clock marks at each step (for this
+measurement; not committed). `TEXT3_MEASURE_STARTUP` +
+`TEXT3_MEASURE_EXIT=1`, scratch profile, as an interactive scheduled
+task, the two builds alternating, 40 runs each (empty window) and 30
+(a 2000-line file); medians.
+
+| Step (main, empty window) | ms after `main()` | step |
+|---|---|---|
+| `files` (settings, language, files) | 1.6 | |
+| winit event loop created | 4.2 | 2.5 |
+| main window created (hidden) | 10.6 | 6.4 |
+| glutin's helper window: first pixel format, **the OpenGL driver loads** | 45.2 | **34.4** |
+| helper context, WGL extensions, helper destroyed | 51.5 | 6.3 |
+| pixel format chosen, OpenGL context created | 58.6 | 7.1 |
+| surface, made current, swap interval | 59.5 | 0.9 |
+| GL functions loaded, egui_glow painter (shaders compiled) | 64.6 | 5.1 |
+| AccessKit adapter | 66.6 (`window`) | 2.0 |
+| shell built (`app`) / first frame laid out (`first_ui`) | 67.1 / 70.3 | 0.5 / 3.2 |
+| first frame painted | 71.1 | 0.8 |
+| window shown (`set_visible`, before the swap) | 88.6 | 17.5 |
+| buffers swapped / `first_frame` | 92.0 / 92.6 | 3.4 |
+
+The largest step is the driver itself: the first pixel-format call in a
+process makes `opengl32.dll` load the adapter's OpenGL driver (ICD).
+eframe creates the event loop and the window first and only then asks,
+so nothing else runs meanwhile. Since this change Text³ asks for one
+pixel format of the screen on a helper thread at the start of `main`
+(`text3_platform::warm_opengl`, glow only; `TEXT3_GL_WARM=0` turns it
+off, to compare). No window, context or pixel format is made. The
+helper's `gl_driver` mark shows when the driver was loaded.
+
+| Median, ms after `main()` | main | change |
+|---|---|---|
+| empty: `window` | 66.6 | 60.3 (−9 %) |
+| empty: `first_frame` | 92.6 | 85.6 (−8 %) |
+| 2000-line file: `window` | 123.8 | 106.2 (−14 %) |
+| 2000-line file: `text_frame` | 176.3 | 158.4 (−10 %) |
+
+The two loads cannot fully overlap: the main thread's window creation
+waits for the loader while the driver loads (6 → 19 ms), so the gain is
+less than the driver's time. The rest of the span is the driver's own
+work (contexts, shaders), which stays on the main thread. Earlier
+variants: a helper window with its own context gained about the same
+in two sessions and lost 7 ms in a third; the windowless one was
+kept. The VM numbers vary between sessions (the same build's `window`
+median ranged from 67 to 142 ms), so only interleaved runs are
+compared. The VM has no GPU driver; the owner's PC decides. With the
+change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
+alternating with and without `TEXT3_GL_WARM=0`, or
+`scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

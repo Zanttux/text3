@@ -10,7 +10,8 @@
 //! the wall-clock time of that call (`main_epoch_us`), so a launcher can
 //! add the time spent before `main` (exec, dynamic linking). Marks, in
 //! order: `settings` (settings file read), `files` (localization, recovery
-//! folder, files from the command line opened), `window` (eframe created
+//! folder, files from the command line opened), `options` (window and
+//! renderer options built, just before eframe starts), `window` (eframe created
 //! the window and renderer), `app` (application state built), `first_ui`
 //! (first frame laid out, before it is painted), `first_frame` (first
 //! frame presented) and, when a file was opened, `text_frame` (first
