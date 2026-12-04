@@ -501,7 +501,7 @@ fn char_offset(c: usize) -> u32 {
 }
 
 /// Convert ascending byte-range spans into char ranges in one pass.
-fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
+pub fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
     let (mut byte, mut chr) = (0usize, 0usize);
     let mut out = Vec::with_capacity(spans.len());
     for s in spans {

@@ -800,3 +800,13 @@ theme-error-size = a(z) { $file } nagyobb, mint { $max } KB
 theme-error-encoding = a(z) { $file } nem UTF-8 szöveg
 theme-error-read = a(z) { $file } nem olvasható: { $reason }
 theme-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } témafájl kerül beolvasásra
+
+file-print = Nyomtatás…
+print-line-numbers = Sorszámok
+print-syntax-colors = Szintaxisszínek
+print-header-footer = Élőfej és élőláb
+print-page-of = { $page }. oldal / { $pages }
+print-preparing = { $name } előkészítése nyomtatásra…
+print-failed = { $name } nem lett kinyomtatva. A szöveg nem változott.
+goto-anything-moved = Ez a billentyűparancs most nyomtat. Az Ugrás bárhová: { $shortcut }.
+macos-local-network-usage = Lehetővé teszi, hogy a nyomtatási párbeszédablak megtalálja a helyi hálózat nyomtatóit. A Text³ semmi másra nem használja.

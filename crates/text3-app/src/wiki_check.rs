@@ -197,6 +197,11 @@ fn wiki_shortcut_tables_match_the_keymap() {
     let mut listed = Vec::new();
     for (menu, cells) in rows(default_part) {
         let a = action_named(&cells[0]);
+        // Print… is listed for every platform but exists only where Text³
+        // prints (#468; Windows and Linux follow).
+        if a == MenuAction::Print && !PRINTS {
+            continue;
+        }
         let items = &menus
             .iter()
             .find(|(t, _)| *t == menu)
