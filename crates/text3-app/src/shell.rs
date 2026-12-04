@@ -10932,10 +10932,11 @@ mod page_key_tests {
                 assert!(frames < 5000, "never measured");
             }
         };
-        measured(&mut shell, &mut time);
-        // The worker the shell would start, counting its wakes: it sends a
-        // result before it asks for a frame, so the frame may take the
-        // result before the wake comes (late on a slow runner, #506).
+        // The worker the shell would start, counting its wakes, in place
+        // before the first frame: a large document's first parse runs on
+        // it too (#387). It sends a result before it asks for a frame, so
+        // a frame may take the result before the wake comes (late on a
+        // slow runner, #506).
         let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         assert!(shell.md_parser.is_none(), "a worker was started already");
         shell.md_parser = crate::mdparse::MdParser::start_with(
@@ -10948,17 +10949,24 @@ mod page_key_tests {
             },
             text3_markdown::parse,
         );
+        // Each parse's wake has come: what follows is the shell's own.
+        let wakes = |n: usize| {
+            let start = std::time::Instant::now();
+            while woke.load(std::sync::atomic::Ordering::SeqCst) < n {
+                assert!(
+                    start.elapsed() < std::time::Duration::from_secs(20),
+                    "the worker never woke the UI"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        until_current(&mut shell, &ctx, &mut time);
+        wakes(1);
+        measured(&mut shell, &mut time);
+        assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 1);
         shell.editor_mut().replace_range(0..0, "# New\n\n");
         until_current(&mut shell, &ctx, &mut time);
-        // The parse's wake has come: what follows is the shell's own.
-        let start = std::time::Instant::now();
-        while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            assert!(
-                start.elapsed() < std::time::Duration::from_secs(20),
-                "the worker never woke the UI"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        wakes(2);
         measured(&mut shell, &mut time);
         let quiet =
             (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
@@ -10968,8 +10976,9 @@ mod page_key_tests {
             let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
             assert!(!again, "repainting again");
         }
+        // The first parse and the edit's, nothing more.
         let wakes = woke.load(std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(wakes, 1, "parsed again");
+        assert_eq!(wakes, 2, "parsed again");
     }
 
     /// Once every block is measured the preview stops asking for frames.
