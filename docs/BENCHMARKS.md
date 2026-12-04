@@ -466,6 +466,86 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
+## Markdown preview: edits keep the view, and what is left of #387 (2026-12-04)
+Slice 3 of #387. A new model (every edit) used to drop the block kept in
+place, so an edit above the view with the caret on the same line (no
+caret sync) moved the view by the edited block's old height less its
+estimate, for good (5 pt in `edit_above_the_view_keeps_the_view_in_place`
+on main). The first block in view is now matched to the new model by the
+unchanged prefix and suffix of the block hashes, one pass over them per
+new model, and kept in place as for a new width. The same goes for
+typing at the end of a paragraph that straddles the top of the view
+(the next heading moved by 46 pt on main in
+`edit_in_a_paragraph_across_the_top_keeps_the_view_in_place`); the
+paragraph now grows upwards.
+
+Same bench (`preview_frame_times`), main = 7c8644f with this bench
+file, three alternating runs main/branch, Apple M5, release, load
+average 7 to 22 (other agents' builds); median of the runs' p50 (p95), ms:
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Pointer move | 0.09 → 0.10 | 0.10 → 0.09 | 0.09 → 0.09 |
+| Wheel scroll | 0.11 (0.22) → 0.12 (0.22) | 0.12 (0.27) → 0.12 (0.26) | 0.12 (0.29) → 0.12 (0.29) |
+| Resize a third of the way down | 0.16 (0.50) → 0.17 (0.53) | 0.82 (6.03) → 0.84 (6.11) | 1.57 (2.28) → 1.53 (1.58) |
+| Resize with the view at the end | 0.18 (0.24) → 0.19 (0.26) | 0.63 (1.02) → 0.62 (1.01) | 1.12 (1.39) → 1.08 (1.16) |
+| Jump right after opening | 3.4 → 3.3 | 3.6 → 3.4 | 3.4 → 3.5 |
+| Jump after a width change | 3.20 (3.25) → 3.26 (3.45) | 3.43 (3.51) → 3.44 (3.57) | 3.76 (3.94) → 3.74 (3.82) |
+| Typing a character | 0.32 (0.68) → 0.34 (0.80) | 0.64 (1.35) → 0.61 (1.41) | 0.96 (2.17) → 0.97 (2.23) |
+| Frame that shows the edit | 0.42 (0.47) → 0.44 (0.53) | 1.30 (2.21) → 1.31 (1.57) | 2.78 (4.35) → 2.51 (2.78) |
+| Keystroke until the preview shows it | 2.42 → 2.52 | 22.2 → 22.2 | 48.2 → 43.8 |
+| Slowest frame until the preview is shown | 16.3 → 16.7 | 8.0 → 8.7 | 9.1 → 7.9 |
+
+Unchanged within noise. The jump rows are the 3 ms background measuring
+budget plus the view. At 10 MiB there is no preview (`MAX_PREVIEW_BYTES`
+is 2 MiB, the pane says so); `jump_frame_times` at 10 MiB, two runs
+each, is the same on both (typing at the end p50 0.80–0.83 → 0.82–0.90
+ms wrapped, slowest frame after the first Cmd+End 2.43 → 2.41–2.68 ms).
+
+What is left of #387: every repeated frame is under 8 ms at 2 MiB
+(p95 ≤ 6.1 ms); typing, resize and edit-to-preview still grow with
+size (typing p50 0.32 → 0.97 ms and the frame that shows an edit 0.42 →
+2.5 ms from 64 KiB to 2 MiB; an edit shows 22 ms after the keystroke at
+1 MiB and 44–48 ms at 2 MiB, the parse on the worker).
+
+The frame that first draws a preview is not egui's first layout of the
+text styles, as #518's notes guessed: it is the preview's syntax
+highlighter, made on the UI thread for the first fenced code block
+(`text3_language::Highlighter::new` and a first Rust highlight take
+8.7–10.3 ms, each time a highlighter is made). A probe (not kept), three
+runs each, 2 MiB, the frame the worker's model arrives in and is drawn:
+a fresh process 17.7–18.0 ms; after a 16 KiB preview drawn in another
+egui context of the same process (the thread's highlighter made, the
+fonts of the new context cold) 7.6–7.8 ms; in the same context 6.8–7.5
+ms; the frames after it 3.3 ms (the 3 ms measuring budget). That is why
+`preview_frame_times` shows 16 ms only for its first size (64 KiB) and
+8–9 ms for later ones. Making the highlighter off the UI thread would
+take the 9 ms out of the first preview of a session.
+
+Idle memory of Split against Source (`split_memory`, new, headless
+test process without a window or GPU, every block measured, two runs,
+RSS MiB). These are the test process, not the app's idle size: #386's
++6.4 MiB at 16 KiB was the app's (with the GPU's font textures), and
+`measure-startup.py` was not run for this (no GUI session). The
+preview's highlighter (above) is part of the Split column wherever a
+fenced code block is drawn.
+
+| Document | Source | Split | Split costs |
+|---|---|---|---|
+| 16 KiB | 45.0–46.6 | 50.2–54.8 | +4 to +10 (three runs) |
+| 64 KiB | 52.5 | 63.4 | +11 |
+| 256 KiB | 84.4–85.4 | 106.1–106.2 | +21 |
+| 512 KiB | 130.1–130.3 | 163.7–165.4 | +34 |
+| 1 MiB | 217.6 | 280.8–281.2 | +63 |
+| 2 MiB | 386.9–387.0 | 471.6–509.0 | +85 to +122 |
+
+For #436 (split-view default, today 64 KiB): frame times no longer set
+the limit; memory (about 60 MiB per MiB of Markdown) and how soon an
+edit shows (22 ms at 1 MiB) do. Proposed: 256 KiB,
+where pointer, wheel, resize and typing frames stay under 2 ms (p95)
+and jumps at 3.4 ms (256 KiB run of the table's bench), an edit shows
+within a frame at 60 Hz (6.4 ms) and Split costs about 21 MiB more than Source.
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container
@@ -1015,6 +1095,183 @@ typing at the end of 10 MiB of Markdown), 2 rounds, p50: Page Down
 wrapped 1.04–1.96 → 0.92–1.32 ms, unwrapped 0.56–0.71 → 0.62–0.80 ms:
 within the noise of a loaded machine; the code on these paths is one
 length check per line.
+
+## Markdown inline layers without kept trees (2026-12-04, #576)
+Follow-up of #570: the ~65 000 injected layers of a 2 MiB Markdown file
+(inline content per paragraph, heading and list item; fenced code) kept
+a Tree-sitter tree each, 114 MiB. Now an injected layer without
+injections of its own spanning at most 4 KiB keeps no tree between
+analyses; it is parsed again from its ranges when an edit reaches it or
+a highlighted region needs it, and the tree is dropped after the
+highlight pass. Base = `mem-md-source-570` (799530e, #578), branch = it
+plus this change; release, Apple M5, both builds side by side and run in
+turns, load average 4.4 to 5.8.
+
+| Case | Heap MiB, base → branch | RSS MiB |
+|---|---|---|
+| 2 MiB .md, idle | 318.6 → 214.6 | 382.6 → 380.6 |
+| 512 KiB .md, idle | 82.9 → 56.6 | 129.9 → 128.8 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 321.5 → 217.6 | 698.8 → 586.2 |
+| 2 MiB .rs | 104.4 → 104.4 | 139.3 → 137.6 |
+| 2 MiB .txt | 8.4 → 8.3 | 42.8 → 42.8 |
+
+Idle RSS stays: the first analysis still builds every layer's tree
+before the highlight pass drops them, so the peak is the same, and the
+allocator keeps the freed pages until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, median
+of 8 runs' edit medians, ms, base → branch): Markdown 512 KiB 15.35 →
+14.43, Markdown 2 MiB 70.37 → 68.50, Rust 1 MiB 11.65 → 11.54, JSON
+3.04 → 3.04, HTML 2.59 → 2.44, PHP 5.78 → 5.77. An edit inside a
+paragraph parses that paragraph's inline layer from scratch (microseconds)
+instead of updating its tree. A from-scratch analysis is 3 to 6 % slower
+(512 KiB 269.9 → 285.9 ms, 2 MiB 975 → 1008 ms): freeing the dropped
+trees. That is the first analysis of a file and the check after each
+typing pause (settle, #577), both on the syntax worker; the Markdown
+preview's highlighter for fenced code blocks (preview.rs) runs on the UI
+thread and builds and drops such layers too, microseconds per block
+(#573 moves it off).
+
+Large edits: an edit whose region was at least half of the document used
+to highlight the whole document again, which now parsed every tree-less
+layer outside the edit too. Such an edit now highlights only its region
+(`bench_paste_half_markdown`: a 1100 KiB paste into 1000 KiB of
+Markdown, median of 7, three alternating runs): base 662.7–671.6 ms,
+this change before 849.3–868.9 ms (+29 %), after 579.7–592.0 ms
+(−12 %). The release stress test (`stress_incremental_equals_fresh`)
+checks the same number of updates as on the base (Markdown 3280,
+7 trees unlike a fresh parse on both); more of them are now partial,
+each still equal to a full highlight.
+
+## Owner's Windows PC, nightly 5e02d73 (2026-12-04)
+The editor comparison on a Windows PC with a graphics driver, the
+machine most Windows users have. It replaces the Windows VM as the
+Windows column of the scoreboard and docs/PERFORMANCE.md ("Compared with
+other editors: Windows"); the VM run stays in
+bench/results/2026-11-30-editors-windows-vm.json.
+
+Machine: the owner's Windows 11 PC (build 26300), AMD Ryzen 5 7535HS
+(x64, 12 logical CPUs) with AMD Radeon 660M graphics and the vendor
+driver, 1920 × 1080 screen, the owner's desktop session. Method: the owner ran
+`scripts/bench/editors.py --text3-wgpu` (as `scripts/bench/run-windows.ps1`
+does): every editor started and driven from outside the same way, a
+fresh scratch profile per launch, one warm-up, alternating order; 10 runs
+for start, 5 per open, 3 × 40 typed keys and 3 × 30 Page Downs per editor,
+median / p95. Text³ is the nightly build of main 5e02d73 (after the
+0.2.4 tag; the binary reports 0.2.4). Text³ draws with its default OpenGL
+(glow); "Text³ (wgpu)" is the same executable with
+`TEXT3_RENDERER=wgpu` (Direct3D 12 on the same GPU). Raw data, every
+run: bench/results/2026-12-04-editors-windows-pc.json, the file
+editors.py wrote on the PC.
+
+| Test | Text³ | Text³ (wgpu) | Notepad++ 8.9.9.1 | Sublime Text 4215 | VS Code 1.148.0 | Notepad 11.2609 |
+|---|---|---|---|---|---|---|
+| Start, 2000 lines: window | 321 / 333 ms | 414 / 420 ms | 351 / 363 ms | **190 / 200 ms** | 1,621 / 1,642 ms | 355 / 402 ms |
+| … working set / private | 88.5 / 93.2 MiB | 179 / 332 MiB | **58.3 / 40.5 MiB** | 84.7 / 44.5 MiB | 1,415 / 1,186 MiB | 156 / 85.9 MiB |
+| Open 10 MB: ready | **368 / 438 ms** | 440 / 455 ms | 498 / 527 ms | 774 / 800 ms | 5,115 / 5,539 ms | 4,594 / 4,719 ms |
+| … window | 368 ms | 440 ms | 356 ms | 192 ms | 1,631 ms | 545 ms |
+| … working set / private | 105 / 110 MiB | 194 / 349 MiB | 81.5 / 63.5 MiB | 128 / 89.7 MiB | 1,462 / 1,247 MiB | 200 / 130 MiB |
+| Open 100 MB: ready | 877 / 921 ms | 946 / 975 ms | **626 / 643 ms** | 3,666 / 3,706 ms | 3,802 / 5,919 ms | 19,247 / 19,303 ms |
+| … window | 560 ms | 627 ms | 481 ms | 197 ms | 1,626 ms | 2,052 ms |
+| … working set / private | **233 / 246 MiB** | 319 / 485 MiB | 274 / 255 MiB | 328 / 293 MiB | 1,505 / 1,307 MiB | 604 / 536 MiB |
+| Typing, 2000 lines | 15.7 / 17.0 ms | 15.7 / 16.8 ms | **15.3 / 16.6 ms** | 15.8 / 33.6 ms | 15.4 / 34.3 ms | 49.1 / 67.1 ms |
+| Typing, 10 MB | 16.1 / 17.3 ms | 16.3 / 17.7 ms | 182 / 184 ms | **15.1 / 16.3 ms** | 32.1 / 34.1 ms | 65.3 / 133 ms |
+| Page Down, 10 MB | 15.8 / 17.2 ms | 15.8 / 16.9 ms | **14.9 / 16.5 ms** | 15.2 / 33.4 ms | 32.5 / 48.0 ms | 15.7 / 50.0 ms |
+| Size on disk | 44.1 MiB (exe) | same | 26.4 MiB (portable) | 65.8 MiB (portable) | 1,088 MiB (zip) | 17.7 MiB (package) |
+
+Median / p95; open windows are medians only. No key was missed (120
+typed, 90 Page Downs per editor). Bold: the best of the five editors
+(Text³ (wgpu) is not counted).
+
+Text³'s start-up marks, median ms since its `main()` (2000-line file):
+
+| Mark | glow | wgpu |
+|---|---|---|
+| settings | 0.5 | 0.5 |
+| files | 5.0 | 5.0 |
+| window (window and renderer made) | 149 | 238 |
+| app | 157 | 250 |
+| first_ui | 167 | 260 |
+| first_frame = text_frame | 194 | 289 |
+
+Against the targets:
+- **Start-up** (warm ≤ 250 ms from launch to the first frame, G2):
+  missed. The window is seen from outside at 321 ms; inside, the first
+  frame is 194 ms after `main()`. Second of five (Sublime Text 190 ms),
+  ahead of Notepad++ (351 ms), which was the goal of #373. 144 ms of the
+  194 ms is eframe making the window and the OpenGL context (`files` →
+  `window`), against 45 ms for Text³'s own shell, layout and first paint:
+  #554. About 127 ms more is before `main()` or between the first present
+  and the window being seen, not measured yet. The first run on this PC
+  (2026-11-30, #306) measured 661 ms, with a harness that could not keep
+  the keyboard; the two runs are not an A/B.
+- **Open 100 MB** (≤ 2 s; #312, beat Notepad++): 877 ms, second, 251 ms
+  behind Notepad++. PR #546 (load beside the window, hash beside the
+  read) measured −142 ms *ready* in the Windows VM; a re-run here is
+  needed once it ships.
+- **Open 10 MB**: first, 130 ms ahead of Notepad++.
+- **Memory, small file** (D34: working set on Windows ≤ 100 MiB, met;
+  #309: ≤ 58 MiB, Notepad++): 88.5 MiB, third, 30 MiB above Notepad++ and
+  3.8 above Sublime Text. Private bytes 93.2 MiB against 40.5 and 44.5.
+  D45 restated only the macOS target; the Windows one is unchanged.
+- **Memory, 100 MB file**: first (233 MiB working set, Notepad++ 274).
+- **Typing into 10 MB**: 16.1 ms, 11 times faster than Notepad++ (182 ms)
+  and level with Sublime Text (15.1); the same as typing into 2000 lines.
+- **Typing into 2000 lines and Page Down**: the first four editors are
+  within 1 ms of each other (14.9–15.8 ms), so the order there is noise;
+  Text³'s p95 (17 ms) is about half of Sublime Text's (34 and 33 ms).
+- **Renderer** (D36, #327): on this GPU OpenGL is ahead of Direct3D 12 in
+  start-up and opening (start 321 against 414 ms, 10 MB 368 against
+  440 ms, 100 MB 877 against 946 ms), level in typing and Page Down, and
+  far lighter (private bytes at start 93 against 332 MiB; 246 against
+  485 MiB with 100 MB), with the same typing. This confirms glow as the
+  Windows default on a PC with a graphics driver.
+
+## Word wrap of a large file after it opens (2026-12-04, #547)
+After the first frame a wrapped file's display rows are built on a
+thread over the whole file (`RowMap::build`); in #312 that was most of
+the time between the window showing the text and the process going
+quiet. The build now scans the rope's chunks eight bytes at a time and
+wraps char by char only lines that may not fit; while it runs, the
+lines around the caret are wrapped at once and the caret (or the top
+line) stays in place when the rows arrive.
+
+`RowMap::build` alone (`cargo test -p text3-core --release --lib
+probe_build_time -- --ignored --nocapture`, Apple M5, 5 runs, same
+rows checked equal):
+
+| Text | before (line by line) | after |
+|---|---|---|
+| 100 MB of `workloads.py` log lines, 110 columns (one row each) | 143–157 ms | 19–22 ms |
+| 50 MB of 108-char lines, 80 columns (every line wraps) | 244 ms | 245 ms |
+
+Opening 100 MB with wrap on, headless (`cargo test -p text3-app
+--release --bin text3 open_wrapped_ready_times -- --ignored
+--nocapture`, the whole window's `ui` at 1000 × 700 pt, main 9a73b85
+and this branch built in separate target directories, 6 rounds
+alternating, 3 runs each, load average 9–17 from other builds).
+*Ready*: the frame that takes the wrap thread's rows; CPU: the whole
+process from the open call to 300 ms after that (`ps`, 10 ms steps).
+Median (p95):
+
+| Open 100 MB | main | branch |
+|---|---|---|
+| open call (read, tab) | 174 (288) ms | 184 (242) ms |
+| first frame with the text | 195 (317) ms | 199 (263) ms |
+| ready | 436 (555) ms | **230 (306) ms** |
+| first frame to ready | 197 (266) ms | 27 (48) ms |
+| process CPU | 380 (410) ms | **200 (220) ms** |
+
+Frames in a wrapped 10 MB file (`pagedown_frame_times`, 3 rounds
+alternating, same load), p50 per round: Page Down `ui` 0.44 / 0.46 /
+0.42 ms → 0.44 / 0.43 / 0.43 ms, pointer move 0.053 / 0.055 / 0.050 →
+0.052 / 0.052 / 0.051 ms, typing 1.20 / 1.60 / 0.72 → 0.73 / 0.78 /
+0.82 ms (an earlier run at load 8, with main's binary wrongly linked
+to the new `text3-core` but this view: typing 0.62–0.63 ms both):
+unchanged within the noise.
+
+Files whose lines mostly wrap (long paragraphs at a narrow width) are
+not faster: their time is `wrap_line` itself.
 
 ## Earlier informal observations
 Single runs, not baselines:

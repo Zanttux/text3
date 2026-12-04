@@ -630,6 +630,76 @@ fn long_line_spell_cache_after_scrolling() {
     }
 }
 
+/// CPU time of the whole process (every thread) so far, in ms, as `ps`
+/// reports it (10 ms steps); NaN where there is no `/bin/ps`.
+fn process_cpu_ms() -> f64 {
+    let out = std::process::Command::new("/bin/ps")
+        .args(["-o", "time=", "-p", &std::process::id().to_string()])
+        .output();
+    let Ok(out) = out else { return f64::NAN };
+    // [[dd-]hh:]mm:ss.ss
+    let t = String::from_utf8_lossy(&out.stdout);
+    let t = t.trim();
+    let (days, t) = t.split_once('-').unwrap_or(("0", t));
+    let mut secs = days.parse::<f64>().unwrap_or(f64::NAN) * 86400.0;
+    for part in t.split(':') {
+        secs = secs * 60.0 + part.parse::<f64>().unwrap_or(f64::NAN);
+    }
+    secs * 1e3
+}
+
+/// Opening a large file with word wrap on (the default), headless (#547):
+/// `open` (the file read and the tab made), the first frame showing it
+/// (`shown`), `ready`: the frame that takes the wrap thread's rows
+/// (frames every 5 ms until then), and the process's CPU time from
+/// `open` to 300 ms after that. Lines as `open-100mb` in
+/// `scripts/bench/workloads.py` (`TEXT3_OPEN_MIB`, default 100), one row
+/// each at this window's width. Run with `--release --ignored
+/// --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn open_wrapped_ready_times() {
+    let mib: usize = std::env::var("TEXT3_OPEN_MIB")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100);
+    let runs: usize = std::env::var("TEXT3_OPEN_RUNS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(5);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("open.txt");
+    std::fs::write(&path, text(mib << 20)).unwrap();
+    for run in 0..runs {
+        let mut h = Harness::with_file("empty.txt", "", Settings::default());
+        let cpu0 = process_cpu_ms();
+        let t0 = Instant::now();
+        h.shell.open(&path);
+        let open = t0.elapsed();
+        let first = h.frame(Vec::new());
+        let shown = t0.elapsed();
+        let mut frames = 1;
+        // A frame every 5 ms until one has taken the wrap thread's rows.
+        while h.shell.views.values().any(|v| v.wrap_pending()) && t0.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.frame(Vec::new());
+            frames += 1;
+        }
+        let ready = t0.elapsed();
+        // The process's CPU time once everything has settled.
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let cpu = process_cpu_ms() - cpu0;
+        println!(
+            "{mib} MB run {run}: open {:.1} ms, shown {:.1} ms (first frame ui {:.2} ms), ready {:.1} ms after {frames} frames, CPU {:.1} ms",
+            open.as_secs_f64() * 1e3,
+            shown.as_secs_f64() * 1e3,
+            first.ui,
+            ready.as_secs_f64() * 1e3,
+            cpu
+        );
+    }
+}
+
 /// Pages down and up for 12 s, for a sampling profiler (`sample` on
 /// macOS, `perf` on Linux; build with `--profile profiling`).
 #[test]

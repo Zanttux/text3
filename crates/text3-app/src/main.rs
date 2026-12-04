@@ -367,7 +367,8 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            Ok(Box::new(shell))
+            // On Windows also reachable at the end of the session (#603).
+            Ok(shell::end_session::app(shell))
         }),
     );
     #[cfg(not(target_os = "macos"))]
