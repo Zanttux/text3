@@ -205,9 +205,15 @@ impl SyntaxWorker {
         Some(self.seq)
     }
 
-    /// Forget a closed tab's syntax state.
+    /// Forget a closed tab's syntax state; stops its from-scratch
+    /// analysis (which newer requests for it do not, see [`Self::fresh`]).
     pub fn forget(&self, tab: TabId) {
+        // The message first: the interrupted request goes back to the
+        // queue, and the worker finds the message before taking it again.
         let _ = self.tx.send(Msg::Forget(tab));
+        if self.fresh.load(Ordering::Relaxed) == tab.wrapping_add(1) {
+            self.cancel.store(1, Ordering::Relaxed);
+        }
     }
 
     pub fn poll(&self) -> Vec<Highlighted> {
@@ -769,6 +775,52 @@ mod tests {
             assert!(k.settled && !k.syntax.trees_dropped());
             assert_eq!(k.syntax.is_fresh(), fresh, "frees from {frees_from}");
         }
+    }
+
+    /// Closing a tab stops the from-scratch analysis of its dropped
+    /// analysis, which its own requests do not interrupt: no result comes
+    /// for it (#576 review of #578).
+    #[test]
+    fn closing_a_tab_stops_its_fresh_analysis() {
+        let text = bench::markdown_source(256 * 1024);
+        // Tab 1 analysed, then dropped once tab 2 is (no budget).
+        let mut w = SyntaxWorker::with_budget(0);
+        let wait_seq = |w: &SyntaxWorker, seq: u64| {
+            let t = Instant::now();
+            while !w.poll().iter().any(|h| h.seq == seq) {
+                assert!(t.elapsed() < Duration::from_secs(60), "no result");
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let s = w
+            .submit(1, Revision(0), Lang::Markdown, text.as_str().into())
+            .unwrap();
+        wait_seq(&w, s);
+        let s = w
+            .submit(2, Revision(0), Lang::Rust, "fn x() {}".into())
+            .unwrap();
+        wait_seq(&w, s);
+        // An edit in tab 1: analysed from scratch, not interruptible by
+        // tab 1's own requests.
+        let edited = format!("x{text}");
+        w.submit(1, Revision(1), Lang::Markdown, edited.as_str().into());
+        let t = Instant::now();
+        while w.fresh.load(Ordering::Relaxed) != 2 {
+            assert!(t.elapsed() < Duration::from_secs(10), "analysis started");
+            thread::sleep(Duration::from_micros(100));
+        }
+        w.forget(1);
+        // Once the worker is done with it, nothing came for the closed tab.
+        while w.fresh.load(Ordering::Relaxed) != 0 {
+            assert!(t.elapsed() < Duration::from_secs(60), "analysis ended");
+            thread::sleep(Duration::from_micros(100));
+        }
+        thread::sleep(Duration::from_millis(100));
+        let got = w.poll();
+        assert!(
+            got.iter().all(|h| h.tab != 1),
+            "a result for the closed tab"
+        );
     }
 
     /// Spans are 12 bytes (char offsets as `u32`), so a large file's
