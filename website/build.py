@@ -54,7 +54,7 @@ T = {
         "dl_rows": [
             ("Windows 10/11 (x64)", "text3-…-windows-x86_64-setup.exe", "text3-…-windows-x86_64-portable.zip"),
             ("macOS 11+ (Apple Silicon)", "text3-…-macos-aarch64.dmg", "text3-…-macos-aarch64-portable.zip"),
-            ("Linux (x86-64)", "text3_…_amd64.deb", "text3-…-linux-x86_64-portable.tar.gz"),
+            ("Linux (x86-64)", "text3_…_amd64.deb", "text3-…-linux-x86_64-portable.tar.xz"),
         ],
         "dl_warn": "These builds are not signed yet. macOS blocks the first start: open Text³ once, then choose System Settings › Privacy & Security › Open Anyway; Windows SmartScreen may warn. Each file has a SHA-256 checksum next to it. Text³ is tested by hand on macOS; Windows and Linux are built and tested automatically.",
         "priv_h": "Privacy",

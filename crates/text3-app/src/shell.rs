@@ -12646,8 +12646,7 @@ mod settings_tests {
     #[test]
     fn long_translations_do_not_widen_settings() {
         use egui::accesskit::Role;
-        let locales: std::collections::BTreeSet<&str> =
-            text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect();
+        let locales: std::collections::BTreeSet<&str> = text3_i18n::tags().collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
         let folders: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
             .unwrap()
@@ -12660,7 +12659,7 @@ mod settings_tests {
                 .iter()
                 .map(String::as_str)
                 .eq(locales.iter().copied()),
-            "locales/ {folders:?} is not RESOURCES {locales:?}"
+            "locales/ {folders:?} is not text3_i18n::tags() {locales:?}"
         );
         let tabs = [
             SettingsTab::Shortcuts,
@@ -12957,7 +12956,7 @@ mod settings_tests {
             // Every language at 560 pt; at the smallest window English
             // and Greek, the widest section list.
             let locales: Vec<&str> = if size.x >= 560.0 {
-                text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect()
+                text3_i18n::tags().collect()
             } else {
                 vec!["en-US", "el-GR"]
             };
@@ -13681,7 +13680,8 @@ mod ui_font_tests {
     /// font for ja, ko and zh (skipped, and said so, where it is missing).
     #[test]
     fn every_language_renders_without_missing_glyphs() {
-        for (tag, source) in text3_i18n::RESOURCES {
+        for tag in text3_i18n::tags() {
+            let source = text3_i18n::source(tag).unwrap();
             let chars: std::collections::BTreeSet<char> = source
                 .lines()
                 .filter(|l| !l.trim_start().starts_with('#'))
