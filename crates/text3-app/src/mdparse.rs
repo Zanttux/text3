@@ -27,7 +27,7 @@ use text3_app::workspace::TabId;
 use text3_core::Revision;
 use text3_markdown::Block;
 
-use crate::preview::{Digest, digest};
+use crate::preview::{Digest, digest, load_languages};
 
 /// Documents at least this large are parsed again on the worker after an
 /// edit; smaller ones parse on the UI thread within a millisecond or two,
@@ -228,8 +228,12 @@ fn run(
         let content = if job.outline {
             Content::Outline(text3_markdown::outline(&blocks))
         } else {
+            let digest = digest(&blocks, spoken.load(Ordering::Relaxed));
+            // The code blocks' grammars, so the preview colours them as soon
+            // as it shows them (once per language and process, #573).
+            load_languages(&digest);
             Content::Model {
-                digest: Arc::new(digest(&blocks, spoken.load(Ordering::Relaxed))),
+                digest: Arc::new(digest),
                 blocks: Arc::new(blocks),
             }
         };
@@ -283,6 +287,20 @@ mod tests {
             matches!(&got[0].content, Content::Outline(o) if o == &[(1, "Title".to_owned(), 1)])
         );
         assert_eq!(woken.load(Ordering::Relaxed), 2);
+    }
+
+    /// A model comes with its code blocks' grammars compiled, here rather
+    /// than on the UI thread, so the preview colours them from its first
+    /// frame (#573).
+    #[test]
+    fn models_come_with_their_code_grammars_compiled() {
+        let p = MdParser::start(|| {}).unwrap();
+        let md = "# Code\n\n> - ```zig\n>   const x: u8 = 1;\n>   ```\n";
+        assert!(p.submit(1, Revision(1), md.into(), false));
+        wait(&p);
+        let mut h = text3_language::Highlighter::new();
+        let spans = h.highlight_loaded(text3_language::Lang::Zig, b"const x: u8 = 1;\n", || {});
+        assert!(spans.is_some_and(|s| !s.is_empty()), "Zig not compiled");
     }
 
     /// While accessibility is on, models come with their blocks' screen

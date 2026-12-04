@@ -830,7 +830,114 @@ pub enum HighlightError {
     Failed(String),
 }
 
-/// Reusable highlighter. Not `Sync`; keep one per worker thread.
+/// A grammar's compiled queries, made once per process and shared by
+/// every [`Highlighter`] (#573): compiling them takes milliseconds (about
+/// 9 ms for Rust), and each thread kept its own copy. The lock is held only
+/// to find a grammar's cell, never while one is compiled.
+type Shared = Arc<std::sync::OnceLock<Option<Arc<LangConfig>>>>;
+static CONFIGS: std::sync::LazyLock<std::sync::Mutex<HashMap<Grammar, Shared>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Grammars being compiled in the background, with who to tell once they
+/// are (see [`Highlighter::highlight_loaded`]).
+type Waiting = Vec<Box<dyn FnOnce() + Send>>;
+static LOADING: std::sync::LazyLock<std::sync::Mutex<HashMap<Grammar, Waiting>>> =
+    std::sync::LazyLock::new(Default::default);
+
+fn shared_cell(grammar: Grammar) -> Shared {
+    CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry(grammar)
+        .or_default()
+        .clone()
+}
+
+/// `grammar`'s compiled queries, compiled first if no thread has yet
+/// (another thread compiling them is waited for).
+fn shared_config(grammar: Grammar) -> Option<Arc<LangConfig>> {
+    shared_cell(grammar)
+        .get_or_init(|| LangConfig::load(grammar).map(Arc::new))
+        .clone()
+}
+
+/// `grammar`'s compiled queries if some thread has compiled them; never
+/// waits for a compile.
+fn loaded_config(grammar: Grammar) -> Option<Option<Arc<LangConfig>>> {
+    let cell = CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&grammar)
+        .cloned()?;
+    cell.get().cloned()
+}
+
+/// Compile `grammars` on a background thread (one at a time for each
+/// grammar), then call `ready`.
+fn load_in_background(grammars: Vec<Grammar>, ready: Box<dyn FnOnce() + Send>) {
+    let mut loading = LOADING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let fresh: Vec<Grammar> = grammars
+        .iter()
+        .copied()
+        .filter(|g| !loading.contains_key(g))
+        .collect();
+    // Told when the first of them is in; the caller asks again then. (A
+    // caller asking every frame, or for every block, needs telling once.)
+    let waiting = loading.entry(grammars[0]).or_default();
+    if waiting.len() < 8 {
+        waiting.push(ready);
+    }
+    for &g in &fresh {
+        loading.entry(g).or_default();
+    }
+    drop(loading);
+    if fresh.is_empty() {
+        return;
+    }
+    let spawned = std::thread::Builder::new()
+        .name("text3-grammars".into())
+        .spawn(move || {
+            for g in fresh {
+                shared_config(g);
+                let told = LOADING
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .remove(&g)
+                    .unwrap_or_default();
+                for f in told {
+                    f();
+                }
+            }
+        });
+    if spawned.is_err() {
+        // No thread: compile here rather than never.
+        for g in grammars {
+            shared_config(g);
+            for f in LOADING
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&g)
+                .unwrap_or_default()
+            {
+                f();
+            }
+        }
+    }
+}
+
+/// Compile `lang`'s grammar now if no thread has (or wait for the one
+/// compiling it), so highlighters find it ready: for a background thread
+/// that knows which languages are coming (#573).
+pub fn load(lang: Lang) {
+    if lang.lexer().is_none() {
+        shared_config(Grammar::Lang(lang));
+    }
+}
+
+/// Reusable highlighter. Not `Sync`; keep one per worker thread. The
+/// grammars' compiled queries are shared by all highlighters.
 pub struct Highlighter {
     /// Grammars and queries, loaded when first needed.
     configs: HashMap<Grammar, Option<Arc<LangConfig>>>,
@@ -838,6 +945,9 @@ pub struct Highlighter {
     parser: tree_sitter::Parser,
     /// Query cursor for highlighting and [`Self::analyze`].
     cursor: tree_sitter::QueryCursor,
+    /// Grammars wanted but not compiled yet, while only compiled ones are
+    /// used (`Some`, see [`Self::highlight_loaded`]).
+    missing: Option<Vec<Grammar>>,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -858,14 +968,50 @@ impl Highlighter {
             configs: HashMap::new(),
             parser: tree_sitter::Parser::new(),
             cursor: tree_sitter::QueryCursor::new(),
+            missing: None,
         }
     }
 
     fn config(&mut self, grammar: Grammar) -> Option<Arc<LangConfig>> {
-        self.configs
-            .entry(grammar)
-            .or_insert_with(|| LangConfig::load(grammar).map(Arc::new))
-            .clone()
+        if let Some(c) = self.configs.get(&grammar) {
+            return c.clone();
+        }
+        let c = match &mut self.missing {
+            Some(missing) => match loaded_config(grammar) {
+                Some(c) => c,
+                None => {
+                    if !missing.contains(&grammar) {
+                        missing.push(grammar);
+                    }
+                    return None;
+                }
+            },
+            None => shared_config(grammar),
+        };
+        self.configs.insert(grammar, c.clone());
+        c
+    }
+
+    /// Like [`Self::highlight`] (not cancellable), but only with grammars
+    /// some thread has already compiled, so it never spends milliseconds
+    /// compiling one: on a UI thread (#573). `None` when `lang`'s grammar
+    /// or one injected into `source` is not compiled yet; it is then
+    /// compiled on a background thread, which calls `ready` once done (ask
+    /// again then). Languages without a grammar are always highlighted.
+    pub fn highlight_loaded(
+        &mut self,
+        lang: Lang,
+        source: &[u8],
+        ready: impl FnOnce() + Send + 'static,
+    ) -> Option<Vec<Span>> {
+        self.missing = Some(Vec::new());
+        let spans = self.highlight(lang, source, None);
+        let missing = self.missing.take().unwrap_or_default();
+        if missing.is_empty() {
+            return Some(spans.unwrap_or_default());
+        }
+        load_in_background(missing, Box::new(ready));
+        None
     }
 
     /// The grammar an injection names: Markdown's inline grammar, or a
