@@ -863,17 +863,18 @@ Left, filed with these numbers: the block tree (#575), the inline
 layers' trees (#576), the full re-analysis after each typing pause, 1 s
 of CPU at 2 MiB of Markdown, and the pages it leaves behind (#577).
 
-Typing right after opening (CI `type-4mb-rs` on ubuntu-latest): with a
-from-scratch analysis no longer cancelled by keystrokes, the incremental
-result after it was settled with a second full parse while the
-incremental trees were still held: peak RSS 276.3 MiB against 157–177
-on main (budget 260). From 1 MiB of text, settling now frees the
-incremental trees before its fresh parse and keeps the fresh analysis
-(`SETTLE_FREES_FROM`, part of #577). On the Ubuntu VM (aarch64, 7 runs
-each, the VM shared with other agents' builds, load 11–14 on 4 cores)
-the peak depends on timing and did not reproduce the CI failure: main
-median 223.2 (max 227.5), before this fix 193.2 (max 225.1), after it
-176.2 MiB (max 210.1, 11 runs); all under the budget.
+Typing right after opening (CI `type-4mb-rs` on ubuntu-latest, budget
+260 MiB peak RSS; main 157–177): with every from-scratch analysis left
+uninterrupted by keystrokes, the 4 MB file's first parse finished while
+typing went on (on main typing keeps interrupting it, so the run ends
+without a syntax tree): 276.3 MiB. Freeing the incremental trees before
+settling (from 1 MiB of text, `SETTLE_FREES_FROM`, part of #577) left it
+at 275.6–277.3. Now only an analysis the worker itself let go of (budget
+or settling) runs on through same-tab requests; a first analysis is
+interrupted as on main (CI numbers in #578). On the Ubuntu VM (aarch64, 7 runs, VM
+shared with other agents' builds, load 11–14 on 4 cores) the peak
+depends on timing: main median 223.2 MiB (max 227.5), the first version
+193.2 (225.1), with the settle change 176.2 (210.1, 11 runs).
 
 ## Windows VM: opening 100 MB, where the time goes (2026-12-04, #312)
 Opening a 100 MB file from the command line, as the editor comparison

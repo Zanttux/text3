@@ -113,12 +113,14 @@ pub struct SyntaxWorker {
     tx: Sender<Msg>,
     rx: Receiver<Highlighted>,
     cancel: Arc<AtomicUsize>,
-    /// The tab (plus one; 0: none) the worker is analysing from scratch,
-    /// without an earlier analysis to update: a newer request for the
-    /// same tab does not interrupt that, or typing in a large tab whose
-    /// analysis was dropped would restart a 1 s parse with every key and
-    /// show no new colours until typing stops (#570). The newest text is
-    /// analysed incrementally right after.
+    /// The tab (plus one; 0: none) the worker is analysing from scratch
+    /// after letting go of its analysis itself (dropped for the
+    /// [`KEEP_OTHERS_BYTES`] budget, or its trees freed for settling, see
+    /// [`SETTLE_FREES_FROM`]): a newer request for the same tab does not
+    /// interrupt that, or typing in such a tab would restart a 1 s parse
+    /// with every key and show no new colours until typing stops (#570).
+    /// The newest text is analysed incrementally right after. A tab's
+    /// first analysis is interrupted by its newer requests as before.
     fresh: Arc<AtomicU64>,
     /// The last sequence number given out.
     seq: u64,
@@ -249,11 +251,14 @@ fn run(w: Worker) {
     let mut pending: HashMap<TabId, Request> = HashMap::new();
     let mut kept: HashMap<TabId, Kept> = HashMap::new();
     let mut shown: HashSet<TabId> = HashSet::new();
+    // Tabs whose analysis the budget dropped, until a new one is in.
+    let mut evicted: HashSet<TabId> = HashSet::new();
     let mut clock = 0u64;
     let take = |msg: Msg,
                 pending: &mut HashMap<TabId, Request>,
                 kept: &mut HashMap<TabId, Kept>,
-                shown: &mut HashSet<TabId>| {
+                shown: &mut HashSet<TabId>,
+                evicted: &mut HashSet<TabId>| {
         match msg {
             Msg::Highlight(r) => {
                 pending.insert(r.tab, r);
@@ -261,6 +266,7 @@ fn run(w: Worker) {
             Msg::Forget(tab) => {
                 pending.remove(&tab);
                 kept.remove(&tab);
+                evicted.remove(&tab);
             }
             Msg::Shown(tabs) => {
                 *shown = tabs.into_iter().collect();
@@ -270,7 +276,7 @@ fn run(w: Worker) {
     loop {
         loop {
             match jobs.try_recv() {
-                Ok(m) => take(m, &mut pending, &mut kept, &mut shown),
+                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
@@ -285,13 +291,13 @@ fn run(w: Worker) {
                 .map(|(&tab, _)| tab);
             let Some(tab) = unsettled else {
                 match jobs.recv() {
-                    Ok(m) => take(m, &mut pending, &mut kept, &mut shown),
+                    Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                     Err(_) => return,
                 }
                 continue;
             };
             match jobs.recv_timeout(SETTLE_AFTER) {
-                Ok(m) => take(m, &mut pending, &mut kept, &mut shown),
+                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
                     cancel.store(0, Ordering::Relaxed);
                     if !settle(
@@ -304,7 +310,7 @@ fn run(w: Worker) {
                     ) {
                         return;
                     }
-                    evict(&mut kept, budget, &shown);
+                    evict_marking(&mut kept, budget, &shown, &mut evicted);
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -316,14 +322,17 @@ fn run(w: Worker) {
         let Some(req) = pending.remove(&tab) else {
             continue;
         };
-        let prev = kept
+        let same = kept
             .get(&req.tab)
             .map(|k| &k.syntax)
-            .filter(|p| *p.lang() == req.lang && !p.trees_dropped());
-        // From scratch: newer requests for this tab wait (see
-        // `SyntaxWorker::fresh`); set before the flag is cleared, so a
-        // request for it in between does not set it.
-        let scratch = if prev.is_none() {
+            .filter(|p| *p.lang() == req.lang);
+        let prev = same.filter(|p| !p.trees_dropped());
+        // From scratch after the worker let go of this tab's analysis:
+        // newer requests for it wait (see `SyntaxWorker::fresh`); set
+        // before the flag is cleared, so a request for it in between does
+        // not set it. A first analysis stays interruptible.
+        let let_go = evicted.contains(&req.tab) || same.is_some_and(|p| p.trees_dropped());
+        let scratch = if prev.is_none() && let_go {
             req.tab.wrapping_add(1)
         } else {
             0
@@ -361,7 +370,8 @@ fn run(w: Worker) {
                         used: clock,
                     },
                 );
-                evict(&mut kept, budget, &shown);
+                evicted.remove(&req.tab);
+                evict_marking(&mut kept, budget, &shown, &mut evicted);
             }
             // Interrupted by a newer submission: retry unless superseded.
             Err(HighlightError::Cancelled) => {
@@ -373,6 +383,18 @@ fn run(w: Worker) {
             }
         }
     }
+}
+
+/// [`evict`], noting the tabs whose analyses went in `evicted`.
+fn evict_marking(
+    kept: &mut HashMap<TabId, Kept>,
+    budget: usize,
+    shown: &HashSet<TabId>,
+    evicted: &mut HashSet<TabId>,
+) {
+    let before: Vec<TabId> = kept.keys().copied().collect();
+    evict(kept, budget, shown);
+    evicted.extend(before.into_iter().filter(|t| !kept.contains_key(t)));
 }
 
 /// Drop analyses of tabs neither `shown` nor analysed last: the least
@@ -665,6 +687,43 @@ mod tests {
             .submit(9, Revision(0), Lang::Markdown, rope.clone())
             .unwrap();
         assert_eq!(mine.spans, wait_seq(&fresh, s).spans);
+    }
+
+    /// A tab's first analysis is interrupted by newer requests for it, as
+    /// before #578: typing into a file right after opening it gives no
+    /// colours until typing pauses, and holds no half-built trees
+    /// (`type-4mb-rs`); only the latest text is analysed.
+    #[test]
+    fn typing_during_a_first_analysis_interrupts_it() {
+        let text = bench::markdown_source(64 * 1024);
+        // How long a first analysis takes here.
+        let mut probe = SyntaxWorker::start();
+        let t = Instant::now();
+        probe.submit(1, Revision(0), Lang::Markdown, text.as_str().into());
+        wait(&probe);
+        let took = t.elapsed();
+        // Type much faster than that, for several times as long.
+        let mut w = SyntaxWorker::start();
+        let mut rope = ropey::Rope::from_str(&text);
+        let typing = (took * 4).max(Duration::from_millis(400));
+        let started = Instant::now();
+        let mut rev = 0;
+        let mut got = Vec::new();
+        while started.elapsed() < typing {
+            rev += 1;
+            rope.insert(rope.len_chars() / 2, "x");
+            w.submit(1, Revision(rev), Lang::Markdown, rope.clone());
+            thread::sleep(Duration::from_millis(2));
+            got.extend(w.poll());
+        }
+        assert!(
+            got.is_empty(),
+            "a result while typing (first analysis {took:?}): {:?}",
+            got.iter().map(|h| h.revision).collect::<Vec<_>>()
+        );
+        // Then the latest text, and only it, is analysed.
+        let h = wait(&w);
+        assert_eq!(h.revision, Revision(rev));
     }
 
     /// Settling a large file frees the incremental trees before its fresh
