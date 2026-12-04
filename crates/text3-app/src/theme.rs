@@ -183,30 +183,81 @@ const WINDOW_SHADOW_DARK: egui::epaint::Shadow = shadow(4, 16, 115);
 const POPUP_SHADOW_LIGHT: egui::epaint::Shadow = shadow(2, 8, 31);
 const POPUP_SHADOW_DARK: egui::epaint::Shadow = shadow(2, 8, 89);
 
-static HIGH_CONTRAST_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The chosen theme beyond egui's light or dark: high contrast on, and a
+/// bundled or user theme replacing the Text³ themes, if chosen.
+/// Process-wide in the app (one window).
+#[cfg(not(test))]
+mod chosen {
+    use super::Palette;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
-/// A bundled or user theme replacing the Text³ themes, if chosen.
-static OVERRIDE: std::sync::RwLock<Option<&'static Palette>> = std::sync::RwLock::new(None);
+    static HIGH_CONTRAST_ON: AtomicBool = AtomicBool::new(false);
+    static OVERRIDE: std::sync::RwLock<Option<&'static Palette>> = std::sync::RwLock::new(None);
+
+    pub fn high_contrast() -> bool {
+        HIGH_CONTRAST_ON.load(Ordering::Relaxed)
+    }
+
+    pub fn set_high_contrast(on: bool) {
+        HIGH_CONTRAST_ON.store(on, Ordering::Relaxed);
+    }
+
+    pub fn palette() -> Option<&'static Palette> {
+        OVERRIDE.read().ok().and_then(|o| *o)
+    }
+
+    pub fn set_palette(p: Option<&'static Palette>) {
+        if let Ok(mut o) = OVERRIDE.write() {
+            *o = p;
+        }
+    }
+}
+
+/// In tests, per thread: libtest runs each test on its own thread, at the
+/// same time as others, and a theme one test chooses must not change the
+/// palette another test paints and checks with (#571).
+#[cfg(test)]
+mod chosen {
+    use super::Palette;
+    use std::cell::Cell;
+
+    thread_local! {
+        static HIGH_CONTRAST_ON: Cell<bool> = const { Cell::new(false) };
+        static OVERRIDE: Cell<Option<&'static Palette>> = const { Cell::new(None) };
+    }
+
+    pub fn high_contrast() -> bool {
+        HIGH_CONTRAST_ON.get()
+    }
+
+    pub fn set_high_contrast(on: bool) {
+        HIGH_CONTRAST_ON.set(on);
+    }
+
+    pub fn palette() -> Option<&'static Palette> {
+        OVERRIDE.get()
+    }
+
+    pub fn set_palette(p: Option<&'static Palette>) {
+        OVERRIDE.set(p);
+    }
+}
 
 pub fn palette(ctx: &egui::Context) -> &'static Palette {
-    if let Some(p) = OVERRIDE.read().ok().and_then(|o| *o) {
+    if let Some(p) = chosen::palette() {
         return p;
     }
     match ctx.theme() {
-        Theme::Dark if HIGH_CONTRAST_ON.load(std::sync::atomic::Ordering::Relaxed) => {
-            &HIGH_CONTRAST
-        }
+        Theme::Dark if chosen::high_contrast() => &HIGH_CONTRAST,
         Theme::Dark => &DARK,
-        Theme::Light if HIGH_CONTRAST_ON.load(std::sync::atomic::Ordering::Relaxed) => {
-            &LIGHT_HIGH_CONTRAST
-        }
+        Theme::Light if chosen::high_contrast() => &LIGHT_HIGH_CONTRAST,
         Theme::Light => &LIGHT,
     }
 }
 
 /// Switch both themes between their normal and high-contrast palettes.
 pub fn set_high_contrast(ctx: &egui::Context, on: bool) {
-    HIGH_CONTRAST_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+    chosen::set_high_contrast(on);
     apply(ctx, Theme::Dark, if on { &HIGH_CONTRAST } else { &DARK });
     apply(
         ctx,
@@ -227,9 +278,7 @@ pub fn set_high_contrast(ctx: &egui::Context, on: bool) {
 /// Use `p` (a bundled or user theme) instead of the Text³ themes, or go
 /// back to them with `None`.
 pub fn set_override(ctx: &egui::Context, p: Option<&'static Palette>) {
-    if let Ok(mut o) = OVERRIDE.write() {
-        *o = p;
-    }
+    chosen::set_palette(p);
     match p {
         Some(p) => {
             let t = if p.dark { Theme::Dark } else { Theme::Light };
@@ -616,6 +665,26 @@ mod tests {
         set_override(&ctx, Some(&DARK));
         assert!(frame(Some(Theme::Light)));
         set_override(&ctx, None);
+    }
+
+    /// #571: a theme one test chooses (a bundled theme, high contrast)
+    /// does not change the palette of a test running at the same time;
+    /// the ring tests compare the ring painted in a frame with the
+    /// palette read after it.
+    #[test]
+    fn a_theme_chosen_in_one_test_stays_out_of_others() {
+        let ctx = egui::Context::default();
+        install(&ctx);
+        ctx.set_theme(egui::ThemePreference::Light);
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let other = egui::Context::default();
+                set_override(&other, Some(&DARK));
+                set_high_contrast(&other, true);
+                assert_eq!(*palette(&other), DARK);
+            });
+        });
+        assert_eq!(*palette(&ctx), LIGHT);
     }
 
     /// #341: the title bar report is on for `1` only (cmd's `set X=1 &&`
@@ -1148,8 +1217,7 @@ mod tests {
     #[test]
     fn high_contrast_scroll_handle_is_the_text_colour() {
         let handle = |dark: bool, hc: bool| {
-            // The palettes applied directly: `set_high_contrast` is
-            // process-wide and tests run in parallel.
+            // The palettes applied directly, each on its own context.
             let p = match (dark, hc) {
                 (true, true) => &HIGH_CONTRAST,
                 (false, true) => &LIGHT_HIGH_CONTRAST,

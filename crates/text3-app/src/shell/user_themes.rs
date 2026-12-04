@@ -201,11 +201,8 @@ mod tests {
             // In `update`'s order.
             shell.poll_themes();
             shell.settings_window(&ctx);
-            // Not `apply_theme`: its palette override is global, shared
-            // by tests running at once.
-            if let Some(key) = shell.theme_to_apply(&ctx) {
-                shell.applied_theme = Some(key);
-            }
+            // The palette override is per test thread in tests (#571).
+            shell.apply_theme(&ctx);
         });
         out.textures_delta.clear();
     }
