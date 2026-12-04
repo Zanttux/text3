@@ -532,6 +532,41 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## Typing with the syntax tree built (2026-12-04, #600)
+`type-4mb-rs` types into its 4 MB generated .rs file about a second after
+opening it, and each keystroke cancels the first full parse, so its runs
+have no syntax tree. `type-4mb-rs-highlighted` (report only, no budget;
+docs/TESTING.md) opens the same file, waits until highlighting has
+finished (`TEXT3_BENCH_HIGHLIGHTED=1`), then types the same 100
+characters (`--quick`). CI run of PR #601 (commit 7f6d5c6 on main
+0928ce1), 3 runs each, medians (peak memory: the three runs):
+
+| Runner | Peak memory, type-4mb-rs | Peak memory, highlighted | `highlighted_ms` | `ui` p95, plain → highlighted | frame p95, plain → highlighted |
+|---|---|---|---|---|---|
+| ubuntu-latest | 165, 170, 170 MiB | 307, 305, 307 MiB | 1324 ms | 1.1 → 1.8 ms | 8.3 → 9.0 ms |
+| windows-latest (working set) | 207, 208, 208 MiB | 289, 292, 293 MiB | 2163 ms | 3.8 → 3.8 ms | 168 → 167 ms |
+| windows-11-arm (working set) | 222, 219, 223 MiB | 298, 300, 297 MiB | 1720 ms | 2.0 → 4.0 ms | 151 → 166 ms |
+| macos-latest | 309, 413, 229 MiB | 444, 454, 548 MiB | 1348 ms | 10.2 → 3.7 ms | 18.8 → 6.2 ms |
+
+With the tree, peak memory is about 140 MiB higher on Linux (above
+`type-4mb-rs`'s 260 MiB Linux limit), 80-85 MiB on Windows and
+100-250 MiB on the macOS runners, whose spread between runs is large.
+Typing stays well inside a frame: each keystroke now updates the tree
+incrementally instead of restarting a parse. Word completion's list was
+open in 55 of 100 frames in both workloads, and all 100 characters were
+inserted.
+
+CI cost: the variant's three runs take about 6.6 s on ubuntu (2.2 s
+each; `type-4mb-rs` 1.0 s), 5.8 s on macOS, 53 s on windows-latest and
+54 s on windows-11-arm (17-18 s each: 100 frames at about 170 ms on the
+software adapter plus the 1.3-2.2 s wait). The workloads step went from
+33 to 36 s (ubuntu), 55 to 57 s (macOS) and 235 to 295 s
+(windows-latest) against main's run at 0928ce1; windows-11-arm's step
+(106 → 286 s) ran on a slower runner (`type-4mb-rs` frame p95 63 ms on
+main, 151 ms here), so its own difference is about the 54 s above.
+Whether the highlighted state needs a limit, and what Rust syntax tree
+memory work it implies, is left to the issue's follow-up decision.
+
 ## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
 After a jump to the end of a large Markdown file, frames were slow
 because of spell check's Markdown pass, not the caret follow, the wrap
