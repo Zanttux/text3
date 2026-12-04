@@ -93,6 +93,11 @@ pub fn repaint_caption(_hwnd: isize, _now: std::time::Instant) -> CaptionRepaint
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 pub fn debug_title_bar(_path: PathBuf, _note: &str) {}
 
+/// 32-bit Windows (not shipped): the window procedure is not wrapped, so
+/// the end of the session is left to the periodic checkpoints.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn on_end_session(_work: impl FnMut(bool, &dyn Fn(&str)) + 'static) {}
+
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 

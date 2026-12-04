@@ -31,6 +31,9 @@ enum Job {
     WriteNow(String, PendingSnapshot, Sender<std::io::Result<()>>),
     Remove(String),
     Flush(Sender<()>),
+    /// Tests: hold the writer until the sender is dropped or sends.
+    #[cfg(test)]
+    Stall(Receiver<()>),
 }
 
 struct PendingSnapshot {
@@ -70,6 +73,13 @@ pub enum KeepError {
     Failed(String),
 }
 
+/// A hot-exit write sent by [`Recovery::send_now`], not yet confirmed.
+#[derive(Debug)]
+pub struct SentWrite {
+    revision: Revision,
+    done: Receiver<std::io::Result<()>>,
+}
+
 #[derive(Debug)]
 pub struct Recovery {
     id: String,
@@ -89,6 +99,8 @@ impl std::fmt::Debug for Job {
             Job::WriteNow(id, ..) => write!(f, "WriteNow({id})"),
             Job::Remove(id) => write!(f, "Remove({id})"),
             Job::Flush(_) => write!(f, "Flush"),
+            #[cfg(test)]
+            Job::Stall(_) => write!(f, "Stall"),
         }
     }
 }
@@ -112,6 +124,11 @@ impl Recovery {
                         Job::Remove(id) => store.remove(id),
                         Job::Flush(done) => {
                             let _ = done.send(());
+                            Ok(())
+                        }
+                        #[cfg(test)]
+                        Job::Stall(release) => {
+                            let _ = release.recv();
                             Ok(())
                         }
                     };
@@ -187,9 +204,24 @@ impl Recovery {
         max_len: usize,
         limit: Duration,
     ) -> Result<(), KeepError> {
+        match self.send_now(editor, max_len)? {
+            Some(sent) => self.confirm(sent, Instant::now() + limit),
+            None => Ok(()),
+        }
+    }
+
+    /// The first half of [`Self::write_now`]: send the editor's current
+    /// text to the writer without waiting. `None` when that text is
+    /// already confirmed on disk. Hot exit sends every tab's text first and
+    /// then waits for all of them against one deadline (#603).
+    pub fn send_now(
+        &mut self,
+        editor: &Editor,
+        max_len: usize,
+    ) -> Result<Option<SentWrite>, KeepError> {
         let doc = editor.document();
         if self.confirmed == Some(doc.revision()) {
-            return Ok(()); // already on disk, nothing queued after it
+            return Ok(None); // already on disk, nothing queued after it
         }
         // UTF-8 length without building the string.
         if doc.rope().len_bytes() > max_len {
@@ -200,9 +232,21 @@ impl Recovery {
         if self.jobs.send(job).is_err() {
             return Err(KeepError::Failed("recovery is not running".into()));
         }
-        match rx.recv_timeout(limit) {
+        Ok(Some(SentWrite {
+            revision: doc.revision(),
+            done: rx,
+        }))
+    }
+
+    /// The second half of [`Self::write_now`]: wait until `deadline` for
+    /// the write [`Self::send_now`] sent.
+    pub fn confirm(&mut self, sent: SentWrite, deadline: Instant) -> Result<(), KeepError> {
+        match sent
+            .done
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
             Ok(Ok(())) => {
-                self.written = Some(doc.revision());
+                self.written = Some(sent.revision);
                 self.confirmed = self.written;
                 self.due = None;
                 Ok(())
@@ -210,6 +254,15 @@ impl Recovery {
             Ok(Err(e)) => Err(KeepError::Failed(e.to_string())),
             Err(_) => Err(KeepError::Failed("timed out".into())),
         }
+    }
+
+    /// Tests: hold the writer thread until the returned sender sends or is
+    /// dropped (a disk that does not answer).
+    #[cfg(test)]
+    pub(crate) fn stall(&self) -> Sender<()> {
+        let (release, wait) = channel();
+        let _ = self.jobs.send(Job::Stall(wait));
+        release
     }
 
     /// The snapshot's identifier in the store.

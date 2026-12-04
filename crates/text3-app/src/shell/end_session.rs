@@ -38,13 +38,13 @@ pub(crate) fn app(shell: Shell) -> Box<dyn eframe::App> {
 /// What the window procedure runs when the session ends: the shell's
 /// [`Shell::end_session`], if the shell is still there and not borrowed.
 #[cfg_attr(not(windows), allow(dead_code))]
-fn work(shell: Weak<RefCell<Shell>>) -> impl FnMut(&dyn Fn(&str)) + 'static {
-    move |block| {
+fn work(shell: Weak<RefCell<Shell>>) -> impl FnMut(bool, &dyn Fn(&str)) + 'static {
+    move |close_app, block| {
         let Some(shell) = shell.upgrade() else {
             return;
         };
         match shell.try_borrow_mut() {
-            Ok(mut s) => s.end_session(block),
+            Ok(mut s) => s.end_session(close_app, block),
             Err(_) => eprintln!(
                 "text3: the session ended during a frame; unsaved changes since the last checkpoint were not kept"
             ),
@@ -85,46 +85,91 @@ mod tests {
     use text3_i18n::Localizer;
     use text3_io::recovery::RecoveryStore;
 
-    fn shell(store: &RecoveryStore, session: std::path::PathBuf) -> Shell {
-        Shell::new(
-            Workspace::new(Some(store.clone())),
+    /// A shell with an unsaved tab and the folder's owner file.
+    fn shell(store: &RecoveryStore, session: std::path::PathBuf, hot_exit: bool) -> Shell {
+        let (lock, store) = store.claim_owner().unwrap();
+        let mut shell = Shell::new(
+            Workspace::new(Some(store)),
             Localizer::new(&["en-US"]).unwrap(),
             Vec::new(),
             0,
             Some(session),
-            Settings::default(),
+            Settings {
+                hot_exit,
+                ..Settings::default()
+            },
             None,
-        )
+        );
+        shell.set_owner_lock(Some(lock));
+        shell
+            .editor_mut()
+            .execute(Command::Insert("not saved".into()));
+        shell
+    }
+
+    fn texts(store: &RecoveryStore) -> Vec<String> {
+        let list = store.list().unwrap().into_iter();
+        list.map(|e| e.unwrap().snapshot.text).collect()
     }
 
     /// The session ends with unsaved text: it is in the recovery folder
-    /// and the session file, and Windows was given the reason to show.
+    /// and the session file, Windows was given the reason to show, and the
+    /// owner file is gone so the next start restores it at once.
     #[test]
     fn keeps_unsaved_text_and_gives_the_reason() {
         let dir = tempfile::tempdir().unwrap();
         let store = RecoveryStore::open(dir.path().join("r")).unwrap();
         let session = dir.path().join("session");
-        let shared = Rc::new(RefCell::new(shell(&store, session.clone())));
-        shared
-            .borrow_mut()
-            .editor_mut()
-            .execute(Command::Insert("not saved".into()));
+        let shared = Rc::new(RefCell::new(shell(&store, session.clone(), true)));
         let reasons = RefCell::new(Vec::new());
         let start = std::time::Instant::now();
-        work(Rc::downgrade(&shared))(&|r: &str| reasons.borrow_mut().push(r.to_owned()));
+        work(Rc::downgrade(&shared))(false, &|r: &str| reasons.borrow_mut().push(r.to_owned()));
         assert!(start.elapsed() < super::super::END_SESSION_WAIT);
         assert_eq!(
             *reasons.borrow(),
-            ["Keeping unsaved changes for the next start…"]
+            ["Keeping unsaved changes for the next start"]
         );
-        let kept: Vec<_> = store
-            .list()
-            .unwrap()
-            .into_iter()
-            .map(|e| e.unwrap().snapshot.text)
-            .collect();
-        assert_eq!(kept, ["not saved"]);
+        assert_eq!(texts(&store), ["not saved"]);
         assert!(session.exists(), "session written");
+        let s = shared.borrow();
+        assert!(s.owner.is_none(), "owner file removed");
+        assert!(!s.allow_close);
+    }
+
+    /// An installer closes Text³ (`ENDSESSION_CLOSEAPP`) and the process
+    /// goes on: with hot exit on, the text is kept and the window closes
+    /// without asking, still owning its texts until it is gone; with hot
+    /// exit off, the usual quit asks about it.
+    #[test]
+    fn installer_close_keeps_the_owner_until_the_window_closes() {
+        for hot_exit in [true, false] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+            let session = dir.path().join("session");
+            let shared = Rc::new(RefCell::new(shell(&store, session.clone(), hot_exit)));
+            let reasons = Cell::new(0);
+            work(Rc::downgrade(&shared))(true, &|_: &str| reasons.set(reasons.get() + 1));
+            let s = shared.borrow();
+            assert!(s.owner.is_some(), "hot exit {hot_exit}: owner file kept");
+            assert_eq!(s.allow_close, hot_exit, "closes without asking");
+            assert_eq!(reasons.get(), usize::from(hot_exit));
+            if hot_exit {
+                assert_eq!(texts(&store), ["not saved"]);
+                assert!(session.exists());
+            } else {
+                assert!(texts(&store).is_empty(), "left to the quit prompt");
+                assert!(!session.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn what_each_end_does() {
+        use super::super::{SessionEnd, session_end};
+        assert_eq!(session_end(false, true), SessionEnd::Exit);
+        assert_eq!(session_end(false, false), SessionEnd::Exit);
+        assert_eq!(session_end(true, true), SessionEnd::KeepThenClose);
+        assert_eq!(session_end(true, false), SessionEnd::Close);
     }
 
     /// Inside a frame (the shell borrowed) or after the app is gone,
@@ -133,16 +178,16 @@ mod tests {
     fn skipped_while_borrowed_or_gone() {
         let dir = tempfile::tempdir().unwrap();
         let store = RecoveryStore::open(dir.path().join("r")).unwrap();
-        let shared = Rc::new(RefCell::new(shell(&store, dir.path().join("s"))));
+        let shared = Rc::new(RefCell::new(shell(&store, dir.path().join("s"), true)));
         let called = Cell::new(false);
         let mut run = work(Rc::downgrade(&shared));
         {
             let _frame = shared.borrow_mut();
-            run(&|_: &str| called.set(true));
+            run(false, &|_: &str| called.set(true));
         }
         drop(shared);
-        run(&|_: &str| called.set(true));
+        run(false, &|_: &str| called.set(true));
         assert!(!called.get());
-        assert!(store.list().unwrap().is_empty());
+        assert!(texts(&store).is_empty());
     }
 }

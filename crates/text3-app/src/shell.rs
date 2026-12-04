@@ -289,9 +289,32 @@ enum PaneContent {
 
 /// The content of a pane: the structured view when it is on for a data
 /// file, else the Markdown mode (`md` is `None` for other files).
-/// How long hot exit waits for one tab's text to reach disk before asking
-/// about that tab instead.
+/// How long hot exit waits for the unsaved tabs' texts to reach disk (all
+/// written side by side) before asking about the tabs not confirmed.
 const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the end of a Windows session does (#603).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionEnd {
+    /// The session ends and the process with it: keep everything and let
+    /// other instances restore it.
+    Exit,
+    /// An installer asks Text³ to close (`ENDSESSION_CLOSEAPP`) with hot
+    /// exit on: keep everything, then close the window without asking.
+    KeepThenClose,
+    /// The same with hot exit off: close as the user would, asking about
+    /// unsaved tabs.
+    Close,
+}
+
+fn session_end(close_app: bool, hot_exit: bool) -> SessionEnd {
+    match (close_app, hot_exit) {
+        (false, _) => SessionEnd::Exit,
+        (true, true) => SessionEnd::KeepThenClose,
+        (true, false) => SessionEnd::Close,
+    }
+}
+
 /// How long quitting waits for local history still being written (a save
 /// made just before quitting is copied on a background thread). Counted
 /// from the start of the exit, so it overlaps the hot exit; usually the
@@ -1518,30 +1541,63 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        self.exit_by(None);
+        self.exit_by(HISTORY_EXIT_WAIT, None);
+        // Other instances may restore what is left once this one is gone.
+        drop(self.owner.take());
     }
 
-    /// The system is ending the session (Windows log-off, shutdown or
-    /// restart, #603): Windows ends the process once this returns, without
-    /// `on_exit`. Does what [`Self::exiting`] does, waiting at most
-    /// [`END_SESSION_WAIT`] in all; `block` is first given the reason
-    /// Windows shows while it waits.
-    pub fn end_session(&mut self, block: &dyn Fn(&str)) {
-        block(&self.tr("end-session-saving"));
-        self.exit_by(Some(std::time::Instant::now() + END_SESSION_WAIT));
+    /// The Windows session is ending (#603). `close_app` is the Restart
+    /// Manager's request (`ENDSESSION_CLOSEAPP`, an installer replacing
+    /// Text³), after which the process goes on running; otherwise the
+    /// session is logging off, restarting or shutting down and Windows
+    /// ends the process once this returns, without `on_exit`. `block` is
+    /// given the reason Windows shows while this waits.
+    pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        let plan = session_end(close_app, self.settings.hot_exit);
+        if plan != SessionEnd::Close {
+            block(&self.tr("end-session-saving"));
+            let until = std::time::Instant::now() + END_SESSION_WAIT;
+            self.exit_by(END_SESSION_WAIT, Some(until));
+        }
+        match plan {
+            SessionEnd::Exit => drop(self.owner.take()),
+            // Kept; the owner file goes when the process does (`on_exit`),
+            // so no other instance takes this one's texts meanwhile.
+            SessionEnd::KeepThenClose => {
+                self.allow_close = true;
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+            // The usual quit, which asks about unsaved tabs.
+            SessionEnd::Close => {
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+        }
     }
 
-    /// [`Self::exiting`]; with `until`, no wait goes past it.
-    fn exit_by(&mut self, until: Option<std::time::Instant>) {
-        let mut history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+    /// [`Self::exiting`] without letting go of the recovery folder: every
+    /// unsaved tab written, the session, pending checkpoints and local
+    /// history (waited for at most `history_wait` from the start). With
+    /// `until`, no wait goes past it. Whether every history record reached
+    /// disk.
+    fn exit_by(
+        &mut self,
+        history_wait: std::time::Duration,
+        until: Option<std::time::Instant>,
+    ) -> bool {
+        let start = std::time::Instant::now();
+        let mut history_deadline = start + history_wait;
+        let mut hot_exit_deadline = start + HOT_EXIT_WAIT;
         if let Some(until) = until {
             history_deadline = history_deadline.min(until);
+            hot_exit_deadline = hot_exit_deadline.min(until);
         }
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
             .ws
-            .hot_exit_by(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT, until);
+            .hot_exit_by(text3_io::recovery::MAX_TEXT, hot_exit_deadline);
         for (id, e) in &result.failed {
             eprintln!("text3: unsaved tab {id} could not be kept: {e:?}");
         }
@@ -1554,11 +1610,11 @@ impl Shell {
             self.save_session();
         }
         self.ws.flush_by(until);
-        if !self.wait_for_history(history_deadline) {
+        let history_done = self.wait_for_history(history_deadline);
+        if !history_done {
             eprintln!("text3: local history was still being written at exit");
         }
-        // Other instances may restore what is left once this one is gone.
-        drop(self.owner.take());
+        history_done
     }
 
     /// Hold the recovery folder's owner lock until the app exits.
@@ -15720,7 +15776,8 @@ mod history_tests {
         let mut shell = shell_with(&store);
         let _release = block_history(&mut shell);
         let start = std::time::Instant::now();
-        shell.exit_by(Some(start + std::time::Duration::from_millis(50)));
+        let until = start + std::time::Duration::from_millis(50);
+        assert!(!shell.exit_by(END_SESSION_WAIT, Some(until)));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
