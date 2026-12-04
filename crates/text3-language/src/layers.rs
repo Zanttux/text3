@@ -440,7 +440,16 @@ fn normalize(layer: &mut Layer) {
 
 /// The ranges `nodes` cover within `parent`, leaving out each node's
 /// `children` (a port of `tree_sitter_highlight`'s `intersect_ranges`).
+/// Kept with each layer, so without spare capacity: a Markdown document
+/// has a layer per paragraph, most with one range, and the spare room
+/// of a grown list was 11 MiB of 2 MiB of Markdown (#570).
 fn intersect_ranges(parent: &[TsRange], nodes: &[(TsRange, &[TsRange])]) -> Vec<TsRange> {
+    let mut result = intersect_ranges_grown(parent, nodes);
+    result.shrink_to_fit();
+    result
+}
+
+fn intersect_ranges_grown(parent: &[TsRange], nodes: &[(TsRange, &[TsRange])]) -> Vec<TsRange> {
     let mut result = Vec::new();
     let mut parents = parent.iter();
     let Some(mut parent_range) = parents.next() else {
@@ -1133,7 +1142,11 @@ pub(crate) fn highlight(
             candidates(cursor, layer, source, region.clone(), cancel)?,
         ));
     }
-    Ok(merge(&streams, region))
+    let (mut spans, extent) = merge(&streams, region);
+    // Kept for the next edit: no spare room from growing (5 MiB of 12 at
+    // 2 MiB of Markdown, #570).
+    spans.shrink_to_fit();
+    Ok((spans, extent))
 }
 
 /// Merge the highlights of several layers (each with its depth): at each

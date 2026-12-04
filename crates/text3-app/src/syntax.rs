@@ -35,13 +35,36 @@ pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Analyses kept for incremental updates, least recently used dropped.
 const KEEP: usize = 4;
 
+/// Text of the kept analyses other than the latest one, at most: their
+/// syntax trees take far more than the text (about 150 bytes a byte of
+/// Markdown, 300 MiB at 2 MiB, #570). Others beyond it are dropped, least
+/// recently used first, once settled; their next edit is analysed from
+/// scratch (about 140 ms a MiB of Rust, 500 ms a MiB of Markdown, on this
+/// thread).
+const KEEP_OTHERS_BYTES: usize = 1 << 20;
+
 /// Idle time after which incremental results are replaced by fresh ones.
 pub const SETTLE_AFTER: Duration = Duration::from_millis(300);
 
+/// A highlight in chars. 12 bytes: a 2 MiB Markdown file has about
+/// 300 000 of them, kept per tab (#570). Highlighted text is at most
+/// [`MAX_BYTES`], so its char offsets fit in `u32`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharSpan {
-    pub range: Range<usize>,
+    pub range: Range<u32>,
     pub style: Style,
+}
+
+impl CharSpan {
+    /// The first char.
+    pub fn start(&self) -> usize {
+        self.range.start as usize
+    }
+
+    /// The char after the last.
+    pub fn end(&self) -> usize {
+        self.range.end as usize
+    }
 }
 
 #[derive(Debug)]
@@ -207,6 +230,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                     if !settle(&mut highlighter, &mut kept, tab, &out, &cancel) {
                         return;
                     }
+                    evict(&mut kept, KEEP_OTHERS_BYTES);
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -248,13 +272,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                         used: clock,
                     },
                 );
-                while kept.len() > KEEP {
-                    let Some(oldest) = kept.iter().min_by_key(|(_, k)| k.used).map(|(&t, _)| t)
-                    else {
-                        break;
-                    };
-                    kept.remove(&oldest);
-                }
+                evict(&mut kept, KEEP_OTHERS_BYTES);
             }
             // Interrupted by a newer submission: retry unless superseded.
             Err(HighlightError::Cancelled) => {
@@ -265,6 +283,38 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                 kept.remove(&req.tab);
             }
         }
+    }
+}
+
+/// Drop the least recently used analyses beyond [`KEEP`], then settled
+/// ones other than the latest while the others' text is above `budget`
+/// bytes. An unsettled one stays until it is settled (or beyond `KEEP`).
+fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize) {
+    while kept.len() > KEEP {
+        let Some(oldest) = kept.iter().min_by_key(|(_, k)| k.used).map(|(&t, _)| t) else {
+            break;
+        };
+        kept.remove(&oldest);
+    }
+    let Some(latest) = kept.values().map(|k| k.used).max() else {
+        return;
+    };
+    let mut others: usize = kept
+        .values()
+        .filter(|k| k.used != latest)
+        .map(|k| k.syntax.text().len())
+        .sum();
+    while others > budget {
+        let Some((tab, len)) = kept
+            .iter()
+            .filter(|(_, k)| k.used != latest && k.settled)
+            .min_by_key(|(_, k)| k.used)
+            .map(|(&t, k)| (t, k.syntax.text().len()))
+        else {
+            break;
+        };
+        kept.remove(&tab);
+        others -= len;
     }
 }
 
@@ -316,6 +366,11 @@ fn line_count(text: &str) -> usize {
     text.bytes().filter(|&b| b == b'\n').count() + 1
 }
 
+/// A char offset of highlighted text (at most [`MAX_BYTES`]) as `u32`.
+fn char_offset(c: usize) -> u32 {
+    u32::try_from(c).unwrap_or(u32::MAX)
+}
+
 /// Convert ascending byte-range spans into char ranges in one pass.
 fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
     let (mut byte, mut chr) = (0usize, 0usize);
@@ -329,7 +384,7 @@ fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
         chr += text[s.range.clone()].chars().count();
         byte = s.range.end;
         out.push(CharSpan {
-            range: start..chr,
+            range: char_offset(start)..char_offset(chr),
             style: s.style,
         });
     }
@@ -362,6 +417,68 @@ mod tests {
         assert_eq!((h.tab, h.revision), (7, Revision(3)));
         let kw = h.spans.iter().find(|s| s.style == Style::Keyword).unwrap();
         assert_eq!(kw.range, 4..6);
+    }
+
+    /// A kept analysis of `bytes` of Rust, last used at `used`.
+    fn kept_rust(hl: &mut Highlighter, bytes: usize, used: u64, settled: bool) -> Kept {
+        let text = "fn f() {}\n".repeat(bytes / 10);
+        Kept {
+            revision: Revision(1),
+            seq: used,
+            syntax: hl.analyze(Lang::Rust, text, None, None).unwrap(),
+            folds_apply: true,
+            settled,
+            used,
+        }
+    }
+
+    /// Analyses of other tabs above the text budget are dropped, least
+    /// recently used first; the latest and unsettled ones stay (#570).
+    #[test]
+    fn kept_analyses_of_other_tabs_have_a_text_budget() {
+        let mut hl = Highlighter::new();
+        let mut kept = HashMap::new();
+        kept.insert(1, kept_rust(&mut hl, 600, 1, true));
+        kept.insert(2, kept_rust(&mut hl, 600, 2, false));
+        kept.insert(3, kept_rust(&mut hl, 600, 3, true));
+        kept.insert(4, kept_rust(&mut hl, 5000, 4, true));
+        evict(&mut kept, 1000);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        // Tab 1 (oldest, settled) and tab 3 go; tab 2 is unsettled; tab 4
+        // is the latest, however large.
+        assert_eq!(left, vec![2, 4]);
+        // A newer one: tab 4 is no longer the latest and goes; tab 2's
+        // 600 bytes are within the budget.
+        kept.insert(5, kept_rust(&mut hl, 100, 5, true));
+        evict(&mut kept, 1000);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        assert_eq!(left, vec![2, 5]);
+        // Beyond KEEP the least recently used goes, settled or not.
+        kept.insert(6, kept_rust(&mut hl, 100, 6, true));
+        kept.insert(7, kept_rust(&mut hl, 100, 7, true));
+        kept.insert(8, kept_rust(&mut hl, 100, 8, true));
+        evict(&mut kept, usize::MAX);
+        assert_eq!(kept.len(), KEEP);
+        assert!(!kept.contains_key(&2));
+    }
+
+    /// Spans are 12 bytes (char offsets as `u32`), so a large file's
+    /// highlights take half of what `usize` ranges did (#570).
+    #[test]
+    fn char_spans_are_compact() {
+        assert_eq!(std::mem::size_of::<CharSpan>(), 12);
+        let text = "ä fn";
+        let spans = to_char_spans(
+            text,
+            &[Span {
+                range: 3..5,
+                style: Style::Keyword,
+            }],
+        );
+        assert_eq!(spans[0].range, 2..4);
+        assert_eq!((spans[0].start(), spans[0].end()), (2, 4));
     }
 
     #[test]
@@ -600,6 +717,7 @@ mod bench {
         run("rust", Lang::Rust, &rust_source(1024 * 1024));
         run("json", Lang::Json, &json_source(512 * 1024));
         run("markdown", Lang::Markdown, &markdown_source(512 * 1024));
+        run("markdown", Lang::Markdown, &markdown_source(2 << 20));
         run("html", Lang::Html, &html_source(512 * 1024));
         run("php", Lang::Php, &php_source(512 * 1024));
     }

@@ -173,6 +173,8 @@ pub(crate) fn collect(lang: Lang, root: Node<'_>, source: &[u8]) -> Vec<Range<us
     // Outermost first for each start line, then keep one per line.
     out.sort_by(|a, b| a.start.cmp(&b.start).then(b.end.cmp(&a.end)));
     out.dedup_by_key(|r| r.start);
+    // Kept with the analysis until the next edit (#570).
+    out.shrink_to_fit();
     out
 }
 

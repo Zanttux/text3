@@ -784,6 +784,61 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
+## Memory of a large highlighted file (2026-12-04, #570)
+Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS headless
+(#569's `split_memory`). New bench `preview_bench::source_memory`
+(`TEXT3_MEM_EXT=md|txt|rs`, `TEXT3_MEM_TABS`, `TEXT3_MEM_OFF=wrap,counts,
+spell,suggest,minimap`; heap = bytes malloc'd and in use from
+`/usr/bin/heap`, which unlike RSS and the physical footprint does not
+move with memory pressure or freed pages the allocator keeps). Release,
+Apple M5, main = 7c8644f, two runs each (identical heap numbers).
+
+Feature switches at 2 MiB .md (RSS): all on 388; wrap off 384; spell
+check off 369 (NSSpellChecker's ICU data); counts, suggestions, minimap
+± 1. The same text as .txt: 43 MiB RSS, 8.4 MiB heap. So almost all of
+it is Markdown highlighting. Heap profile (`MallocStackLogging=lite`,
+`malloc_history -allBySize`, profiling build), 2 MiB .md, idle:
+
+| What | MiB | Allocations |
+|---|---|---|
+| Tree-sitter tree of the Markdown block grammar (kept for incremental edits) | 198 | 1 962 000 |
+| Trees of ~65 000 injected layers (inline per paragraph, fenced code) | 114 | 1 231 000 |
+| Layer bookkeeping (range lists, `Box<Layer>`, injection lists) | 25 | 130 000 |
+| Spans (worker 12, UI 7.4) | 19 | 46 |
+| Rope, wrap rows, egui and the harness | < 10 | |
+
+The real app adds the window, wgpu and Metal (about 100 MiB at idle,
+"Start-up and memory" above) but the same syntax worker, so a 2 MiB
+Markdown file should cost it about the same 330 MiB on top; not measured
+in a GUI session here.
+
+Fixed (cheap and safe): the worker keeps analyses of tabs other than the
+latest only up to 1 MiB of text in all (`KEEP_OTHERS_BYTES`; it kept the
+last four whatever their size); range lists, spans and folds kept
+without spare capacity; `CharSpan` with `u32` offsets (12 bytes, was
+24). Heap, main → branch:
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md, one tab | 335.7 → 318.6 | 387.6–389.1 → 374.8–375.5 |
+| 2 MiB .md, three tabs | 1003.3 → 342.6 | 991.6–1023.1 → 682.7–698.9 |
+| 2 MiB .rs | 111.3 → 104.4 | 114.0–135.7 → 110.8–137.5 |
+| 256 KiB .md | 45.1 → 42.8 | 85.8 → 83.3–83.4 |
+| 2 MiB .txt | 8.4 → 8.4 | 42.8–43.4 → 42.8–42.9 |
+| 2 MiB .md after typing 20 characters (`outline_memory`, panel closed) | 324.9 → 316.7 | 638.5–705.9 → 683.6–689.9 |
+
+RSS after the three-tab run and after typing stays high: the freed trees'
+pages stay with the allocator until the system asks for them (#577).
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, two runs
+each, edit median ms, main → branch): Rust 1 MiB 12.2–12.5 → 11.9–12.3,
+Markdown 512 KiB 14.9 → 15.2–15.8, Markdown 2 MiB 71.1–72.2 →
+73.7–75.3, JSON, HTML, PHP equal; first analysis equal. Within the
+spread between runs.
+
+Left, filed with these numbers: the block tree (#575), the inline
+layers' trees (#576), the full re-analysis after each typing pause, 1 s
+of CPU at 2 MiB of Markdown, and the pages it leaves behind (#577).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
