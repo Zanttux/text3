@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Tests of the hdiutil retries in package.py (#513): python3 -m unittest
-discover -s scripts -p 'test_*.py'. A fake `hdiutil` and `sync` on PATH
+discover -s scripts -p 'test_package.py'. A fake `hdiutil` and `sync` on PATH
 stand in for the real ones; nothing is built, mounted or slept."""
 
 import os
