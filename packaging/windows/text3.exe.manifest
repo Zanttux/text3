@@ -1,24 +1,4 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<!--
-  Application manifest of text3.exe (#533), embedded by
-  packaging/windows/text3.rc, so the portable build, the installer and the
-  MSIX package (which all ship the same text3.exe) get the same settings.
-  scripts/check-windows-icon.py checks this file and the built program.
-
-  - Common Controls 6: system dialogs (open, save, print, message boxes)
-    use the current visual style instead of the classic one, and
-    LoadIconWithScaleDown is there for the window icons (window_icon.rs).
-  - Per-monitor DPI awareness (V2): what the window library (winit) sets
-    at run time anyway; here it holds from the first instruction.
-  - Long paths: file APIs accept paths over 260 characters where Windows
-    allows them (LongPathsEnabled).
-  - supportedOS Windows 10 and 11: no compatibility shims for older
-    systems.
-  - asInvoker: runs with the user's rights, never asks for elevation.
-  Deliberately not set: activeCodePage UTF-8 (it would change what every
-  ANSI Windows call in the libraries means) and heapType (a memory
-  change of its own, to be measured on its own).
--->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <dependency>
     <dependentAssembly>

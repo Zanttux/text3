@@ -225,7 +225,8 @@ mod imp {
         *FN.get_or_init(|| {
             let name: Vec<u16> = "comctl32.dll".encode_utf16().chain([0]).collect();
             // SAFETY: `name` is a NUL-terminated UTF-16 string; the library
-            // is loaded from System32 only and never freed, so the function
+            // is loaded from System32, or from WinSxS through the
+            // manifest's redirection, and never freed, so the function
             // pointer stays valid. GetProcAddress takes a NUL-terminated
             // ANSI name and returns null when the export is missing. The
             // transmute turns the returned (nullable) pointer into the

@@ -93,17 +93,30 @@ def manifest_problems(data, where):
     if root.tag != ASM_V1 + "assembly":
         return [f"{where}: manifest root is {root.tag}, not an assembly"]
     out = []
+    # Only where Windows reads them: the dependency under
+    # dependency/dependentAssembly, the settings under
+    # application/windowsSettings. A second copy is an error too.
     common_controls = [
-        a for a in root.iter(ASM_V1 + "assemblyIdentity")
+        a for a in root.findall(f"{ASM_V1}dependency/{ASM_V1}dependentAssembly/{ASM_V1}assemblyIdentity")
         if a.get("name") == "Microsoft.Windows.Common-Controls"
-        and a.get("version") == "6.0.0.0"
-        and a.get("publicKeyToken") == "6595b64144ccf1df"
     ]
-    if not common_controls:
+    if len(common_controls) > 1:
+        out.append(f"{where}: Microsoft.Windows.Common-Controls is named more than once")
+    elif not common_controls or common_controls[0].get("version") != "6.0.0.0" \
+            or common_controls[0].get("publicKeyToken") != "6595b64144ccf1df":
         out.append(f"{where}: no dependency on Microsoft.Windows.Common-Controls 6.0.0.0")
-    settings = {e.tag: (e.text or "").strip() for e in root.iter() if e.tag.startswith(SMI_2016)}
+    windows_settings = root.findall(f"{ASM_V3}application/{ASM_V3}windowsSettings")
+    if len(windows_settings) > 1:
+        out.append(f"{where}: more than one application/windowsSettings")
+    settings = {}
+    for block in windows_settings:
+        for e in block:
+            if e.tag.startswith(SMI_2016):
+                if e.tag in settings:
+                    out.append(f"{where}: {e.tag[len(SMI_2016):]} is set more than once")
+                settings[e.tag] = (e.text or "").strip()
     awareness = [v.strip() for v in settings.get(SMI_2016 + "dpiAwareness", "").split(",")]
-    if not awareness or awareness[0] != "PerMonitorV2":
+    if awareness[0] != "PerMonitorV2":
         out.append(f"{where}: dpiAwareness does not start with PerMonitorV2")
     if settings.get(SMI_2016 + "longPathAware", "").lower() != "true":
         out.append(f"{where}: longPathAware is not true")

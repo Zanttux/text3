@@ -114,7 +114,11 @@ jobs:
       # The packaged text3.exe keeps its icon and application manifest
       # (common controls 6, DPI awareness; #533).
       - shell: pwsh
-        run: python scripts/check-windows-icon.py (Get-ChildItem target/dist/*.msix).FullName
+        run: |
+          $msix = @(Get-ChildItem target/dist/*.msix)
+          if ($msix.Count -ne 1) { Write-Error "expected one .msix in target/dist, found $($msix.Count)"; exit 1 }
+          python scripts/check-windows-icon.py $msix[0].FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: text3-msix-${{ matrix.arch }}

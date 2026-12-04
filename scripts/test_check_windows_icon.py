@@ -52,6 +52,50 @@ class ManifestTest(unittest.TestCase):
     def test_as_invoker_is_required(self):
         self.assert_problem(b'level="asInvoker"', b'level="requireAdministrator"', "asInvoker")
 
+    def test_common_controls_outside_dependency_is_not_counted(self):
+        data = manifest()
+        start = data.index(b"  <dependency>")
+        end = data.index(b"</dependency>\n") + len(b"</dependency>\n")
+        block = data[start:end]
+        # The same assemblyIdentity, but directly under the assembly.
+        moved = data[:start] + data[end:]
+        identity = block[block.index(b"<assemblyIdentity"):block.index(b"/>") + 2]
+        moved = moved.replace(b"</assembly>", b"  " + identity + b"\n</assembly>")
+        problems = check.manifest_problems(moved, "m")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("Common-Controls", problems[0])
+
+    def test_common_controls_twice_is_an_error(self):
+        data = manifest()
+        start = data.index(b"  <dependency>")
+        end = data.index(b"</dependency>\n") + len(b"</dependency>\n")
+        problems = check.manifest_problems(data[:end] + data[start:end] + data[end:], "m")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("more than once", problems[0])
+
+    def test_settings_outside_windows_settings_are_not_counted(self):
+        data = manifest()
+        line = next(x for x in data.splitlines(keepends=True) if b"<longPathAware" in x)
+        moved = data.replace(line, b"").replace(b"</assembly>", line + b"</assembly>")
+        problems = check.manifest_problems(moved, "m")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("longPathAware", problems[0])
+
+    def test_setting_twice_is_an_error(self):
+        data = manifest()
+        line = next(x for x in data.splitlines(keepends=True) if b"<dpiAwareness" in x)
+        problems = check.manifest_problems(data.replace(line, line + line), "m")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("dpiAwareness is set more than once", problems[0])
+
+    def test_two_windows_settings_blocks_are_an_error(self):
+        data = manifest()
+        extra = (b'  <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>'
+                 b'</windowsSettings></application>\n</assembly>')
+        problems = check.manifest_problems(data.replace(b"</assembly>", extra), "m")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("more than one application/windowsSettings", problems[0])
+
     def test_broken_xml_is_reported(self):
         problems = check.manifest_problems(b"<assembly", "m")
         self.assertEqual(len(problems), 1)
