@@ -34,6 +34,8 @@ pub enum Mode {
     Anything,
     /// Pick the syntax language of the active tab (#479).
     Language,
+    /// Pick a command to add to the toolbar (#548).
+    AddToToolbar,
 }
 
 /// One runnable entry as shown in the palette.

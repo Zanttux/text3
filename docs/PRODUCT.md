@@ -65,7 +65,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+P with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
 | 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464) |
 | 6 | Hot exit [S15] | Yes |
-| 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Folder Sidebar |
+| 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Show › Folder Sidebar |
 | 8 | Completions; Git change marks in the gutter (Incremental Diff) [S17] | No (#465, #466) |
 
 ### Windows Notepad

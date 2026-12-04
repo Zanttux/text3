@@ -798,3 +798,27 @@ theme-error-size = { $file } is groter dan { $max } KB
 theme-error-encoding = { $file } is geen UTF-8-tekst
 theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
+
+# Toolbar (#548)
+view-toolbar = Werkbalk
+menu-show = Weergeven
+settings-tab-toolbar = Werkbalk
+settings-toolbar-show = Werkbalk weergeven
+settings-toolbar-items = Werkbalkitems
+settings-toolbar-move-up = Omhoog
+settings-toolbar-move-down = Omlaag
+settings-toolbar-remove = Verwijderen
+settings-toolbar-add-command = Opdracht toevoegen…
+settings-toolbar-add-separator = Scheidingslijn toevoegen
+settings-toolbar-reset = Standaard herstellen
+settings-toolbar-hint = Opdrachten worden na het geselecteerde item toegevoegd. Sleep items om de volgorde te wijzigen.
+settings-toolbar-separator = Scheidingslijn
+settings-toolbar-empty = De werkbalk heeft geen items. Voeg een opdracht toe of herstel de standaard.
+settings-toolbar-moved = { $command }, positie { $position } van { $count }
+toolbar-customize = Werkbalk aanpassen…
+toolbar-hide = Werkbalk verbergen
+toolbar-remove-item = Verwijderen uit werkbalk
+toolbar-more = Meer werkbalkopdrachten
+a11y-toolbar = Werkbalk
+palette-add-to-toolbar = Kies een opdracht om aan de werkbalk toe te voegen
+palette-on-toolbar = Op de werkbalk

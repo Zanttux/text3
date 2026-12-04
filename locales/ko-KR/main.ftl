@@ -770,3 +770,27 @@ theme-error-size = { $file }의 크기가 { $max }KB를 넘습니다
 theme-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
 theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
+
+# Toolbar (#548)
+view-toolbar = 도구 모음
+menu-show = 표시
+settings-tab-toolbar = 도구 모음
+settings-toolbar-show = 도구 모음 표시
+settings-toolbar-items = 도구 모음 항목
+settings-toolbar-move-up = 위로 이동
+settings-toolbar-move-down = 아래로 이동
+settings-toolbar-remove = 제거
+settings-toolbar-add-command = 명령 추가…
+settings-toolbar-add-separator = 구분선 추가
+settings-toolbar-reset = 기본값으로 재설정
+settings-toolbar-hint = 명령은 선택한 항목 뒤에 추가됩니다. 항목을 끌어서 순서를 바꿀 수 있습니다.
+settings-toolbar-separator = 구분선
+settings-toolbar-empty = 도구 모음에 항목이 없습니다. 명령을 추가하거나 기본값으로 재설정하세요.
+settings-toolbar-moved = { $command }, { $count }개 중 { $position }번째
+toolbar-customize = 도구 모음 사용자 지정…
+toolbar-hide = 도구 모음 숨기기
+toolbar-remove-item = 도구 모음에서 제거
+toolbar-more = 기타 도구 모음 명령
+a11y-toolbar = 도구 모음
+palette-add-to-toolbar = 도구 모음에 추가할 명령 선택
+palette-on-toolbar = 도구 모음에 있음

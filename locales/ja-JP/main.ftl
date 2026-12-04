@@ -770,3 +770,27 @@ theme-error-size = { $file } が { $max } KB を超えています
 theme-error-encoding = { $file } は UTF-8 テキストではありません
 theme-error-read = { $file } を読み込めませんでした: { $reason }
 theme-error-too-many = { $file } は読み込まれませんでした: 読み込むのは最初の { $max } 個のテーマファイルだけです
+
+# Toolbar (#548)
+view-toolbar = ツールバー
+menu-show = 表示/非表示
+settings-tab-toolbar = ツールバー
+settings-toolbar-show = ツールバーを表示
+settings-toolbar-items = ツールバーの項目
+settings-toolbar-move-up = 上へ移動
+settings-toolbar-move-down = 下へ移動
+settings-toolbar-remove = 削除
+settings-toolbar-add-command = コマンドを追加…
+settings-toolbar-add-separator = 区切り線を追加
+settings-toolbar-reset = 既定に戻す
+settings-toolbar-hint = コマンドは選択した項目の後に追加されます。項目をドラッグして並べ替えられます。
+settings-toolbar-separator = 区切り線
+settings-toolbar-empty = ツールバーに項目がありません。コマンドを追加するか、既定に戻してください。
+settings-toolbar-moved = { $command }、{ $count } 個中 { $position } 番目
+toolbar-customize = ツールバーをカスタマイズ…
+toolbar-hide = ツールバーを隠す
+toolbar-remove-item = ツールバーから削除
+toolbar-more = その他のツールバーコマンド
+a11y-toolbar = ツールバー
+palette-add-to-toolbar = ツールバーに追加するコマンドを選択
+palette-on-toolbar = ツールバーにあり

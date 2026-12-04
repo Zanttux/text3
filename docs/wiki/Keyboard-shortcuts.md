@@ -89,7 +89,7 @@ Bold, Italic, Inline Code and Link work in Markdown files
 | Actual Size | `Ctrl+0` | `Cmd+0` |
 
 Focus Next Region moves the keyboard focus between the parts of the
-window: the tab bar, the editor panes, open panels such as the find bar
+window: the toolbar (when shown), the tab bar, the editor panes, open panels such as the find bar
 or the folder sidebar, and the status bar.
 
 ### Tools

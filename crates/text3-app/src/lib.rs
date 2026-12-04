@@ -35,6 +35,7 @@ pub mod shellreg;
 pub mod spell;
 pub mod startprobe;
 pub mod syntax;
+pub mod toolbar;
 pub mod update;
 pub mod workspace;
 

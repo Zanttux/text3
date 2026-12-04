@@ -26,7 +26,7 @@ selection or on the selected lines. Use Cmd instead of Ctrl on macOS.
 
 - **Edit › Go To › Go to Heading…** (Ctrl+Shift+O) jumps to a heading by a few
   letters of its text.
-- **View › Outline** shows all headings in a panel; click one to go
+- **View › Show › Outline** shows all headings in a panel; click one to go
   there.
 
 ## What the preview shows

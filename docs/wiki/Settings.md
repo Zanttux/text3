@@ -3,7 +3,7 @@
 Open Settings with **File › Settings…** on Windows and Linux, or
 **Text³ › Settings…** on macOS. The shortcut is Ctrl+, (Cmd+, on macOS).
 
-Settings has four sections. Changes take effect at once and are saved
+Settings has five sections. Changes take effect at once and are saved
 right away; only a new interface language waits until Text³ restarts.
 
 ## General
@@ -33,7 +33,7 @@ the store updates the app, and the system manages default apps.
 | Tab width | 4 | Columns per indentation level, from 1 to 16. |
 | Insert spaces when pressing Tab | Off | The Tab key inserts spaces instead of a tab character. |
 | Wrap long lines | On | Long lines wrap to the window width. The same as **View › Word Wrap**. |
-| Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Minimap**. |
+| Show minimap | Off | A small overview of the document at the right edge of each editor pane. The same as **View › Show › Minimap**. |
 | Suggest words while typing in code | On | After three letters in a code, configuration or data file, a short list suggests words from your open tabs and the language’s keywords: Tab accepts, Esc closes. In Markdown and plain text, use **Edit › Complete Word**. |
 | Show the character and word count in the status bar | On | Click the count for character, word, line and byte counts. |
 | Spelling language | Match interface language | The language spell check uses. See [[Spell check]]. |
@@ -73,6 +73,30 @@ settings. **View › Zoom › Zoom In** and
 **View › Zoom › Zoom Out** change
 the font size by one point, and **View › Zoom › Actual Size** sets it
 back to 14 pt.
+
+## Toolbar
+
+The toolbar is one row of buttons above the tabs. It is hidden until you
+turn it on here, with **View › Show › Toolbar**, or from its own context
+menu (right-click it: **Customize Toolbar…** and **Hide Toolbar**, and on
+a button **Remove from Toolbar**).
+
+| Setting | Default | What it does |
+|---|---|---|
+| Show the toolbar | Off | Shows the row above the tabs. It is never shown in distraction-free mode, or when it has no items. |
+| Toolbar items | New Tab, Open, Save (and Print where Text³ prints), Undo, Redo, Find, Replace, Word Wrap, Markdown Source and Preview | The commands on the toolbar, in order. Select one and use **Move Up**, **Move Down** and **Remove**, or drag it. **Add Command…** opens the command palette: every command can go on the toolbar, after the selected item. **Add Separator** adds a divider line. **Reset to Default** puts the default items back. |
+
+The paths are **Settings › Toolbar › Show the toolbar** and
+**Settings › Toolbar › Toolbar items**.
+
+Commands with an icon show it; the others show their name. A button
+shows the command's state: Word Wrap is pressed while it is on, and the
+Markdown buttons are dimmed in other files. Hover a button for its name
+and shortcut. Buttons that do not fit the window go into the **⋯** menu
+at the end. With the keyboard, F6 reaches the toolbar; Left and Right
+move between its buttons, Return or Space runs one, and Esc goes back
+to the document. In the list, Up and Down select, Alt+Up and Alt+Down
+move the selected item, and Delete removes it.
 
 ## Keyboard shortcuts
 

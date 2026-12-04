@@ -798,3 +798,27 @@ theme-error-size = { $file } er større end { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke læses: { $reason }
 theme-error-too-many = { $file } blev ikke læst: kun de første { $max } temafiler læses
+
+# Toolbar (#548)
+view-toolbar = Værktøjslinje
+menu-show = Vis eller skjul
+settings-tab-toolbar = Værktøjslinje
+settings-toolbar-show = Vis værktøjslinjen
+settings-toolbar-items = Elementer på værktøjslinjen
+settings-toolbar-move-up = Flyt op
+settings-toolbar-move-down = Flyt ned
+settings-toolbar-remove = Fjern
+settings-toolbar-add-command = Tilføj kommando…
+settings-toolbar-add-separator = Tilføj skillelinje
+settings-toolbar-reset = Nulstil til standard
+settings-toolbar-hint = Kommandoer tilføjes efter det valgte element. Træk elementer for at ændre rækkefølgen.
+settings-toolbar-separator = Skillelinje
+settings-toolbar-empty = Værktøjslinjen har ingen elementer. Tilføj en kommando, eller nulstil til standard.
+settings-toolbar-moved = { $command }, position { $position } af { $count }
+toolbar-customize = Tilpas værktøjslinje…
+toolbar-hide = Skjul værktøjslinje
+toolbar-remove-item = Fjern fra værktøjslinjen
+toolbar-more = Flere kommandoer på værktøjslinjen
+a11y-toolbar = Værktøjslinje
+palette-add-to-toolbar = Vælg en kommando, der skal tilføjes til værktøjslinjen
+palette-on-toolbar = På værktøjslinjen

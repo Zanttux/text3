@@ -98,7 +98,22 @@ enum SettingsTab {
     General,
     Editor,
     Appearance,
+    /// The toolbar's items (#548).
+    Toolbar,
     Shortcuts,
+}
+
+/// The toolbar's shown items and the setting they were worked out from.
+type ToolbarSlots = (Option<Vec<String>>, Vec<(usize, crate::toolbarview::Slot)>);
+
+/// Whether the toolbar shows command `id`: one of this build's.
+fn toolbar_knows(id: &str) -> bool {
+    MenuAction::from_id(id).is_some_and(MenuAction::available)
+}
+
+/// The default toolbar of this build: with Print where it prints.
+fn toolbar_defaults() -> Vec<String> {
+    text3_app::toolbar::default_items(toolbar_knows("file.print"))
 }
 
 /// Upper bound for Play Macro Multiple Times.
@@ -117,6 +132,8 @@ mod spelling;
 #[cfg(test)]
 mod syntax_tests;
 mod theme_errors;
+#[cfg(test)]
+mod toolbar_tests;
 mod user_languages;
 mod user_themes;
 mod words;
@@ -473,6 +490,17 @@ pub struct Shell {
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
     /// Section shown in Settings.
     settings_tab: SettingsTab,
+    /// The toolbar row's state (#548).
+    toolbar: crate::toolbarview::Bar,
+    /// Settings › Toolbar's list.
+    toolbar_page: crate::toolbarview::Page,
+    /// The toolbar's shown items, worked out from the setting they were
+    /// made from only while the toolbar is shown (#548): nothing about
+    /// the toolbar runs while it is hidden.
+    toolbar_slots: Option<ToolbarSlots>,
+    /// While a press or click on the toolbar is handled, egui's rule for
+    /// giving up the focus, to put back at the end of the frame (#548).
+    toolbar_surrender: Option<egui::SurrenderFocusOn>,
     /// Give the selected section tab keyboard focus (Settings opened).
     settings_focus: bool,
     /// Filter text of the shortcut list in Settings.
@@ -943,6 +971,10 @@ impl Shell {
             user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
+            toolbar: Default::default(),
+            toolbar_page: Default::default(),
+            toolbar_slots: None,
+            toolbar_surrender: None,
             settings_focus: false,
             shortcut_filter: String::new(),
             font_families: None,
@@ -1363,6 +1395,7 @@ impl Shell {
             | A::CommandPalette
             | A::GotoAnything
             | A::FindInFolder
+            | A::Toolbar
             | A::FolderSidebar
             | A::OpenFolder
             | A::CheckUpdates
@@ -2045,11 +2078,14 @@ impl Shell {
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
+        let toolbar_page = &mut self.toolbar_page;
+        let mut add_to_toolbar = false;
         let close_l = l("window-close");
-        const SECTIONS: [(SettingsTab, &str); 4] = [
+        const SECTIONS: [(SettingsTab, &str); 5] = [
             (SettingsTab::General, "settings-tab-general"),
             (SettingsTab::Editor, "settings-tab-editor"),
             (SettingsTab::Appearance, "settings-tab-appearance"),
+            (SettingsTab::Toolbar, "settings-tab-toolbar"),
             (SettingsTab::Shortcuts, "settings-shortcuts"),
         ];
         let list_w = settings_list_width(ctx, SECTIONS.iter().map(|(_, id)| l(id)));
@@ -2557,6 +2593,53 @@ impl Shell {
                                         });
                                 });
                             }
+                            SettingsTab::Toolbar => {
+                                settings_page(ui, "settings-toolbar", |ui| {
+                                    use crate::toolbarview::{PageEvent, PageStrings, plain_label};
+                                    let defaults = toolbar_defaults();
+                                    let moved_l = |command: &str, position: usize, count: usize| {
+                                        tr(
+                                            l10n,
+                                            "settings-toolbar-moved",
+                                            &[
+                                                ("command", command.to_owned().into()),
+                                                ("position", (position as i64).into()),
+                                                ("count", (count as i64).into()),
+                                            ],
+                                        )
+                                    };
+                                    let strings = PageStrings {
+                                        show: l("settings-toolbar-show"),
+                                        items: l("settings-toolbar-items"),
+                                        move_up: l("settings-toolbar-move-up"),
+                                        move_down: l("settings-toolbar-move-down"),
+                                        remove: l("settings-toolbar-remove"),
+                                        add_command: l("settings-toolbar-add-command"),
+                                        add_separator: l("settings-toolbar-add-separator"),
+                                        reset: l("settings-toolbar-reset"),
+                                        hint: l("settings-toolbar-hint"),
+                                        separator: l("settings-toolbar-separator"),
+                                        empty: l("settings-toolbar-empty"),
+                                        moved: &moved_l,
+                                    };
+                                    let describe = |id: &str| match MenuAction::from_id(id) {
+                                        Some(a) => (plain_label(&l(a.label_id())), Some(a)),
+                                        None => (id.to_owned(), None),
+                                    };
+                                    let event = toolbar_page.show(
+                                        ui,
+                                        &mut s.toolbar_visible,
+                                        &mut s.toolbar_items,
+                                        &defaults,
+                                        &toolbar_knows,
+                                        &describe,
+                                        &strings,
+                                    );
+                                    if event == Some(PageEvent::AddCommand) {
+                                        add_to_toolbar = true;
+                                    }
+                                });
+                            }
                             SettingsTab::Shortcuts => {
                                 use text3_app::keymap::Preset;
                                 // The fields above the list keep the list's
@@ -2816,6 +2899,9 @@ impl Shell {
         );
         if open_default_apps {
             self.open_default_apps();
+        }
+        if add_to_toolbar {
+            self.palette.open(crate::palette::Mode::AddToToolbar);
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
@@ -3801,6 +3887,10 @@ impl Shell {
             }
             Mode::Language => {
                 self.language_palette(ctx);
+                None
+            }
+            Mode::AddToToolbar => {
+                self.toolbar_add_palette(ctx);
                 None
             }
             Mode::Commands => None,
@@ -5868,6 +5958,8 @@ impl Shell {
                 FocusEntry::Last => d.status.last().copied(),
                 FocusEntry::First | FocusEntry::Main => d.status.first().copied(),
             },
+            // One Tab stop, the button last moved to (#548).
+            Region::Toolbar => d.toolbar_current.or_else(|| d.toolbar.first().copied()),
             Region::Pane(n) => {
                 let Some(pane) = d.panes.get(n).copied() else {
                     return;
@@ -5935,7 +6027,25 @@ impl Shell {
             return;
         }
         let focused = ctx.memory(|m| m.focused());
-        if let (Some(forward), Some(f)) = (tab, focused) {
+        // The toolbar is one Tab stop (#548): Tab leaves it.
+        if let (Some(forward), Some(f)) = (tab, focused)
+            && self.focus.last.toolbar.contains(&f)
+        {
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)
+            });
+            let order = self.focus.order();
+            if let Some(next) = crate::focus::step(&order, Some(Region::Toolbar), forward) {
+                let entry = if forward {
+                    FocusEntry::First
+                } else {
+                    FocusEntry::Last
+                };
+                self.go_region(next, entry);
+            }
+        } else if let (Some(forward), Some(f)) = (tab, focused) {
             let d = &self.focus.last;
             let found = [(Region::Tabs, &d.tabs), (Region::Status, &d.status)]
                 .into_iter()
@@ -5972,7 +6082,7 @@ impl Shell {
         let d = &self.focus.last;
         if let Some(f) = self.focus.prev_focus
             && escape
-            && (d.status.contains(&f) || d.tabs.contains(&f))
+            && (d.status.contains(&f) || d.tabs.contains(&f) || d.toolbar.contains(&f))
         {
             if self.focus.popup_was_open {
                 // Escape closed the button's menu: stay on the button.
@@ -6772,6 +6882,160 @@ impl Shell {
         self.requested.remove(&id);
     }
 
+    /// The toolbar row (#548), when shown: above the sidebar and the tabs,
+    /// under the menu bar (the title bar on macOS). Hidden, it costs one
+    /// check: its items are worked out only while it is shown.
+    fn toolbar_row(&mut self, ui: &mut egui::Ui) {
+        use crate::toolbarview::{Event, Slot, Strings};
+        if !self.settings.toolbar_visible {
+            return;
+        }
+        let fresh = self
+            .toolbar_slots
+            .as_ref()
+            .is_some_and(|(from, _)| *from == self.settings.toolbar_items);
+        if !fresh {
+            let list = self
+                .settings
+                .toolbar_items
+                .clone()
+                .unwrap_or_else(toolbar_defaults);
+            let slots = text3_app::toolbar::bar(&list, toolbar_knows)
+                .into_iter()
+                .map(|i| {
+                    let slot = match MenuAction::from_id(&list[i]) {
+                        Some(a) => Slot::Command(a),
+                        None => Slot::Separator,
+                    };
+                    (i, slot)
+                })
+                .collect();
+            self.toolbar_slots = Some((self.settings.toolbar_items.clone(), slots));
+        }
+        let slots = self
+            .toolbar_slots
+            .as_ref()
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
+        // Hidden while it has nothing to show.
+        if slots.is_empty() {
+            return;
+        }
+        let strings = Strings {
+            name: self.t("a11y-toolbar", &[]),
+            more: self.t("toolbar-more", &[]),
+            customize: self.t("toolbar-customize", &[]),
+            hide: self.t("toolbar-hide", &[]),
+            remove: self.t("toolbar-remove-item", &[]),
+        };
+        // A press or click on the row leaves the keyboard focus where it
+        // is (the editor, typically), so typing goes on after a click and
+        // a command sees the focus a menu would: nothing gives it up this
+        // frame. Judged by the row's place in the last frame.
+        let last = self
+            .focus
+            .last
+            .rects
+            .iter()
+            .find(|(r, _)| *r == Region::Toolbar);
+        let ours = last.is_some_and(|(_, rect)| {
+            ui.input(|i| {
+                let inside = |p: Option<egui::Pos2>| p.is_some_and(|p| rect.contains(p));
+                (i.pointer.any_pressed() && inside(i.pointer.press_origin()))
+                    || (i.pointer.any_released() && inside(i.pointer.latest_pos()))
+            })
+        });
+        if ours && self.toolbar_surrender.is_none() {
+            let rule = ui.ctx().options(|o| o.input_options.surrender_focus_on);
+            self.toolbar_surrender = Some(rule);
+            ui.ctx().options_mut(|o| {
+                o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never
+            });
+        }
+        let mut bar = std::mem::take(&mut self.toolbar);
+        let (mut event, mut drawn) = (None, Default::default());
+        let r = egui::Panel::top("toolbar")
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let label = |id: &str| self.t(id, &[]);
+                let state = |a| self.item_state(a);
+                (event, drawn) =
+                    bar.show(ui, &slots, &strings, &label, &state, &self.settings.keymap);
+            });
+        self.toolbar = bar;
+        let drawn: crate::toolbarview::Drawn = drawn;
+        let rect = r.response.rect;
+        self.focus.now.layout.toolbar = true;
+        self.focus.now.toolbar = drawn.stops;
+        self.focus.now.toolbar_current = drawn.current;
+        self.focus.now.rects.push((Region::Toolbar, rect));
+        let ctx = ui.ctx().clone();
+        match event {
+            Some(Event::Run(action)) => self.dispatch(action, &ctx),
+            Some(Event::Customize) => {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Toolbar;
+                self.settings_focus = true;
+            }
+            Some(Event::Hide) => {
+                self.settings.toolbar_visible = false;
+                self.save_settings();
+            }
+            Some(Event::Remove(i)) => {
+                let list = self
+                    .settings
+                    .toolbar_items
+                    .get_or_insert_with(toolbar_defaults);
+                if i < list.len() {
+                    list.remove(i);
+                }
+                self.save_settings();
+            }
+            None => {}
+        }
+    }
+
+    /// Add to toolbar (#548): every command in the palette; the chosen
+    /// one goes after the selected row of Settings › Toolbar, or its row
+    /// is selected when it is already there.
+    fn toolbar_add_palette(&mut self, ctx: &egui::Context) {
+        let items = self
+            .settings
+            .toolbar_items
+            .clone()
+            .unwrap_or_else(toolbar_defaults);
+        let on = self.t("palette-on-toolbar", &[]);
+        let entries: Vec<Entry> = MenuAction::ALL
+            .into_iter()
+            .filter(|a| a.available())
+            .map(|a| Entry {
+                action: a,
+                label: crate::toolbarview::plain_label(&self.t(a.label_id(), &[])),
+                shortcut: if text3_app::toolbar::contains(&items, a.command_id()) {
+                    on.clone()
+                } else {
+                    a.shortcut(&self.settings.keymap)
+                        .map(|s| ctx.format_shortcut(&s))
+                        .unwrap_or_default()
+                },
+                enabled: true,
+            })
+            .collect();
+        let hint = self.t("palette-add-to-toolbar", &[]);
+        if let Some(a) = self.palette.show(ctx, &entries, &hint) {
+            let defaults = toolbar_defaults();
+            self.toolbar_page.add(
+                &mut self.settings.toolbar_items,
+                &defaults,
+                &toolbar_knows,
+                a.command_id(),
+            );
+            self.save_settings();
+        } else if !self.palette.open {
+            self.toolbar_page.focus_list = true;
+        }
+    }
+
     /// What the menus show for `action` this frame (#188).
     fn item_state(&self, action: MenuAction) -> menu::ItemState {
         let id = self.ws.active().id;
@@ -6787,6 +7051,7 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
@@ -7588,6 +7853,11 @@ impl Shell {
             }
             MenuAction::Minimap => {
                 self.settings.minimap = !self.settings.minimap;
+                self.save_settings();
+                return;
+            }
+            MenuAction::Toolbar => {
+                self.settings.toolbar_visible = !self.settings.toolbar_visible;
                 self.save_settings();
                 return;
             }
@@ -8857,12 +9127,26 @@ impl eframe::App for Shell {
         // here; editing shortcuts arrive as key events in the view.
         if !self.has_native_menu() && self.dialog.is_none() && self.recording.is_none() {
             let text_field = self.text_field_focused(&ctx);
+            // Settings › Toolbar's list moves items with Alt+Up/Down (#548).
+            let toolbar_list = ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id());
             for a in MenuAction::ALL {
                 // Clipboard shortcuts arrive as clipboard events; editing
                 // commands belong to the focused text field if it is not
                 // the editor.
                 let skip = matches!(a, MenuAction::Cut | MenuAction::Copy | MenuAction::Paste)
-                    || (text_field && a.edits_text());
+                    || (text_field && a.edits_text())
+                    || (toolbar_list
+                        && a.shortcut(&self.settings.keymap).is_some_and(|s| {
+                            matches!(
+                                s.logical_key,
+                                egui::Key::ArrowUp
+                                    | egui::Key::ArrowDown
+                                    | egui::Key::Home
+                                    | egui::Key::End
+                                    | egui::Key::Delete
+                                    | egui::Key::Backspace
+                            )
+                        }));
                 if skip {
                     continue;
                 }
@@ -8947,6 +9231,7 @@ impl eframe::App for Shell {
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
         if !focus_mode {
+            self.toolbar_row(ui);
             self.sidebar_panel(ui);
             egui::Panel::top("tabs")
                 .frame(egui::Frame::NONE.fill(p.surface))
@@ -9092,6 +9377,9 @@ impl eframe::App for Shell {
                 });
             });
         self.take_focus_go();
+        if let Some(rule) = self.toolbar_surrender.take() {
+            ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
+        }
 
         self.poll_update();
         self.poll_purge();
@@ -13014,7 +13302,7 @@ mod settings_tests {
                     (label, b)
                 })
                 .collect();
-            assert_eq!(tabs.len(), 4, "{locale}: four sections");
+            assert_eq!(tabs.len(), 5, "{locale}: five sections");
             for (label, b) in &tabs {
                 assert!(
                     (b.x0 - tabs[0].1.x0).abs() < 0.5,
@@ -13307,6 +13595,7 @@ mod settings_tests {
             SettingsTab::General,
             SettingsTab::Editor,
             SettingsTab::Appearance,
+            SettingsTab::Toolbar,
         ];
         // Settings opened on the first page, then each next page shown.
         let visit = |locale: &str, pages: &[SettingsTab]| {
@@ -13606,6 +13895,7 @@ mod settings_tests {
                     SettingsTab::General,
                     SettingsTab::Editor,
                     SettingsTab::Appearance,
+                    SettingsTab::Toolbar,
                     SettingsTab::Shortcuts,
                 ] {
                     let ctx = egui::Context::default();

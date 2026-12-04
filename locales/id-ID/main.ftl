@@ -770,3 +770,27 @@ theme-error-size = { $file } lebih besar dari { $max } KB
 theme-error-encoding = { $file } bukan teks UTF-8
 theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
+
+# Toolbar (#548)
+view-toolbar = Bilah Alat
+menu-show = Tampilkan
+settings-tab-toolbar = Bilah alat
+settings-toolbar-show = Tampilkan bilah alat
+settings-toolbar-items = Item bilah alat
+settings-toolbar-move-up = Pindah ke Atas
+settings-toolbar-move-down = Pindah ke Bawah
+settings-toolbar-remove = Hapus
+settings-toolbar-add-command = Tambah Perintah…
+settings-toolbar-add-separator = Tambah Pemisah
+settings-toolbar-reset = Atur Ulang ke Bawaan
+settings-toolbar-hint = Perintah ditambahkan setelah item yang dipilih. Seret item untuk mengubah urutan.
+settings-toolbar-separator = Pemisah
+settings-toolbar-empty = Bilah alat tidak memiliki item. Tambahkan perintah, atau atur ulang ke bawaan.
+settings-toolbar-moved = { $command }, posisi { $position } dari { $count }
+toolbar-customize = Sesuaikan Bilah Alat…
+toolbar-hide = Sembunyikan Bilah Alat
+toolbar-remove-item = Hapus dari Bilah Alat
+toolbar-more = Perintah bilah alat lainnya
+a11y-toolbar = Bilah alat
+palette-add-to-toolbar = Pilih perintah untuk ditambahkan ke bilah alat
+palette-on-toolbar = Di bilah alat

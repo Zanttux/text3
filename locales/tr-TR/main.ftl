@@ -798,3 +798,27 @@ theme-error-size = { $file } { $max } KB sınırını aşıyor
 theme-error-encoding = { $file } UTF-8 metni değil
 theme-error-read = { $file } okunamadı: { $reason }
 theme-error-too-many = { $file } okunmadı: yalnızca ilk { $max } tema dosyası okunur
+
+# Toolbar (#548)
+view-toolbar = Araç Çubuğu
+menu-show = Göster
+settings-tab-toolbar = Araç çubuğu
+settings-toolbar-show = Araç çubuğunu göster
+settings-toolbar-items = Araç çubuğu öğeleri
+settings-toolbar-move-up = Yukarı Taşı
+settings-toolbar-move-down = Aşağı Taşı
+settings-toolbar-remove = Kaldır
+settings-toolbar-add-command = Komut Ekle…
+settings-toolbar-add-separator = Ayırıcı Ekle
+settings-toolbar-reset = Varsayılana Sıfırla
+settings-toolbar-hint = Komutlar seçili öğeden sonra eklenir. Sıralamak için öğeleri sürükleyin.
+settings-toolbar-separator = Ayırıcı
+settings-toolbar-empty = Araç çubuğunda öğe yok. Bir komut ekleyin veya varsayılana sıfırlayın.
+settings-toolbar-moved = { $command }, konum { $position } / { $count }
+toolbar-customize = Araç Çubuğunu Özelleştir…
+toolbar-hide = Araç Çubuğunu Gizle
+toolbar-remove-item = Araç Çubuğundan Kaldır
+toolbar-more = Diğer araç çubuğu komutları
+a11y-toolbar = Araç çubuğu
+palette-add-to-toolbar = Araç çubuğuna eklenecek bir komut seçin
+palette-on-toolbar = Araç çubuğunda
