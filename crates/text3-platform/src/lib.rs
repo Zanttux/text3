@@ -421,13 +421,16 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// next frame is freed; the one on screen stays, so nothing visible changes
 /// (#326). The window's next frame (when it is shown or focused again)
 /// makes a new one. Saves width × height × 4 bytes of the window in pixels:
-/// 10 MiB at 960 × 680 pt on a 2× display. Does nothing off the main thread
-/// or on other systems.
-pub fn trim_drawables_when_idle(idle: std::time::Duration) {
+/// 10 MiB at 960 × 680 pt on a 2× display. `redraw` is called once and
+/// makes the function that asks the app for one more frame; that frame is
+/// asked for once, a second after the window is back in use, so the window
+/// server lets go of the drawable that was on screen before. Does nothing
+/// off the main thread or on other systems.
+pub fn trim_drawables_when_idle(idle: std::time::Duration, redraw: impl FnOnce() -> Box<dyn Fn()>) {
     #[cfg(target_os = "macos")]
-    drawables::frame_drawn(idle);
+    drawables::frame_drawn(idle, redraw);
     #[cfg(not(target_os = "macos"))]
-    let _ = idle;
+    let _ = (idle, redraw);
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock

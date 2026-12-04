@@ -18,14 +18,22 @@
 //! pool is only emptied while Text³ is not the active app or the window is
 //! hidden: the window draws again when it comes back (focus, unminimize),
 //! before the first key, and that frame pays for the new drawable instead.
+//!
+//! Coming back draws a few frames within a few milliseconds. When the
+//! second one asks for a drawable before the window server has let go of
+//! the one that was on screen, the layer makes a second new one, and the
+//! window server then kept the old one alive until the window drew again
+//! (in about one of four returns in #326, +10 MiB over not trimming). So
+//! the first check after a return asks the app for one more frame, which
+//! lets the window server release it.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject};
+use objc2::{Message, msg_send};
 use objc2_foundation::{NSArray, NSSize};
 
 thread_local! {
@@ -33,6 +41,11 @@ thread_local! {
     static LAST: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
     /// A check is queued on the main queue.
     static QUEUED: Cell<bool> = const { Cell::new(false) };
+    /// Asks the app for one more frame.
+    static REDRAW: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    /// A layer was trimmed and no frame has been asked for since its
+    /// window came back.
+    static TRIMMED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[allow(unsafe_code)]
@@ -53,11 +66,17 @@ unsafe extern "C" {
 const NOW: u64 = 0;
 
 /// Called on every frame (main thread): after `idle` with no further call,
-/// the spare drawables of windows nobody works in are freed.
-pub(crate) fn frame_drawn(idle: Duration) {
+/// the spare drawables of windows nobody works in are freed. `redraw` makes
+/// the function that asks the app for a frame; it is called once.
+pub(crate) fn frame_drawn(idle: Duration, redraw: impl FnOnce() -> Box<dyn Fn()>) {
     if objc2::MainThreadMarker::new().is_none() {
         return;
     }
+    REDRAW.with_borrow_mut(|r| {
+        if r.is_none() {
+            *r = Some(redraw());
+        }
+    });
     LAST.set(Some((Instant::now(), idle)));
     if !QUEUED.get() {
         queue(idle);
@@ -91,7 +110,7 @@ extern "C" fn check(_: *mut c_void) {
         Some(left) => queue(left),
         None => {
             LAST.set(None);
-            trim_windows();
+            look_after_windows();
         }
     }
 }
@@ -111,12 +130,39 @@ pub(crate) fn unused(app_active: bool, occlusion: usize) -> bool {
     !app_active || occlusion & VISIBLE == 0
 }
 
+/// Trims the Metal layers of the app's windows that nobody works in, and
+/// after a return asks for one more frame (see the module notes).
+fn look_after_windows() {
+    let (trimmed, in_use) = trim_windows();
+    let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
+    TRIMMED.set(pending);
+    if redraw {
+        REDRAW.with_borrow(|r| r.as_ref().map(|redraw| redraw()));
+    }
+}
+
+/// After a check that trimmed `trimmed` layers and found `in_use` in
+/// windows in use, with a trim not yet followed up (`pending`): whether
+/// one still is, and whether to ask for a frame now. The frame is asked
+/// for once, at the first check that trims nothing while a window is in
+/// use again.
+pub(crate) fn follow_up(trimmed: usize, in_use: usize, pending: bool) -> (bool, bool) {
+    if trimmed > 0 {
+        (true, false)
+    } else if in_use > 0 && pending {
+        (false, true)
+    } else {
+        (pending, false)
+    }
+}
+
 /// Trims the Metal layers of the app's windows that nobody works in: all of
 /// them while another app is active, else the hidden ones. Returns how
-/// many layers were trimmed.
-fn trim_windows() -> usize {
+/// many Metal layers were trimmed and how many are in windows in use.
+fn trim_windows() -> (usize, usize) {
+    let (mut trimmed, mut in_use) = (0, 0);
     let Some(app_cls) = AnyClass::get(c"NSApplication") else {
-        return 0;
+        return (0, 0);
     };
     // SAFETY: `+[NSApplication sharedApplication]` returns the app object
     // (created by the window library) and `windows` its NSArray of
@@ -127,17 +173,13 @@ fn trim_windows() -> usize {
         let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
         match app {
             Some(app) => (msg_send![&*app, isActive], msg_send![&*app, windows]),
-            None => return 0,
+            None => return (0, 0),
         }
     };
-    let mut n = 0;
     for window in windows.iter().flat_map(|w| w.iter()) {
         // SAFETY: `occlusionState` is an NSUInteger bit set of NSWindow.
         #[allow(unsafe_code)]
         let occlusion: usize = unsafe { msg_send![&*window, occlusionState] };
-        if !unused(active, occlusion) {
-            continue;
-        }
         // SAFETY: `contentView` is an NSView (or nil) and `layer` its
         // CALayer (or nil) on the main thread.
         #[allow(unsafe_code)]
@@ -148,30 +190,38 @@ fn trim_windows() -> usize {
                 None => None,
             }
         };
-        if let Some(layer) = layer {
-            n += trim_tree(&layer, 2);
+        let Some(layer) = layer else {
+            continue;
+        };
+        let mut metal = Vec::new();
+        metal_layers(&layer, 2, &mut metal);
+        if unused(active, occlusion) {
+            metal.iter().for_each(|l| trim_layer(l));
+            trimmed += metal.len();
+        } else {
+            in_use += metal.len();
         }
     }
-    n
+    (trimmed, in_use)
 }
 
-/// Trims `layer` if it is a CAMetalLayer, else its sublayers down to
-/// `depth` levels (wgpu puts its layer below the view's own).
-fn trim_tree(layer: &AnyObject, depth: u32) -> usize {
+/// Collects `layer` if it is a CAMetalLayer, else the CAMetalLayers among
+/// its sublayers down to `depth` levels (wgpu puts its layer below the
+/// view's own).
+fn metal_layers(layer: &AnyObject, depth: u32, out: &mut Vec<Retained<AnyObject>>) {
     if is_metal_layer(layer) {
-        trim_layer(layer);
-        return 1;
+        out.push(layer.retain());
+        return;
     }
     if depth == 0 {
-        return 0;
+        return;
     }
     // SAFETY: `sublayers` is an NSArray of CALayer or nil.
     #[allow(unsafe_code)]
     let subs: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![layer, sublayers] };
-    subs.iter()
-        .flat_map(|s| s.iter())
-        .map(|s| trim_tree(&s, depth - 1))
-        .sum()
+    for sub in subs.iter().flat_map(|s| s.iter()) {
+        metal_layers(&sub, depth - 1, out);
+    }
 }
 
 fn is_metal_layer(layer: &AnyObject) -> bool {
@@ -239,34 +289,78 @@ mod tests {
         assert!(unused(true, 1));
     }
 
-    #[test]
-    fn a_trimmed_layer_keeps_its_size() {
+    /// A CAMetalLayer with no device, `width` × `height` pixels.
+    fn metal_layer(width: f64, height: f64) -> Retained<AnyObject> {
         let cls = AnyClass::get(c"CAMetalLayer").expect("QuartzCore is linked");
         // SAFETY: `+new` makes a CAMetalLayer with no device; only its
         // `drawableSize` is used.
         #[allow(unsafe_code)]
         let layer: Retained<AnyObject> = unsafe { msg_send![cls, new] };
-        let size = NSSize::new(1920.0, 1360.0);
         // SAFETY: as in `trim_layer`.
         #[allow(unsafe_code)]
         unsafe {
-            let _: () = msg_send![&*layer, setDrawableSize: size];
+            let _: () = msg_send![&*layer, setDrawableSize: NSSize::new(width, height)];
         }
+        layer
+    }
+
+    #[test]
+    fn a_trimmed_layer_keeps_its_size() {
+        let layer = metal_layer(1920.0, 1360.0);
         assert!(is_metal_layer(&layer));
-        assert_eq!(trim_tree(&layer, 2), 1);
+        trim_layer(&layer);
         // SAFETY: as in `trim_layer`.
         #[allow(unsafe_code)]
-        let after: NSSize = unsafe { msg_send![&*layer, drawableSize] };
-        assert_eq!((after.width, after.height), (1920.0, 1360.0));
+        let size: NSSize = unsafe { msg_send![&*layer, drawableSize] };
+        assert_eq!((size.width, size.height), (1920.0, 1360.0));
+    }
+
+    #[test]
+    fn wgpus_layer_is_found_below_the_views_own() {
+        let metal = metal_layer(8.0, 8.0);
+        let cls = AnyClass::get(c"CALayer").expect("QuartzCore is linked");
+        // SAFETY: `+new` makes a plain CALayer; `addSublayer:` takes a
+        // CALayer, which a CAMetalLayer is.
+        #[allow(unsafe_code)]
+        let host: Retained<AnyObject> = unsafe {
+            let host: Retained<AnyObject> = msg_send![cls, new];
+            let _: () = msg_send![&*host, addSublayer: &*metal];
+            host
+        };
+        let mut found = Vec::new();
+        metal_layers(&host, 2, &mut found);
+        assert_eq!(found.len(), 1);
+        assert!(std::ptr::eq(&*found[0], &*metal));
+        found.clear();
+        metal_layers(&host, 0, &mut found);
+        assert!(found.is_empty());
+    }
+
+    #[test]
+    fn one_frame_is_asked_for_after_a_return() {
+        // Nothing trimmed yet: nothing to do.
+        assert_eq!(follow_up(0, 1, false), (false, false));
+        // A trim while away.
+        assert_eq!(follow_up(1, 0, false), (true, false));
+        // Still away, or another trim: still pending.
+        assert_eq!(follow_up(0, 0, true), (true, false));
+        assert_eq!(follow_up(1, 0, true), (true, false));
+        // Back: one frame, once.
+        assert_eq!(follow_up(0, 1, true), (false, true));
+        assert_eq!(follow_up(0, 1, false), (false, false));
+        // A hidden window trimmed while another is in use waits for the
+        // check after it comes back.
+        assert_eq!(follow_up(1, 1, false), (true, false));
     }
 
     #[test]
     fn off_the_main_thread_nothing_is_queued() {
         // The test harness runs tests on worker threads.
         std::thread::spawn(|| {
-            frame_drawn(Duration::from_millis(1));
+            frame_drawn(Duration::from_millis(1), || Box::new(|| ()));
             assert!(!QUEUED.get());
             assert!(LAST.get().is_none());
+            assert!(REDRAW.with_borrow(Option::is_none));
         })
         .join()
         .unwrap();

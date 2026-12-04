@@ -8648,7 +8648,10 @@ impl eframe::App for Shell {
         // second after the last frame while another app is active or the
         // window is hidden (#326).
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1));
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+            let ctx = ctx.clone();
+            Box::new(move || ctx.request_repaint())
+        });
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
             self.bench_frame_start(&ctx);
