@@ -106,17 +106,14 @@ pub fn tab_strip_stops(
     out
 }
 
-/// The status bar's keyboard stops, left to right, from its buttons in
-/// the order they are created (right to left: encoding, indentation, line
-/// endings, language, the character count, then Ln/Col). Absent ones (no
-/// indentation detected, the count hidden in Settings or a log open) are
-/// `None`.
+/// The status bar's keyboard stops, left to right as they are shown and
+/// created (#549): Ln/Col, the character count, the update notice, then
+/// indentation, encoding, line endings and language. Absent ones (the
+/// count hidden in Settings or for lack of room, no notice) are `None`.
 pub fn status_bar_stops(
-    right_to_left: impl IntoIterator<Item = Option<egui::Id>>,
+    left_to_right: impl IntoIterator<Item = Option<egui::Id>>,
 ) -> Vec<egui::Id> {
-    let mut out: Vec<egui::Id> = right_to_left.into_iter().flatten().collect();
-    out.reverse();
-    out
+    left_to_right.into_iter().flatten().collect()
 }
 
 /// The invisible focus stops before (`Head`) and after (`Tail`) a region
@@ -463,26 +460,27 @@ mod tests {
     }
 
     #[test]
-    fn character_count_is_the_first_status_bar_stop() {
+    fn status_bar_stops_follow_the_visual_order() {
         let id = |n: u32| egui::Id::unique(("s", n));
-        // Created right to left: encoding, indentation, line endings,
-        // language, count.
-        let all = [
-            Some(id(1)),
-            Some(id(2)),
-            Some(id(3)),
-            Some(id(4)),
-            Some(id(5)),
-        ];
+        // Left to right: Ln/Col, count, notice, indentation, encoding,
+        // line endings, language.
+        let all = (1..=7).map(|n| Some(id(n)));
         let stops = status_bar_stops(all);
-        assert_eq!(stops, [id(5), id(4), id(3), id(2), id(1)]);
-        // Tab enters the status bar at the count and walks to the encoding.
-        assert_eq!(stops.first(), Some(&id(5)));
+        assert_eq!(stops, (1..=7).map(id).collect::<Vec<_>>());
+        // Tab enters the status bar at Ln/Col and walks to the language.
         assert_eq!(stop_step(stops.len(), 0, true), Some(1));
-        assert_eq!(stop_step(stops.len(), 4, true), None);
-        // Hidden count and no detected indentation: the language first.
-        let some = status_bar_stops([Some(id(1)), None, Some(id(3)), Some(id(4)), None]);
-        assert_eq!(some, [id(4), id(3), id(1)]);
+        assert_eq!(stop_step(stops.len(), 6, true), None);
+        // Hidden count, no notice, indentation hidden for lack of room.
+        let some = status_bar_stops([
+            Some(id(1)),
+            None,
+            None,
+            None,
+            Some(id(5)),
+            Some(id(6)),
+            Some(id(7)),
+        ]);
+        assert_eq!(some, [id(1), id(5), id(6), id(7)]);
     }
 
     #[test]

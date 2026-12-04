@@ -632,7 +632,7 @@ mod tests {
             let shell = &mut self.shell;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                egui::Panel::bottom("status").show(ui, |ui| shell.status_bar(ui));
+                shell.status_panel(ui);
                 shell.focus.end_frame(&ctx);
             });
             out.textures_delta.clear();
@@ -687,8 +687,8 @@ mod tests {
         h.shell.start_user_languages(&h.ctx);
         settle(&mut h.shell);
         h.frame(Vec::new());
-        // Left to right: Ln/Col, count, language, ...
-        let lang = h.shell.focus.last.status[2];
+        // The language is the last stop, at the right (#549).
+        let lang = *h.shell.focus.last.status.last().unwrap();
         let nodes = h.click(lang);
         let has = |text: &str, role| nodes.iter().any(|(t, r)| t == text && *r == role);
         use egui::accesskit::Role;
