@@ -1016,6 +1016,53 @@ wrapped 1.04–1.96 → 0.92–1.32 ms, unwrapped 0.56–0.71 → 0.62–0.80 ms
 within the noise of a loaded machine; the code on these paths is one
 length check per line.
 
+## Markdown inline layers without kept trees (2026-12-04, #576)
+Follow-up of #570: the ~65 000 injected layers of a 2 MiB Markdown file
+(inline content per paragraph, heading and list item; fenced code) kept
+a Tree-sitter tree each, 114 MiB. Now an injected layer without
+injections of its own spanning at most 4 KiB keeps no tree between
+analyses; it is parsed again from its ranges when an edit reaches it or
+a highlighted region needs it, and the tree is dropped after the
+highlight pass. Base = `mem-md-source-570` (799530e, #578), branch = it
+plus this change; release, Apple M5, both builds side by side and run in
+turns, load average 4.4 to 5.8.
+
+| Case | Heap MiB, base → branch | RSS MiB |
+|---|---|---|
+| 2 MiB .md, idle | 318.6 → 214.6 | 382.6 → 380.6 |
+| 512 KiB .md, idle | 82.9 → 56.6 | 129.9 → 128.8 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 321.5 → 217.6 | 698.8 → 586.2 |
+| 2 MiB .rs | 104.4 → 104.4 | 139.3 → 137.6 |
+| 2 MiB .txt | 8.4 → 8.3 | 42.8 → 42.8 |
+
+Idle RSS stays: the first analysis still builds every layer's tree
+before the highlight pass drops them, so the peak is the same, and the
+allocator keeps the freed pages until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, median
+of 8 runs' edit medians, ms, base → branch): Markdown 512 KiB 15.35 →
+14.43, Markdown 2 MiB 70.37 → 68.50, Rust 1 MiB 11.65 → 11.54, JSON
+3.04 → 3.04, HTML 2.59 → 2.44, PHP 5.78 → 5.77. An edit inside a
+paragraph parses that paragraph's inline layer from scratch (microseconds)
+instead of updating its tree. A from-scratch analysis is 3 to 6 % slower
+(512 KiB 269.9 → 285.9 ms, 2 MiB 975 → 1008 ms): freeing the dropped
+trees. That is the first analysis of a file and the check after each
+typing pause (settle, #577), both on the syntax worker; the Markdown
+preview's highlighter for fenced code blocks (preview.rs) runs on the UI
+thread and builds and drops such layers too, microseconds per block
+(#573 moves it off).
+
+Large edits: an edit whose region was at least half of the document used
+to highlight the whole document again, which now parsed every tree-less
+layer outside the edit too. Such an edit now highlights only its region
+(`bench_paste_half_markdown`: a 1100 KiB paste into 1000 KiB of
+Markdown, median of 7, three alternating runs): base 662.7–671.6 ms,
+this change before 849.3–868.9 ms (+29 %), after 579.7–592.0 ms
+(−12 %). The release stress test (`stress_incremental_equals_fresh`)
+checks the same number of updates as on the base (Markdown 3280,
+7 trees unlike a fresh parse on both); more of them are now partial,
+each still equal to a full highlight.
+
 ## Owner's Windows PC, nightly 5e02d73 (2026-12-04)
 The editor comparison on a Windows PC with a graphics driver, the
 machine most Windows users have. It replaces the Windows VM as the
@@ -1099,6 +1146,52 @@ Against the targets:
   far lighter (private bytes at start 93 against 332 MiB; 246 against
   485 MiB with 100 MB), with the same typing. This confirms glow as the
   Windows default on a PC with a graphics driver.
+
+## Word wrap of a large file after it opens (2026-12-04, #547)
+After the first frame a wrapped file's display rows are built on a
+thread over the whole file (`RowMap::build`); in #312 that was most of
+the time between the window showing the text and the process going
+quiet. The build now scans the rope's chunks eight bytes at a time and
+wraps char by char only lines that may not fit; while it runs, the
+lines around the caret are wrapped at once and the caret (or the top
+line) stays in place when the rows arrive.
+
+`RowMap::build` alone (`cargo test -p text3-core --release --lib
+probe_build_time -- --ignored --nocapture`, Apple M5, 5 runs, same
+rows checked equal):
+
+| Text | before (line by line) | after |
+|---|---|---|
+| 100 MB of `workloads.py` log lines, 110 columns (one row each) | 143–157 ms | 19–22 ms |
+| 50 MB of 108-char lines, 80 columns (every line wraps) | 244 ms | 245 ms |
+
+Opening 100 MB with wrap on, headless (`cargo test -p text3-app
+--release --bin text3 open_wrapped_ready_times -- --ignored
+--nocapture`, the whole window's `ui` at 1000 × 700 pt, main 9a73b85
+and this branch built in separate target directories, 6 rounds
+alternating, 3 runs each, load average 9–17 from other builds).
+*Ready*: the frame that takes the wrap thread's rows; CPU: the whole
+process from the open call to 300 ms after that (`ps`, 10 ms steps).
+Median (p95):
+
+| Open 100 MB | main | branch |
+|---|---|---|
+| open call (read, tab) | 174 (288) ms | 184 (242) ms |
+| first frame with the text | 195 (317) ms | 199 (263) ms |
+| ready | 436 (555) ms | **230 (306) ms** |
+| first frame to ready | 197 (266) ms | 27 (48) ms |
+| process CPU | 380 (410) ms | **200 (220) ms** |
+
+Frames in a wrapped 10 MB file (`pagedown_frame_times`, 3 rounds
+alternating, same load), p50 per round: Page Down `ui` 0.44 / 0.46 /
+0.42 ms → 0.44 / 0.43 / 0.43 ms, pointer move 0.053 / 0.055 / 0.050 →
+0.052 / 0.052 / 0.051 ms, typing 1.20 / 1.60 / 0.72 → 0.73 / 0.78 /
+0.82 ms (an earlier run at load 8, with main's binary wrongly linked
+to the new `text3-core` but this view: typing 0.62–0.63 ms both):
+unchanged within the noise.
+
+Files whose lines mostly wrap (long paragraphs at a narrow width) are
+not faster: their time is `wrap_line` itself.
 
 ## Earlier informal observations
 Single runs, not baselines:

@@ -465,7 +465,8 @@ fn idle(h: &mut Harness) {
     let id = h.shell.ws.active().id;
     for _ in 0..600 {
         h.settle();
-        if !h.shell.request_syntax(id) {
+        let ctx = h.ctx.clone();
+        if !h.shell.request_syntax(&ctx, id) {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

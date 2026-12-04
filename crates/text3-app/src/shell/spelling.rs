@@ -2198,6 +2198,80 @@ mod tests {
         }
     }
 
+    /// The owner's case (#558): a misspelling with five short suggestions.
+    /// In every UI language and at 100 % and 150 % scale, the menu is as
+    /// wide as its widest label, no label is split onto a second row
+    /// (laid out again at the width it is shown, each is one row), and the
+    /// widest label stays within the menu text cap, so the menu never has
+    /// to wrap one. In 0.2.4 the menu took the suggestions' width and
+    /// split "Add to Dictionary" inside its words.
+    #[test]
+    fn every_language_fits_the_spelling_menu_on_one_row_per_item() {
+        let suggestions = vec!["pup", "wipe", "wagyu", "gnu", "wept"];
+        let keys = [
+            "spell-add",
+            "spell-ignore",
+            "edit-cut",
+            "edit-copy",
+            "edit-paste",
+            "edit-select-all",
+        ];
+        for locale in text3_i18n::tags() {
+            for scale in [1.0, 1.5] {
+                let mut w = Window::new(locale, suggestions.clone());
+                w.ctx.set_pixels_per_point(scale);
+                w.frame(Vec::new());
+                let mut labels: Vec<String> = keys.iter().map(|k| w.shell.t(k, &[])).collect();
+                labels.extend(suggestions.iter().map(|s| s.to_string()));
+                let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let [_, update] = w.right_click();
+                let shown = bounds(&update, &names);
+                let mut style = (*w.ctx.global_style()).clone();
+                egui::containers::menu::menu_style(&mut style);
+                let pad = style.spacing.button_padding.x;
+                let font = egui::TextStyle::Button.resolve(&style);
+                let natural = |label: &str| {
+                    w.ctx.fonts_mut(|f| {
+                        f.layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
+                            .size()
+                            .x
+                    }) + 2.0 * pad
+                };
+                // Shown only when there is nothing to suggest.
+                let none = w.shell.t("spell-no-suggestions", &[]);
+                assert!(
+                    natural(&none) <= crate::view::MENU_TEXT_MAX_WIDTH,
+                    "{locale}: {none:?} past the menu text cap"
+                );
+                let paste = shown[4].expect("no Paste");
+                for (label, rect) in labels.iter().zip(&shown) {
+                    let at = format!("{locale} at {scale}x, {label:?}");
+                    let rect = rect.unwrap_or_else(|| panic!("{at}: not in the menu"));
+                    let width = rect.width() as f32;
+                    let needs = natural(label);
+                    assert!(width + 0.5 >= needs, "{at}: {width} wide, needs {needs}");
+                    assert!(
+                        needs <= crate::view::MENU_TEXT_MAX_WIDTH,
+                        "{at}: needs {needs}, past the menu text cap"
+                    );
+                    let rows = w.ctx.fonts_mut(|f| {
+                        f.layout(
+                            label.clone(),
+                            font.clone(),
+                            egui::Color32::WHITE,
+                            width - 2.0 * pad,
+                        )
+                        .rows
+                        .len()
+                    });
+                    assert_eq!(rows, 1, "{at}: split into {rows} rows at {width}");
+                    // Bold (the suggestions) or not, one line high.
+                    assert_eq!(rect.height(), paste.height(), "{at}: wraps");
+                }
+            }
+        }
+    }
+
     /// A very long suggestion is cut short with "…" in the menu; its
     /// accessible name is the whole word, which is what it inserts.
     #[test]

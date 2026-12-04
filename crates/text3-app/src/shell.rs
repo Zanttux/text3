@@ -518,7 +518,9 @@ pub struct Shell {
     folder: crate::folderpanel::FolderPanel,
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
-    syntax: SyntaxWorker,
+    /// Background highlighting, started when a tab first needs it; it
+    /// wakes the window with each result (#512).
+    syntax: Option<SyntaxWorker>,
     /// Word completion's indexes (#465).
     words: words::WordState,
     /// File › Print… in progress (#468).
@@ -530,8 +532,9 @@ pub struct Shell {
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
     requested: HashMap<TabId, SyntaxAsk>,
-    /// Character and word counts (status bar), counted in the background.
-    counts: text3_app::counts::Counter,
+    /// Character and word counts (status bar), counted in the background;
+    /// started when the status bar first shows them.
+    counts: Option<text3_app::counts::Counter>,
     /// The counts summary was open last frame (counts large files too).
     counts_open: bool,
     session_file: Option<std::path::PathBuf>,
@@ -1024,13 +1027,13 @@ impl Shell {
                 f
             },
             folder_access: FolderAccess::default(),
-            syntax: SyntaxWorker::start(),
+            syntax: None,
             words: words::WordState::default(),
             print: print::PrintState::default(),
             print_keyed: false,
             spans: HashMap::new(),
             requested: HashMap::new(),
-            counts: text3_app::counts::Counter::start(),
+            counts: None,
             counts_open: false,
             session_file,
             settings,
@@ -1835,9 +1838,13 @@ impl Shell {
                     self.pane_views.retain(|(_, t), _| *t != id);
                     self.spans.remove(&id);
                     self.requested.remove(&id);
-                    self.syntax.forget(id);
+                    if let Some(w) = &self.syntax {
+                        w.forget(id);
+                    }
                     self.words.forget(id);
-                    self.counts.forget(id);
+                    if let Some(c) = &mut self.counts {
+                        c.forget(id);
+                    }
                     self.spell_forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
@@ -6909,8 +6916,15 @@ impl Shell {
 
     /// Ask for highlighting of the tab in every shown pane (the active tab
     /// without a split) if its text changed, and collect finished results.
+    /// The worker wakes the window with each result, so no frames are
+    /// asked for while a tab waits (#512).
     fn update_syntax(&mut self, ctx: &egui::Context) {
-        for h in self.syntax.poll() {
+        let done = self
+            .syntax
+            .as_mut()
+            .map(SyntaxWorker::poll)
+            .unwrap_or_default();
+        for h in done {
             self.take_highlight(h);
         }
         // The active tab and, while the split is shown, the other panes'
@@ -6932,36 +6946,55 @@ impl Shell {
                 count += 1;
             }
         }
-        // Their analyses stay with the worker whatever their size (#570).
-        self.syntax.set_shown(&shown[..count]);
-        let mut waiting = false;
         for &id in &shown[..count] {
-            waiting |= self.request_syntax(id);
+            self.request_syntax(ctx, id);
         }
-        // Results arrive from another thread; check back shortly while a
-        // shown tab is waiting for fresh spans.
-        if waiting {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        // Their analyses stay with the worker whatever their size (#570);
+        // after the requests, which start the worker if needed.
+        if let Some(worker) = &mut self.syntax {
+            worker.set_shown(&shown[..count]);
         }
     }
 
     /// Ask for highlighting of tab `id` if its text changed since the last
-    /// request. Whether it is waiting for spans of its current text: never
-    /// without a language or above [`MAX_BYTES`], which stay plain.
-    fn request_syntax(&mut self, id: TabId) -> bool {
+    /// request, starting the worker (woken frames come from `ctx`) if
+    /// needed. Whether it is waiting for spans of its current text: never
+    /// without a language, above [`MAX_BYTES`] or once the worker has
+    /// stopped, which stay plain.
+    fn request_syntax(&mut self, ctx: &egui::Context, id: TabId) -> bool {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
         let tab = &self.ws.tabs()[i];
         let rev = tab.editor.document().revision();
         let too_big = tab.editor.document().rope().len_bytes() > MAX_BYTES;
-        let lang = if too_big {
+        let stopped = self.syntax.as_ref().is_some_and(SyntaxWorker::stopped);
+        let lang = if too_big || stopped {
             None
         } else {
             self.language(id, &tab.editor)
         };
-        let Some(lang) = lang else {
-            // Without a syntax tree, folding goes by indentation.
+        let asked = self.requested.get(&id).copied();
+        let latest = match (lang, asked) {
+            (None, _) => None,
+            (Some(_), Some(a)) if a.revision == rev => Some(a.seq),
+            (Some(lang), _) => {
+                let rope = self.ws.tabs()[i].editor.document().rope().clone();
+                let worker = self.syntax.get_or_insert_with(|| {
+                    let ctx = ctx.clone();
+                    SyntaxWorker::start(move || ctx.request_repaint())
+                });
+                // `None`: the worker has stopped (above `MAX_BYTES`
+                // is not asked for).
+                let seq = worker.submit(id, rev, lang, rope);
+                if let Some(seq) = seq {
+                    self.requested.insert(id, SyntaxAsk { revision: rev, seq });
+                }
+                seq
+            }
+        };
+        let Some(latest) = latest else {
+            // Plain: without a syntax tree, folding goes by indentation.
             if let Some(t) = self.ws.tab_mut(i) {
                 t.editor.clear_syntax_folds();
             }
@@ -6971,22 +7004,8 @@ impl Shell {
             self.requested.remove(&id);
             return false;
         };
-        let asked = self.requested.get(&id).copied();
-        let latest = match asked {
-            Some(a) if a.revision == rev => a.seq,
-            _ => {
-                let rope = self.ws.tabs()[i].editor.document().rope().clone();
-                // Only text above `MAX_BYTES` is refused, and that stays
-                // plain above.
-                let Some(seq) = self.syntax.submit(id, rev, lang, rope) else {
-                    return false;
-                };
-                self.requested.insert(id, SyntaxAsk { revision: rev, seq });
-                seq
-            }
-        };
-        // Waiting until the latest request's result is in: until then,
-        // the frames keep coming (and the spans shown are older ones).
+        // Waiting until the latest request's result is in (the spans
+        // shown meanwhile are older ones); the worker wakes the window.
         !self.spans.get(&id).is_some_and(|(s, _)| *s == latest)
     }
 
@@ -7010,8 +7029,8 @@ impl Shell {
     /// same: its language, or the language's rules, changed. The old spans
     /// and syntax folds stay until the new ones arrive (no plain frame, no
     /// folds jumping open); results already queued for the old language
-    /// are dropped, and the frames keep coming until the new result is
-    /// in.
+    /// are dropped, and the worker wakes the window when the new result
+    /// is in.
     pub(super) fn highlight_again(&mut self, id: TabId) {
         self.requested.remove(&id);
     }
@@ -8499,12 +8518,17 @@ impl Shell {
         let mut revealed = false;
         let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
-        // Character and word count; not for the log viewer.
+        // Character and word count; not for the log viewer. A finished
+        // count wakes the window (#512).
         let count_view = (self.settings.show_counts && !self.ws.active().viewer).then(|| {
             let tab = self.ws.active();
             let ed = &tab.editor;
             let doc = ed.document();
-            self.counts.view(
+            let counts = self.counts.get_or_insert_with(|| {
+                let ctx = ui.ctx().clone();
+                text3_app::counts::Counter::start(move || ctx.request_repaint())
+            });
+            counts.view(
                 tab.id,
                 doc.rope(),
                 doc.revision(),
@@ -8513,10 +8537,6 @@ impl Shell {
                 self.counts_open,
             )
         });
-        if count_view.as_ref().is_some_and(|v| v.pending) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(16));
-        }
         let mut counts_open = false;
         let editor = self.editor();
         // Keyboard stops, created right to left (absent ones `None`).
@@ -16178,8 +16198,12 @@ mod split_syntax_tests {
             shell.ws.activate(i);
             let pane = (focus == right) as usize;
             shell.split.as_mut().unwrap().set_focus(pane);
+            // Frames until the left pane's colours are in (the worker
+            // wakes the window for them) and no frame asks for another.
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while syntax_frame(&mut shell, &ctx) {
+            while syntax_frame(&mut shell, &ctx)
+                | !shell.spans.get(&left).is_some_and(|(_, s)| !s.is_empty())
+            {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "still asking for frames"
@@ -16202,20 +16226,25 @@ mod split_syntax_tests {
         let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
         let ctx = egui::Context::default();
         assert!(!shell.highlighted(left));
-        let until_idle = |shell: &mut Shell| {
+        // The worker wakes the window when a result is in (#512), so
+        // run frames until the tab is highlighted rather than until the
+        // window stops asking for frames.
+        let until_highlighted = |shell: &mut Shell| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while syntax_frame(shell, &ctx) {
+            loop {
+                syntax_frame(shell, &ctx);
+                if shell.highlighted(left) {
+                    break;
+                }
                 assert!(std::time::Instant::now() < deadline, "never highlighted");
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         };
-        until_idle(&mut shell);
-        assert!(shell.highlighted(left));
+        until_highlighted(&mut shell);
         assert!(!shell.highlighted(right));
         shell.editor_mut().execute(Command::Insert("x".into()));
         assert!(!shell.highlighted(left));
-        until_idle(&mut shell);
-        assert!(shell.highlighted(left));
+        until_highlighted(&mut shell);
     }
 
     /// Panes hidden by distraction-free mode or a log viewer or
@@ -16542,7 +16571,7 @@ mod save_as_language_tests {
                 shell.update_syntax(ui.ctx())
             });
             out.textures_delta.clear();
-            !shell.request_syntax(id)
+            !shell.request_syntax(ctx, id)
         });
         shell
             .spans
