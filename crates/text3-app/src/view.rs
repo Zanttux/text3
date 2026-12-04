@@ -103,7 +103,7 @@ fn suggestion_button(ui: &mut Ui, word: &str) -> egui::Response {
 /// Unwrapped lines longer than this (chars) are laid out only around the
 /// visible columns: a multi-megabyte line would otherwise produce more
 /// vertices than the GPU accepts.
-const LONG_LINE: usize = 4096;
+pub(crate) const LONG_LINE: usize = 4096;
 
 /// A laid-out display row: chars `from..to` of the document, drawn
 /// `x` points right of the text origin (non-zero only for clipped long
@@ -271,6 +271,10 @@ pub struct EditorView {
     /// The scroll offset (points) of the last frame, for tests.
     #[cfg(test)]
     scroll_top: f32,
+    /// Whether the primary caret's row was wholly in view in the last
+    /// frame, for tests.
+    #[cfg(test)]
+    caret_shown: bool,
     /// IME composition text, shown at the caret until committed.
     preedit: String,
     /// Logical anchor and moving corner for keyboard rectangular selection.
@@ -300,6 +304,10 @@ pub struct EditorView {
     pub widget_id: Option<egui::Id>,
     /// Document lines drawn in the last frame (for spell checking).
     pub visible_lines: std::ops::Range<usize>,
+    /// The document chars drawn in the last frame on lines longer than
+    /// [`LONG_LINE`], one range per run of rows: spell checking reads
+    /// only these parts of such lines (#493).
+    pub long_parts: Vec<std::ops::Range<usize>>,
     /// Add to Dictionary / Ignore chosen in the right-click menu.
     pub spell_action: Option<SpellAction>,
     /// The spelling part (word and suggestions) the right-click menu was
@@ -736,6 +744,19 @@ impl EditorView {
         }
     }
 
+    /// The scroll offset (points) of the last frame drawn.
+    #[cfg(test)]
+    pub(crate) fn scroll_top(&self) -> f32 {
+        self.scroll_top
+    }
+
+    /// Whether the primary caret's row was wholly in view in the last
+    /// frame drawn.
+    #[cfg(test)]
+    pub(crate) fn caret_shown(&self) -> bool {
+        self.caret_shown
+    }
+
     /// Scroll the primary caret into view on the next frame.
     pub fn reveal(&mut self) {
         self.reveal_requested = true;
@@ -807,6 +828,11 @@ impl EditorView {
         } else {
             egui::ScrollArea::both()
         };
+        // A jump to the caret (Find, Go to line, Ctrl/Cmd+End) lands in
+        // the next frame (#520). Even egui's zero-length animation (the
+        // theme's) takes one frame more: it reaches its target only after
+        // that frame's viewport is fixed. Wheel scrolling is not affected.
+        let scroll = scroll.animated(false);
         let scroll = match self.page_offset.take() {
             Some(top) => scroll.vertical_scroll_offset(top),
             None => scroll,
@@ -1513,6 +1539,7 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            self.long_parts.clear();
             // The rows' lines, read top to bottom (#311).
             let mut lines = LineWalker::new(rope);
             for row in first..last {
@@ -1532,6 +1559,14 @@ impl EditorView {
                     content_end,
                     end: line_end,
                 } = at.span;
+                if content_end - line_start > LONG_LINE {
+                    match self.long_parts.last_mut() {
+                        Some(p) if p.end >= start && p.start <= start => {
+                            p.end = p.end.max(clip_end)
+                        }
+                        _ => self.long_parts.push(start..clip_end),
+                    }
+                }
                 self.max_width = self.max_width.max(if clipped {
                     (content_end - line_start) as f32 * char_w
                 } else {
@@ -1738,6 +1773,11 @@ impl EditorView {
                 };
                 Rect::from_min_size(pos2(x, origin.y + row as f32 * row_h), vec2(2.0, row_h))
             });
+            #[cfg(test)]
+            {
+                let y = caret_rect.min.y - origin.y;
+                self.caret_shown = y >= viewport.min.y - 0.5 && y + row_h <= viewport.max.y + 0.5;
+            }
             let reveal = std::mem::take(&mut self.reveal_requested);
             // After Page Up/Down, scroll by the caret's move, unless that
             // leaves the caret out of view (it was off screen, or later
@@ -2729,7 +2769,8 @@ mod tests {
             self.settle()
         }
 
-        /// Idle frames until any scroll animation (at most 0.3 s) is over.
+        /// Idle frames until layout and wrapping settle. Jumps need no
+        /// waiting: the editor does not animate them (#520).
         fn settle(&mut self) -> egui::FullOutput {
             for _ in 0..10 {
                 self.frame(Vec::new());

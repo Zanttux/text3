@@ -117,6 +117,11 @@ pub struct UserLanguage {
     types: Vec<String>,
     constants: Vec<String>,
     functions: Vec<String>,
+    /// Case-insensitive only: the words of every list as the file spells
+    /// them (the first spelling of each lower-case form), for word
+    /// completion (#504). Empty otherwise: the lists are spelled as
+    /// written.
+    spelled: Vec<String>,
     folds: UserFolds,
     ident_extra: Vec<u8>,
 }
@@ -143,18 +148,26 @@ impl UserLanguage {
     }
 
     /// Its words for word completion (#494): keywords (fold words
-    /// included), constants, types and functions, borrowed. Lower case in
-    /// a case-insensitive language; a word may be in more than one list.
+    /// included), constants, types and functions, borrowed, as the file
+    /// spells them (#504). A word may be in more than one list; in a
+    /// case-insensitive language each lower-case form comes once.
     pub fn words(&self) -> impl Iterator<Item = &str> {
-        [
-            &self.keywords,
-            &self.constants,
-            &self.types,
-            &self.functions,
-        ]
-        .into_iter()
-        .flatten()
-        .map(String::as_str)
+        let lists: [&[String]; 4] = if self.case_insensitive {
+            [&self.spelled, &[], &[], &[]]
+        } else {
+            [
+                &self.keywords,
+                &self.constants,
+                &self.types,
+                &self.functions,
+            ]
+        };
+        lists.into_iter().flatten().map(String::as_str)
+    }
+
+    /// Whether its words are matched ignoring (ASCII) case.
+    pub fn case_insensitive(&self) -> bool {
+        self.case_insensitive
     }
 
     /// Run `f` with this language's rules as a lexer [`Spec`]. The word
@@ -300,6 +313,7 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
         types: Vec::new(),
         constants: Vec::new(),
         functions: Vec::new(),
+        spelled: Vec::new(),
         folds: UserFolds::None,
         ident_extra: Vec::new(),
     };
@@ -529,6 +543,22 @@ pub fn parse(text: &str) -> Result<UserLanguage, ParseError> {
         (None, None) => {}
     }
     let ci = lang.case_insensitive;
+    if ci {
+        // Completion offers the file's spelling (#504); the lexer looks
+        // words up in lower case.
+        let mut seen = std::collections::HashSet::new();
+        let all = [
+            &lang.keywords,
+            &lang.constants,
+            &lang.types,
+            &lang.functions,
+        ];
+        for w in all.into_iter().flatten() {
+            if seen.insert(w.to_ascii_lowercase()) {
+                lang.spelled.push(w.clone());
+            }
+        }
+    }
     let tidy = |list: &mut Vec<String>| {
         if ci {
             for w in list.iter_mut() {
@@ -633,6 +663,26 @@ fold_close = end
         for w in ["procedure", "record", "integer", "nil", "writeln"] {
             assert!(words.contains(&w), "{w}: {words:?}");
         }
+    }
+
+    /// Completion keeps the file's capitalisation in a case-insensitive
+    /// language, one spelling per word (#504); the lexer still matches
+    /// any case. A case-sensitive language's lists are used as written.
+    #[test]
+    fn completion_words_keep_the_file_spelling() {
+        let l = parse(
+            "name = P\ncase_sensitive = false\nkeywords = BEGIN End begin\ntypes = Integer\nfold_open = begin\nfold_close = END\n",
+        )
+        .unwrap();
+        let mut words: Vec<&str> = l.words().collect();
+        words.sort_unstable();
+        assert_eq!(words, ["BEGIN", "End", "Integer"]);
+        assert_eq!(l.keywords, ["begin", "end"], "lexer lists in lower case");
+        let styled = styled(&l, "Begin x END");
+        assert_eq!(styled[0], ("Begin".to_owned(), Style::Keyword));
+        let c = parse("name = C\nkeywords = Foo foo\n").unwrap();
+        assert_eq!(c.words().collect::<Vec<_>>(), ["Foo", "foo"]);
+        assert!(!c.case_insensitive() && l.case_insensitive());
     }
 
     #[test]

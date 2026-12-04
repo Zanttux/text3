@@ -3741,6 +3741,7 @@ dependencies = [
  "encoding_rs",
  "fontdb",
  "image",
+ "libc",
  "muda",
  "quick-xml 0.42.0",
  "raw-window-handle",
@@ -3844,6 +3845,7 @@ dependencies = [
 name = "text3-platform"
 version = "0.2.4"
 dependencies = [
+ "libc",
  "memmap2",
  "objc2 0.6.5",
  "objc2-foundation 0.3.2",
