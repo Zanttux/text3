@@ -555,6 +555,48 @@ pub fn folder_reads() -> usize {
     FOLDER_READS.with(std::cell::Cell::get)
 }
 
+/// A Windows device name (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`,
+/// `LPT0`–`LPT9`, also with a superscript digit), in any case, with or
+/// without an extension: opening `NUL.theme` or `com1.theme` opens the
+/// device. Rejected on every system, so the rule is tested everywhere.
+fn is_device_name(stem: &str) -> bool {
+    let base = stem.split('.').next().unwrap_or_default();
+    let base = base.trim_end_matches([' ', '.']).to_ascii_uppercase();
+    if matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL") {
+        return true;
+    }
+    let digit = |rest: &str| {
+        let mut chars = rest.chars();
+        matches!(
+            (chars.next(), chars.next()),
+            (Some('0'..='9' | '¹' | '²' | '³'), None)
+        )
+    };
+    ["COM", "LPT"]
+        .iter()
+        .any(|p| base.strip_prefix(p).is_some_and(digit))
+}
+
+/// `a` and `b` are the same file (on a case-insensitive file system two
+/// spellings of one name are).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        match (std::fs::metadata(a), std::fs::metadata(b)) {
+            (Ok(x), Ok(y)) => x.dev() == y.dev() && x.ino() == y.ino(),
+            _ => false,
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            (Ok(x), Ok(y)) => x == y,
+            _ => false,
+        }
+    }
+}
+
 /// What the first frame needs (#501): the bundled themes and, when `id`
 /// names a user theme (`user:<stem>`), that one file from
 /// `config_dir/themes`, without listing the folder. A missing file, or
@@ -565,9 +607,11 @@ pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, 
     let mut out = bundled();
     let mut errors = Vec::new();
     let stem = id.and_then(|id| id.strip_prefix("user:"));
-    // A plain file name only: never a path out of the themes folder.
+    // A plain file name only: never a path out of the themes folder,
+    // nor a Windows device.
     let stem = stem.filter(|s| {
         !s.is_empty()
+            && !is_device_name(s)
             && Path::new(s)
                 .file_name()
                 .is_some_and(|n| n == std::ffi::OsStr::new(s))
@@ -644,11 +688,18 @@ pub fn all_keeping(
     if own.len() > BUNDLED.len()
         && let Some(entry) = own.pop()
     {
-        // The same file listed under another case, or reported as past
-        // the limit.
-        let file = format!("{}.theme", &id["user:".len()..]);
-        out.retain(|t| !t.id.eq_ignore_ascii_case(id));
-        errors.retain(|e| !e.file().eq_ignore_ascii_case(&file));
+        // The same file listed under another spelling (a case-insensitive
+        // file system), or reported as past the limit.
+        let Some(dir) = config_dir.map(|d| d.join("themes")) else {
+            return (out, errors);
+        };
+        let own_path = dir.join(format!("{}.theme", &id["user:".len()..]));
+        let same = |file: &str| same_file(&dir.join(file), &own_path);
+        out.retain(|t| {
+            t.id.strip_prefix("user:")
+                .is_none_or(|stem| !same(&format!("{stem}.theme")))
+        });
+        errors.retain(|e| !same(e.file()));
         out.push(entry);
     }
     (out, errors)
@@ -783,6 +834,74 @@ mod tests {
         }
         assert_eq!(chosen(None, Some("user:ocean")).0.len(), BUNDLED.len());
         assert_eq!(folder_reads(), reads, "the folder is never listed");
+    }
+
+    /// Windows device names are never opened as the chosen theme.
+    #[test]
+    fn device_names_are_rejected() {
+        for s in [
+            "CON",
+            "con",
+            "Prn",
+            "aux",
+            "NUL",
+            "nul.txt",
+            "COM0",
+            "com1",
+            "COM9",
+            "LPT1",
+            "lpt9",
+            "COM¹",
+            "lpt²",
+            "LPT³",
+            "NUL ",
+            "con.foo.bar",
+        ] {
+            assert!(is_device_name(s), "{s}");
+        }
+        for s in [
+            "console",
+            "COM",
+            "COM10",
+            "LPT",
+            "nul1",
+            "auxiliary",
+            "ocean",
+            "COM1x",
+        ] {
+            assert!(!is_device_name(s), "{s}");
+        }
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        // A regular file of that name elsewhere is skipped too.
+        std::fs::write(d.path().join("themes/nul.x.theme"), "name = X\n").unwrap();
+        let (list, _) = chosen(Some(d.path()), Some("user:nul.x"));
+        assert_eq!(list.len(), BUNDLED.len());
+    }
+
+    /// The other-case entry is dropped only when it is the same file: on a
+    /// case-sensitive system `Ocean.theme` and `ocean.theme` both stay.
+    #[test]
+    fn all_keeping_drops_only_the_same_file() {
+        let d = tempfile::tempdir().unwrap();
+        let t = d.path().join("themes");
+        std::fs::create_dir(&t).unwrap();
+        std::fs::write(t.join("Ocean.theme"), "name = Big\n").unwrap();
+        let sensitive = !t.join("ocean.theme").exists();
+        if sensitive {
+            std::fs::write(t.join("ocean.theme"), "name = Small\n").unwrap();
+        }
+        let (list, _) = all_keeping(Some(d.path()), Some("user:ocean"));
+        let users: Vec<&str> = list
+            .iter()
+            .filter(|t| t.id.starts_with("user:"))
+            .map(|t| t.id.as_str())
+            .collect();
+        if sensitive {
+            assert_eq!(users, ["user:Ocean", "user:ocean"]);
+        } else {
+            assert_eq!(users, ["user:ocean"]);
+        }
     }
 
     /// The chosen file is opened without waiting for a writer and read
