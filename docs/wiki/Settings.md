@@ -84,7 +84,7 @@ a button **Remove from Toolbar**).
 | Setting | Default | What it does |
 |---|---|---|
 | Show the toolbar | Off | Shows the row above the tabs. It is never shown in distraction-free mode, or when it has no items. |
-| Toolbar items | New Tab, Open, Save (and Print where Text³ prints), Undo, Redo, Find, Replace, Word Wrap, Markdown Source and Preview | The commands on the toolbar, in order. Select one and use **Move Up**, **Move Down** and **Remove**, or drag it. **Add Command…** opens the command palette: every command can go on the toolbar, after the selected item. **Add Separator** adds a divider line. **Reset to Default** puts the default items back. |
+| Toolbar items | New Tab, Open, Save (and Print where Text³ prints), Undo, Redo, Find, Replace, Word Wrap, Markdown Source and Preview | The commands on the toolbar, in order. Select one and use **Move Up**, **Move Down** and **Remove**, or drag it. **Add Command…** opens the command palette: every command can go on the toolbar, after the selected item. **Add Separator** adds a divider line. **Reset to Default** puts the default items back and discards your own list; it cannot be undone. |
 
 The paths are **Settings › Toolbar › Show the toolbar** and
 **Settings › Toolbar › Toolbar items**.

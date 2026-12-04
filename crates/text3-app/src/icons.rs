@@ -5,6 +5,7 @@
 //! stay sharp at every scale.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use eframe::emath::GuiRounding as _;
 
 use crate::menu::MenuAction;
 
@@ -310,7 +311,10 @@ pub fn stroke_width(high_contrast: bool) -> f32 {
 
 /// Draw `icon` in a 16 × 16 square centred in `rect`.
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: &[Seg], color: Color32, width: f32) {
-    let o = rect.center() - egui::vec2(GRID / 2.0, GRID / 2.0);
+    // On whole physical pixels, so the strokes land the same in every
+    // button and stay sharp.
+    let o = (rect.center() - egui::vec2(GRID / 2.0, GRID / 2.0))
+        .round_to_pixels(painter.pixels_per_point());
     let at = |(x, y): P| Pos2::new(o.x + x, o.y + y);
     let stroke = Stroke::new(width, color);
     for seg in icon {

@@ -237,7 +237,7 @@ impl Bar {
                     });
                     widths.push(
                         text.as_ref()
-                            .map_or(BUTTON.x, |g| g.size().x + 2.0 * TEXT_PAD),
+                            .map_or(BUTTON.x, |g| (g.size().x + 2.0 * TEXT_PAD).ceil()),
                     );
                     shown.push(Some(Shown {
                         action: *action,
@@ -276,7 +276,7 @@ impl Bar {
             };
             let id = Id::unique(("text3-toolbar", c.action.command_id(), k));
             let size = c.text.as_ref().map_or(BUTTON, |g| {
-                egui::vec2(g.size().x + 2.0 * TEXT_PAD, BUTTON.y)
+                egui::vec2((g.size().x + 2.0 * TEXT_PAD).ceil(), BUTTON.y)
             });
             let shortcut = c.action.shortcut(keymap);
             let checked = c.action.check().map(|_| c.state.checked);
@@ -505,6 +505,16 @@ pub fn list_id() -> Id {
     Id::unique("text3-toolbar-items")
 }
 
+/// The keys the list uses itself (with or without Alt): while it has the
+/// focus, shortcuts on them are not the editor's.
+pub fn is_list_key(key: egui::Key) -> bool {
+    use egui::Key;
+    matches!(
+        key,
+        Key::ArrowUp | Key::ArrowDown | Key::Home | Key::End | Key::Delete | Key::Backspace
+    )
+}
+
 /// A change to the list, applied once a frame.
 enum Op {
     /// Row, up.
@@ -518,6 +528,8 @@ enum Op {
 
 /// A row's height in the list: a 24 px target (UX rule 9).
 const ROW: f32 = 24.0;
+/// The list's narrowest.
+const LIST_MIN: f32 = 160.0;
 /// The list is at least this many rows tall.
 const MIN_ROWS: usize = 4;
 
@@ -554,13 +566,17 @@ impl Page {
             &l.remove,
             &l.add_command,
             &l.add_separator,
+            &l.reset,
         ];
+        // As wide as the longest label, so none wraps (de "Auf Standard
+        // zurücksetzen") and all are one width.
         let pad = ui.spacing().button_padding.x;
-        let column = labels
+        let column = (labels
             .iter()
             .map(|t| text_width(ui, t))
             .fold(0.0_f32, f32::max)
-            + 2.0 * pad;
+            + 2.0 * pad)
+            .ceil();
         ui.horizontal_top(|ui| {
             let gap = 12.0;
             let p = theme::palette(ui.ctx());
@@ -569,7 +585,16 @@ impl Page {
                 .corner_radius(4.0)
                 .inner_margin(2.0);
             let edges = frame.total_margin().sum().x;
-            let w = (ui.available_width() - column - gap - edges).max(160.0);
+            // A narrow main window: the labels wrap rather than push the
+            // page sideways; the list keeps 160 px.
+            let room = (ui.available_width() - gap - edges - LIST_MIN).max(80.0);
+            let wrap = if column <= room {
+                egui::TextWrapMode::Extend
+            } else {
+                egui::TextWrapMode::Wrap
+            };
+            let column = column.min(room);
+            let w = (ui.available_width() - column - gap - edges).max(LIST_MIN);
             frame.show(ui, |ui| {
                 ui.set_width(w);
                 // The list is one focusable widget under its rows (as the
@@ -622,7 +647,9 @@ impl Page {
                 let button = |ui: &mut Ui, text: &str, on: bool| {
                     ui.add_enabled(
                         on,
-                        egui::Button::new(text).min_size(egui::vec2(column, 0.0)),
+                        egui::Button::new(text)
+                            .wrap_mode(wrap)
+                            .min_size(egui::vec2(column, 0.0)),
                     )
                     .clicked()
                 };
@@ -657,6 +684,7 @@ impl Page {
             return event;
         };
         let list = items.get_or_insert_with(|| defaults.to_vec());
+        self.reveal = true;
         match op {
             Op::Move(row, up) => {
                 if let Some(to) = items::move_row(list, known, row, up) {
@@ -704,6 +732,7 @@ impl Page {
             self.selected = Some(items::insert_after(list, known, self.selected, id));
         }
         self.focus_list = true;
+        self.reveal = true;
     }
 
     fn moved(
@@ -868,8 +897,7 @@ impl Page {
             return;
         }
         let sel = self.selected;
-        self.reveal = true;
-        ui.input_mut(|i| {
+        let changed = ui.input_mut(|i| {
             use egui::{Key, Modifiers as M};
             if i.consume_key(M::ALT, Key::ArrowUp) {
                 *op = sel.map(|s| Op::Move(s, true));
@@ -886,8 +914,16 @@ impl Page {
             } else if i.consume_key(M::NONE, Key::Delete) || i.consume_key(M::NONE, Key::Backspace)
             {
                 *op = sel.map(Op::Remove);
+            } else {
+                return false;
             }
+            true
         });
+        // Only a key of the list brings the selection into view, not
+        // every frame: the page scrolls freely while the list has focus.
+        if changed {
+            self.reveal = true;
+        }
     }
 }
 

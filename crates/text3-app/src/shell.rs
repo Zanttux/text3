@@ -6971,7 +6971,12 @@ impl Shell {
         self.focus.now.rects.push((Region::Toolbar, rect));
         let ctx = ui.ctx().clone();
         match event {
-            Some(Event::Run(action)) => self.dispatch(action, &ctx),
+            // From More (⋯) the focus went to the menu: back to the
+            // document unless the command moved it (as from the palette).
+            Some(Event::Run(action)) => {
+                self.dispatch(action, &ctx);
+                self.refocus = true;
+            }
             Some(Event::Customize) => {
                 self.settings_open = true;
                 self.settings_tab = SettingsTab::Toolbar;
@@ -6980,6 +6985,7 @@ impl Shell {
             Some(Event::Hide) => {
                 self.settings.toolbar_visible = false;
                 self.save_settings();
+                self.refocus = true;
             }
             Some(Event::Remove(i)) => {
                 let list = self
@@ -6990,6 +6996,7 @@ impl Shell {
                     list.remove(i);
                 }
                 self.save_settings();
+                self.refocus = true;
             }
             None => {}
         }
@@ -7022,7 +7029,10 @@ impl Shell {
             })
             .collect();
         let hint = self.t("palette-add-to-toolbar", &[]);
-        if let Some(a) = self.palette.show(ctx, &entries, &hint) {
+        self.palette.notes = true;
+        let chosen = self.palette.show(ctx, &entries, &hint);
+        self.palette.notes = false;
+        if let Some(a) = chosen {
             let defaults = toolbar_defaults();
             self.toolbar_page.add(
                 &mut self.settings.toolbar_items,
@@ -7183,6 +7193,25 @@ impl Shell {
             view.end_column_mode();
         }
         if self.dialog.is_some() {
+            return;
+        }
+        // Settings › Toolbar's list has the focus: its keys are its own,
+        // also when a native menu's key equivalent brings them here (macOS
+        // Option+Up would move a line in the document). Handed to the list.
+        if ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id())
+            && let Some(s) = action
+                .shortcut(&self.settings.keymap)
+                .filter(|s| crate::toolbarview::is_list_key(s.logical_key))
+        {
+            ctx.input_mut(|i| {
+                i.events.push(egui::Event::Key {
+                    key: s.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: s.modifiers,
+                })
+            });
             return;
         }
         if self.ws.active().viewer {
@@ -9136,17 +9165,8 @@ impl eframe::App for Shell {
                 let skip = matches!(a, MenuAction::Cut | MenuAction::Copy | MenuAction::Paste)
                     || (text_field && a.edits_text())
                     || (toolbar_list
-                        && a.shortcut(&self.settings.keymap).is_some_and(|s| {
-                            matches!(
-                                s.logical_key,
-                                egui::Key::ArrowUp
-                                    | egui::Key::ArrowDown
-                                    | egui::Key::Home
-                                    | egui::Key::End
-                                    | egui::Key::Delete
-                                    | egui::Key::Backspace
-                            )
-                        }));
+                        && a.shortcut(&self.settings.keymap)
+                            .is_some_and(|s| crate::toolbarview::is_list_key(s.logical_key)));
                 if skip {
                     continue;
                 }
@@ -9416,7 +9436,7 @@ impl eframe::App for Shell {
             let entries: Vec<Entry> = MenuAction::ALL
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
-                .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
+                .filter(|a| a.available())
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),

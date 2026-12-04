@@ -568,10 +568,11 @@ fn add_command_uses_the_palette() {
     assert_eq!(h.shell.palette.mode, crate::palette::Mode::AddToToolbar);
     let listbox = node(&u, Role::ListBox, "Choose a command to add to the toolbar");
     assert!(listbox.is_some(), "the palette's list");
-    let marked = u
-        .nodes
-        .iter()
-        .any(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some("Find  On the toolbar"));
+    let marked = u.nodes.iter().any(|(_, n)| {
+        n.role() == Role::ListBoxOption
+            && n.label() == Some("Find")
+            && n.description() == Some("On the toolbar")
+    });
     assert!(marked, "a command already there is marked");
     h.frame(vec![Event::Text("Copy".into())]);
     h.frame(Vec::new());
@@ -599,4 +600,155 @@ fn add_command_uses_the_palette() {
             .any(|(_, n)| n.value() == Some(empty) || n.label() == Some(empty))
     );
     assert!(node(&u, Role::Toolbar, "Toolbar").is_none());
+}
+
+fn settings_on_toolbar(items: Option<Vec<String>>) -> H {
+    let mut h = H::new(
+        Settings {
+            toolbar_visible: true,
+            toolbar_items: items,
+            ..Settings::default()
+        },
+        1000.0,
+    );
+    h.shell.settings_open = true;
+    h.shell.settings_tab = SettingsTab::Toolbar;
+    h.frame(Vec::new());
+    h.frame(Vec::new());
+    h
+}
+
+/// A native menu's key equivalent (macOS: Option+Up is Move Line Up)
+/// reaches `dispatch` without passing the in-window shortcut loop: with
+/// the list focused it moves the list item, never a line of the
+/// document.
+#[test]
+fn menu_shortcuts_on_list_keys_go_to_the_focused_list() {
+    let mut h = settings_on_toolbar(None);
+    h.shell
+        .editor_mut()
+        .execute(text3_app::Command::Insert("first\nsecond".into()));
+    let text = h.shell.editor().document().rope().to_string();
+    let u = h.frame(Vec::new());
+    let undo = options_node(&u, "Undo");
+    h.click(center(&undo), egui::PointerButton::Primary);
+    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    // As the native menu does: dispatch inside the frame.
+    h.t += 0.05;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(h.width, 600.0),
+        )),
+        time: Some(h.t),
+        ..Default::default()
+    };
+    let (shell, frame) = (&mut h.shell, &mut h.frame);
+    let mut out = h.ctx.run_ui(input, |ui| {
+        let ctx = ui.ctx().clone();
+        shell.dispatch(MenuAction::MoveLineUp, &ctx);
+        eframe::App::ui(shell, ui, frame);
+    });
+    out.textures_delta.clear();
+    let u = h.frame(Vec::new());
+    assert_eq!(h.shell.editor().document().rope().to_string(), text);
+    assert_eq!(&names(&u)[3..5], ["Undo", "Separator"], "the item moved up");
+}
+
+/// The page scrolls freely while the list has the focus: the selection
+/// is brought into view only when it changes.
+#[test]
+fn the_page_scrolls_while_the_list_is_focused() {
+    let mut items = text3_app::toolbar::default_items(false);
+    for _ in 0..3 {
+        items.extend(text3_app::toolbar::default_items(false));
+    }
+    let mut h = settings_on_toolbar(Some(items));
+    let u = h.frame(Vec::new());
+    // The first of the four New Tab rows.
+    let first = u
+        .nodes
+        .iter()
+        .filter(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some("New Tab"))
+        .map(|(_, n)| n.clone())
+        .min_by(|a, b| a.bounds().unwrap().y0.total_cmp(&b.bounds().unwrap().y0))
+        .unwrap();
+    h.click(center(&first), egui::PointerButton::Primary);
+    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    let top = |u: &TreeUpdate| {
+        u.nodes
+            .iter()
+            .filter(|(_, n)| n.role() == Role::ListBoxOption && n.label() == Some("New Tab"))
+            .filter_map(|(_, n)| n.bounds())
+            .map(|b| b.y0)
+            .fold(f64::MAX, f64::min)
+    };
+    let before = top(&h.frame(Vec::new()));
+    let wheel = Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -200.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+        source: egui::MouseWheelSource::Wheel,
+    };
+    h.frame(vec![Event::PointerMoved(center(&first)), wheel]);
+    for _ in 0..5 {
+        h.frame(Vec::new());
+    }
+    let after = top(&h.frame(Vec::new()));
+    assert!(after < before - 100.0, "scrolled: {before} → {after}");
+    assert_eq!(h.focused(), Some(crate::toolbarview::list_id()));
+    // A key that changes the selection brings it back into view.
+    h.key(Key::Home, Modifiers::NONE);
+    h.frame(Vec::new());
+    let back = top(&h.frame(Vec::new()));
+    let window = u_window_top(&h.frame(Vec::new()));
+    assert!(
+        back > after + 100.0 && back > window,
+        "revealed: {after} → {back}"
+    );
+}
+
+/// A command run from More (⋯) leaves the keyboard focus in the editor.
+#[test]
+fn a_command_from_more_returns_the_focus_to_the_editor() {
+    let mut h = H::new(
+        Settings {
+            toolbar_visible: true,
+            ..Settings::default()
+        },
+        200.0,
+    );
+    h.shell.focus_active();
+    h.frame(Vec::new());
+    let u = h.frame(Vec::new());
+    let editor = h.editor_id();
+    assert_eq!(h.focused(), Some(editor));
+    let more = node(&u, Role::Button, "More toolbar commands")
+        .unwrap()
+        .clone();
+    let u = h.click(center(&more), egui::PointerButton::Primary);
+    let wrap = u
+        .nodes
+        .iter()
+        .find(|(_, n)| {
+            n.role() == Role::MenuItemCheckBox
+                && n.label().is_some_and(|l| l.ends_with("Word Wrap"))
+        })
+        .map(|(_, n)| n.clone())
+        .expect("Word Wrap in More");
+    assert!(h.shell.settings.word_wrap);
+    h.click(center(&wrap), egui::PointerButton::Primary);
+    assert!(!h.shell.settings.word_wrap, "ran");
+    assert_eq!(h.focused(), Some(editor), "back in the editor");
+}
+
+/// The top of the Settings window's content.
+fn u_window_top(u: &TreeUpdate) -> f64 {
+    u.nodes
+        .iter()
+        .filter(|(_, n)| n.role() == Role::Window)
+        .filter_map(|(_, n)| n.bounds())
+        .map(|b| b.y0)
+        .fold(f64::MAX, f64::min)
 }
