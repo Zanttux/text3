@@ -1100,6 +1100,52 @@ Against the targets:
   485 MiB with 100 MB), with the same typing. This confirms glow as the
   Windows default on a PC with a graphics driver.
 
+## Word wrap of a large file after it opens (2026-12-04, #547)
+After the first frame a wrapped file's display rows are built on a
+thread over the whole file (`RowMap::build`); in #312 that was most of
+the time between the window showing the text and the process going
+quiet. The build now scans the rope's chunks eight bytes at a time and
+wraps char by char only lines that may not fit; while it runs, the
+lines around the caret are wrapped at once and the caret (or the top
+line) stays in place when the rows arrive.
+
+`RowMap::build` alone (`cargo test -p text3-core --release --lib
+probe_build_time -- --ignored --nocapture`, Apple M5, 5 runs, same
+rows checked equal):
+
+| Text | before (line by line) | after |
+|---|---|---|
+| 100 MB of `workloads.py` log lines, 110 columns (one row each) | 143–157 ms | 19–22 ms |
+| 50 MB of 108-char lines, 80 columns (every line wraps) | 244 ms | 245 ms |
+
+Opening 100 MB with wrap on, headless (`cargo test -p text3-app
+--release --bin text3 open_wrapped_ready_times -- --ignored
+--nocapture`, the whole window's `ui` at 1000 × 700 pt, main 9a73b85
+and this branch built in separate target directories, 6 rounds
+alternating, 3 runs each, load average 9–17 from other builds).
+*Ready*: the frame that takes the wrap thread's rows; CPU: the whole
+process from the open call to 300 ms after that (`ps`, 10 ms steps).
+Median (p95):
+
+| Open 100 MB | main | branch |
+|---|---|---|
+| open call (read, tab) | 174 (288) ms | 184 (242) ms |
+| first frame with the text | 195 (317) ms | 199 (263) ms |
+| ready | 436 (555) ms | **230 (306) ms** |
+| first frame to ready | 197 (266) ms | 27 (48) ms |
+| process CPU | 380 (410) ms | **200 (220) ms** |
+
+Frames in a wrapped 10 MB file (`pagedown_frame_times`, 3 rounds
+alternating, same load), p50 per round: Page Down `ui` 0.44 / 0.46 /
+0.42 ms → 0.44 / 0.43 / 0.43 ms, pointer move 0.053 / 0.055 / 0.050 →
+0.052 / 0.052 / 0.051 ms, typing 1.20 / 1.60 / 0.72 → 0.73 / 0.78 /
+0.82 ms (an earlier run at load 8, with main's binary wrongly linked
+to the new `text3-core` but this view: typing 0.62–0.63 ms both):
+unchanged within the noise.
+
+Files whose lines mostly wrap (long paragraphs at a narrow width) are
+not faster: their time is `wrap_line` itself.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
