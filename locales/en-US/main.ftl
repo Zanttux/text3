@@ -825,8 +825,8 @@ print-header-footer = Header and footer
 print-page-of = Page { $page } of { $pages }
 # Status bar while a long document is split into pages. $name is a file name.
 print-preparing = Preparing { $name } for printing…
-# Status bar error. $name is a file name, $reason a short system message. Says what is kept.
-print-failed = { $name } was not printed: { $reason }. Your text is unchanged.
+# Status bar error when printing could not start. $name is a file name. Says what is kept.
+print-failed = { $name } was not printed. Your text is unchanged.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.

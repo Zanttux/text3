@@ -777,6 +777,6 @@ print-syntax-colors = Warna sintaksis
 print-header-footer = Header dan footer
 print-page-of = Halaman { $page } dari { $pages }
 print-preparing = Menyiapkan { $name } untuk dicetak…
-print-failed = { $name } tidak dicetak: { $reason }. Teks Anda tidak berubah.
+print-failed = { $name } tidak dicetak. Teks Anda tidak berubah.
 goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
 macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.

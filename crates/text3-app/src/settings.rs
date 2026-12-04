@@ -199,8 +199,9 @@ pub struct Settings {
     /// the Settings window.
     pub print: text3_platform::print::PrintOptions,
     /// The one-time "Go to Anything moved" notice is done (shown, or not
-    /// needed). False only for a settings file from before Mod+P printed,
-    /// so new installs never see it (#468).
+    /// needed). False for a settings file from before Mod+P printed, and
+    /// on platforms where it does not print yet, so new installs see it
+    /// only where Ctrl+P moves under them (#468).
     pub goto_moved_notice: bool,
 }
 
@@ -230,7 +231,9 @@ impl Default for Settings {
             sidebar_open: false,
             spelling_language: None,
             print: text3_platform::print::PrintOptions::default(),
-            goto_moved_notice: true,
+            // Only where Mod+P prints: a fresh install on a platform that
+            // cannot print yet still learns of the move when it can.
+            goto_moved_notice: text3_platform::print::available(),
         }
     }
 }
@@ -451,7 +454,7 @@ mod tests {
     #[test]
     fn print_options_and_goto_notice() {
         let fresh = Settings::default();
-        assert!(fresh.goto_moved_notice);
+        assert_eq!(fresh.goto_moved_notice, text3_platform::print::available());
         assert_eq!(Settings::decode(&fresh.encode()), Some(fresh.clone()));
         let old = Settings::decode(&format!("{HEADER}\nfont_size=14\n")).unwrap();
         assert!(!old.goto_moved_notice);
@@ -461,7 +464,7 @@ mod tests {
         s.print.header_footer = false;
         let back = Settings::decode(&s.encode()).unwrap();
         assert_eq!(back.print, s.print);
-        assert!(back.goto_moved_notice);
+        assert_eq!(back.goto_moved_notice, s.goto_moved_notice);
     }
 
     #[test]

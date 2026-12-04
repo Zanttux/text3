@@ -806,6 +806,6 @@ print-syntax-colors = Colori della sintassi
 print-header-footer = Intestazione e piè di pagina
 print-page-of = Pagina { $page } di { $pages }
 print-preparing = Preparazione di { $name } per la stampa…
-print-failed = { $name } non è stato stampato: { $reason }. Il testo non è cambiato.
+print-failed = { $name } non è stato stampato. Il testo non è cambiato.
 goto-anything-moved = Questa scorciatoia ora stampa. Vai a qualsiasi cosa è { $shortcut }.
 macos-local-network-usage = Consente alla finestra di stampa di trovare le stampanti nella rete locale. Text³ non lo usa per nient’altro.

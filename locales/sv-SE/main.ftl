@@ -805,6 +805,6 @@ print-syntax-colors = Syntaxfärger
 print-header-footer = Sidhuvud och sidfot
 print-page-of = Sida { $page } av { $pages }
 print-preparing = Förbereder { $name } för utskrift…
-print-failed = { $name } skrevs inte ut: { $reason }. Din text är oförändrad.
+print-failed = { $name } skrevs inte ut. Din text är oförändrad.
 goto-anything-moved = Det här kortkommandot skriver nu ut. Gå till vad som helst är { $shortcut }.
 macos-local-network-usage = Låter utskriftsdialogen hitta skrivare i ditt lokala nätverk. Text³ använder det inte till något annat.

@@ -25,13 +25,13 @@ windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_C
 # NSArray::iter; list it here so `cargo test -p text3-platform` builds
 # without features unified in from other workspace members (#483).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop"] }
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
 # and eframe, only more of their features.
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint"] }
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray"] }
-objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFontManager", "CTFontDescriptor"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray", "CFString", "CFCGTypes"] }
+objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontManager", "CTFontDescriptor", "objc2-core-graphics"] }
 
 # Same as the workspace lints, except that unsafe code is denied rather
 # than forbidden, so the audited blocks below can allow it one by one.

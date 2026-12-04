@@ -831,6 +831,6 @@ print-syntax-colors = Culori de sintaxă
 print-header-footer = Antet și subsol
 print-page-of = Pagina { $page } din { $pages }
 print-preparing = Se pregătește { $name } pentru tipărire…
-print-failed = { $name } nu a fost tipărit: { $reason }. Textul tău nu s-a schimbat.
+print-failed = { $name } nu a fost tipărit. Textul tău nu s-a schimbat.
 goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
 macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.

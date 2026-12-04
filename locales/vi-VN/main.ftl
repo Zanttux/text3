@@ -777,6 +777,6 @@ print-syntax-colors = Màu cú pháp
 print-header-footer = Đầu trang và chân trang
 print-page-of = Trang { $page }/{ $pages }
 print-preparing = Đang chuẩn bị in { $name }…
-print-failed = Chưa in được { $name }: { $reason }. Văn bản của bạn không thay đổi.
+print-failed = Chưa in được { $name }. Văn bản của bạn không thay đổi.
 goto-anything-moved = Phím tắt này giờ dùng để in. Đi tới bất cứ đâu là { $shortcut }.
 macos-local-network-usage = Cho phép hộp thoại in tìm máy in trong mạng cục bộ của bạn. Text³ không dùng việc này cho mục đích nào khác.

@@ -71,16 +71,21 @@ impl Snapshot {
 pub struct Source {
     snap: Snapshot,
     layout: Option<Layout>,
-    options: PrintOptions,
 }
 
 impl Source {
     pub fn new(snap: Snapshot) -> Self {
-        Self {
-            snap,
-            layout: None,
-            options: PrintOptions::default(),
-        }
+        Self { snap, layout: None }
+    }
+
+    /// Whether there is a selection to offer "Selection only" for.
+    pub fn has_selection(&self) -> bool {
+        self.snap.has_selection()
+    }
+
+    /// The document's name for the header and the print job.
+    pub fn name(&self) -> &str {
+        &self.snap.name
     }
 }
 
@@ -101,7 +106,6 @@ impl PrintSource for Source {
         let layout = paginate(&s.rope, extent, cols, rows, s.tab, options.line_numbers);
         let pages = layout.pages();
         self.layout = Some(layout);
-        self.options = options;
         pages
     }
 
@@ -113,12 +117,12 @@ impl PrintSource for Source {
         }
     }
 
-    fn rows(&self, page: usize) -> Vec<Vec<Run>> {
+    fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>> {
         let Some(layout) = &self.layout else {
             return Vec::new();
         };
         let s = &self.snap;
-        let colors = self.options.syntax_colors;
+        let colors = options.syntax_colors;
         layout
             .page_rows(&s.rope, page)
             .into_iter()
@@ -190,7 +194,7 @@ mod tests {
     fn numbers_text_and_footer() {
         let mut src = Source::new(snap("fn a() {}\n\tb();\n"));
         assert_eq!(src.layout(80, 60, PrintOptions::default(), false), 1);
-        let rows = src.rows(0);
+        let rows = src.rows(0, PrintOptions::default());
         assert_eq!(
             texts(&rows),
             vec![
@@ -219,7 +223,7 @@ mod tests {
             };
             let mut src = Source::new(snap(&format!("{line}\nx\n")));
             src.layout(30, 60, options, false);
-            let rows = src.rows(0);
+            let rows = src.rows(0, options);
             assert!(rows.len() > 3);
             let text_x = |r: &Vec<Run>| r.iter().find(|r| r.rgb != INK.number).map(|r| r.col);
             let first = text_x(&rows[0]);
@@ -245,11 +249,11 @@ mod tests {
             header_footer: false,
         };
         src.layout(80, 60, off, false);
-        let rows = src.rows(0);
+        let rows = src.rows(0, off);
         assert_eq!(texts(&rows), vec![vec![(0, "let x = 1;")]]);
         assert_eq!(rows[0][0].rgb, INK.text);
         src.layout(80, 60, PrintOptions::default(), false);
-        let rows = src.rows(0);
+        let rows = src.rows(0, PrintOptions::default());
         assert_eq!(
             texts(&rows),
             vec![vec![(0, "1"), (2, "let"), (5, " x = 1;")]]
@@ -263,10 +267,13 @@ mod tests {
         s.selections = std::iter::once(5..8).collect();
         let mut src = Source::new(s);
         src.layout(80, 60, PrintOptions::default(), true);
-        assert_eq!(texts(&src.rows(0)), vec![vec![(0, "2"), (2, "one")]]);
+        assert_eq!(
+            texts(&src.rows(0, PrintOptions::default())),
+            vec![vec![(0, "2"), (2, "one")]]
+        );
         // Without "Selection only" the whole document prints.
         src.layout(80, 60, PrintOptions::default(), false);
-        assert_eq!(src.rows(0).len(), 3);
+        assert_eq!(src.rows(0, PrintOptions::default()).len(), 3);
     }
 
     #[test]
@@ -276,6 +283,6 @@ mod tests {
         assert!(!s.has_selection());
         let mut src = Source::new(s);
         src.layout(80, 60, PrintOptions::default(), true);
-        assert_eq!(src.rows(0).len(), 2);
+        assert_eq!(src.rows(0, PrintOptions::default()).len(), 2);
     }
 }

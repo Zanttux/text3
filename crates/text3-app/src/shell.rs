@@ -1444,6 +1444,10 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     fn request_quit(&mut self, ctx: &egui::Context) {
+        // A print job still running goes first; quitting goes on after it.
+        if self.quit_waits_for_print() {
+            return;
+        }
         // Keep unsaved tabs on every step of the flow (a tab already on
         // disk at its revision is not written again). The session is
         // recorded once per attempt, before the flow starts closing tabs;
@@ -13531,6 +13535,7 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
+                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();

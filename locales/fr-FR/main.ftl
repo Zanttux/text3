@@ -830,6 +830,6 @@ print-syntax-colors = Couleurs de syntaxe
 print-header-footer = En-tête et pied de page
 print-page-of = Page { $page } sur { $pages }
 print-preparing = Préparation de { $name } pour l’impression…
-print-failed = { $name } n’a pas été imprimé : { $reason }. Votre texte n’a pas changé.
+print-failed = { $name } n’a pas été imprimé. Votre texte n’a pas changé.
 goto-anything-moved = Ce raccourci imprime désormais. Aller à n’importe quoi est { $shortcut }.
 macos-local-network-usage = Permet à la fenêtre d’impression de trouver les imprimantes de votre réseau local. Text³ ne s’en sert pour rien d’autre.

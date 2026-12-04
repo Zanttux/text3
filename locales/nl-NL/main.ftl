@@ -805,6 +805,6 @@ print-syntax-colors = Syntaxiskleuren
 print-header-footer = Kop- en voettekst
 print-page-of = Pagina { $page } van { $pages }
 print-preparing = { $name } wordt voorbereid voor afdrukken…
-print-failed = { $name } is niet afgedrukt: { $reason }. Je tekst is niet gewijzigd.
+print-failed = { $name } is niet afgedrukt. Je tekst is niet gewijzigd.
 goto-anything-moved = Deze sneltoets drukt nu af. Ga naar alles is { $shortcut }.
 macos-local-network-usage = Hiermee vindt het afdrukvenster printers op je lokale netwerk. Text³ gebruikt dit nergens anders voor.

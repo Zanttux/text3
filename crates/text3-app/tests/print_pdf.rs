@@ -1,10 +1,14 @@
-//! Prints a document through the real system print path into a PDF file,
-//! with no panels (docs/adr/0005-printing.md, #535). It needs the main
-//! thread (AppKit), so it runs without the test harness. Other platforms
-//! cannot print yet and skip it.
+//! Prints a document through the real system print path into PDF files,
+//! with no panels (docs/adr/0005-printing.md, #535, #540): straight, and
+//! as the dialog does (a sheet whose job runs on the print operation's own
+//! thread, twice in a row). It needs the main thread (AppKit), so it runs
+//! without the test harness. Other platforms cannot print yet and skip it.
 
 #[cfg(target_os = "macos")]
 fn main() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
     use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
     use text3_platform::print::{Destination, Job, Labels, Outcome, PrintFont, PrintOptions};
 
@@ -26,63 +30,81 @@ fn main() {
             number: [0x5a, 0x5a, 0x55],
         },
     };
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
     let dir = tempfile::tempdir().expect("a temporary folder");
-    let print = |letter: bool, options: PrintOptions| -> (Outcome, usize) {
-        let path = dir
-            .path()
-            .join(format!("{letter}-{}.pdf", options.line_numbers));
+    let mut n = 0;
+    let mut print = |letter: bool, scale: f64, sheet: bool, options: PrintOptions| {
+        n += 1;
+        let path = dir.path().join(format!("{n}.pdf"));
+        let mut source = Source::new(snap.clone());
+        // As the shell does: laid out off the main thread first.
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+        assert!(prelaid.is_some());
         let job = Job {
-            source: Box::new(Source::new(snap.clone())),
-            font: PrintFont {
-                size: 10.0,
-                ..PrintFont::default()
-            },
+            source: Box::new(source),
+            font: font.clone(),
             options,
             has_selection: true,
             labels: Labels::default(),
+            prelaid,
         };
-        let got = std::rc::Rc::new(std::cell::Cell::new(None));
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
         let to = Destination::File {
             path: path.clone(),
             letter,
+            scale,
+            sheet,
         };
-        text3_platform::print::print(job, to, Box::new(move |o| set.set(Some(o))))
-            .expect("printing starts");
-        let outcome = got.get().expect("a file job finishes at once");
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        if sheet {
+            assert!(
+                text3_platform::print::wait(Duration::from_secs(30)),
+                "the sheet's job ended"
+            );
+        }
+        assert!(!text3_platform::print::busy(), "the guard is released");
+        let outcome = got.lock().expect("not poisoned").take().expect("done ran");
         let pdf = std::fs::read(&path).expect("a PDF");
         assert!(pdf.starts_with(b"%PDF"), "not a PDF");
         let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
-        (outcome, count(b"/Type /Page") - count(b"/Type /Pages"))
+        let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+        assert!(outcome.printed);
+        assert_eq!(outcome.options, options);
+        assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
+        pages
     };
     let all = PrintOptions::default();
-    let (a4, a4_pages) = print(false, all);
-    assert!(a4.printed);
-    assert_eq!(a4.options, all);
-    assert_eq!(a4.pages, a4_pages, "pages laid out = pages in the PDF");
-    assert!(a4_pages > 3, "{a4_pages} pages");
-    // US Letter is shorter: the layout follows the paper.
-    let (_, letter_pages) = print(true, all);
-    assert!(
-        letter_pages > a4_pages,
-        "{letter_pages} on Letter, {a4_pages} on A4"
-    );
-    // Without line numbers, header and footer the same text takes fewer pages.
     let bare = PrintOptions {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
     };
-    let (_, bare_pages) = print(false, bare);
+    // Menlo 10 pt, 0.5 in margins (AppKit sets the paper's own margins when
+    // the paper is set; Text³ keeps at least 0.5 in): A4 86 columns (82 of
+    // text next to the line numbers) × 60 rows, Letter 89 × 56 (#540).
+    let a4 = print(false, 1.0, false, all);
+    let letter = print(true, 1.0, false, all);
+    let without = print(false, 1.0, false, bare);
+    assert_eq!((a4, letter, without), (10, 10, 9));
+    // Scale: the page holds twice (or half) the text in each direction.
+    let half = print(false, 0.5, false, all);
+    let double = print(false, 2.0, false, all);
     assert!(
-        bare_pages < a4_pages,
-        "{bare_pages} without decor, {a4_pages} with"
+        half < a4 && double > a4,
+        "50 %: {half}, 100 %: {a4}, 200 %: {double}"
     );
-    // Menlo 10 pt, 0.5 in side margins: 86 columns on A4 (82 of text next
-    // to the line numbers), 88 on Letter (#540).
-    assert_eq!((a4_pages, letter_pages, bare_pages), (11, 12, 10));
+    // The dialog's path, twice: the job runs on the operation's thread,
+    // the end comes back to the main thread and frees the guard (#540).
+    let first = print(false, 1.0, true, all);
+    let second = print(false, 1.0, true, all);
+    assert_eq!((first, second), (a4, a4));
     println!(
-        "print_pdf: A4 {a4_pages} pages, Letter {letter_pages}, without decor {bare_pages}: ok"
+        "print_pdf: A4 {a4}, Letter {letter}, without decor {without}, 50 % {half}, 200 % {double}, sheet {first} and {second} pages: ok"
     );
 }
 

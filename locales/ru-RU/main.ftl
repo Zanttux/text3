@@ -859,6 +859,6 @@ print-syntax-colors = Цвета синтаксиса
 print-header-footer = Колонтитулы
 print-page-of = Страница { $page } из { $pages }
 print-preparing = Подготовка { $name } к печати…
-print-failed = { $name } не напечатан: { $reason }. Ваш текст не изменился.
+print-failed = { $name } не напечатан. Ваш текст не изменился.
 goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.
 macos-local-network-usage = Позволяет окну печати находить принтеры в вашей локальной сети. Text³ больше ни для чего это не использует.

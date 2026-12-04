@@ -12,7 +12,7 @@ use eframe::egui;
 use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
 use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
-use text3_platform::print::{Destination, Job, Labels, Outcome, PrintFont};
+use text3_platform::print::{Destination, Job, Labels, Outcome, Prelaid, PrintFont, PrintOptions};
 
 use super::Shell;
 use crate::menu::MenuAction;
@@ -24,17 +24,20 @@ const POINTS: f64 = 10.0;
 /// "Preparing … for printing…" shows when preparing takes longer.
 const PREPARING_AFTER: Duration = Duration::from_millis(300);
 
-/// A snapshot with its font, ready for the dialog.
+/// A snapshot laid out for the default paper, with its font, ready for
+/// the dialog.
 struct Prepared {
-    snap: Snapshot,
+    source: Source,
     font: PrintFont,
+    prelaid: Option<Prelaid>,
 }
 
 struct Preparing {
     rx: Receiver<Prepared>,
     since: Instant,
     name: String,
-    shown: bool,
+    /// The "Preparing…" message, while it is the one shown.
+    shown: Option<String>,
 }
 
 #[derive(Default)]
@@ -42,8 +45,8 @@ pub(super) struct PrintState {
     preparing: Option<Preparing>,
     /// The dialog is open (or the job runs); its outcome arrives here.
     running: Option<Receiver<Outcome>>,
-    /// The name of the document in the dialog, for messages.
-    name: String,
+    /// Quit was chosen while a job ran: quit when it ends.
+    quit_after: bool,
 }
 
 /// Syntax colours as printed: the Light theme's, on white (G1), with
@@ -114,6 +117,7 @@ impl Shell {
             &[("page", PAGE_MARK.into()), ("pages", PAGES_MARK.into())],
         );
         let family = self.settings.editor_font.clone();
+        let options = self.settings.print;
         let snap = Snapshot {
             rope,
             name: name.clone(),
@@ -128,16 +132,16 @@ impl Shell {
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-print".into())
-            .spawn(move || prepare(snap, spans, lang, family, &tx, &wake));
+            .spawn(move || prepare(snap, spans, lang, family, options, &tx, &wake));
         if spawned.is_err() {
-            self.print_failed(&name, "no thread");
+            self.print_failed(&name);
             return;
         }
         self.print.preparing = Some(Preparing {
             rx,
             since: Instant::now(),
             name,
-            shown: false,
+            shown: None,
         });
         ctx.request_repaint_after(PREPARING_AFTER);
     }
@@ -149,17 +153,25 @@ impl Shell {
         if let Some(p) = &mut self.print.preparing {
             match p.rx.try_recv() {
                 Ok(job) => {
-                    let p = self.print.preparing.take();
-                    if p.as_ref().is_some_and(|p| p.shown) {
+                    // Clear "Preparing…" only if it is still what shows
+                    // (the one-time shortcut notice must stay).
+                    let shown = self.print.preparing.take().and_then(|p| p.shown);
+                    if shown.is_some() && self.status.as_ref().map(|(m, _)| m) == shown.as_ref() {
                         self.status = None;
                     }
                     self.open_print_dialog(job, ctx);
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
-                    if !p.shown && p.since.elapsed() >= PREPARING_AFTER {
-                        p.shown = true;
+                    // Never over another message (the one-time notice).
+                    if p.shown.is_none()
+                        && p.since.elapsed() >= PREPARING_AFTER
+                        && self.status.is_none()
+                    {
                         let name = p.name.clone();
                         let msg = self.t("print-preparing", &[("name", name.into())]);
+                        if let Some(p) = &mut self.print.preparing {
+                            p.shown = Some(msg.clone());
+                        }
                         self.status = Some((msg, false));
                     }
                 }
@@ -170,7 +182,7 @@ impl Shell {
                         .take()
                         .map(|p| p.name)
                         .unwrap_or_default();
-                    self.print_failed(&name, "preparing failed");
+                    self.print_failed(&name);
                 }
             }
         }
@@ -182,12 +194,25 @@ impl Shell {
                 self.settings.print = outcome.options;
                 self.save_settings();
             }
+            if std::mem::take(&mut self.print.quit_after) {
+                self.request_quit(ctx);
+            }
         }
     }
 
+    /// Quit waits while a print job runs (the job lives in this process):
+    /// it goes on when the job ends. Returns whether it waits.
+    pub(super) fn quit_waits_for_print(&mut self) -> bool {
+        if self.print.running.is_some() {
+            self.print.quit_after = true;
+            return true;
+        }
+        false
+    }
+
     fn open_print_dialog(&mut self, job: Prepared, ctx: &egui::Context) {
-        let name = job.snap.name.clone();
-        let has_selection = job.snap.has_selection();
+        let name = job.source.name().to_owned();
+        let has_selection = job.source.has_selection();
         let labels = Labels {
             job: name.clone(),
             options: [
@@ -204,29 +229,21 @@ impl Shell {
             wake.request_repaint();
         });
         let job = Job {
-            source: Box::new(Source::new(job.snap)),
+            source: Box::new(job.source),
             font: job.font,
             options: self.settings.print,
             has_selection,
             labels,
+            prelaid: job.prelaid,
         };
         match text3_platform::print::print(job, Destination::Dialog, done) {
-            Ok(()) => {
-                self.print.running = Some(rx);
-                self.print.name = name;
-            }
-            Err(e) => self.print_failed(&name, e),
+            Ok(()) => self.print.running = Some(rx),
+            Err(_) => self.print_failed(&name),
         }
     }
 
-    fn print_failed(&mut self, name: &str, reason: &str) {
-        let msg = self.t(
-            "print-failed",
-            &[
-                ("name", name.to_owned().into()),
-                ("reason", reason.to_owned().into()),
-            ],
-        );
+    fn print_failed(&mut self, name: &str) {
+        let msg = self.t("print-failed", &[("name", name.to_owned().into())]);
         self.status = Some((msg, true));
     }
 
@@ -252,13 +269,15 @@ impl Shell {
     }
 }
 
-/// On the print thread: the font file and, when the tab's spans were not
-/// current, the snapshot's highlighting.
+/// On the preparing thread: the font file, the snapshot's highlighting
+/// when the tab's spans were not current, and the layout for the default
+/// paper (a 100 MB file takes about 0.4 s), so the dialog opens on it.
 fn prepare(
     mut snap: Snapshot,
     spans: Option<Option<Vec<CharSpan>>>,
     lang: Option<Language>,
     family: Option<String>,
+    options: PrintOptions,
     tx: &Sender<Prepared>,
     wake: &egui::Context,
 ) {
@@ -279,7 +298,13 @@ fn prepare(
         family,
         size: POINTS,
     };
-    let _ = tx.send(Prepared { snap, font });
+    let mut source = Source::new(snap);
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+    let _ = tx.send(Prepared {
+        source,
+        font,
+        prelaid,
+    });
     wake.request_repaint();
 }
 
@@ -420,9 +445,13 @@ mod tests {
         s.goto_moved_notice();
         assert_eq!(s.status, None, "shown twice");
 
-        let mut fresh = shell(text3_app::settings::Settings::default());
-        fresh.goto_moved_notice();
-        assert_eq!(fresh.status, None, "shown to a new install");
+        // A new install where Mod+P prints; elsewhere a new install keeps
+        // the notice for when printing comes (#536, #538).
+        if text3_platform::print::available() {
+            let mut fresh = shell(text3_app::settings::Settings::default());
+            fresh.goto_moved_notice();
+            assert_eq!(fresh.status, None, "shown to a new install");
+        }
 
         for id in ["file.print", "edit.goto-anything"] {
             let mut own = upgraded();
