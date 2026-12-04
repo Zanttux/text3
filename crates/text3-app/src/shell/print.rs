@@ -221,6 +221,11 @@ impl Shell {
                 self.t("print-header-footer", &[]),
             ],
             summary: self.t("app-name", &[]),
+            range: [
+                self.t("print-range", &[]),
+                self.t("print-range-all", &[]),
+                self.t("print-range-selection", &[]),
+            ],
         };
         let (tx, rx): (Sender<Outcome>, _) = channel();
         let wake = ctx.clone();
