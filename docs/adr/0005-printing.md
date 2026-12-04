@@ -79,9 +79,11 @@ window with egui; nothing in egui or winit prints. The spike compared:
   editor's HWND (`IPrintManagerInterop::ShowPrintUIForWindowAsync`),
   the dialog Windows Notepad uses. The three options are custom toggle
   options (`PrintTaskOptionDetails::CreateToggleOption`), shown inside
-  the dialog with a live preview. Classic `PrintDlgEx` cannot place them
-  in its General page (only a separate property sheet tab through
-  `lphPropertyPages`, which G1 did not choose) and has no preview.
+  the dialog with a live preview. Classic `PrintDlgEx` could hold them
+  only in a custom dialog template (lower part of its General page,
+  `PD_ENABLEPRINTTEMPLATE`) or an extra property sheet tab
+  (`lphPropertyPages`), in the old dialog style without preview; G1 chose
+  the modern dialog.
 - Pages are drawn with Direct2D and DirectWrite (system font fallback
   for CJK): Text³ implements `IPrintDocumentPageSource` and
   `IPrintPreviewPageCollection` (windows-rs `#[implement]`), draws the
