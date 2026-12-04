@@ -705,7 +705,7 @@ mod tests {
         let whole = |l: usize| {
             let a = rope.line_to_char(l);
             let n = text3_core::selection::line_content_end(&rope, l) - a;
-            vec![a..a + n]
+            std::iter::once(a..a + n).collect::<Vec<_>>()
         };
         for l in [0, 2, 4, 8] {
             assert_eq!(on_line(&skips, l), on_line(&full, l), "line {l}");

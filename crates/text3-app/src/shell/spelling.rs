@@ -2220,7 +2220,8 @@ mod tests {
         // A .txt reads the same line's code as prose.
         let (mut s, ctx, _dir) = file_shell("long.txt", &text);
         let id = s.ws.active().id;
-        let (bad, _) = settled(&mut s, &ctx, id, &[l1..l1 + long.len()]);
+        let whole = l1..l1 + long.len();
+        let (bad, _) = settled(&mut s, &ctx, id, std::slice::from_ref(&whole));
         assert!(bad.contains(&nth(&text, "cdoe", 1)), "{bad:?}");
     }
 
