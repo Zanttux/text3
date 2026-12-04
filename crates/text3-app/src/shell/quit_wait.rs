@@ -502,7 +502,11 @@ mod tests {
         s.request_close_tab(id, &ctx);
         s.close_many(None, &ctx);
         assert_eq!(s.ws.len(), tabs);
-        assert_eq!(s.deferred_opens, [file.clone()], "kept for later");
+        assert_eq!(
+            s.deferred_opens,
+            std::slice::from_ref(&file),
+            "kept for later"
+        );
         // A dialog open: still kept back, so it never asks about a new tab.
         s.stop_waiting_to_quit();
         s.dialog = Some(super::super::Dialog::Unsaved(super::super::Then::Quit));
