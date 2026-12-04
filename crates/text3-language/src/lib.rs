@@ -484,6 +484,12 @@ impl Lang {
         }
     }
 
+    /// Whether its words are matched ignoring case (SQL): word completion
+    /// then follows the case being typed (#504).
+    pub fn case_insensitive(self) -> bool {
+        self.lexer().is_some_and(|s| s.case_insensitive)
+    }
+
     /// The lightweight lexer of a language whose Tree-sitter grammar is
     /// too large to bundle: no syntax tree, so no symbols and no languages
     /// injected into it.
