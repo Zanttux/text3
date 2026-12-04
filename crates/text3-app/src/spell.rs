@@ -101,44 +101,86 @@ fn worth_checking(word: &str) -> bool {
 /// link and image addresses, autolinks. Line by line from the start, so the
 /// result is right for any line; `upto` limits the scan to the first lines.
 pub fn markdown_skips(rope: &ropey::Rope, upto_line: usize) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
     let lines = rope.len_lines().min(upto_line.saturating_add(1));
-    let mut fence: Option<String> = None;
-    let mut front = false;
-    for l in 0..lines {
+    markdown_skips_in(rope, 0..lines, MdState::default())
+}
+
+/// What the lines above a Markdown line leave open at its start: front
+/// matter or a fenced code block. Lines of either are not prose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MdState {
+    front: bool,
+    /// The fence's character (`` ` `` or `~`) while inside a fenced block.
+    fence: Option<char>,
+}
+
+impl MdState {
+    /// Steps over line `l`, whose chars (without its line break) are
+    /// `line`; whether the whole line is front matter or fenced code.
+    fn step(&mut self, l: usize, line: impl Iterator<Item = char> + Clone) -> bool {
+        let exact = |s: &str| {
+            let mut it = line.clone();
+            s.chars().all(|c| it.next() == Some(c)) && it.next().is_none()
+        };
+        let mut lead = line.clone().skip_while(|c| c.is_whitespace());
+        let lead: [Option<char>; 3] = [lead.next(), lead.next(), lead.next()];
+        let run = |c: char| lead == [Some(c); 3];
+        if l == 0 && exact("---") {
+            self.front = true;
+            return true;
+        }
+        if self.front {
+            if exact("---") || exact("...") {
+                self.front = false;
+            }
+            return true;
+        }
+        if let Some(f) = self.fence {
+            if run(f) {
+                self.fence = None;
+            }
+            return true;
+        }
+        for f in ['`', '~'] {
+            if run(f) {
+                self.fence = Some(f);
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The chars of rope line `l` without its line break.
+fn line_chars(rope: &ropey::Rope, l: usize) -> impl Iterator<Item = char> + Clone + '_ {
+    rope.line(l).chars().filter(|c| *c != '\n' && *c != '\r')
+}
+
+/// The state at the start of line `to`, from `state` at the start of line
+/// `from` (`from <= to`). Reads only the start of each line.
+pub fn markdown_state(rope: &ropey::Rope, from: usize, to: usize, mut state: MdState) -> MdState {
+    let to = to.min(rope.len_lines());
+    if from < to {
+        for (l, line) in (from..to).zip(rope.lines_at(from)) {
+            state.step(l, line.chars().filter(|c| *c != '\n' && *c != '\r'));
+        }
+    }
+    state
+}
+
+/// [`markdown_skips`] of `lines` only, given the state at the start of
+/// their first line ([`markdown_state`]).
+pub fn markdown_skips_in(
+    rope: &ropey::Rope,
+    lines: Range<usize>,
+    mut state: MdState,
+) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for l in lines.start..lines.end.min(rope.len_lines()) {
         let start = rope.line_to_char(l);
-        let line: String = rope
-            .line(l)
-            .chars()
-            .filter(|c| *c != '\n' && *c != '\r')
-            .collect();
+        let line: String = line_chars(rope, l).collect();
         let len = line.chars().count();
-        let trimmed = line.trim_start();
-        if l == 0 && line == "---" {
-            front = true;
-            out.push(start..start + len);
-            continue;
-        }
-        if front {
-            out.push(start..start + len);
-            if line == "---" || line == "..." {
-                front = false;
-            }
-            continue;
-        }
-        if let Some(f) = &fence {
-            out.push(start..start + len);
-            if trimmed.starts_with(f.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed[..3].to_owned());
-            out.push(start..start + len);
-            continue;
-        }
-        if line.starts_with("    ") || line.starts_with('\t') {
+        if state.step(l, line.chars()) || line.starts_with("    ") || line.starts_with('\t') {
             out.push(start..start + len);
             continue;
         }
@@ -556,6 +598,40 @@ mod tests {
         assert!(!skipped(&skips, &at("Prose")));
         assert!(!skipped(&skips, &at("lnik")), "link text is prose");
         assert!(!skipped(&skips, &at("end")));
+    }
+
+    /// Any line's parts from the state at its start are those read from
+    /// the document's start (#519): front matter, both fences (each
+    /// closed only by its own kind, also indented), CR LF and a lone CR.
+    #[test]
+    fn markdown_parts_from_any_line() {
+        let text = "---\r\ntitle: x\r\n...\r\nProse `a`\n~~~\n```\ncdoe\n  ~~~\nText <b>\r\n   ```js\ncdoe\n```\n    indented\n---\nEnd [l](u)\rlast";
+        let rope = ropey::Rope::from_str(text);
+        let n = rope.len_lines();
+        let full = markdown_skips(&rope, usize::MAX);
+        for from in 0..n {
+            for to in from..=n {
+                let state = markdown_state(&rope, 0, from, MdState::default());
+                let part = markdown_skips_in(&rope, from..to, state);
+                let (a, b) = (rope.line_to_char(from), rope.line_to_char(to));
+                let want: Vec<_> = full
+                    .iter()
+                    .filter(|r| r.start >= a && r.start < b.max(a + 1) && from < to)
+                    .cloned()
+                    .collect();
+                assert_eq!(part, want, "lines {from}..{to}");
+            }
+        }
+        // Split states: from the start, or through any line in between.
+        for mid in 0..n {
+            let via = markdown_state(
+                &rope,
+                mid,
+                n,
+                markdown_state(&rope, 0, mid, MdState::default()),
+            );
+            assert_eq!(via, markdown_state(&rope, 0, n, MdState::default()));
+        }
     }
 
     #[test]
