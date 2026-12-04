@@ -113,6 +113,25 @@ impl Syntax {
     pub fn is_fresh(&self) -> bool {
         !self.incremental
     }
+
+    /// Free the syntax trees, keeping the text, spans and folds: the next
+    /// analysis given this one parses from scratch. For a caller that is
+    /// about to analyse the same text from scratch anyway and need not
+    /// hold two sets of trees at once (#577).
+    pub fn drop_trees(&mut self) {
+        self.top = None;
+    }
+
+    /// Whether [`Self::drop_trees`] took the trees: the next analysis
+    /// given this one parses from scratch. False for languages coloured
+    /// by a lexer, which have no trees and are always lexed whole.
+    pub fn trees_dropped(&self) -> bool {
+        let lexed = match &self.lang {
+            Language::Builtin(l) => l.lexer().is_some(),
+            Language::User(_) => true,
+        };
+        self.top.is_none() && !lexed
+    }
 }
 
 /// One edit turning `old` into `new`: bytes `start..old_end` of `old`

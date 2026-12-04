@@ -44,6 +44,13 @@ const KEEP: usize = 4;
 /// interrupt that (see [`SyntaxWorker::submit`]).
 const KEEP_OTHERS_BYTES: usize = 1 << 20;
 
+/// From this much text, [`settle`] frees the incremental analysis's
+/// trees before its fresh parse, so two full sets are never held at once:
+/// typing into a 4 MB Rust file right after opening it peaked 100 MiB
+/// higher than that (`type-4mb-rs`, #578, #577). If an edit interrupts
+/// the settling, the next analysis parses from scratch.
+const SETTLE_FREES_FROM: usize = 1 << 20;
+
 /// Idle time after which incremental results are replaced by fresh ones.
 pub const SETTLE_AFTER: Duration = Duration::from_millis(300);
 
@@ -287,7 +294,14 @@ fn run(w: Worker) {
                 Ok(m) => take(m, &mut pending, &mut kept, &mut shown),
                 Err(RecvTimeoutError::Timeout) => {
                     cancel.store(0, Ordering::Relaxed);
-                    if !settle(&mut highlighter, &mut kept, tab, &out, &cancel) {
+                    if !settle(
+                        &mut highlighter,
+                        &mut kept,
+                        tab,
+                        &out,
+                        &cancel,
+                        SETTLE_FREES_FROM,
+                    ) {
                         return;
                     }
                     evict(&mut kept, budget, &shown);
@@ -305,7 +319,7 @@ fn run(w: Worker) {
         let prev = kept
             .get(&req.tab)
             .map(|k| &k.syntax)
-            .filter(|p| *p.lang() == req.lang);
+            .filter(|p| *p.lang() == req.lang && !p.trees_dropped());
         // From scratch: newer requests for this tab wait (see
         // `SyntaxWorker::fresh`); set before the flag is cleared, so a
         // request for it in between does not set it.
@@ -398,19 +412,26 @@ fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>)
 }
 
 /// Analyse `tab`'s kept text from scratch and send the result if it
-/// differs from the incremental one. Returns false when the receiving
-/// side is gone.
+/// differs from the incremental one. From `frees_from` bytes of text the
+/// incremental trees are freed first and the fresh analysis is kept
+/// ([`SETTLE_FREES_FROM`]). Returns false when the receiving side is
+/// gone.
 fn settle(
     highlighter: &mut Highlighter,
     kept: &mut HashMap<TabId, Kept>,
     tab: TabId,
     out: &Sender<Highlighted>,
     cancel: &AtomicUsize,
+    frees_from: usize,
 ) -> bool {
     let Some(k) = kept.get_mut(&tab) else {
         return true;
     };
     let lang = k.syntax.lang().clone();
+    let large = k.syntax.text().len() >= frees_from;
+    if large {
+        k.syntax.drop_trees();
+    }
     match highlighter.analyze(lang, k.syntax.text().to_owned(), None, Some(cancel)) {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
@@ -425,12 +446,15 @@ fn settle(
                     return false;
                 }
                 k.syntax = fresh;
+            } else if large {
+                k.syntax = fresh;
             }
-            // Same result: the incremental state is kept for its faster
-            // updates.
+            // Same result: below `frees_from`, the incremental state is
+            // kept for its faster updates.
             k.settled = true;
         }
-        // A request came in; it is served first and settling starts over.
+        // A request came in; it is served first (from scratch when the
+        // trees were freed) and settling starts over.
         Err(HighlightError::Cancelled) => {}
         Err(HighlightError::Failed(e)) => {
             eprintln!("text3: highlighting failed: {e}");
@@ -641,6 +665,51 @@ mod tests {
             .submit(9, Revision(0), Lang::Markdown, rope.clone())
             .unwrap();
         assert_eq!(mine.spans, wait_seq(&fresh, s).spans);
+    }
+
+    /// Settling a large file frees the incremental trees before its fresh
+    /// parse, so it never holds two sets, and keeps the fresh analysis; a
+    /// small file keeps its incremental trees until the fresh result is
+    /// in (#578, #577).
+    #[test]
+    fn settling_a_large_file_holds_one_set_of_trees() {
+        let mut hl = Highlighter::new();
+        let (out, _rx) = channel();
+        let text = "fn f() { let x = 1; }\n".repeat(200);
+        let unsettled = |hl: &mut Highlighter| {
+            let first = hl.analyze(Lang::Rust, text.clone(), None, None).unwrap();
+            let edited = text.replacen("x = 1", "x = 2", 1);
+            let syntax = hl.analyze(Lang::Rust, edited, Some(&first), None).unwrap();
+            assert!(!syntax.is_fresh() && !syntax.trees_dropped());
+            Kept {
+                revision: Revision(2),
+                seq: 2,
+                syntax,
+                folds_apply: true,
+                settled: false,
+                used: 1,
+            }
+        };
+        // Interrupted right away: the large file's trees are already gone
+        // (the next analysis parses from scratch), the small file's not.
+        let stop = AtomicUsize::new(1);
+        for (frees_from, dropped) in [(0, true), (usize::MAX, false)] {
+            let mut kept = HashMap::from([(1, unsettled(&mut hl))]);
+            assert!(settle(&mut hl, &mut kept, 1, &out, &stop, frees_from));
+            let k = &kept[&1];
+            assert_eq!(k.syntax.trees_dropped(), dropped, "frees from {frees_from}");
+            assert!(!k.settled);
+        }
+        // Not interrupted: settled; the large file keeps the fresh analysis,
+        // the small one its incremental one (same spans).
+        let go = AtomicUsize::new(0);
+        for (frees_from, fresh) in [(0, true), (usize::MAX, false)] {
+            let mut kept = HashMap::from([(1, unsettled(&mut hl))]);
+            assert!(settle(&mut hl, &mut kept, 1, &out, &go, frees_from));
+            let k = &kept[&1];
+            assert!(k.settled && !k.syntax.trees_dropped());
+            assert_eq!(k.syntax.is_fresh(), fresh, "frees from {frees_from}");
+        }
     }
 
     /// Spans are 12 bytes (char offsets as `u32`), so a large file's
