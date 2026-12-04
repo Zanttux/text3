@@ -115,6 +115,18 @@ impl Syntax {
         !self.incremental
     }
 
+    /// Whether analysing the text again from scratch could give other
+    /// spans or folds: an incremental result in which a layer has a syntax
+    /// error, or a Markdown inline layer kept its tree (Tree-sitter's
+    /// emphasis quirk, #594; small inline layers are parsed from scratch,
+    /// #576). Every other incremental result has the colours and folds of
+    /// a fresh analysis (`stress_incremental_equals_fresh` checks this;
+    /// JavaScript's comment quirk changes neither), so there is nothing to
+    /// settle (#577).
+    pub fn may_differ_from_fresh(&self) -> bool {
+        self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
+    }
+
     /// Free the syntax trees, keeping the text, spans and folds: the next
     /// analysis given this one parses from scratch. For a caller that is
     /// about to analyse the same text from scratch anyway and need not
@@ -886,6 +898,12 @@ mod tests {
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
                     let errors = syn.top.as_ref().unwrap().has_error(text.as_bytes());
+                    if errors {
+                        assert!(
+                            syn.is_fresh() || syn.may_differ_from_fresh(),
+                            "{at}: a syntax error in a result that counts as equal to fresh"
+                        );
+                    }
                     if !errors {
                         let full = full_highlight(&syn);
                         assert!(
@@ -940,7 +958,13 @@ mod tests {
                                 );
                                 assert_eq!(syn.folds(), new.folds(), "{at}: folds");
                             }
-                            Some(Quirk::MdEmphasis) => {}
+                            // Settling skips results it trusts (#577):
+                            // this one's colours can differ, so it must
+                            // not be trusted.
+                            Some(Quirk::MdEmphasis) => assert!(
+                                syn.may_differ_from_fresh(),
+                                "{at}: an emphasis quirk in a result that counts as equal to fresh"
+                            ),
                         }
                         counts.diverged += 1;
                         if rng.below(2) == 0 {
@@ -955,6 +979,48 @@ mod tests {
             out.push((lang, counts));
         }
         out
+    }
+
+    /// Which incremental results the syntax worker settles (#577): those
+    /// with a syntax error in a layer, or a Markdown inline layer that kept
+    /// its tree (#594's emphasis quirk); other clean updates equal a fresh
+    /// analysis, or differ only where colours do not (#594).
+    #[test]
+    fn results_that_may_differ_from_fresh() {
+        let mut h = Highlighter::new();
+        let update = |h: &mut Highlighter, lang: Lang, text: &str, from: &str, to: &str| {
+            let first = h.analyze(lang, text.to_owned(), None, None).unwrap();
+            assert!(!first.may_differ_from_fresh(), "a fresh analysis");
+            let edited = text.replacen(from, to, 1);
+            h.analyze(lang, edited, Some(&first), None).unwrap()
+        };
+        let rust = "fn a() -> u32 { 1 }\nstruct S { x: String }\n".repeat(20);
+        let clean = update(&mut h, Lang::Rust, &rust, "{ 1 }", "{ 2 + 3 }");
+        assert!(
+            !clean.is_fresh() && !clean.may_differ_from_fresh(),
+            "clean Rust edit"
+        );
+        let broken = update(&mut h, Lang::Rust, &rust, "{ 1 }", "{ 1 + }");
+        assert!(broken.may_differ_from_fresh(), "a syntax error");
+        // Markdown: paragraphs are parsed again from scratch (#576), so
+        // the inline grammar's quirk cannot arise; one long paragraph
+        // keeps its tree and can.
+        let md = "# Title\n\nSome *text*.\n".repeat(20);
+        let small = update(&mut h, Lang::Markdown, &md, "Some", "More");
+        assert!(!small.may_differ_from_fresh(), "Markdown, small paragraphs");
+        let long = format!("# Title\n\n{}\n", "Some *text* here. ".repeat(300));
+        let long = update(&mut h, Lang::Markdown, &long, "Some", "More");
+        assert!(
+            long.may_differ_from_fresh(),
+            "a 5 KiB paragraph keeps its tree"
+        );
+        // HTML with a script: JavaScript's quirk leaves the colours alone.
+        let html = "<p>Hi</p>\n<script>let a = 1;</script>\n".repeat(10);
+        let html = update(&mut h, Lang::Html, &html, "Hi", "Ho");
+        assert!(!html.may_differ_from_fresh(), "JavaScript inside HTML");
+        let css = "a { color: red; }\n".repeat(20);
+        let css = update(&mut h, Lang::Css, &css, "red", "blue");
+        assert!(!css.may_differ_from_fresh(), "clean CSS edit");
     }
 
     /// A layer keeps or drops its tree as edits take it across
@@ -1038,6 +1104,37 @@ mod tests {
         );
         step(hl, &mut syn, &mut text, &long, "let a = 1;\n");
         assert_eq!(trees(&syn, js), vec![false], "small again");
+    }
+
+    /// The time `may_differ_from_fresh` takes on 2 MiB of Markdown (all
+    /// layers walked once per result, #577): `cargo test --release -p
+    /// text3-language bench_may_differ -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_may_differ() {
+        let mut text = String::new();
+        let mut i = 0;
+        while text.len() < 2 << 20 {
+            text.push_str(&format!(
+                "## Section {i}\n\nSome *emphasis*, **strong** text, `code` and a [link](https://example.org/{i}).\n\n- item one\n- item two\n\n```rust\nfn f{i}() -> u32 {{ {i} }}\n```\n\n> quoted {i}\n\n"
+            ));
+            i += 1;
+        }
+        let mut h = Highlighter::new();
+        let first = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+        let edited = text.replacen("Section 5000", "Section 5000x", 1);
+        let syn = h
+            .analyze(Lang::Markdown, edited, Some(&first), None)
+            .unwrap();
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        for _ in 0..100 {
+            n += usize::from(std::hint::black_box(&syn).may_differ_from_fresh());
+        }
+        println!(
+            "may_differ_from_fresh at 2 MiB of Markdown: {:.3} ms ({n})",
+            t.elapsed().as_secs_f64() * 10.0
+        );
     }
 
     /// A paste of just over half of a 2.1 MiB Markdown document, timed

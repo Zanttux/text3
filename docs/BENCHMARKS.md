@@ -1193,6 +1193,43 @@ unchanged within the noise.
 Files whose lines mostly wrap (long paragraphs at a narrow width) are
 not faster: their time is `wrap_line` itself.
 
+## Settling only what can differ, later in large files (2026-12-04, #577)
+The syntax worker analysed every incremental result again from scratch
+300 ms after the last edit, to replace results that Tree-sitter's
+incremental parse got differently. Now a result counts as settled unless
+a layer has a syntax error or a Markdown inline layer kept its tree:
+small inline layers are parsed from scratch (#576), so Tree-sitter's
+emphasis quirk (#594) cannot arise there, and JavaScript's comment quirk
+changes neither colours nor folds; the release stress test asserts that
+every result with an error or the emphasis quirk is flagged. The check
+walks every layer: 0.12 ms at 2 MiB of Markdown (`bench_may_differ`).
+Results that still need settling wait 2 s a MiB (300 ms to 10 s). Freed
+analyses (1 MiB of text or more) are given back to the system when idle:
+`malloc_trim` on Linux (glibc); macOS's footprint already drops on free.
+
+Headless, release, Apple M5, base = #586 (891294b), runs alternating.
+CPU used during a typing pause after five keystrokes
+(`bench_settle_cpu`, two runs each, load 10–17):
+
+| Document | 1 s pause | 3 s pause | 6 s pause |
+|---|---|---|---|
+| Markdown 2 MiB | 790–800 → 0 ms | 1010–1100 → 0 ms | 1010–1050 → 0 ms |
+| Markdown 256 KiB | 170 → 0 ms | 150–170 → 0 ms | 140–170 → 0 ms |
+| Rust 1 MiB | 130–170 → 0 ms | 120 → 0 ms | 120–150 → 0 ms |
+
+Typing (`bench_one_char_edit`, 8 alternating runs, load 6–14): within
+the noise of the machine; the two quietest rounds, base → branch:
+Markdown 2 MiB 72.2 / 73.2 → 73.6 / 71.2 ms, 512 KiB 15.2 / 16.1 → 16.1 /
+16.7 ms, Rust 1 MiB 12.5 / 13.4 → 13.1 / 12.5 ms, JSON 3.05 → 3.05 ms.
+The keystroke after a 1.2 s pause in 2 MiB of Markdown: 332–2496 →
+62–138 ms (6 runs), no settle in its way. Heap after typing 20
+characters into 2 MiB of Markdown (`outline_memory`): 211.0 → 218.6 MiB
+(the incremental analysis kept instead of a fresh one); RSS on macOS
+510–512 → 510–525 MiB, the same 12 s later (freed pages stay in RSS
+there, not in the footprint). Linux RSS not measured here (the Ubuntu
+VM was stopped); the platform test asserts that `malloc_trim` gives back
+over 100 MB of 200 MB freed in 96-byte blocks.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

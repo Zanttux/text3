@@ -283,6 +283,9 @@ pub(crate) struct Layer {
     injections: Vec<Injection>,
     /// One per combined injection pattern.
     combined: Vec<Combined>,
+    /// Whether the tree has a syntax error, as of its last parse (kept
+    /// when the tree is dropped).
+    error: bool,
 }
 
 #[derive(Clone)]
@@ -695,6 +698,7 @@ impl Ctx<'_> {
             config,
             grammar,
             ranges,
+            error: tree.root_node().has_error(),
             tree: Some(tree),
             anchor,
             injections: Vec::new(),
@@ -737,6 +741,7 @@ impl Ctx<'_> {
             changed.end = changed.end.max(r.end_byte);
             self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
         }
+        layer.error = tree.root_node().has_error();
         layer.tree = Some(tree);
         let region = whole_lines(self.source, changed);
         self.refresh(layer, Some(region), Some(edit))
@@ -819,6 +824,7 @@ impl Ctx<'_> {
         layer.anchor = ranges
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+        layer.error = tree.root_node().has_error();
         layer.tree = Some(tree);
         layer.ranges = ranges;
         let region = region.unwrap_or(edited.start..edited.start);
@@ -1205,6 +1211,26 @@ pub(crate) fn highlight(
     };
     drop_trees_in(top, &region);
     Ok(merge(&streams, region))
+}
+
+/// Whether an incremental update of `layer` (and what is injected into
+/// it) can have other colours or folds than a fresh analysis: a layer has
+/// a syntax error (Tree-sitter's changed ranges can miss changes inside
+/// error nodes), or a Markdown inline layer kept its tree, which
+/// Tree-sitter can update with emphasis a fresh parse does not find
+/// (#594). Otherwise the stress test finds the colours and folds equal to
+/// fresh ones (#577).
+pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
+    layer.error
+        || (layer.grammar == Grammar::MdInline && layer.tree.is_some())
+        || layer
+            .injections
+            .iter()
+            .any(|i| may_differ_from_fresh(&i.layer))
+        || layer
+            .combined
+            .iter()
+            .any(|c| c.layer.as_deref().is_some_and(may_differ_from_fresh))
 }
 
 /// Whether `layer`, an injected one, keeps no tree between analyses.
