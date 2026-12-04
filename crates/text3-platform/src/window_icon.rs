@@ -9,6 +9,14 @@
 //! executable also spares the PNG decoding, resizing and re-encoding at
 //! start.
 //!
+//! Windows 11 draws a window's big icon, scaled, on its taskbar button
+//! (24 px at 100 %) and in its Alt+Tab header; with no big icon it shows
+//! a generic one on the taskbar (checked on the Windows 11 VM, #585). So
+//! the big icon is made at the taskbar button's size rather than
+//! `SM_CXICON` (32 px at 100 %): the taskbar then shows the .ico's frame
+//! drawn for its size (face at 24, head at 36, bust at 48 px) instead of
+//! the 32 px head, 48 px bust or 64 px bust scaled down.
+//!
 //! [`use_program_icons`] loads the small and big icon for the window's DPI
 //! and sends them with `WM_SETICON`, big first: Windows makes a missing
 //! small icon from the big one. `LoadIconWithScaleDown` (comctl32 6)
@@ -34,16 +42,19 @@
 
 /// 100 % scale.
 const BASE_DPI: u32 = 96;
-/// Small (title bar) and big (Alt+Tab, taskbar) icon sizes at 100 %.
+/// Small (title bar) icon size at 100 %.
 const SMALL_AT_100: u32 = 16;
-const BIG_AT_100: u32 = 32;
+/// Big (taskbar, Alt+Tab) icon size at 100 %: the taskbar button's image
+/// size, which Windows has no metric for (#585).
+const BIG_AT_100: u32 = 24;
 
 /// The small and big icon sizes in pixels at `dpi` (96 is 100 %): the
-/// sizes the system reports for that DPI (`small` and `big`, from
+/// small size the system reports for that DPI (`small`, from
 /// `GetSystemMetricsForDpi`, 0 when it reported none), else the 100 %
-/// sizes scaled and rounded. An unknown DPI (0) counts as 100 %; DPIs
-/// beyond the 50 % to 500 % Windows offers count as the nearest of those.
-pub(crate) fn icon_sizes(dpi: u32, small: i32, big: i32) -> (i32, i32) {
+/// size scaled and rounded; the big size is always the taskbar's, scaled.
+/// An unknown DPI (0) counts as 100 %; DPIs beyond the 50 % to 500 %
+/// Windows offers count as the nearest of those.
+pub(crate) fn icon_sizes(dpi: u32, small: i32) -> (i32, i32) {
     let dpi = if dpi == 0 {
         BASE_DPI
     } else {
@@ -56,7 +67,7 @@ pub(crate) fn icon_sizes(dpi: u32, small: i32, big: i32) -> (i32, i32) {
         } else {
             scaled(SMALL_AT_100)
         },
-        if big > 0 { big } else { scaled(BIG_AT_100) },
+        scaled(BIG_AT_100),
     )
 }
 
@@ -106,7 +117,7 @@ mod imp {
     use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
-        RT_GROUP_ICON, SM_CXICON, SM_CXSMICON, SendMessageW, WM_SETICON,
+        RT_GROUP_ICON, SM_CXSMICON, SendMessageW, WM_SETICON,
     };
     use windows_sys::core::{HRESULT, PCWSTR};
 
@@ -173,15 +184,10 @@ mod imp {
     }
 
     fn set(hwnd: HWND, dpi: u32) -> bool {
-        // SAFETY: plain queries; 0 when the index or DPI is not supported.
+        // SAFETY: a plain query; 0 when the index or DPI is not supported.
         #[allow(unsafe_code)]
-        let (small, big) = unsafe {
-            (
-                GetSystemMetricsForDpi(SM_CXSMICON, dpi),
-                GetSystemMetricsForDpi(SM_CXICON, dpi),
-            )
-        };
-        let (small, big) = super::icon_sizes(dpi, small, big);
+        let small = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) };
+        let (small, big) = super::icon_sizes(dpi, small);
         let (small, big) = (load(small), load(big));
         if small == 0 || big == 0 {
             destroy(small);
@@ -284,22 +290,25 @@ mod imp {
 mod tests {
     use super::{Icons, icon_sizes, swap, take_for};
 
-    /// #529: the system's sizes win; without them the 100 % sizes are
-    /// scaled for the DPI (125 % gives a 20 px title bar icon).
+    /// #529: the system's small size wins; without it the 100 % size is
+    /// scaled for the DPI (125 % gives a 20 px title bar icon). #585: the
+    /// big icon has the taskbar button's size, 24 px at 100 %, so the
+    /// taskbar shows the .ico's frame drawn for it (24, 36 and 48 px at
+    /// 100, 150 and 200 %) rather than the 32, 48 or 64 px one scaled down.
     #[test]
     fn sizes_per_dpi() {
-        assert_eq!(icon_sizes(96, 16, 32), (16, 32));
-        assert_eq!(icon_sizes(144, 24, 48), (24, 48));
-        assert_eq!(icon_sizes(96, 0, 0), (16, 32));
-        assert_eq!(icon_sizes(120, 0, 0), (20, 40));
-        assert_eq!(icon_sizes(144, 0, 0), (24, 48));
-        assert_eq!(icon_sizes(168, 0, 0), (28, 56));
-        assert_eq!(icon_sizes(192, 0, 0), (32, 64));
-        assert_eq!(icon_sizes(144, 0, 50), (24, 50));
+        assert_eq!(icon_sizes(96, 16), (16, 24));
+        assert_eq!(icon_sizes(144, 24), (24, 36));
+        assert_eq!(icon_sizes(96, 0), (16, 24));
+        assert_eq!(icon_sizes(120, 0), (20, 30));
+        assert_eq!(icon_sizes(144, 0), (24, 36));
+        assert_eq!(icon_sizes(168, 0), (28, 42));
+        assert_eq!(icon_sizes(192, 0), (32, 48));
+        assert_eq!(icon_sizes(144, 30), (30, 36));
         // Unknown and out-of-range DPIs.
-        assert_eq!(icon_sizes(0, 0, 0), (16, 32));
-        assert_eq!(icon_sizes(10, 0, 0), (8, 16));
-        assert_eq!(icon_sizes(u32::MAX, 0, 0), (80, 160));
+        assert_eq!(icon_sizes(0, 0), (16, 24));
+        assert_eq!(icon_sizes(10, 0), (8, 12));
+        assert_eq!(icon_sizes(u32::MAX, 0), (80, 120));
     }
 
     fn icons(hwnd: isize, small: isize, big: isize) -> Icons {
@@ -335,28 +344,24 @@ mod tests {
         assert_eq!(take_for(&mut slot, 1), None);
     }
 
-    /// #529: what Windows reports at 100 %, 125 %, 150 % and 200 %, as the
-    /// window will ask for them.
+    /// #529, #585: what the window asks for at 100 %, 125 %, 150 % and
+    /// 200 %, with the small size Windows reports; every big size is one
+    /// the .ico has (scripts/make-icons.py ICO_SIZES).
     #[cfg(windows)]
     #[test]
     fn system_sizes_per_dpi() {
         use windows_sys::Win32::UI::HiDpi::GetSystemMetricsForDpi;
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SM_CXICON, SM_CXSMICON};
+        use windows_sys::Win32::UI::WindowsAndMessaging::SM_CXSMICON;
         for (dpi, want) in [
-            (96, (16, 32)),
-            (120, (20, 40)),
-            (144, (24, 48)),
-            (192, (32, 64)),
+            (96, (16, 24)),
+            (120, (20, 30)),
+            (144, (24, 36)),
+            (192, (32, 48)),
         ] {
-            // SAFETY: plain queries.
+            // SAFETY: a plain query.
             #[allow(unsafe_code)]
-            let (small, big) = unsafe {
-                (
-                    GetSystemMetricsForDpi(SM_CXSMICON, dpi),
-                    GetSystemMetricsForDpi(SM_CXICON, dpi),
-                )
-            };
-            assert_eq!(icon_sizes(dpi, small, big), want, "{dpi} DPI");
+            let small = unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) };
+            assert_eq!(icon_sizes(dpi, small), want, "{dpi} DPI");
         }
     }
 

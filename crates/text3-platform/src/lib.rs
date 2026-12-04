@@ -26,7 +26,8 @@
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
 //! - Windows: [`use_program_icons`] gives the window the program's own
-//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   icons at the sizes for its DPI (#529), the big one at the taskbar
+//!   button's size (#585); [`program_icon_embedded`]
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
