@@ -480,6 +480,9 @@ pub fn trim_drawables_when_idle(
 /// dereferenced). Does nothing for 0, elsewhere (Linux: unmapping needs
 /// a frame) or off the main thread.
 pub fn hide_window(window: usize) {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
+    #[cfg(any(windows, target_os = "macos"))]
     if window == 0 {
         return;
     }
