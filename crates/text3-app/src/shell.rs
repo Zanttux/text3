@@ -6160,8 +6160,11 @@ impl Shell {
         } else {
             self.pane_views.get(&(pane, id))
         }
-        .map_or(0..60, |v| v.visible_lines.clone());
-        let (spelling, spell_menu) = self.spell_view(ui.ctx(), id, shown);
+        .map_or((0..60, Vec::new()), |v| {
+            (v.visible_lines.clone(), v.long_parts.clone())
+        });
+        let spell_on = self.spell_enabled(id);
+        let (spelling, spell_menu) = self.spell_view_drawn(ui.ctx(), id, shown.0.clone(), &shown.1);
         let Some(i) = self.ws.position(id) else {
             return false;
         };
@@ -6204,6 +6207,20 @@ impl Shell {
                 touched = view.show(ui, editor, &name, highlights, syntax, &opts);
             });
         });
+        // Spelling was checked for what the view drew last frame. When this
+        // frame drew other parts of a long line, or lines past the checked
+        // margin (a jump to the end), one more frame checks and underlines
+        // them without waiting for input (#493).
+        if spell_on {
+            let m = spelling::MARGIN;
+            let lines = &view.visible_lines;
+            if view.long_parts != shown.1
+                || lines.start < shown.0.start.saturating_sub(m)
+                || lines.end > shown.0.end + m
+            {
+                ui.ctx().request_repaint();
+            }
+        }
         let spell_action = view.spell_action.take();
         if touched {
             self.status = None;
