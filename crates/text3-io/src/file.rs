@@ -159,6 +159,17 @@ pub struct LoadInfo {
 /// Bytes read per piece by [`load_into`].
 const LOAD_CHUNK: usize = 1 << 20;
 
+/// Files at least this large are hashed on a second thread while the text
+/// is decoded and passed on (#312): FNV-1a takes a few cycles per byte one
+/// after the other, about as long as decoding and building the rope
+/// together, so the two overlap instead of adding up.
+const HASH_APART_BYTES: u64 = 4 << 20;
+
+/// Pieces waiting for the hashing thread at most. Memory: this many
+/// [`LOAD_CHUNK`]s, plus the one being hashed and the one being read; one
+/// waiting piece already keeps the thread busy.
+const HASH_QUEUE: usize = 2;
+
 /// [`load`] without holding the file twice in memory (#220): the text is
 /// passed to `sink` in pieces while the file is read, so a caller can
 /// build its own buffer (a rope) directly. Same encoding, fingerprint and
@@ -166,16 +177,26 @@ const LOAD_CHUNK: usize = 1 << 20;
 /// start of the text; discard it. UTF-16 files are decoded whole and
 /// passed on in one piece.
 pub fn load_into(path: &Path, sink: &mut dyn FnMut(&str)) -> Result<LoadInfo, LoadError> {
-    load_into_chunked(path, sink, LOAD_CHUNK)
+    load_into_chunked(path, sink, LOAD_CHUNK, HASH_APART_BYTES)
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the next hashing thread started from this thread fails.
+    static FAIL_HASHER: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Files of at least `hash_apart_from` bytes (by the open handle) are
+/// hashed on a second thread: the same hash; inline when the thread cannot
+/// be started, and again inline from the same handle if it fails.
 fn load_into_chunked(
     path: &Path,
     sink: &mut dyn FnMut(&str),
     chunk: usize,
+    hash_apart_from: u64,
 ) -> Result<LoadInfo, LoadError> {
     use crate::encoding::{STREAM_HEAD, Utf8Stream, streamable};
-    use std::io::Read;
+    use std::io::{Read, Seek};
 
     let io_err = |source| LoadError::Io {
         path: path.to_owned(),
@@ -186,6 +207,7 @@ fn load_into_chunked(
         source,
     };
     let mut file = fs::File::open(path).map_err(io_err)?;
+    let hash_apart = file.metadata().is_ok_and(|m| m.len() >= hash_apart_from);
     let mut head = Vec::with_capacity(STREAM_HEAD);
     (&mut file)
         .take(STREAM_HEAD as u64)
@@ -211,31 +233,103 @@ fn load_into_chunked(
     } else {
         0
     };
+    let chunk = chunk.max(1);
     // The BOM is part of the hash, not of the text.
-    let (bom, text_head) = head.split_at(base.min(head.len()));
-    let mut hash = fnv1a_from(FNV_OFFSET, bom);
-    let mut len = bom.len() as u64;
+    let mut hash = fnv1a_from(FNV_OFFSET, &head);
+    let mut len = head.len() as u64;
     let mut stream = Utf8Stream::new(base);
-    let mut piece = |bytes: &[u8], stream: &mut Utf8Stream| {
-        hash = fnv1a_from(hash, bytes);
-        len += bytes.len() as u64;
-        stream.feed(bytes, sink)
-    };
-    for part in text_head.chunks(chunk.max(1)) {
-        piece(part, &mut stream).map_err(decode_err)?;
+    for part in head[base.min(head.len())..].chunks(chunk) {
+        stream.feed(part, sink).map_err(decode_err)?;
     }
     drop(head);
-    let mut buf = vec![0u8; chunk.max(1)];
-    loop {
-        let n = match file.read(&mut buf) {
-            Ok(0) => break,
-            Ok(n) => n,
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(io_err(e)),
-        };
-        piece(&buf[..n], &mut stream).map_err(decode_err)?;
+    // The next piece of the file into `buf`; empty at the end.
+    let read = |file: &mut fs::File, buf: &mut Vec<u8>| -> Result<(), LoadError> {
+        buf.resize(chunk, 0);
+        loop {
+            match file.read(buf) {
+                Ok(n) => {
+                    buf.truncate(n);
+                    return Ok(());
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+                Err(e) => return Err(io_err(e)),
+            }
+        }
+    };
+    let apart = hash_apart.then(|| {
+        std::thread::scope(|scope| {
+            let (to_hash, pieces) = std::sync::mpsc::sync_channel::<Vec<u8>>(HASH_QUEUE);
+            let (give_back, spare) = std::sync::mpsc::channel();
+            let start = hash;
+            #[cfg(test)]
+            let fail = FAIL_HASHER.with(|f| f.replace(false));
+            #[cfg(not(test))]
+            let fail = false;
+            let hasher = std::thread::Builder::new()
+                .name("text3-hash".into())
+                .spawn_scoped(scope, move || {
+                    assert!(!fail, "hashing thread failed (test)");
+                    let mut hash = start;
+                    for piece in pieces {
+                        hash = fnv1a_from(hash, &piece);
+                        let _ = give_back.send(piece);
+                    }
+                    hash
+                })
+                .ok()?;
+            let mut hashing = true;
+            let mut read_all = || -> Result<(), LoadError> {
+                loop {
+                    let mut buf = spare.try_recv().unwrap_or_default();
+                    read(&mut file, &mut buf)?;
+                    if buf.is_empty() {
+                        return Ok(());
+                    }
+                    len += buf.len() as u64;
+                    stream.feed(&buf, sink).map_err(decode_err)?;
+                    // A failed thread drops its end: decode the rest
+                    // anyway; the hash is made again below.
+                    hashing = hashing && to_hash.send(buf).is_ok();
+                }
+            };
+            let read_result = read_all();
+            drop(to_hash);
+            // Joined either way, so its failure is ours to handle.
+            let hashed = hasher.join().ok();
+            Some(read_result.map(|()| hashed))
+        })
+    });
+    match apart.flatten() {
+        Some(result) => match result? {
+            Some(h) => hash = h,
+            None => {
+                // The hashing thread failed: hash the same handle again
+                // here, from its start (BOM included).
+                file.rewind().map_err(io_err)?;
+                hash = FNV_OFFSET;
+                let mut buf = Vec::new();
+                loop {
+                    read(&mut file, &mut buf)?;
+                    if buf.is_empty() {
+                        break;
+                    }
+                    hash = fnv1a_from(hash, &buf);
+                }
+            }
+        },
+        None => {
+            let mut buf = Vec::new();
+            loop {
+                read(&mut file, &mut buf)?;
+                if buf.is_empty() {
+                    break;
+                }
+                hash = fnv1a_from(hash, &buf);
+                len += buf.len() as u64;
+                stream.feed(&buf, sink).map_err(decode_err)?;
+            }
+        }
     }
-    drop(piece);
     stream.finish().map_err(decode_err)?;
     let meta = file.metadata().map_err(io_err)?;
     Ok(LoadInfo {
@@ -620,13 +714,19 @@ mod tests {
         Ok((text, enc, Fingerprint::of(&bytes, &meta)))
     }
 
-    fn streamed(path: &Path, chunk: usize) -> Result<(String, TextEncoding, Fingerprint), String> {
+    fn streamed(
+        path: &Path,
+        chunk: usize,
+        hash_apart: bool,
+    ) -> Result<(String, TextEncoding, Fingerprint), String> {
         let mut text = String::new();
-        let info =
-            load_into_chunked(path, &mut |s| text.push_str(s), chunk).map_err(|e| match e {
+        let from = if hash_apart { 0 } else { u64::MAX };
+        let info = load_into_chunked(path, &mut |s| text.push_str(s), chunk, from).map_err(
+            |e| match e {
                 LoadError::Decode { source, .. } => source.to_string(),
                 e => e.to_string(),
-            })?;
+            },
+        )?;
         Ok((text, info.encoding, info.fingerprint))
     }
 
@@ -636,11 +736,13 @@ mod tests {
         fs::write(&path, bytes).unwrap();
         let want = reference(&path);
         for chunk in [1, 2, 3, 5, 4096, LOAD_CHUNK] {
-            assert_eq!(
-                streamed(&path, chunk),
-                want,
-                "chunk {chunk}, bytes {bytes:?}"
-            );
+            for apart in [false, true] {
+                assert_eq!(
+                    streamed(&path, chunk, apart),
+                    want,
+                    "chunk {chunk}, hashed apart {apart}, bytes {bytes:?}"
+                );
+            }
         }
         let loaded = load(&path).map(|l| (l.text, l.encoding, l.fingerprint));
         assert_eq!(loaded.ok(), want.ok());
@@ -688,6 +790,43 @@ mod tests {
         ];
         for c in &cases {
             check(c);
+        }
+    }
+
+    /// Files from [`HASH_APART_BYTES`] up are hashed on a second thread
+    /// (#312): same text, bytes, fingerprint and errors as the whole-file
+    /// path, with a BOM, CRLF and characters split between pieces.
+    #[test]
+    fn large_file_hashed_apart_matches_whole_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let line = "ä€🙂 line\r\n".as_bytes();
+        let n = HASH_APART_BYTES as usize / line.len() + 7;
+        let body = line.repeat(n);
+        let cases = [
+            [b"\xEF\xBB\xBF".as_slice(), &body].concat(),
+            body.clone(),
+            // A bad byte late in the file: the same error offset.
+            [body.as_slice(), b"\xFF tail"].concat(),
+        ];
+        for (i, bytes) in cases.iter().enumerate() {
+            let path = dir.path().join(format!("big{i}"));
+            fs::write(&path, bytes).unwrap();
+            assert!(fs::metadata(&path).unwrap().len() >= HASH_APART_BYTES);
+            let want = reference(&path);
+            let mut text = String::new();
+            let got = load_into(&path, &mut |s| text.push_str(s))
+                .map(|info| (text, info.encoding, info.fingerprint))
+                .map_err(|e| match e {
+                    LoadError::Decode { source, .. } => source.to_string(),
+                    e => e.to_string(),
+                });
+            assert_eq!(got, want, "case {i}");
+            assert_eq!(streamed(&path, LOAD_CHUNK, false), want, "case {i} inline");
+            // The hashing thread fails at once: the text is still decoded
+            // to the end and the hash made again from the same handle.
+            FAIL_HASHER.with(|f| f.set(true));
+            assert_eq!(streamed(&path, 4096, true), want, "case {i} failed thread");
+            assert!(!FAIL_HASHER.with(std::cell::Cell::get));
         }
     }
 
