@@ -72,7 +72,12 @@ fn print_colors(spans: &[CharSpan]) -> Vec<(std::ops::Range<usize>, [u8; 3])> {
     let p = &theme::LIGHT;
     spans
         .iter()
-        .map(|s| (s.range.clone(), theme::syntax(p, s.style)))
+        .map(|s| {
+            (
+                s.range.start as usize..s.range.end as usize,
+                theme::syntax(p, s.style),
+            )
+        })
         .filter(|(_, c)| *c != p.text)
         .map(|(r, c)| (r, [c.r(), c.g(), c.b()]))
         .collect()
