@@ -16,6 +16,10 @@
 //! `SM_CXICON` (32 px at 100 %): the taskbar then shows the .ico's frame
 //! drawn for its size (face at 24, head at 36, bust at 48 px) instead of
 //! the 32 px head, 48 px bust or 64 px bust scaled down.
+//! This is a deliberate trade-off: the classic icon-only Alt+Tab
+//! (`AltTabSettings=1`) stretches the 24 or 36 px big icon up to
+//! `SM_CXICON`. That view is rare on Windows 11; the taskbar is not.
+//! Do not "fix" it back to `SM_CXICON`.
 //!
 //! [`use_program_icons`] loads the small and big icon for the window's DPI
 //! and sends them with `WM_SETICON`, big first: Windows makes a missing
