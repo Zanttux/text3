@@ -207,6 +207,33 @@ mod tests {
         assert_eq!(d.footer, "Page 1 of 3");
     }
 
+    /// G1 built check (#540): a wrapped line's next rows start where its
+    /// text starts, the number column left blank, with or without numbers.
+    #[test]
+    fn continuation_rows_start_at_the_text() {
+        let line = "word ".repeat(40);
+        for line_numbers in [true, false] {
+            let options = PrintOptions {
+                line_numbers,
+                ..PrintOptions::default()
+            };
+            let mut src = Source::new(snap(&format!("{line}\nx\n")));
+            src.layout(30, 60, options, false);
+            let rows = src.rows(0);
+            assert!(rows.len() > 3);
+            let text_x = |r: &Vec<Run>| r.iter().find(|r| r.rgb != INK.number).map(|r| r.col);
+            let first = text_x(&rows[0]);
+            assert_eq!(first, Some(if line_numbers { 2 } else { 0 }));
+            for r in &rows[1..rows.len() - 1] {
+                assert_eq!(text_x(r), first, "{line_numbers}: {r:?}");
+                assert!(
+                    r.iter().all(|r| r.rgb != INK.number),
+                    "a number on a continuation row"
+                );
+            }
+        }
+    }
+
     #[test]
     fn options_change_numbers_and_colours() {
         let mut s = snap("let x = 1;");

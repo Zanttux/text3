@@ -31,7 +31,9 @@ itself. GitHub's privacy policy applies to that request.
 
 Printing (File › Print…) goes through your system's print dialog. Text³
 sends nothing itself; the system may look for printers on your network
-and sends the job to the printer you pick.
+and sends the job to the printer you pick. On macOS the first print asks
+"Allow Text³ to find devices on local networks?"; "Don't Allow" keeps
+USB and already-added printers working.
 
 ## What Text³ keeps on your computer
 

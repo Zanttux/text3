@@ -78,6 +78,9 @@ fn main() {
         bare_pages < a4_pages,
         "{bare_pages} without decor, {a4_pages} with"
     );
+    // Menlo 10 pt, 0.5 in side margins: 86 columns on A4 (82 of text next
+    // to the line numbers), 88 on Letter (#540).
+    assert_eq!((a4_pages, letter_pages, bare_pages), (11, 12, 10));
     println!(
         "print_pdf: A4 {a4_pages} pages, Letter {letter_pages}, without decor {bare_pages}: ok"
     );

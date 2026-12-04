@@ -807,3 +807,4 @@ print-page-of = Sayfa { $page }/{ $pages }
 print-preparing = { $name } yazdırmaya hazırlanıyor…
 print-failed = { $name } yazdırılmadı: { $reason }. Metniniz değişmedi.
 goto-anything-moved = Bu kısayol artık yazdırıyor. Herhangi Bir Yere Git: { $shortcut }.
+macos-local-network-usage = Yazdırma penceresinin yerel ağınızdaki yazıcıları bulmasını sağlar. Text³ bunu başka hiçbir şey için kullanmaz.

@@ -810,3 +810,4 @@ print-page-of = Sivu { $page }/{ $pages }
 print-preparing = Valmistellaan tiedostoa { $name } tulostusta varten…
 print-failed = Tiedostoa { $name } ei tulostettu: { $reason }. Tekstisi on ennallaan.
 goto-anything-moved = Tämä pikanäppäin tulostaa nyt. Siirry mihin tahansa on { $shortcut }.
+macos-local-network-usage = Antaa tulostusikkunan löytää tulostimet lähiverkostasi. Text³ ei käytä tätä mihinkään muuhun.

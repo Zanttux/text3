@@ -317,6 +317,55 @@ mod tests {
         }
     }
 
+    /// #540: the local-network purpose string in Info.plist is en-US's,
+    /// and every language the bundle declares has its own (the bundle
+    /// script writes them into `<code>.lproj/InfoPlist.strings`).
+    #[test]
+    fn local_network_purpose_string_in_every_bundle_language() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let plist = std::fs::read_to_string(root.join("packaging/macos/Info.plist")).unwrap();
+        let ftl = |dir: &std::path::Path| {
+            let text = std::fs::read_to_string(dir.join("main.ftl")).unwrap();
+            text.lines()
+                .find_map(|l| l.strip_prefix("macos-local-network-usage = "))
+                .map(str::to_owned)
+        };
+        let en = ftl(&root.join("locales/en-US")).expect("en-US has it");
+        let key = "<key>NSLocalNetworkUsageDescription</key><string>";
+        let at = plist.find(key).expect("Info.plist has it") + key.len();
+        let end = plist[at..].find("</string>").unwrap();
+        assert_eq!(&plist[at..at + end], en);
+        let codes = plist
+            .split("<key>CFBundleLocalizations</key><array>")
+            .nth(1)
+            .and_then(|s| s.split("</array>").next())
+            .unwrap();
+        let codes: Vec<&str> = codes
+            .split("<string>")
+            .filter_map(|c| c.split("</string>").next())
+            .filter(|c| !c.is_empty())
+            .collect();
+        assert_eq!(codes.len(), 26);
+        for code in codes {
+            let exact = root.join("locales").join(code.replace('_', "-"));
+            let dir = if exact.is_dir() {
+                exact
+            } else {
+                std::fs::read_dir(root.join("locales"))
+                    .unwrap()
+                    .filter_map(Result::ok)
+                    .map(|e| e.path())
+                    .find(|p| {
+                        p.file_name()
+                            .is_some_and(|n| n.to_string_lossy().starts_with(&format!("{code}-")))
+                    })
+                    .unwrap_or_else(|| panic!("no locale for {code}"))
+            };
+            let text = ftl(&dir).unwrap_or_else(|| panic!("{code}: no purpose string"));
+            assert!(text.contains("Text³"), "{code}: {text}");
+        }
+    }
+
     #[test]
     fn plain_text_spans_are_left_out() {
         use text3_language::Style;

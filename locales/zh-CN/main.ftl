@@ -779,3 +779,4 @@ print-page-of = 第 { $page } 页，共 { $pages } 页
 print-preparing = 正在准备打印 { $name }…
 print-failed = 未打印 { $name }：{ $reason }。你的文本未更改。
 goto-anything-moved = 此快捷键现在用于打印。转到任意位置为 { $shortcut }。
+macos-local-network-usage = 让打印对话框找到你本地网络上的打印机。Text³ 不会将其用于其他任何用途。

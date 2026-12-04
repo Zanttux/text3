@@ -830,3 +830,5 @@ print-failed = { $name } was not printed: { $reason }. Your text is unchanged.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.
+# macOS shows this under “Allow Text³ to find devices on local networks?” the first time the print dialog opens. Keep Text³ as it is.
+macos-local-network-usage = Lets the print dialog find printers on your local network. Text³ uses this for nothing else.

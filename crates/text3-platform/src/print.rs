@@ -117,7 +117,7 @@ pub enum Destination {
     /// The system print dialog, as a sheet on the main window.
     Dialog,
     /// Straight into a PDF file through the same print path, no panels
-    /// (tests). `letter` picks US Letter instead of the default paper.
+    /// (tests). On A4, or US Letter with `letter`.
     File { path: PathBuf, letter: bool },
 }
 
@@ -292,7 +292,8 @@ mod macos {
                 return 1;
             };
             let paper = info.paperSize();
-            let w = (paper.width - info.leftMargin() - info.rightMargin()).max(72.0);
+            let (left, right) = side_margins(&info);
+            let w = (paper.width - left - right).max(72.0);
             let h = (paper.height - info.topMargin() - info.bottomMargin()).max(72.0);
             let options = get(&self.ivars().options);
             let pages = {
@@ -346,6 +347,27 @@ mod macos {
             }
         }
     }
+
+    /// Left and right margins: 0.5 in (36 pt), or more where the printer
+    /// cannot print that close to the edge (PM decision on #540: about 82
+    /// columns on A4 at 10 pt next to the line numbers).
+    fn side_margins(info: &NSPrintInfo) -> (f64, f64) {
+        let paper = info.paperSize();
+        let area = info.imageablePageBounds();
+        let usable = area.size.width > 0.0 && area.size.width <= paper.width;
+        let (min_left, min_right) = if usable {
+            (
+                area.origin.x.max(0.0),
+                (paper.width - area.origin.x - area.size.width).max(0.0),
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        (SIDE.max(min_left), SIDE.max(min_right))
+    }
+
+    /// The side margin Text³ asks for: 0.5 in.
+    const SIDE: f64 = 36.0;
 
     fn colour(rgb: [u8; 3]) -> Retained<NSColor> {
         let c = |v: u8| f64::from(v) / 255.0;
@@ -620,20 +642,27 @@ mod macos {
         info.setHorizontallyCentered(false);
         info.setVerticallyCentered(false);
         info.setSelectionOnly(false);
-        // At least 12.7 mm (0.5 in) on every side (G1).
-        info.setLeftMargin(info.leftMargin().max(36.0));
-        info.setRightMargin(info.rightMargin().max(36.0));
-        info.setTopMargin(info.topMargin().max(36.0));
-        info.setBottomMargin(info.bottomMargin().max(36.0));
-        if let Destination::File { path, letter } = &to {
+        if let Destination::File { letter, .. } = &to {
             // SAFETY: NSPrintSaveJob is a valid disposition constant.
             #[allow(unsafe_code)]
             unsafe {
                 info.setJobDisposition(NSPrintSaveJob);
             }
-            if *letter {
-                info.setPaperSize(NSSize::new(612.0, 792.0));
-            }
+            // A fixed paper, whatever this machine's default is.
+            info.setPaperSize(if *letter {
+                NSSize::new(612.0, 792.0)
+            } else {
+                NSSize::new(595.28, 841.89)
+            });
+        }
+        // Sides 0.5 in within the printable area; top and bottom from the
+        // system's page setup, at least 0.5 in (G1).
+        let (left, right) = side_margins(&info);
+        info.setLeftMargin(left);
+        info.setRightMargin(right);
+        info.setTopMargin(info.topMargin().max(SIDE));
+        info.setBottomMargin(info.bottomMargin().max(SIDE));
+        if let Destination::File { path, .. } = &to {
             let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
             // SAFETY: the print info dictionary takes an NSURL for
             // NSPrintJobSavingURL.

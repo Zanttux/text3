@@ -832,3 +832,4 @@ print-page-of = Página { $page } de { $pages }
 print-preparing = A preparar { $name } para impressão…
 print-failed = { $name } não foi impresso: { $reason }. O seu texto não foi alterado.
 goto-anything-moved = Este atalho agora imprime. Ir para qualquer coisa é { $shortcut }.
+macos-local-network-usage = Permite que a janela de impressão encontre impressoras na sua rede local. O Text³ não usa isto para mais nada.

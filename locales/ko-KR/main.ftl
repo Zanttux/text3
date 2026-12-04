@@ -779,3 +779,4 @@ print-page-of = { $page }/{ $pages } 페이지
 print-preparing = { $name } 프린트 준비 중…
 print-failed = { $name }을(를) 프린트하지 못했습니다: { $reason }. 텍스트는 변경되지 않았습니다.
 goto-anything-moved = 이 단축키는 이제 프린트합니다. 어디로든 이동은 { $shortcut }입니다.
+macos-local-network-usage = 프린트 대화상자가 로컬 네트워크의 프린터를 찾을 수 있게 합니다. Text³는 다른 용도로 사용하지 않습니다.

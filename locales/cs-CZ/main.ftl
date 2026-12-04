@@ -861,3 +861,4 @@ print-page-of = Strana { $page } z { $pages }
 print-preparing = Příprava { $name } k tisku…
 print-failed = { $name } nebyl vytištěn: { $reason }. Váš text se nezměnil.
 goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.
+macos-local-network-usage = Umožňuje dialogu tisku najít tiskárny ve vaší místní síti. Text³ to k ničemu jinému nepoužívá.

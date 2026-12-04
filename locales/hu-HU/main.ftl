@@ -807,3 +807,4 @@ print-page-of = { $page }. oldal / { $pages }
 print-preparing = { $name } előkészítése nyomtatásra…
 print-failed = { $name } nem lett kinyomtatva: { $reason }. A szöveg nem változott.
 goto-anything-moved = Ez a billentyűparancs most nyomtat. Az Ugrás bárhová: { $shortcut }.
+macos-local-network-usage = Lehetővé teszi, hogy a nyomtatási párbeszédablak megtalálja a helyi hálózat nyomtatóit. A Text³ semmi másra nem használja.

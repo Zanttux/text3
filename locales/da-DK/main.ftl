@@ -807,3 +807,4 @@ print-page-of = Side { $page } af { $pages }
 print-preparing = Forbereder { $name } til udskrivning…
 print-failed = { $name } blev ikke udskrevet: { $reason }. Din tekst er uændret.
 goto-anything-moved = Denne genvej udskriver nu. Gå til hvad som helst er { $shortcut }.
+macos-local-network-usage = Lader udskriftsdialogen finde printere på dit lokale netværk. Text³ bruger det ikke til andet.
