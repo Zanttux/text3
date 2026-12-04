@@ -185,61 +185,67 @@ const POPUP_SHADOW_DARK: egui::epaint::Shadow = shadow(2, 8, 89);
 
 /// The chosen theme beyond egui's light or dark: high contrast on, and a
 /// bundled or user theme replacing the Text³ themes, if chosen.
-/// Process-wide in the app (one window).
-#[cfg(not(test))]
+///
+/// Process-wide in the app, which has one window. Several windows in one
+/// process would each need their own (kept with their `egui::Context`).
+///
+/// Per thread in tests (#571): libtest runs each test on its own thread,
+/// at the same time as others, and a theme one test chooses must not
+/// change the palette another test paints and checks with. With
+/// `--test-threads=1` libtest runs the tests one after another on the
+/// main thread; they then share it, but never at the same time. Only the
+/// storage differs (`with_state`); the functions are the same.
 mod chosen {
     use super::Palette;
+    use std::sync::RwLock;
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    static HIGH_CONTRAST_ON: AtomicBool = AtomicBool::new(false);
-    static OVERRIDE: std::sync::RwLock<Option<&'static Palette>> = std::sync::RwLock::new(None);
-
-    pub fn high_contrast() -> bool {
-        HIGH_CONTRAST_ON.load(Ordering::Relaxed)
+    struct State {
+        high_contrast: AtomicBool,
+        palette: RwLock<Option<&'static Palette>>,
     }
 
-    pub fn set_high_contrast(on: bool) {
-        HIGH_CONTRAST_ON.store(on, Ordering::Relaxed);
-    }
-
-    pub fn palette() -> Option<&'static Palette> {
-        OVERRIDE.read().ok().and_then(|o| *o)
-    }
-
-    pub fn set_palette(p: Option<&'static Palette>) {
-        if let Ok(mut o) = OVERRIDE.write() {
-            *o = p;
+    impl State {
+        const fn new() -> Self {
+            Self {
+                high_contrast: AtomicBool::new(false),
+                palette: RwLock::new(None),
+            }
         }
     }
-}
 
-/// In tests, per thread: libtest runs each test on its own thread, at the
-/// same time as others, and a theme one test chooses must not change the
-/// palette another test paints and checks with (#571).
-#[cfg(test)]
-mod chosen {
-    use super::Palette;
-    use std::cell::Cell;
+    #[cfg(not(test))]
+    fn with_state<R>(f: impl FnOnce(&State) -> R) -> R {
+        static STATE: State = State::new();
+        f(&STATE)
+    }
 
-    thread_local! {
-        static HIGH_CONTRAST_ON: Cell<bool> = const { Cell::new(false) };
-        static OVERRIDE: Cell<Option<&'static Palette>> = const { Cell::new(None) };
+    #[cfg(test)]
+    fn with_state<R>(f: impl FnOnce(&State) -> R) -> R {
+        thread_local! {
+            static STATE: State = const { State::new() };
+        }
+        STATE.with(f)
     }
 
     pub fn high_contrast() -> bool {
-        HIGH_CONTRAST_ON.get()
+        with_state(|s| s.high_contrast.load(Ordering::Relaxed))
     }
 
     pub fn set_high_contrast(on: bool) {
-        HIGH_CONTRAST_ON.set(on);
+        with_state(|s| s.high_contrast.store(on, Ordering::Relaxed));
     }
 
     pub fn palette() -> Option<&'static Palette> {
-        OVERRIDE.get()
+        with_state(|s| s.palette.read().ok().and_then(|o| *o))
     }
 
     pub fn set_palette(p: Option<&'static Palette>) {
-        OVERRIDE.set(p);
+        with_state(|s| {
+            if let Ok(mut o) = s.palette.write() {
+                *o = p;
+            }
+        });
     }
 }
 
