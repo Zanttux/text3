@@ -100,10 +100,12 @@ pub struct Layout {
     /// The block the next pass keeps in place (instead of the first in
     /// view): a link's, just scrolled to where it was drawn out of view.
     pin: Option<usize>,
-    /// The view's height when it showed the end last frame: a window made
-    /// shorter (egui keeps the offset, so the view now ends above the
-    /// content's end) still shows the end (#523).
-    end_height: Option<f32>,
+    /// The view's height when it showed the end last frame, and the
+    /// offset that pass was drawn at: a window made shorter (egui keeps
+    /// the offset, so the view now ends above the content's end) still
+    /// shows the end (#523). Dropped when the user moved the view in that
+    /// pass (`scrolled`).
+    end_height: Option<(f32, std::ops::RangeInclusive<f32>)>,
     /// A link focused by Tab out of view, until it is scrolled into view
     /// at its exact place.
     reveal: Option<egui::Id>,
@@ -331,6 +333,15 @@ impl Layout {
     /// moved the view in it, the next pass starts from there. Never past
     /// the end: egui would spring back from there over seconds.
     pub fn scrolled(&mut self, offset: f32) {
+        // Scrolled away from the end in the pass that showed it (egui
+        // may have clamped the offset it was drawn at, which is no move).
+        if self
+            .end_height
+            .as_ref()
+            .is_some_and(|(_, drawn)| offset < drawn.start() - 0.5 || offset > drawn.end() + 0.5)
+        {
+            self.end_height = None;
+        }
         if let Some((drawn, by, max)) = self.move_by.take() {
             let moved = (offset - drawn.clamp(0.0, max.max(0.0))).abs() > 0.5;
             let from = if moved { offset } else { drawn };
@@ -746,7 +757,7 @@ pub fn show(
     let resized = layout
         .end_height
         .take()
-        .is_some_and(|h| h != viewport.height());
+        .is_some_and(|(h, _)| h != viewport.height());
     let at_end = total_before > 0.0
         && viewport.min.y > 0.0
         && (resized || viewport.max.y >= total_before - 1.0);
@@ -1023,7 +1034,9 @@ pub fn show(
             ui.ctx().request_repaint();
         }
     }
-    layout.end_height = end.then(|| viewport.height());
+    let clamped = viewport.min.y.clamp(0.0, max);
+    let drawn_at = clamped.min(viewport.min.y)..=clamped.max(viewport.min.y);
+    layout.end_height = end.then(|| (viewport.height(), drawn_at));
     // The content's height, as laying out every block would make it.
     ui.expand_to_include_rect(egui::Rect::from_min_size(
         origin,

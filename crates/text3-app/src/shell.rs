@@ -10687,6 +10687,53 @@ mod page_key_tests {
         }
     }
 
+    /// A view scrolled up from the end in the pass that showed the end is
+    /// no longer at the end: a new height right after keeps it where the
+    /// user scrolled it (#523).
+    #[test]
+    fn preview_scrolled_up_from_the_end_stays_up_through_a_resize() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::End, Modifiers::COMMAND)],
+        );
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let end = content_top(&ctx, id);
+        let wheel = vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 300.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ];
+        preview_frame(&mut shell, &ctx, &mut time, wheel);
+        // The next frame is shorter; the wheel's smooth scroll ends a few
+        // frames later.
+        let shorter = egui::vec2(800.0, 380.0);
+        for _ in 0..8 {
+            preview_frame_in(&mut shell, &ctx, &mut time, Vec::new(), shorter);
+        }
+        let up = content_top(&ctx, id) - end;
+        assert!((up - 300.0).abs() <= 1.0, "{up} pt up, not 300");
+    }
+
     /// The revision the preview's model was parsed at, and the text's.
     fn model_and_text(shell: &Shell) -> (Revision, Revision) {
         let tab = shell.ws.active();
