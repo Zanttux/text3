@@ -197,9 +197,11 @@ fn wiki_shortcut_tables_match_the_keymap() {
     let mut listed = Vec::new();
     for (menu, cells) in rows(default_part) {
         let a = action_named(&cells[0]);
-        // Print… is listed for every platform but exists only where Text³
-        // prints (#468; Windows and Linux follow).
-        if a == MenuAction::Print && !PRINTS {
+        // Print… and Go to Anything's Mod+T are listed as they are where
+        // Text³ prints (#468). Linux does not yet: no Print, and Go to
+        // Anything keeps Ctrl+P there, as the page says.
+        if matches!(a, MenuAction::Print | MenuAction::GotoAnything) && !PRINTS {
+            listed.push(a);
             continue;
         }
         let items = &menus

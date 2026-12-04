@@ -5,7 +5,7 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 
 /// Whether File › Print… exists on this platform (docs/adr/0005-printing.md;
-/// Windows and Linux follow in later slices). Where it does, Mod+P prints
+/// macOS and Windows; Linux follows in a later slice). Where it does, Mod+P prints
 /// and Go to Anything is Mod+T.
 pub const PRINTS: bool = text3_platform::print::available();
 
@@ -624,7 +624,7 @@ impl MenuAction {
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
-            // exists (D46; slice 1: macOS only).
+            // exists (D46; macOS and Windows so far).
             Self::Print if PRINTS => (cmd, Key::P),
             Self::Print => return None,
             Self::GotoAnything if PRINTS => (cmd, Key::T),
@@ -1131,7 +1131,7 @@ fn has_checks(items: &[Item]) -> bool {
 /// The File menu's own items (without Settings, updates and Quit, which
 /// macOS keeps in the app menu). Print… ends them in a group of its own
 /// (G1 on #468; Export as PDF… joins it before Print…), only where
-/// printing exists (slice 1: macOS).
+/// printing exists (macOS and Windows so far).
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if PRINTS {

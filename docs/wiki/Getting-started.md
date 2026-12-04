@@ -19,7 +19,7 @@ unchanged.
 - **File › Open…** (Ctrl+O), or drag files onto the window.
 - **File › Open Recent…** (Ctrl+Shift+E) lists the files you opened
   before. Type a few letters to filter.
-- **Edit › Go To › Go to Anything…** (Ctrl+P; Cmd+T on macOS) finds a file among your tabs,
+- **Edit › Go To › Go to Anything…** (Ctrl+T; Cmd+T on macOS; Ctrl+P on Linux for now) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
   with `:` for a line (`:120`), `@` for a symbol such as a function,
   or `#` for text in the current file.
