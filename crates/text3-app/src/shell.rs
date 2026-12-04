@@ -12044,6 +12044,141 @@ mod page_key_tests {
         );
     }
 
+    /// An edit that changes the height of a block above the view, with
+    /// the caret on the same line (so the caret sync does not move the
+    /// preview), leaves what the view shows where it was: the new model's
+    /// blocks are matched to the old ones and the first block in view is
+    /// kept in place while the edited block is measured (#387).
+    #[test]
+    fn edit_above_the_view_keeps_the_view_in_place() {
+        let text = uneven_markdown();
+        for measured in [true, false] {
+            let mut shell = shell_with(&text);
+            // The caret in the first section's paragraph.
+            shell.editor_mut().go_to(2, 0);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut time = 0.0;
+            let id = shell.ws.active().id;
+            until_current(&mut shell, &ctx, &mut time);
+            let wheel = vec![
+                Event::PointerMoved(egui::pos2(400.0, 200.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -6000.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ];
+            preview_frame(&mut shell, &ctx, &mut time, wheel);
+            // Frames until the wheel's smooth scroll has ended.
+            let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            let mut last = content_top(&ctx, id);
+            for _ in 0..20 {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+                let now = content_top(&ctx, id);
+                if now == last {
+                    break;
+                }
+                last = now;
+            }
+            while measured && !shell.md_layout[&(id, 0)].measured() {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            }
+            assert_eq!(shell.md_layout[&(id, 0)].measured(), measured);
+            // The last heading drawn, and where.
+            let k = (0..300)
+                .rev()
+                .find(|&k| heading_y(&update, k).is_some())
+                .expect("a heading in view");
+            assert!(k > 5, "not scrolled: heading {k}");
+            let y = heading_y(&update, k).unwrap();
+            let before = shell.md_layout[&(id, 0)].height(1);
+
+            // Words typed into the first paragraph: it wraps to more lines.
+            let at = shell.editor().document().rope().line_to_char(2);
+            shell
+                .editor_mut()
+                .replace_range(at..at, &"more ".repeat(400));
+            update = until_current(&mut shell, &ctx, &mut time);
+            assert_eq!(heading_y(&update, k), Some(y), "moved by the new model");
+            for _ in 0..400 {
+                if shell.md_layout[&(id, 0)].measured() {
+                    break;
+                }
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+                assert_eq!(heading_y(&update, k), Some(y), "moved while measuring");
+            }
+            for _ in 0..5 {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            }
+            assert_eq!(heading_y(&update, k), Some(y), "moved once measured");
+            let after = shell.md_layout[&(id, 0)].height(1);
+            if measured {
+                assert!(
+                    after.unwrap() > before.unwrap() + 20.0,
+                    "{after:?} after {before:?}"
+                );
+            }
+        }
+    }
+
+    /// Typing at the end of a paragraph that straddles the top of the view
+    /// (its first lines above it) leaves the text below it where it was:
+    /// the paragraph grows upwards (#387). On main the next heading moved
+    /// down by the paragraph's growth.
+    #[test]
+    fn edit_in_a_paragraph_across_the_top_keeps_the_view_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        // Section 2's paragraph (about a hundred words, no code block after
+        // it): the caret sync puts it at the top of the view.
+        let para = heading_line(&text, 2) + 2;
+        shell.editor_mut().go_to(para, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let synced = content_top(&ctx, id);
+        // Down by 60 pt: the paragraph's first lines are above the view.
+        let wheel = vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ];
+        preview_frame(&mut shell, &ctx, &mut time, wheel);
+        let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..20 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let down = synced - content_top(&ctx, id);
+        assert!((59.0..=61.0).contains(&down), "scrolled {down} pt");
+        assert!(heading_y(&update, 2).is_none(), "heading 2 still in view");
+        let y = heading_y(&update, 3).expect("heading 3 in view");
+
+        // Typed at the end of the paragraph, on the caret's line.
+        let end = shell.editor().document().rope().line_to_char(para + 1) - 1;
+        shell
+            .editor_mut()
+            .replace_range(end..end, &" more".repeat(150));
+        update = until_current(&mut shell, &ctx, &mut time);
+        assert_eq!(heading_y(&update, 3), Some(y), "moved by the new model");
+        for _ in 0..10 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(heading_y(&update, 3), Some(y), "moved once measured");
+        }
+    }
+
     /// The caret sync (as after an outline jump) and heading links put
     /// their block at the top of the view although the preview lays out
     /// only the blocks in view and the blocks above it were never drawn
