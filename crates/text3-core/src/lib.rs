@@ -8,8 +8,10 @@
 mod document;
 pub mod folding;
 pub mod grapheme;
+pub mod indent;
 pub mod lines;
 pub mod markdown_edit;
+pub mod print;
 pub mod search;
 pub mod selection;
 pub mod stats;
