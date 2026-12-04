@@ -582,7 +582,7 @@ fn minimap_blocks(
         let end = seg
             .end
             .map_or(content_end, |e| (line_start + e).min(content_end));
-        let mut span_at = syntax.partition_point(|s| s.range.end <= start);
+        let mut span_at = syntax.partition_point(|s| s.end() <= start);
         let mut col = 0usize;
         let mut run: Option<(u16, u16, egui::Color32)> = None;
         for (i, c) in rope.slice(start..end).chars().enumerate() {
@@ -601,12 +601,12 @@ fn minimap_blocks(
                 };
                 continue;
             }
-            while span_at < syntax.len() && syntax[span_at].range.end <= at {
+            while span_at < syntax.len() && syntax[span_at].end() <= at {
                 span_at += 1;
             }
             let colour = syntax
                 .get(span_at)
-                .filter(|s| s.range.start <= at)
+                .filter(|s| s.start() <= at)
                 .map_or(plain, |s| theme::syntax(palette, s.style));
             match &mut run {
                 Some((_, len, c0)) if *c0 == colour => *len += 1,
@@ -2608,8 +2608,8 @@ fn line_job(
     use egui::text::{LayoutJob, TextFormat};
     let plain = TextFormat::simple(font.clone(), palette.text);
     let end = start + text.chars().count();
-    let first = syntax.partition_point(|s| s.range.end <= start);
-    let spans = syntax[first..].iter().take_while(|s| s.range.start < end);
+    let first = syntax.partition_point(|s| s.end() <= start);
+    let spans = syntax[first..].iter().take_while(|s| s.start() < end);
     // Spans ascend, so walk char → byte offsets incrementally.
     let (mut chr, mut byte) = (0usize, 0usize);
     let advance = |chr: &mut usize, byte: &mut usize, to: usize| -> usize {
@@ -2625,8 +2625,8 @@ fn line_job(
     let mut job = LayoutJob::default();
     let mut cursor = 0usize; // byte offset in `text` already appended
     for s in spans {
-        let from = s.range.start.max(start) - start;
-        let to = s.range.end.min(end) - start;
+        let from = s.start().max(start) - start;
+        let to = s.end().min(end) - start;
         if from < chr {
             continue; // overlapping span; keep the first
         }
