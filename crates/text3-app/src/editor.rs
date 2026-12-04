@@ -342,6 +342,13 @@ impl Editor {
         &self.doc
     }
 
+    /// Take no edits, undo or redo until set back
+    /// ([`Document::set_read_only`]); moving the caret, selecting and
+    /// copying still work.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.doc.set_read_only(read_only);
+    }
+
     pub fn selections(&self) -> &Selections {
         &self.sels
     }
@@ -931,7 +938,11 @@ impl Editor {
             self.folds = folds;
             self.unfold_around_caret();
         } else {
-            debug_assert!(false, "command produced an invalid transaction");
+            // Refused while read-only (quitting, #604); anything else is a bug.
+            debug_assert!(
+                self.doc.is_read_only(),
+                "command produced an invalid transaction"
+            );
         }
     }
 

@@ -115,6 +115,7 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod print;
+mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
@@ -700,6 +701,17 @@ pub struct Shell {
     themes: user_themes::UserThemes,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
+    /// A quit that keeps drawing while writes finish (#604).
+    quit_wait: Option<quit_wait::QuitWait>,
+    /// The quit already waited for local history, or was told not to:
+    /// `on_exit` does not wait for it again.
+    quit_history_done: bool,
+    /// The file whose local-history copy was queued last (the quit's
+    /// status message names it).
+    history_name: Option<String>,
+    /// The main window's native handle (HWND, or the content NSView's
+    /// address), to hide it before an exit that waits (#604).
+    native_window: usize,
     /// Tabs whose unsaved text hot exit kept for the next start during the
     /// current quit attempt, at that revision: they are not asked about
     /// unless edited since.
@@ -1100,6 +1112,10 @@ impl Shell {
             seen_system: (true, None),
             themes: Default::default(),
             quit_recorded: false,
+            quit_wait: None,
+            quit_history_done: false,
+            history_name: None,
+            native_window: 0,
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
@@ -1539,37 +1555,65 @@ impl Shell {
         if self.quit_waits_for_print() {
             return;
         }
-        // Keep unsaved tabs on every step of the flow (a tab already on
-        // disk at its revision is not written again). The session is
-        // recorded once per attempt, before the flow starts closing tabs;
-        // an attempt that ends without quitting is reset in `ui`.
-        if self.settings.hot_exit {
-            self.keep_unsaved();
+        // Quit again while the quit waits for writes (#604).
+        if self.quit_wait.is_some() {
+            self.quit_again(ctx);
+            return;
         }
+        // Keep unsaved tabs on every step of the flow (a tab already on
+        // disk at its revision is not written again). The writes are sent
+        // and the window keeps drawing while they finish (#604). The
+        // session is recorded once per attempt, before the flow starts
+        // closing tabs; an attempt that ends without quitting is reset in
+        // `ui`.
+        if self.settings.hot_exit {
+            let deadline = std::time::Instant::now() + HOT_EXIT_WAIT;
+            let pending = self
+                .ws
+                .hot_exit_start(text3_io::recovery::MAX_TEXT, deadline);
+            if pending.is_waiting() {
+                self.wait_to_quit(Some(pending), None);
+                return;
+            }
+            self.kept_unsaved(pending.result());
+        }
+        self.quit_after_hot_exit(ctx);
+    }
+
+    /// The quit once hot exit has its result: ask about a tab it could not
+    /// keep, wait for local history still being written, or close.
+    fn quit_after_hot_exit(&mut self, ctx: &egui::Context) {
         if !std::mem::replace(&mut self.quit_recorded, true) {
             self.save_session();
         }
         let ask = self.ws.first_unkept(&self.hot_exited);
         match ask {
             Some(i) => {
+                self.stop_waiting_to_quit();
                 self.ws.activate(i);
                 self.dialog = Some(Dialog::Unsaved(Then::Quit));
             }
             None => {
                 self.ws.flush();
-                self.allow_close = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                if !self.quit_history_done && self.history_running() {
+                    let start = self
+                        .quit_wait
+                        .as_ref()
+                        .map_or_else(std::time::Instant::now, |w| w.since);
+                    let deadline =
+                        history_exit_deadline(start, std::time::Instant::now(), HISTORY_EXIT_WAIT);
+                    self.wait_to_quit(None, Some(deadline));
+                    return;
+                }
+                self.close_to_quit(ctx);
             }
         }
     }
 
-    /// Hot exit: write every unsaved tab to the recovery folder now. Tabs
-    /// that could not be written are left to the quit prompts, and the
-    /// status bar says why.
-    fn keep_unsaved(&mut self) {
-        let result = self
-            .ws
-            .hot_exit(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT);
+    /// Hot exit's result: the tabs kept for the next start. Tabs that
+    /// could not be written are left to the quit prompts, and the status
+    /// bar says why.
+    fn kept_unsaved(&mut self, result: text3_app::workspace::HotExit) {
         self.hot_exited = result.kept;
         let name_of = |id: TabId| {
             self.ws
@@ -1613,7 +1657,14 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        self.exit_by(HISTORY_EXIT_WAIT, None);
+        // Nothing frozen stays on screen while this waits (#604).
+        text3_platform::hide_window(self.native_window);
+        let history_wait = if self.quit_history_done {
+            std::time::Duration::ZERO
+        } else {
+            HISTORY_EXIT_WAIT
+        };
+        self.exit_by(history_wait, None);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -3511,6 +3562,7 @@ impl Shell {
         // Taken now: if history is cleared before the copy runs, it is
         // dropped instead of landing after the clear.
         let generation = store.generation();
+        self.history_name = Some(self.display_name());
         let previous = self.history_job.take();
         // Without a thread it is written here, after the earlier ones.
         self.history_job = history_thread("text3-history", move || {
@@ -7001,6 +7053,9 @@ impl Shell {
     }
 
     fn enabled(&self, action: MenuAction) -> bool {
+        if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
+            return false;
+        }
         let doc = self.editor().document();
         if self.ws.active().viewer && !self.viewer_allows(action) {
             return false;
@@ -7092,6 +7147,9 @@ impl Shell {
             view.end_column_mode();
         }
         if self.dialog.is_some() {
+            return;
+        }
+        if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
             return;
         }
         if self.ws.active().viewer {
@@ -8968,6 +9026,9 @@ impl eframe::App for Shell {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
+        if self.native_window == 0 {
+            self.native_window = native_window(frame);
+        }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
             std::process::exit(0);
@@ -9027,7 +9088,12 @@ impl eframe::App for Shell {
         // A quit attempt that neither closed the window nor left a dialog
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
-        if self.quit_recorded && !self.allow_close && self.dialog.is_none() {
+        self.poll_quit_wait(&ctx);
+        if self.quit_recorded
+            && !self.allow_close
+            && self.dialog.is_none()
+            && self.quit_wait.is_none()
+        {
             self.quit_recorded = false;
             self.hot_exited.clear();
         }
@@ -9412,6 +9478,17 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_input(raw_input);
         }
+    }
+}
+
+/// The main window's native handle for [`text3_platform::hide_window`]:
+/// the HWND on Windows, the content NSView's address on macOS, else 0.
+fn native_window(frame: &eframe::Frame) -> usize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as usize,
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+        _ => 0,
     }
 }
 

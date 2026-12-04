@@ -65,6 +65,12 @@ status-hot-exit-too-large = { $name } is too large to keep for the next start; a
 # screen while Text³ writes unsaved changes to disk so they come back at the
 # next start (a few seconds at most). Keep it short.
 end-session-saving = Keeping unsaved changes for the next start
+# Status bar after Quit while unsaved text is still being written for the next start (hot exit).
+# Text³ closes by itself when this is done; nothing is lost.
+quit-waiting-unsaved = Text³ quits when your unsaved changes are kept for the next start.
+# Status bar after Quit while the local history copy of a just-saved file is still being written.
+# $name is a file name. Quitting again skips that copy; the file itself is already saved.
+quit-waiting-history = Text³ quits when { $name } is in local history. Quit again to quit now.
 status-restored-changed = { $name } changed on disk after your unsaved changes were kept. Your text is in the tab; the file was not touched.
 status-restored-missing = { $name } is no longer on disk. Its unsaved text is kept in the tab; saving creates the file again.
 edit-duplicate-line = Duplicate Line

@@ -472,6 +472,69 @@ pub fn trim_drawables_when_idle(
     let _ = (idle, setup);
 }
 
+/// Hide Text³'s main window at once, before an exit that may wait for
+/// writes (#604): no frozen, "Not Responding" or beachballing window stays
+/// on screen while the process finishes. `window` is the window's handle
+/// as the window library gives it: the HWND on Windows, the content
+/// NSView's address on macOS (only compared with the app's windows, never
+/// dereferenced). Does nothing for 0, elsewhere (Linux: unmapping needs
+/// a frame) or off the main thread.
+pub fn hide_window(window: usize) {
+    if window == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
+        // SAFETY: ShowWindow only takes a window handle; a stale or
+        // foreign one makes it fail, never touch memory.
+        #[allow(unsafe_code)]
+        unsafe {
+            ShowWindow(window as windows_sys::Win32::Foundation::HWND, SW_HIDE)
+        };
+    }
+    #[cfg(target_os = "macos")]
+    hide_macos_window(window);
+}
+
+#[cfg(target_os = "macos")]
+fn hide_macos_window(content_view: usize) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSArray;
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(app_cls) = AnyClass::get(c"NSApplication") else {
+        return;
+    };
+    // SAFETY: `+[NSApplication sharedApplication]` returns the app object
+    // and `windows` its NSArray of NSWindow, on the main thread (checked).
+    #[allow(unsafe_code)]
+    let windows: Option<Retained<NSArray<AnyObject>>> = unsafe {
+        let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
+        match app {
+            Some(app) => msg_send![&*app, windows],
+            None => return,
+        }
+    };
+    for window in windows.iter().flat_map(|w| w.iter()) {
+        // SAFETY: `contentView` is an NSView (or nil) on the main thread.
+        #[allow(unsafe_code)]
+        let view: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, contentView] };
+        if view.is_some_and(|v| std::ptr::from_ref::<AnyObject>(&v) as usize == content_view) {
+            // SAFETY: `orderOut:` takes a sender (nil) and hides the
+            // window, on the main thread.
+            #[allow(unsafe_code)]
+            unsafe {
+                let nil: Option<&AnyObject> = None;
+                let _: () = msg_send![&*window, orderOut: nil];
+            }
+        }
+    }
+}
+
 /// The work area of every monitor (the screen without the taskbar, Dock
 /// or menu bar), as `[left, top, right, bottom]` in the coordinates the
 /// window library places windows in (#342, #421):
