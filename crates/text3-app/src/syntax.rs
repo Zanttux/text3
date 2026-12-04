@@ -110,19 +110,20 @@ impl SyntaxWorker {
     }
 
     /// Queue a snapshot for highlighting; cancels work in progress.
-    /// Returns the request's sequence number, which its results carry;
-    /// later requests get larger numbers.
+    /// Returns the request's sequence number, which its results carry
+    /// (later requests get larger numbers), or `None` for text above
+    /// [`MAX_BYTES`], which is not highlighted.
     pub fn submit(
         &mut self,
         tab: TabId,
         revision: Revision,
         lang: impl Into<Language>,
         rope: ropey::Rope,
-    ) -> u64 {
-        self.seq += 1;
+    ) -> Option<u64> {
         if rope.len_bytes() > MAX_BYTES {
-            return self.seq;
+            return None;
         }
+        self.seq += 1;
         self.cancel.store(1, Ordering::Relaxed);
         let _ = self.tx.send(Msg::Highlight(Request {
             tab,
@@ -131,7 +132,7 @@ impl SyntaxWorker {
             lang: lang.into(),
             rope,
         }));
-        self.seq
+        Some(self.seq)
     }
 
     /// Forget a closed tab's syntax state.

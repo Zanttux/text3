@@ -344,9 +344,6 @@ struct SyntaxAsk {
     revision: Revision,
     /// Its sequence number, which its result carries.
     seq: u64,
-    /// The first request since the tab's language last changed: results
-    /// of earlier requests are another language's.
-    since: u64,
 }
 
 /// What to do once a tab's unsaved changes are resolved.
@@ -6630,6 +6627,9 @@ impl Shell {
                 t.editor.clear_syntax_folds();
             }
             self.spans.remove(&id);
+            // Asked again from scratch if the tab gains a language at
+            // this revision (saved as `.txt`, then as `.rs`).
+            self.requested.remove(&id);
             return false;
         };
         let asked = self.requested.get(&id).copied();
@@ -6637,18 +6637,12 @@ impl Shell {
             Some(a) if a.revision == rev => a.seq,
             _ => {
                 let rope = self.ws.tabs()[i].editor.document().rope().clone();
-                let seq = self.syntax.submit(id, rev, lang, rope);
-                // The first request since the tab's language changed (or
-                // since it opened) starts a new run of usable results.
-                let since = asked.map_or(seq, |a| a.since);
-                self.requested.insert(
-                    id,
-                    SyntaxAsk {
-                        revision: rev,
-                        seq,
-                        since,
-                    },
-                );
+                // Only text above `MAX_BYTES` is refused, and that stays
+                // plain above.
+                let Some(seq) = self.syntax.submit(id, rev, lang, rope) else {
+                    return false;
+                };
+                self.requested.insert(id, SyntaxAsk { revision: rev, seq });
                 seq
             }
         };
@@ -6657,13 +6651,14 @@ impl Shell {
         !self.spans.get(&id).is_some_and(|(s, _)| *s == latest)
     }
 
-    /// Use a finished highlight unless it belongs to a request made
-    /// before the tab's language last changed (#509): the spans and folds
-    /// of an older revision serve until the latest arrive, but another
-    /// language's never do.
+    /// Use a finished highlight while its tab has a request out. A tab
+    /// highlighted again ([`Self::highlight_again`]) has none until the
+    /// next frame sends one, and that frame reads the finished results
+    /// first: those queued for the old language are dropped (#509). The
+    /// worker sends results in the order it makes them, so any later one
+    /// is soon replaced by the latest request's.
     fn take_highlight(&mut self, h: Highlighted) {
-        let usable = self.requested.get(&h.tab).is_some_and(|a| h.seq >= a.since);
-        if !usable {
+        if !self.requested.contains_key(&h.tab) {
             return;
         }
         if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
@@ -6675,9 +6670,9 @@ impl Shell {
     /// Highlight tab `id` again on the next frame although its text is the
     /// same: its language, or the language's rules, changed. The old spans
     /// and syntax folds stay until the new ones arrive (no plain frame, no
-    /// folds jumping open); results still on their way for the old
-    /// language are dropped, and the frames keep coming until the new
-    /// result is in.
+    /// folds jumping open); results already queued for the old language
+    /// are dropped, and the frames keep coming until the new result is
+    /// in.
     fn highlight_again(&mut self, id: TabId) {
         self.requested.remove(&id);
     }

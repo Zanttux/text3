@@ -1,5 +1,5 @@
 //! Highlight results belong to the request made last (#509): a result
-//! still on its way for the tab's old language is dropped, a tab
+//! queued for the tab's old language when it changes is dropped, a tab
 //! highlighted again at the same revision keeps the frames coming until
 //! the new result is in, and the window idles once it is.
 
@@ -71,7 +71,7 @@ fn assert_idle(shell: &mut Shell, ctx: &egui::Context, id: TabId) {
 /// The spans of `text` in `lang`, highlighted on their own.
 fn reference(lang: impl Into<text3_language::Language>, text: &str) -> Vec<CharSpan> {
     let mut worker = SyntaxWorker::start();
-    let seq = worker.submit(1, Revision(1), lang, text.into());
+    let seq = worker.submit(1, Revision(1), lang, text.into()).unwrap();
     let mut got = None;
     until("the reference", || {
         got = worker.poll().into_iter().rfind(|h| h.seq == seq);
@@ -141,6 +141,35 @@ fn an_old_language_result_after_a_language_change_is_dropped() {
     assert_ne!(python, reference(Lang::Rust, &text));
     assert_eq!(spans(&shell, id), python);
     assert_idle(&mut shell, &ctx, id);
+}
+
+/// A tab that loses its language (saved as `.txt`) and gains one again
+/// (saved as `.rs`) at the same revision is highlighted again and the
+/// window idles, instead of waiting forever for a request never made.
+#[test]
+fn a_tab_that_loses_and_regains_its_language_is_highlighted_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("a.rs");
+    std::fs::write(&file, CODE).unwrap();
+    let ctx = egui::Context::default();
+    let mut shell = shell(None);
+    shell.open(&file);
+    let id = shell.ws.active().id;
+    frames_until_idle(&mut shell, &ctx);
+    let rust = reference(Lang::Rust, CODE);
+    assert_eq!(spans(&shell, id), rust);
+    assert_idle(&mut shell, &ctx, id);
+
+    let rev = shell.editor().document().revision();
+    for (name, want) in [("a.txt", Vec::new()), ("b.rs", rust)] {
+        let path = dir.path().join(name);
+        let outcome = shell.editor_mut().save_as(&path);
+        assert!(matches!(outcome, SaveOutcome::Saved), "{name}");
+        frames_until_idle(&mut shell, &ctx);
+        assert_eq!(spans(&shell, id), want, "{name}");
+        assert_idle(&mut shell, &ctx, id);
+    }
+    assert_eq!(shell.editor().document().revision(), rev, "no edit");
 }
 
 /// Saving a `.language` file reads it again; the tabs in that language
