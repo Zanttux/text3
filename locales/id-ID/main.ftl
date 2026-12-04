@@ -772,3 +772,13 @@ theme-error-size = { $file } lebih besar dari { $max } KB
 theme-error-encoding = { $file } bukan teks UTF-8
 theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
+
+file-print = Cetak…
+print-line-numbers = Nomor baris
+print-syntax-colors = Warna sintaksis
+print-header-footer = Header dan footer
+print-page-of = Halaman { $page } dari { $pages }
+print-preparing = Menyiapkan { $name } untuk dicetak…
+print-failed = { $name } tidak dicetak. Teks Anda tidak berubah.
+goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
+macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.
