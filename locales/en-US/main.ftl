@@ -840,12 +840,20 @@ print-line-numbers = Line numbers
 print-syntax-colors = Syntax colors
 # Check box in the print dialog: print the file name and date at the top of each page and the page number at the bottom.
 print-header-footer = Header and footer
+# Windows print dialog: name of the choice between printing all the text and only the selected text (shown only when there is a selection). Sentence case, no colon.
+print-range = Text to print
+# Windows print dialog: item of “Text to print” that prints the whole document.
+print-range-all = All text
+# Windows print dialog: item of “Text to print” that prints only the selected text; its lines keep their line numbers.
+print-range-selection = Selection
 # Footer on each printed page, e.g. “Page 2 of 5”.
 print-page-of = Page { $page } of { $pages }
 # Status bar while a long document is split into pages. $name is a file name.
 print-preparing = Preparing { $name } for printing…
 # Status bar error when printing could not start. $name is a file name. Says what is kept.
 print-failed = { $name } was not printed. Your text is unchanged.
+# Status bar after Quit while a printed job is still being sent to the printer. $name is a file name. Quit again quits at once (unsaved text is kept as on any quit).
+print-quit-waiting = Text³ quits when { $name } has gone to the printer. Quit again to quit now.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.
