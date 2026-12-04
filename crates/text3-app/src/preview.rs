@@ -403,6 +403,25 @@ impl Layout {
     }
 }
 
+/// Block `a` of `old` in `new` (both lists of block hashes), when the edit
+/// between them left it alone: before the first block that differs, or
+/// after the last one (shifted by the number of blocks added or removed).
+fn same_block(old: &[u64], new: &[u64], a: usize) -> Option<usize> {
+    let before = old.iter().zip(new).take_while(|(o, n)| o == n).count();
+    if a < before {
+        return Some(a);
+    }
+    // (The suffix may overlap the prefix where equal blocks repeat: block
+    // `a` is then equal to the one it maps to all the same.)
+    let after = old
+        .iter()
+        .rev()
+        .zip(new.iter().rev())
+        .take_while(|(o, n)| o == n)
+        .count();
+    (a < old.len() && a >= old.len() - after).then(|| a + new.len() - old.len())
+}
+
 fn block_hash(b: &Block) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::hash::DefaultHasher::new();
@@ -718,24 +737,37 @@ pub fn show(
     // heights above it change (a new width, measuring in the background).
     let same = std::sync::Weak::ptr_eq(&layout.blocks, &Arc::downgrade(blocks))
         && layout.tops.len() == n + 1;
-    if !same {
-        layout.carry = 0.0;
-    }
-    let carry = layout.carry;
+    // The blocks last drawn, if they were laid out (a new model's are not
+    // the same blocks, but most of them are equal).
+    let drawn_n = layout.tops.len().saturating_sub(1);
+    // `tops` is only ever made for the digest's blocks.
+    debug_assert!(drawn_n == 0 || layout.digest.hashes.len() == drawn_n);
+    let had = drawn_n > 0 && layout.digest.hashes.len() == drawn_n;
+    let carry = if same || had { layout.carry } else { 0.0 };
     // Where the end was drawn.
     let total_before = layout.tops.last().copied().unwrap_or(0.0) - carry;
     // The kept block is the first that starts in view (else the last one
     // starting above it), so the block above it may grow upwards; with
-    // where it was drawn.
+    // where it was drawn. After an edit, the same block of the new model
+    // (an edit above the view changes heights there, not what the view
+    // shows), unless the edit changed that block.
     let pin = layout.pin.take().filter(|&e| e < n);
-    let kept = (same && n > 0).then(|| {
+    let kept = if same && n > 0 {
         let a = pin.unwrap_or_else(|| {
             layout.tops[..n]
                 .partition_point(|&top| top - carry < viewport.min.y)
                 .min(n - 1)
         });
-        (a, layout.tops[a] - carry)
-    });
+        Some((a, layout.tops[a] - carry))
+    } else if had && n > 0 {
+        let a = layout.tops[..drawn_n]
+            .partition_point(|&top| top - carry < viewport.min.y)
+            .min(drawn_n - 1);
+        same_block(&layout.digest.hashes, &digest.hashes, a).map(|b| (b, layout.tops[a] - carry))
+    } else {
+        None
+    };
+    layout.carry = carry;
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
     let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
@@ -4753,6 +4785,33 @@ mod tests {
         }
         assert_eq!(seen, 26);
     }
+
+    /// A block an edit left alone is found in the new model; an edited
+    /// one is not (#387).
+    #[test]
+    fn same_block_across_an_edit() {
+        use super::same_block;
+        let old = [1, 2, 3, 4, 5];
+        // Block 1 edited: blocks before stay, blocks after stay.
+        let edited = [1, 9, 3, 4, 5];
+        assert_eq!(same_block(&old, &edited, 0), Some(0));
+        assert_eq!(same_block(&old, &edited, 1), None);
+        assert_eq!(same_block(&old, &edited, 3), Some(3));
+        // Two blocks inserted above, one removed.
+        let grown = [1, 7, 8, 2, 3, 4, 5];
+        assert_eq!(same_block(&old, &grown, 3), Some(5));
+        assert_eq!(same_block(&old, &grown, 0), Some(0));
+        let shrunk = [1, 3, 4, 5];
+        assert_eq!(same_block(&old, &shrunk, 4), Some(3));
+        assert_eq!(same_block(&old, &shrunk, 1), None);
+        // Unchanged, emptied, and equal neighbours.
+        assert_eq!(same_block(&old, &old, 4), Some(4));
+        assert_eq!(same_block(&old, &[], 2), None);
+        assert_eq!(same_block(&[6, 6, 6], &[6, 6, 6, 6], 2), Some(2));
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 6], 3), Some(2));
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 7], 3), None);
+    }
+
     #[test]
     fn heading_slugs() {
         assert_eq!(super::slug("Getting Started!"), "getting-started");

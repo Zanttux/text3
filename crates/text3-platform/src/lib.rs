@@ -19,9 +19,12 @@
 //! - Windows: [`keep_title_bar_theme`] keeps the native title bar dark or
 //!   light as Text³ draws itself, also after system setting changes
 //!   (#341); [`repaint_caption`] repaints its caption buttons once the
-//!   window is shown; [`debug_title_bar`] reports its state to a file.
+//!   window is shown; [`debug_title_bar`] reports its state to a file;
+//!   [`on_end_session`] runs work when the Windows session ends (#603).
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
+//! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
+//!   drawable while another app is active or the window is hidden (#326).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
@@ -35,6 +38,9 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod drawables;
+pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 mod thread_cpu;
@@ -42,7 +48,7 @@ mod thread_cpu;
 mod title_bar;
 pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
-pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+pub use title_bar::{debug_title_bar, keep_title_bar_theme, on_end_session, repaint_caption};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod window_icon;
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -88,6 +94,11 @@ pub fn repaint_caption(_hwnd: isize, _now: std::time::Instant) -> CaptionRepaint
 /// 32-bit Windows (not shipped): no title bar report.
 #[cfg(all(windows, not(target_pointer_width = "64")))]
 pub fn debug_title_bar(_path: PathBuf, _note: &str) {}
+
+/// 32-bit Windows (not shipped): the window procedure is not wrapped, so
+/// the end of the session is left to the periodic checkpoints.
+#[cfg(all(windows, not(target_pointer_width = "64")))]
+pub fn on_end_session(_work: impl FnMut(bool, &dyn Fn(&str)) + 'static) {}
 
 static OPENED: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
@@ -436,6 +447,105 @@ pub fn high_contrast_is_light() -> Option<bool> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// macOS: call on every frame the window draws. Once no further call has
+/// come for `idle` and another app is active (or the window is minimized or
+/// covered), the drawable that waits in the window's Metal layer for the
+/// next frame is freed; the one on screen stays, so nothing visible changes
+/// (#326). The window's next frame (when it is shown or focused again)
+/// makes a new one. Saves width × height × 4 bytes of the window's content
+/// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
+/// 2× display. `setup` is called once, on the first frame, and gives the
+/// window's content NSView as an address (only compared with the windows'
+/// views, never used; 0 when unknown, then every window of the app counts)
+/// and the function that asks the app for one more frame. That frame is
+/// asked for once, a second after the window is back in use, so the window
+/// server lets go of the drawable that was on screen before. Does nothing
+/// off the main thread or on other systems.
+pub fn trim_drawables_when_idle(
+    idle: std::time::Duration,
+    setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
+) {
+    #[cfg(target_os = "macos")]
+    drawables::frame_drawn(idle, setup);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (idle, setup);
+}
+
+/// Hide Text³'s main window at once, before an exit that may wait for
+/// writes (#604): no frozen, "Not Responding" or beachballing window stays
+/// on screen while the process finishes. `window` is the window's handle
+/// as the window library gives it: the HWND on Windows, the content
+/// NSView's address on macOS (only compared with the app's windows, never
+/// dereferenced). Does nothing for 0, elsewhere (Linux: unmapping needs
+/// a frame) or off the main thread.
+pub fn hide_window(window: usize) {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
+    #[cfg(any(windows, target_os = "macos"))]
+    if window == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, SW_HIDE, ShowWindow,
+        };
+        let hwnd = window as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: both only take a window handle (a stale one makes them
+        // fail, never touch memory) and write the owner's process id into
+        // `pid`. A handle reused by another process's window is left
+        // alone.
+        #[allow(unsafe_code)]
+        unsafe {
+            let mut pid = 0u32;
+            if GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == GetCurrentProcessId() {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    hide_macos_window(window);
+}
+
+#[cfg(target_os = "macos")]
+fn hide_macos_window(content_view: usize) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSArray;
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(app_cls) = AnyClass::get(c"NSApplication") else {
+        return;
+    };
+    // SAFETY: `+[NSApplication sharedApplication]` returns the app object
+    // and `windows` its NSArray of NSWindow, on the main thread (checked).
+    #[allow(unsafe_code)]
+    let windows: Option<Retained<NSArray<AnyObject>>> = unsafe {
+        let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
+        match app {
+            Some(app) => msg_send![&*app, windows],
+            None => return,
+        }
+    };
+    for window in windows.iter().flat_map(|w| w.iter()) {
+        // SAFETY: `contentView` is an NSView (or nil) on the main thread.
+        #[allow(unsafe_code)]
+        let view: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, contentView] };
+        if view.is_some_and(|v| std::ptr::from_ref::<AnyObject>(&v) as usize == content_view) {
+            // SAFETY: `orderOut:` takes a sender (nil) and hides the
+            // window, on the main thread.
+            #[allow(unsafe_code)]
+            unsafe {
+                let nil: Option<&AnyObject> = None;
+                let _: () = msg_send![&*window, orderOut: nil];
+            }
+        }
+    }
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock
@@ -947,6 +1057,23 @@ mod launch_services {
             )))
         }
     }
+}
+
+/// Whether the menu command being handled now was chosen with its
+/// keyboard shortcut rather than clicked (macOS: the event AppKit is
+/// handling is a key press). False elsewhere and outside AppKit.
+pub fn menu_chosen_by_key() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return false;
+        };
+        objc2_app_kit::NSApplication::sharedApplication(mtm)
+            .currentEvent()
+            .is_some_and(|e| e.r#type() == objc2_app_kit::NSEventType::KeyDown)
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 #[cfg(target_os = "macos")]
