@@ -35,7 +35,10 @@ which Xcode uses too:
 `open -n /Applications/Text³.app --args -AppleLanguages "(fi)"`. It
 takes precedence over `TEXT3_LOCALE` and the setting for that run and
 changes neither. Other Cocoa options of this form (`-AppleLocale fi_FI`,
-`-NSDocumentRevisionsDebugMode YES`) are left to macOS.
+`-NSDocumentRevisionsDebugMode YES`) are left to macOS. The language
+applies when Text³ starts its window: `--help` and messages about an
+unknown option use the usual order (`TEXT3_LOCALE`, the setting, the
+system).
 
 ## Syntax highlighting
 

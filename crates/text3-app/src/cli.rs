@@ -44,14 +44,17 @@ pub fn parse(args: impl IntoIterator<Item = OsString>) -> Parsed {
     parse_for(args, cfg!(target_os = "macos"))
 }
 
-/// A Cocoa user-default key as an argument: `-` and a capitalised name
-/// (`-AppleLanguages`, `-NSDocumentRevisionsDebugMode`).
+/// A Cocoa user-default key as an argument: `-` and a name in Apple's
+/// or Cocoa's namespace (`-AppleLanguages`, `-NSDocumentRevisionsDebugMode`).
 fn cocoa_key(s: &str) -> Option<&str> {
     let key = s.strip_prefix('-')?;
-    let mut chars = key.chars();
-    (chars.next()?.is_ascii_uppercase()
-        && key.len() > 1
-        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.'))
+    let name = key
+        .strip_prefix("Apple")
+        .or_else(|| key.strip_prefix("NS"))?;
+    (name.starts_with(|c: char| c.is_ascii_uppercase())
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.'))
     .then_some(key)
 }
 
@@ -91,7 +94,7 @@ pub fn requested_languages(
 /// [`parse`], with Cocoa's arguments passed over when `cocoa` is set.
 fn parse_for(args: impl IntoIterator<Item = OsString>, cocoa: bool) -> Parsed {
     let mut cli = Cli::default();
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     let mut options = true;
     while let Some(a) = args.next() {
         if options && let Some(s) = a.to_str() {
@@ -116,11 +119,13 @@ fn parse_for(args: impl IntoIterator<Item = OsString>, cocoa: bool) -> Parsed {
                     continue;
                 }
                 s if cocoa && s.starts_with("-psn_") => continue,
-                s if cocoa && let Some(key) = cocoa_key(s) => {
-                    let Some(value) = args.next() else {
+                s if cocoa && cocoa_key(s).is_some() => {
+                    // The value is the next argument, never an option.
+                    let Some(value) = args.next_if(|v| !v.to_string_lossy().starts_with('-'))
+                    else {
                         return Parsed::Unknown(s.to_owned());
                     };
-                    if key == "AppleLanguages" {
+                    if cocoa_key(s) == Some("AppleLanguages") {
                         cli.languages = apple_languages(&value.to_string_lossy());
                     }
                     continue;
@@ -233,6 +238,23 @@ mod tests {
             cocoa(&["-nope", "x"], true),
             Parsed::Unknown("-nope".into())
         );
+        // Only Apple's and Cocoa's keys, and never an option as a value.
+        assert_eq!(
+            cocoa(&["-Readme", "notes.txt"], true),
+            Parsed::Unknown("-Readme".into())
+        );
+        assert_eq!(
+            cocoa(&["-Apple", "x"], true),
+            Parsed::Unknown("-Apple".into())
+        );
+        assert_eq!(
+            cocoa(&["-NSFoo", "-NSBar", "YES"], true),
+            Parsed::Unknown("-NSFoo".into())
+        );
+        assert_eq!(
+            cocoa(&["-AppleLanguages", "-h"], true),
+            Parsed::Unknown("-AppleLanguages".into())
+        );
         assert_eq!(
             cocoa(&["--AppleLanguages", "(fi)"], true),
             Parsed::Unknown("--AppleLanguages".into())
@@ -267,6 +289,9 @@ mod tests {
             text3_i18n::Localizer::new(&refs).unwrap().locale()
         };
         assert_eq!(locale(ask(Some(&cli))), "fi-FI");
+        // It beats TEXT3_LOCALE too.
+        let with_env = requested_languages(Some(&cli), Some("de-DE".into()), None, []);
+        assert_eq!(locale(with_env), "fi-FI");
         assert_eq!(locale(ask(Some(&Cli::default()))), "de-DE");
         assert_eq!(locale(ask(None)), "de-DE");
     }
