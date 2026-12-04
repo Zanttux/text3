@@ -342,6 +342,13 @@ impl Editor {
         &self.doc
     }
 
+    /// Take no edits, undo or redo until set back
+    /// ([`Document::set_read_only`]); moving the caret, selecting and
+    /// copying still work.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.doc.set_read_only(read_only);
+    }
+
     pub fn selections(&self) -> &Selections {
         &self.sels
     }
@@ -870,6 +877,9 @@ impl Editor {
 
     /// Replace every match in one undoable step; returns how many.
     pub fn replace_all(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> usize {
+        if self.doc.is_read_only() {
+            return 0;
+        }
         let (tx, n) = matcher.replace_all(self.doc.rope(), with);
         self.apply_replacement(&tx);
         n
@@ -890,7 +900,7 @@ impl Editor {
     /// whether a replacement happened.
     pub fn replace_selected(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> bool {
         let range = self.sels.primary().range();
-        if range.is_empty() {
+        if range.is_empty() || self.doc.is_read_only() {
             return false;
         }
         match matcher.replacement_for(self.doc.rope(), range.clone(), with) {
@@ -931,7 +941,11 @@ impl Editor {
             self.folds = folds;
             self.unfold_around_caret();
         } else {
-            debug_assert!(false, "command produced an invalid transaction");
+            // Refused while read-only (quitting, #604); anything else is a bug.
+            debug_assert!(
+                self.doc.is_read_only(),
+                "command produced an invalid transaction"
+            );
         }
     }
 
