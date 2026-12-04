@@ -24,7 +24,12 @@
 //! without syntax errors; inside error nodes Tree-sitter's changed ranges
 //! can miss a change). The trees themselves can differ from a fresh parse
 //! in broken or ambiguous code, so [`Syntax::is_fresh`] tells callers when
-//! to analyse again from scratch to get the canonical result.
+//! to analyse again from scratch to get the canonical result. Without
+//! syntax errors they differ only where Tree-sitter's own incremental
+//! parse does (#594: which node a JavaScript line comment after a
+//! declaration without a semicolon belongs to, Markdown emphasis lost
+//! after an edit); the tests reproduce each with Tree-sitter alone and
+//! fail on any other difference.
 
 use std::ops::{ControlFlow, Range};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,10 +38,6 @@ use tree_sitter::{InputEdit, ParseOptions, Parser, Point, Range as TsRange, Tree
 
 use crate::layers::{self, Ctx, Layer, whole_lines};
 use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
-
-/// When the region to highlight again exceeds this share of the document
-/// (1/n), the whole document is highlighted instead.
-const FULL_FRACTION: usize = 2;
 
 /// Syntax state of one document: its text, language layers, highlight
 /// spans and folds. Pass it back to [`Highlighter::analyze`] with the next
@@ -112,6 +113,25 @@ impl Syntax {
     /// without `prev` (the syntax worker does when typing pauses).
     pub fn is_fresh(&self) -> bool {
         !self.incremental
+    }
+
+    /// Free the syntax trees, keeping the text, spans and folds: the next
+    /// analysis given this one parses from scratch. For a caller that is
+    /// about to analyse the same text from scratch anyway and need not
+    /// hold two sets of trees at once (#577).
+    pub fn drop_trees(&mut self) {
+        self.top = None;
+    }
+
+    /// Whether [`Self::drop_trees`] took the trees: the next analysis
+    /// given this one parses from scratch. False for languages coloured
+    /// by a lexer, which have no trees and are always lexed whole.
+    pub fn trees_dropped(&self) -> bool {
+        let lexed = match &self.lang {
+            Language::Builtin(l) => l.lexer().is_some(),
+            Language::User(_) => true,
+        };
+        self.top.is_none() && !lexed
     }
 }
 
@@ -199,7 +219,7 @@ pub(crate) fn parse(
     }
     let mut cancelled = false;
     let mut progress = |_: &tree_sitter::ParseState| {
-        if cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0) {
+        if cancel.is_some_and(|c| c.load(Ordering::Acquire) != 0) {
             cancelled = true;
             ControlFlow::Break(())
         } else {
@@ -285,8 +305,19 @@ impl Highlighter {
             spots: Vec::new(),
         };
         let mut top = ctx.build_top(lang)?;
-        let (spans, _) =
-            layers::highlight(&mut top, &mut self.cursor, source, 0..source.len(), cancel)?;
+        let (mut spans, _) = layers::highlight(
+            &mut top,
+            &mut self.parser,
+            &mut self.cursor,
+            source,
+            0..source.len(),
+            cancel,
+        )?;
+        // Kept until the next edit: without the spare room of growing
+        // (5 MiB of spans and 11 MiB of layer lists at 2 MiB of Markdown,
+        // #570). Edits splice into an exact-size list.
+        layers::shrink(&mut top);
+        spans.shrink_to_fit();
         Ok((top, spans))
     }
 
@@ -349,7 +380,11 @@ impl Highlighter {
         let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
         else {
             let (top, spans) = self.analyze_fresh(builtin, source, cancel)?;
-            let folds = folds::collect(builtin, top.tree.root_node(), source);
+            let mut folds = top
+                .tree
+                .as_ref()
+                .map_or_else(Vec::new, |t| folds::collect(builtin, t.root_node(), source));
+            folds.shrink_to_fit();
             return Ok(Syntax {
                 lang,
                 rehighlighted: 0..text.len(),
@@ -369,7 +404,10 @@ impl Highlighter {
         };
         ctx.update_top(&mut top, &edit)?;
         let spots = std::mem::take(&mut ctx.spots);
-        let folds = folds::collect(builtin, top.tree.root_node(), source);
+        let folds = top
+            .tree
+            .as_ref()
+            .map_or_else(Vec::new, |t| folds::collect(builtin, t.root_node(), source));
         let mut region = edit.start_byte..edit.new_end_byte;
         for s in spots {
             region.start = region.start.min(s.start);
@@ -377,14 +415,30 @@ impl Highlighter {
         }
         let mut region = whole_lines(source, region);
         let full = 0..source.len();
+        // Only the region is highlighted again, however large: outside it,
+        // small injected layers have no trees (`layers::DROP_TREE_MAX`), and
+        // highlighting the whole document would parse them all again (a
+        // paste of half of 2 MiB of Markdown took 26 % longer, #576).
         let (spans, rehighlighted) = loop {
-            if region.len() * FULL_FRACTION >= source.len() {
-                let (spans, _) =
-                    layers::highlight(&mut top, &mut self.cursor, source, full.clone(), cancel)?;
+            if region.start == 0 && region.end >= source.len() {
+                let (spans, _) = layers::highlight(
+                    &mut top,
+                    &mut self.parser,
+                    &mut self.cursor,
+                    source,
+                    full.clone(),
+                    cancel,
+                )?;
                 break (spans, full);
             }
-            let (fresh, extent) =
-                layers::highlight(&mut top, &mut self.cursor, source, region.clone(), cancel)?;
+            let (fresh, extent) = layers::highlight(
+                &mut top,
+                &mut self.parser,
+                &mut self.cursor,
+                source,
+                region.clone(),
+                cancel,
+            )?;
             // A highlighted node reaching outside the region may have
             // changed outside it too: widen and repeat.
             if extent.start < region.start || extent.end > region.end {
@@ -411,6 +465,7 @@ impl Highlighter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::layers::Grammar;
     use tree_sitter::QueryCursor;
 
     /// Deterministic pseudo-random numbers (xorshift).
@@ -626,6 +681,7 @@ mod tests {
         let source = syn.text.as_bytes();
         layers::highlight(
             &mut top,
+            &mut tree_sitter::Parser::new(),
             &mut QueryCursor::new(),
             source,
             0..source.len(),
@@ -635,10 +691,163 @@ mod tests {
         .0
     }
 
+    /// A tree-sitter quirk an incremental parse is known to show (#594):
+    /// valid trees that differ from a fresh parse in a way our edit
+    /// bookkeeping cannot cause. Each is reproduced with Tree-sitter alone
+    /// in `known_quirks_come_from_tree_sitter_itself`.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Quirk {
+        /// JavaScript: a `//` comment right after a declaration without a
+        /// semicolon, anywhere in the file, belongs to the declaration in
+        /// a fresh parse and to the enclosing block after an edit before
+        /// it (automatic semicolon insertion in the external scanner).
+        /// The same comments, under another parent; highlights and folds
+        /// are the same.
+        JsCommentPlacement,
+        /// Markdown inline: emphasis a fresh parse finds is lost after an
+        /// edit after it (the inline scanner's delimiter state); the rest
+        /// of the tree is the same. One inline layer at a time.
+        MdEmphasis,
+    }
+
+    /// How many nodes of kind `kind` the s-expression has.
+    fn count_nodes(sexp: &str, kind: &str) -> usize {
+        sexp_without(sexp, &[], &[])
+            .iter()
+            .filter(|t| t.strip_prefix('(') == Some(kind))
+            .count()
+    }
+
+    /// The s-expression's tokens, without the nodes named in `drop` and
+    /// without the nodes named in `unwrap` (their children kept).
+    fn sexp_without(sexp: &str, drop: &[&str], unwrap: &[&str]) -> Vec<String> {
+        let spaced = sexp.replace('(', " ( ").replace(')', " ) ");
+        let mut tokens = spaced.split_whitespace().peekable();
+        let mut out = Vec::new();
+        // For each open node: whether its closing parenthesis is kept.
+        let mut open: Vec<bool> = Vec::new();
+        while let Some(t) = tokens.next() {
+            match t {
+                "(" => {
+                    let name = tokens.next().unwrap_or_default();
+                    if drop.contains(&name) {
+                        let mut depth = 1;
+                        for t in tokens.by_ref() {
+                            match t {
+                                "(" => depth += 1,
+                                ")" => depth -= 1,
+                                _ => {}
+                            }
+                            if depth == 0 {
+                                break;
+                            }
+                        }
+                    } else if unwrap.contains(&name) {
+                        open.push(false);
+                    } else {
+                        open.push(true);
+                        out.push(format!("({name}"));
+                    }
+                }
+                ")" => {
+                    if open.pop().unwrap_or(true) {
+                        out.push(")".into());
+                    }
+                }
+                t => out.push(t.to_owned()),
+            }
+        }
+        out
+    }
+
+    /// The known quirk explaining why the incremental layers `inc` differ
+    /// from the fresh ones, or `None` when it is something new. Layers are
+    /// compared by grammar, ranges and `to_sexp`, which has node kinds and
+    /// fields but no positions (the layer ranges carry those).
+    fn known_quirk(
+        inc: &[(Grammar, Vec<Range<usize>>, String)],
+        fresh: &[(Grammar, Vec<Range<usize>>, String)],
+    ) -> Option<Quirk> {
+        if inc.len() != fresh.len() {
+            return None;
+        }
+        let mut quirk = None;
+        let mut inline_layers = 0;
+        for (a, b) in inc.iter().zip(fresh) {
+            if a == b {
+                continue;
+            }
+            if a.0 != b.0 || a.1 != b.1 {
+                return None;
+            }
+            let this = match a.0 {
+                Grammar::Lang(Lang::JavaScript)
+                    if count_nodes(&a.2, "comment") == count_nodes(&b.2, "comment")
+                        && sexp_without(&a.2, &["comment"], &[])
+                            == sexp_without(&b.2, &["comment"], &[]) =>
+                {
+                    Quirk::JsCommentPlacement
+                }
+                Grammar::MdInline => {
+                    let unwrap = ["emphasis", "strong_emphasis"];
+                    let drop = ["emphasis_delimiter"];
+                    let emphasis =
+                        |t: &str| count_nodes(t, "emphasis") + count_nodes(t, "strong_emphasis");
+                    inline_layers += 1;
+                    if inline_layers > 1
+                        || emphasis(&a.2) >= emphasis(&b.2)
+                        || count_nodes(&a.2, "emphasis_delimiter")
+                            >= count_nodes(&b.2, "emphasis_delimiter")
+                        || sexp_without(&a.2, &drop, &unwrap) != sexp_without(&b.2, &drop, &unwrap)
+                    {
+                        return None;
+                    }
+                    Quirk::MdEmphasis
+                }
+                _ => return None,
+            };
+            if quirk.is_some_and(|q| q != this) {
+                return None;
+            }
+            quirk = Some(this);
+        }
+        quirk
+    }
+
+    /// Where `inc` and `fresh` first differ, for a failure message: the
+    /// layer counts, the index and grammar of the layer, and both trees.
+    fn layer_difference(
+        inc: &[(Grammar, Vec<Range<usize>>, String)],
+        fresh: &[(Grammar, Vec<Range<usize>>, String)],
+    ) -> String {
+        let i = inc
+            .iter()
+            .zip(fresh)
+            .position(|(a, b)| a != b)
+            .unwrap_or(inc.len().min(fresh.len()));
+        let show = |l: Option<&(Grammar, Vec<Range<usize>>, String)>| {
+            l.map(|l| trim(&format!("{:?} {:?} {}", l.0, l.1, l.2)).to_owned())
+        };
+        format!(
+            "{} layers incremental, {} fresh; layer {i} differs:\nincremental {:?}\nfresh       {:?}",
+            inc.len(),
+            fresh.len(),
+            show(inc.get(i)),
+            show(fresh.get(i))
+        )
+    }
+
+    /// Up to 60 bytes of `text` on each side of byte `at`.
+    fn excerpt(text: &str, at: usize) -> &str {
+        let start = char_boundary(text, at.saturating_sub(60));
+        &text[start..char_boundary(text, at + 60)]
+    }
+
     /// Counts per language from [`check_random_edits`].
     #[derive(Debug, Default)]
     struct Counts {
         partial: usize,
+        /// Trees unlike a fresh parse, all from a known [`Quirk`].
         diverged: usize,
         checked: usize,
     }
@@ -673,9 +882,10 @@ mod tests {
                         text.clone_from(&good);
                     }
                     mutate(&mut rng, lang, &mut text);
+                    let edited = diff(syn.text(), &text).map_or(0, |d| d.0);
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
-                    let errors = syn.top.as_ref().unwrap().has_error();
+                    let errors = syn.top.as_ref().unwrap().has_error(text.as_bytes());
                     if !errors {
                         let full = full_highlight(&syn);
                         assert!(
@@ -691,8 +901,8 @@ mod tests {
                         if rng.below(2) == 0 {
                             syn = new;
                         }
-                    } else if new.top.as_ref().unwrap().fingerprint()
-                        == syn.top.as_ref().unwrap().fingerprint()
+                    } else if new.top.as_ref().unwrap().fingerprint(text.as_bytes())
+                        == syn.top.as_ref().unwrap().fingerprint(text.as_bytes())
                     {
                         let reference = fresh.reference(lang, text.as_bytes());
                         assert!(
@@ -711,6 +921,27 @@ mod tests {
                             counts.partial += 1;
                         }
                     } else {
+                        let inc = syn.top.as_ref().unwrap().fingerprint(text.as_bytes());
+                        let fresh = new.top.as_ref().unwrap().fingerprint(text.as_bytes());
+                        match known_quirk(&inc, &fresh) {
+                            None => panic!(
+                                "{at}: the incremental tree is unlike a fresh parse in a new \
+                                 way (#594). Minimise the edit; fix the edit or range \
+                                 bookkeeping, or, when Tree-sitter alone does the same, \
+                                 add a Quirk with that reproduction.\n{}\nnear the edit: {:?}",
+                                layer_difference(&inc, &fresh),
+                                excerpt(&text, edited)
+                            ),
+                            Some(Quirk::JsCommentPlacement) => {
+                                assert!(
+                                    syn.spans() == new.spans(),
+                                    "{at}: spans differ from fresh\n{}",
+                                    first_difference(syn.spans(), new.spans(), &text)
+                                );
+                                assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                            }
+                            Some(Quirk::MdEmphasis) => {}
+                        }
                         counts.diverged += 1;
                         if rng.below(2) == 0 {
                             syn = new;
@@ -726,6 +957,197 @@ mod tests {
         out
     }
 
+    /// A layer keeps or drops its tree as edits take it across
+    /// `DROP_TREE_MAX` or give it injections of its own or take them away;
+    /// spans, folds and layers stay those of a fresh analysis (#576).
+    #[test]
+    fn injected_layers_keep_or_drop_trees_as_they_change() {
+        use crate::layers::Grammar;
+        let mut h = Highlighter::new();
+        let mut fresh = Highlighter::new();
+        // The first analyses (`h` and `fresh` are the edit's).
+        let mut first = Highlighter::new();
+        // Whether the injected layers of `g` have trees, in order.
+        let trees = |syn: &Syntax, g: Grammar| -> Vec<bool> {
+            syn.top
+                .as_ref()
+                .unwrap()
+                .injected_trees()
+                .into_iter()
+                .filter(|(x, _)| *x == g)
+                .map(|(_, t)| t)
+                .collect()
+        };
+        let mut step = |lang: Lang, syn: &mut Syntax, text: &mut String, from: &str, to: &str| {
+            let at = text.find(from).unwrap();
+            text.replace_range(at..at + from.len(), to);
+            *syn = h.analyze(lang, text.clone(), Some(syn), None).unwrap();
+            let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+            assert!(
+                syn.spans() == new.spans(),
+                "{to:.40?}: spans differ from fresh\n{}",
+                first_difference(syn.spans(), new.spans(), text)
+            );
+            assert_eq!(syn.folds(), new.folds(), "{to:.40?}: folds");
+            assert_eq!(
+                syn.top.as_ref().unwrap().fingerprint(text.as_bytes()),
+                new.top.as_ref().unwrap().fingerprint(text.as_bytes()),
+                "{to:.40?}: layers"
+            );
+        };
+        let rust = Grammar::Lang(Lang::Rust);
+        let inline = Grammar::MdInline;
+        let html = Grammar::Lang(Lang::Html);
+        let js = Grammar::Lang(Lang::JavaScript);
+
+        // Markdown: a fenced block growing across 4 KiB and back.
+        let md = Lang::Markdown;
+        let mut text = String::from("Intro *text* here.\n\n```rust\nfn f() {}\n```\n\nTail `x`.\n");
+        let mut syn = first.analyze(md, text.clone(), None, None).unwrap();
+        assert_eq!(trees(&syn, rust), vec![false]);
+        let long = format!("fn f() {{}}\n{}", "let x = 1;\n".repeat(400));
+        step(md, &mut syn, &mut text, "fn f() {}\n", &long);
+        assert_eq!(
+            trees(&syn, rust),
+            vec![true],
+            "4.4 KiB of code keeps its tree"
+        );
+        step(md, &mut syn, &mut text, &long, "fn f() {}\n");
+        assert_eq!(trees(&syn, rust), vec![false], "small again");
+        // HTML in a paragraph: the paragraph's layer has injections now
+        // and keeps its tree; the tags' layers do not.
+        step(md, &mut syn, &mut text, "*text*", "<b>text</b>");
+        assert!(trees(&syn, inline)[0], "a paragraph with HTML");
+        let tags = trees(&syn, html);
+        assert!(!tags.is_empty() && tags.iter().all(|t| !t), "{tags:?}");
+        step(md, &mut syn, &mut text, "<b>text</b>", "*text*");
+        assert!(trees(&syn, inline).iter().all(|t| !t), "no HTML left");
+        assert!(trees(&syn, html).is_empty());
+
+        // HTML: a script growing across 4 KiB and back.
+        let hl = Lang::Html;
+        let mut text = String::from("<p>Hi</p>\n<script>\nlet a = 1;\n</script>\n<p>End</p>\n");
+        let mut syn = first.analyze(hl, text.clone(), None, None).unwrap();
+        assert_eq!(trees(&syn, js), vec![false]);
+        let long = format!("let a = 1;\n{}", "let b = 22;\n".repeat(400));
+        step(hl, &mut syn, &mut text, "let a = 1;\n", &long);
+        assert_eq!(
+            trees(&syn, js),
+            vec![true],
+            "4.8 KiB of script keeps its tree"
+        );
+        step(hl, &mut syn, &mut text, &long, "let a = 1;\n");
+        assert_eq!(trees(&syn, js), vec![false], "small again");
+    }
+
+    /// A paste of just over half of a 2.1 MiB Markdown document, timed
+    /// (#576): `cargo test --release -p text3-language bench_paste_half
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_paste_half_markdown() {
+        let unit = |i: usize| {
+            format!(
+                "## Section {i}\n\nSome *emphasis*, **strong** text, `code` and a [link](https://example.org/{i}).\n\n- item one\n- item two\n\n```rust\nfn f{i}() -> u32 {{ {i} }}\n```\n\n> quoted {i}\n\n"
+            )
+        };
+        let mut before = String::new();
+        let mut i = 0;
+        while before.len() < 1000 * 1024 {
+            before.push_str(&unit(i));
+            i += 1;
+        }
+        let mut paste = String::new();
+        while paste.len() < 1100 * 1024 {
+            paste.push_str(&unit(i));
+            i += 1;
+        }
+        let mid = before[..before.len() / 2].rfind("## ").unwrap();
+        let mut after = before.clone();
+        after.insert_str(mid, &paste);
+        let mut h = Highlighter::new();
+        let mut times = Vec::new();
+        for _ in 0..7 {
+            let syn = h
+                .analyze(Lang::Markdown, before.clone(), None, None)
+                .unwrap();
+            let t = std::time::Instant::now();
+            let new = h
+                .analyze(Lang::Markdown, after.clone(), Some(&syn), None)
+                .unwrap();
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+            std::hint::black_box(new);
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "paste of {} KiB into {} KiB of Markdown: median {:.1} ms, min {:.1} ms",
+            paste.len() / 1024,
+            before.len() / 1024,
+            times[times.len() / 2],
+            times[0]
+        );
+    }
+
+    /// Small injected layers (Markdown's inline content per paragraph,
+    /// fenced code) keep no syntax trees between analyses, and edits
+    /// inside them, which parse them again from scratch, give the spans
+    /// and folds of a fresh analysis (#576).
+    #[test]
+    fn small_injected_layers_keep_no_trees() {
+        let mut text = String::new();
+        for i in 0..40 {
+            text.push_str(&format!(
+                "# Head {i}\n\nSome *emphasis* and `code` {i}, a [link](x{i}).\n\n- item **{i}**\n\n```rust\nfn f{i}() {{}}\n```\n\n"
+            ));
+        }
+        let mut h = Highlighter::new();
+        let mut fresh = Highlighter::new();
+        let mut syn = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+        let (layers, without) = syn.top.as_ref().unwrap().tree_counts();
+        assert!(layers > 150, "{layers} layers");
+        assert_eq!(without, layers - 1, "only the top layer keeps its tree");
+        // Edits inside paragraphs, a list item, a heading and code: open
+        // and close emphasis, add and remove text, join two paragraphs.
+        let edits: [(&str, &str); 7] = [
+            (
+                "Some *emphasis* and `code` 7",
+                "Some **emphasis and `code` 7",
+            ),
+            ("- item **12**", "- item **12** more `x`"),
+            ("# Head 20", "# Head *20*"),
+            ("fn f30() {}", "fn f30() { let x = 1; }"),
+            (
+                "Some **emphasis and `code` 7",
+                "Some *emphasis* and `code` 7",
+            ),
+            ("a [link](x3).\n\n- item", "a [link](x3).\n- item"),
+            ("Some *emphasis* and `code` 39", "Some *emph"),
+        ];
+        for (from, to) in edits {
+            let at = text.find(from).unwrap();
+            text.replace_range(at..at + from.len(), to);
+            syn = h
+                .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                .unwrap();
+            let new = fresh
+                .analyze(Lang::Markdown, text.clone(), None, None)
+                .unwrap();
+            assert!(
+                syn.spans() == new.spans(),
+                "{to:?}: spans differ from fresh\n{}",
+                first_difference(syn.spans(), new.spans(), &text)
+            );
+            assert_eq!(syn.folds(), new.folds(), "{to:?}: folds");
+            assert_eq!(
+                syn.top.as_ref().unwrap().fingerprint(text.as_bytes()),
+                new.top.as_ref().unwrap().fingerprint(text.as_bytes()),
+                "{to:?}: layers"
+            );
+            let (layers, without) = syn.top.as_ref().unwrap().tree_counts();
+            assert_eq!(without, layers - 1, "{to:?}: trees dropped again");
+        }
+    }
+
     #[test]
     fn incremental_equals_fresh_after_random_edits() {
         for (lang, c) in check_random_edits(2, 60) {
@@ -735,16 +1157,185 @@ mod tests {
     }
 
     /// The same with many more edits: `cargo test --release -p
-    /// text3-language -- --ignored stress --nocapture`.
+    /// text3-language -- --ignored stress --nocapture`. Like the quick
+    /// run, it fails on a tree unlike a fresh parse that is not a known
+    /// [`Quirk`]; the known ones are counted (on 2026-12-04: JavaScript
+    /// 81, Markdown 7, every other language 0).
     #[test]
     #[ignore = "slow; run in release"]
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse",
+                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks)",
                 c.checked, c.partial, c.diverged
             );
         }
+    }
+
+    /// Parse `a`, apply `edit` and parse `b` reusing the tree, with
+    /// Tree-sitter alone: the incremental and the fresh tree of `b`.
+    fn tree_sitter_only(
+        lang: tree_sitter::Language,
+        a: &str,
+        edit: &InputEdit,
+        b: &str,
+    ) -> (String, String) {
+        let mut p = Parser::new();
+        p.set_language(&lang).unwrap();
+        let mut old = p.parse(a, None).unwrap();
+        old.edit(edit);
+        let inc = p.parse(b, Some(&old)).unwrap();
+        p.reset();
+        let fresh = p.parse(b, None).unwrap();
+        (inc.root_node().to_sexp(), fresh.root_node().to_sexp())
+    }
+
+    /// An insertion at `start` (byte, row, column) of `len` bytes
+    /// ending at `end` (row, column).
+    fn insertion(start: (usize, usize, usize), len: usize, end: (usize, usize)) -> InputEdit {
+        let at = Point::new(start.1, start.2);
+        InputEdit {
+            start_byte: start.0,
+            old_end_byte: start.0,
+            new_end_byte: start.0 + len,
+            start_position: at,
+            old_end_position: at,
+            new_end_position: Point::new(end.0, end.1),
+        }
+    }
+
+    /// The minimised edits behind the known divergences (#594). Each one
+    /// is Tree-sitter's own: its incremental parse alone, given the edit
+    /// written out here, gives the same tree as ours, unlike its fresh
+    /// parse, and [`known_quirk`] names it. When a grammar update makes
+    /// the trees equal, this fails: drop the quirk so the stress test
+    /// catches it coming back.
+    #[test]
+    fn known_quirks_come_from_tree_sitter_itself() {
+        let js = Grammar::Lang(Lang::JavaScript);
+        let cases = [
+            (
+                // A line comment after a declaration without a semicolon,
+                // more code after it, a line inserted above (as in the
+                // stress test's `const r26 = /a+b/g//;`).
+                Lang::JavaScript,
+                "const r = /a+b/g//;\nfunction f(x) {}\n",
+                insertion((0, 0, 0), 1, (1, 0)),
+                "\nconst r = /a+b/g//;\nfunction f(x) {}\n",
+                js,
+                Quirk::JsCommentPlacement,
+            ),
+            (
+                // The same at the end of the file, without a newline.
+                Lang::JavaScript,
+                "const r=g//",
+                insertion((0, 0, 0), 1, (1, 0)),
+                "\nconst r=g//",
+                js,
+                Quirk::JsCommentPlacement,
+            ),
+            (
+                // Emphasis after a space; a character typed after it.
+                Lang::Markdown,
+                " */*",
+                insertion((4, 0, 4), 1, (0, 5)),
+                " */*<",
+                Grammar::MdInline,
+                Quirk::MdEmphasis,
+            ),
+        ];
+        let mut h = Highlighter::new();
+        for (lang, a, edit, b, layer, quirk) in cases {
+            let grammar = match layer {
+                Grammar::MdInline => tree_sitter_md::INLINE_LANGUAGE.into(),
+                _ => tree_sitter_javascript::LANGUAGE.into(),
+            };
+            let (ts_inc, ts_fresh) = tree_sitter_only(grammar, a, &edit, b);
+            assert_ne!(
+                ts_inc, ts_fresh,
+                "{quirk:?}: fixed upstream? drop the quirk"
+            );
+            // Our edit is the one written out above.
+            assert_eq!(input_edit(a, b, diff(a, b).unwrap()), edit, "{quirk:?}");
+            let prev = h.analyze(lang, a.into(), None, None).unwrap();
+            let syn = h.analyze(lang, b.into(), Some(&prev), None).unwrap();
+            let fresh = h.analyze(lang, b.into(), None, None).unwrap();
+            let inc = syn.top.as_ref().unwrap().fingerprint(b.as_bytes());
+            let new = fresh.top.as_ref().unwrap().fingerprint(b.as_bytes());
+            let ours = |fp: &[(Grammar, Vec<Range<usize>>, String)]| {
+                fp.iter().find(|l| l.0 == layer).unwrap().2.clone()
+            };
+            if layer == Grammar::MdInline {
+                // Small inline layers keep no trees between analyses and
+                // are parsed again from scratch when an edit reaches them
+                // (#576): Tree-sitter's quirk does not reach ours.
+                assert_eq!(ours(&inc), ts_fresh, "{quirk:?}: ours is the fresh tree");
+                assert_eq!(inc, new, "{quirk:?}: no difference left");
+                continue;
+            }
+            assert_eq!(ours(&inc), ts_inc, "{quirk:?}: ours is Tree-sitter's");
+            assert_eq!(ours(&new), ts_fresh, "{quirk:?}");
+            assert_eq!(known_quirk(&inc, &new), Some(quirk));
+            if quirk == Quirk::JsCommentPlacement {
+                assert_eq!(syn.spans(), fresh.spans(), "{quirk:?}: same colours");
+                assert_eq!(syn.folds(), fresh.folds(), "{quirk:?}");
+            }
+        }
+    }
+
+    /// Only a difference of that kind is a known quirk.
+    #[test]
+    fn other_differences_are_not_known_quirks() {
+        let js = |s: &str| {
+            vec![(
+                Grammar::Lang(Lang::JavaScript),
+                std::iter::once(0..9).collect(),
+                s.to_owned(),
+            )]
+        };
+        let a = js("(program (expression_statement (identifier)) (comment))");
+        let b = js("(program (expression_statement (identifier) (comment)))");
+        assert_eq!(known_quirk(&a, &b), Some(Quirk::JsCommentPlacement));
+        let c = js("(program (expression_statement (number)) (comment))");
+        assert_eq!(known_quirk(&a, &c), None, "another node");
+        let md = |s: &str| {
+            vec![(
+                Grammar::MdInline,
+                std::iter::once(0..9).collect(),
+                s.to_owned(),
+            )]
+        };
+        let e = md("(inline (emphasis (emphasis_delimiter) (code_span)))");
+        assert_eq!(
+            known_quirk(&md("(inline (code_span))"), &e),
+            Some(Quirk::MdEmphasis)
+        );
+        assert_eq!(known_quirk(&md("(inline)"), &e), None, "lost the code span");
+        let moved = vec![(
+            Grammar::MdInline,
+            std::iter::once(1..9).collect(),
+            "(inline)".to_owned(),
+        )];
+        assert_eq!(known_quirk(&md("(inline)"), &moved), None, "other ranges");
+        assert_eq!(
+            known_quirk(&e, &md("(inline (code_span))")),
+            None,
+            "emphasis added, not lost"
+        );
+        let two = |x: &str| [md(x), md(x)].concat();
+        assert_eq!(
+            known_quirk(&two("(inline (code_span))"), &two(&e[0].2)),
+            None,
+            "two inline layers at once"
+        );
+        let d = js("(program (expression_statement (identifier) (comment) (comment)))");
+        assert_eq!(known_quirk(&a, &d), None, "a comment more");
+        assert_eq!(known_quirk(&a, &md("(inline)")), None, "other grammar");
+    }
+
+    /// At most 2,000 bytes of `s`, for a failure message.
+    fn trim(s: &str) -> &str {
+        &s[..char_boundary(s, 2000)]
     }
 
     fn first_difference(a: &[Span], b: &[Span], text: &str) -> String {
