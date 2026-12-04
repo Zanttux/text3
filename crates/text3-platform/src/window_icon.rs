@@ -12,11 +12,13 @@
 //! [`use_program_icons`] loads the small and big icon for the window's DPI
 //! and sends them with `WM_SETICON`, big first: Windows makes a missing
 //! small icon from the big one. `LoadIconWithScaleDown` (comctl32 6)
-//! would take the .ico image of that size or scale the next larger one
-//! down with good filtering, but the comctl32 a process gets without a
-//! common controls 6 manifest (Text³ has none) lacks it (checked on
-//! Windows 11 26H2, 2026-12-04): it is looked up at run time, and where it
-//! is missing `LoadImageW` takes the image nearest the size instead. The
+//! takes the .ico image of that size or scales the next larger one down
+//! with good filtering. text3.exe gets comctl32 6 from its manifest
+//! (packaging/windows/text3.exe.manifest, #533); the comctl32 a process
+//! gets without one lacks the function (Windows 11 26H2, 2026-12-04). So
+//! it is looked up at run time, and where it is missing (a build without
+//! the resources, e.g. cross-built from another OS) `LoadImageW` takes
+//! the image nearest the size instead. The
 //! title bar's window procedure (title_bar.rs) calls [`dpi_changed`] when
 //! the window moves to a monitor of another scale and [`forget`] when it
 //! is destroyed; nothing runs per frame. Without that procedure (wrapping
@@ -215,13 +217,16 @@ mod imp {
     /// `LoadIconWithScaleDown` from the system's comctl32.dll, if it has
     /// it. Looked up at run time rather than imported: an import missing
     /// from the comctl32 a process gets without a common controls 6
-    /// manifest (Text³ has none) would stop the program from starting.
+    /// manifest (a build without text3.rc's resources, this crate's test
+    /// programs) would stop the program from starting. With the manifest
+    /// the loader's side-by-side redirection hands out comctl32 6.
     fn scale_down() -> Option<ScaleDown> {
         static FN: OnceLock<Option<ScaleDown>> = OnceLock::new();
         *FN.get_or_init(|| {
             let name: Vec<u16> = "comctl32.dll".encode_utf16().chain([0]).collect();
             // SAFETY: `name` is a NUL-terminated UTF-16 string; the library
-            // is loaded from System32 only and never freed, so the function
+            // is loaded from System32, or from WinSxS through the
+            // manifest's redirection, and never freed, so the function
             // pointer stays valid. GetProcAddress takes a NUL-terminated
             // ANSI name and returns null when the export is missing. The
             // transmute turns the returned (nullable) pointer into the
@@ -371,8 +376,9 @@ mod tests {
 
     /// #529: looking up `LoadIconWithScaleDown` is safe whether or not the
     /// comctl32 this process gets has it. A process without a common
-    /// controls 6 manifest (this test program, Text³) gets one without it
-    /// on Windows 11 26H2; the icons then load through `LoadImageW`.
+    /// controls 6 manifest (this test program; text3.exe has one, #533)
+    /// gets one without it on Windows 11 26H2; the icons then load
+    /// through `LoadImageW`.
     #[cfg(all(windows, target_pointer_width = "64"))]
     #[test]
     fn scale_down_lookup_is_safe() {

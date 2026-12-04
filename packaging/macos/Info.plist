@@ -40,5 +40,10 @@
   <key>LSMinimumSystemVersion</key><string>11.0</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
+  <!-- Shown when the print panel first looks for network printers (#540).
+       Localized from `macos-local-network-usage` in locales/*/main.ftl into
+       <code>.lproj/InfoPlist.strings by scripts/macos-bundle.sh; this
+       English text must match locales/en-US (tested). -->
+  <key>NSLocalNetworkUsageDescription</key><string>Lets the print dialog find printers on your local network. Text³ uses this for nothing else.</string>
 </dict>
 </plist>
