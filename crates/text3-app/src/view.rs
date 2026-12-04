@@ -736,6 +736,12 @@ impl EditorView {
         }
     }
 
+    /// The scroll offset (points) of the last frame drawn.
+    #[cfg(test)]
+    pub(crate) fn scroll_top(&self) -> f32 {
+        self.scroll_top
+    }
+
     /// Scroll the primary caret into view on the next frame.
     pub fn reveal(&mut self) {
         self.reveal_requested = true;
@@ -807,6 +813,11 @@ impl EditorView {
         } else {
             egui::ScrollArea::both()
         };
+        // A jump to the caret (Find, Go to line, Ctrl/Cmd+End) lands in
+        // the next frame (#520). Even egui's zero-length animation (the
+        // theme's) takes one frame more: it reaches its target only after
+        // that frame's viewport is fixed. Wheel scrolling is not affected.
+        let scroll = scroll.animated(false);
         let scroll = match self.page_offset.take() {
             Some(top) => scroll.vertical_scroll_offset(top),
             None => scroll,
