@@ -67,9 +67,12 @@ against these before it is built.
    24×24 px at 100 %; tab bar, tool bars and status bar share one row
    height; side panels hidden by default; the editor keeps the most space.
 10. **Platform and verification.** macOS: native menu bar, Settings… on
-    Cmd+,. Windows and Linux: in-window menus. Follow the system's light,
-    dark and high-contrast settings. Before merging, check light, dark,
-    high contrast, 200 % scale, the longest language (de or fi) and a CJK
+    Cmd+,. Windows and Linux: in-window menus. Follow the system's
+    light, dark and high-contrast settings. Jumps (Find, Go to line,
+    Ctrl/Cmd+End, a tab or list row brought into view) land at once
+    (#520); only wheel and trackpad scrolling move smoothly, and
+    progress spinners turn. Before merging, check light, dark, high
+    contrast, 200 % scale, the longest language (de or fi) and a CJK
     language. Claim nothing for an untested platform.
 
 Keep: the command palette and Goto Anything as the model for every
