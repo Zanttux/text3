@@ -4,9 +4,9 @@
 //! wgpu draws the window into a CAMetalLayer that keeps two drawables (one
 //! queued frame). Once the window has drawn two frames, both stay allocated
 //! for good: one is on screen, the other waits in the layer's pool for the
-//! next frame. Each is the window's size in pixels × 4 bytes, 10 MiB for a
-//! 960 × 680 pt window at 2× and 56 MiB for a full-screen window on a
-//! 5K-backed display.
+//! next frame. Each is the window's content size in pixels × 4 bytes,
+//! 10 MiB for a window of 960 × 712 pt (content 960 × 680) at 2× and
+//! 56 MiB for a full-screen window on a 5K-backed display.
 //!
 //! Setting the layer's `drawableSize` empties that pool. Setting it to 1 × 1
 //! and straight back, in the same main-thread turn, therefore frees the
@@ -36,13 +36,18 @@ use objc2::runtime::{AnyClass, AnyObject};
 use objc2::{Message, msg_send};
 use objc2_foundation::{NSArray, NSSize};
 
+/// The app's window: its content view's address (0: any window) and what
+/// asks the app for one more frame.
+type App = (usize, Box<dyn Fn()>);
+
 thread_local! {
     /// When the window last drew and how long it must then stay idle.
     static LAST: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
     /// A check is queued on the main queue.
     static QUEUED: Cell<bool> = const { Cell::new(false) };
-    /// Asks the app for one more frame.
-    static REDRAW: RefCell<Option<Box<dyn Fn()>>> = const { RefCell::new(None) };
+    /// The app's window (its content view's address, 0 for any window)
+    /// and what asks the app for one more frame; set on the first frame.
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
     /// A layer was trimmed and no frame has been asked for since its
     /// window came back.
     static TRIMMED: Cell<bool> = const { Cell::new(false) };
@@ -66,15 +71,16 @@ unsafe extern "C" {
 const NOW: u64 = 0;
 
 /// Called on every frame (main thread): after `idle` with no further call,
-/// the spare drawables of windows nobody works in are freed. `redraw` makes
-/// the function that asks the app for a frame; it is called once.
-pub(crate) fn frame_drawn(idle: Duration, redraw: impl FnOnce() -> Box<dyn Fn()>) {
+/// the spare drawable of the app's window is freed if nobody works in it.
+/// `setup` gives that window's content view (an address) and the function
+/// that asks the app for a frame; it is called once.
+pub(crate) fn frame_drawn(idle: Duration, setup: impl FnOnce() -> (usize, Box<dyn Fn()>)) {
     if objc2::MainThreadMarker::new().is_none() {
         return;
     }
-    REDRAW.with_borrow_mut(|r| {
-        if r.is_none() {
-            *r = Some(redraw());
+    APP.with_borrow_mut(|app| {
+        if app.is_none() {
+            *app = Some(setup());
         }
     });
     LAST.set(Some((Instant::now(), idle)));
@@ -110,7 +116,10 @@ extern "C" fn check(_: *mut c_void) {
         Some(left) => queue(left),
         None => {
             LAST.set(None);
-            look_after_windows();
+            // The main queue drains no autorelease pool of its own for a
+            // plain function; the AppKit and Core Animation objects the
+            // check touches go with this one.
+            objc2::rc::autoreleasepool(|_| look_after_windows());
         }
     }
 }
@@ -130,14 +139,14 @@ pub(crate) fn unused(app_active: bool, occlusion: usize) -> bool {
     !app_active || occlusion & VISIBLE == 0
 }
 
-/// Trims the Metal layers of the app's windows that nobody works in, and
+/// Trims the Metal layers of the app's window if nobody works in it, and
 /// after a return asks for one more frame (see the module notes).
 fn look_after_windows() {
     let (trimmed, in_use) = trim_windows();
     let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
     TRIMMED.set(pending);
     if redraw {
-        REDRAW.with_borrow(|r| r.as_ref().map(|redraw| redraw()));
+        APP.with_borrow(|app| app.as_ref().map(|(_, redraw)| redraw()));
     }
 }
 
@@ -156,9 +165,10 @@ pub(crate) fn follow_up(trimmed: usize, in_use: usize, pending: bool) -> (bool, 
     }
 }
 
-/// Trims the Metal layers of the app's windows that nobody works in: all of
-/// them while another app is active, else the hidden ones. Returns how
-/// many Metal layers were trimmed and how many are in windows in use.
+/// Trims the Metal layers of the app's window (the one whose content view
+/// `frame_drawn`'s setup gave) if nobody works in it: another app is
+/// active, or it is hidden. Returns how many Metal layers were trimmed and
+/// how many are in a window in use.
 fn trim_windows() -> (usize, usize) {
     let (mut trimmed, mut in_use) = (0, 0);
     let Some(app_cls) = AnyClass::get(c"NSApplication") else {
@@ -176,20 +186,23 @@ fn trim_windows() -> (usize, usize) {
             None => return (0, 0),
         }
     };
+    let ours = APP.with_borrow(|app| app.as_ref().map_or(0, |(view, _)| *view));
     for window in windows.iter().flat_map(|w| w.iter()) {
+        // SAFETY: `contentView` is an NSView (or nil) on the main thread.
+        #[allow(unsafe_code)]
+        let view: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, contentView] };
+        let Some(view) = view else {
+            continue;
+        };
+        if !is_ours(ours, std::ptr::from_ref::<AnyObject>(&view) as usize) {
+            continue;
+        }
         // SAFETY: `occlusionState` is an NSUInteger bit set of NSWindow.
         #[allow(unsafe_code)]
         let occlusion: usize = unsafe { msg_send![&*window, occlusionState] };
-        // SAFETY: `contentView` is an NSView (or nil) and `layer` its
-        // CALayer (or nil) on the main thread.
+        // SAFETY: `layer` is the view's CALayer (or nil), main thread.
         #[allow(unsafe_code)]
-        let layer: Option<Retained<AnyObject>> = unsafe {
-            let view: Option<Retained<AnyObject>> = msg_send![&*window, contentView];
-            match view {
-                Some(view) => msg_send![&*view, layer],
-                None => None,
-            }
-        };
+        let layer: Option<Retained<AnyObject>> = unsafe { msg_send![&*view, layer] };
         let Some(layer) = layer else {
             continue;
         };
@@ -203,6 +216,12 @@ fn trim_windows() -> (usize, usize) {
         }
     }
     (trimmed, in_use)
+}
+
+/// Whether a window whose content view is at `view` is the app's window,
+/// which `ours` gives (0: any window is).
+pub(crate) fn is_ours(ours: usize, view: usize) -> bool {
+    ours == 0 || ours == view
 }
 
 /// Collects `layer` if it is a CAMetalLayer, else the CAMetalLayers among
@@ -337,6 +356,14 @@ mod tests {
     }
 
     #[test]
+    fn only_the_apps_own_window_is_looked_after() {
+        assert!(is_ours(0x1000, 0x1000));
+        assert!(!is_ours(0x1000, 0x2000));
+        // Not known: every window counts.
+        assert!(is_ours(0, 0x2000));
+    }
+
+    #[test]
     fn one_frame_is_asked_for_after_a_return() {
         // Nothing trimmed yet: nothing to do.
         assert_eq!(follow_up(0, 1, false), (false, false));
@@ -357,10 +384,10 @@ mod tests {
     fn off_the_main_thread_nothing_is_queued() {
         // The test harness runs tests on worker threads.
         std::thread::spawn(|| {
-            frame_drawn(Duration::from_millis(1), || Box::new(|| ()));
+            frame_drawn(Duration::from_millis(1), || (0, Box::new(|| ())));
             assert!(!QUEUED.get());
             assert!(LAST.get().is_none());
-            assert!(REDRAW.with_borrow(Option::is_none));
+            assert!(APP.with_borrow(Option::is_none));
         })
         .join()
         .unwrap();

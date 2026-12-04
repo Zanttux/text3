@@ -70,8 +70,8 @@ Measured savings, Windows VM, working set (medians of 5): font atlas
 memory in use.
 
 macOS (estimated, not measured; the footprint after start with the file
-is 45.6 MiB against TextEdit's 30.3): two Metal drawables for a 960 × 680
-pt window at 2× are 2 × 10.0 MiB (wgpu keeps `maximum_frame_latency + 1`
+is 45.6 MiB against TextEdit's 30.3): two Metal drawables for a window of
+960 × 712 pt (content 960 × 680) at 2× are 2 × 10.0 MiB (wgpu keeps `maximum_frame_latency + 1`
 = 2; CAMetalLayer allows no fewer), the font atlas is 16384 px wide (Metal's
 limit) and at 2× at least 32 px high, 2–4 MiB on the CPU plus the same
 again as a texture, and Text³'s own heap was about 3 MB on 2026-11-27
@@ -79,7 +79,7 @@ again as a texture, and Text³'s own heap was about 3 MB on 2026-11-27
 of which TextEdit pays too (not measured).
 
 macOS Metal drawables, measured (2026-12-04, #326): Apple M5, macOS
-27.2.1, window 960 × 712 pt at 2×, so one drawable is 1920 × 1360 × 4 B =
+27.2.1, window 960 × 712 pt (content 960 × 680) at 2×, so one drawable is 1920 × 1360 × 4 B =
 10.0 MiB; `footprint -p`, IOSurface row. After start with no input the
 window holds one drawable; after any input, or one switch to another app
 and back, it holds two for good (IOSurface 20 MiB, footprint 68–69 MiB).

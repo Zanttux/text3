@@ -420,17 +420,23 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// covered), the drawable that waits in the window's Metal layer for the
 /// next frame is freed; the one on screen stays, so nothing visible changes
 /// (#326). The window's next frame (when it is shown or focused again)
-/// makes a new one. Saves width × height × 4 bytes of the window in pixels:
-/// 10 MiB at 960 × 680 pt on a 2× display. `redraw` is called once and
-/// makes the function that asks the app for one more frame; that frame is
+/// makes a new one. Saves width × height × 4 bytes of the window's content
+/// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
+/// 2× display. `setup` is called once, on the first frame, and gives the
+/// window's content NSView as an address (only compared with the windows'
+/// views, never used; 0 when unknown, then every window of the app counts)
+/// and the function that asks the app for one more frame. That frame is
 /// asked for once, a second after the window is back in use, so the window
 /// server lets go of the drawable that was on screen before. Does nothing
 /// off the main thread or on other systems.
-pub fn trim_drawables_when_idle(idle: std::time::Duration, redraw: impl FnOnce() -> Box<dyn Fn()>) {
+pub fn trim_drawables_when_idle(
+    idle: std::time::Duration,
+    setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
+) {
     #[cfg(target_os = "macos")]
-    drawables::frame_drawn(idle, redraw);
+    drawables::frame_drawn(idle, setup);
     #[cfg(not(target_os = "macos"))]
-    let _ = (idle, redraw);
+    let _ = (idle, setup);
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock

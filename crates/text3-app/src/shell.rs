@@ -8636,7 +8636,7 @@ impl eframe::App for Shell {
         self.exiting();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
@@ -8646,11 +8646,17 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326).
+        // window is hidden (#326). Only this window's: its content view
+        // (an address, only compared) picks it out.
         #[cfg(target_os = "macos")]
         text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let view = match frame.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+                _ => 0,
+            };
             let ctx = ctx.clone();
-            Box::new(move || ctx.request_repaint())
+            (view, Box::new(move || ctx.request_repaint()))
         });
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
