@@ -106,8 +106,9 @@ pub fn markdown_skips(rope: &ropey::Rope, upto_line: usize) -> Vec<Range<usize>>
 }
 
 /// Whitespace read before a fence (`` ``` `` or `~~~`) at most: a line of
-/// nothing but spaces is not read to its end (#502). Fences are indented
-/// by a few spaces, or a list item's indent.
+/// nothing but spaces is not read to its end (#502). CommonMark allows a
+/// fence at most 3 spaces of its own indent; the rest of this margin is
+/// for list items' indents, which this per-line pass does not track.
 const FENCE_INDENT: usize = 256;
 
 /// What the lines above a Markdown line leave open at its start: front
@@ -180,7 +181,8 @@ pub fn markdown_state(rope: &ropey::Rope, from: usize, to: usize, mut state: MdS
 /// their first line ([`markdown_state`]). Of a line longer than
 /// `long_line` chars only the start is read (#502): it is skipped whole
 /// when it is front matter or code, else its inline parts are left to the
-/// caller, which reads such a line in blocks ([`inline_skips`] of each).
+/// caller, which reads such a line in blocks ([`inline_skips`] of each,
+/// with some of the line before it).
 pub fn markdown_skips_in(
     rope: &ropey::Rope,
     lines: Range<usize>,
@@ -215,8 +217,9 @@ pub fn markdown_skips_in(
 }
 
 /// Inline code, HTML tags and link addresses in one line (char ranges).
-/// Also used on a block of a line too long to read whole (#502): an
-/// inline part that crosses the block's edge is then read from the edge.
+/// Also used on a block of a line too long to read whole (#502), with a
+/// few hundred chars before the block, so a part open at its start is
+/// known.
 pub fn inline_skips(line: &str) -> Vec<Range<usize>> {
     let c: Vec<char> = line.chars().collect();
     let mut out = Vec::new();

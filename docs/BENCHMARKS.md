@@ -791,7 +791,7 @@ whole, twice, on every edit (the pass that finds code, links and tags),
 and Next Spelling Error copied and split a whole line before it looked
 at its 300 ms limit. Now the Markdown pass reads only the start of a
 line over 4096 chars and finds its code, links and tags in each 1024-char
-block it checks; Next Spelling Error reads such lines in the same blocks,
+block it checks (read with up to 256 chars before the block); Next Spelling Error reads such lines in the same blocks,
 from the caret's, and checks its limit before each block.
 
 `cargo test -p text3-app --release --bin text3 -- --ignored --nocapture
@@ -818,10 +818,9 @@ a link or a tag, and a short last line. Per-frame `ui` p50 / p95.
 | 100 MB line (.md): next error 99 MB away | 3,680 ms in one frozen press | 300 ms a press, says it is still looking; found on the 10th press (2.3 s in all, at load 31) |
 | 100 MB line (.txt): error 1 MB after the caret | 1,882 ms | 24–34 ms |
 
-The wrapped typing frames that remain (about 35 ms) are most likely
-not spell check: unwrapped, the same spell code runs in frames of about
-1 ms in all; the rest is probably the wrapped layout of the 10 MB line
-after an edit (not measured on its own here). Next Spelling Error now stops at its limit
+The wrapped typing frames that remain (about 35 ms) are not this
+change's spell code (unwrapped, the same code runs in frames of about
+1 ms in all); they are followed up in #553. Next Spelling Error now stops at its limit
 inside a line too. When it does, it says it is still looking and names
 the shortcut (before, the limit between lines showed "No spelling
 errors."); pressing again continues where it stopped, so the second

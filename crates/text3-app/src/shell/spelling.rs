@@ -244,6 +244,31 @@ fn block_text(
     (start < end).then(|| (start, rope.slice(start..end).to_string()))
 }
 
+/// Chars of a long line read before a block for its inline Markdown parts.
+const INLINE_CONTEXT: usize = 256;
+
+/// The inline Markdown parts (code, tags, link addresses) of the text of
+/// a long line's block, `text` from char `start`, as char ranges in it
+/// (#502). Read from up to [`INLINE_CONTEXT`] chars before the block on
+/// the same line, so a code span or tag open at the block's start is
+/// known; only the parts that reach into the block are kept.
+fn block_inline_skips(
+    rope: &ropey::Rope,
+    line_start: usize,
+    start: usize,
+    text: &str,
+) -> Vec<Range<usize>> {
+    let from = start.saturating_sub(INLINE_CONTEXT).max(line_start);
+    let mut all: String = rope.slice(from..start).into();
+    let before = start - from;
+    all.push_str(text);
+    spell::inline_skips(&all)
+        .into_iter()
+        .filter(|r| r.end > before)
+        .map(|r| r.start.saturating_sub(before)..r.end - before)
+        .collect()
+}
+
 impl std::fmt::Debug for SpellState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SpellState")
@@ -368,6 +393,7 @@ impl Shell {
                 };
                 if let Some((l, result)) = got {
                     self.spell.loading = None;
+                    self.spell.next_resume = None;
                     self.spell.cache.clear();
                     self.spell.lines.clear();
                     match result {
@@ -395,6 +421,7 @@ impl Shell {
             // API): made here, used on this (the main) thread.
             match spell::engine_for(&lang) {
                 Ok(e) => {
+                    self.spell.next_resume = None;
                     self.spell.cache.clear();
                     self.spell.lines.clear();
                     self.spell.engine = Some((lang, e));
@@ -588,25 +615,27 @@ impl Shell {
                 self.spell.words_scanned += 1;
             }
             let rope = self.ws.tabs()[i].editor.document().rope();
-            let texts: Vec<(usize, String, bool)> = line_units(rope, l, long)
+            let texts: Vec<(usize, String, Option<usize>)> = line_units(rope, l, long)
                 .into_iter()
                 .filter_map(|u| match u {
-                    Unit::Line(start, text) => Some((start, text, false)),
+                    Unit::Line(start, text) => Some((start, text, None)),
                     Unit::Block {
                         k,
                         line_start,
                         content_end,
                     } => block_text(rope, k, line_start, content_end)
-                        .map(|(start, text)| (start, text, true)),
+                        .map(|(start, text)| (start, text, Some(line_start))),
                 })
                 .collect();
-            for (start, text, block) in texts {
+            for (start, text, block_of) in texts {
                 // A long line's inline Markdown parts, a block at a time
                 // (#502).
-                let inline = if markdown && block {
-                    spell::inline_skips(&text)
-                } else {
-                    Vec::new()
+                let inline = match block_of {
+                    Some(line_start) if markdown => {
+                        let rope = self.ws.tabs()[i].editor.document().rope();
+                        block_inline_skips(rope, line_start, start, &text)
+                    }
+                    _ => Vec::new(),
                 };
                 for r in spell::words(&text) {
                     if spell::skipped(&inline, &r) {
@@ -771,10 +800,12 @@ impl Shell {
                 let chars: Vec<char> = text.chars().collect();
                 // A long line's inline Markdown parts, a block at a time
                 // (#502).
-                let inline = if markdown && key.is_some() {
-                    spell::inline_skips(&text)
-                } else {
-                    Vec::new()
+                let inline = match key {
+                    Some((line_start, _)) if markdown => {
+                        let rope = self.ws.tabs()[i].editor.document().rope();
+                        block_inline_skips(rope, line_start, start, &text)
+                    }
+                    _ => Vec::new(),
                 };
                 let mut found = Vec::new();
                 let mut complete = true;
@@ -940,6 +971,8 @@ impl Shell {
         let id = self.ws.active().id;
         let on = !self.spell_enabled(id);
         self.spell.on.insert(id, on);
+        // A search out of time starts over (#552 review).
+        self.spell.next_resume = None;
         if on && !self.spell_ready(ctx, true) {
             self.toggle_spelling_message();
         }
@@ -1071,7 +1104,8 @@ impl Shell {
                 }
                 // A long line's inline Markdown parts, a block at a time.
                 let inline = if markdown && unit.is_some() {
-                    spell::inline_skips(&text)
+                    let rope = self.editor().document().rope();
+                    block_inline_skips(rope, line_start, start, &text)
                 } else {
                     Vec::new()
                 };
@@ -1182,6 +1216,7 @@ impl Shell {
         self.spell.lines.clear();
         // Answers of an engine set before are not this one's.
         self.spell.cache.clear();
+        self.spell.next_resume = None;
         self.spell.engine = Some((lang.to_owned(), engine));
     }
 
@@ -2380,6 +2415,76 @@ mod tests {
         };
         let keys = ctx.format_shortcut(&action.shortcut(&s.settings.keymap).unwrap());
         s.t("spell-search-paused", &[("shortcut", keys.into())])
+    }
+
+    /// A code span open across a block's edge of a long Markdown line is
+    /// still code after the edge, and the prose after it prose (#552
+    /// review): each block's inline parts are read with the chars before
+    /// it on the line.
+    #[test]
+    fn inline_code_across_a_block_edge_of_a_long_markdown_line() {
+        // The span opens 14 chars before the edge (1024 chars into the
+        // line); the next block starts at "ee`".
+        let mut long = "this is text ".repeat(80);
+        long.truncate(1010);
+        long.push_str("`aa bb cc dd zqcode1 ee` zqprose `zqcode2` ");
+        while long.len() < 6000 {
+            long.push_str("this is text ");
+        }
+        assert_eq!(long.find('`'), Some(1010));
+        let text = format!("this is text\n{long}\nthis is text\n");
+        let (mut s, ctx, _dir) = file_shell("long.md", &text);
+        let id = s.ws.active().id;
+        let l1 = "this is text\n".len();
+        // The next block starts inside the span.
+        let next = l1 + BLOCK;
+        let rope = s.editor().document().rope().clone();
+        let (start, block) = block_text(&rope, 1, l1, l1 + long.len()).unwrap();
+        assert!(start > next && block.starts_with("ee`"), "{block:?}");
+        let prose = nth(&text, "zqprose", 0);
+        let whole = l1..l1 + long.len();
+        let (bad, _) = settled(&mut s, &ctx, id, std::slice::from_ref(&whole));
+        assert_eq!(bad, vec![prose.clone()]);
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), prose);
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), prose, "only one");
+    }
+
+    /// A search out of time starts over after the engine, the language or
+    /// Check Spelling changed (#552 review).
+    #[test]
+    fn a_paused_search_starts_over_after_spelling_changes() {
+        let long = "this is text ".repeat(20_000);
+        let text = format!("this is text\n{long}\nthis is text\n");
+        let (mut s, ctx, _dir) = file_shell("long.txt", &text);
+        let id = s.ws.active().id;
+        s.spell.next_budget = Some(Duration::ZERO);
+        let pause = |s: &mut Shell| {
+            s.next_spelling_error(&ctx, true);
+            s.next_spelling_error(&ctx, true);
+            assert!(s.spell.next_resume.is_some());
+        };
+        pause(&mut s);
+        s.set_spell_engine("en_US", Box::new(Words(vec!["this", "is", "text"])));
+        assert!(s.spell.next_resume.is_none(), "engine changed");
+        pause(&mut s);
+        s.toggle_spelling(&ctx);
+        assert!(s.spell.next_resume.is_none(), "turned off");
+        s.toggle_spelling(&ctx);
+        assert!(s.spell_enabled(id));
+        pause(&mut s);
+        // A language loaded (as after choosing another in Settings).
+        let (tx, rx) = std::sync::mpsc::channel();
+        tx.send((
+            "en_GB".to_owned(),
+            Ok(Box::new(Words(vec!["this"])) as Box<dyn Engine + Send>),
+        ))
+        .unwrap();
+        s.settings.spelling_language = Some("en_GB".into());
+        s.spell.loading = Some(("en_GB".into(), rx));
+        assert!(s.spell_ready(&ctx, true));
+        assert!(s.spell.next_resume.is_none(), "language changed");
     }
 
     /// Out of time, Next and Previous Spelling Error say they are still
