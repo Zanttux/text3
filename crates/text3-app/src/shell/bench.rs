@@ -13,6 +13,11 @@
 //! work for the frame, before painting); `frame_ms` is from one input
 //! hook to the next, which includes painting and presenting the frame,
 //! i.e. how long one keystroke or step took to appear on screen.
+//! `ui_cpu_ms` is the CPU time the UI thread used in the same span as
+//! `ui_ms` (#524, report only): a `ui_ms` much longer than its
+//! `ui_cpu_ms` was spent waiting or preempted, not working. Its clock
+//! ([`ThreadCpuClock`]) is set up when the stepped frames start, so no
+//! other run and no other phase reads it.
 
 use std::time::Instant;
 
@@ -20,6 +25,7 @@ use eframe::egui;
 use text3_app::Command;
 use text3_app::benchprobe::{self, Config, Line, Scenario, ms};
 use text3_core::search::Query;
+use text3_platform::ThreadCpuClock;
 
 use super::Shell;
 use crate::menu::MenuAction;
@@ -80,11 +86,16 @@ pub(super) struct Driver {
     line: Line,
     /// This frame's input hook.
     frame_t0: Option<Instant>,
+    /// The UI thread's CPU clock, from the first stepped frame (#524).
+    cpu: Option<ThreadCpuClock>,
+    /// Its reading at this frame's input hook.
+    frame_cpu0: Option<u64>,
     /// Events were added to this frame's input.
     injected: bool,
     /// The previous frame had injected events (its `frame_ms` ends now).
     prev_injected: Option<Instant>,
     ui_ms: Vec<f64>,
+    ui_cpu_ms: Vec<f64>,
     frame_ms: Vec<f64>,
     frames: u64,
     /// Typed frames that ended with word completion's list open (#465).
@@ -105,9 +116,12 @@ impl Driver {
                 .text("renderer", benchprobe::renderer().unwrap_or("?"))
                 .int("bytes", bytes),
             frame_t0: None,
+            cpu: None,
+            frame_cpu0: None,
             injected: false,
             prev_injected: None,
             ui_ms: Vec::new(),
+            ui_cpu_ms: Vec::new(),
             frame_ms: Vec::new(),
             frames: 0,
             list_open: 0,
@@ -125,6 +139,7 @@ impl Driver {
             self.frame_ms.push(ms(now - t));
         }
         self.frame_t0 = Some(now);
+        self.frame_cpu0 = self.cpu.and_then(|c| c.now());
         self.injected = false;
         // A window that never got focus (Xvfb without a window manager, CI
         // runners, a session started over ssh) still takes the scenario's
@@ -213,6 +228,13 @@ impl Shell {
             *drawn = shown;
         }
         if d.injected {
+            // The CPU clock is read after the wall clock at the input
+            // hook and before it here, so its span sits inside `ui_ms`.
+            if let Some((c, c0)) = d.cpu.zip(d.frame_cpu0)
+                && let Some(c1) = c.now()
+            {
+                d.ui_cpu_ms.push(c.ms_between(c0, c1));
+            }
             if let Some(t0) = d.frame_t0 {
                 d.ui_ms.push(ms(t0.elapsed()));
                 d.prev_injected = Some(t0);
@@ -421,6 +443,9 @@ impl Shell {
                     ed.document().len_chars(),
                     ed.document().rope().char_to_line(head),
                 );
+                // On Windows this measures the cycle rate (about 25 ms),
+                // in a frame that is not timed.
+                d.cpu = ThreadCpuClock::for_this_thread();
                 d.phase = Phase::Steps { done: 0 };
             }
             Phase::Steps { done } => {
@@ -432,11 +457,12 @@ impl Shell {
                 let ed = self.editor();
                 let head = ed.selections().primary().head;
                 let (len0, line0) = d.before;
-                let line = d
-                    .take_line()
-                    .int("steps", done as u64)
-                    .stats("ui_ms", &d.ui_ms)
-                    .stats("frame_ms", &d.frame_ms);
+                let line = step_times(
+                    d.take_line().int("steps", done as u64),
+                    &d.ui_ms,
+                    d.cpu.map(|c| (c, d.ui_cpu_ms.as_slice())),
+                    &d.frame_ms,
+                );
                 d.line = if cfg.scenario == Scenario::Type {
                     line.int(
                         "inserted",
@@ -497,6 +523,25 @@ impl Shell {
     }
 }
 
+/// The stepped frames' times: `ui_ms`, then `ui_cpu_ms` and the CPU
+/// clock's rate when the UI thread's CPU clock was read, then `frame_ms`.
+fn step_times(
+    line: Line,
+    ui_ms: &[f64],
+    cpu: Option<(ThreadCpuClock, &[f64])>,
+    frame_ms: &[f64],
+) -> Line {
+    let mut line = line.stats("ui_ms", ui_ms);
+    if let Some((clock, ui_cpu_ms)) = cpu {
+        // Ticks per µs: 1000 for a nanosecond clock, the measured cycle
+        // rate in MHz on Windows.
+        line = line
+            .stats("ui_cpu_ms", ui_cpu_ms)
+            .num("ui_cpu_clock_mhz", clock.ticks_per_ms() / 1000.0);
+    }
+    line.stats("frame_ms", frame_ms)
+}
+
 /// Write the results and exit with `code`.
 fn finish(cfg: &Config, line: Line, code: i32) -> ! {
     let line = line.finish();
@@ -505,4 +550,46 @@ fn finish(cfg: &Config, line: Line, code: i32) -> ! {
         std::process::exit(3);
     }
     std::process::exit(code);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The number after `"key":` in a results line, if the key is there.
+    fn field(json: &str, key: &str) -> Option<f64> {
+        let rest = &json[json.find(&format!("\"{key}\":"))? + key.len() + 3..];
+        let end = rest.find([',', '}']).unwrap_or(rest.len());
+        rest[..end].parse().ok()
+    }
+
+    #[test]
+    fn step_times_carry_ui_cpu_time() {
+        let clock = ThreadCpuClock::for_this_thread().expect("a thread CPU clock");
+        let json = step_times(
+            Line::new(Scenario::Scroll),
+            &[2.0, 3.0, 12.0],
+            Some((clock, &[1.5, 2.5, 2.8])),
+            &[16.0, 17.0, 18.0],
+        )
+        .finish();
+        assert_eq!(field(&json, "ui_ms_p95"), Some(12.0), "{json}");
+        assert_eq!(field(&json, "ui_cpu_ms_p50"), Some(2.5), "{json}");
+        assert_eq!(field(&json, "ui_cpu_ms_p95"), Some(2.8), "{json}");
+        assert_eq!(field(&json, "ui_cpu_ms_max"), Some(2.8), "{json}");
+        assert_eq!(field(&json, "frame_ms_p50"), Some(17.0), "{json}");
+        let mhz = field(&json, "ui_cpu_clock_mhz").expect("a rate");
+        assert!(mhz > 0.0, "{json}");
+        // Nanoseconds: 1000 ticks per µs.
+        #[cfg(not(windows))]
+        assert_eq!(mhz, 1000.0);
+    }
+
+    #[test]
+    fn step_times_without_a_cpu_clock_leave_it_out() {
+        let json = step_times(Line::new(Scenario::Type), &[2.0], None, &[16.0]).finish();
+        assert_eq!(field(&json, "ui_ms_p50"), Some(2.0), "{json}");
+        assert_eq!(field(&json, "frame_ms_p50"), Some(16.0), "{json}");
+        assert!(!json.contains("ui_cpu"), "{json}");
+    }
 }
