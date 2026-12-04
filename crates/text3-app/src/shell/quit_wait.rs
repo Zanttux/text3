@@ -153,6 +153,23 @@ impl Shell {
         }
     }
 
+    /// The files to open this frame: `dropped` and those opened from the
+    /// system, unless a quit waits or a dialog is open (#604: a tab added
+    /// then is not kept by the quit, or becomes what the dialog is
+    /// about); then they wait for a later frame.
+    pub(super) fn files_to_open(
+        &mut self,
+        dropped: Vec<std::path::PathBuf>,
+    ) -> Vec<std::path::PathBuf> {
+        self.deferred_opens.extend(dropped);
+        if self.quit_wait.is_some() || self.dialog.is_some() {
+            return Vec::new();
+        }
+        self.deferred_opens
+            .extend(text3_platform::take_opened_files());
+        std::mem::take(&mut self.deferred_opens)
+    }
+
     /// Whether local-history threads are still writing.
     pub(super) fn history_running(&self) -> bool {
         self.history_job.as_ref().is_some_and(|j| !j.is_finished())
@@ -223,9 +240,11 @@ mod tests {
     use text3_app::settings::Settings;
     use text3_app::workspace::Workspace;
     use text3_i18n::Localizer;
+    #[cfg(debug_assertions)]
     use text3_io::recovery::RecoveryStore;
 
     /// A shell with hot exit on and one unsaved tab kept in `store`.
+    #[cfg(debug_assertions)]
     fn shell(store: &RecoveryStore) -> Shell {
         let mut s = Shell::new(
             Workspace::new(Some(store.clone())),
@@ -247,6 +266,7 @@ mod tests {
     }
 
     /// The status bar's AccessKit nodes include `text`.
+    #[cfg(debug_assertions)]
     fn status_bar_reads(s: &mut Shell, text: &str) -> bool {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -476,13 +496,56 @@ mod tests {
         let _release = history_held(&mut s);
         let ctx = s.ctx.clone();
         s.request_quit(&ctx);
-        s.deferred_opens.push(file);
+        assert!(s.files_to_open(vec![file.clone()]).is_empty());
         let tabs = s.ws.len();
         let id = s.ws.active().id;
         s.request_close_tab(id, &ctx);
         s.close_many(None, &ctx);
         assert_eq!(s.ws.len(), tabs);
-        assert_eq!(s.deferred_opens.len(), 1, "kept for later");
+        assert_eq!(s.deferred_opens, [file.clone()], "kept for later");
+        // A dialog open: still kept back, so it never asks about a new tab.
+        s.stop_waiting_to_quit();
+        s.dialog = Some(super::super::Dialog::Unsaved(super::super::Then::Quit));
+        assert!(s.files_to_open(Vec::new()).is_empty());
+        s.dialog = None;
+        assert_eq!(s.files_to_open(Vec::new()), [file]);
+    }
+
+    /// Quit, Quit again (history skipped), hot exit's deadline asks about
+    /// the tab, the question is cancelled: the next quit waits for local
+    /// history again.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_cancelled_quit_does_not_skip_history_next_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut s = shell(&store);
+        let _history = history_held(&mut s);
+        let held = s.ws.stall_recovery();
+        let ctx = s.ctx.clone();
+        s.request_quit(&ctx);
+        s.request_quit(&ctx);
+        assert!(s.quit_history_done);
+        let past =
+            s.ws.hot_exit_start(text3_io::recovery::MAX_TEXT, Instant::now());
+        s.quit_wait.as_mut().unwrap().hot_exit = Some(past);
+        s.poll_quit_wait(&ctx);
+        assert!(s.dialog.is_some(), "asked about the tab");
+        // Cancelled.
+        s.dialog = None;
+        s.end_unfinished_quit();
+        assert!(!s.quit_history_done);
+        drop(held);
+        s.request_quit(&ctx);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while s.quit_wait.as_ref().and_then(QuitWait::waits_for) != Some(WaitsFor::History) {
+            assert!(
+                Instant::now() < deadline && !s.allow_close,
+                "did not wait for history"
+            );
+            s.poll_quit_wait(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
 
     /// Both pending: Quit again during hot exit does not drop it, but the

@@ -1592,6 +1592,21 @@ impl Shell {
         self.quit_after_hot_exit(ctx);
     }
 
+    /// A quit attempt that neither closed the window nor left a dialog
+    /// open or a wait running is over: the next one starts afresh, and
+    /// waits for local history again.
+    fn end_unfinished_quit(&mut self) {
+        if self.quit_recorded
+            && !self.allow_close
+            && self.dialog.is_none()
+            && self.quit_wait.is_none()
+        {
+            self.quit_recorded = false;
+            self.hot_exited.clear();
+            self.quit_history_done = false;
+        }
+    }
+
     /// The quit once hot exit has its result: ask about a tab it could not
     /// keep, wait for local history still being written, or close.
     fn quit_after_hot_exit(&mut self, ctx: &egui::Context) {
@@ -9002,6 +9017,7 @@ impl Shell {
                 // texts hot exit wrote stay as ordinary checkpoints).
                 self.quit_recorded = false;
                 self.hot_exited.clear();
+                self.quit_history_done = false;
             }
             self.focus_active();
             match after {
@@ -9098,24 +9114,14 @@ impl eframe::App for Shell {
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
-        let mut dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        // While a quit waits (#604) they wait too: a tab added now would not
-        // be kept by it.
-        self.deferred_opens.extend(dropped);
-        if self.quit_wait.is_some() {
-            dropped = Vec::new();
-        } else {
-            self.deferred_opens
-                .extend(text3_platform::take_opened_files());
-            dropped = std::mem::take(&mut self.deferred_opens);
-        }
-        for p in dropped {
+        for p in self.files_to_open(dropped) {
             if p.is_file() {
                 self.open(&p);
             }
@@ -9124,14 +9130,7 @@ impl eframe::App for Shell {
         // A quit attempt that neither closed the window nor left a dialog
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
-        if self.quit_recorded
-            && !self.allow_close
-            && self.dialog.is_none()
-            && self.quit_wait.is_none()
-        {
-            self.quit_recorded = false;
-            self.hot_exited.clear();
-        }
+        self.end_unfinished_quit();
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if self.dialog.is_none() {
