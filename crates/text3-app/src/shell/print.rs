@@ -525,9 +525,6 @@ mod tests {
         }
     }
 
-    /// Print from the menu or palette (not its shortcut) never shows the
-    /// notice; printing does not start in a viewer tab or where Text³
-    /// cannot print.
     /// #557 review: an open print dialog does not hold Quit up; only a
     /// job whose pages are being made does (a second Quit then goes on).
     #[test]
@@ -541,6 +538,9 @@ mod tests {
         assert_eq!(s.status, None);
     }
 
+    /// Print from the menu or palette (not its shortcut) never shows the
+    /// notice; printing does not start in a viewer tab or where Text³
+    /// cannot print.
     #[test]
     fn print_from_the_menu_shows_no_notice() {
         let mut s = shell(upgraded());

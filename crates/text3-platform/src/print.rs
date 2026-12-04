@@ -105,6 +105,7 @@ pub struct Labels {
 /// document out again. On Windows it also carries the DirectWrite font
 /// made there, so the UI thread does not build it.
 #[derive(Debug)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
