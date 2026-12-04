@@ -87,6 +87,8 @@ pub(super) struct Driver {
     ui_ms: Vec<f64>,
     frame_ms: Vec<f64>,
     frames: u64,
+    /// Typed frames that ended with word completion's list open (#465).
+    list_open: u64,
     /// Document length and caret line before stepping.
     before: (usize, usize),
 }
@@ -108,6 +110,7 @@ impl Driver {
             ui_ms: Vec::new(),
             frame_ms: Vec::new(),
             frames: 0,
+            list_open: 0,
             before: (0, 0),
         }
     }
@@ -136,7 +139,10 @@ impl Driver {
         }
         match self.cfg.scenario {
             Scenario::Type => {
-                let c = char::from(b'a' + (done % 26) as u8);
+                let c = match self.cfg.text.chars().count() {
+                    0 => char::from(b'a' + (done % 26) as u8),
+                    n => self.cfg.text.chars().nth(done % n).unwrap_or('a'),
+                };
                 raw.events.push(egui::Event::Text(c.to_string()));
             }
             Scenario::Scroll => {
@@ -193,6 +199,7 @@ impl Shell {
     pub(super) fn bench_frame_end(&mut self, ctx: &egui::Context) {
         let shown =
             self.active_log().is_some() || self.ws.active().editor.document().len_chars() > 0;
+        let list_open = self.bench.is_some() && self.words_list_open(ctx);
         let Some(d) = &mut self.bench else {
             return;
         };
@@ -212,6 +219,7 @@ impl Shell {
             }
             if let Phase::Steps { done } = &mut d.phase {
                 *done += 1;
+                d.list_open += u64::from(list_open);
             }
         }
         ctx.request_repaint();
@@ -291,6 +299,11 @@ impl Shell {
                         let id = self.ws.active().id;
                         self.active_view(id).reveal();
                         self.focus_active();
+                        // Typing words: index them first, as a pause
+                        // in typing would (#465).
+                        if cfg.scenario == Scenario::Type && !cfg.text.is_empty() {
+                            self.index_words_now();
+                        }
                         d.phase = Phase::Settle {
                             left: SETTLE_FRAMES,
                         };
@@ -398,6 +411,10 @@ impl Shell {
                     d.phase = Phase::Settle { left: left - 1 };
                     return;
                 }
+                if cfg.scenario == Scenario::Type && !cfg.text.is_empty() && !self.words_ready() {
+                    ctx.request_repaint();
+                    return;
+                }
                 let ed = self.editor();
                 let head = ed.selections().primary().head;
                 d.before = (
@@ -425,6 +442,7 @@ impl Shell {
                         "inserted",
                         ed.document().len_chars().saturating_sub(len0) as u64,
                     )
+                    .int("list_open_steps", d.list_open)
                 } else {
                     let now = ed.document().rope().char_to_line(head);
                     line.int("lines_per_step", SCROLL_LINES as u64)

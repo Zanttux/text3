@@ -13,7 +13,7 @@ use text3_core::LineEnding;
 use text3_core::Revision;
 use text3_i18n::{FluentValue, Localizer};
 use text3_io::{LoadError, TextEncoding};
-use text3_language::Lang;
+use text3_language::{Lang, Language};
 
 use crate::find::{FindBar, FindEvent};
 use crate::focus::{Edge, Entry as FocusEntry, Region};
@@ -113,6 +113,8 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod user_languages;
+mod words;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
@@ -406,6 +408,8 @@ pub struct Shell {
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
     syntax: SyntaxWorker,
+    /// Word completion's indexes (#465).
+    words: words::WordState,
     /// Latest highlight result and the revision requested last, per tab.
     spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
     requested: HashMap<TabId, Revision>,
@@ -440,7 +444,9 @@ pub struct Shell {
     /// The Markdown outline side panel is shown.
     outline_open: bool,
     /// Languages chosen by hand per tab (`None` = plain text).
-    lang_override: HashMap<TabId, Option<Lang>>,
+    lang_override: HashMap<TabId, Option<Language>>,
+    /// The user's `.language` files (#467).
+    user_langs: user_languages::UserLanguages,
     /// Indentation chosen in the status bar for one tab, over
     /// `.editorconfig` and the settings (#194). Not kept across restarts.
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
@@ -882,6 +888,7 @@ impl Shell {
             },
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
+            words: words::WordState::default(),
             spans: HashMap::new(),
             requested: HashMap::new(),
             counts: text3_app::counts::Counter::start(),
@@ -904,6 +911,7 @@ impl Shell {
             default_apps: None,
             outline_open: false,
             lang_override: HashMap::new(),
+            user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
             settings_focus: false,
@@ -1180,10 +1188,15 @@ impl Shell {
         match outcome {
             SaveOutcome::Saved => {
                 self.record_history();
-                if let Some(path) = self.editor().file().map(|f| f.path.clone()) {
-                    self.note_recent(&path);
+                let path = self.editor().file().map(|f| f.path.clone());
+                if let Some(path) = &path {
+                    self.note_recent(path);
                 }
                 self.status = Some((self.t("status-saved", &[("name", name.into())]), false));
+                // A `.language` file: load it and say how that went.
+                if let Some(path) = &path {
+                    self.user_language_saved(path);
+                }
                 return true;
             }
             SaveOutcome::NeedsPath => return self.save_as(),
@@ -1308,6 +1321,7 @@ impl Shell {
             | A::FolderSidebar
             | A::OpenFolder
             | A::CheckUpdates
+            | A::OpenLanguagesFolder
             | A::ClearHistory
             | A::FocusNextRegion
             | A::FocusPrevRegion
@@ -1539,6 +1553,7 @@ impl Shell {
                     self.spans.remove(&id);
                     self.requested.remove(&id);
                     self.syntax.forget(id);
+                    self.words.forget(id);
                     self.counts.forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
@@ -1884,9 +1899,10 @@ impl Shell {
         }
     }
 
-    /// Create the user's themes folder if needed and show it in the file
-    /// manager; a failure is reported in the status bar.
-    fn open_themes_folder(&mut self, dir: &Path) {
+    /// Create a folder in the settings folder (themes, languages) if
+    /// needed and show it in the file manager; a failure is reported in
+    /// the status bar with the message `failed`.
+    fn open_settings_folder(&mut self, dir: &Path, failed: &str) {
         let result = std::fs::create_dir_all(dir).and_then(|()| {
             if text3_platform::open_in_finder(dir) {
                 return Ok(());
@@ -1906,10 +1922,7 @@ impl Shell {
                 .map(drop)
         });
         if let Err(e) = result {
-            let msg = self.t(
-                "settings-theme-folder-failed",
-                &[("reason", e.to_string().into())],
-            );
+            let msg = self.t(failed, &[("reason", e.to_string().into())]);
             self.status = Some((msg, true));
         }
     }
@@ -2285,6 +2298,15 @@ impl Shell {
                                             );
                                             ui.end_row();
                                             ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.suggest_words,
+                                                l("settings-suggest-words"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-suggest-words-detail");
+                                            setting_detail(ui, &r, &detail);
+                                            ui.label("");
                                             setting_check(
                                                 ui,
                                                 &mut s.show_counts,
@@ -2481,68 +2503,81 @@ impl Shell {
                             }
                             SettingsTab::Shortcuts => {
                                 use text3_app::keymap::Preset;
-                                let presets = [
-                                    (Preset::Default, l("settings-keymap-default")),
-                                    (Preset::NotepadPlusPlus, l("settings-keymap-notepadpp")),
-                                ];
-                                let preset_l = l("settings-keymap-preset");
-                                let row = |ui: &mut egui::Ui| {
-                                    ui.label(&preset_l);
-                                    for (p, name) in &presets {
-                                        ui.radio_value(&mut s.keymap.preset, *p, name);
-                                    }
-                                };
-                                // One row; it wraps only in a narrow main
-                                // window (#445), where it would not fit.
-                                if preset_row_width(ui, &preset_l, &presets) <= ui.available_width()
-                                {
-                                    ui.horizontal(row);
-                                } else {
-                                    ui.horizontal_wrapped(row);
-                                }
-                                ui.horizontal_wrapped(|ui| {
-                                    if ui
-                                        .button(l("settings-shortcut-import-npp"))
-                                        .on_hover_text(l("settings-shortcut-import-npp-hint"))
-                                        .clicked()
-                                        && let Some(path) = rfd::FileDialog::new()
-                                            .add_filter("XML", &["xml"])
-                                            .pick_file()
+                                // The fields above the list keep the list's
+                                // right margin, so the search field ends
+                                // where the rows and Change buttons do (#450).
+                                let header = egui::Frame::NONE.inner_margin(egui::Margin {
+                                    right: SETTINGS_PAGE_MARGIN,
+                                    ..Default::default()
+                                });
+                                header.show(ui, |ui| {
+                                    let presets = [
+                                        (Preset::Default, l("settings-keymap-default")),
+                                        (Preset::NotepadPlusPlus, l("settings-keymap-notepadpp")),
+                                    ];
+                                    let preset_l = l("settings-keymap-preset");
+                                    let row = |ui: &mut egui::Ui| {
+                                        ui.label(&preset_l);
+                                        for (p, name) in &presets {
+                                            ui.radio_value(&mut s.keymap.preset, *p, name);
+                                        }
+                                    };
+                                    // One row; it wraps only in a narrow main
+                                    // window (#445), where it would not fit.
+                                    if preset_row_width(ui, &preset_l, &presets)
+                                        <= ui.available_width()
                                     {
-                                        *import_note =
-                                            Some(import_npp_shortcuts(&path, &mut s.keymap, l10n));
-                                        moved.clear();
+                                        ui.horizontal(row);
+                                    } else {
+                                        ui.horizontal_wrapped(row);
                                     }
-                                    if let Some((text, error)) = import_note.as_ref() {
-                                        let p = theme::palette(ui.ctx());
+                                    ui.horizontal_wrapped(|ui| {
+                                        if ui
+                                            .button(l("settings-shortcut-import-npp"))
+                                            .on_hover_text(l("settings-shortcut-import-npp-hint"))
+                                            .clicked()
+                                            && let Some(path) = rfd::FileDialog::new()
+                                                .add_filter("XML", &["xml"])
+                                                .pick_file()
+                                        {
+                                            *import_note = Some(import_npp_shortcuts(
+                                                &path,
+                                                &mut s.keymap,
+                                                l10n,
+                                            ));
+                                            moved.clear();
+                                        }
+                                        if let Some((text, error)) = import_note.as_ref() {
+                                            let p = theme::palette(ui.ctx());
+                                            let r = ui.colored_label(
+                                                if *error { p.warning } else { p.text },
+                                                text,
+                                            );
+                                            crate::structured::announce(ui, r.id);
+                                        }
+                                    });
+                                    let search = ui
+                                        .add(
+                                            egui::TextEdit::singleline(filter)
+                                                .hint_text(l("settings-shortcut-search"))
+                                                .desired_width(f32::INFINITY),
+                                        )
+                                        .accessible_name(l("settings-shortcut-search"));
+                                    if focus_search {
+                                        search.request_focus();
+                                    }
+                                    if !moved.is_empty() {
                                         let r = ui.colored_label(
-                                            if *error { p.warning } else { p.text },
-                                            text,
+                                            theme::palette(ui.ctx()).warning,
+                                            format!(
+                                                "{} {}",
+                                                l("settings-shortcut-moved"),
+                                                moved.join(", ")
+                                            ),
                                         );
                                         crate::structured::announce(ui, r.id);
                                     }
                                 });
-                                let search = ui
-                                    .add(
-                                        egui::TextEdit::singleline(filter)
-                                            .hint_text(l("settings-shortcut-search"))
-                                            .desired_width(f32::INFINITY),
-                                    )
-                                    .accessible_name(l("settings-shortcut-search"));
-                                if focus_search {
-                                    search.request_focus();
-                                }
-                                if !moved.is_empty() {
-                                    let r = ui.colored_label(
-                                        theme::palette(ui.ctx()).warning,
-                                        format!(
-                                            "{} {}",
-                                            l("settings-shortcut-moved"),
-                                            moved.join(", ")
-                                        ),
-                                    );
-                                    crate::structured::announce(ui, r.id);
-                                }
                                 let needle = filter.to_lowercase();
                                 // Grouped by menu, in menu order.
                                 const GROUPS: [&str; 6] =
@@ -2575,19 +2610,26 @@ impl Shell {
                                     .collect();
                                 let change_l = l("settings-shortcut-change");
                                 let reset_l = l("settings-shortcut-reset");
-                                // Scrolls sideways only when the window is
-                                // too narrow even for wrapped names (#363).
-                                egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+                                // Scrolls like the other pages, with the
+                                // handle showing (#450); sideways only when
+                                // the window is too narrow even for wrapped
+                                // names (#363).
+                                settings_page(ui, "settings-shortcuts", |ui| {
                                     // One set of column widths for every
                                     // group, so the columns line up (#363).
                                     let cols = shortcut_columns(
                                         ui,
                                         groups.iter().flat_map(|(_, rows)| {
-                                            rows.iter().map(|(_, _, k)| k.as_str())
+                                            rows.iter().map(|(_, n, k)| (n.as_str(), k.as_str()))
                                         }),
                                         &change_l,
                                         &reset_l,
                                     );
+                                    // The row stripes end at the content
+                                    // edge with the Change buttons, not
+                                    // 2 px past it (#450).
+                                    let edge = ui.max_rect().left() + cols.width();
+                                    ui.shrink_clip_rect(egui::Rect::everything_left_of(edge));
                                     for (g, rows) in groups {
                                         ui.add_space(6.0);
                                         ui.strong(match g {
@@ -2597,7 +2639,7 @@ impl Shell {
                                         egui::Grid::new(("shortcuts", g))
                                             .num_columns(3)
                                             .striped(true)
-                                            .spacing([SHORTCUT_COL_GAP, 4.0])
+                                            .spacing([cols.gap, 4.0])
                                             .show(ui, |ui| {
                                                 for (a, label, keys) in rows {
                                                     // The command takes the
@@ -2640,35 +2682,28 @@ impl Shell {
                                                             ],
                                                         )
                                                     };
-                                                    // The Reset slot is always kept,
-                                                    // so customising a shortcut does
-                                                    // not move the columns.
-                                                    ui.horizontal(|ui| {
-                                                        ui.set_min_width(cols.actions);
-                                                        let button = |t: &str| {
-                                                            egui::Button::new(t)
-                                                                .min_size(egui::vec2(0.0, 24.0))
-                                                        };
-                                                        if ui
-                                                            .add(button(&change_l))
-                                                            .accessible_name(change_name)
-                                                            .clicked()
-                                                        {
-                                                            *recording = Some(a);
-                                                        }
-                                                        if s.keymap
-                                                            .custom
-                                                            .contains_key(a.command_id())
-                                                            && ui
-                                                                .add(button(&reset_l))
-                                                                .accessible_name(lt(
-                                                                    "a11y-shortcut-reset",
-                                                                ))
-                                                                .clicked()
-                                                        {
-                                                            s.keymap.custom.remove(a.command_id());
-                                                        }
+                                                    let custom = s
+                                                        .keymap
+                                                        .custom
+                                                        .contains_key(a.command_id());
+                                                    let reset = custom.then(|| {
+                                                        (
+                                                            reset_l.as_str(),
+                                                            lt("a11y-shortcut-reset"),
+                                                        )
                                                     });
+                                                    let (change, reset) = shortcut_buttons(
+                                                        ui,
+                                                        &cols,
+                                                        (&change_l, change_name),
+                                                        reset,
+                                                    );
+                                                    if change {
+                                                        *recording = Some(a);
+                                                    }
+                                                    if reset {
+                                                        s.keymap.custom.remove(a.command_id());
+                                                    }
                                                     ui.end_row();
                                                 }
                                             });
@@ -2727,7 +2762,7 @@ impl Shell {
             self.open_default_apps();
         }
         if open_themes && let Some(dir) = themes_dir {
-            self.open_themes_folder(&dir);
+            self.open_settings_folder(&dir, "settings-theme-folder-failed");
         }
         if scan_fonts {
             self.font_job(|| FontMsg::Families(text3_app::fonts::monospace_families()));
@@ -3892,7 +3927,8 @@ impl Shell {
             || !self.open_floating().is_empty()
             || egui::Popup::is_any_open(ctx)
             || self.text_field_focused(ctx)
-            || self.editor().selections().len() > 1;
+            || self.editor().selections().len() > 1
+            || self.words_list_open(ctx);
         if busy {
             return;
         }
@@ -6082,6 +6118,7 @@ impl Shell {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
+        let words = self.word_sources(id);
         // Field borrows, not `slot_view`, so the tab can be borrowed too.
         let view = if pane == 0 {
             self.views.entry(id).or_default()
@@ -6107,6 +6144,7 @@ impl Shell {
             spelling,
             spell_menu,
             minimap: self.settings.minimap && self.focus_mode.is_none(),
+            words,
         };
         let highlights: &[std::ops::Range<usize>] = if self.find.open && active {
             &self.find.matches.ranges
@@ -6123,6 +6161,7 @@ impl Shell {
         if touched {
             self.status = None;
         }
+        self.after_words(id, pane);
         if let Some(a) = spell_action {
             self.spell_action(id, a);
         }
@@ -6499,19 +6538,24 @@ impl Shell {
         }
     }
 
-    /// Language of a tab: the user's choice, else the file name, else the
-    /// first line of the text.
-    fn language(&self, id: TabId, ed: &Editor) -> Option<Lang> {
+    /// Language of a tab: the user's choice, else the file name (a user
+    /// language's file names and extensions first, #467), else the first
+    /// line of the text.
+    fn language(&self, id: TabId, ed: &Editor) -> Option<Language> {
         if let Some(choice) = self.lang_override.get(&id) {
-            return *choice;
+            return choice.clone();
         }
-        ed.file()
-            .and_then(|f| Lang::from_path(&f.path))
+        let path = ed.file().map(|f| f.path.as_path());
+        if let Some(u) = path.and_then(|p| text3_language::user::detect(&self.user_langs.list, p)) {
+            return Some(Language::User(u.clone()));
+        }
+        path.and_then(Lang::from_path)
             .or_else(|| {
                 let rope = ed.document().rope();
                 let end = rope.len_chars().min(512);
                 Lang::from_content(&rope.slice(..end).to_string())
             })
+            .map(Language::Builtin)
     }
 
     /// Ask for highlighting of the tab in every shown pane (the active tab
@@ -6669,6 +6713,7 @@ impl Shell {
                     self.editor().file().is_some() && self.history.is_some()
                 }
                 MenuAction::ClearHistory => self.history.is_some(),
+                MenuAction::OpenLanguagesFolder => self.settings_dir.is_some(),
                 MenuAction::GoToHeading => Self::is_markdown(self.editor()),
                 // Not in the grid or tree (F2 edits a cell there) nor in a
                 // preview on its own.
@@ -6863,6 +6908,12 @@ impl Shell {
             }
             MenuAction::CommandPalette => {
                 self.palette.open(crate::palette::Mode::Commands);
+                return;
+            }
+            MenuAction::OpenLanguagesFolder => {
+                if let Some(dir) = self.languages_dir() {
+                    self.open_settings_folder(&dir, "language-folder-failed");
+                }
                 return;
             }
             MenuAction::PinTab | MenuAction::UnpinTab => {
@@ -7463,14 +7514,20 @@ impl Shell {
             MenuAction::ToggleComment => {
                 match self
                     .language(self.ws.active().id, self.editor())
-                    .and_then(|l| l.line_comment())
+                    .and_then(|l| l.line_comment().map(str::to_owned))
                 {
-                    Some(prefix) => editor_cmd(Command::ToggleComment(prefix.to_owned())),
+                    Some(prefix) => editor_cmd(Command::ToggleComment(prefix)),
                     None => {
                         self.status = Some((self.t("comment-unsupported", &[]), false));
                         None
                     }
                 }
+            }
+            MenuAction::CompleteWord => {
+                if !self.text_field_focused(ctx) {
+                    self.complete_word();
+                }
+                None
             }
             MenuAction::SelectNextOccurrence => editor_cmd(Command::SelectNextOccurrence),
             MenuAction::SkipOccurrence => editor_cmd(Command::SkipOccurrence),
@@ -8004,7 +8061,7 @@ impl Shell {
         }
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
-        let mut choice: Option<Option<Option<Lang>>> = None;
+        let mut choice: Option<Option<Option<Language>>> = None;
         let mut action: Option<MenuAction> = None;
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
@@ -8019,7 +8076,8 @@ impl Shell {
         let auto_l = self.t("language-auto", &[]);
         let plain_l = self.t("language-plain", &[]);
         let tip = self.t("language-choose", &[]);
-        let current_choice = self.lang_override.get(&id).copied();
+        let current_choice = self.lang_override.get(&id).cloned();
+        let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
         // Character and word count; not for the log viewer.
         let count_view = (self.settings.show_counts && !self.ws.active().viewer).then(|| {
@@ -8155,6 +8213,7 @@ impl Shell {
                 // Click the language to choose another one for this tab.
                 let r = ui
                     .menu_button(muted(lang), |ui| {
+                        lang_menu_open = true;
                         if ui
                             .selectable_label(current_choice.is_none(), &auto_l)
                             .clicked()
@@ -8170,19 +8229,21 @@ impl Shell {
                             ui.close();
                         }
                         ui.separator();
+                        // Bundled and user languages in one list by name
+                        // (#467); user names never repeat a bundled one.
+                        let all = self.languages_by_name();
                         egui::ScrollArea::vertical()
                             .max_height(320.0)
                             .show(ui, |ui| {
-                                for l in Lang::ALL {
-                                    if ui
-                                        .selectable_label(current_choice == Some(Some(l)), l.name())
-                                        .clicked()
-                                    {
+                                for l in all {
+                                    let on = current_choice.as_ref() == Some(&Some(l.clone()));
+                                    if ui.selectable_label(on, l.name()).clicked() {
                                         choice = Some(Some(Some(l)));
                                         ui.close();
                                     }
                                 }
                             });
+                        self.language_menu_footer(ui, &mut action);
                     })
                     .response
                     .on_hover_text(&tip);
@@ -8236,6 +8297,11 @@ impl Shell {
         }
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
+        // The language menu opened: pick up edited `.language` files.
+        if lang_menu_open && !self.user_langs.menu_open {
+            self.refresh_user_languages();
+        }
+        self.user_langs.menu_open = lang_menu_open;
         if open_notice {
             self.open_update_notice();
         }
@@ -8252,8 +8318,9 @@ impl Shell {
             }
             None => return,
         }
-        // Highlight again with the new language.
+        // Highlight again with the new language (and its keywords).
         self.requested.remove(&id);
+        self.words.forget(id);
         self.spans.remove(&id);
         if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
             t.editor.clear_syntax_folds();
@@ -8592,6 +8659,7 @@ impl eframe::App for Shell {
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
+        self.poll_user_languages();
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
@@ -8769,6 +8837,7 @@ impl eframe::App for Shell {
             }
         }
         self.update_syntax(&ctx);
+        self.update_words();
         if focus_mode {
             self.status_chip(&ctx);
         } else {
@@ -11660,7 +11729,8 @@ fn settings_separator(style: &egui::Style) -> f32 {
 /// A shortcut table row: the command, its name and its formatted keys.
 type ShortcutRow = (MenuAction, String, String);
 
-/// The x gap between the shortcut table's columns.
+/// The x gap between the shortcut table's columns, half of it in a
+/// narrow page (#450).
 const SHORTCUT_COL_GAP: f32 = 16.0;
 
 /// The shortcut table's column widths, shared by every menu group (#363).
@@ -11669,44 +11739,163 @@ struct ShortcutColumns {
     name: f32,
     keys: f32,
     actions: f32,
+    /// Reset goes under Change instead of beside it: a narrow page has
+    /// no room for both side by side (#450).
+    stacked: bool,
+    /// The gap between the columns.
+    gap: f32,
+    /// The Change and Reset buttons' widths side by side.
+    change: f32,
+    reset: f32,
 }
 
-/// Measure the shortcut table: the keys column fits the widest shortcut
-/// shown (at least 64 px), the actions column fits Change and Reset (Reset
-/// always reserved), and the command name takes the rest (at least
-/// 64 px, in a narrow main window, #445), so the table fills the page at
-/// any width.
+impl ShortcutColumns {
+    /// The table's width: its columns and the gaps between them.
+    fn width(&self) -> f32 {
+        self.name + self.keys + self.actions + 2.0 * self.gap
+    }
+}
+
+/// Measure the shortcut table from the rows shown, each a command name
+/// and its keys: the keys column fits the widest shortcut (at least
+/// 64 px), the actions column fits Change and Reset (Reset always
+/// reserved), and the command name takes the rest, so the table fills
+/// the page at any width (#363, #445).
+///
+/// In a narrow page (#450): where Change and Reset side by side would
+/// leave the name less than 8 em of body text or half the longest name
+/// (more than two lines), Reset goes under Change, the column fits the
+/// wider of the two and the gaps halve. The name is never narrower than
+/// its widest word, so no word breaks; when that leaves too little room,
+/// the keys column gives way and long shortcuts wrap after "+" instead.
+/// Only the smallest main window still scrolls sideways (64 px names).
+/// The actions column takes the part of a pixel the name's whole-pixel
+/// width leaves, so Change ends right at the edge.
 fn shortcut_columns<'a>(
     ui: &egui::Ui,
-    keys: impl Iterator<Item = &'a str>,
+    rows: impl Iterator<Item = (&'a str, &'a str)>,
     change: &str,
     reset: &str,
 ) -> ShortcutColumns {
-    let width = |t: egui::WidgetText, style: egui::TextStyle| {
+    let galley = |t: egui::WidgetText, style: egui::TextStyle| {
         t.into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, style)
-            .size()
-            .x
     };
-    let keys = keys
-        .filter(|k| !k.is_empty())
-        .map(|k| {
-            width(
+    let width = |t: egui::WidgetText, style: egui::TextStyle| galley(t, style).size().x;
+    // The widest piece between break points: spaces, and after `after`.
+    let widest_piece = |g: &egui::Galley, after: &[char]| {
+        let mut widest = 0.0_f32;
+        let mut start = 0.0;
+        for row in &g.rows {
+            for gl in &row.glyphs {
+                if gl.chr.is_whitespace() {
+                    start = gl.max_x();
+                } else {
+                    widest = widest.max(gl.max_x() - start);
+                    if after.contains(&gl.chr) {
+                        start = gl.max_x();
+                    }
+                }
+            }
+        }
+        widest
+    };
+    let (mut keys, mut key_piece, mut longest, mut word) = (64.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+    for (name, k) in rows {
+        let g = galley(name.into(), egui::TextStyle::Body);
+        longest = longest.max(g.size().x);
+        word = word.max(widest_piece(&g, &['-']));
+        if !k.is_empty() {
+            let g = galley(
                 egui::RichText::new(k).monospace().into(),
                 egui::TextStyle::Monospace,
-            )
-        })
-        .fold(64.0, f32::max)
-        .ceil();
+            );
+            keys = keys.max(g.size().x);
+            key_piece = key_piece.max(widest_piece(&g, &['+']));
+        }
+    }
+    let keys = keys.ceil();
     let pad = 2.0 * ui.spacing().button_padding.x;
     let button = |t: &str| width(t.into(), egui::TextStyle::Button) + pad;
-    let actions = (button(change) + ui.spacing().item_spacing.x + button(reset)).ceil();
-    let name = (ui.available_width() - keys - actions - 2.0 * SHORTCUT_COL_GAP)
-        .floor()
-        .max(64.0);
+    let (change, reset) = (button(change), button(reset));
+    let room = |gap: f32| ui.available_width() - 2.0 * gap;
+    let side_by_side = (change + ui.spacing().item_spacing.x + reset).ceil();
+    let em = egui::TextStyle::Body.resolve(ui.style()).size;
+    let word = word.ceil();
+    let want = (8.0 * em).max(longest / 2.0).max(word);
+    let stacked = room(SHORTCUT_COL_GAP) - keys - side_by_side < want;
+    let (actions, gap) = if stacked {
+        (change.max(reset).ceil(), SHORTCUT_COL_GAP / 2.0)
+    } else {
+        (side_by_side, SHORTCUT_COL_GAP)
+    };
+    let room = room(gap);
+    // The keys give way to the name's widest word, down to their own
+    // widest piece between "+"s.
+    let keys = keys.min((room - actions - word).max(key_piece.ceil()));
+    let name = (room - keys - actions).floor().max(64.0);
+    let actions = actions.max(room - keys - name);
     ShortcutColumns {
         name,
         keys,
         actions,
+        stacked,
+        gap,
+        change,
+        reset,
+    }
+}
+
+/// A shortcut row's Change button and, for a customised shortcut, its
+/// Reset button, in the actions column; returns which was clicked. The
+/// Reset slot is always kept, so customising a shortcut does not move
+/// the columns (#363). Change ends at the content edge with Reset to its
+/// left, or under it at the column's width in a narrow page (#450). Tab
+/// follows the order on screen. `change` and `reset` are each a button's
+/// text and accessible name.
+fn shortcut_buttons(
+    ui: &mut egui::Ui,
+    cols: &ShortcutColumns,
+    change: (&str, String),
+    reset: Option<(&str, String)>,
+) -> (bool, bool) {
+    const H: f32 = 24.0;
+    let sp = ui.spacing().item_spacing;
+    let tall = cols.stacked && reset.is_some();
+    let h = if tall { 2.0 * H + sp.y } else { H };
+    let (cell, _) = ui.allocate_exact_size(egui::vec2(cols.actions, h), egui::Sense::hover());
+    let row = |y: f32, x0: f32, x1: f32| {
+        egui::Rect::from_min_max(egui::pos2(x0, y), egui::pos2(x1, y + H))
+    };
+    let (change_at, reset_at) = if cols.stacked {
+        let x = (cell.min.x, cell.max.x);
+        (
+            row(cell.min.y, x.0, x.1),
+            row(cell.min.y + H + sp.y, x.0, x.1),
+        )
+    } else {
+        let c = cell.max.x - cols.change;
+        let r = c - sp.x;
+        (
+            row(cell.min.y, c, cell.max.x),
+            row(cell.min.y, r - cols.reset, r),
+        )
+    };
+    let button = |ui: &mut egui::Ui, at: egui::Rect, (text, name): (&str, String)| {
+        let r = ui.put(at, egui::Button::new(text)).accessible_name(name);
+        reveal(&r);
+        r.clicked()
+    };
+    match reset {
+        // Side by side, Reset comes first on screen and in Tab order.
+        Some(reset) if !cols.stacked => {
+            let reset = button(ui, reset_at, reset);
+            (button(ui, change_at, change), reset)
+        }
+        Some(reset) => {
+            let change = button(ui, change_at, change);
+            (change, button(ui, reset_at, reset))
+        }
+        None => (button(ui, change_at, change), false),
     }
 }
 
@@ -11790,13 +11979,17 @@ fn settings_page(ui: &mut egui::Ui, id: &str, add: impl FnOnce(&mut egui::Ui)) {
         egui::ScrollArea::both()
             .id_salt(id)
             .content_margin(egui::Margin {
-                right: 8,
+                right: SETTINGS_PAGE_MARGIN,
                 bottom: 10,
                 ..Default::default()
             })
             .show(ui, add);
     });
 }
+
+/// The margin between a settings page's content and its right edge,
+/// where the scroll handle runs.
+const SETTINGS_PAGE_MARGIN: i8 = 8;
 
 /// Wrap, except in a new grid's sizing pass: egui 0.37 gives the last
 /// column only the width of its widest cell so far there, and text
@@ -11902,6 +12095,36 @@ mod settings_tests {
         out.platform_output.accesskit_update.unwrap()
     }
 
+    /// Settings › Editor › "Suggest words while typing in code" (#465):
+    /// a check box after Show minimap, on by default, its detail as its
+    /// description.
+    #[test]
+    fn suggest_words_check_box_is_on_and_described() {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut shell = shell();
+        shell.settings_open = true;
+        shell.settings_tab = SettingsTab::Editor;
+        frame(&ctx, &mut shell, None);
+        let update = frame(&ctx, &mut shell, None);
+        let name = shell.t("settings-suggest-words", &[]);
+        let detail = shell.t("settings-suggest-words-detail", &[]);
+        let find = |label: &str| {
+            update
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .map(|(_, n)| n.clone())
+        };
+        let node = find(&name).expect("the check box");
+        assert_eq!(node.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(node.toggled(), Some(egui::accesskit::Toggled::True));
+        assert_eq!(node.description(), Some(detail.as_str()));
+        let minimap = find(&shell.t("settings-minimap", &[])).expect("Show minimap");
+        let (b, m) = (node.bounds().unwrap(), minimap.bounds().unwrap());
+        assert!(b.y0 > m.y0, "after Show minimap");
+    }
+
     /// The explanation under a setting is visible and is the check box's
     /// accessible description (#190).
     #[test]
@@ -11938,6 +12161,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-hot-exit-detail"),
             (SettingsTab::General, "settings-local-history-detail"),
             (SettingsTab::General, "settings-check-updates-detail"),
+            (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {
@@ -12181,7 +12405,9 @@ mod settings_tests {
 
     /// The shortcut table's columns line up across all menu groups and
     /// the command names wrap instead of pushing the keys over (#363), in
-    /// the longest languages and with the narrowest page.
+    /// the longest languages and with the narrowest page. The names keep
+    /// one column gap from the keys: 16 px, or 8 px where Reset stacks
+    /// under Change (#450).
     #[test]
     fn shortcut_columns_line_up_and_names_wrap() {
         for locale in ["en-US", "fi-FI", "el-GR", "uk-UA"] {
@@ -12190,10 +12416,44 @@ mod settings_tests {
             let mut shell = localized_shell(locale);
             shell.settings_open = true;
             shell.settings_tab = SettingsTab::Shortcuts;
+            // One customised row without keys shows where Reset goes.
+            let custom = MenuAction::ALL
+                .into_iter()
+                .find(|a| a.shortcut(&shell.settings.keymap).is_none())
+                .unwrap();
+            shell
+                .settings
+                .keymap
+                .custom
+                .insert(custom.command_id().to_owned(), None);
             for _ in 0..3 {
                 frame(&ctx, &mut shell, None);
             }
             let update = frame(&ctx, &mut shell, None);
+            let command = shell.t(custom.label_id(), &[]);
+            let command = command.trim_end_matches('…').to_owned();
+            let button = |id: &str| {
+                let name = shell.t(id, &[("command", command.clone().into())]);
+                update
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| {
+                        n.role() == egui::accesskit::Role::Button && n.label() == Some(&name)
+                    })
+                    .and_then(|(_, n)| n.bounds())
+                    .unwrap_or_else(|| panic!("{locale}: {name}"))
+            };
+            let (change, reset) = (
+                button("a11y-shortcut-change"),
+                button("a11y-shortcut-reset"),
+            );
+            let stacked = reset.y0 >= change.y1;
+            let gap = if stacked {
+                SHORTCUT_COL_GAP / 2.0
+            } else {
+                SHORTCUT_COL_GAP
+            };
+            eprintln!("{locale}: stacked {stacked}");
             let bounds = |text: &str| {
                 update
                     .nodes
@@ -12222,7 +12482,7 @@ mod settings_tests {
                     key_b.x0
                 );
                 assert!(
-                    name_b.x1 + 15.5 <= key_b.x0,
+                    name_b.x1 + f64::from(gap) - 0.5 <= key_b.x0,
                     "{locale}: {label} ends at {} into the keys at {}",
                     name_b.x1,
                     key_b.x0
@@ -12969,6 +13229,420 @@ mod settings_tests {
                 .collect();
             assert_eq!(named, ["English", "Suomi"], "{locale}");
         }
+    }
+
+    /// The shortcut list scrolls like the other Settings pages (#450):
+    /// at 560 × 420 pt and at the default main window, in English and
+    /// Hungarian, its thin handle shows at rest while the list overflows,
+    /// the last row scrolls fully into view with the 10 px inset below
+    /// it, and every Change button ends at the content edge, where the
+    /// search field and the row stripes end.
+    #[test]
+    fn shortcut_list_scrolls_and_aligns_to_the_content_edge() {
+        use egui::accesskit::Role;
+        let mut wrong = Vec::new();
+        for size in [
+            egui::vec2(560.0, 420.0),
+            egui::Vec2::from(text3_app::screenfit::DEFAULT_INNER),
+        ] {
+            for locale in ["en-US", "hu-HU"] {
+                let ctx = egui::Context::default();
+                ctx.enable_accesskit();
+                let mut shell = localized_shell(locale);
+                shell.settings_open = true;
+                shell.settings_tab = SettingsTab::Shortcuts;
+                let mut time = 0.0;
+                let mut step = |shell: &mut Shell, events: Vec<egui::Event>| {
+                    time += 0.5;
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        time: Some(time),
+                        events,
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        let ctx = ui.ctx().clone();
+                        shell.settings_window(&ctx);
+                    });
+                    out.textures_delta.clear();
+                    (out.platform_output.accesskit_update.unwrap(), out.shapes)
+                };
+                for _ in 0..4 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, shapes) = step(&mut shell, Vec::new());
+                let find = |u: &egui::accesskit::TreeUpdate, role: Role, label: Option<&str>| {
+                    u.nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == role)
+                        .filter(|(_, n)| label.is_none() || n.label() == label)
+                        .find_map(|(_, n)| n.bounds())
+                };
+                let at = format!("{size:?} {locale}");
+                let search_name = shell.t("settings-shortcut-search", &[]);
+                let search = find(&update, Role::TextInput, Some(&search_name))
+                    .unwrap_or_else(|| panic!("{at}: the search field"));
+                // The vertical bar; the list never scrolls sideways.
+                let bars = |u: &egui::accesskit::TreeUpdate| {
+                    let all: Vec<_> = u
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::ScrollBar)
+                        .filter_map(|(_, n)| n.bounds())
+                        .collect();
+                    let sideways = all.iter().any(|b| b.width() > b.height());
+                    (all.into_iter().find(|b| b.height() > b.width()), sideways)
+                };
+                let (bar, sideways) = bars(&update);
+                let bar = bar.unwrap_or_else(|| panic!("{at}: the list overflows and has a bar"));
+                if sideways {
+                    wrong.push(format!("{at}: the list scrolls sideways"));
+                }
+                // The thin handle is drawn at rest, not only on hover.
+                let handle = shapes.iter().any(|c| match &c.shape {
+                    egui::Shape::Rect(r) => {
+                        f64::from(r.rect.min.x) >= bar.x0 - 0.5
+                            && f64::from(r.rect.max.x) <= bar.x1 + 0.5
+                            && r.rect.height() > 8.0
+                            && r.fill.a() > 0
+                    }
+                    _ => false,
+                });
+                if !handle {
+                    wrong.push(format!("{at}: no handle at rest"));
+                }
+                // Every Change button's accessible name.
+                // In the list's order: grouped by menu, in menu order.
+                let rows = ["file", "edit", "view", "tools", "window", "app"]
+                    .into_iter()
+                    .flat_map(|g| {
+                        MenuAction::ALL
+                            .into_iter()
+                            .filter(move |a| a.command_id().split('.').next() == Some(g))
+                    });
+                let rows: Vec<MenuAction> = rows.collect();
+                let last_action = *rows.last().unwrap();
+                let change_names: Vec<String> = rows
+                    .iter()
+                    .copied()
+                    .map(|a| {
+                        let label = shell.t(a.label_id(), &[]);
+                        let label = label.trim_end_matches('…').to_owned();
+                        match a.shortcut(&shell.settings.keymap) {
+                            Some(k) => shell.t(
+                                "a11y-shortcut-change-current",
+                                &[
+                                    ("command", label.into()),
+                                    ("keys", ctx.format_shortcut(&k).into()),
+                                ],
+                            ),
+                            None => shell.t("a11y-shortcut-change", &[("command", label.into())]),
+                        }
+                    })
+                    .collect();
+                let stripes = |shapes: &[egui::epaint::ClippedShape]| {
+                    let fill = ctx.global_style().visuals.faint_bg_color;
+                    shapes
+                        .iter()
+                        .filter_map(|c| match &c.shape {
+                            egui::Shape::Rect(r) if r.fill == fill => {
+                                let shown = r.rect.intersect(c.clip_rect);
+                                shown.is_positive().then_some(shown)
+                            }
+                            _ => None,
+                        })
+                        .collect::<Vec<_>>()
+                };
+                let shown = stripes(&shapes);
+                if shown.is_empty() {
+                    wrong.push(format!("{at}: no row stripes"));
+                }
+                for s in &shown {
+                    if (f64::from(s.max.x) - search.x1).abs() > 0.5
+                        || (f64::from(s.min.x) - search.x0).abs() > 0.5
+                    {
+                        wrong.push(format!("{at}: stripe {s:?}, search {search:?}"));
+                        break;
+                    }
+                }
+                let mut seen = 0;
+                for name in &change_names {
+                    if let Some(b) = find(&update, Role::Button, Some(name))
+                        && b.y1 <= bar.y1
+                    {
+                        seen += 1;
+                        if (b.x1 - search.x1).abs() > 0.5 {
+                            wrong.push(format!(
+                                "{at}: {name} ends at {}, search at {}",
+                                b.x1, search.x1
+                            ));
+                            break;
+                        }
+                    }
+                }
+                if seen == 0 {
+                    wrong.push(format!("{at}: no Change button in view"));
+                }
+                // Wheel to the end of the list.
+                let over = egui::pos2(
+                    ((search.x0 + search.x1) / 2.0) as f32,
+                    ((search.y1 + bar.y1) / 2.0) as f32,
+                );
+                let wheel = || {
+                    vec![
+                        egui::Event::PointerMoved(over),
+                        egui::Event::MouseWheel {
+                            unit: egui::MouseWheelUnit::Point,
+                            delta: egui::vec2(0.0, -1.0e5),
+                            phase: egui::TouchPhase::Move,
+                            modifiers: egui::Modifiers::NONE,
+                            source: egui::MouseWheelSource::Wheel,
+                        },
+                    ]
+                };
+                for _ in 0..3 {
+                    step(&mut shell, wheel());
+                }
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, _) = step(&mut shell, Vec::new());
+                let window = find(&update, Role::Window, None).expect("the Settings window");
+                let bar = bars(&update).0.expect("the bar");
+                let last = change_names.last().unwrap();
+                let Some(b) = find(&update, Role::Button, Some(last)) else {
+                    wrong.push(format!("{at}: the last Change button is not drawn"));
+                    continue;
+                };
+                // Inside the page with the 10 px inset below, and inside
+                // the window and the screen.
+                if b.y1 > bar.y1 - 10.0 + 0.5
+                    || b.y0 < bar.y0
+                    || b.y1 > window.y1 - 13.0 + 0.5
+                    || b.y1 > f64::from(size.y)
+                {
+                    wrong.push(format!(
+                        "{at}: last Change {b:?}, page {bar:?}, window {window:?}"
+                    ));
+                }
+                if (b.x1 - search.x1).abs() > 0.5 {
+                    wrong.push(format!(
+                        "{at}: last Change ends at {}, search at {}",
+                        b.x1, search.x1
+                    ));
+                }
+                // A customised last row shows Reset beside Change, or under
+                // it in a narrow page; Change stays at the edge, and both
+                // stay in view at the end of the list.
+                let a = last_action;
+                shell
+                    .settings
+                    .keymap
+                    .custom
+                    .insert(a.command_id().to_owned(), None);
+                for _ in 0..3 {
+                    step(&mut shell, wheel());
+                }
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let (update, _) = step(&mut shell, Vec::new());
+                let label = shell.t(a.label_id(), &[]);
+                let label = label.trim_end_matches('…').to_owned();
+                let change = shell.t("a11y-shortcut-change", &[("command", label.clone().into())]);
+                let reset = shell.t("a11y-shortcut-reset", &[("command", label.into())]);
+                let bar = bars(&update).0.expect("the bar");
+                let (Some(c), Some(r)) = (
+                    find(&update, Role::Button, Some(&change)),
+                    find(&update, Role::Button, Some(&reset)),
+                ) else {
+                    wrong.push(format!("{at}: Change and Reset of a customised row"));
+                    continue;
+                };
+                // Under Change at the same width in a narrow page, beside
+                // it otherwise. The headless context spells modifiers out,
+                // like Windows and Linux (Ctrl+Shift+PageDown), and there
+                // Hungarian stacks at 960 pt too, which keeps its longest
+                // names to two lines.
+                let narrow = size.x < 600.0;
+                let stacked = narrow || locale == "hu-HU";
+                let placed = if stacked {
+                    r.y0 >= c.y1 && (r.x0 - c.x0).abs() < 0.5 && (r.x1 - c.x1).abs() < 0.5
+                } else {
+                    r.x1 <= c.x0 && (r.y0 - c.y0).abs() < 0.5
+                };
+                if !placed || (c.x1 - search.x1).abs() > 0.5 || r.y1 > bar.y1 - 10.0 + 0.5 {
+                    wrong.push(format!("{at}: Change {c:?}, Reset {r:?}, page {bar:?}"));
+                }
+                // PM decision on PR #469: at 960 pt names wrap to two lines
+                // at most; at 560 pt more lines of a long name are accepted
+                // (the narrow edge case; keys wrapping in every row would
+                // be worse). At any size names break only between words or
+                // after a hyphen, shortcuts only after "+", and every row's
+                // text stays in its own cell.
+                let label_at = |text: &str| {
+                    update
+                        .nodes
+                        .iter()
+                        .filter(|(_, n)| n.role() == Role::Label && n.value() == Some(text))
+                        .filter_map(|(_, n)| n.bounds())
+                        .find(|b| b.x0 >= search.x0 - 0.5)
+                };
+                let body = egui::TextStyle::Body.resolve(&ctx.global_style());
+                let line = ctx.fonts_mut(|f| {
+                    f.layout_no_wrap("Ag".into(), body.clone(), egui::Color32::PLACEHOLDER)
+                        .size()
+                        .y
+                });
+                let mut prev: Option<(egui::accesskit::Rect, egui::accesskit::Rect)> = None;
+                for &a in &rows {
+                    let name = shell.t(a.label_id(), &[]);
+                    let name = name.trim_end_matches('…').to_owned();
+                    let keys = a
+                        .shortcut(&shell.settings.keymap)
+                        .map(|k| ctx.format_shortcut(&k))
+                        .unwrap_or_default();
+                    let change_name = if keys.is_empty() {
+                        shell.t("a11y-shortcut-change", &[("command", name.clone().into())])
+                    } else {
+                        shell.t(
+                            "a11y-shortcut-change-current",
+                            &[
+                                ("command", name.clone().into()),
+                                ("keys", keys.clone().into()),
+                            ],
+                        )
+                    };
+                    let (Some(n), Some(c)) = (
+                        label_at(&name),
+                        find(&update, Role::Button, Some(&change_name)),
+                    ) else {
+                        wrong.push(format!("{at}: row {name} not found"));
+                        continue;
+                    };
+                    if !narrow && n.height() > 2.0 * f64::from(line) + 0.5 {
+                        wrong.push(format!(
+                            "{at}: {name} is {} tall, one line {line}",
+                            n.height()
+                        ));
+                    }
+                    // Laid out at the column's width: each line ends at a
+                    // break point, and nothing is wider than the column.
+                    let breaks_well = |text: &str, w: f64, style: egui::TextStyle, after: char| {
+                        let font = style.resolve(&ctx.global_style());
+                        let g = ctx.fonts_mut(|f| {
+                            f.layout(text.to_owned(), font, egui::Color32::PLACEHOLDER, w as f32)
+                        });
+                        let chars: Vec<char> = text.chars().collect();
+                        let mut i: usize = 0;
+                        let mut ok = g.size().x <= w as f32 + 0.5;
+                        for row in &g.rows[..g.rows.len().saturating_sub(1)] {
+                            i += row.char_count_including_newline().0;
+                            let before = chars.get(i.wrapping_sub(1));
+                            let next = chars.get(i);
+                            ok &= before.is_some_and(|c| c.is_whitespace() || *c == after)
+                                || next.is_some_and(|c| c.is_whitespace());
+                        }
+                        ok
+                    };
+                    if !breaks_well(&name, n.width(), egui::TextStyle::Body, '-') {
+                        wrong.push(format!(
+                            "{at}: {name} breaks inside a word at {}",
+                            n.width()
+                        ));
+                    }
+                    // In its cell: the name ends before the keys, the keys
+                    // before the buttons; rows do not overlap.
+                    let right = if keys.is_empty() {
+                        c.x0
+                    } else {
+                        let Some(k) = label_at(&keys) else {
+                            wrong.push(format!("{at}: keys {keys} not found"));
+                            continue;
+                        };
+                        if !breaks_well(&keys, k.width(), egui::TextStyle::Monospace, '+') {
+                            wrong.push(format!("{at}: {keys} breaks inside a key"));
+                        }
+                        if k.x1 > c.x0 + 0.5 || k.x0 < n.x1 - 0.5 {
+                            wrong.push(format!("{at}: keys {k:?} overlap {n:?} or {c:?}"));
+                        }
+                        k.x0
+                    };
+                    if n.x1 > right + 0.5 {
+                        wrong.push(format!("{at}: {name} {n:?} runs into {right}"));
+                    }
+                    if let Some((pn, pc)) = prev
+                        && (n.y0 < pn.y1 - 0.5 || c.y0 < pc.y1 - 0.5)
+                        && n.y0 > pn.y0
+                    {
+                        wrong.push(format!("{at}: {name} overlaps the row above"));
+                    }
+                    prev = Some((n, c));
+                }
+                // Tab from the top of the list reaches both buttons in the
+                // order they are on screen and scrolls each into view.
+                let id_of = |u: &egui::accesskit::TreeUpdate, name: &str| {
+                    u.nodes
+                        .iter()
+                        .find(|(_, n)| n.role() == Role::Button && n.label() == Some(name))
+                        .map(|(id, _)| *id)
+                };
+                let order = if stacked {
+                    [change.clone(), reset.clone()]
+                } else {
+                    [reset.clone(), change.clone()]
+                };
+                let up = egui::Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, 1.0e5),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                };
+                step(&mut shell, vec![egui::Event::PointerMoved(over), up]);
+                shell.settings_focus = true;
+                for _ in 0..3 {
+                    step(&mut shell, Vec::new());
+                }
+                let tab = egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                let mut next = 0;
+                for _ in 0..400 {
+                    let (u, _) = step(&mut shell, vec![tab.clone()]);
+                    if id_of(&u, &order[next]) == Some(u.focus) {
+                        let mut u = u;
+                        for _ in 0..6 {
+                            u = step(&mut shell, Vec::new()).0;
+                        }
+                        let b = find(&u, Role::Button, Some(&order[next])).unwrap();
+                        let bar = bars(&u).0.expect("the bar");
+                        if b.y0 < bar.y0 - 0.5 || b.y1 > bar.y1 + 0.5 {
+                            wrong.push(format!("{at}: Tab to {} left it at {b:?}", order[next]));
+                        }
+                        next += 1;
+                        if next == order.len() {
+                            break;
+                        }
+                    } else if order[next..]
+                        .iter()
+                        .skip(1)
+                        .any(|n| id_of(&u, n) == Some(u.focus))
+                    {
+                        wrong.push(format!("{at}: Tab out of order"));
+                        break;
+                    }
+                }
+                if next < order.len() {
+                    wrong.push(format!("{at}: Tab did not reach {}", order[next]));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
     }
 
     /// "Match system" follows the system's contrast setting (#190, #246).

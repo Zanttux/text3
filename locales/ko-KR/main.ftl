@@ -362,7 +362,7 @@ edit-add-cursor-above = 위에 커서 추가
 edit-add-cursor-below = 아래에 커서 추가
 view-word-wrap = 자동 줄 바꿈
 view-check-spelling = 맞춤법 검사
-menu-spelling = 맞춤법
+menu-go-to = 이동
 edit-next-spelling-error = 다음 맞춤법 오류
 edit-prev-spelling-error = 이전 맞춤법 오류
 spell-no-suggestions = 추천 단어 없음
@@ -381,6 +381,8 @@ status-wrap-on = 이제 긴 줄이 창 너비에 맞춰 줄 바꿈됩니다.
 status-wrap-off = 이제 긴 줄이 줄 바꿈되지 않습니다.
 settings-word-wrap = 긴 줄 자동 줄 바꿈
 settings-minimap = 미니맵 표시
+settings-suggest-words = 코드 입력 중 단어 제안
+settings-suggest-words-detail = 세 글자를 입력하면 열린 탭의 일치하는 단어와 언어 키워드를 보여 줍니다. Markdown과 일반 텍스트에서는 편집 메뉴의 단어 완성을 사용하세요.
 edit-go-to-line = 줄로 이동…
 edit-go-to-heading = 제목으로 이동…
 goto-line-hint = 줄 또는 줄:열
@@ -458,6 +460,7 @@ status-saved-all = { $count ->
    *[other] 파일 { $count }개를 저장했습니다.
     }
 edit-toggle-comment = 줄 주석 전환
+edit-complete-word = 단어 완성
 menu-bookmarks = 책갈피
 edit-toggle-bookmark = 책갈피 전환
 edit-next-bookmark = 다음 책갈피
@@ -487,6 +490,11 @@ md-heading-removed = 제목을 없앴습니다.
 edit-indent = 줄 들여쓰기
 edit-outdent = 줄 내어쓰기
 comment-unsupported = 이 파일 형식에는 줄 주석이 없습니다.
+completion-list = 제안
+completion-count = { $count ->
+   *[other] 제안 { $count }개
+    }
+completion-none = 제안 없음
 tab-close-others = 다른 탭 닫기
 tab-close-all = 모든 탭 닫기
 file-copy-path = 파일 경로 복사
@@ -735,3 +743,18 @@ sidebar-failed = 이 폴더를 읽을 수 없습니다: { $reason }
 sidebar-open = 열기
 sidebar-open-other-pane = 다른 창에서 열기
 goto-anything-no-folder = 파일을 저장하거나 폴더를 열면 파일 목록이 표시됩니다.
+
+language-open-folder = 언어 정의 폴더 열기
+language-folder-failed = 언어 정의 폴더를 열 수 없습니다: { $reason }
+language-loaded = 언어 “{ $name }”을(를) 불러왔습니다.
+language-error-line = { $file }, { $line }행: { $reason }
+language-error-format = 키 = 값 형식이 필요합니다
+language-error-key = 알 수 없는 키 “{ $key }”
+language-error-value = “{ $key }”에 허용되지 않는 값이 있습니다
+language-error-limit = “{ $key }” 항목이 { $max }개를 넘습니다
+language-error-name = { $file }: 이름이 없거나 다른 언어가 이미 사용 중입니다
+language-error-size = { $file }의 크기가 { $max }KB를 넘습니다
+language-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
+language-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
+language-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 언어 파일만 읽습니다
+language-error-skipped = { $error }. 이 파일은 불러오지 않았습니다. 다른 언어는 계속 작동합니다. 수정한 뒤 다시 저장하세요.

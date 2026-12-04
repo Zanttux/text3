@@ -388,7 +388,7 @@ edit-add-cursor-above = Ajouter un curseur au-dessus
 edit-add-cursor-below = Ajouter un curseur en dessous
 view-word-wrap = Retour automatique à la ligne
 view-check-spelling = Vérifier l’orthographe
-menu-spelling = Orthographe
+menu-go-to = Atteindre
 edit-next-spelling-error = Faute d’orthographe suivante
 edit-prev-spelling-error = Faute d’orthographe précédente
 spell-no-suggestions = Aucune suggestion
@@ -407,6 +407,8 @@ status-wrap-on = Les lignes longues sont désormais renvoyées à la ligne selon
 status-wrap-off = Les lignes longues ne sont plus renvoyées à la ligne.
 settings-word-wrap = Renvoyer automatiquement les lignes longues à la ligne
 settings-minimap = Afficher la minicarte
+settings-suggest-words = Suggérer des mots pendant la saisie de code
+settings-suggest-words-detail = Affiche, après trois lettres, les mots correspondants de vos onglets ouverts et les mots-clés du langage. En Markdown et en texte brut, utilisez Compléter le mot dans le menu Édition.
 edit-go-to-line = Aller à la ligne…
 edit-go-to-heading = Aller au titre…
 goto-line-hint = Ligne ou ligne:colonne
@@ -494,6 +496,7 @@ status-saved-all = { $count ->
    *[other] { $count } fichiers enregistrés.
     }
 edit-toggle-comment = Basculer le commentaire de ligne
+edit-complete-word = Compléter le mot
 menu-bookmarks = Signets
 edit-toggle-bookmark = Basculer le signet
 edit-next-bookmark = Signet suivant
@@ -523,6 +526,13 @@ md-heading-removed = Titre retiré.
 edit-indent = Mettre les lignes en retrait
 edit-outdent = Retirer le retrait des lignes
 comment-unsupported = Ce type de fichier n’a pas de commentaires de ligne.
+completion-list = Suggestions
+completion-count = { $count ->
+    [one] Une suggestion
+    [many] { $count } suggestions
+   *[other] { $count } suggestions
+    }
+completion-none = Aucune suggestion
 tab-close-others = Fermer les autres onglets
 tab-close-all = Fermer tous les onglets
 file-copy-path = Copier le chemin du fichier
@@ -786,3 +796,18 @@ sidebar-failed = Impossible de lire ce dossier : { $reason }
 sidebar-open = Ouvrir
 sidebar-open-other-pane = Ouvrir dans l’autre volet
 goto-anything-no-folder = Enregistrez le fichier ou ouvrez un dossier pour lister ses fichiers.
+
+language-open-folder = Ouvrir le dossier des définitions de langages
+language-folder-failed = Impossible d’ouvrir le dossier des définitions de langages : { $reason }
+language-loaded = Langage « { $name } » chargé.
+language-error-line = { $file }, ligne { $line } : { $reason }
+language-error-format = clé = valeur attendu
+language-error-key = clé inconnue « { $key } »
+language-error-value = « { $key } » a une valeur non autorisée
+language-error-limit = « { $key } » a plus de { $max } entrées
+language-error-name = { $file } : le nom manque ou est déjà utilisé par un autre langage
+language-error-size = { $file } dépasse { $max } Ko
+language-error-read = Impossible de lire { $file } : { $reason }
+language-error-encoding = { $file } n’est pas du texte UTF-8
+language-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de langage sont lus
+language-error-skipped = { $error }. Ce fichier n’a pas été chargé ; les autres langages fonctionnent toujours. Corrigez-le et enregistrez-le à nouveau.

@@ -375,7 +375,7 @@ edit-add-cursor-above = Kurzor hozzáadása fölé
 edit-add-cursor-below = Kurzor hozzáadása alá
 view-word-wrap = Automatikus sortörés
 view-check-spelling = Helyesírás-ellenőrzés
-menu-spelling = Helyesírás
+menu-go-to = Ugrás
 edit-next-spelling-error = Következő helyesírási hiba
 edit-prev-spelling-error = Előző helyesírási hiba
 spell-no-suggestions = Nincs javaslat
@@ -394,6 +394,8 @@ status-wrap-on = A hosszú sorok mostantól az ablak szélességénél törnek.
 status-wrap-off = A hosszú sorok már nem törnek.
 settings-word-wrap = Hosszú sorok tördelése
 settings-minimap = Minitérkép megjelenítése
+settings-suggest-words = Szavak javaslása kódírás közben
+settings-suggest-words-detail = Három betű után megjeleníti a nyitott lapok egyező szavait és a nyelv kulcsszavait. Markdownban és egyszerű szövegben használd a Szerkesztés menü Szó kiegészítése parancsát.
 edit-go-to-line = Ugrás sorra…
 edit-go-to-heading = Ugrás címsorra…
 goto-line-hint = Sor vagy sor:oszlop
@@ -476,6 +478,7 @@ status-saved-all = { $count ->
    *[other] { $count } fájl mentve.
     }
 edit-toggle-comment = Sorkomment be/ki
+edit-complete-word = Szó kiegészítése
 menu-bookmarks = Könyvjelzők
 edit-toggle-bookmark = Könyvjelző be/ki
 edit-next-bookmark = Következő könyvjelző
@@ -505,6 +508,12 @@ md-heading-removed = Címsor eltávolítva.
 edit-indent = Sorok behúzása
 edit-outdent = Sorok behúzásának csökkentése
 comment-unsupported = Ez a fájltípus nem támogatja a sorkommenteket.
+completion-list = Javaslatok
+completion-count = { $count ->
+    [one] Egy javaslat
+   *[other] { $count } javaslat
+    }
+completion-none = Nincs javaslat
 tab-close-others = Többi lap bezárása
 tab-close-all = Összes lap bezárása
 file-copy-path = Fájl elérési útjának másolása
@@ -762,3 +771,18 @@ sidebar-failed = A mappa nem olvasható: { $reason }
 sidebar-open = Megnyitás
 sidebar-open-other-pane = Megnyitás a másik panelen
 goto-anything-no-folder = Mentsd a fájlt, vagy nyiss meg egy mappát a fájljai listázásához.
+
+language-open-folder = Nyelvdefiníciók mappájának megnyitása
+language-folder-failed = A nyelvdefiníciók mappája nem nyitható meg: { $reason }
+language-loaded = A(z) „{ $name }” nyelv betöltve.
+language-error-line = { $file }, { $line }. sor: { $reason }
+language-error-format = kulcs = érték formátum várható
+language-error-key = ismeretlen kulcs: „{ $key }”
+language-error-value = a(z) „{ $key }” értéke nem megengedett
+language-error-limit = a(z) „{ $key }” több mint { $max } elemet tartalmaz
+language-error-name = { $file }: a név hiányzik, vagy már egy másik nyelv használja
+language-error-size = a(z) { $file } nagyobb, mint { $max } KB
+language-error-read = a(z) { $file } nem olvasható: { $reason }
+language-error-encoding = a(z) { $file } nem UTF-8 szöveg
+language-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } nyelvfájl kerül beolvasásra
+language-error-skipped = { $error }. Ez a fájl nem töltődött be; a többi nyelv továbbra is működik. Javítsa ki, és mentse újra.

@@ -34,7 +34,7 @@ Per platform, release binary and downloads from the Package workflow (main `45a2
 | Windows x86-64 | 51.76 → 46.02 MB (−11.1 %) | portable zip 14.22 → 12.03 MB (−15 %), installer 11.84 → 10.54 MB (−11 %) |
 | Linux x86-64 | 56.39 → 48.69 MB (−13.7 %) | tar.gz 16.43 → 13.70 MB (−17 %), deb 12.69 → 10.96 MB (−14 %) |
 
-wgpu is built with only the backend each platform draws with (Metal, Direct3D 12, Vulkan): eframe's `wgpu` feature compiled in all four and their shader translators. On macOS the others were already left out by the target, so the binary is unchanged there. Run-time check of the fallback (2026-12-01): in the Linux VM (Xvfb) the default draws with glow and `TEXT3_RENDERER=wgpu` with "wgpu Vulkan llvmpipe" (Mesa lavapipe); in the Windows 11 ARM VM, which has no OpenGL driver, both the default (after the OpenGL failure) and `TEXT3_RENDERER=wgpu` draw with "wgpu Dx12 Microsoft Basic Render Driver" (WARP).
+wgpu is built with only the backend each platform draws with (Metal, Direct3D 12, Vulkan): eframe's `wgpu` feature compiled in all four and their shader translators. On macOS the others were already left out by the target, so the binary is unchanged there. Run-time check of the fallback (2026-12-01): in the Linux VM (Xvfb) the default draws with glow and `TEXT3_RENDERER=wgpu` with "wgpu Vulkan llvmpipe" (Mesa lavapipe); in the Windows 11 ARM VM, which had no OpenGL driver then (GLOn12 since 2026-12-02, docs/TESTING.md), both the default (after the OpenGL failure) and `TEXT3_RENDERER=wgpu` draw with "wgpu Dx12 Microsoft Basic Render Driver" (WARP).
 
 ### Second slice (2026-12-03): locales and downloads
 

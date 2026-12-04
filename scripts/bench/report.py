@@ -166,13 +166,21 @@ def large_files(w):
         "40 lines per frame with the Down key (the editor has no Page Down yet).",
         "",
     ]
+    confirmed = [f"{name} {len(x['runs'])}" for name, x in loads.items()
+                 if x.get("confirmed")]
+    if confirmed:
+        out += [f"Runs per workload where a median near a limit was confirmed with "
+                f"more runs (#397): {', '.join(confirmed)}; medians over all of them.", ""]
     if w.get("note"):
         out += [w["note"], ""]
     out += [x for n in w.get("notes", []) for x in (n, "")]
     out += [
         "CI runs a smaller set (`--quick`: 200 MB log, 50 MB find, 100 typed "
         "characters and scroll steps, 3 runs) on Linux under Xvfb, Windows and "
-        "macOS, and fails when a median exceeds `bench/budgets.json`. Hosted "
+        "macOS after one uncounted warm-up launch, and fails when a median exceeds "
+        "`bench/budgets.json`; a time median above 85 % of its limit is first "
+        "confirmed with 4 more runs, and the median of all 7 decides (#397, "
+        "docs/TESTING.md). Hosted "
         "runners paint in software, so their *on screen* times are not comparable "
         "with these. On the Windows runner (Direct3D's software adapter, about "
         "200 ms per frame) the end of a find or filter is noticed a frame later, "

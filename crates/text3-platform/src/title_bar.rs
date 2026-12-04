@@ -86,6 +86,13 @@ const CAPTION_AGAIN: Duration = Duration::from_millis(200);
 const SETTLE_TIMER: usize = 0x7E73_0341;
 /// How long after a setting change: the drawn theme follows within a
 /// frame or two of winit's theme event.
+///
+/// Known (#354): when winit's system mode (`ShouldAppsUseDarkMode`) and
+/// the theme egui resolved disagree for good, every unrelated setting
+/// change shows winit's title bar for up to this long before the check
+/// puts the drawn one back. Putting it back at once instead would flash
+/// the old theme on every real switch; left until the report from an
+/// affected PC (#341) shows when the two disagree.
 const SETTLE_MS: u32 = 300;
 
 /// Keep the title bar of `hwnd` (Text³'s main window) dark or light, as
@@ -279,7 +286,9 @@ fn repaint_frame(hwnd: HWND, foreground: bool) {
 
 /// Write a report of the title bar's state to `path` from now on (see the
 /// module documentation; Text³ passes a file of its own in the temporary
-/// folder); `note` (e.g. the renderer) heads it.
+/// folder); `note` (e.g. the renderer) heads it. The file is created
+/// afresh: a link at `path` is replaced, never followed (#354). With two
+/// instances running, the second one's report replaces the first's.
 pub fn debug_title_bar(path: PathBuf, note: &str) {
     debug::start(path, note);
 }
@@ -359,6 +368,12 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 SetWindowLongPtrW(hwnd, GWLP_WNDPROC, previous);
             }
         }
+        // SAFETY: stops our settle timer on this window, if it runs;
+        // Windows would drop it with the window anyway.
+        #[allow(unsafe_code)]
+        unsafe {
+            KillTimer(hwnd, SETTLE_TIMER)
+        };
         WINDOW.store(0, Ordering::Release);
         PREVIOUS.store(0, Ordering::Release);
     }
@@ -450,7 +465,9 @@ mod debug {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetClientRect, GetWindowRect};
 
-    static LOG: Mutex<Option<(PathBuf, std::time::Instant)>> = Mutex::new(None);
+    /// The open report and when it started. Written through this handle
+    /// only: opening the path again would follow a link put there since.
+    static LOG: Mutex<Option<(std::fs::File, std::time::Instant)>> = Mutex::new(None);
 
     /// DLLs whose presence tells which drivers and presentation paths the
     /// process uses (vendor OpenGL drivers; DXGI under OpenGL means the
@@ -471,27 +488,29 @@ mod debug {
         "dcomp.dll",
     ];
 
+    /// Starts the report in a new file at `path`, never through a link
+    /// there (#354); later notes go through the same handle.
     pub(super) fn start(path: PathBuf, note: &str) {
         let mut head = format!("Text³ title bar report (#341)\n{note}\n");
         system(&mut head);
-        let written = std::fs::write(&path, head).is_ok();
-        if let Ok(mut log) = LOG.lock()
-            && written
+        let Ok(mut file) = crate::report_file::create_report(&path) else {
+            return;
+        };
+        if file.write_all(head.as_bytes()).is_ok()
+            && let Ok(mut log) = LOG.lock()
         {
-            *log = Some((path, std::time::Instant::now()));
+            *log = Some((file, std::time::Instant::now()));
         }
     }
 
     pub(super) fn note(hwnd: HWND, event: &str) {
-        let Ok(log) = LOG.lock() else { return };
-        let Some((path, start)) = log.as_ref() else {
+        let Ok(mut log) = LOG.lock() else { return };
+        let Some((file, start)) = log.as_mut() else {
             return;
         };
         let mut s = format!("\n[{} ms] {event}\n", start.elapsed().as_millis());
         window(hwnd, &mut s);
-        if let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(path) {
-            let _ = f.write_all(s.as_bytes());
-        }
+        let _ = file.write_all(s.as_bytes());
     }
 
     fn wide(s: &str) -> Vec<u16> {
@@ -907,8 +926,8 @@ mod tests {
         // The report, as `TEXT3_DEBUG_TITLEBAR=1` starts it. The log is
         // global: the caption test, running alongside, may add its own
         // entries; only the lines this test causes are checked.
-        let log =
-            std::env::temp_dir().join(format!("text3-titlebar-test-{}.txt", std::process::id()));
+        let dir = crate::report_file::tests::folder("titlebar");
+        let log = dir.0.join("text3-titlebar.txt");
         debug_title_bar(log.clone(), "test");
 
         // Messages winit got from creating the window.
@@ -952,14 +971,30 @@ mod tests {
         );
 
         let report = debug::report(hwnd);
+
+        // #354: notes go through the open report, never by its name: with
+        // the name now a hard link to a user's file, the next note adds to
+        // the report (moved aside) and leaves the user's file alone.
+        let moved = dir.0.join("moved.txt");
+        let user = dir.0.join("notes.txt");
+        std::fs::rename(&log, &moved).unwrap();
+        std::fs::write(&user, b"user's notes\r\n").unwrap();
+        std::fs::hard_link(&user, &log).unwrap();
+        let changes = |s: &str| s.matches("] setting change").count();
+        let before_swap = changes(&std::fs::read_to_string(&moved).unwrap());
+        setting_change(hwnd);
+        let user_kept = std::fs::read(&user).unwrap();
+
         // SAFETY: the window was created above on this thread.
         #[allow(unsafe_code)]
         unsafe {
             DestroyWindow(hwnd)
         };
         let unwrapped = WINDOW.load(Ordering::Acquire) == 0;
-        let logged = std::fs::read_to_string(&log).unwrap_or_default();
-        let _ = std::fs::remove_file(&log);
+        let logged = std::fs::read_to_string(&moved).unwrap_or_default();
+
+        assert_eq!(user_kept, b"user's notes\r\n", "a note went by the name");
+        assert_eq!(changes(&logged), before_swap + 1, "{logged}");
 
         assert!(unwrapped, "the window is forgotten when destroyed");
         if crate::high_contrast() {

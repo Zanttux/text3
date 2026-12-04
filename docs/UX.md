@@ -23,6 +23,15 @@ against these before it is built.
    preview; platform-order buttons, Return only when the preview decodes
    cleanly). Choose-one goes in a QuickPick (the palette); decisions go in
    a Modal. One window at a time; Esc and Cmd/Ctrl+W close it.
+   Suggestion list (#465, `wordlist.rs`): word completion's only
+   caret-anchored list. At most 8 rows (50 candidates) in the editor's
+   monospace font, under the caret's row and lined up with the word (above
+   when there is no room), in the menu frame with a `Palette.control` edge;
+   rows show the word only, the selected one in `Palette::selection()`.
+   The editor keeps focus: Up/Down (wrapping) and Page Up/Down move, Tab
+   accepts, Return accepts only when opened with Complete Word or after
+   Up/Down, Esc closes only the list. An AccessKit list box named
+   "Suggestions" whose selected option the editor points at.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per
@@ -45,7 +54,12 @@ against these before it is built.
    the editor; every new view has an AccessKit test.
 7. **No interruptions.** Nothing appears unasked at start-up or while
    typing (the exception above aside). Offers live in Settings, About or
-   menus. Status messages are temporary and announced politely.
+   menus. Status messages are temporary and announced politely. One
+   exception while typing (#465, D42): word suggestions in code,
+   configuration and data files may appear after three letters (never in
+   Markdown, plain text or untitled tabs, never during an IME composition,
+   not again for a word after Esc); one check box in Settings › Editor
+   turns them off, and Edit › Complete Word asks for them anywhere.
 8. **States.** Every list or panel has a localized empty state saying what
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.

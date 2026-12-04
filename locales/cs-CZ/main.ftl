@@ -401,7 +401,7 @@ edit-add-cursor-above = Přidat kurzor nad
 edit-add-cursor-below = Přidat kurzor pod
 view-word-wrap = Zalamování řádků
 view-check-spelling = Kontrolovat pravopis
-menu-spelling = Pravopis
+menu-go-to = Přejít
 edit-next-spelling-error = Další pravopisná chyba
 edit-prev-spelling-error = Předchozí pravopisná chyba
 spell-no-suggestions = Žádné návrhy
@@ -420,6 +420,8 @@ status-wrap-on = Dlouhé řádky se nyní zalamují podle šířky okna.
 status-wrap-off = Dlouhé řádky se již nezalamují.
 settings-word-wrap = Zalamovat dlouhé řádky
 settings-minimap = Zobrazit minimapu
+settings-suggest-words = Navrhovat slova při psaní kódu
+settings-suggest-words-detail = Po třech písmenech zobrazí odpovídající slova z otevřených karet a klíčová slova jazyka. V Markdownu a prostém textu použijte Dokončit slovo v nabídce Úpravy.
 edit-go-to-line = Přejít na řádek…
 edit-go-to-heading = Přejít na nadpis…
 goto-line-hint = Řádek nebo řádek:sloupec
@@ -512,6 +514,7 @@ status-saved-all = { $count ->
    *[other] Uloženo { $count } souborů.
     }
 edit-toggle-comment = Přepnout řádkový komentář
+edit-complete-word = Dokončit slovo
 menu-bookmarks = Záložky
 edit-toggle-bookmark = Přepnout záložku
 edit-next-bookmark = Další záložka
@@ -541,6 +544,14 @@ md-heading-removed = Nadpis odstraněn.
 edit-indent = Odsadit řádky
 edit-outdent = Zrušit odsazení řádků
 comment-unsupported = Tento typ souboru nemá řádkové komentáře.
+completion-list = Návrhy
+completion-count = { $count ->
+    [one] Jeden návrh
+    [few] { $count } návrhy
+    [many] { $count } návrhu
+   *[other] { $count } návrhů
+    }
+completion-none = Žádné návrhy
 tab-close-others = Zavřít ostatní karty
 tab-close-all = Zavřít všechny karty
 file-copy-path = Kopírovat cestu k souboru
@@ -814,3 +825,18 @@ sidebar-failed = Složku nelze přečíst: { $reason }
 sidebar-open = Otevřít
 sidebar-open-other-pane = Otevřít v druhém podokně
 goto-anything-no-folder = Uložte soubor nebo otevřete složku, abyste viděli její soubory.
+
+language-open-folder = Otevřít složku definic jazyků
+language-folder-failed = Složku definic jazyků nelze otevřít: { $reason }
+language-loaded = Jazyk „{ $name }“ byl načten.
+language-error-line = { $file }, řádek { $line }: { $reason }
+language-error-format = očekáváno klíč = hodnota
+language-error-key = neznámý klíč „{ $key }“
+language-error-value = „{ $key }“ má nepovolenou hodnotu
+language-error-limit = „{ $key }“ má více než { $max } položek
+language-error-name = { $file }: název chybí nebo jej již používá jiný jazyk
+language-error-size = { $file } je větší než { $max } KB
+language-error-read = { $file } nelze přečíst: { $reason }
+language-error-encoding = { $file } není text v kódování UTF-8
+language-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů jazyků
+language-error-skipped = { $error }. Tento soubor nebyl načten; ostatní jazyky fungují dál. Opravte jej a uložte znovu.

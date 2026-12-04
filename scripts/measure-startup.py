@@ -29,6 +29,7 @@ size sampled every 50 ms until then.
 
 Usage: scripts/measure-startup.py [--runs 20] [--big-runs 5]
        [--scratch DIR] [--no-build | --binary PATH] [--json results.json]
+       [--baseline PATH] [--user-languages N]
 macOS and Linux (`/usr/bin/time` output differs; on Linux only the max
 RSS is read). Not for Windows.
 """
@@ -48,6 +49,8 @@ from pathlib import Path
 
 # Interface language for the runs (--locale).
 LOCALE = "en-US"
+# `.language` files in every profile's languages folder (--user-languages).
+USER_LANGUAGES = 0
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_SCRATCH = Path(
@@ -113,6 +116,17 @@ def fresh_profile(path, editor_font=None):
     if editor_font:
         settings += f"editor_font={editor_font}\n"
     (path / "config" / "settings").write_text(settings)
+    if USER_LANGUAGES:
+        # User-defined languages (#467), read in the background at start.
+        langs = path / "config" / "languages"
+        langs.mkdir()
+        words = " ".join(f"word{i}" for i in range(200))
+        for n in range(USER_LANGUAGES):
+            (langs / f"lang{n:02}.language").write_text(
+                f"name = Measured {n}\nextensions = x{n}\nline_comment = //\n"
+                f"block_comment = /* */\nstring = \" \" backslash\n"
+                f"keywords = {words}\ntypes = {words}\nfold_open = begin\nfold_close = end\n"
+            )
 
 
 def launch(binary, args, profile, scratch, timeout):
@@ -332,13 +346,20 @@ def main():
     )
     ap.add_argument("--json", type=Path)
     ap.add_argument(
+        "--user-languages",
+        type=int,
+        default=0,
+        help="put this many .language files in each profile (#467, at most 50 are read)",
+    )
+    ap.add_argument(
         "--locale",
         default="en-US",
         help="interface language for every run (ja-JP loads a CJK font, #185)",
     )
     args = ap.parse_args()
-    global LOCALE
+    global LOCALE, USER_LANGUAGES
     LOCALE = args.locale
+    USER_LANGUAGES = args.user_languages
 
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
