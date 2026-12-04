@@ -11301,6 +11301,63 @@ mod page_key_tests {
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
     }
 
+    /// The preview's text out of view is screen reader nodes only, not
+    /// egui widgets (a widget each was most of the cost of a frame with
+    /// accessibility on, #474): still in document order, and a screen
+    /// reader moving to one still scrolls the preview to it.
+    #[test]
+    fn far_preview_text_is_nodes_not_widgets_and_scrolls_into_view() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut settle = |shell: &mut Shell, events: Vec<Event>| {
+            let mut update = preview_frame(shell, &ctx, &mut time, events);
+            for _ in 0..20 {
+                update = preview_frame(shell, &ctx, &mut time, Vec::new());
+            }
+            update
+        };
+        let mut update = settle(&mut shell, Vec::new());
+        // Every block measured, so the scroll lands where the heading is
+        // and not where it was estimated (a few blocks a frame under load).
+        let tab = shell.ws.active().id;
+        let start = std::time::Instant::now();
+        while !shell.md_layout[&(tab, 0)].measured() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            update = settle(&mut shell, Vec::new());
+        }
+        assert!(heading_y(&update, 250).is_none(), "Heading 250 in view");
+        let (node, _) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Heading && n.label() == Some("Heading 250"))
+            .expect("no node for Heading 250");
+        // Gathered in a container that screen readers do not show.
+        let parent = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.children().contains(node))
+            .map(|(_, n)| n.role());
+        assert_eq!(parent, Some(Role::GenericContainer));
+        // Platform adapters offer "scroll to visible" for it.
+        let heading = update.nodes.iter().find(|(id, _)| id == node).unwrap();
+        assert!(heading.1.supports_action(Action::ScrollIntoView));
+
+        let request = Event::AccessKitActionRequest(ActionRequest {
+            action: Action::ScrollIntoView,
+            target_tree: TreeId::ROOT,
+            target_node: *node,
+            data: None,
+        });
+        let update = settle(&mut shell, vec![request]);
+        assert!(
+            heading_y(&update, 250).is_some(),
+            "Heading 250 not scrolled into view"
+        );
+    }
+
     /// The row area is a named keyboard stop for screen readers.
     #[test]
     fn log_rows_are_a_named_focus_stop() {

@@ -380,6 +380,28 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
+Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
+out-of-view text nodes without an egui widget each (one container
+widget per range). Five alternating runs, Apple M5, release, load
+average 3.4 to 5.7 (other agents' builds), median p50 (p95):
+
+| Frame | Heading per section, main → branch | Few headings | Accessibility off |
+|---|---|---|---|
+| Pointer move | 3.21 → 1.65 ms | 0.65 → 0.37 ms | 0.25 → 0.19 ms |
+| Wheel scroll | 3.25 → 1.77 ms | 0.52 → 0.39 ms | 0.25 → 0.19 ms |
+| Resize | 4.81 → 3.12 ms | 1.98 → 1.89 ms | 1.62 → 1.61 ms |
+| Typing a character | 5.85 (8.56) → 3.24 (5.88) ms | 1.68 (3.41) → 1.36 (3.12) ms | 1.03 (2.42) → 1.05 (2.29) ms |
+| Frame that shows the edit | 6.18 → 4.59 ms | 3.20 → 3.02 ms | 2.57 → 2.52 ms |
+
+Where typing frames lost time (profiled with `sample`): the same
+`text_nodes` work as on pointer frames (about 18 500 nodes, ids and
+count unchanged by typing) ran 1.5 times slower, with spikes, while the
+threads each edit wakes (Markdown worker, syntax, counts) ran beside it;
+three synthetic parse threads during pointer frames did the same. Over
+half of that work was an egui widget per node. Accessibility-off rows
+are noise (single runs overlap).
+
 ## Word completion while typing (2026-12-03, #465)
 main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
 (not committed there), branch = word completion after the code review
