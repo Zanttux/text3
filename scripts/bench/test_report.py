@@ -78,5 +78,47 @@ class UiCpuTime(unittest.TestCase):
         self.assertNotIn("CPU", md)
 
 
+class TextVariantsAndGpu(unittest.TestCase):
+    """A Text³ build measured beside Text³ ("Text³ (wgpu)", a candidate)
+    is not ranked against it, and a result that names its GPU says so on
+    the scoreboard instead of "no GPU" (owner's PC, 2026-12-04)."""
+
+    @staticmethod
+    def editors(**extra):
+        def start(ms):
+            return {"summary": {"window_ms_median": ms, "ws_mib_median": 50.0}}
+        return {"windows": {
+            "platform": "windows", "note": "A PC", "editors": [
+                {"app": a} for a in ("Text³", "Text³ (wgpu)", "Notepad++")],
+            "workloads": {"start": {"Text³": start(300), "Text³ (wgpu)": start(200),
+                                    "Notepad++": start(350)}},
+            **extra}}
+
+    def test_variant_not_ranked(self):
+        header, sub, cells = report.score_cells(self.editors(), None)["Windows"]
+        rank, total, value, _, best = cells["Start-up"]
+        self.assertEqual((rank, total, value), (1, 2, 300))
+        self.assertEqual(best, ("Notepad++", 350))
+        self.assertTrue(sub.startswith("2 editors · "), sub)
+
+    def test_gpu_named(self):
+        sub = report.score_cells(self.editors(gpu="AMD Radeon 660M"), None)["Windows"][1]
+        self.assertEqual(sub, "2 editors · AMD Radeon 660M")
+        sub = report.score_cells(self.editors(), None)["Windows"][1]
+        self.assertEqual(sub, "2 editors · no GPU")
+
+    def test_gpu_from_run_windows_note(self):
+        e = self.editors(note="Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon "
+                              "Graphics, AMD Radeon(TM) 660M")
+        sub = report.score_cells(e, None)["Windows"][1]
+        self.assertEqual(sub, "2 editors · AMD Radeon(TM) 660M")
+
+    def test_version_when_commit_missing(self):
+        self.assertEqual(report.measured_build({"commit": None, "version": "0.2.4"}),
+                         "Text³ 0.2.4 (commit not recorded)")
+        self.assertEqual(report.measured_build({"commit": "abc1234"}),
+                         "Text³ commit `abc1234`")
+
+
 if __name__ == "__main__":
     unittest.main()
