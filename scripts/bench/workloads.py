@@ -427,7 +427,9 @@ INFO_METRICS = ("peak_rss_mib", "highlighted_ms", "ui_ms_p95", "frame_ms_p95")
 def check(results, budgets):
     """Compare each workload's median against bench/budgets.json. A
     workload without limits there is informational: its medians are
-    printed and never fail."""
+    printed and never fail, but a run that measured nothing (no input
+    reached the editor, the word list never open) still fails, so the
+    printed numbers can be trusted."""
     failed = []
     table = limits_table(budgets)
     for name, limits in table.items():
@@ -440,10 +442,13 @@ def check(results, budgets):
     for name, w in results["workloads"].items():
         if name in table:
             continue
+        _, hard, _ = check_workload(name, w["summary"], {}, len(w["runs"]),
+                                    env=w.get("env"))
+        failed += hard
         for key in INFO_METRICS:
             got = w["summary"].get(key)
             if isinstance(got, dict):
-                print(f"  info {name:13} {key:24} {got['median']:10.1f}  (no budget)")
+                print(f"  info {name:23} {key:24} {got['median']:10.1f}  (no budget)")
     return failed
 
 

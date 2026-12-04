@@ -233,7 +233,7 @@ class HighlightedVariant(unittest.TestCase):
 
     def test_without_limits_it_is_reported_and_never_fails(self):
         runs = [{"ui_ms_p95": 900.0, "peak_rss_mib": 9000.0, "highlighted_ms": 1500.0,
-                 "inserted": 0, "list_open_steps": 0}] * 3
+                 "inserted": 100, "list_open_steps": 55}] * 3
         w = {"summary": wl.summarize(runs), "runs": runs,
              "env": {"STEPS": "100", "TEXT": "x", "HIGHLIGHTED": "1"}}
         res = {"workloads": {"type-4mb-rs-highlighted": w}}
@@ -247,6 +247,16 @@ class HighlightedVariant(unittest.TestCase):
         measure, calls = fake_measure([])
         quiet(wl.confirm, res, {}, measure, 4)
         self.assertEqual(calls, [])
+
+    def test_without_limits_a_run_that_measured_nothing_still_fails(self):
+        for bad in ({"inserted": 0, "list_open_steps": 55},
+                    {"inserted": 100, "list_open_steps": 0}):
+            runs = [dict({"ui_ms_p95": 1.0, "peak_rss_mib": 300.0}, **bad)] * 3
+            w = {"summary": wl.summarize(runs), "runs": runs,
+                 "env": {"STEPS": "100", "TEXT": "x", "HIGHLIGHTED": "1"}}
+            res = {"workloads": {"type-4mb-rs-highlighted": w}}
+            failed = quiet(wl.check, res, {"workloads": {"type-4mb-rs": {"peak_rss_mib": 260}}})
+            self.assertTrue(failed, bad)
 
 
 if __name__ == "__main__":

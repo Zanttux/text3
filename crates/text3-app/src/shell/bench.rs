@@ -102,7 +102,8 @@ pub(super) struct Driver {
     list_open: u64,
     /// Document length and caret line before stepping.
     before: (usize, usize),
-    /// When the file was opened (for `highlighted_ms`, #600).
+    /// When the file was opened (for `highlighted_ms`, #600: open until
+    /// typing can start, so settle frames and the word index are included).
     opened: Option<Instant>,
 }
 
