@@ -9525,17 +9525,11 @@ mod tests {
     fn large_markdown_opens_as_source() {
         // Never a "too large to preview" pane on open.
         const { assert!(DEFAULT_SPLIT_MAX_BYTES <= MAX_PREVIEW_BYTES) };
+        // Documents near the limit normally parse edits on the worker
+        // (#435, #436).
+        const { assert!(DEFAULT_SPLIT_MAX_BYTES > crate::mdparse::BACKGROUND_FROM) };
         assert_eq!(md_mode(None, true, Some(1200.0)), MdMode::Source);
         assert_eq!(md_mode(None, true, None), MdMode::Source);
-    }
-
-    /// The default limit is 256 KiB (#436), above the size from which
-    /// edits are parsed on the worker, so a split document that large
-    /// never parses on the UI thread after an edit.
-    #[test]
-    fn split_default_limit_is_256_kib() {
-        assert_eq!(DEFAULT_SPLIT_MAX_BYTES, 256 * 1024);
-        const { assert!(DEFAULT_SPLIT_MAX_BYTES > crate::mdparse::BACKGROUND_FROM) };
     }
 
     #[test]
@@ -14956,6 +14950,52 @@ mod markdown_command_tests {
                 PaneContent::Editor
             };
             assert_eq!(s.pane_mode(id, Some(1200.0)), want, "{kib} KiB");
+        }
+    }
+
+    /// Files in the new default range (#436) open in Split and their edits
+    /// are parsed on the worker: the frame of an edit still shows the last
+    /// model, a later one the edit.
+    #[test]
+    fn split_markdown_up_to_the_limit_parses_edits_in_the_background() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for kib in [100, 200, 250] {
+            let path = dir.path().join(format!("{kib}.md"));
+            let section = "## Section\n\nSome *text* and a [link](https://example.org).\n\n";
+            let text = section.repeat(kib * 1024 / section.len());
+            assert!(text.len() <= DEFAULT_SPLIT_MAX_BYTES);
+            std::fs::write(&path, &text).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+            let current = |s: &Shell| {
+                let rev = s.ws.active().editor.document().revision();
+                s.md_cache.get(&id).is_some_and(|m| m.0 == rev)
+            };
+            let until_current = |s: &mut Shell| {
+                let start = std::time::Instant::now();
+                while !current(s) {
+                    assert!(start.elapsed().as_secs() < 20, "{kib} KiB: no model");
+                    draw_pane(s, &ctx, 1200.0);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                draw_pane(s, &ctx, 1200.0);
+            };
+            until_current(&mut s);
+            s.editor_mut().replace_range(0..0, "# Edited\n\n");
+            draw_pane(&mut s, &ctx, 1200.0);
+            assert!(!current(&s), "{kib} KiB: parsed on the UI thread");
+            until_current(&mut s);
+            assert!(
+                matches!(
+                    &s.md_cache[&id].1[0].kind,
+                    text3_markdown::BlockKind::Heading { level: 1, .. }
+                ),
+                "{kib} KiB: the edit is not in the model"
+            );
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
         }
     }
 

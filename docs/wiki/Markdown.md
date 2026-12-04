@@ -15,9 +15,9 @@ For a Markdown file (`.md`, `.markdown`, `.mdown`, `.mkd`), choose:
 
 Text³ remembers the choice for each tab. Until you choose, a Markdown
 file opens with the text and the preview side by side, except when it
-is larger than 256 KB or the window is too narrow for both: then it opens
-as text only, and the preview is still a menu choice away (for
-documents up to 2 MB).
+is larger than about 256 KB of text or the window is too narrow for
+both: then it opens as text only, and the preview is still a menu
+choice away (for documents up to 2 MB).
 
 ## Formatting commands
 

@@ -35,7 +35,7 @@ Some features have their own size limits:
 
 | Feature | Limit |
 |---|---|
-| Markdown preview beside the text when a file opens | Documents up to 256 KB |
+| Markdown preview beside the text when a file opens | Documents up to about 256 KB of text |
 | Markdown preview | Documents up to 2 MB |
 | Local history | Files up to 10 MB are kept |
 | CSV grid | The first 200,000 rows are shown |
