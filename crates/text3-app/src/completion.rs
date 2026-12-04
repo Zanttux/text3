@@ -62,9 +62,9 @@ pub struct WordIndex {
     by_count: Vec<u32>,
     /// Each word's position in `lower`.
     lower_of: Vec<u32>,
-    /// The keywords of a case-insensitive language (#504): offered in
-    /// capitals after a prefix in capitals, and left out where another
-    /// source has the same word in any case.
+    /// The keywords of a case-insensitive language (#504): offered in the
+    /// prefix's case ([`typed_case`]), and left out where the current
+    /// document has the same word in any case.
     fold_case: bool,
 }
 
@@ -221,30 +221,53 @@ impl WordIndex {
         from..to
     }
 
-    /// Whether a word's lower-case form (at `pos` in `lower`) is one of
-    /// this index's words in any case: a binary search, no allocation.
-    fn has_folded(&self, src: &WordIndex, pos: usize) -> bool {
+    /// Whether a word of `src` (at `pos` in its `lower`) is one of this
+    /// index's words at `within` (positions in `lower`, the ones holding
+    /// the prefix) in any case: a binary search, no allocation.
+    fn has_folded(&self, within: std::ops::Range<usize>, src: &WordIndex, pos: usize) -> bool {
         let l = src.lower[pos];
         let key = slice(&src.lower_text, l.at, l.len);
         let lt = &self.lower_text;
-        self.lower
+        self.lower[within]
             .binary_search_by(|x| slice(lt, x.at, x.len).cmp(key))
             .is_ok()
     }
 }
 
-/// Whether a typed word is in capitals (#504): two or more upper-case
-/// letters and no lower-case one (`SEL`, `NOT_N`). A single capital may
-/// start a capitalised word, so it keeps the language's spelling.
-fn in_capitals(prefix: &str) -> bool {
-    let mut upper = 0;
-    for c in prefix.chars() {
-        if c.is_lowercase() {
-            return false;
-        }
-        upper += usize::from(c.is_uppercase());
+/// The case a case-insensitive language's keyword is offered in (#504).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    /// As the language spells it.
+    Spelled,
+    Upper,
+    Lower,
+}
+
+/// The case of a typed word (ASCII, as the lexers match case): two or
+/// more capitals and no lower-case letter (`SEL`, `NOT_N`) is upper case,
+/// two or more letters and no capital is lower case; one letter, a
+/// single capital (it may start a capitalised word) or mixed case keeps
+/// the language's spelling.
+fn typed_case(prefix: &str) -> Case {
+    let (mut upper, mut lower) = (0, 0);
+    for b in prefix.bytes() {
+        upper += usize::from(b.is_ascii_uppercase());
+        lower += usize::from(b.is_ascii_lowercase());
     }
-    upper >= 2
+    match (upper, lower) {
+        (2.., 0) => Case::Upper,
+        (0, 2..) => Case::Lower,
+        _ => Case::Spelled,
+    }
+}
+
+/// A word's bytes in `case` (ASCII), without allocating.
+fn shown(w: &str, case: Case) -> impl Iterator<Item = u8> + Clone + '_ {
+    w.bytes().map(move |b| match case {
+        Case::Spelled => b,
+        Case::Upper => b.to_ascii_uppercase(),
+        Case::Lower => b.to_ascii_lowercase(),
+    })
 }
 
 fn slice(text: &str, at: u32, len: u32) -> &str {
@@ -270,19 +293,20 @@ pub fn completes(prefix: &str) -> bool {
 /// alphabetically; a word is listed once.
 ///
 /// The keywords of a case-insensitive language (SQL, a user language with
-/// `case_sensitive = false`) follow the prefix (#504): in capitals after a
-/// prefix in capitals, else as the language spells them; a keyword another
-/// source has in any case is left out (that source's spelling is listed).
-/// Case is mapped only on the words returned.
+/// `case_sensitive = false`) follow the prefix's case (#504, [`typed_case`]);
+/// a keyword the current document (the first source) has in any case is
+/// left out, so the document's spelling is listed. Other tabs, often in
+/// other languages, do not count. Case is mapped only on the words
+/// returned.
 pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> Vec<String> {
     let n = prefix.chars().count() as u32;
     if !completes(prefix) {
         return Vec::new();
     }
     let lower = prefix.to_lowercase();
-    let capitals = in_capitals(prefix);
-    // Each word with whether it is offered in capitals.
-    let mut out: Vec<(&str, bool)> = Vec::new();
+    let case = typed_case(prefix);
+    // Each word with the case it is offered in.
+    let mut out: Vec<(&str, Case)> = Vec::new();
     let mut taken: HashSet<&str> = HashSet::new();
     // One group of one source: its words by count, then alphabetically.
     // `range` holds the group's words (word indices, or positions in the
@@ -291,9 +315,17 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
     let group = |src: &'a WordIndex,
                  range: std::ops::Range<usize>,
                  folded: bool,
-                 out: &mut Vec<(&'a str, bool)>,
+                 out: &mut Vec<(&'a str, Case)>,
                  taken: &mut HashSet<&'a str>| {
-        let upper = src.fold_case && capitals;
+        let upper = if src.fold_case { case } else { Case::Spelled };
+        // The current document's words holding the prefix in any case,
+        // which hide a re-cased keyword.
+        let doc = sources[0];
+        let hiding = if src.fold_case && !std::ptr::eq(doc, src) {
+            doc.folded(&lower)
+        } else {
+            0..0
+        };
         let room = MAX_ITEMS - out.len();
         let word_of = |i: usize| {
             if folded {
@@ -302,13 +334,19 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
                 i
             }
         };
-        let fits = |w: usize, taken: &HashSet<&str>| {
+        let fits = |w: usize, taken: &HashSet<&str>, out: &[(&str, Case)]| {
             src.words[w].chars > n
-                && !taken.contains(src.word(w))
-                && !(src.fold_case
-                    && sources.iter().any(|o| {
-                        !std::ptr::eq(*o, src) && o.has_folded(src, src.lower_of[w] as usize)
-                    }))
+                && if upper == Case::Spelled {
+                    !taken.contains(src.word(w))
+                } else {
+                    // Re-cased: listed once as shown (another tab's
+                    // `select` does not hide `SELECT`). At most 50 items.
+                    let word = src.word(w);
+                    !out.iter()
+                        .any(|&(o, c)| o.len() == word.len() && shown(o, c).eq(shown(word, upper)))
+                }
+                && (hiding.is_empty()
+                    || !doc.has_folded(hiding.clone(), src, src.lower_of[w] as usize))
         };
         if range.len() > 8 * room {
             for &w in &src.by_count {
@@ -317,7 +355,7 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
                 }
                 let w = w as usize;
                 let pos = if folded { src.lower_of[w] as usize } else { w };
-                if range.contains(&pos) && fits(w, taken) {
+                if range.contains(&pos) && fits(w, taken, out) {
                     taken.insert(src.word(w));
                     out.push((src.word(w), upper));
                 }
@@ -326,7 +364,7 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
         }
         let mut bucket: Vec<(u32, &str)> = range
             .map(word_of)
-            .filter(|&w| fits(w, taken))
+            .filter(|&w| fits(w, taken, out))
             .map(|w| (src.words[w].count, src.word(w)))
             .collect();
         let order = |a: &(u32, &str), b: &(u32, &str)| b.0.cmp(&a.0).then(a.1.cmp(b.1));
@@ -367,16 +405,14 @@ pub fn candidates<'a>(sources: &[&'a WordIndex], prefix: &str, fuzzy: bool) -> V
         }
         bucket.truncate(room);
         bucket.sort_unstable_by(order);
-        out.extend(bucket.into_iter().map(|(_, w)| (w, false)));
+        out.extend(bucket.into_iter().map(|(_, w)| (w, Case::Spelled)));
     }
-    // ASCII capitals, as the lexers match case (a keyword stays coloured).
+    // ASCII case, as the lexers match case (a keyword stays coloured).
     out.into_iter()
-        .map(|(w, upper)| {
-            if upper {
-                w.to_ascii_uppercase()
-            } else {
-                w.to_owned()
-            }
+        .map(|(w, case)| match case {
+            Case::Spelled => w.to_owned(),
+            Case::Upper => w.to_ascii_uppercase(),
+            Case::Lower => w.to_ascii_lowercase(),
         })
         .collect()
 }
@@ -704,7 +740,8 @@ mod tests {
     }
 
     /// Keywords of a case-insensitive language follow the typed case and
-    /// never repeat a document word in another case (#504).
+    /// never repeat a word of the current document in another case; other
+    /// tabs do not count (#504).
     #[test]
     fn case_insensitive_keywords_follow_the_typed_case() {
         let sql = kw_of(Lang::Sql);
@@ -715,8 +752,9 @@ mod tests {
         assert_eq!(candidates(&src, "SEL", false), ["SELECT"]);
         assert_eq!(candidates(&src, "sel", false), ["SELECT"], "no `select`");
         assert_eq!(candidates(&src, "WHE", false), ["WHERE", "WHEN"]);
-        // Mixed or lower case, or one capital: the language's spelling.
-        for p in ["pro", "Pro", "pRO", "P"] {
+        // Lower case gives lower case; one letter, a single capital or
+        // mixed case the language's spelling (SQL's is lower case).
+        for p in ["pro", "Pro", "pRO", "P", "p"] {
             assert!(
                 candidates(&[&sql], p, false).contains(&"procedure".to_owned()),
                 "{p}"
@@ -726,9 +764,17 @@ mod tests {
         let lower = index("select name from users where id = 1");
         assert_eq!(candidates(&[&lower, &sql], "SEL", false), ["select"]);
         assert_eq!(candidates(&[&lower, &sql], "sel", false), ["select"]);
-        // Another tab's word counts too; fuzzy words never change case.
-        let other = index("Procedure");
-        let got = candidates(&[&doc, &other, &sql], "PROC", true);
+        // Another tab (a Python file) never blocks the keyword's case.
+        let python = index("rows = db.select(query)\nProcedure = 1");
+        assert_eq!(candidates(&[&doc, &python, &sql], "UPD", false), ["UPDATE"]);
+        let empty = index("");
+        assert_eq!(
+            candidates(&[&empty, &python, &sql], "SEL", false),
+            ["select", "SELECT"],
+            "the tab's word as typed elsewhere, then the keyword in capitals"
+        );
+        // Fuzzy words never change case.
+        let got = candidates(&[&python, &sql], "PROC", true);
         assert_eq!(got, ["Procedure"]);
 
         // A user language keeps the file's capitalisation.
@@ -739,13 +785,22 @@ mod tests {
             .unwrap(),
         );
         let kw = Keywords::default().of(Some(&Language::User(pascal)));
-        assert_eq!(candidates(&[&kw], "beg", false), ["BEGIN"]);
-        assert_eq!(candidates(&[&kw], "BEG", false), ["BEGIN"]);
-        assert_eq!(candidates(&[&kw], "pro", false), ["Procedure"]);
-        assert_eq!(candidates(&[&kw], "PRO", false), ["PROCEDURE"]);
+        for (prefix, word) in [
+            ("beg", "begin"),
+            ("BEG", "BEGIN"),
+            ("Beg", "BEGIN"),
+            ("bEG", "BEGIN"),
+            ("b", "BEGIN"),
+            ("pro", "procedure"),
+            ("PRO", "PROCEDURE"),
+            ("Pro", "Procedure"),
+            ("P", "Procedure"),
+        ] {
+            assert_eq!(candidates(&[&kw], prefix, false), [word], "{prefix}");
+        }
         let doc = index("begin x := 1 end");
         assert_eq!(candidates(&[&doc, &kw], "BEG", false), ["begin"]);
-        assert_eq!(candidates(&[&doc, &kw], "en", false), ["end"], "no `END`");
+        assert_eq!(candidates(&[&doc, &kw], "EN", false), ["end"], "no `END`");
 
         // Case-sensitive languages: as before, never re-cased or merged.
         let rust = kw_of(Lang::Rust);
@@ -754,6 +809,17 @@ mod tests {
             candidates(&[&doc, &rust], "MA", false),
             ["MATCHES", "Match", "match"]
         );
+    }
+
+    #[test]
+    fn typed_case_is_ascii() {
+        assert_eq!(typed_case("SEL"), Case::Upper);
+        assert_eq!(typed_case("NOT_N"), Case::Upper);
+        assert_eq!(typed_case("sel"), Case::Lower);
+        assert_eq!(typed_case("s_1"), Case::Spelled, "one letter");
+        for p in ["S", "Sel", "sEL", "ÄÖ", "äö"] {
+            assert_eq!(typed_case(p), Case::Spelled, "{p}");
+        }
     }
 
     fn kw_of(lang: Lang) -> WordIndex {
@@ -870,5 +936,45 @@ mod tests {
             at(0.5),
             at(0.95)
         );
+        // A case-insensitive language with 4 000 keywords (#504) and 30
+        // other tabs of 20 000 words each, against the same keywords
+        // without case folding (the lookup before #504).
+        let kw_words: Vec<String> = parts
+            .iter()
+            .flat_map(|a| (0..400).map(move |i| format!("{a}{i}")))
+            .collect();
+        let doc = index(&kw_words[..2000].join(" ").to_uppercase());
+        let tabs: Vec<WordIndex> = (0..30)
+            .map(|k| {
+                let text: String = (0..20_000).map(|i| format!("w{k}_{i} get{i} ")).collect();
+                WordIndex::build(&text, MAX_DOC_WORDS)
+            })
+            .collect();
+        for fold in [false, true] {
+            let kw = WordIndex::keywords(kw_words.iter().map(String::as_str), fold);
+            let mut many: Vec<&WordIndex> = vec![&doc];
+            many.extend(tabs.iter());
+            many.push(&kw);
+            let mut times = Vec::new();
+            for _ in 0..20 {
+                for p in [
+                    "get", "GET", "Get", "get1", "GET12", "par", "PARSE3", "ren", "REN", "tok",
+                    "TOK", "Tok", "val", "VAL", "han", "HAN",
+                ] {
+                    let t = std::time::Instant::now();
+                    std::hint::black_box(candidates(&many, p, false));
+                    times.push(t.elapsed().as_secs_f64() * 1e3);
+                }
+            }
+            times.sort_by(f64::total_cmp);
+            let at = |q: f64| times[((times.len() - 1) as f64 * q).round() as usize];
+            println!(
+                "4 000 keywords, fold_case {fold}, 31 tabs ({} k words): p50 {:.4} ms  p95 {:.4} ms  max {:.4} ms",
+                many.iter().map(|i| i.len()).sum::<usize>() / 1000,
+                at(0.5),
+                at(0.95),
+                times[times.len() - 1]
+            );
+        }
     }
 }
