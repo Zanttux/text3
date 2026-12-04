@@ -828,6 +828,12 @@ print-line-numbers = Line numbers
 print-syntax-colors = Syntax colors
 # Check box in the print dialog: print the file name and date at the top of each page and the page number at the bottom.
 print-header-footer = Header and footer
+# Windows print dialog: name of the choice between printing all the text and only the selected text (shown only when there is a selection). Sentence case, no colon.
+print-range = Text to print
+# Windows print dialog: item of “Text to print” that prints the whole document.
+print-range-all = All text
+# Windows print dialog: item of “Text to print” that prints only the selected text; its lines keep their line numbers.
+print-range-selection = Selection
 # Footer on each printed page, e.g. “Page 2 of 5”.
 print-page-of = Page { $page } of { $pages }
 # Status bar while a long document is split into pages. $name is a file name.

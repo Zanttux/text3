@@ -68,7 +68,7 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IStream,
 };
 use windows::Win32::System::WinRT::Printing::IPrintManagerInterop;
-use windows::core::{GUID, HSTRING, Interface, PCWSTR};
+use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
 use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
 use windows_numerics::Vector2;
 
@@ -120,6 +120,21 @@ pub(super) fn set_option(o: &mut PrintOptions, id: &str, on: bool) -> Option<boo
             o.header_footer = on;
             Some(true)
         }
+    }
+}
+
+/// Id of the "Text to print" choice in the dialog, and its items.
+pub(super) const RANGE_ID: &str = "text3-print-range";
+pub(super) const RANGE_ALL: &str = "all";
+pub(super) const RANGE_SELECTION: &str = "selection";
+
+/// Whether the "Text to print" item `item` prints only the selection;
+/// `None` for an unknown item.
+pub(super) fn selection_only(item: &str) -> Option<bool> {
+    match item {
+        RANGE_ALL => Some(false),
+        RANGE_SELECTION => Some(true),
+        _ => None,
     }
 }
 
@@ -503,6 +518,10 @@ struct Doc {
     dpi: f32,
     title: String,
     labels: [String; 3],
+    /// The "Text to print" label and items, when there is a selection.
+    range: Option<[String; 3]>,
+    /// Print only the selection (its lines keep their numbers).
+    selection: Mutex<bool>,
     font: PrintFont,
     done: Mutex<Option<Finish>>,
     registration: Mutex<Option<Registration>>,
@@ -536,6 +555,8 @@ impl Doc {
             dpi,
             title: job.labels.job,
             labels: job.labels.options,
+            range: job.has_selection.then_some(job.labels.range),
+            selection: Mutex::new(false),
             font: job.font,
             done: Mutex::new(Some(done)),
             registration: Mutex::new(None),
@@ -546,11 +567,12 @@ impl Doc {
     /// inputs reuse the last layout); returns the number of pages.
     fn paginate(&self, geom: Geom) -> usize {
         let options = *lock(&self.options);
+        let selection = *lock(&self.selection);
         let mut s = lock(&self.state);
         let (cols, rows) = grid(&geom, &self.text.m, options.header_footer);
-        let key = (cols, rows, options.line_numbers, false);
+        let key = (cols, rows, options.line_numbers, selection);
         if s.laid_out != Some(key) {
-            s.pages = s.source.layout(cols, rows, options, false).max(1);
+            s.pages = s.source.layout(cols, rows, options, selection).max(1);
             s.laid_out = Some(key);
         }
         s.geom = geom;
@@ -1098,6 +1120,17 @@ fn add_options(doc: &Arc<Doc>, task: &PrintTask) -> windows::core::Result<()> {
         toggle.TrySetValue(&PropertyValue::CreateBoolean(option_value(current, i))?)?;
         shown.Append(&id)?;
     }
+    if let Some([label, all, selection]) = &doc.range {
+        let id = HSTRING::from(RANGE_ID);
+        let list = details.CreateItemListOption(&id, &HSTRING::from(label.as_str()))?;
+        list.AddItem(&HSTRING::from(RANGE_ALL), &HSTRING::from(all.as_str()))?;
+        list.AddItem(
+            &HSTRING::from(RANGE_SELECTION),
+            &HSTRING::from(selection.as_str()),
+        )?;
+        list.TrySetValue(&PropertyValue::CreateString(&HSTRING::from(RANGE_ALL))?)?;
+        shown.Append(&id)?;
+    }
     let changed = doc.clone();
     details.OptionChanged(&TypedEventHandler::<
         PrintTaskOptionDetails,
@@ -1118,16 +1151,24 @@ fn option_changed(
 ) -> windows::core::Result<()> {
     let id = args?.OptionId()?.cast::<IReference<HSTRING>>()?.Value()?;
     let id = id.to_string();
-    if !OPTION_IDS.contains(&id.as_str()) {
+    let details = details?;
+    let value = || -> windows::core::Result<IInspectable> {
+        details
+            .Options()?
+            .Lookup(&HSTRING::from(id.as_str()))?
+            .Value()
+    };
+    if id == RANGE_ID {
+        let item = value()?.cast::<IReference<HSTRING>>()?.Value()?.to_string();
+        if let Some(only) = selection_only(&item) {
+            *lock(&doc.selection) = only;
+        }
+    } else if OPTION_IDS.contains(&id.as_str()) {
+        let on = value()?.cast::<IReference<bool>>()?.Value()?;
+        set_option(&mut lock(&doc.options), &id, on);
+    } else {
         return Ok(());
     }
-    let value = details?
-        .Options()?
-        .Lookup(&HSTRING::from(id.as_str()))?
-        .Value()?
-        .cast::<IReference<bool>>()?
-        .Value()?;
-    set_option(&mut lock(&doc.options), &id, value);
     if let Some(p) = lock(&doc.preview).as_ref() {
         // SAFETY: a valid preview target.
         #[allow(unsafe_code)]
@@ -1240,7 +1281,7 @@ mod classic {
     };
     use windows_sys::Win32::UI::Controls::Dialogs::{
         PD_NOCURRENTPAGE, PD_NOPAGENUMS, PD_NOSELECTION, PD_RESULT_PRINT, PD_RETURNDC,
-        PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PrintDlgExW, START_PAGE_GENERAL,
+        PD_SELECTION, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PrintDlgExW, START_PAGE_GENERAL,
     };
 
     use super::{DECOR_RGB, DECOR_ROWS, Doc, Geom, Metrics, grid, lock};
@@ -1252,7 +1293,7 @@ mod classic {
     /// Asks for a printer (modal on the editor's window) and prints on a
     /// thread; a cancelled dialog ends the job unprinted.
     pub(super) fn print(doc: Arc<Doc>, owner: HWND) {
-        let Some(dc) = device(owner) else {
+        let Some(dc) = device(owner, &doc) else {
             doc.finish(false);
             return;
         };
@@ -1281,17 +1322,17 @@ mod classic {
     }
 
     /// The printer's device context from the classic print dialog.
-    fn device(owner: HWND) -> Option<HDC> {
+    /// With a selection, its "Selection" choice prints only that.
+    fn device(owner: HWND, doc: &Doc) -> Option<HDC> {
         // SAFETY: PRINTDLGEXW is plain data; zeroed is its documented start.
         #[allow(unsafe_code)]
         let mut pd: PRINTDLGEXW = unsafe { std::mem::zeroed() };
         pd.lStructSize = std::mem::size_of::<PRINTDLGEXW>() as u32;
         pd.hwndOwner = owner.0;
-        pd.Flags = PD_RETURNDC
-            | PD_NOPAGENUMS
-            | PD_NOSELECTION
-            | PD_NOCURRENTPAGE
-            | PD_USEDEVMODECOPIESANDCOLLATE;
+        pd.Flags = PD_RETURNDC | PD_NOPAGENUMS | PD_NOCURRENTPAGE | PD_USEDEVMODECOPIESANDCOLLATE;
+        if doc.range.is_none() {
+            pd.Flags |= PD_NOSELECTION;
+        }
         pd.nCopies = 1;
         pd.nStartPage = START_PAGE_GENERAL;
         // SAFETY: `pd` is initialised as PrintDlgEx documents; the handles
@@ -1312,6 +1353,7 @@ mod classic {
                 return None;
             }
         }
+        *lock(&doc.selection) = pd.Flags & PD_SELECTION != 0;
         Some(pd.hDC)
     }
 
@@ -1319,6 +1361,7 @@ mod classic {
     /// sent.
     fn print_on(dc: HDC, doc: &Doc) -> bool {
         let options = *lock(&doc.options);
+        let selection = *lock(&doc.selection);
         // SAFETY: GDI calls on a valid printer DC; every string is a live
         // UTF-16 buffer with its length passed next to it; the font is
         // deselected and deleted, and the memory font removed, at the end.
@@ -1383,7 +1426,7 @@ mod classic {
             let pages = {
                 let mut s = lock(&doc.state);
                 let (cols, rows) = grid(&geom, &m, options.header_footer);
-                s.pages = s.source.layout(cols, rows, options, false).max(1);
+                s.pages = s.source.layout(cols, rows, options, selection).max(1);
                 s.laid_out = None;
                 s.geom = geom;
                 s.pages
@@ -1500,6 +1543,17 @@ mod tests {
         let mut ids = OPTION_IDS.to_vec();
         ids.dedup();
         assert_eq!(ids.len(), 3);
+    }
+
+    /// #536 (PM decision): the "Text to print" items map to all text or
+    /// the selection; anything else changes nothing.
+    #[test]
+    fn text_to_print_items() {
+        assert_eq!(selection_only(RANGE_ALL), Some(false));
+        assert_eq!(selection_only(RANGE_SELECTION), Some(true));
+        assert_eq!(selection_only(""), None);
+        assert_eq!(selection_only("Selection"), None);
+        assert!(!OPTION_IDS.contains(&RANGE_ID));
     }
 
     /// #536: margins are 0.5 in, or the printer's unprintable edge where it

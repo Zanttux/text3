@@ -94,6 +94,9 @@ pub struct Labels {
     pub options: [String; 3],
     /// Title of Text³'s part of the panel's summary (the app's name).
     pub summary: String,
+    /// Windows: the "Text to print" choice and its two items (All text,
+    /// Selection), offered when there is a selection (#536).
+    pub range: [String; 3],
 }
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
