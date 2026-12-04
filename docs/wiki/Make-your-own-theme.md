@@ -149,16 +149,19 @@ comment = #5b6573
 ## When a theme does not appear
 
 If a file cannot be read, Text³ skips it and shows its name and the
-reason under **Open Themes Folder**. The reason names the first line
-with a problem:
+reason under **Open Themes Folder**, in the language Text³ is shown in.
+The reason names the first line with a problem (in English):
 
 | Message | What to fix |
 |---|---|
-| `missing name` | Add a `name = …` line. |
-| `line 7: expected key = value` | Line 7 has no `=`. Make it a `key = value` line, or start it with `#`. |
-| `line 7: canvas is not a #RRGGBB colour` | Write the colour as `#` and six hexadecimal digits. |
-| `unknown key backgrund` | Check the spelling against the tables above. |
-| `file too large` | Keep the file under 64 KB. |
+| `ocean.theme: the name is missing` | Add a `name = …` line with a name after the `=`. |
+| `ocean.theme, line 7: expected key = value` | Line 7 has no `=`. Make it a `key = value` line, or start it with `#`. |
+| `ocean.theme, line 7: “canvas” is not a #RRGGBB color` | Write the colour as `#` and six hexadecimal digits. |
+| `ocean.theme, line 7: unknown key “backgrund”` | Check the spelling against the tables above. |
+| `ocean.theme is larger than 64 KB` | Keep the file under 64 KB. |
+| `ocean.theme is not UTF-8 text` | Save the file as UTF-8, for example with **File › Encoding › Save with Encoding…** in Text³ (choose UTF-8). |
+| `ocean.theme was not read: only the first 100 theme files are read` | Remove files: only the first 100 by file name are read. |
+| `ocean.theme could not be read: …` | Check that it is a file you may read. |
 
 Also check that the file name ends in `.theme` (not `.theme.txt`; some
 systems hide the last part of a file name).
