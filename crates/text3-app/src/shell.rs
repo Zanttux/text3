@@ -671,18 +671,21 @@ impl Shell {
     }
 
     /// Indentation text and width for a tab: `.editorconfig` where it
-    /// configures them, otherwise the editor settings.
+    /// configures them, then the indentation the file already uses
+    /// (#563), otherwise the editor settings. Worked out once per file.
     fn tab_indent(&mut self, id: TabId) -> (String, usize) {
-        let path = self
-            .ws
-            .position(id)
-            .and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
+        let pos = self.ws.position(id);
+        let path = pos.and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
         let fresh = self.tab_indent.get(&id).is_some_and(|(p, _)| *p == path);
         if !fresh {
+            let guess = pos.and_then(|i| {
+                text3_core::indent::guess(self.ws.tabs()[i].editor.document().rope())
+            });
             let indent = path
                 .as_deref()
                 .map(text3_app::editorconfig::indent_for)
-                .unwrap_or_default();
+                .unwrap_or_default()
+                .or_guess(guess);
             self.tab_indent.insert(id, (path, indent));
         }
         let (tabs, width) = self.indent_of(id);
@@ -695,8 +698,9 @@ impl Shell {
     }
 
     /// Whether a tab indents with tabs, and its indentation width: the
-    /// status-bar choice, else `.editorconfig` (as last read by
-    /// [`Self::tab_indent`]), else the settings.
+    /// status-bar choice, else `.editorconfig` and the file's own
+    /// indentation (as last read by [`Self::tab_indent`]), else the
+    /// settings.
     fn indent_of(&self, id: TabId) -> (bool, usize) {
         let mut indent = self
             .tab_indent
@@ -7230,6 +7234,10 @@ impl Shell {
                     ))
                 });
                 let changed = matches!(result, Ok(true));
+                if changed {
+                    // Guess the indentation again from the converted text.
+                    self.tab_indent.remove(&self.ws.active().id);
+                }
                 let msg = self.t(
                     if changed {
                         "tools-done"
@@ -10034,6 +10042,83 @@ mod count_tests {
         h.shell.dispatch(MenuAction::IndentDefault, &ctx);
         assert_eq!(h.shell.indent_of(tab), default);
         assert!(h.shell.item_state(MenuAction::IndentDefault).checked);
+    }
+
+    /// A file's own indentation shows in the status bar and is what Tab
+    /// inserts, over the settings (#563); the file is saved byte for byte.
+    #[test]
+    fn indentation_follows_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let samples: [(&str, &[u8], (bool, usize)); 5] = [
+            ("main.rs", b"fn main() {\r\n    let x = 1;\r\n    if x > 0 {\r\n        go();\r\n    }\r\n}\r\n", (false, 4)),
+            ("app.py", b"def f(x):\n    if x:\n        return 1\n    return 2\n", (false, 4)),
+            ("ci.yml", b"jobs:\n  build:\n    steps:\n      - run: make\n", (false, 2)),
+            ("Makefile", b"all: app\n\napp: main.o\n\t$(CC) -o $@ $^\n", (true, 3)),
+            ("main.go", b"package main\n\nfunc main() {\n\tfor {\n\t\tbreak\n\t}\n}\n", (true, 3)),
+        ];
+        // Settings say spaces, 3 wide: what differs comes from the file.
+        let mut h = Harness::new(Settings {
+            insert_spaces: true,
+            tab_width: 3,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        for (name, bytes, want) in samples {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            h.shell.open(&path);
+            let tab = h.shell.ws.active().id;
+            let (text, _) = h.shell.tab_indent(tab);
+            assert_eq!(h.shell.indent_of(tab), want, "{name}");
+            assert_eq!(
+                text,
+                if want.0 {
+                    "\t".to_owned()
+                } else {
+                    " ".repeat(want.1)
+                }
+            );
+            // Saving keeps every byte the user did not change.
+            h.shell.editor_mut().replace_range(0..0, "x");
+            h.shell.dispatch(MenuAction::Save, &ctx);
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                [b"x", bytes].concat(),
+                "{name}"
+            );
+        }
+        // No indentation in the file: the settings.
+        let flat = dir.path().join("notes.txt");
+        std::fs::write(&flat, "one\ntwo\n").unwrap();
+        h.shell.open(&flat);
+        let tab = h.shell.ws.active().id;
+        h.shell.tab_indent(tab);
+        assert_eq!(h.shell.indent_of(tab), (false, 3));
+        // `.editorconfig` comes before the file's indentation.
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(
+            sub.join(".editorconfig"),
+            "root = true\n[*]\nindent_style = tab\n",
+        )
+        .unwrap();
+        let rs = sub.join("lib.rs");
+        std::fs::write(&rs, "fn f() {\n    g();\n}\n").unwrap();
+        h.shell.open(&rs);
+        let tab = h.shell.ws.active().id;
+        h.shell.tab_indent(tab);
+        assert_eq!(h.shell.indent_of(tab), (true, 3));
+        // Converting the indentation guesses again.
+        std::fs::remove_file(sub.join(".editorconfig")).unwrap();
+        let py = dir.path().join("conv.py");
+        std::fs::write(&py, "if x:\n    y()\n").unwrap();
+        h.shell.open(&py);
+        let tab = h.shell.ws.active().id;
+        h.shell.tab_indent(tab);
+        assert_eq!(h.shell.indent_of(tab), (false, 4));
+        h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
+        h.shell.tab_indent(tab);
+        assert_eq!(h.shell.indent_of(tab), (true, 3));
     }
 }
 
