@@ -411,12 +411,12 @@ fn same_block(old: &[u64], new: &[u64], a: usize) -> Option<usize> {
     if a < before {
         return Some(a);
     }
-    let room = old.len().min(new.len()) - before;
+    // (The suffix may overlap the prefix where equal blocks repeat: block
+    // `a` is then equal to the one it maps to all the same.)
     let after = old
         .iter()
         .rev()
         .zip(new.iter().rev())
-        .take(room)
         .take_while(|(o, n)| o == n)
         .count();
     (a < old.len() && a >= old.len() - after).then(|| a + new.len() - old.len())
@@ -740,6 +740,8 @@ pub fn show(
     // The blocks last drawn, if they were laid out (a new model's are not
     // the same blocks, but most of them are equal).
     let drawn_n = layout.tops.len().saturating_sub(1);
+    // `tops` is only ever made for the digest's blocks.
+    debug_assert!(drawn_n == 0 || layout.digest.hashes.len() == drawn_n);
     let had = drawn_n > 0 && layout.digest.hashes.len() == drawn_n;
     let carry = if same || had { layout.carry } else { 0.0 };
     // Where the end was drawn.
@@ -4806,7 +4808,8 @@ mod tests {
         assert_eq!(same_block(&old, &old, 4), Some(4));
         assert_eq!(same_block(&old, &[], 2), None);
         assert_eq!(same_block(&[6, 6, 6], &[6, 6, 6, 6], 2), Some(2));
-        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 6], 3), None);
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 6], 3), Some(2));
+        assert_eq!(same_block(&[6, 6, 6, 6], &[6, 6, 7], 3), None);
     }
 
     #[test]

@@ -11558,13 +11558,21 @@ mod page_key_tests {
                 },
             ];
             preview_frame(&mut shell, &ctx, &mut time, wheel);
+            // Frames until the wheel's smooth scroll has ended.
             let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-            for _ in 0..10 {
+            let mut last = content_top(&ctx, id);
+            for _ in 0..20 {
                 update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+                let now = content_top(&ctx, id);
+                if now == last {
+                    break;
+                }
+                last = now;
             }
             while measured && !shell.md_layout[&(id, 0)].measured() {
                 update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
             }
+            assert_eq!(shell.md_layout[&(id, 0)].measured(), measured);
             // The last heading drawn, and where.
             let k = (0..300)
                 .rev()
@@ -11599,6 +11607,61 @@ mod page_key_tests {
                     "{after:?} after {before:?}"
                 );
             }
+        }
+    }
+
+    /// Typing at the end of a paragraph that straddles the top of the view
+    /// (its first lines above it) leaves the text below it where it was:
+    /// the paragraph grows upwards (#387). On main the next heading moved
+    /// down by the paragraph's growth.
+    #[test]
+    fn edit_in_a_paragraph_across_the_top_keeps_the_view_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        // Section 2's paragraph (about a hundred words, no code block after
+        // it): the caret sync puts it at the top of the view.
+        let para = heading_line(&text, 2) + 2;
+        shell.editor_mut().go_to(para, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let synced = content_top(&ctx, id);
+        // Down by 60 pt: the paragraph's first lines are above the view.
+        let wheel = vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ];
+        preview_frame(&mut shell, &ctx, &mut time, wheel);
+        let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..20 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let down = synced - content_top(&ctx, id);
+        assert!((59.0..=61.0).contains(&down), "scrolled {down} pt");
+        assert!(heading_y(&update, 2).is_none(), "heading 2 still in view");
+        let y = heading_y(&update, 3).expect("heading 3 in view");
+
+        // Typed at the end of the paragraph, on the caret's line.
+        let end = shell.editor().document().rope().line_to_char(para + 1) - 1;
+        shell
+            .editor_mut()
+            .replace_range(end..end, &" more".repeat(150));
+        update = until_current(&mut shell, &ctx, &mut time);
+        assert_eq!(heading_y(&update, 3), Some(y), "moved by the new model");
+        for _ in 0..10 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(heading_y(&update, 3), Some(y), "moved once measured");
         }
     }
 

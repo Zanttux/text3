@@ -456,14 +456,18 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
-## Markdown preview: edits keep the view, and where #387 ends (2026-12-04)
+## Markdown preview: edits keep the view, and what is left of #387 (2026-12-04)
 Slice 3 of #387. A new model (every edit) used to drop the block kept in
 place, so an edit above the view with the caret on the same line (no
 caret sync) moved the view by the edited block's old height less its
 estimate, for good (5 pt in `edit_above_the_view_keeps_the_view_in_place`
 on main). The first block in view is now matched to the new model by the
 unchanged prefix and suffix of the block hashes, one pass over them per
-new model, and kept in place as for a new width.
+new model, and kept in place as for a new width. The same goes for
+typing at the end of a paragraph that straddles the top of the view
+(the next heading moved by 46 pt on main in
+`edit_in_a_paragraph_across_the_top_keeps_the_view_in_place`); the
+paragraph now grows upwards.
 
 Same bench (`preview_frame_times`), main = 7c8644f with this bench
 file, three alternating runs main/branch, Apple M5, release, load
@@ -488,18 +492,37 @@ is 2 MiB, the pane says so); `jump_frame_times` at 10 MiB, two runs
 each, is the same on both (typing at the end p50 0.80–0.83 → 0.82–0.90
 ms wrapped, slowest frame after the first Cmd+End 2.43 → 2.41–2.68 ms).
 
-Where #387 ends: no preview frame at 1 or 2 MiB depends on the
-document's size any more; every frame measured is under 4 ms except the
-one that first draws a preview (8–9 ms at 1–2 MiB, 16 ms at 64 KiB where
-the parse is in that frame), which is egui's first layout of the
-preview's text styles and is about the same at any size.
+What is left of #387: every repeated frame is under 8 ms at 2 MiB
+(p95 ≤ 6.1 ms); typing, resize and edit-to-preview still grow with
+size (typing p50 0.32 → 0.97 ms and the frame that shows an edit 0.42 →
+2.5 ms from 64 KiB to 2 MiB; an edit shows 22 ms after the keystroke at
+1 MiB and 44–48 ms at 2 MiB, the parse on the worker).
+
+The frame that first draws a preview is not egui's first layout of the
+text styles, as #518's notes guessed: it is the preview's syntax
+highlighter, made on the UI thread for the first fenced code block
+(`text3_language::Highlighter::new` and a first Rust highlight take
+8.7–10.3 ms, each time a highlighter is made). A probe (not kept), three
+runs each, 2 MiB, the frame the worker's model arrives in and is drawn:
+a fresh process 17.7–18.0 ms; after a 16 KiB preview drawn in another
+egui context of the same process (the thread's highlighter made, the
+fonts of the new context cold) 7.6–7.8 ms; in the same context 6.8–7.5
+ms; the frames after it 3.3 ms (the 3 ms measuring budget). That is why
+`preview_frame_times` shows 16 ms only for its first size (64 KiB) and
+8–9 ms for later ones. Making the highlighter off the UI thread would
+take the 9 ms out of the first preview of a session.
 
 Idle memory of Split against Source (`split_memory`, new, headless
-test process, every block measured, two runs, RSS MiB; the 64 KiB rows
-are the test process, not the app's idle size):
+test process without a window or GPU, every block measured, two runs,
+RSS MiB). These are the test process, not the app's idle size: #386's
++6.4 MiB at 16 KiB was the app's (with the GPU's font textures), and
+`measure-startup.py` was not run for this (no GUI session). The
+preview's highlighter (above) is part of the Split column wherever a
+fenced code block is drawn.
 
 | Document | Source | Split | Split costs |
 |---|---|---|---|
+| 16 KiB | 45.0–46.6 | 50.2–54.8 | +4 to +10 (three runs) |
 | 64 KiB | 52.5 | 63.4 | +11 |
 | 256 KiB | 84.4–85.4 | 106.1–106.2 | +21 |
 | 512 KiB | 130.1–130.3 | 163.7–165.4 | +34 |
