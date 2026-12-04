@@ -800,3 +800,13 @@ theme-error-size = { $file } is groter dan { $max } KB
 theme-error-encoding = { $file } is geen UTF-8-tekst
 theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
+
+file-print = Afdrukken…
+print-line-numbers = Regelnummers
+print-syntax-colors = Syntaxiskleuren
+print-header-footer = Kop- en voettekst
+print-page-of = Pagina { $page } van { $pages }
+print-preparing = { $name } wordt voorbereid voor afdrukken…
+print-failed = { $name } is niet afgedrukt. Je tekst is niet gewijzigd.
+goto-anything-moved = Deze sneltoets drukt nu af. Ga naar alles is { $shortcut }.
+macos-local-network-usage = Hiermee vindt het afdrukvenster printers op je lokale netwerk. Text³ gebruikt dit nergens anders voor.
