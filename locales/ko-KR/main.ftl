@@ -73,6 +73,10 @@ window-prev-tab = 이전 탭
 tab-close = 탭 닫기
 tab-missing-on-disk = 디스크에서 찾을 수 없음
 tab-read-only = 읽기 전용
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = 탭을 왼쪽으로 스크롤
+tabs-scroll-right = 탭을 오른쪽으로 스크롤
 edit-find = 찾기…
 edit-find-next = 다음 찾기
 edit-find-prev = 이전 찾기
@@ -111,6 +115,9 @@ settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
 settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
 settings-theme-open-folder = 테마 폴더 열기
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = 탭을 스크롤하는 화살표 표시
+settings-tab-scroll-arrows-detail = 모든 탭이 들어가지 않으면 탭 왼쪽에 화살표가 나타납니다.
 settings-theme-folder-failed = 테마 폴더를 열 수 없습니다: { $reason }
 settings-theme-light = 라이트
 settings-theme-dark = 다크

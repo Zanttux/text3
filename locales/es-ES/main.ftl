@@ -75,6 +75,10 @@ window-prev-tab = Pestaña anterior
 tab-close = Cerrar pestaña
 tab-missing-on-disk = No se encuentra en el disco
 tab-read-only = Solo lectura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Desplazar pestañas a la izquierda
+tabs-scroll-right = Desplazar pestañas a la derecha
 edit-find = Buscar…
 edit-find-next = Buscar siguiente
 edit-find-prev = Buscar anterior
@@ -115,6 +119,9 @@ settings-theme = Tema
 settings-theme-system = Según el sistema
 settings-theme-system-detail = Sigue los ajustes claro, oscuro y de alto contraste del sistema.
 settings-theme-open-folder = Abrir carpeta de temas
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostrar flechas para desplazar las pestañas
+settings-tab-scroll-arrows-detail = Las flechas aparecen a la izquierda de las pestañas cuando no caben todas.
 settings-theme-folder-failed = No se pudo abrir la carpeta de temas: { $reason }
 settings-theme-light = Claro
 settings-theme-dark = Oscuro

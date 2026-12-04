@@ -77,6 +77,10 @@ window-prev-tab = Aba anterior
 tab-close = Fechar aba
 tab-missing-on-disk = Não encontrado no disco
 tab-read-only = Somente leitura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Rolar abas para a esquerda
+tabs-scroll-right = Rolar abas para a direita
 edit-find = Localizar…
 edit-find-next = Localizar próxima
 edit-find-prev = Localizar anterior
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Seguir o sistema
 settings-theme-system-detail = Segue as configurações claro, escuro e alto contraste do sistema.
 settings-theme-open-folder = Abrir pasta de temas
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostrar setas para rolar as abas
+settings-tab-scroll-arrows-detail = As setas aparecem à esquerda das abas quando nem todas as abas cabem.
 settings-theme-folder-failed = Não foi possível abrir a pasta de temas: { $reason }
 settings-theme-light = Claro
 settings-theme-dark = Escuro
