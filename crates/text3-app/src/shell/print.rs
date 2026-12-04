@@ -12,7 +12,9 @@ use eframe::egui;
 use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
 use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
-use text3_platform::print::{Destination, Job, Labels, Outcome, Prelaid, PrintFont, PrintOptions};
+use text3_platform::print::{
+    Destination, End, Job, Labels, Outcome, Prelaid, PrintFont, PrintOptions,
+};
 
 use super::Shell;
 use crate::menu::MenuAction;
@@ -45,8 +47,23 @@ pub(super) struct PrintState {
     preparing: Option<Preparing>,
     /// The dialog is open (or the job runs); its outcome arrives here.
     running: Option<Receiver<Outcome>>,
-    /// Quit was chosen while a job ran: quit when it ends.
+    /// The running job's file name, for its messages.
+    name: String,
+    /// Quit was chosen while a job's pages were being made: quit when it
+    /// ends, or at once on a second Quit.
     quit_after: bool,
+    /// The editor window's native handle (Windows), for the dialog.
+    pub(super) window: Option<isize>,
+}
+
+/// The editor window's Win32 handle, for the print dialog.
+#[cfg(windows)]
+pub(super) fn native_window(frame: &eframe::Frame) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        _ => None,
+    }
 }
 
 /// Syntax colours as printed: the Light theme's, on white (G1), with
@@ -55,7 +72,12 @@ fn print_colors(spans: &[CharSpan]) -> Vec<(std::ops::Range<usize>, [u8; 3])> {
     let p = &theme::LIGHT;
     spans
         .iter()
-        .map(|s| (s.range.clone(), theme::syntax(p, s.style)))
+        .map(|s| {
+            (
+                s.range.start as usize..s.range.end as usize,
+                theme::syntax(p, s.style),
+            )
+        })
         .filter(|(_, c)| *c != p.text)
         .map(|(r, c)| (r, [c.r(), c.g(), c.b()]))
         .collect()
@@ -194,20 +216,61 @@ impl Shell {
                 self.settings.print = outcome.options;
                 self.save_settings();
             }
+            let name = std::mem::take(&mut self.print.name);
+            match outcome.end {
+                End::Failed => self.print_failed(&name),
+                End::RetryClassic => self.retry_classic(name, ctx),
+                End::Printed | End::Cancelled => {}
+            }
             if std::mem::take(&mut self.print.quit_after) {
                 self.request_quit(ctx);
             }
         }
     }
 
-    /// Quit waits while a print job runs (the job lives in this process):
-    /// it goes on when the job ends. Returns whether it waits.
+    /// Quit waits while a printed job's pages are being made (the job lives
+    /// in this process) and goes on when the job ends; a second Quit goes
+    /// on at once. An open print dialog does not hold Quit up. Returns
+    /// whether it waits.
     pub(super) fn quit_waits_for_print(&mut self) -> bool {
-        if self.print.running.is_some() {
-            self.print.quit_after = true;
-            return true;
+        if self.print.running.is_none() || std::mem::take(&mut self.print.quit_after) {
+            return false;
         }
-        false
+        if !text3_platform::print::making() {
+            return false;
+        }
+        self.print.quit_after = true;
+        let name = self.print.name.clone();
+        let msg = self.t("print-quit-waiting", &[("name", name.into())]);
+        self.status = Some((msg, false));
+        true
+    }
+
+    /// Where the dialog's outcome goes: a callback for the platform and the
+    /// receiver the frame polls.
+    fn outcome_channel(
+        ctx: &egui::Context,
+    ) -> (Box<dyn FnOnce(Outcome) + Send>, Receiver<Outcome>) {
+        let (tx, rx): (Sender<Outcome>, _) = channel();
+        let wake = ctx.clone();
+        let done = Box::new(move |o: Outcome| {
+            let _ = tx.send(o);
+            wake.request_repaint();
+        });
+        (done, rx)
+    }
+
+    /// The modern dialog could not be shown (Windows): the same job with
+    /// the classic dialog, here on the UI thread.
+    fn retry_classic(&mut self, name: String, ctx: &egui::Context) {
+        let (done, rx) = Self::outcome_channel(ctx);
+        match text3_platform::print::retry_classic(self.print.window, done) {
+            Ok(()) => {
+                self.print.running = Some(rx);
+                self.print.name = name;
+            }
+            Err(_) => self.print_failed(&name),
+        }
     }
 
     fn open_print_dialog(&mut self, job: Prepared, ctx: &egui::Context) {
@@ -221,13 +284,13 @@ impl Shell {
                 self.t("print-header-footer", &[]),
             ],
             summary: self.t("app-name", &[]),
+            range: [
+                self.t("print-range", &[]),
+                self.t("print-range-all", &[]),
+                self.t("print-range-selection", &[]),
+            ],
         };
-        let (tx, rx): (Sender<Outcome>, _) = channel();
-        let wake = ctx.clone();
-        let done = Box::new(move |o: Outcome| {
-            let _ = tx.send(o);
-            wake.request_repaint();
-        });
+        let (done, rx) = Self::outcome_channel(ctx);
         let job = Job {
             source: Box::new(job.source),
             font: job.font,
@@ -235,9 +298,13 @@ impl Shell {
             has_selection,
             labels,
             prelaid: job.prelaid,
+            window: self.print.window,
         };
         match text3_platform::print::print(job, Destination::Dialog, done) {
-            Ok(()) => self.print.running = Some(rx),
+            Ok(()) => {
+                self.print.running = Some(rx);
+                self.print.name = name;
+            }
             Err(_) => self.print_failed(&name),
         }
     }
@@ -461,6 +528,19 @@ mod tests {
             assert_eq!(s.status, None, "shown with an own shortcut for {id}");
             assert!(s.settings.goto_moved_notice);
         }
+    }
+
+    /// #557 review: an open print dialog does not hold Quit up; only a
+    /// job whose pages are being made does (a second Quit then goes on).
+    #[test]
+    fn quit_does_not_wait_for_an_open_dialog() {
+        let mut s = shell(upgraded());
+        let (_tx, rx) = channel();
+        s.print.running = Some(rx);
+        assert!(!text3_platform::print::making());
+        assert!(!s.quit_waits_for_print());
+        assert!(!s.print.quit_after);
+        assert_eq!(s.status, None);
     }
 
     /// Print from the menu or palette (not its shortcut) never shows the
