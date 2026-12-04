@@ -13,6 +13,12 @@ on:
       - assets/brand/text3-lockup.svg
       - assets/brand/social-preview.png
       - .github/workflows/pages.yml
+  # The Download section links the newest v* tag (website/build.py, #587).
+  # Rebuild once a tag's Package run has published its release. This runs
+  # the workflow from main, so the github-pages environment accepts it.
+  workflow_run:
+    workflows: [Package]
+    types: [completed]
 
 permissions:
   contents: read
@@ -26,6 +32,11 @@ jobs:
   # job, deploy-pages listed the artifact 0.4 s after upload-pages-artifact
   # finished and found none (#170; regressed and failed again on #233).
   build:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       startsWith(github.event.workflow_run.head_branch, 'v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
