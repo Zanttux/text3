@@ -809,5 +809,6 @@ print-range-selection = Kijelölés
 print-page-of = { $page }. oldal / { $pages }
 print-preparing = { $name } előkészítése nyomtatásra…
 print-failed = { $name } nem lett kinyomtatva. A szöveg nem változott.
+print-quit-waiting = A Text³ kilép, amint a(z) { $name } a nyomtatóhoz került. Lépjen ki újra az azonnali kilépéshez.
 goto-anything-moved = Ez a billentyűparancs most nyomtat. Az Ugrás bárhová: { $shortcut }.
 macos-local-network-usage = Lehetővé teszi, hogy a nyomtatási párbeszédablak megtalálja a helyi hálózat nyomtatóit. A Text³ semmi másra nem használja.

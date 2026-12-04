@@ -56,8 +56,9 @@ pub struct Decor {
 /// caller's preparing thread), then on the main thread for the dialog's
 /// preview and on the print operation's own thread while printing (on
 /// Windows, the print system's worker threads), never two at once (it
-/// sits behind a mutex); it draws only from its own snapshot. `layout` is called again when the user picks another paper
-/// size, scale or option.
+/// sits behind a mutex); it draws only from its own snapshot. `layout`
+/// is called again when the user picks another paper size, scale or
+/// option.
 pub trait PrintSource: Send {
     /// Lays the document (or with `selection_only` the selection) out on
     /// pages of `cols` × `rows` and returns the number of pages (≥ 1).
@@ -101,11 +102,14 @@ pub struct Labels {
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
 /// off the main thread, so the dialog's first preview does not lay the
-/// document out again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// document out again. On Windows it also carries the DirectWrite font
+/// made there, so the UI thread does not build it.
+#[derive(Debug)]
 pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
+    #[cfg(windows)]
+    text: Option<win::Text>,
 }
 
 /// What a layout depends on: columns, rows, line numbers and "Selection
@@ -121,6 +125,9 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
+    /// The editor window's native handle (Win32 `HWND`) for the dialog;
+    /// the Windows dialog needs it, macOS finds its window itself.
+    pub window: Option<isize>,
 }
 
 impl std::fmt::Debug for Job {
@@ -151,13 +158,34 @@ pub enum Destination {
     },
 }
 
-/// How a print job ended: printed (or saved) or cancelled, and the
-/// options as the user left them in the dialog.
+/// How a print job ended, and the options as the user left them in the
+/// dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Outcome {
-    pub printed: bool,
+    pub end: End,
     pub pages: usize,
     pub options: PrintOptions,
+}
+
+impl Outcome {
+    /// Whether the job was printed (or saved).
+    pub fn printed(&self) -> bool {
+        self.end == End::Printed
+    }
+}
+
+/// How a print job ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// Printed (or saved).
+    Printed,
+    /// The user cancelled.
+    Cancelled,
+    /// The system could not print it.
+    Failed,
+    /// Windows: the modern dialog could not be shown; the caller retries
+    /// on the UI thread with [`retry_classic`], which keeps the job.
+    RetryClassic,
 }
 
 /// Why printing did not start.
@@ -169,6 +197,11 @@ pub enum PrintError {
     NotMainThread,
     /// Another print dialog or job is still running.
     Busy,
+    /// Printing to a file needs the "Microsoft Print to PDF" printer,
+    /// which is not installed (Windows).
+    NoPdfPrinter,
+    /// The system refused the job.
+    Failed,
 }
 
 /// Starts printing `job`. `done` runs when the dialog closes and the job
@@ -191,6 +224,32 @@ pub fn print(
         let _ = (job, to, done);
         Err(PrintError::Unavailable)
     }
+}
+
+/// After an [`End::RetryClassic`] outcome: prints the same job with the
+/// classic print dialog, on the UI thread, for `window`. `done` runs as
+/// for [`print`].
+pub fn retry_classic(
+    window: Option<isize>,
+    done: Box<dyn FnOnce(Outcome) + Send>,
+) -> Result<(), PrintError> {
+    #[cfg(windows)]
+    return win::retry_classic(window, done);
+    #[cfg(not(windows))]
+    {
+        let _ = (window, done);
+        Err(PrintError::Unavailable)
+    }
+}
+
+/// Whether a printed job is still being handed to the system (Quit waits
+/// for that). On Windows only while the job's pages are being made, not
+/// while the dialog is open; on macOS while the panel or job runs.
+pub fn making() -> bool {
+    #[cfg(windows)]
+    return win::MAKING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(windows))]
+    busy()
 }
 
 /// Lays `source` out for the default paper (the system's page setup with

@@ -781,5 +781,6 @@ print-range-selection = Pilihan
 print-page-of = Halaman { $page } dari { $pages }
 print-preparing = Menyiapkan { $name } untuk dicetak…
 print-failed = { $name } tidak dicetak. Teks Anda tidak berubah.
+print-quit-waiting = Text³ akan keluar setelah { $name } dikirim ke printer. Keluar lagi untuk keluar sekarang.
 goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
 macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.

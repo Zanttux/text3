@@ -810,5 +810,6 @@ print-range-selection = Selección
 print-page-of = Página { $page } de { $pages }
 print-preparing = Preparando { $name } para imprimir…
 print-failed = { $name } no se imprimió. Tu texto no ha cambiado.
+print-quit-waiting = Text³ se cerrará cuando { $name } se haya enviado a la impresora. Vuelva a salir para cerrar ahora.
 goto-anything-moved = Este atajo ahora imprime. Ir a cualquier cosa es { $shortcut }.
 macos-local-network-usage = Permite que el diálogo de impresión encuentre impresoras en tu red local. Text³ no lo usa para nada más.

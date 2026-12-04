@@ -53,6 +53,7 @@ fn main() {
             has_selection: true,
             labels: Labels::default(),
             prelaid,
+            window: None,
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -76,7 +77,7 @@ fn main() {
         assert!(pdf.starts_with(b"%PDF"), "not a PDF");
         let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
         let pages = count(b"/Type /Page") - count(b"/Type /Pages");
-        assert!(outcome.printed);
+        assert!(outcome.printed());
         assert_eq!(outcome.options, options);
         assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
         (pages, path)
@@ -144,7 +145,9 @@ fn main() {
     use std::time::{Duration, Instant};
 
     use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
-    use text3_platform::print::{Destination, Job, Labels, Outcome, PrintFont, PrintOptions};
+    use text3_platform::print::{
+        Destination, Job, Labels, Outcome, PrintError, PrintFont, PrintOptions,
+    };
 
     assert!(text3_platform::print::available());
     let mut text = String::new();
@@ -189,6 +192,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
+            window: None,
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -199,12 +203,15 @@ fn main() {
             sheet: false,
         };
         let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
-        if text3_platform::print::print(job, to, done).is_err() {
-            return None;
+        match text3_platform::print::print(job, to, done) {
+            Ok(()) => {}
+            // Only a missing printer skips; any other error fails the test.
+            Err(PrintError::NoPdfPrinter) => return None,
+            Err(e) => panic!("printing did not start: {e:?}"),
         }
         assert!(!text3_platform::print::busy(), "the guard is released");
         let outcome = got.lock().expect("not poisoned").take().expect("done ran");
-        assert!(outcome.printed);
+        assert!(outcome.printed());
         assert_eq!(outcome.options, options);
         // The spooler writes the file after the job is handed over.
         let start = Instant::now();

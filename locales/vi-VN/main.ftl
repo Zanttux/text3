@@ -781,5 +781,6 @@ print-range-selection = Vùng chọn
 print-page-of = Trang { $page }/{ $pages }
 print-preparing = Đang chuẩn bị in { $name }…
 print-failed = Chưa in được { $name }. Văn bản của bạn không thay đổi.
+print-quit-waiting = Text³ sẽ thoát khi { $name } đã được gửi tới máy in. Thoát lần nữa để thoát ngay.
 goto-anything-moved = Phím tắt này giờ dùng để in. Đi tới bất cứ đâu là { $shortcut }.
 macos-local-network-usage = Cho phép hộp thoại in tìm máy in trong mạng cục bộ của bạn. Text³ không dùng việc này cho mục đích nào khác.
