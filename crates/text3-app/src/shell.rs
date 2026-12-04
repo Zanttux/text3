@@ -557,9 +557,9 @@ pub struct Shell {
     /// Accessibility was on for the preview drawn last: the worker makes
     /// the blocks' screen reader text with each model (#443).
     md_speaks: bool,
-    /// Revision last handed to `md_parser`, per tab, and whether for the
-    /// headings only.
-    md_requested: HashMap<TabId, (Revision, bool)>,
+    /// Revision last handed to `md_parser`, per tab and kind (for the
+    /// headings only, or the preview's model).
+    md_requested: HashMap<(TabId, bool), Revision>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
     /// Block heights of the preview, per tab and pane (#387).
@@ -1568,7 +1568,7 @@ impl Shell {
                     {
                         parser.retire(model);
                     }
-                    self.md_requested.remove(&id);
+                    self.md_requested.retain(|(t, _), _| *t != id);
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
@@ -6196,16 +6196,14 @@ impl Shell {
             let first = preview_focus_id(id, pane).with("deferred");
             if ui.ctx().data_mut(|d| d.get_temp::<()>(first).is_none()) {
                 ui.ctx().data_mut(|d| d.insert_temp(first, ()));
-                ui.painter()
-                    .rect_filled(ui.available_rect_before_wrap(), 0.0, p.canvas);
+                self.preview_waiting(ui, id, pane);
                 ui.ctx().request_repaint();
                 return;
             }
         }
         let Some((model, blocks, digest)) = self.md_model(id, true, true) else {
             // A large document's first parse is under way (#387).
-            ui.painter()
-                .rect_filled(ui.available_rect_before_wrap(), 0.0, p.canvas);
+            self.preview_waiting(ui, id, pane);
             return;
         };
         // A model the outline parsed has no digest yet.
@@ -6360,6 +6358,24 @@ impl Shell {
         }
     }
 
+    /// The preview pane before its first model is in: empty, but the same
+    /// focusable document region, so keyboard focus given to the preview
+    /// (Tab, F6, a preview-only tab) stays there until it is drawn.
+    fn preview_waiting(&self, ui: &mut egui::Ui, id: TabId, pane: usize) {
+        let p = theme::palette(ui.ctx());
+        let region = egui::UiBuilder::new()
+            .scope_id(preview_focus_id(id, pane))
+            .sense(egui::Sense::focusable_noninteractive())
+            .accessibility_role(egui::accesskit::Role::Document)
+            .accessibility_label(self.t("view-markdown-preview", &[]));
+        let shown = ui.scope_builder(region, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            ui.painter().rect_filled(rect, 0.0, p.canvas);
+            ui.allocate_rect(rect, egui::Sense::hover());
+        });
+        theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
+    }
+
     /// The parsed Markdown of tab `id` and the revision it was parsed at:
     /// the current text's, parsed here if need be (with the layout's
     /// digest when `digest`). With `stale_ok`, a document of
@@ -6395,10 +6411,10 @@ impl Shell {
             }
             if let Some(parser) = &self.md_parser {
                 parser.speak(self.md_speaks);
-                if self.md_requested.get(&id) == Some(&(rev, false))
+                if self.md_requested.get(&(id, false)) == Some(&rev)
                     || parser.submit(id, rev, doc.rope().clone(), false)
                 {
-                    self.md_requested.insert(id, (rev, false));
+                    self.md_requested.insert((id, false), rev);
                     return model.cloned();
                 }
                 lost = true;
@@ -6444,8 +6460,8 @@ impl Shell {
             return false;
         };
         let rope = self.editor().document().rope().clone();
-        if self.md_requested.get(&id) == Some(&(rev, true)) || parser.submit(id, rev, rope, true) {
-            self.md_requested.insert(id, (rev, true));
+        if self.md_requested.get(&(id, true)) == Some(&rev) || parser.submit(id, rev, rope, true) {
+            self.md_requested.insert((id, true), rev);
             return true;
         }
         self.lose_md_parser();
@@ -10736,7 +10752,7 @@ mod page_key_tests {
         let closed = shell.ws.active().id;
         shell.editor_mut().replace_range(0..0, "a");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        assert!(shell.md_requested.contains_key(&closed));
+        assert!(shell.md_requested.contains_key(&(closed, false)));
         let i = shell.ws.new_tab();
         shell.ws.activate(i);
         shell.editor_mut().replace_range(0..0, &uneven_markdown());
@@ -11331,7 +11347,10 @@ mod page_key_tests {
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         assert!(shell.md_parser.is_some(), "no worker");
-        assert!(shell.md_requested.contains_key(&id), "not handed over");
+        assert!(
+            shell.md_requested.contains_key(&(id, false)),
+            "not handed over"
+        );
         let update = until_current(&mut shell, &ctx, &mut time);
         assert!(heading_y(&update, 0).is_some(), "the preview is not drawn");
         // A small document is still parsed in place, at once.
@@ -11423,6 +11442,81 @@ mod page_key_tests {
             }
         }
         assert!(shell.md_layout[&(id, 0)].measured());
+    }
+
+    /// Keyboard focus given to the preview of a large document before its
+    /// first parse is in (a preview-only tab) stays on it while the
+    /// worker parses, and the empty pane is already the named document
+    /// region (#387).
+    #[test]
+    fn preview_keeps_focus_while_the_first_parse_runs() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let region = preview_focus_id(id, 0);
+        ctx.memory_mut(|m| m.request_focus(region));
+        let mut frames = 0;
+        loop {
+            let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(ctx.memory(|m| m.focused()), Some(region), "focus lost");
+            let named = update.nodes.iter().any(|(_, n)| {
+                n.role() == egui::accesskit::Role::Document
+                    && n.label().is_some_and(|l| l.contains("Markdown Preview"))
+            });
+            assert!(named, "no document region");
+            if shell.md_cache.contains_key(&id) {
+                break;
+            }
+            frames += 1;
+            assert!(frames < 10_000, "the preview never came");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(frames >= 2, "not parsed in the background");
+    }
+
+    /// Once every block is measured the preview stops asking for frames:
+    /// after a jump and after a width change, at 1 and 2 pixels per point.
+    /// A correction of half a pixel must not flip the view by a pixel back
+    /// and forth forever (#387).
+    #[test]
+    fn preview_goes_idle_after_jumps_and_width_changes() {
+        let text = uneven_markdown();
+        for ppp in [1.0, 2.0] {
+            let mut shell = shell_with(&text);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            ctx.set_pixels_per_point(ppp);
+            let mut time = 0.0;
+            let id = shell.ws.active().id;
+            until_current(&mut shell, &ctx, &mut time);
+            // Frames at `width` until every block is measured, then until
+            // egui stops asking for one, which must be soon.
+            let idle = |shell: &mut Shell, time: &mut f64, width: f32, what: &str| {
+                // The first frame sees the new caret line or width.
+                preview_frame_sized(shell, &ctx, time, Vec::new(), width);
+                let mut frames = 0;
+                while !shell.md_layout[&(id, 0)].measured() {
+                    preview_frame_sized(shell, &ctx, time, Vec::new(), width);
+                    frames += 1;
+                    assert!(frames < 5000, "{what}: never measured");
+                }
+                let busy = (0..20)
+                    .take_while(|_| preview_frame_sized(shell, &ctx, time, Vec::new(), width).1)
+                    .count();
+                assert!(busy < 10, "{what} at {ppp} px/pt: still repainting");
+            };
+            for k in [250, 120, 299] {
+                shell.editor_mut().go_to(heading_line(&text, k), 0);
+                idle(&mut shell, &mut time, 800.0, "jump");
+            }
+            for width in [700.0, 640.0, 800.0] {
+                idle(&mut shell, &mut time, width, "width change");
+                shell.editor_mut().go_to(heading_line(&text, 180), 0);
+                idle(&mut shell, &mut time, width, "jump after a width change");
+            }
+        }
     }
 
     /// Page Down in the preview while blocks above the view are still

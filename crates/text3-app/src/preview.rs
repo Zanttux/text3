@@ -943,7 +943,13 @@ pub fn show(
         } else {
             layout.tops[still] - still_top
         };
-        let by = pixels(moved);
+        // Half a pixel or less stays in the carry: rounding it would move
+        // the view a pixel one frame and back the next, forever.
+        let by = if (moved * ppp).abs() <= 0.5 {
+            0.0
+        } else {
+            pixels(moved)
+        };
         layout.carry = moved - by;
         if by != 0.0 {
             layout.move_by = Some((viewport.min.y, by, max));
