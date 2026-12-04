@@ -1106,6 +1106,37 @@ mod tests {
         assert_eq!(trees(&syn, js), vec![false], "small again");
     }
 
+    /// The time `may_differ_from_fresh` takes on 2 MiB of Markdown (all
+    /// layers walked once per result, #577): `cargo test --release -p
+    /// text3-language bench_may_differ -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_may_differ() {
+        let mut text = String::new();
+        let mut i = 0;
+        while text.len() < 2 << 20 {
+            text.push_str(&format!(
+                "## Section {i}\n\nSome *emphasis*, **strong** text, `code` and a [link](https://example.org/{i}).\n\n- item one\n- item two\n\n```rust\nfn f{i}() -> u32 {{ {i} }}\n```\n\n> quoted {i}\n\n"
+            ));
+            i += 1;
+        }
+        let mut h = Highlighter::new();
+        let first = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+        let edited = text.replacen("Section 5000", "Section 5000x", 1);
+        let syn = h
+            .analyze(Lang::Markdown, edited, Some(&first), None)
+            .unwrap();
+        let t = std::time::Instant::now();
+        let mut n = 0;
+        for _ in 0..100 {
+            n += usize::from(std::hint::black_box(&syn).may_differ_from_fresh());
+        }
+        println!(
+            "may_differ_from_fresh at 2 MiB of Markdown: {:.3} ms ({n})",
+            t.elapsed().as_secs_f64() * 10.0
+        );
+    }
+
     /// A paste of just over half of a 2.1 MiB Markdown document, timed
     /// (#576): `cargo test --release -p text3-language bench_paste_half
     /// -- --ignored --nocapture`.
