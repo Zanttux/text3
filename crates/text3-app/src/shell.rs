@@ -6785,6 +6785,19 @@ impl Shell {
         self.requested.remove(&id);
     }
 
+    /// Whether tab `id` shows the finished highlighting of its current
+    /// text: the result of the latest request, made at this revision, is
+    /// in. The workload driver waits for it (#600); nothing else reads it.
+    pub(super) fn highlighted(&self, id: TabId) -> bool {
+        let Some(tab) = self.ws.position(id).map(|i| &self.ws.tabs()[i]) else {
+            return false;
+        };
+        let rev = tab.editor.document().revision();
+        self.requested.get(&id).is_some_and(|a| {
+            a.revision == rev && self.spans.get(&id).is_some_and(|(s, _)| *s == a.seq)
+        })
+    }
+
     /// What the menus show for `action` this frame (#188).
     fn item_state(&self, action: MenuAction) -> menu::ItemState {
         let id = self.ws.active().id;
@@ -15846,6 +15859,31 @@ mod split_syntax_tests {
             assert!(!shell.spans.contains_key(&right));
             assert!(!shell.requested.contains_key(&right));
         }
+    }
+
+    /// The workload driver's readiness signal (#600): set once the
+    /// current text's highlighting is in, cleared by an edit until the
+    /// edited text's is; a tab too large to highlight never has it.
+    #[test]
+    fn highlighted_follows_the_latest_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
+        let ctx = egui::Context::default();
+        assert!(!shell.highlighted(left));
+        let until_idle = |shell: &mut Shell| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while syntax_frame(shell, &ctx) {
+                assert!(std::time::Instant::now() < deadline, "never highlighted");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        until_idle(&mut shell);
+        assert!(shell.highlighted(left));
+        assert!(!shell.highlighted(right));
+        shell.editor_mut().execute(Command::Insert("x".into()));
+        assert!(!shell.highlighted(left));
+        until_idle(&mut shell);
+        assert!(shell.highlighted(left));
     }
 
     /// Panes hidden by distraction-free mode or a log viewer or
