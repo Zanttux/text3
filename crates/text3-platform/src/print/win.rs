@@ -60,14 +60,8 @@ use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SA
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISurface};
 use windows::Win32::Graphics::Imaging::{CLSID_WICImagingFactory, IWICImagingFactory};
 use windows::Win32::Graphics::Printing::IPrintPreviewDxgiPackageTarget;
-use windows::Win32::Storage::Xps::Printing::{
-    IPrintDocumentPackageTarget, IPrintDocumentPackageTargetFactory,
-    PrintDocumentPackageTargetFactory,
-};
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
-    IStream,
-};
+use windows::Win32::Storage::Xps::Printing::IPrintDocumentPackageTarget;
+use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::WinRT::Printing::IPrintManagerInterop;
 use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
 use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
@@ -1393,10 +1387,13 @@ fn option_changed(
 /// the same Direct2D pages, no dialog (tests): the job is handed to the
 /// spooler, which writes the file a moment later.
 /// Writes the job as a PDF at `path` through the "Microsoft Print to PDF"
-/// printer with the dialog's Direct2D pages, on a thread of its own with
-/// `background` (Export as PDF), else here (tests). `done` runs once the
-/// spooler has written the whole file: it lets go of the file's stream
-/// then, and the file ends in `%%EOF`.
+/// printer, on a thread of its own with `background` (Export as PDF), else
+/// here (tests). The pages go through GDI with the file as the job's
+/// output, so the spooler writes the PDF itself (#612): the Direct2D/XPS
+/// route hands the output over through `XpsPrint`, which stopped copying a
+/// big job (24,576 pages) at a MiB boundary, twice, and took 2.7 times as
+/// long. `done` runs once the job has left the queue and the file ends in
+/// `%%EOF`.
 fn to_pdf(
     mut job: Job,
     path: std::path::PathBuf,
@@ -1424,18 +1421,7 @@ fn to_pdf(
     let doc = Arc::new(Doc::new(job, text, 96.0, done));
     *lock(&doc.selection) = selection_only;
     let run = move || {
-        // SAFETY: joins this thread's COM apartment (or finds it joined),
-        // and leaves it again below when it joined here.
-        #[allow(unsafe_code)]
-        let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        let end = write_pdf(&doc, &path, geom);
-        if joined {
-            // SAFETY: balances the CoInitializeEx that succeeded above.
-            #[allow(unsafe_code)]
-            unsafe {
-                CoUninitialize();
-            }
-        }
+        let end = classic::export_into(&doc, &path, geom.paper);
         doc.finish(end);
     };
     if background {
@@ -1449,89 +1435,9 @@ fn to_pdf(
     Ok(())
 }
 
-/// How long the spooler may write nothing to the PDF before the export
-/// counts as failed (it writes as it goes; a 100 MB document keeps it busy
-/// for minutes, but never silent for this long).
+/// How long the spooler may write nothing to the PDF while its job is
+/// still queued before the export counts as failed.
 const SPOOL_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
-
-/// How long a cancelled job may take to let go of the file.
-const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
-
-fn write_pdf(doc: &Arc<Doc>, path: &std::path::Path, geom: Geom) -> End {
-    let pages = doc.paginate(geom);
-    let (tx, rx) = std::sync::mpsc::channel();
-    let activity = watched::Activity::default();
-    let mut target: Option<IPrintDocumentPackageTarget> = None;
-    let sent = (|| -> windows::core::Result<()> {
-        let stream: IStream =
-            watched::Watched::new(file_stream(path)?, tx, activity.clone()).into();
-        // SAFETY: COM calls with valid arguments and live strings.
-        #[allow(unsafe_code)]
-        let made = unsafe {
-            let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
-                &PrintDocumentPackageTargetFactory,
-                None,
-                CLSCTX_INPROC_SERVER,
-            )?;
-            factory.CreateDocumentPackageTargetForPrintJob(
-                &HSTRING::from(PDF_PRINTER),
-                &HSTRING::from(doc.title.as_str()),
-                &stream,
-                None,
-            )?
-        };
-        let made = target.insert(made);
-        doc.make_document(made, &(0..pages).collect::<Vec<_>>())
-    })();
-    // Stops the job and gives the spooler a moment to let go of the file.
-    let cancel = |target: &Option<IPrintDocumentPackageTarget>| {
-        if let Some(t) = target {
-            // SAFETY: a valid package target.
-            #[allow(unsafe_code)]
-            let _ = unsafe { t.Cancel() };
-        }
-        let _ = rx.recv_timeout(CANCEL_GRACE);
-    };
-    match sent {
-        Err(e) if e.code() == windows::Win32::Foundation::E_ABORT => {
-            cancel(&target);
-            return End::Cancelled;
-        }
-        Err(_) => {
-            cancel(&target);
-            return End::Failed;
-        }
-        Ok(()) => {}
-    }
-    // The spooler lets go of the stream when it has written the file, and
-    // only once the package target is released. Esc now marks the export
-    // cancelled (the spooler finishes or fails quickly, then the partial
-    // file can go); a spooler that stops writing fails it.
-    drop(target);
-    activity.touch();
-    let mut cancelled = false;
-    loop {
-        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
-            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
-            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-        }
-        cancelled |= CANCEL.load(Ordering::Acquire);
-        if activity.silent_for() > SPOOL_SILENCE {
-            return if cancelled {
-                End::Cancelled
-            } else {
-                End::Failed
-            };
-        }
-    }
-    if cancelled {
-        End::Cancelled
-    } else if pdf_complete(path) {
-        End::Printed
-    } else {
-        End::Failed
-    }
-}
 
 /// Whether the file at `path` ends like a complete PDF.
 pub(super) fn pdf_complete(path: &std::path::Path) -> bool {
@@ -1546,135 +1452,6 @@ pub(super) fn pdf_complete(path: &std::path::Path) -> bool {
         .is_ok()
         && len > 8
         && tail.windows(5).any(|w| w == b"%%EOF")
-}
-
-/// A file stream that says when the print system lets go of it, which it
-/// does once the job's output is written. A module of its own: the
-/// `#[implement]` macro's COM glue is unsafe code, allowed only here.
-#[allow(unsafe_code)]
-mod watched {
-    use std::sync::Mutex;
-    use std::sync::mpsc::Sender;
-
-    use windows::Win32::System::Com::{
-        ISequentialStream_Impl, IStream, IStream_Impl, LOCKTYPE, STATFLAG, STATSTG, STGC,
-        STREAM_SEEK,
-    };
-    use windows::core::{HRESULT, Ref, implement};
-
-    /// When the stream was last written to.
-    #[derive(Clone, Default)]
-    pub(super) struct Activity(std::sync::Arc<Mutex<Option<std::time::Instant>>>);
-
-    impl Activity {
-        pub(super) fn touch(&self) {
-            if let Ok(mut t) = self.0.lock() {
-                *t = Some(std::time::Instant::now());
-            }
-        }
-
-        /// How long nothing has been written (since the last `touch`).
-        pub(super) fn silent_for(&self) -> std::time::Duration {
-            self.0
-                .lock()
-                .ok()
-                .and_then(|t| *t)
-                .map_or(std::time::Duration::ZERO, |t| t.elapsed())
-        }
-    }
-
-    #[implement(IStream)]
-    pub(super) struct Watched {
-        inner: IStream,
-        released: Mutex<Option<Sender<()>>>,
-        activity: Activity,
-    }
-
-    impl Watched {
-        pub(super) fn new(inner: IStream, released: Sender<()>, activity: Activity) -> Self {
-            Self {
-                inner,
-                released: Mutex::new(Some(released)),
-                activity,
-            }
-        }
-    }
-
-    impl Drop for Watched {
-        fn drop(&mut self) {
-            if let Some(tx) = self.released.lock().ok().and_then(|mut t| t.take()) {
-                let _ = tx.send(());
-            }
-        }
-    }
-
-    // Every method passes its caller's arguments on to the file stream
-    // unchanged; the stream checks them as it would for the caller.
-    impl ISequentialStream_Impl for Watched_Impl {
-        fn Read(&self, pv: *mut core::ffi::c_void, cb: u32, read: *mut u32) -> HRESULT {
-            // SAFETY: the caller's buffer and out-pointer, passed on.
-            unsafe { self.inner.Read(pv, cb, Some(read)) }
-        }
-
-        fn Write(&self, pv: *const core::ffi::c_void, cb: u32, written: *mut u32) -> HRESULT {
-            self.activity.touch();
-            // SAFETY: the caller's buffer and out-pointer, passed on.
-            unsafe { self.inner.Write(pv, cb, Some(written)) }
-        }
-    }
-
-    impl IStream_Impl for Watched_Impl {
-        fn Seek(&self, by: i64, origin: STREAM_SEEK, at: *mut u64) -> windows::core::Result<()> {
-            // SAFETY: the caller's out-pointer, passed on.
-            unsafe { self.inner.Seek(by, origin, Some(at)) }
-        }
-
-        fn SetSize(&self, size: u64) -> windows::core::Result<()> {
-            // SAFETY: a plain value, passed on.
-            unsafe { self.inner.SetSize(size) }
-        }
-
-        fn CopyTo(
-            &self,
-            to: Ref<IStream>,
-            cb: u64,
-            read: *mut u64,
-            written: *mut u64,
-        ) -> windows::core::Result<()> {
-            // SAFETY: the caller's stream and out-pointers, passed on.
-            unsafe { self.inner.CopyTo(to.ok()?, cb, Some(read), Some(written)) }
-        }
-
-        fn Commit(&self, flags: &STGC) -> windows::core::Result<()> {
-            // SAFETY: a plain value, passed on.
-            unsafe { self.inner.Commit(*flags) }
-        }
-
-        fn Revert(&self) -> windows::core::Result<()> {
-            // SAFETY: no arguments.
-            unsafe { self.inner.Revert() }
-        }
-
-        fn LockRegion(&self, at: u64, cb: u64, kind: &LOCKTYPE) -> windows::core::Result<()> {
-            // SAFETY: plain values, passed on.
-            unsafe { self.inner.LockRegion(at, cb, *kind) }
-        }
-
-        fn UnlockRegion(&self, at: u64, cb: u64, kind: u32) -> windows::core::Result<()> {
-            // SAFETY: plain values, passed on.
-            unsafe { self.inner.UnlockRegion(at, cb, kind) }
-        }
-
-        fn Stat(&self, stat: *mut STATSTG, flags: &STATFLAG) -> windows::core::Result<()> {
-            // SAFETY: the caller's out-pointer, passed on.
-            unsafe { self.inner.Stat(stat, *flags) }
-        }
-
-        fn Clone(&self) -> windows::core::Result<IStream> {
-            // SAFETY: no arguments.
-            unsafe { self.inner.Clone() }
-        }
-    }
 }
 
 /// `ReplaceFileW` for an existing target (keeps its ACL and attributes),
@@ -1857,32 +1634,6 @@ fn has_pdf_printer() -> bool {
     true
 }
 
-fn file_stream(path: &std::path::Path) -> windows::core::Result<IStream> {
-    use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
-    use windows_sys::Win32::System::Com::{STGM_SHARE_DENY_WRITE, STGM_WRITE};
-    use windows_sys::Win32::UI::Shell::SHCreateStreamOnFileEx;
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
-    let mut raw = std::ptr::null_mut();
-    // SAFETY: a NUL-terminated path and a live out-pointer; on success the
-    // stream's one reference is handed to `IStream`.
-    #[allow(unsafe_code)]
-    unsafe {
-        windows::core::HRESULT(SHCreateStreamOnFileEx(
-            wide.as_ptr(),
-            // Opened, not re-created (a hidden partial file cannot be,
-            // #613): `to_pdf` has made or emptied it.
-            STGM_WRITE | STGM_SHARE_DENY_WRITE,
-            FILE_ATTRIBUTE_NORMAL,
-            0,
-            std::ptr::null_mut(),
-            &mut raw,
-        ))
-        .ok()?;
-        Ok(IStream::from_raw(raw))
-    }
-}
-
 pub(super) fn lay_out_for_default_paper(
     source: &mut dyn PrintSource,
     font: &PrintFont,
@@ -2011,6 +1762,13 @@ mod classic {
     /// Prints every page on `dc` with GDI; returns how the job ended (a
     /// file-saving printer's own dialog can still cancel it).
     fn print_on(dc: HDC, doc: &Doc) -> End {
+        print_into(dc, doc, None).0
+    }
+
+    /// Prints every page on `dc` with GDI, into the file `output` when
+    /// given (the printer's port otherwise); [`super::cancel`] stops it
+    /// between pages. Returns how the job ended and the spooler's job id.
+    fn print_into(dc: HDC, doc: &Doc, output: Option<&std::path::Path>) -> (End, i32) {
         let _making = Making::start();
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
@@ -2113,14 +1871,19 @@ mod classic {
                 n.push(0);
                 n
             };
+            let output_w: Option<Vec<u16>> = output.map(|p| {
+                use std::os::windows::ffi::OsStrExt;
+                p.as_os_str().encode_wide().chain([0]).collect()
+            });
             let info = DOCINFOW {
                 cbSize: std::mem::size_of::<DOCINFOW>() as i32,
                 lpszDocName: name.as_ptr(),
-                lpszOutput: std::ptr::null(),
+                lpszOutput: output_w.as_ref().map_or(std::ptr::null(), |o| o.as_ptr()),
                 lpszDatatype: std::ptr::null(),
                 fwType: 0,
             };
-            let started = StartDocW(dc, &info) > 0;
+            let job = StartDocW(dc, &info);
+            let started = job > 0;
             // Microsoft Print to PDF asks for a file here; cancelling it
             // cancels the job.
             let cancelled = !started
@@ -2128,7 +1891,13 @@ mod classic {
                     == windows_sys::Win32::Foundation::ERROR_CANCELLED;
             let mut ok = started;
             let s = lock(&doc.state);
+            let mut stopped = false;
             for page in 0..pages {
+                if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                    stopped = true;
+                    ok = false;
+                    break;
+                }
                 if !ok || StartPage(dc) <= 0 {
                     ok = false;
                     break;
@@ -2167,13 +1936,115 @@ mod classic {
             if !memory_font.is_null() {
                 RemoveFontMemResourceEx(memory_font);
             }
-            if ok {
+            let end = if ok {
                 End::Printed
-            } else if cancelled {
+            } else if cancelled || stopped {
                 End::Cancelled
             } else {
                 End::Failed
+            };
+            (end, job)
+        }
+    }
+
+    /// Export as PDF (#612): the pages through GDI into `path` with the
+    /// "Microsoft Print to PDF" printer on `paper` (DIPs), then waits until
+    /// the job has left the queue (Esc deletes it); a complete PDF ends in
+    /// `%%EOF`.
+    pub(super) fn export_into(doc: &Doc, path: &std::path::Path, paper: (f32, f32)) -> End {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateDCW, DEVMODEW, DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
+            DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT, DMPAPER_A4, DMPAPER_LETTER,
+        };
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, GetJobW, JOB_CONTROL_DELETE, OpenPrinterW, SetJobW,
+        };
+        let printer = {
+            let mut n = wide(super::PDF_PRINTER);
+            n.push(0);
+            n
+        };
+        // The paper in tenths of a millimetre, portrait.
+        let tenth_mm = |dips: f32| (dips / 96.0 * 254.0).round() as i16;
+        let (w, h) = (paper.0.min(paper.1), paper.0.max(paper.1));
+        let landscape = paper.0 > paper.1;
+        let near = |a: (f32, f32)| (w - a.0).abs() < 2.0 && (h - a.1).abs() < 2.0;
+        // SAFETY: DEVMODEW is plain data, zeroed then filled; the DC is
+        // made for a NUL-terminated printer name and deleted below.
+        #[allow(unsafe_code)]
+        let dc = unsafe {
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            let fields = &mut dm.Anonymous1.Anonymous1;
+            fields.dmOrientation = if landscape {
+                DMORIENT_LANDSCAPE
+            } else {
+                DMORIENT_PORTRAIT
+            } as i16;
+            dm.dmFields = DM_ORIENTATION;
+            if near(super::A4) {
+                fields.dmPaperSize = DMPAPER_A4 as i16;
+                dm.dmFields |= DM_PAPERSIZE;
+            } else if near(super::LETTER) {
+                fields.dmPaperSize = DMPAPER_LETTER as i16;
+                dm.dmFields |= DM_PAPERSIZE;
+            } else {
+                fields.dmPaperWidth = tenth_mm(w);
+                fields.dmPaperLength = tenth_mm(h);
+                dm.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
             }
+            CreateDCW(std::ptr::null(), printer.as_ptr(), std::ptr::null(), &dm)
+        };
+        if dc.is_null() {
+            return End::Failed;
+        }
+        // The spooler makes the file itself; it cannot re-create a hidden
+        // one (the empty partial file only reserved the name).
+        let _ = std::fs::remove_file(path);
+        let (end, job) = print_into(dc, doc, Some(path));
+        // SAFETY: the DC made above, no longer used.
+        #[allow(unsafe_code)]
+        unsafe {
+            DeleteDC(dc);
+        }
+        if end != End::Printed {
+            return end;
+        }
+        // The job is written when it has left the queue (usually at once).
+        let mut handle = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a live out-pointer; the job is
+        // only asked about or deleted, and the handle closed.
+        #[allow(unsafe_code)]
+        unsafe {
+            if OpenPrinterW(printer.as_ptr(), &mut handle, std::ptr::null()) != 0 {
+                let (mut size, mut since) = (0u64, std::time::Instant::now());
+                loop {
+                    let mut needed = 0u32;
+                    GetJobW(handle, job as u32, 1, std::ptr::null_mut(), 0, &mut needed);
+                    if needed == 0 {
+                        break;
+                    }
+                    if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                        SetJobW(handle, job as u32, 0, std::ptr::null(), JOB_CONTROL_DELETE);
+                        ClosePrinter(handle);
+                        return End::Cancelled;
+                    }
+                    let now = std::fs::metadata(path).map_or(0, |m| m.len());
+                    if now != size {
+                        (size, since) = (now, std::time::Instant::now());
+                    } else if since.elapsed() > super::SPOOL_SILENCE {
+                        ClosePrinter(handle);
+                        return End::Failed;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                }
+                ClosePrinter(handle);
+            }
+        }
+        if super::pdf_complete(path) {
+            End::Printed
+        } else {
+            End::Failed
         }
     }
 }
