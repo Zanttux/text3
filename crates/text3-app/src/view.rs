@@ -171,9 +171,106 @@ struct Seg {
 }
 
 /// Display rows: folding only, or folding and wrapping.
+#[derive(Debug, Clone)]
 enum Rows {
     Folds(text3_core::folding::FoldMap, usize),
     Wrap(Arc<text3_core::wrap::RowMap>),
+    /// Wrapping while a large document's rows are built on a thread.
+    Partial(Arc<Window>),
+}
+
+/// Most chars a [`Window`] wraps on the UI thread: a window over longer
+/// lines is not made, its lines stay unwrapped until the thread is done.
+const WINDOW_CHARS: usize = 1 << 18;
+
+/// While a large document is wrapped on a thread (#547): the rows of the
+/// lines `start..end` around the caret or the top of the view, wrapped
+/// at once, and one row per visible line elsewhere (an estimate until
+/// the thread is done).
+#[derive(Debug)]
+struct Window {
+    rev: text3_core::Revision,
+    cols: usize,
+    folds: text3_core::folding::FoldMap,
+    lines: usize,
+    start: usize,
+    end: usize,
+    /// The display row of `start`: the visible lines before it.
+    base: usize,
+    /// The visible lines in `start..end` (their rows in the estimate).
+    est: usize,
+    /// All rows: the estimate's, with the window's in place of its own.
+    count: usize,
+    map: text3_core::wrap::RowMap,
+}
+
+impl Window {
+    /// Wrap the lines around `anchor`: `screen` of them before it and
+    /// twice that after, so a view that shows `anchor` lies inside. None
+    /// when that is more than [`WINDOW_CHARS`].
+    fn new(
+        rope: &ropey::Rope,
+        rev: text3_core::Revision,
+        folds: text3_core::folding::FoldMap,
+        cols: usize,
+        anchor: usize,
+        screen: usize,
+    ) -> Option<Self> {
+        let lines = rope.len_lines();
+        let anchor = anchor.min(lines.saturating_sub(1));
+        let mut start = anchor.saturating_sub(screen + 2);
+        let mut end = (anchor + 2 * screen + 4).min(lines);
+        // Start on a visible line (a fold's first line), and take in a
+        // fold that starts at or reaches past the end: rows outside the
+        // window are then one per visible line.
+        if let Some(r) = folds.hidden().iter().find(|r| r.contains(&start)) {
+            start = if r.start > 0 { r.start - 1 } else { r.end };
+        }
+        while let Some(r) = folds
+            .hidden()
+            .iter()
+            .find(|r| r.start <= end && end < r.end)
+        {
+            end = r.end;
+        }
+        if start >= end
+            || rope
+                .line_to_char(end)
+                .saturating_sub(rope.line_to_char(start))
+                > WINDOW_CHARS
+        {
+            return None;
+        }
+        let map = text3_core::wrap::RowMap::build_lines(rope, &folds, cols, start..end);
+        let base = folds.rows(start);
+        let est = folds.rows(end) - base;
+        let count = folds.rows(lines) - est + map.len();
+        Some(Self {
+            rev,
+            cols,
+            folds,
+            lines,
+            start,
+            end,
+            base,
+            est,
+            count,
+            map,
+        })
+    }
+
+    /// The line of an estimated row (one per visible line).
+    fn line_of(&self, row: usize) -> Seg {
+        Seg {
+            line: self
+                .folds
+                .line_of_row(row)
+                .min(self.lines.saturating_sub(1)),
+            start: 0,
+            end: None,
+            last: true,
+        }
+    }
 }
 
 impl Rows {
@@ -181,10 +278,25 @@ impl Rows {
         match self {
             Rows::Folds(f, lines) => f.rows(*lines),
             Rows::Wrap(m) => m.len(),
+            Rows::Partial(w) => w.count,
         }
     }
 
     fn at(&self, row: usize) -> Seg {
+        let wrapped = |m: &text3_core::wrap::RowMap, row: usize| match m.row(row) {
+            Some(r) => Seg {
+                line: r.line,
+                start: r.start,
+                end: if r.last { None } else { Some(r.end) },
+                last: r.last,
+            },
+            None => Seg {
+                line: 0,
+                start: 0,
+                end: None,
+                last: true,
+            },
+        };
         match self {
             Rows::Folds(f, lines) => Seg {
                 line: f.line_of_row(row).min(lines.saturating_sub(1)),
@@ -192,20 +304,17 @@ impl Rows {
                 end: None,
                 last: true,
             },
-            Rows::Wrap(m) => match m.row(row.min(m.len().saturating_sub(1))) {
-                Some(r) => Seg {
-                    line: r.line,
-                    start: r.start,
-                    end: if r.last { None } else { Some(r.end) },
-                    last: r.last,
-                },
-                None => Seg {
-                    line: 0,
-                    start: 0,
-                    end: None,
-                    last: true,
-                },
-            },
+            Rows::Wrap(m) => wrapped(m, row.min(m.len().saturating_sub(1))),
+            Rows::Partial(w) => {
+                let row = row.min(w.count.saturating_sub(1));
+                if row < w.base {
+                    w.line_of(row)
+                } else if row - w.base < w.map.len() {
+                    wrapped(&w.map, row - w.base)
+                } else {
+                    w.line_of(row - w.map.len() + w.est)
+                }
+            }
         }
     }
 
@@ -213,8 +322,38 @@ impl Rows {
         match self {
             Rows::Folds(f, _) => f.row_of_line(line),
             Rows::Wrap(m) => m.row_of(line, col),
+            Rows::Partial(w) if line < w.start => w.folds.row_of_line(line),
+            Rows::Partial(w) if line < w.end => w.base + w.map.row_of(line, col),
+            Rows::Partial(w) => w.folds.row_of_line(line) + w.map.len() - w.est,
         }
     }
+
+    /// Where the display row of `head` starts or (`to_end`) ends, if the
+    /// rows there are wrapped.
+    fn row_edge(&self, rope: &ropey::Rope, head: usize, to_end: bool) -> Option<usize> {
+        match self {
+            Rows::Folds(..) => None,
+            Rows::Wrap(m) => Some(m.row_edge(rope, head, to_end)),
+            Rows::Partial(w) => {
+                let line = rope.char_to_line(head.min(rope.len_chars()));
+                (w.start..w.end)
+                    .contains(&line)
+                    .then(|| w.map.row_edge(rope, head, to_end))
+            }
+        }
+    }
+}
+
+/// The rows a frame was drawn with, to keep the caret or the top of the
+/// view in place when the rows change under them without an edit: a
+/// background wrap arriving, its window moving, a new width (#547).
+#[derive(Debug)]
+struct Shown {
+    rows: Rows,
+    rev: text3_core::Revision,
+    /// The scroll offset the next frame starts with.
+    top: f32,
+    height: f32,
 }
 
 #[derive(Debug)]
@@ -300,6 +439,21 @@ pub struct EditorView {
     wrap_job: Option<WrapJob>,
     /// To repaint when a background wrap is ready.
     wrap_ctx: Option<egui::Context>,
+    /// Rows wrapped at once around [`EditorView::anchor_line`] while the
+    /// wrap thread works.
+    window: Option<Arc<Window>>,
+    /// The line the view keeps in place this frame: the caret's, or the
+    /// top row's when the caret is out of view.
+    anchor_line: usize,
+    /// Rows the last frame showed, in whole rows.
+    screen_rows: usize,
+    /// The last frame's rows and scroll offset (see [`Shown`]).
+    shown: Option<Shown>,
+    /// Tests: hold background wraps until [`EditorView::release_wrap`].
+    #[cfg(test)]
+    hold_wrap: bool,
+    #[cfg(test)]
+    held_wrap: Vec<(std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>)>,
     /// The editor widget's id, to tell it apart from other focused fields.
     pub widget_id: Option<egui::Id>,
     /// Document lines drawn in the last frame (for spell checking).
@@ -483,13 +637,6 @@ impl EditorView {
         };
         let doc = editor.document();
         let rev = doc.revision();
-        // A finished background wrap replaces the rows it was made for.
-        if let Some(job) = &self.wrap_job
-            && let Ok(done) = job.rx.try_recv()
-        {
-            self.wrap_cache = Some(done);
-            self.wrap_job = None;
-        }
         // Edits since: wrap again only the lines they touched.
         if let Some(c) = &mut self.wrap_cache
             && c.rev != rev
@@ -538,7 +685,7 @@ impl EditorView {
             // its result above, as to any cached rows.
             let (tx, rx) = std::sync::mpsc::channel();
             let (rope, f, ctx) = (doc.rope().clone(), folds.clone(), self.wrap_ctx.clone());
-            std::thread::spawn(move || {
+            let work = move || {
                 let map = Arc::new(text3_core::wrap::RowMap::build(&rope, &f, cols));
                 if tx
                     .send(WrapState {
@@ -553,7 +700,21 @@ impl EditorView {
                 {
                     ctx.request_repaint();
                 }
-            });
+            };
+            #[cfg(test)]
+            if self.hold_wrap {
+                let (go, wait) = std::sync::mpsc::channel::<()>();
+                let job = std::thread::spawn(move || {
+                    if wait.recv().is_ok() {
+                        work();
+                    }
+                });
+                self.held_wrap.push((go, job));
+            } else {
+                std::thread::spawn(work);
+            }
+            #[cfg(not(test))]
+            std::thread::spawn(work);
             self.wrap_job = Some(WrapJob {
                 rev,
                 folds: folds.clone(),
@@ -565,7 +726,100 @@ impl EditorView {
             // Rows for an older width are still right for this text and
             // these folds (edits are applied above), just not re-flowed yet.
             Some(c) if c.rev == rev && c.folds == folds => Rows::Wrap(c.map.clone()),
-            _ => Rows::Folds(folds, lines),
+            _ => self.window(editor, folds, cols),
+        }
+    }
+
+    /// Rows while the wrap thread works: the lines around
+    /// [`EditorView::anchor_line`] wrapped at once, the rest one row per
+    /// line (#547). The window is made again when the text, the width or
+    /// the folds change or the anchor nears its edge.
+    fn window(
+        &mut self,
+        editor: &Editor,
+        folds: text3_core::folding::FoldMap,
+        cols: usize,
+    ) -> Rows {
+        let doc = editor.document();
+        let rev = doc.revision();
+        let screen = self.screen_rows.clamp(20, 1000);
+        let anchor = self.anchor_line;
+        let fits = |w: &Window| {
+            w.rev == rev
+                && w.cols == cols
+                && w.folds == folds
+                && (w.start == 0 || anchor >= w.start + screen)
+                && (w.end == w.lines || anchor + screen * 3 / 2 < w.end)
+        };
+        if !self.window.as_deref().is_some_and(fits) {
+            self.window =
+                Window::new(doc.rope(), rev, folds.clone(), cols, anchor, screen).map(Arc::new);
+        }
+        match &self.window {
+            Some(w) => Rows::Partial(w.clone()),
+            None => Rows::Folds(folds, doc.rope().len_lines()),
+        }
+    }
+
+    /// Take a finished background wrap (once a frame, before the rows are
+    /// first asked for: they never change in the middle of a frame).
+    fn poll_wrap(&mut self) {
+        if let Some(job) = &self.wrap_job
+            && let Ok(done) = job.rx.try_recv()
+        {
+            self.wrap_cache = Some(done);
+            self.wrap_job = None;
+            self.window = None;
+        }
+    }
+
+    /// Before the scroll area: take a finished wrap, choose the line to
+    /// keep in place (the caret's if it was in view, else the top row's)
+    /// and, if its row moved without an edit (new rows from the wrap
+    /// thread, the window moved, a new width), the scroll offset that
+    /// keeps it where it was on screen.
+    fn keep_in_place(
+        &mut self,
+        editor: &mut Editor,
+        tab: usize,
+        wrap_cols: Option<usize>,
+        row_h: f32,
+    ) -> Option<f32> {
+        let shown = self.shown.take();
+        if wrap_cols.is_none() {
+            self.window = None;
+            return None;
+        }
+        self.poll_wrap();
+        let rope = editor.document().rope();
+        let (line, col) = text3_core::selection::line_col(rope, editor.selections().primary().head);
+        self.anchor_line = line;
+        let prev = shown.filter(|s| s.rev == editor.document().revision())?;
+        let top = self.page_offset.unwrap_or(prev.top);
+        let caret = prev.rows.row_of(line, col);
+        let y = caret as f32 * row_h - top;
+        let (line, col, row) = if y >= -0.5 && y + row_h <= prev.height + 0.5 {
+            (line, col, caret)
+        } else {
+            let seg = prev.rows.at((top / row_h).floor().max(0.0) as usize);
+            (seg.line, seg.start, prev.rows.row_of(seg.line, seg.start))
+        };
+        // Its rows are let go first: the wrap's rows are shared while
+        // two hold them, and an edit would copy them.
+        drop(prev);
+        self.anchor_line = line;
+        let y = row as f32 * row_h - top;
+        let now = self.rows(editor, tab, wrap_cols).row_of(line, col);
+        (now != row).then(|| (now as f32 * row_h - y).max(0.0))
+    }
+
+    /// Tests: let the held background wraps finish (their rows are taken
+    /// by the next frame).
+    #[cfg(test)]
+    fn release_wrap(&mut self) {
+        for (go, job) in self.held_wrap.drain(..) {
+            let _ = go.send(());
+            let _ = job.join();
         }
     }
 
@@ -762,6 +1016,12 @@ impl EditorView {
         self.reveal_requested = true;
     }
 
+    /// Tests and measurements: a background wrap is under way.
+    #[cfg(test)]
+    pub(crate) fn wrap_pending(&self) -> bool {
+        self.wrap_job.is_some()
+    }
+
     /// Returns true when the document or selection changed.
     /// `highlights` are ascending, non-overlapping char ranges (search
     /// matches) painted behind the text.
@@ -833,11 +1093,22 @@ impl EditorView {
         // theme's) takes one frame more: it reaches its target only after
         // that frame's viewport is fixed. Wheel scrolling is not affected.
         let scroll = scroll.animated(false);
-        let scroll = match self.page_offset.take() {
-            Some(top) => scroll.vertical_scroll_offset(top),
+        let kept = self.keep_in_place(editor, opts.tab_width.max(1), wrap_cols, row_h);
+        let scroll = match kept.or(self.page_offset.take()) {
+            Some(top) => {
+                self.page_offset = None;
+                scroll.vertical_scroll_offset(top)
+            }
             None => scroll,
         };
-        scroll.auto_shrink(false).show_viewport(ui, |ui, viewport| {
+        // Rows that grew (the wrap thread's) put the kept offset past the
+        // last frame's end of the content, where egui would spring it
+        // back as an overscroll: not in this frame.
+        let rubber_band = ui.spacing().scroll.kinetic.rubber_band;
+        if kept.is_some() {
+            ui.spacing_mut().scroll.kinetic.rubber_band = false;
+        }
+        let out = scroll.auto_shrink(false).show_viewport(ui, |ui, viewport| {
             #[cfg(test)]
             {
                 self.scroll_top = viewport.min.y;
@@ -1285,26 +1556,42 @@ impl EditorView {
                         && !editor.is_recording()
                     {
                         let rows = self.rows(editor, tab, wrap_cols);
-                        let Rows::Wrap(map) = &rows else { continue };
                         let to_end = matches!(key, Key::End | Key::ArrowRight);
                         let rope = editor.document().rope();
                         let sels = editor.selections();
                         let primary = sels.primary();
-                        let mut list: Vec<_> =
-                            sels.iter().copied().filter(|s| *s != primary).collect();
-                        list.push(primary);
-                        let pairs: Vec<(usize, usize)> = list
-                            .iter()
-                            .map(|s| {
-                                let head = map.row_edge(rope, s.head, to_end);
-                                (if m.shift { s.anchor } else { head }, head)
-                            })
-                            .collect();
-                        editor.execute(Command::SetSelections(pairs));
-                        self.goal_x = None;
-                        changed = true;
-                        moved_by_keyboard = true;
-                        continue;
+                        // No rows at the primary caret yet (a large file
+                        // still being wrapped, far from the view): the
+                        // editor's line Home/End below (smart Home).
+                        if rows.row_edge(rope, primary.head, to_end).is_some() {
+                            let mut list: Vec<_> =
+                                sels.iter().copied().filter(|s| *s != primary).collect();
+                            list.push(primary);
+                            // Other carets without rows yet: their line's
+                            // start or end.
+                            let line_edge = |head: usize| {
+                                let line = rope.char_to_line(head);
+                                if to_end {
+                                    line_content_end(rope, line)
+                                } else {
+                                    rope.line_to_char(line)
+                                }
+                            };
+                            let pairs: Vec<(usize, usize)> = list
+                                .iter()
+                                .map(|s| {
+                                    let head = rows
+                                        .row_edge(rope, s.head, to_end)
+                                        .unwrap_or_else(|| line_edge(s.head));
+                                    (if m.shift { s.anchor } else { head }, head)
+                                })
+                                .collect();
+                            editor.execute(Command::SetSelections(pairs));
+                            self.goal_x = None;
+                            changed = true;
+                            moved_by_keyboard = true;
+                            continue;
+                        }
                     }
                     // With wrapping, Up/Down move by display row.
                     if let (
@@ -1494,6 +1781,15 @@ impl EditorView {
 
             // Paint visible rows. Text and folds may have changed.
             let rows = self.rows(editor, tab, wrap_cols);
+            self.screen_rows = (viewport.height() / row_h).ceil() as usize;
+            if wrap_cols.is_some() {
+                self.shown = Some(Shown {
+                    rows: rows.clone(),
+                    rev: editor.document().revision(),
+                    top: viewport.min.y,
+                    height: viewport.height(),
+                });
+            }
             let visible = viewport.translate(origin.to_vec2()).intersect(rect);
             // The strip sits at the visible area's right edge, left of the
             // scroll bar (which floats over the content's edge).
@@ -1913,6 +2209,12 @@ impl EditorView {
                 ui.ctx().request_repaint();
             }
         });
+        ui.spacing_mut().scroll.kinetic.rubber_band = rubber_band;
+        // Where the next frame starts (after wheel scrolling and jumps to
+        // the caret this frame asked for), unless a page move sets it.
+        if let Some(s) = &mut self.shown {
+            s.top = out.state.clamped_offset().y;
+        }
         changed
     }
 
@@ -2714,6 +3016,19 @@ mod tests {
 
     impl Probe {
         fn new(text: &str, wrap: bool, size: Vec2) -> Self {
+            Self::with_view(text, wrap, size, EditorView::default())
+        }
+
+        /// Wrapped, with background wraps held until `release_wrap`.
+        fn held(text: &str) -> Self {
+            let view = EditorView {
+                hold_wrap: true,
+                ..EditorView::default()
+            };
+            Self::with_view(text, true, SCREEN, view)
+        }
+
+        fn with_view(text: &str, wrap: bool, size: Vec2, view: EditorView) -> Self {
             let mut editor = Editor::new();
             editor.execute(Command::Insert(text.into()));
             editor.execute(Command::PlaceCaret {
@@ -2724,7 +3039,7 @@ mod tests {
             ctx.enable_accesskit();
             let mut p = Self {
                 ctx,
-                view: EditorView::default(),
+                view,
                 editor,
                 opts: ViewOptions {
                     font_size: 16.0,
@@ -3012,6 +3327,272 @@ mod tests {
             assert_eq!(*c.map, fresh);
             assert!(c.map.len() > rows, "the typed line wraps further");
         }
+    }
+
+    /// Lines of 300 chars (several rows each on `SCREEN`), numbered, over
+    /// the size wrapped on a thread.
+    fn large_wrapped_text() -> String {
+        let text: String = (0..9000)
+            .map(|i| format!("L{i:05} {}\n", "word ".repeat(59)))
+            .collect();
+        assert!(text.len() > WRAP_SYNC_CHARS);
+        text
+    }
+
+    fn wheel(dy: f32) -> Vec<Event> {
+        vec![
+            Event::PointerMoved(pos2(300.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: vec2(0.0, dy),
+                phase: egui::TouchPhase::Move,
+                modifiers: NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ]
+    }
+
+    /// The rows drawn, which are all a row's width or less: wrapped.
+    fn wrapped_on_screen(out: &egui::FullOutput) -> Vec<String> {
+        let rows = drawn_rows(out);
+        assert!(rows.len() > 10, "{rows:?}");
+        for r in &rows {
+            assert!(r.chars().count() < 100, "unwrapped row drawn: {r:?}");
+        }
+        rows
+    }
+
+    /// Let the held wrap finish and draw until its rows are taken.
+    fn finish_wrap(p: &mut Probe) -> egui::FullOutput {
+        assert!(wrapped_rows(p).is_none(), "already wrapped");
+        p.view.release_wrap();
+        let out = p.frame(Vec::new());
+        assert!(wrapped_rows(p).is_some(), "the wrap arrived");
+        out
+    }
+
+    #[test]
+    fn window_rows_agree_with_the_whole_wrap_and_with_themselves() {
+        // Lines of 0 to 40 chars at 7 columns, folds near the window's
+        // edges: inside the window the rows are the whole wrap's rows,
+        // outside one per visible line; every row maps back to itself.
+        use text3_core::folding::FoldMap;
+        let text: String = (0..120)
+            .map(|i| format!("{}\n", "ab cd ".repeat(i * 7 % 8)))
+            .collect();
+        let rope = ropey::Rope::from_str(&text);
+        let rev = text3_core::Revision::fresh();
+        for folds in [
+            FoldMap::default(),
+            FoldMap::new(vec![3..6, 40..44, 49..52, 70..75]),
+            FoldMap::new(std::iter::once(1..60).collect()),
+        ] {
+            let full = text3_core::wrap::RowMap::build(&rope, &folds, 7);
+            for anchor in [0, 2, 30, 45, 50, 60, 72, 119, 120] {
+                let Some(w) = Window::new(&rope, rev, folds.clone(), 7, anchor, 5) else {
+                    panic!("no window at {anchor}");
+                };
+                assert!(!folds.is_hidden(w.start), "starts on a visible line");
+                assert!(w.start <= anchor.min(119) && anchor.min(119) < w.end.max(1));
+                let rows = Rows::Partial(Arc::new(w));
+                let Rows::Partial(w) = &rows else {
+                    unreachable!()
+                };
+                let shift = full.row_of(w.start, 0) - w.base;
+                for line in w.start..w.end {
+                    for col in [0, 3, 7, 20] {
+                        assert_eq!(
+                            rows.row_of(line, col) + shift,
+                            full.row_of(line, col),
+                            "{anchor}: {line}:{col}"
+                        );
+                    }
+                }
+                for r in 0..rows.count() {
+                    let seg = rows.at(r);
+                    assert!(!folds.is_hidden(seg.line), "{anchor}: row {r}");
+                    assert_eq!(rows.row_of(seg.line, seg.start), r, "{anchor}: row {r}");
+                }
+                for line in 0..rope.len_lines() {
+                    let r = rows.row_of(line, 0);
+                    assert!(r < rows.count(), "{anchor}: line {line}");
+                    let shown = rows.at(r).line;
+                    assert!(
+                        shown == line || (folds.is_hidden(line) && shown < line),
+                        "{anchor}: line {line} at row {r} shows {shown}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_large_file_shows_wrapped_rows_before_its_wrap_is_done() {
+        // #547: the lines in view are wrapped at once; the whole file's
+        // rows come from a thread.
+        let mut p = Probe::held(&large_wrapped_text());
+        let out = p.settle();
+        assert!(wrapped_rows(&p).is_none(), "held");
+        let rows = wrapped_on_screen(&out);
+        assert!(rows[0].starts_with("L00000 word"), "{rows:?}");
+        // Home and End go to the display row's edges there too.
+        p.place(3, 0);
+        p.key(Key::ArrowDown, NONE);
+        let row_start = p.head();
+        assert_eq!(p.line_col().0, 3, "the line's second row");
+        p.key(Key::End, NONE);
+        assert_eq!(p.line_col().0, 3, "same line");
+        assert!(p.head() > row_start, "row end");
+        assert!(p.line_col().1 < 200, "not the line end: {:?}", p.line_col());
+        let out = p.key(Key::Home, NONE);
+        assert_eq!(p.head(), row_start);
+        let before = drawn_rows(&out);
+        let out = finish_wrap(&mut p);
+        assert_eq!(drawn_rows(&out), before);
+    }
+
+    #[test]
+    fn caret_and_view_stay_put_when_the_wrap_arrives() {
+        let mut p = Probe::held(&large_wrapped_text());
+        // Far down, caret in view: the caret keeps its place on screen.
+        p.place(5000, 120);
+        assert!(p.view.caret_shown);
+        let y = p.caret_y();
+        let out = p.frame(Vec::new());
+        let before = wrapped_on_screen(&out);
+        let out = finish_wrap(&mut p);
+        assert_eq!(p.line_col(), (5000, 120));
+        assert!(p.view.caret_shown);
+        assert!(
+            (p.caret_y() - y).abs() < 0.5,
+            "caret moved: {y} -> {}",
+            p.caret_y()
+        );
+        assert_eq!(drawn_rows(&out), before, "same rows on screen");
+
+        // Caret scrolled out of view: the top row stays.
+        let mut p = Probe::held(&large_wrapped_text());
+        p.place(6000, 0);
+        for _ in 0..5 {
+            p.frame(wheel(-700.0));
+        }
+        let out = p.settle();
+        assert!(!p.view.caret_shown, "scrolled away from the caret");
+        let before = wrapped_on_screen(&out);
+        let top = p.view.scroll_top();
+        let out = finish_wrap(&mut p);
+        let after = drawn_rows(&out);
+        assert_eq!(after[0], before[0], "top row");
+        assert_eq!(after, before);
+        assert!(
+            p.view.scroll_top() > top,
+            "rows above the view now count in full"
+        );
+        // And then the window rests: no frame asked for.
+        let out = p.settle();
+        let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert_eq!(delay, std::time::Duration::MAX, "still repainting");
+    }
+
+    #[test]
+    fn home_and_end_with_carets_in_and_out_of_the_window_while_wrapping() {
+        // #547 review: the primary caret in the wrapped window goes to its
+        // display row's edge, a caret far outside it to its line's.
+        let mut p = Probe::held(&large_wrapped_text());
+        p.settle();
+        let rope = p.editor.document().rope().clone();
+        let far = rope.line_to_char(8000) + 100;
+        let near = rope.line_to_char(3) + 120;
+        p.editor
+            .execute(Command::SetSelections(vec![(far, far), (near, near)]));
+        p.settle();
+        assert_eq!(p.head(), near, "primary");
+        let heads =
+            |p: &Probe| -> Vec<usize> { p.editor.selections().iter().map(|s| s.head).collect() };
+        p.key(Key::End, NONE);
+        let end = heads(&p);
+        assert!(end.contains(&line_content_end(&rope, 8000)), "{end:?}");
+        let row_end = *end.iter().find(|&&h| h < far).unwrap();
+        assert!(
+            row_end > near && row_end < line_content_end(&rope, 3),
+            "display row end: {row_end}"
+        );
+        p.key(Key::Home, NONE);
+        let home = heads(&p);
+        assert!(home.contains(&rope.line_to_char(8000)), "{home:?}");
+        let row_start = *home.iter().find(|&&h| h < far).unwrap();
+        assert!(
+            row_start > rope.line_to_char(3) && row_start <= near,
+            "display row start: {row_start}"
+        );
+        assert!(wrapped_rows(&p).is_none(), "still held");
+    }
+
+    #[test]
+    fn go_to_line_and_page_down_before_the_wrap_is_done() {
+        let mut p = Probe::held(&large_wrapped_text());
+        p.settle();
+        p.editor.go_to(7000, 0);
+        p.view.reveal();
+        let out = p.settle();
+        assert!(p.view.caret_shown, "Go to line shows the line");
+        let rows = wrapped_on_screen(&out);
+        assert!(rows.iter().any(|r| r.starts_with("L07000 ")), "{rows:?}");
+        // Page Down moves by display rows, the caret stays in view.
+        let k = page_step();
+        p.key(Key::PageDown, NONE);
+        assert!(p.view.caret_shown);
+        let (line, col) = p.line_col();
+        assert!(line > 7000 && line < 7000 + k, "{line}:{col}");
+        let y = p.caret_y();
+        let at = p.line_col();
+        finish_wrap(&mut p);
+        assert_eq!(p.line_col(), at);
+        assert!(p.view.caret_shown);
+        assert!((p.caret_y() - y).abs() < 0.5);
+        // The same Page Down from the same place with all rows built.
+        let mut q = Probe::new(&large_wrapped_text(), true, SCREEN);
+        while wrapped_rows(&q).is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            q.frame(Vec::new());
+        }
+        q.place(7000, 0);
+        q.key(Key::PageDown, NONE);
+        assert_eq!(q.line_col(), at);
+    }
+
+    #[test]
+    fn edits_while_a_large_file_is_wrapped_end_in_the_same_rows() {
+        let mut p = Probe::held(&large_wrapped_text());
+        p.place(2000, 10);
+        for (i, t) in ["typed ", "more words ", "\n", "x"]
+            .iter()
+            .cycle()
+            .take(40)
+            .enumerate()
+        {
+            p.frame(vec![Event::Text(t.repeat(1 + i % 3))]);
+            if i % 7 == 0 {
+                p.key(Key::Backspace, NONE);
+            }
+        }
+        let out = p.frame(Vec::new());
+        wrapped_on_screen(&out);
+        assert!(p.view.caret_shown);
+        let y = p.caret_y();
+        let at = p.head();
+        finish_wrap(&mut p);
+        // The thread's rows (for the text as it was) were brought up to
+        // date with the edits: the same as wrapping the text now.
+        let c = p.view.wrap_cache.as_ref().unwrap();
+        let fresh = text3_core::wrap::RowMap::build(p.editor.document().rope(), &c.folds, c.cols);
+        assert_eq!(*c.map, fresh);
+        assert_eq!(p.head(), at);
+        assert!((p.caret_y() - y).abs() < 0.5);
+        // And typing goes on in place.
+        p.frame(vec![Event::Text("end".into())]);
+        let c = p.view.wrap_cache.as_ref().unwrap();
+        assert_eq!(c.rev, p.editor.document().revision());
     }
 
     #[test]
