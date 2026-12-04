@@ -70,6 +70,8 @@ pub(super) struct SpellState {
     /// caret last moved without an edit; while they differ the user is
     /// typing, and the word at the caret is not underlined yet.
     nav: HashMap<TabId, (Revision, usize, Revision)>,
+    /// The right-click menu's suggestions for its word; cleared when the
+    /// engine or language changes (#560).
     suggest: Option<(String, Vec<String>)>,
     /// The languages the engine offers, listed in Settings.
     pub langs: Option<Vec<String>>,
@@ -344,6 +346,7 @@ impl Shell {
                     self.spell.loading = None;
                     self.spell.cache.clear();
                     self.spell.lines.clear();
+                    self.spell.suggest = None;
                     match result {
                         Ok(e) => {
                             self.spell.engine = Some((l, e));
@@ -371,6 +374,7 @@ impl Shell {
                 Ok(e) => {
                     self.spell.cache.clear();
                     self.spell.lines.clear();
+                    self.spell.suggest = None;
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
@@ -895,6 +899,7 @@ impl Shell {
         let id = self.ws.active().id;
         let on = !self.spell_enabled(id);
         self.spell.on.insert(id, on);
+        self.spell.suggest = None;
         if on && !self.spell_ready(ctx, true) {
             self.toggle_spelling_message();
         }
@@ -1017,6 +1022,7 @@ impl Shell {
         self.spell.lines.clear();
         // Answers of an engine set before are not this one's.
         self.spell.cache.clear();
+        self.spell.suggest = None;
         self.spell.engine = Some((lang.to_owned(), engine));
     }
 
@@ -1941,6 +1947,30 @@ mod tests {
                     .and_then(|(_, n)| n.bounds())
             })
             .collect()
+    }
+
+    /// The menu's suggestions come from the language in use: after a
+    /// change of language, the same word gets the new engine's (#560).
+    #[test]
+    fn suggestions_follow_a_language_change() {
+        let mut w = Window::new("en-US", vec!["the", "ten"]);
+        let shown = |w: &mut Window, labels: &[&str]| {
+            let frames = w.right_click();
+            let b = bounds(&frames[1], labels);
+            w.frame(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            w.frame(Vec::new());
+            b.iter().map(Option::is_some).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&mut w, &["the", "ten", "die"]), [true, true, false]);
+        w.shell
+            .set_spell_engine("de_DE", Box::new(Suggests(vec!["die"])));
+        assert_eq!(shown(&mut w, &["the", "ten", "die"]), [false, false, true]);
     }
 
     /// The spelling part of the right-click menu is in the menu when it is
