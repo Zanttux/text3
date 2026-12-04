@@ -800,3 +800,13 @@ theme-error-size = { $file } ist größer als { $max } KB
 theme-error-encoding = { $file } ist kein UTF-8-Text
 theme-error-read = { $file } konnte nicht gelesen werden: { $reason }
 theme-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Designdateien werden gelesen
+
+file-print = Drucken…
+print-line-numbers = Zeilennummern
+print-syntax-colors = Syntaxfarben
+print-header-footer = Kopf- und Fußzeile
+print-page-of = Seite { $page } von { $pages }
+print-preparing = { $name } wird für den Druck vorbereitet…
+print-failed = { $name } wurde nicht gedruckt. Ihr Text ist unverändert.
+goto-anything-moved = Dieses Tastenkürzel druckt jetzt. Gehe zu beliebigem Ziel ist { $shortcut }.
+macos-local-network-usage = Damit findet der Druckdialog Drucker in Ihrem lokalen Netzwerk. Text³ nutzt dies für nichts anderes.

@@ -20,7 +20,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
 - (2026-11-27) Gaps from the competitor feature map (PRODUCT.md, Notepad++, Sublime Text, Windows Notepad), by priority:
   - Done (2026-11-27): hot exit — quit without prompts, unsaved and untitled tabs come back on next launch (completes E06; opt-out in Settings › General). Instances sharing the recovery folder leave each other's live snapshots alone (owner files).
   - Done (2026-11-30): start-up and memory measured on macOS (scripts/measure-startup.py), Linux and Windows (scripts/bench/editors.py against eight other editors, #290; workloads incl. typing p95 in PERFORMANCE.md). Warm start p95 150 ms (budget 250) and 100 MB open 0.6 s (budget 2 s) met. Idle memory budget judged on the app's own memory (D34): macOS private footprint 59 MiB. Known: macOS cold-ish p95 1.05 s is the OS's first-launch check of a new binary; a true cold start (after reboot) is unmeasured.
-  - Done (2026-11-27): Goto Anything — Cmd/Ctrl+P fuzzy quick open of open tabs, recent files and the project folder (Find in Folder folder, else the active file's folder; background listing, 50k files, fixed ignore list, no `.gitignore`), with `file:line`, `:line`, `@symbol/heading` (Tree-sitter, 15 languages + Markdown) and `#text` jumps; Cmd/Ctrl+Enter opens in the other pane. Not yet: preview on highlight, `file@symbol`, `.gitignore`.
+  - Done (2026-11-27): Goto Anything — Ctrl+P (Cmd+T on macOS since #535, where Cmd+P prints) fuzzy quick open of open tabs, recent files and the project folder (Find in Folder folder, else the active file's folder; background listing, 50k files, fixed ignore list, no `.gitignore`), with `file:line`, `:line`, `@symbol/heading` (Tree-sitter, 15 languages + Markdown) and `#text` jumps; Cmd/Ctrl+Enter opens in the other pane. Not yet: preview on highlight, `file@symbol`, `.gitignore`.
   - Done (2026-11-27): status-bar character and word count for the document and the selection (grapheme characters, UAX #29 words, summary popover with lines and bytes; counted in the background, files over 8 MB on demand; Settings › Editor to hide).
   - Done (2026-11-29): folder sidebar — View › Folder Sidebar (Cmd/Ctrl+Shift+B), File › Open Folder…; the project folder's tree, hidden by default, listed lazily, keyboard and screen-reader ready.
   - Done (2026-11-29): Column Editor — Edit › Multiple Cursors › Insert Text or Numbers… puts text or a number sequence (step, leading zeros, hex, binary; ' for literal text) at every cursor, with a live preview.
@@ -36,7 +36,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
   - Open: Git change marks (#466).
   - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
-  - In progress: print (#468): ADR 0005 and D46 (#534), macOS print panel (#540), Windows print dialog (#536, in progress, no PR yet).
+  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540), Windows print dialog (#536, PR #557), PDF export (#537), Linux (#538).
 - (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
 
 ## Cross-cutting gates
