@@ -5,7 +5,9 @@ Without arguments (every CI run, any platform):
   - packaging/windows/text3.iss sets SetupIconFile and UninstallDisplayIcon,
     and SetupIconFile names an .ico that exists in the repository;
   - packaging/windows/text3.rc embeds an .ico that exists;
-  - that .ico holds 16, 32, 48 and 256 px images, and every size below
+  - that .ico holds every size Windows 11 asks for at 100 to 200 %
+    scale (16, 20, 24, 30, 32, 36, 40, 48, 64 and 256 px; without an exact
+    size Windows scales a larger image down, #321), and every size below
     256 px is a classic bitmap (DIB): Windows showed no icon for the
     installer with PNG-compressed small sizes (#313).
 
@@ -26,7 +28,7 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
 RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
-SIZES = (16, 32, 48, 256)
+SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 256)
 PNG = b"\x89PNG\r\n\x1a\n"
 RT_ICON, RT_GROUP_ICON = 3, 14
 

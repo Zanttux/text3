@@ -1,0 +1,5 @@
+### Changed
+- Windows: the app icon stays sharp on the taskbar, Start and the desktop at 125 % and 150 % display scale. The icon now has its own 20, 30, 36 and 40 px images, so Windows no longer shrinks the larger picture, which turned the lynx's paw and document into noise on a 150 % taskbar.
+
+## Status
+- Icon sizes for Windows scales (part of #321, G1 design comment). `scripts/make-icons.py` hints up to `SMALL = 40` px (face ≤ 24 px, head 30–40 px, bust from 48 px; 16/24/32/48/64/128/256 px unchanged byte for byte). `text3.ico` holds 16, 20, 24, 30, 32, 36, 40, 48, 64, 128 and 256 px (121,823 → 139,639 bytes, +17.8 KB; sizes under 256 px stay bitmaps, #313); the extra sizes render only into a temp folder, so the Linux hicolor list is unchanged. The MSIX gains `Square44x44Logo.targetsize-{20,30,36,40}` with `_altform-unplated` copies, and `_altform-lightunplated` copies for every target size (+52 KB in 17 files). `scripts/check-windows-icon.py` now requires all Windows sizes up to 64 px plus 256. Still open: the on-desktop check on Windows 11 at 100/150/200 %, light and dark (taskbar, desktop, Start, Alt+Tab, installer button).
