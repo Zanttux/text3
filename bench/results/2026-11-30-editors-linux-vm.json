@@ -2,7 +2,7 @@
  "kind": "editors",
  "tool": "scripts/bench/editors.py",
  "format": 1,
- "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU)",
+ "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe, Linux's default since this commit (#290)",
  "commit": "cecd493",
  "date": "2026-11-30",
  "platform": "linux",

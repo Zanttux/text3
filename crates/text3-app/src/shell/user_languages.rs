@@ -167,6 +167,8 @@ impl Shell {
         // Ask again for every tab: unchanged languages and texts come back
         // from the worker at once.
         self.requested.clear();
+        // Word completion's keywords follow the new rules (#494).
+        self.words_languages_changed();
         self.ctx.request_repaint();
     }
 

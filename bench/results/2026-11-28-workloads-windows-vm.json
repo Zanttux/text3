@@ -9,7 +9,7 @@
   "machine": "ARM64",
   "python": "3.13.9",
   "cpus": 4,
-  "note": "Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on",
+  "note": "Windows 11 Pro 26H2 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; native aarch64-pc-windows-gnullvm build; Defender on; wgpu on Direct3D 12 WARP (workloads.py sets TEXT3_RENDERER=wgpu on Windows; no OpenGL 2.0 in the VM until 2026-12-02)",
   "commit": "303212b"
  },
  "binary_bytes": 50319872,
