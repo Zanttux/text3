@@ -1,34 +1,51 @@
 # Status
 
-Updated 2026-12-03. Version 0.2.4 (pre-alpha, M2 done; tagged v0.2.4). Unsigned `nightly`
+Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). Unsigned `nightly`
 pre-release published automatically from main (D23).
-M0 complete except trademark search. M1 and M2 done; now:
-store releases, Windows verification and the public launch.
+M0 complete except trademark search. M0–M5 deliverables built; now in M6
+(packaging, docs, beta): store releases, printing, Windows verification
+and the public launch.
 
 ## Summary for the owner
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
   https://github.com/Zanttux/text3/wiki.
-- 242 pull requests merged, each with CI on Linux, Windows and macOS;
-  independent code review on every PR since 2026-11-28 (G8); 783
-  automated tests pass on macOS (fewer apply on Linux and Windows).
+- 301 pull requests merged, each with CI on Linux, Windows and macOS;
+  independent code review on every PR since 2026-11-28 (G8). Main CI
+  2026-12-04: 1044 automated tests pass on macOS, 1042 on Linux, 1032
+  on Windows.
+- Merged since 0.2.4 (60 PRs), user-visible: user-defined syntax
+  languages from `.language` files (#480, keywords in completion #500);
+  word and keyword completion (#476, typed case #517); Tools › Choose
+  Syntax Language… (#499); jumps land at once without scroll animation
+  (#521); Markdown preview lays out only what is in view, jumps and the
+  first parse without full layouts, edits parsed off the UI thread (#434,
+  #518, #452); faster Page Down frame (#491); spell check reads only the
+  drawn parts of very long lines (#498, #542); macOS shows the frame of
+  an input instead of replacing it (#496, D44); window size, place and
+  maximized state remembered (#432); one keyboard focus ring (#444);
+  smaller downloads (LZMA dmg, xz Linux packages, #488). CI stability:
+  uncounted warm-up runs (#475), two flaky tests fixed (#507).
+- In progress: printing (#468): ADR 0005 and D46 (#534), macOS print
+  panel (#540), Windows print dialog (#536); idle memory, D45 (#530).
 - Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
   bar buttons in every theme (#341), Local History, Markdown split view,
   minimap drag (#402), installer icon in Explorer (#405).
-- Mac App Store: 0.2.3 upload rejected (ITMS-90334, embedded bundle id);
-  fixed in 0.2.4 (#400) and uploaded again; waiting for Apple.
-- Microsoft Store (#79): price 4.99 € (D40); owner created the Partner
-  Center account 2026-12-03. Next: name reservation and first submission
-  (Claude, in the owner's browser) after the owner fills in the payout
-  and tax profile. Listing texts #406, screenshots #408, package hand
-  check done, all items passed (#407, results #414). Later updates by API (#417).
+- Mac App Store: 0.2.4 with the store bundle id fix (#400) uploaded;
+  waiting for Apple.
+- Microsoft Store (#79): Text³ reserved (Store ID 9PN9HLX007P7);
+  submission 1 (0.2.4 x64 and ARM64, 26 listing languages, 4.99 €, D40)
+  sent to certification 2026-12-04 with a publish hold. Later updates by
+  API (#417).
 - Windows signing: SignPath Foundation declined (2026-12-03: project too
   new, too little visibility); reapply after the launch (#174, #366).
   Once listed, Microsoft Store builds are signed by Microsoft.
+- New owner requests (2026-12-04), each waiting for a G1 design: toolbar
+  (#548), status bar refresh (#549), tab strip arrows (#550).
 - Not verified by a person yet: Linux at runtime, screen readers, IME.
-- Waiting on the owner: Microsoft Store payout and tax profile; launch
-  posts (#366).
+- Waiting on the owner: Publish now in Partner Center once certification
+  passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
