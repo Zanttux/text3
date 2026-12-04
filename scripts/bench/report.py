@@ -252,7 +252,8 @@ def editors_section(e, charts_dir):
         "editor's window changes on screen (read back from the screen, as "
         "Typometer does), at the start of the file in a 1000 × 700 window; "
         "median / p95 over every key. Files: a 2000-line text file and generated "
-        f"ASCII log files. Memory: {mem_name} after opening, with the file loaded.",
+        f"ASCII log files. Memory: {mem_name} one second after the editor has "
+        "finished loading the file.",
         "",
     ]
     charts = [

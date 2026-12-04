@@ -1,5 +1,13 @@
 # Benchmarks
 
+Idle memory is read at a fixed time after the first frame, and each
+entry says when. On macOS that is 30 s since 2026-12-04 (D45,
+`scripts/measure-startup.py` default, which also keeps the 5 s
+reading); elsewhere 5 s. The Apple GPU driver keeps about 3 MiB until
+10–20 s after the last frame (#527, docs/PERFORMANCE.md "Start-up GPU
+memory"), so macOS idle figures below read at 5 s are about 3 MiB
+higher than a 30 s reading.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
