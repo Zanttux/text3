@@ -456,6 +456,63 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
+## Markdown preview: edits keep the view, and where #387 ends (2026-12-04)
+Slice 3 of #387. A new model (every edit) used to drop the block kept in
+place, so an edit above the view with the caret on the same line (no
+caret sync) moved the view by the edited block's old height less its
+estimate, for good (5 pt in `edit_above_the_view_keeps_the_view_in_place`
+on main). The first block in view is now matched to the new model by the
+unchanged prefix and suffix of the block hashes, one pass over them per
+new model, and kept in place as for a new width.
+
+Same bench (`preview_frame_times`), main = 7c8644f with this bench
+file, three alternating runs main/branch, Apple M5, release, load
+average 7 to 22 (other agents' builds); median of the runs' p50 (p95), ms:
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Pointer move | 0.09 → 0.10 | 0.10 → 0.09 | 0.09 → 0.09 |
+| Wheel scroll | 0.11 (0.22) → 0.12 (0.22) | 0.12 (0.27) → 0.12 (0.26) | 0.12 (0.29) → 0.12 (0.29) |
+| Resize a third of the way down | 0.16 (0.50) → 0.17 (0.53) | 0.82 (6.03) → 0.84 (6.11) | 1.57 (2.28) → 1.53 (1.58) |
+| Resize with the view at the end | 0.18 (0.24) → 0.19 (0.26) | 0.63 (1.02) → 0.62 (1.01) | 1.12 (1.39) → 1.08 (1.16) |
+| Jump right after opening | 3.4 → 3.3 | 3.6 → 3.4 | 3.4 → 3.5 |
+| Jump after a width change | 3.20 (3.25) → 3.26 (3.45) | 3.43 (3.51) → 3.44 (3.57) | 3.76 (3.94) → 3.74 (3.82) |
+| Typing a character | 0.32 (0.68) → 0.34 (0.80) | 0.64 (1.35) → 0.61 (1.41) | 0.96 (2.17) → 0.97 (2.23) |
+| Frame that shows the edit | 0.42 (0.47) → 0.44 (0.53) | 1.30 (2.21) → 1.31 (1.57) | 2.78 (4.35) → 2.51 (2.78) |
+| Keystroke until the preview shows it | 2.42 → 2.52 | 22.2 → 22.2 | 48.2 → 43.8 |
+| Slowest frame until the preview is shown | 16.3 → 16.7 | 8.0 → 8.7 | 9.1 → 7.9 |
+
+Unchanged within noise. The jump rows are the 3 ms background measuring
+budget plus the view. At 10 MiB there is no preview (`MAX_PREVIEW_BYTES`
+is 2 MiB, the pane says so); `jump_frame_times` at 10 MiB, two runs
+each, is the same on both (typing at the end p50 0.80–0.83 → 0.82–0.90
+ms wrapped, slowest frame after the first Cmd+End 2.43 → 2.41–2.68 ms).
+
+Where #387 ends: no preview frame at 1 or 2 MiB depends on the
+document's size any more; every frame measured is under 4 ms except the
+one that first draws a preview (8–9 ms at 1–2 MiB, 16 ms at 64 KiB where
+the parse is in that frame), which is egui's first layout of the
+preview's text styles and is about the same at any size.
+
+Idle memory of Split against Source (`split_memory`, new, headless
+test process, every block measured, two runs, RSS MiB; the 64 KiB rows
+are the test process, not the app's idle size):
+
+| Document | Source | Split | Split costs |
+|---|---|---|---|
+| 64 KiB | 52.5 | 63.4 | +11 |
+| 256 KiB | 84.4–85.4 | 106.1–106.2 | +21 |
+| 512 KiB | 130.1–130.3 | 163.7–165.4 | +34 |
+| 1 MiB | 217.6 | 280.8–281.2 | +63 |
+| 2 MiB | 386.9–387.0 | 471.6–509.0 | +85 to +122 |
+
+For #436 (split-view default, today 64 KiB): frame times no longer set
+the limit; memory (about 60 MiB per MiB of Markdown) and how soon an
+edit shows (22 ms at 1 MiB) do. Proposed: 256 KiB,
+where pointer, wheel, resize and typing frames stay under 2 ms (p95)
+and jumps at 3.4 ms (256 KiB run of the table's bench), an edit shows
+within a frame at 60 Hz (6.4 ms) and Split costs about 21 MiB more than Source.
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container

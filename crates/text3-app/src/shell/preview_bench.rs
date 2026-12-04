@@ -450,6 +450,36 @@ fn outline_memory() {
     );
 }
 
+/// Resident memory with a Markdown tab of `TEXT3_SPLIT_BENCH` KiB
+/// (default 2044) in Split, or as source only with
+/// `TEXT3_SPLIT_MODE=source`, once idle with every block measured: what
+/// raising the split-view default (#436) costs. One case per process: run
+/// with `--release --ignored --nocapture --exact shell::preview_bench::split_memory`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn split_memory() {
+    let kib: usize = std::env::var("TEXT3_SPLIT_BENCH")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2044);
+    let source = std::env::var("TEXT3_SPLIT_MODE").as_deref() == Ok("source");
+    let mut h = Harness::new(kib << 10);
+    if source {
+        let id = h.shell.ws.active().id;
+        h.shell.md_modes.insert(id, MdMode::Source);
+    }
+    for _ in 0..20 {
+        h.settle();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    h.settle();
+    println!(
+        "{kib} KiB {}: RSS {:.1} MiB",
+        if source { "source" } else { "split" },
+        rss_kib() as f64 / 1024.0
+    );
+}
+
 /// A frame with only a pointer move over the source (the left half of the
 /// window): an event, so frame pacing does not hold it (its sleep would
 /// be counted as the frame's time).
