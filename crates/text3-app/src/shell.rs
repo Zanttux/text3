@@ -295,8 +295,71 @@ const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How long quitting waits for local history still being written (a save
 /// made just before quitting is copied on a background thread). Counted
 /// from the start of the exit, so it overlaps the hot exit; usually the
-/// copy is done long before and there is no wait at all.
-const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// copy is done long before and there is no wait at all. As long as hot
+/// exit's: a record is up to two synced copies of a 10 MB file, which a
+/// slow or busy disk can take seconds to write, and one cut off is the
+/// only copy of the version the save replaced (#596).
+const HISTORY_EXIT_WAIT: std::time::Duration = HOT_EXIT_WAIT;
+const _: () = assert!(HISTORY_EXIT_WAIT.as_secs() >= 10);
+/// The least time local history still gets after a slow hot exit, which
+/// may have used up `HISTORY_EXIT_WAIT` itself.
+const HISTORY_EXIT_MIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// When quitting stops waiting for local history: `HISTORY_EXIT_WAIT`
+/// after the exit began at `start`, but at least `HISTORY_EXIT_MIN` after
+/// `now`, when the rest of the exit is done.
+fn history_exit_deadline(
+    start: std::time::Instant,
+    now: std::time::Instant,
+    wait: std::time::Duration,
+) -> std::time::Instant {
+    (start + wait).max(now + HISTORY_EXIT_MIN.min(wait))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: starting a local-history thread fails on this thread.
+    static NO_HISTORY_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `job` on a new local-history thread; if no thread can be started,
+/// run it here instead, so a record is never dropped. Returns the thread.
+fn history_thread(
+    name: &str,
+    job: impl FnOnce() + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    use std::sync::{Arc, Mutex, PoisonError};
+    // Shared, so the job is still here if the thread is not started.
+    let slot = Arc::new(Mutex::new(Some(job)));
+    let theirs = slot.clone();
+    fn run<F: FnOnce()>(slot: &Mutex<Option<F>>) {
+        let job = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(job) = job {
+            job();
+        }
+    }
+    #[cfg(test)]
+    let spawned = if NO_HISTORY_THREADS.with(std::cell::Cell::get) {
+        drop(theirs);
+        Err(std::io::Error::other("no threads in this test"))
+    } else {
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || run(&theirs))
+    };
+    #[cfg(not(test))]
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || run(&theirs));
+    match spawned {
+        Ok(thread) => Some(thread),
+        Err(e) => {
+            eprintln!("text3: local history written on the main thread: {e}");
+            run(&slot);
+            None
+        }
+    }
+}
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -806,17 +869,14 @@ impl Shell {
         // background (rare: only when its marker was found).
         if let Some(store) = store.clone().filter(|s| s.purge_pending()) {
             let previous = self.history_job.take();
-            self.history_job = std::thread::Builder::new()
-                .name("text3-history".into())
-                .spawn(move || {
-                    if let Some(previous) = previous {
-                        let _ = previous.join();
-                    }
-                    if let Err(e) = store.resume_purge() {
-                        eprintln!("text3: earlier local history clear not finished: {e}");
-                    }
-                })
-                .ok();
+            self.history_job = history_thread("text3-history", move || {
+                if let Some(previous) = previous {
+                    let _ = previous.join();
+                }
+                if let Err(e) = store.resume_purge() {
+                    eprintln!("text3: earlier local history clear not finished: {e}");
+                }
+            });
         }
         self.history = store;
     }
@@ -1525,7 +1585,13 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+        self.exit_waiting(HISTORY_EXIT_WAIT);
+    }
+
+    /// [`Self::exiting`], waiting at most `history_wait` for local history;
+    /// returns whether every queued record reached disk.
+    fn exit_waiting(&mut self, history_wait: std::time::Duration) -> bool {
+        let start = std::time::Instant::now();
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
@@ -1543,11 +1609,15 @@ impl Shell {
             self.save_session();
         }
         self.ws.flush();
-        if !self.wait_for_history(history_deadline) {
+        let history_deadline =
+            history_exit_deadline(start, std::time::Instant::now(), history_wait);
+        let history_done = self.wait_for_history(history_deadline);
+        if !history_done {
             eprintln!("text3: local history was still being written at exit");
         }
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
+        history_done
     }
 
     /// Hold the recovery folder's owner lock until the app exits.
@@ -3365,23 +3435,21 @@ impl Shell {
         // dropped instead of landing after the clear.
         let generation = store.generation();
         let previous = self.history_job.take();
-        self.history_job = std::thread::Builder::new()
-            .name("text3-history".into())
-            .spawn(move || {
-                if let Some(previous) = previous {
-                    let _ = previous.join();
-                }
-                if let Err(e) = store.record_save(
-                    generation,
-                    &path,
-                    saved.before.as_deref(),
-                    saved.after.as_deref(),
-                    text3_io::history::Retention::default(),
-                ) {
-                    eprintln!("text3: local history not recorded: {e}");
-                }
-            })
-            .ok();
+        // Without a thread it is written here, after the earlier ones.
+        self.history_job = history_thread("text3-history", move || {
+            if let Some(previous) = previous {
+                let _ = previous.join();
+            }
+            if let Err(e) = store.record_save(
+                generation,
+                &path,
+                saved.before.as_deref(),
+                saved.after.as_deref(),
+                text3_io::history::Retention::default(),
+            ) {
+                eprintln!("text3: local history not recorded: {e}");
+            }
+        });
     }
 
     /// Wait until `deadline` for the local-history threads (queued
@@ -15667,9 +15735,12 @@ mod history_tests {
         shell.editor_mut().execute(Command::Insert("after ".into()));
         assert!(shell.save());
         // The earlier record ends while quitting; exit waits for the
-        // queued one behind it, whenever that is.
+        // queued one behind it, whenever that is. The bound is far off so
+        // a slow disk cannot end the wait first (#596); that it is bounded
+        // is `exit_wait_for_history_is_bounded`.
         std::thread::spawn(move || release.send(()));
-        shell.exiting();
+        let far = std::time::Duration::from_secs(120);
+        assert!(shell.exit_waiting(far), "exit saw the records written");
         assert_eq!(
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
@@ -15741,6 +15812,60 @@ mod history_tests {
         let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
         assert!(!done, "still running");
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        // Quitting too: the stuck thread is left behind, the app ends.
+        let start = std::time::Instant::now();
+        assert!(!shell.exit_waiting(std::time::Duration::from_millis(50)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// History gets the whole exit wait counted from the start of the
+    /// exit, and at least 2 s more after a slow hot exit (#596).
+    #[test]
+    fn exit_deadline_keeps_a_minimum_after_hot_exit() {
+        let start = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        let wait = HISTORY_EXIT_WAIT;
+        assert_eq!(history_exit_deadline(start, start, wait), start + wait);
+        assert_eq!(
+            history_exit_deadline(start, start + s(1), wait),
+            start + wait,
+            "a quick hot exit: the deadline is unchanged"
+        );
+        assert_eq!(
+            history_exit_deadline(start, start + s(30), wait),
+            start + s(32),
+            "hot exit took longer than the whole wait"
+        );
+        let short = std::time::Duration::from_millis(50);
+        assert_eq!(
+            history_exit_deadline(start, start + s(1), short),
+            start + s(1) + short,
+            "a shorter wait is not lengthened"
+        );
+    }
+
+    /// Without a thread the record is written on the calling thread,
+    /// after the earlier record it queues behind (#596).
+    #[test]
+    fn record_without_a_thread_is_written_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let release = block_history(&mut shell);
+        std::thread::spawn(move || release.send(()));
+        NO_HISTORY_THREADS.with(|f| f.set(true));
+        shell.editor_mut().execute(Command::Insert("after ".into()));
+        let saved = shell.save();
+        NO_HISTORY_THREADS.with(|f| f.set(false));
+        assert!(saved);
+        assert!(shell.history_job.is_none(), "earlier record joined");
+        assert_eq!(
+            contents(&store, &path),
+            [b"after before\n".to_vec(), b"before\n".to_vec()]
+        );
     }
 
     /// Records still queued when history is cleared do not come back
