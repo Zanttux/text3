@@ -22,9 +22,10 @@ Release steps:
    tag.
 2. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
 3. Update the README status line: the version and its release link.
-4. After the Package run has published the release, run the Website
-   workflow by hand (Actions › Website › Run workflow) so the site links
-   it.
+4. The Website workflow rebuilds the site by itself after the tag's
+   Package run succeeds. If that run fails (for example only the Mac App
+   Store job) but the release was published, run the Website workflow by
+   hand (Actions › Website › Run workflow) so the site links it.
 
 ## Distribution
 Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.

@@ -23,8 +23,17 @@ on:
 permissions:
   contents: read
 
+# One group for real builds; a workflow_run that will skip (every Package
+# run except a successful v* tag push) gets its own group, because a new
+# pending run in a group replaces the pending one and would cancel a
+# waiting tag rebuild or deploy.
 concurrency:
-  group: pages
+  group: >-
+    ${{ github.event_name == 'workflow_run' &&
+    !(github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      startsWith(github.event.workflow_run.head_branch, 'v')) &&
+    format('pages-skip-{0}', github.run_id) || 'pages' }}
   cancel-in-progress: false
 
 jobs:
