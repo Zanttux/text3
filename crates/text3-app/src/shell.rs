@@ -306,10 +306,12 @@ const MIN_PANE_PX: f32 = 120.0;
 /// Largest Markdown document that opens with the preview beside the
 /// source (#364); larger files open as the source, and the preview is a
 /// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
-/// out only the blocks in view (#387), but it parses the whole document
-/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
-/// Mac.
-const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
+/// out only the blocks in view (#387), so frames do not limit this; what
+/// does is the preview's memory (about 21 MiB more than the source alone
+/// at 256 KiB, about 60 MiB per MiB) and how soon an edit shows, the
+/// whole document parsed again on a worker (about 6 ms at 256 KiB, 22 ms
+/// at 1 MiB on an M-class Mac). Raised from 64 KiB in #436.
+const DEFAULT_SPLIT_MAX_BYTES: usize = 256 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
 const MIN_MD_COLUMN: f32 = 320.0;
@@ -9527,6 +9529,15 @@ mod tests {
         assert_eq!(md_mode(None, true, None), MdMode::Source);
     }
 
+    /// The default limit is 256 KiB (#436), above the size from which
+    /// edits are parsed on the worker, so a split document that large
+    /// never parses on the UI thread after an edit.
+    #[test]
+    fn split_default_limit_is_256_kib() {
+        assert_eq!(DEFAULT_SPLIT_MAX_BYTES, 256 * 1024);
+        const { assert!(DEFAULT_SPLIT_MAX_BYTES > crate::mdparse::BACKGROUND_FROM) };
+    }
+
     #[test]
     fn narrow_pane_shows_markdown_source_until_wide_enough() {
         let narrow = 2.0 * MIN_MD_COLUMN - 1.0;
@@ -14926,6 +14937,26 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+
+    /// A 200 KiB Markdown file, above the old 64 KiB limit, opens with the
+    /// preview beside it; one of 300 KiB opens as the source (#436).
+    #[test]
+    fn markdown_up_to_256_kib_opens_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for (kib, split) in [(200, true), (300, false)] {
+            let path = dir.path().join(format!("{kib}.md"));
+            std::fs::write(&path, "word ".repeat(kib * 1024 / 5)).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            let want = if split {
+                PaneContent::EditorAndPreview
+            } else {
+                PaneContent::Editor
+            };
+            assert_eq!(s.pane_mode(id, Some(1200.0)), want, "{kib} KiB");
+        }
     }
 
     /// Markdown opens with source and preview side by side (#364); other
