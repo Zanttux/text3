@@ -41,7 +41,7 @@ use objc2_foundation::{
 };
 
 use super::{
-    BUSY, DECOR_RGB, DECOR_ROWS, Destination, Job, LayoutKey, Outcome, Prelaid, PrintError,
+    BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
     PrintFont, PrintOptions, PrintSource, Run,
 };
 
@@ -707,8 +707,8 @@ pub(super) fn print(
         m,
         page: NSSize::new(1.0, 1.0),
         scale: 1.0,
-        pages: job.prelaid.map_or(1, |p| p.pages),
-        laid_out: job.prelaid.map(|p| p.key),
+        pages: job.prelaid.as_ref().map_or(1, |p| p.pages),
+        laid_out: job.prelaid.as_ref().map(|p| p.key),
     }));
     let view = PrintView::new(
         mtm,
@@ -759,7 +759,11 @@ pub(super) fn print(
     let finish: Finish = Box::new(move |printed: bool| {
         let pages = lock(&state).pages;
         done(Outcome {
-            printed,
+            end: if printed {
+                End::Printed
+            } else {
+                End::Cancelled
+            },
             pages,
             options: *lock(&options),
         });

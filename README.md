@@ -38,7 +38,7 @@ from the latest runs. Method, machines, versions and all numbers:
   and line operations, undo/redo, keyboard macros (also run many times
   in one undo step), word wrap, code
   folding, Go to Line and Go to Heading, command palette
-  (Cmd/Ctrl+Shift+P), Goto Anything (Ctrl+P; Cmd+T on macOS, where Cmd+P prints: open a file from the
+  (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).
 - **Print** (macOS so far): File › Print… through the system print panel,
