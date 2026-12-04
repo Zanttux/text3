@@ -1,0 +1,5 @@
+### Fixed
+- Unsaved changes made just before opening Save As, Open or another file or folder dialog are now kept for recovery at once, so they come back even if the app crashes, the user signs out or the system restarts while the dialog is open.
+
+## Status
+- Checkpoint before native dialogs (#606). rfd's modal loops (Save As, Open, Open Log, Compare with File, Notepad++ shortcut import, folder panel via `FolderAccess::choose`) draw no frames, so `Recovery::tick` stopped for as long as one was open. New `Recovery::checkpoint_now` / `Workspace::checkpoint_now` queue `Job::Write` for each dirty tab not yet queued at its revision (no waiting, clean tabs skipped); `Shell::before_native_dialog` calls it and saves the session, except during a quit attempt, whose session recorded at its start stays. The shortcut import's dialog now opens after the Settings window is drawn (it needed `&mut self`). Crash recovery restores every snapshot at start-up, so no session change was needed; hot exit's kept list is untouched. The macOS print panel (a window sheet, not rfd) is not changed.
