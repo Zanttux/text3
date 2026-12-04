@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Tests of the hdiutil retries in package.py (#513): python3 -m unittest
+discover -s scripts -p 'test_*.py'. A fake `hdiutil` and `sync` on PATH
+stand in for the real ones; nothing is built, mounted or slept."""
+
+import os
+import plistlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import package  # noqa: E402
+
+# Logs each call as one line; `convert` and `attach` fail FAKE_FAILS times
+# ("Resource temporarily unavailable") and convert leaves a partial file.
+FAKE_HDIUTIL = r'''
+import os, plistlib, sys
+args = sys.argv[1:]
+log = os.environ["FAKE_LOG"]
+def note(line):
+    with open(log, "a") as f:
+        f.write(line + "\n")
+out = args[args.index("-o") + 1] if "-o" in args else None
+note(" ".join(args) + (" out-exists=%d" % os.path.exists(out) if out else ""))
+if args == ["info", "-plist"]:
+    sys.stdout.buffer.write(plistlib.dumps({"images": [
+        {"image-path": os.environ["FAKE_IMAGE"], "system-entities": [
+            {"dev-entry": "/dev/disk9"}, {"dev-entry": "/dev/disk9s1"},
+            {"dev-entry": "/dev/disk10"}, {"dev-entry": "/dev/disk10s1"}]},
+        {"image-path": "/elsewhere/other.dmg", "system-entities": [
+            {"dev-entry": "/dev/disk8"}]},
+    ]}))
+    sys.exit(0)
+if args == ["info"]:
+    print("fake hdiutil info")
+    sys.exit(0)
+if args[0] in ("convert", "attach"):
+    state = log + ".count"
+    n = int(open(state).read()) if os.path.exists(state) else 0
+    open(state, "w").write(str(n + 1))
+    if n < int(os.environ.get("FAKE_FAILS", "0")):
+        if out:
+            open(out, "w").write("partial")
+        sys.stderr.write("hdiutil: %s failed - Resource temporarily unavailable\n" % args[0])
+        sys.exit(1)
+    if out:
+        open(out, "w").write("image")
+    if args[0] == "attach":
+        print("/dev/disk9          \tGUID_partition_scheme")
+        print("/dev/disk9s1        \tApple_HFS\t/Volumes/Text3")
+'''
+
+FAKE_SYNC = r'''
+import os
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write("sync\n")
+'''
+
+
+@unittest.skipIf(os.name == "nt", "the fake commands are POSIX scripts")
+class HdiutilRetryTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.tmp.name
+        bin_dir = os.path.join(d, "bin")
+        os.mkdir(bin_dir)
+        for name, body in (("hdiutil", FAKE_HDIUTIL), ("sync", FAKE_SYNC)):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write("#!" + sys.executable + "\n" + body)
+            os.chmod(path, 0o755)
+        self.log = os.path.join(d, "calls.log")
+        self.rw = os.path.join(d, "Text3-rw.dmg")
+        self.dmg = os.path.join(d, "Text3.dmg")
+        with open(self.rw, "w") as f:
+            f.write("rw image")
+        self.env = {
+            "PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""),
+            "FAKE_LOG": self.log,
+            "FAKE_IMAGE": self.rw,
+        }
+        self.sleeps = []
+        patches = [
+            mock.patch.dict(os.environ, self.env),
+            mock.patch.object(package.time, "sleep", self.sleeps.append),
+            # Keep the retry notes and `hdiutil info` out of the test output.
+            mock.patch.object(sys, "stderr", open(os.devnull, "w")),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(sys.stderr.close)
+
+    def calls(self):
+        with open(self.log) as f:
+            return f.read().splitlines()
+
+    def convert(self, fails):
+        os.environ["FAKE_FAILS"] = str(fails)
+        package.hdiutil(
+            "convert", self.rw, "-format", "ULMO", "-o", self.dmg, "-ov",
+            images=(self.rw, self.dmg), outputs=(self.dmg,),
+        )
+
+    def test_backoff_schedule(self):
+        self.assertEqual(package.RETRY_DELAYS, (5, 15, 30, 60))
+        self.convert(fails=2)
+        self.assertEqual(self.sleeps, [5, 15])
+        converts = [c for c in self.calls() if c.startswith("convert")]
+        self.assertEqual(len(converts), 3)
+
+    def test_gives_up_after_five_tries(self):
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.convert(fails=99)
+        self.assertEqual(self.sleeps, [5, 15, 30, 60])
+        converts = [c for c in self.calls() if c.startswith("convert")]
+        self.assertEqual(len(converts), 5)
+        # No partial image is left behind after the last failure either.
+        self.assertFalse(os.path.exists(self.dmg))
+
+    def test_cleanup_between_tries(self):
+        self.convert(fails=1)
+        calls = self.calls()
+        first, second = [i for i, c in enumerate(calls) if c.startswith("convert")]
+        between = calls[first + 1:second]
+        self.assertEqual(
+            between,
+            ["info", "sync", "info -plist", "detach /dev/disk9 -force"],
+        )
+        # The partial output was removed before the second try; the input
+        # image and other people's images are left alone.
+        self.assertTrue(calls[second].endswith("out-exists=0"))
+        self.assertTrue(os.path.exists(self.rw))
+        self.assertFalse(any("disk8" in c for c in calls))
+        with open(self.dmg) as f:
+            self.assertEqual(f.read(), "image")
+
+    def test_no_cleanup_on_success(self):
+        self.convert(fails=0)
+        self.assertEqual(len(self.calls()), 1)
+        self.assertEqual(self.sleeps, [])
+
+    def test_attach_returns_output_after_retry(self):
+        os.environ["FAKE_FAILS"] = "1"
+        out = package.hdiutil(
+            "attach", "-readwrite", "-noverify", "-noautoopen", self.rw,
+            images=(self.rw,), capture=True,
+        )
+        self.assertEqual(out.split()[0], "/dev/disk9")
+        self.assertEqual(self.sleeps, [5])
+
+    def test_mounts_of_our_images_only(self):
+        devices = package.hdiutil_mounts([self.rw])
+        self.assertEqual(devices, ["/dev/disk9"])
+        self.assertEqual(package.hdiutil_mounts([self.dmg]), [])
+
+
+class MountsParseTest(unittest.TestCase):
+    def test_bad_plist_means_no_mounts(self):
+        done = subprocess.CompletedProcess([], 0, stdout=b"not a plist")
+        with mock.patch.object(package.subprocess, "run", return_value=done):
+            self.assertEqual(package.hdiutil_mounts(["/x.dmg"]), [])
+
+    def test_plist_shape(self):
+        data = plistlib.dumps({"images": [{"image-path": "/a/x.dmg"}]})
+        done = subprocess.CompletedProcess([], 0, stdout=data)
+        with mock.patch.object(package.subprocess, "run", return_value=done):
+            self.assertEqual(package.hdiutil_mounts(["/a/x.dmg"]), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

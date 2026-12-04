@@ -18,6 +18,7 @@ import hashlib
 import json
 import os
 import platform
+import plistlib
 import re
 import shutil
 import subprocess
@@ -49,17 +50,83 @@ def run(*cmd):
     subprocess.run(cmd, check=True, cwd=ROOT)
 
 
-def run_retrying(*cmd, tries=4):
-    """hdiutil on CI runners sometimes fails with "Resource temporarily
-    unavailable" while the image detached a moment ago is still busy."""
-    for i in range(tries):
+# Waits between tries of a flaky command: five tries over about two
+# minutes (#513).
+RETRY_DELAYS = (5, 15, 30, 60)
+
+
+def run_retrying(*cmd, delays=RETRY_DELAYS, cleanup=None, capture=False):
+    """Run `cmd`, trying again after each wait in `delays`. hdiutil on CI
+    runners sometimes fails with "Resource temporarily unavailable" while
+    an image detached a moment ago is still busy (#513). `cleanup()` runs
+    after every failed try. With `capture`, return the standard output."""
+    for i in range(len(delays) + 1):
         try:
-            return run(*cmd)
+            done = subprocess.run(
+                cmd, check=True, cwd=ROOT, stdout=subprocess.PIPE if capture else None,
+                text=True,
+            )
+            return done.stdout if capture else None
         except subprocess.CalledProcessError:
-            if i == tries - 1:
+            if cleanup:
+                cleanup()
+            if i == len(delays):
                 raise
-            print(f"{cmd[0]} {cmd[1]} failed, retrying", file=sys.stderr)
-            time.sleep(2 * (i + 1))
+            print(
+                f"{cmd[0]} {cmd[1]} failed, retry {i + 1} of {len(delays)} in {delays[i]} s",
+                file=sys.stderr, flush=True,
+            )
+            time.sleep(delays[i])
+
+
+def hdiutil_mounts(images):
+    """The disks (/dev/diskN) where any of `images` is attached. Only the
+    image's own disk: detaching it also detaches the APFS container disk
+    macOS adds after it."""
+    out = subprocess.run(
+        ["hdiutil", "info", "-plist"], check=False, cwd=ROOT, capture_output=True
+    )
+    try:
+        info = plistlib.loads(out.stdout)
+    except Exception:
+        return []
+    ours = {os.path.realpath(p) for p in images}
+    devices = []
+    for image in info.get("images", []):
+        if os.path.realpath(image.get("image-path", "")) not in ours:
+            continue
+        for entity in image.get("system-entities", []):
+            m = re.match(r"/dev/disk\d+", entity.get("dev-entry", ""))
+            if m:
+                if m.group(0) not in devices:
+                    devices.append(m.group(0))
+                break
+    return devices
+
+
+def hdiutil_cleanup(images=(), outputs=()):
+    """After a failed hdiutil call: log `hdiutil info`, flush writes,
+    force-detach `images` (only ours) and remove partial `outputs`."""
+    print("hdiutil info after the failure:", file=sys.stderr, flush=True)
+    info = subprocess.run(
+        ["hdiutil", "info"], check=False, cwd=ROOT, capture_output=True, text=True
+    )
+    print(info.stdout + info.stderr, file=sys.stderr, flush=True)
+    subprocess.run(["sync"], check=False)
+    for device in hdiutil_mounts(images) if images else []:
+        subprocess.run(["hdiutil", "detach", device, "-force"], check=False, cwd=ROOT)
+    for path in outputs:
+        if os.path.exists(path):
+            os.remove(path)
+
+
+def hdiutil(*args, images=(), outputs=(), capture=False):
+    """`hdiutil args` with retries; `images` are the disk images the call
+    may leave attached, `outputs` the files it writes."""
+    return run_retrying(
+        "hdiutil", *args, capture=capture,
+        cleanup=lambda: hdiutil_cleanup(images, outputs),
+    )
 
 
 def version():
@@ -227,10 +294,9 @@ def dmg_layout(rw):
     """Apply the window layout to the read-write image `rw`. Needs Finder
     (a logged-in session); on failure the DMG keeps Finder's default
     layout, which still works."""
-    mount = subprocess.run(
-        ["hdiutil", "attach", "-readwrite", "-noverify", "-noautoopen", rw],
-        check=True, capture_output=True, text=True,
-    ).stdout
+    mount = hdiutil(
+        "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
+    )
     device = mount.split()[0]
     try:
         # 400 pt of content plus the 32 pt title bar (bounds include it).
@@ -243,7 +309,11 @@ def dmg_layout(rw):
         return False
     finally:
         subprocess.run(["sync"], check=False)
-        subprocess.run(["hdiutil", "detach", device, "-quiet"], check=False)
+        try:
+            hdiutil("detach", device, "-quiet")
+        except subprocess.CalledProcessError:
+            print("hdiutil detach failed; forcing it", file=sys.stderr, flush=True)
+            hdiutil_cleanup(images=(rw,))
 
 
 def macos_dmg(stage_app, dist, name, notices):
@@ -270,12 +340,17 @@ def macos_dmg(stage_app, dist, name, notices):
     for f in (dmg, rw):
         if os.path.exists(f):
             os.remove(f)
-    run("hdiutil", "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw)
+    hdiutil(
+        "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw,
+        images=(rw,), outputs=(rw,),
+    )
     if os.environ.get("TEXT3_DMG_LAYOUT", "1") != "0":
         dmg_layout(rw)
     # LZMA (ULMO, macOS 10.15 and later): about a third smaller than zlib
     # (UDZO); Text³ needs macOS 11 (#310).
-    run_retrying("hdiutil", "convert", rw, "-format", "ULMO", "-o", dmg, "-ov")
+    hdiutil(
+        "convert", rw, "-format", "ULMO", "-o", dmg, "-ov", images=(rw, dmg), outputs=(dmg,)
+    )
     os.remove(rw)
     shutil.rmtree(tmp)
     identity = os.environ.get("TEXT3_SIGN_IDENTITY")
