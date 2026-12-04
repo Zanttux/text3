@@ -1002,7 +1002,15 @@ mod tests {
         let rope = Rope::from_str(&text);
         let t = std::time::Instant::now();
         let m = RowMap::build(&rope, &FoldMap::default(), 80);
-        eprintln!("50MB build: {:?}, rows {}", t.elapsed(), m.len());
+        let fast = t.elapsed();
+        let t = std::time::Instant::now();
+        let old = build_by_lines(&rope, &FoldMap::default(), 80);
+        eprintln!(
+            "50MB build, every line wrapped: {fast:?} (line by line {:?}), rows {}",
+            t.elapsed(),
+            m.len()
+        );
+        assert_eq!(m, old);
         let mut m = m;
         let none = FoldMap::default();
         for (name, at, ins) in [("type", 25_000_000, "x"), ("enter", 25_000_000, "\n")] {

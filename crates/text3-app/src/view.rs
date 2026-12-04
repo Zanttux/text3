@@ -1016,6 +1016,12 @@ impl EditorView {
         self.reveal_requested = true;
     }
 
+    /// Tests and measurements: a background wrap is under way.
+    #[cfg(test)]
+    pub(crate) fn wrap_pending(&self) -> bool {
+        self.wrap_job.is_some()
+    }
+
     /// Returns true when the document or selection changed.
     /// `highlights` are ascending, non-overlapping char ranges (search
     /// matches) painted behind the text.

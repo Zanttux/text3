@@ -650,12 +650,11 @@ fn process_cpu_ms() -> f64 {
 
 /// Opening a large file with word wrap on (the default), headless (#547):
 /// `open` (the file read and the tab made), the first frame showing it
-/// (`shown`), and `ready`: frames as the window asks for them until it
-/// asks for none sooner than 100 ms (the wrap thread's rows taken, as
-/// "ready" in `scripts/bench/editors.py` is the process going quiet),
-/// with the process's CPU time from `open` to `ready`. The same
-/// `pagedown.txt` lines as `open-100mb` in `scripts/bench/workloads.py`
-/// (`TEXT3_OPEN_MIB`, default 100). Run with `--release --ignored
+/// (`shown`), `ready`: the frame that takes the wrap thread's rows
+/// (frames every 5 ms until then), and the process's CPU time from
+/// `open` to 300 ms after that. Lines as `open-100mb` in
+/// `scripts/bench/workloads.py` (`TEXT3_OPEN_MIB`, default 100), one row
+/// each at this window's width. Run with `--release --ignored
 /// --nocapture`.
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
@@ -679,14 +678,16 @@ fn open_wrapped_ready_times() {
         let open = t0.elapsed();
         let first = h.frame(Vec::new());
         let shown = t0.elapsed();
-        let mut last = first;
         let mut frames = 1;
-        while last.repaint < std::time::Duration::from_millis(100) && t0.elapsed().as_secs() < 30 {
-            std::thread::sleep(last.repaint);
-            last = h.frame(Vec::new());
+        // A frame every 5 ms until one has taken the wrap thread's rows.
+        while h.shell.views.values().any(|v| v.wrap_pending()) && t0.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            h.frame(Vec::new());
             frames += 1;
         }
         let ready = t0.elapsed();
+        // The process's CPU time once everything has settled.
+        std::thread::sleep(std::time::Duration::from_millis(300));
         let cpu = process_cpu_ms() - cpu0;
         println!(
             "{mib} MB run {run}: open {:.1} ms, shown {:.1} ms (first frame ui {:.2} ms), ready {:.1} ms after {frames} frames, CPU {:.1} ms",
