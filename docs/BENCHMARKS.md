@@ -95,7 +95,8 @@ Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` (since removed) in
 test VM (docs/TESTING.md "Virtual machines"): Ubuntu 24.04 ARM64, kernel
 6.8, 4 vCPU, 8 GB, UTM on an Apple M5, under Xvfb (1280×900, software
 rendering, no GPU) with openbox. Text³ 0.2.2 release build of main after
-batch 3 (#267). Every app is started the same way with a 2000-line text
+batch 3 (#267), drawing with wgpu, Linux's default before #290 (adapter
+not recorded). Every app is started the same way with a 2000-line text
 file, a fresh scratch HOME/XDG profile and its own D-Bus session; one
 discarded warm-up launch, rounds alternate the order. Window = spawn to
 the first viewable window naming the file (X server polled every 1 ms).
@@ -133,7 +134,8 @@ had the default-apps offer showing (settings written without the header).
 
 Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` (since removed) in the
 Windows test VM: Windows 11 Pro ARM64, 4 vCPU, UTM on an Apple M5, no GPU
-driver (OpenGL 1.1, Direct3D through the WARP software adapter), run as an
+driver (OpenGL 1.1 until GLOn12 came on 2026-12-02, docs/TESTING.md;
+Direct3D through the WARP software adapter), run as an
 interactive scheduled task in the desktop session. Text³ 0.2.2, release
 build of main 0b29acf for aarch64-pc-windows-gnullvm; Notepad++ 8.9.9.1
 portable ARM64 (SHA-256 checked against the release's checksum file),
@@ -209,6 +211,72 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 `inserted` / `lines_moved` 0, i.e. they measured idle frames; macOS and
 windows-latest moved and typed. The driver now marks its frames
 focused.
+
+## Page Down frame: reading the rows' lines (2026-12-03, #311)
+Second slice of #311. Where the Page Down frame went on main 11264d8
+(`sample` of `pagedown_profile_loop`, `--profile profiling`, Apple M5,
+headless as above): egui's text layout and shaping of the new page's rows
+and line numbers about half of the frame, Text³'s own rope lookups about
+a fifth (every drawn row asked the rope for its line's start four times
+and its content end twice; in a 10 MB rope each lookup counts line breaks
+from the start of a chunk), the first of the two passes (the one egui
+discards, #290) a third. The change asks once per row (`LineWalker`,
+text3-core: a row's line comes with its start, content end and text; the
+next line starts where the previous ended, so it needs no start lookup),
+and the fold check uses that start instead of looking it up. It never
+reads a line to its end, so a very long line, drawn clipped to the
+columns in view, stays as cheap as before.
+
+`cargo test -p text3-app --release --bin text3 pagedown_frame_times
+long_line_frame_times -- --ignored --nocapture`, the same bench binary
+built from main 11264d8 and from this branch, five runs alternating,
+per-frame p50 / p95, median run; load average 5.1 at the start, 4.6 at
+the end. *First pass* runs from the start of `ui` to the start of egui's
+second pass, so it includes egui's switch between passes. The long-line
+files are a single line of the same log text with spaces for line
+breaks (plus a short last line), unwrapped, named .log (no spell check,
+see below):
+
+| Frame | main | branch |
+|---|---|---|
+| Page Down, `ui` (both passes) | 0.415 / 0.464 ms | 0.362 / 0.406 ms (−13 %) |
+| … first pass incl. pass switch | 0.149 / 0.169 ms | 0.123 / 0.140 ms |
+| Page Down, tessellation | 0.030 / 0.032 ms | 0.030 / 0.034 ms |
+| Page Down, `ui` + tessellation | 0.445 / 0.496 ms | 0.392 / 0.439 ms (−12 %) |
+| Pointer move, `ui` | 0.070 / 0.075 ms | 0.044 / 0.046 ms (−37 %) |
+| Typing a character, `ui` | 0.638 / 0.677 ms | 0.605 / 0.639 ms (−5 %) |
+| 10 MB single line, pointer move | 0.034 / 0.035 ms | 0.031 / 0.033 ms |
+| 10 MB single line, Page Down | 0.060 / 0.069 ms | 0.058 / 0.064 ms |
+| 100 MB single line, pointer move | 0.032 / 0.032 ms | 0.030 / 0.032 ms |
+| 100 MB single line, Page Down | 0.059 / 0.066 ms | 0.057 / 0.068 ms |
+
+Found on the way, not changed here: the same 10 MB line in a .txt file
+(spell checked) costs 163 ms per frame on main, 1.6 s at 100 MB: the
+spell check reads the whole line and splits it into words again on
+every frame, and never keeps the result, because its 4 ms budget per
+frame runs out before the last word.
+
+The window itself (`scripts/bench/workloads.py --binary`, release
+builds of main and of this change's first version, which read the
+lines with ropey's line iterator; M5, wgpu Metal): two rounds of 5 runs alternating
+main/branch/branch/main (load 12.6 falling to 3.2), then 10 single runs
+interleaved per workload (load 2.8–3.3). The per-frame `ui` time of
+these runs moves between 0.4 and 2.3 ms from run to run on the same
+binary (the display's pacing and the CPU's clock), more than the
+difference above, so they show no regression rather than the gain:
+interleaved medians main → branch, `ui` p50 / p95: pagedown-10mb 1.77 /
+2.50 → 1.71 / 2.35 ms, scroll-10mb 1.71 / 3.35 → 1.67 / 2.77 ms,
+type-10mb 2.01 / 2.92 → 1.72 / 2.72 ms. Opening (10 runs each): 10 MB
+shown 68.9 → 66.7 ms, 100 MB 190.3 → 187.4 ms; peak memory unchanged
+(open 100 MB 225 MiB).
+
+What is left in the frame is egui's: about 80 % of the second pass is
+laying out the new rows and line numbers (HarfRust shaping, glyph
+lists), the rest of the window is drawn twice (the discarded pass). The
+whole frame is about 0.4 ms of the 17–20 ms from key to screen measured
+on this machine (#311 comments: event delivery about 3.4 ms, presenting
+to the screen about 11.5 ms), so the frame alone cannot bring Page Down
+under VS Code's 7.4 ms.
 
 ## Markdown preview frame, headless (2026-12-03, #387)
 What a frame with a Markdown tab in Split costs, on the generated
@@ -355,6 +423,48 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
+Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
+OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
+so Text³'s default glow renderer starts there instead of falling back to
+wgpu. What that changes in the VM's numbers.
+
+Method: Windows 11 Pro 26H2 ARM64 VM (build 26300; 4 virtual cores,
+8 GB; UTM on an Apple M5, 24 GB, macOS 27.2.1; no GPU driver; Defender
+on). Release build of main `11264d8` for aarch64-pc-windows-gnullvm.
+`scripts/bench/workloads.py --quick --runs 3` as an interactive
+scheduled task, `TEXT3_RENDERER=wgpu` and `=glow` alternating, 3 rounds
+each (9 runs per renderer, medians). wgpu drew with "wgpu Dx12 Microsoft
+Basic Render Driver (Cpu)" (WARP); glow loaded `opengl32.dll`,
+`OpenGLOn12.dll`, `d3d12.dll` and `d3d10warp.dll`, i.e. OpenGL mapped
+onto Direct3D 12 on the same WARP software adapter. The Mac's 1-minute
+load average was 3–11 during the rounds (other builds on the host).
+Raw data: bench/results/2026-12-03-renderers-windows-vm.json.
+
+| Workload | wgpu (WARP) | glow (GLOn12 on WARP) |
+|---|---|---|
+| open-10mb shown | 53.6 ms | 44.5 ms |
+| open-100mb shown | 270 ms | 232 ms |
+| open-100mb peak memory | 187 MiB | 199 MiB |
+| log-200mb indexed / filter | 191 / 268 ms | 174 / 261 ms |
+| find-50mb find bar / find | 56 / 31 ms | 146 / 54 ms |
+| type-50mb `ui` p95 | 8.3 ms | 8.9 ms |
+| type-50mb frame p50 / p95 | 7.7 / 9.5 ms | 19.4 / 39.8 ms |
+| type-50mb peak memory | 170 MiB | 283 MiB |
+| scroll-50mb frame p50 / p95 | 6.5 / 8.4 ms | 19.5 / 39.0 ms |
+| pagedown-10mb frame p50 / p95 | 6.8 / 9.0 ms | 19.8 / 36.9 ms |
+| pagedown-10mb peak memory | 93 MiB | 106 MiB |
+
+Reading: Text³'s own work per frame (`ui` p95) is within 2 ms with both;
+painting through GLOn12 costs 11.7–13.0 ms more per frame at the
+median (p95 about four times wgpu's), and frames that wait on a search
+or the find bar show it. Peak memory is higher with glow, most of all while typing into
+50 MB (+113 MiB). This is the mapping layer on a software adapter, not
+OpenGL on a PC's graphics driver, so it says nothing about a PC with a
+GPU (#327). Before 2026-12-02 every Text³ result in this VM was wgpu on
+WARP; to compare with them, run with `TEXT3_RENDERER=wgpu` (workloads.py
+does on Windows unless the variable is set).
 
 ## Earlier informal observations
 Single runs, not baselines:

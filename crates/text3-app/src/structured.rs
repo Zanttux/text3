@@ -2248,7 +2248,7 @@ mod tests {
 
     #[test]
     fn accessibility_strings_exist_in_every_locale() {
-        for (tag, _) in text3_i18n::RESOURCES {
+        for tag in text3_i18n::tags() {
             let l = localizer(tag);
             for id in A11Y_IDS {
                 let text = format(
