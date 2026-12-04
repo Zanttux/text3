@@ -39,6 +39,7 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 mod drawables;
+pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 mod thread_cpu;
@@ -980,6 +981,23 @@ mod launch_services {
             )))
         }
     }
+}
+
+/// Whether the menu command being handled now was chosen with its
+/// keyboard shortcut rather than clicked (macOS: the event AppKit is
+/// handling is a key press). False elsewhere and outside AppKit.
+pub fn menu_chosen_by_key() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        let Some(mtm) = objc2::MainThreadMarker::new() else {
+            return false;
+        };
+        objc2_app_kit::NSApplication::sharedApplication(mtm)
+            .currentEvent()
+            .is_some_and(|e| e.r#type() == objc2_app_kit::NSEventType::KeyDown)
+    }
+    #[cfg(not(target_os = "macos"))]
+    false
 }
 
 #[cfg(target_os = "macos")]

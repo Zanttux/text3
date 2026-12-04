@@ -827,3 +827,13 @@ theme-error-size = { $file } depășește { $max } KB
 theme-error-encoding = { $file } nu este text UTF-8
 theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
+
+file-print = Tipărește…
+print-line-numbers = Numere de linie
+print-syntax-colors = Culori de sintaxă
+print-header-footer = Antet și subsol
+print-page-of = Pagina { $page } din { $pages }
+print-preparing = Se pregătește { $name } pentru tipărire…
+print-failed = { $name } nu a fost tipărit. Textul tău nu s-a schimbat.
+goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
+macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.

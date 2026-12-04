@@ -532,6 +532,41 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## Typing with the syntax tree built (2026-12-04, #600)
+`type-4mb-rs` types into its 4 MB generated .rs file about a second after
+opening it, and each keystroke cancels the first full parse, so its runs
+have no syntax tree. `type-4mb-rs-highlighted` (report only, no budget;
+docs/TESTING.md) opens the same file, waits until highlighting has
+finished (`TEXT3_BENCH_HIGHLIGHTED=1`), then types the same 100
+characters (`--quick`). CI run of PR #601 (commit 7f6d5c6 on main
+0928ce1), 3 runs each, medians (peak memory: the three runs):
+
+| Runner | Peak memory, type-4mb-rs | Peak memory, highlighted | `highlighted_ms` | `ui` p95, plain → highlighted | frame p95, plain → highlighted |
+|---|---|---|---|---|---|
+| ubuntu-latest | 165, 170, 170 MiB | 307, 305, 307 MiB | 1324 ms | 1.1 → 1.8 ms | 8.3 → 9.0 ms |
+| windows-latest (working set) | 207, 208, 208 MiB | 289, 292, 293 MiB | 2163 ms | 3.8 → 3.8 ms | 168 → 167 ms |
+| windows-11-arm (working set) | 222, 219, 223 MiB | 298, 300, 297 MiB | 1720 ms | 2.0 → 4.0 ms | 151 → 166 ms |
+| macos-latest | 309, 413, 229 MiB | 444, 454, 548 MiB | 1348 ms | 10.2 → 3.7 ms | 18.8 → 6.2 ms |
+
+With the tree, peak memory is about 140 MiB higher on Linux (above
+`type-4mb-rs`'s 260 MiB Linux limit), 80-85 MiB on Windows and
+100-250 MiB on the macOS runners, whose spread between runs is large.
+Typing stays well inside a frame: each keystroke now updates the tree
+incrementally instead of restarting a parse. Word completion's list was
+open in 55 of 100 frames in both workloads, and all 100 characters were
+inserted.
+
+CI cost: the variant's three runs take about 6.6 s on ubuntu (2.2 s
+each; `type-4mb-rs` 1.0 s), 5.8 s on macOS, 53 s on windows-latest and
+54 s on windows-11-arm (17-18 s each: 100 frames at about 170 ms on the
+software adapter plus the 1.3-2.2 s wait). The workloads step went from
+33 to 36 s (ubuntu), 55 to 57 s (macOS) and 235 to 295 s
+(windows-latest) against main's run at 0928ce1; windows-11-arm's step
+(106 → 286 s) ran on a slower runner (`type-4mb-rs` frame p95 63 ms on
+main, 151 ms here), so its own difference is about the 54 s above.
+Whether the highlighted state needs a limit, and what Rust syntax tree
+memory work it implies, is left to the issue's follow-up decision.
+
 ## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
 After a jump to the end of a large Markdown file, frames were slow
 because of spell check's Markdown pass, not the caret follow, the wrap
@@ -793,6 +828,88 @@ kept).
 p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
+
+## Memory of a large highlighted file (2026-12-04, #570)
+Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
+headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`
+(`TEXT3_MEM_EXT=md|txt|rs`, `TEXT3_MEM_TABS`, `TEXT3_MEM_OFF=wrap,counts,
+spell,suggest,minimap`; heap = bytes malloc'd and in use from
+`/usr/bin/heap`, which unlike RSS and the physical footprint does not
+move with memory pressure or freed pages the allocator keeps). Release,
+Apple M5, main = 7c8644f, two runs each (identical heap numbers).
+
+Feature switches at 2 MiB .md (RSS): all on 388; wrap off 384; spell
+check off 369 (NSSpellChecker's ICU data); counts, suggestions, minimap
+± 1. The same text as .txt: 43 MiB RSS, 8.4 MiB heap. So almost all of
+it is Markdown highlighting. Heap profile (`MallocStackLogging=lite`,
+`malloc_history -allBySize`, profiling build), 2 MiB .md, idle:
+
+| What | MiB | Allocations |
+|---|---|---|
+| Tree-sitter tree of the Markdown block grammar (kept for incremental edits) | 198 | 1 962 000 |
+| Trees of ~65 000 injected layers (inline per paragraph, fenced code) | 114 | 1 231 000 |
+| Layer bookkeeping (range lists, `Box<Layer>`, injection lists) | 25 | 130 000 |
+| Spans (worker 12, UI 7.4) | 19 | 46 |
+| Rope, wrap rows, egui and the harness | < 10 | |
+
+The real app adds the window, wgpu and Metal (about 100 MiB at idle,
+"Start-up and memory" above) but the same syntax worker, so a 2 MiB
+Markdown file should cost it about the same 330 MiB on top; not measured
+in a GUI session here.
+
+Fixed (cheap and safe): the worker keeps analyses of tabs neither shown
+(active tab, split panes) nor analysed last only up to 1 MiB of text in
+all (`KEEP_OTHERS_BYTES`; it kept the last four whatever their size); a
+from-scratch analysis is not cancelled by newer requests for its own
+tab, so typing in a tab whose analysis was dropped gets colours after
+one fresh parse (about 1 s at 2 MiB of Markdown) and incrementally from
+then on (the first version restarted the parse with every key: no
+colours until typing stopped); after from-scratch analyses only, layer
+lists, spans and folds lose their spare capacity (nothing extra per
+edit); `CharSpan` with `u32` offsets (12 bytes, was 24).
+
+Main = 776d473 with this bench file, branch = it merged, release,
+Apple M5, both builds side by side and run in turns. Heap (identical in
+every run) and RSS (two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md, one tab | 335.7 → 318.6 | 386.9–387.6 → 380.9–382.7 |
+| 2 MiB .md, three tabs | 1003.3 → 342.6 | 1049.9–1052.6 → 710.6–710.7 |
+| 2 MiB .rs | 111.3 → 104.4 | 143.3–145.2 → 137.4–139.1 |
+| 256 KiB .md (first version, 7c8644f) | 45.1 → 42.8 | 85.8 → 83.3–83.4 |
+| 2 MiB .txt (first version) | 8.4 → 8.4 | 42.8–43.4 → 42.8–42.9 |
+| 2 MiB .md after typing 20 characters (`outline_memory`, panel closed) | 324.9 → 322.5 | 707.3–711.0 → 698.6–700.2 |
+
+RSS after the three-tab run and after typing stays high: the freed trees'
+pages stay with the allocator until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, time
+from submitting a one-character edit to its result, median of 30 edits
+per run; ten runs each, main and branch in turns, load average 4 to 16
+from other agents' builds; median of the runs, ms): Rust 1 MiB 12.29 →
+11.54, JSON 512 KiB 3.04 → 3.04, Markdown 512 KiB 15.34 → 14.98,
+Markdown 2 MiB 71.38 → 70.89; fastest run 14.27 → 14.26 and 68.89 →
+68.60 for the two Markdown sizes. The first version of this change also
+dropped spare capacity on every edit and was 2 to 6 % slower on
+Markdown; that is gone.
+
+Left, filed with these numbers: the block tree (#575), the inline
+layers' trees (#576), the full re-analysis after each typing pause, 1 s
+of CPU at 2 MiB of Markdown, and the pages it leaves behind (#577).
+
+Typing right after opening (CI `type-4mb-rs` on ubuntu-latest, budget
+260 MiB peak RSS; main 157–177): with every from-scratch analysis left
+uninterrupted by keystrokes, the 4 MB file's first parse finished while
+typing went on (on main typing keeps interrupting it, so the run ends
+without a syntax tree): 276.3 MiB. Freeing the incremental trees before
+settling (from 1 MiB of text, `SETTLE_FREES_FROM`, part of #577) left it
+at 275.6–277.3. Now only an analysis the worker itself let go of (budget
+or settling) runs on through same-tab requests; a first analysis is
+interrupted as on main (CI numbers in #578). On the Ubuntu VM (aarch64, 7 runs, VM
+shared with other agents' builds, load 11–14 on 4 cores) the peak
+depends on timing: main median 223.2 MiB (max 227.5), the first version
+193.2 (225.1), with the settle change 176.2 (210.1, 11 runs).
 
 ## Windows VM: opening 100 MB, where the time goes (2026-12-04, #312)
 Opening a 100 MB file from the command line, as the editor comparison

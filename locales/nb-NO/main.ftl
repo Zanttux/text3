@@ -801,3 +801,13 @@ theme-error-size = { $file } er større enn { $max } KB
 theme-error-encoding = { $file } er ikke UTF-8-tekst
 theme-error-read = { $file } kunne ikke leses: { $reason }
 theme-error-too-many = { $file } ble ikke lest: bare de første { $max } temafilene leses
+
+file-print = Skriv ut…
+print-line-numbers = Linjenumre
+print-syntax-colors = Syntaksfarger
+print-header-footer = Topptekst og bunntekst
+print-page-of = Side { $page } av { $pages }
+print-preparing = Forbereder { $name } for utskrift…
+print-failed = { $name } ble ikke skrevet ut. Teksten din er uendret.
+goto-anything-moved = Denne snarveien skriver nå ut. Gå til hva som helst er { $shortcut }.
+macos-local-network-usage = Lar utskriftsdialogen finne skrivere på det lokale nettverket ditt. Text³ bruker dette til ingenting annet.

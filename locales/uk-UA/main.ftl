@@ -855,3 +855,13 @@ theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8
 theme-error-read = Не вдалося прочитати { $file }: { $reason }
 theme-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів тем
+
+file-print = Друк…
+print-line-numbers = Номери рядків
+print-syntax-colors = Кольори синтаксису
+print-header-footer = Колонтитули
+print-page-of = Сторінка { $page } з { $pages }
+print-preparing = Підготовка { $name } до друку…
+print-failed = { $name } не надруковано. Ваш текст не змінено.
+goto-anything-moved = Це сполучення клавіш тепер друкує. «Перейти до будь-чого» — { $shortcut }.
+macos-local-network-usage = Дає змогу вікну друку знаходити принтери у вашій локальній мережі. Text³ більше ні для чого цього не використовує.

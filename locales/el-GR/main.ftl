@@ -801,3 +801,13 @@ theme-error-size = το { $file } είναι μεγαλύτερο από { $max 
 theme-error-encoding = Το { $file } δεν είναι κείμενο UTF-8
 theme-error-read = Δεν ήταν δυνατή η ανάγνωση του { $file }: { $reason }
 theme-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία θεμάτων
+
+file-print = Εκτύπωση…
+print-line-numbers = Αριθμοί γραμμών
+print-syntax-colors = Χρώματα σύνταξης
+print-header-footer = Κεφαλίδα και υποσέλιδο
+print-page-of = Σελίδα { $page } από { $pages }
+print-preparing = Προετοιμασία του { $name } για εκτύπωση…
+print-failed = Το { $name } δεν εκτυπώθηκε. Το κείμενό σας δεν άλλαξε.
+goto-anything-moved = Αυτή η συντόμευση πλέον εκτυπώνει. Η Μετάβαση οπουδήποτε είναι { $shortcut }.
+macos-local-network-usage = Επιτρέπει στο παράθυρο εκτύπωσης να βρίσκει εκτυπωτές στο τοπικό σας δίκτυο. Το Text³ δεν το χρησιμοποιεί για τίποτε άλλο.
