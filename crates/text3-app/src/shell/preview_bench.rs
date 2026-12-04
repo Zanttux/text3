@@ -238,9 +238,11 @@ fn report(name: &str, mut v: Vec<f64>) {
 }
 
 /// Per-frame times (ui + tessellation) of a Markdown tab in Split at
-/// 64 KiB, 256 KiB, 1 MiB and 2 MiB: pointer moves over the preview, wheel scrolls
-/// in it and typing in the source (run with `--release --ignored
-/// --nocapture`).
+/// 64 KiB, 256 KiB, 1 MiB and 2 MiB: opening until the preview is shown,
+/// a jump to the last heading right after it, pointer moves over the
+/// preview, wheel scrolls in it, resizing a third of the way down and at
+/// the end, jumps after a width change and typing in the source (run
+/// with `--release --ignored --nocapture`).
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
 fn preview_frame_times() {
@@ -364,6 +366,12 @@ fn preview_frame_times() {
         // frame that shows the new text (#435), and that frame's cost.
         // The frames in between carry a pointer move over the source, so
         // frame pacing does not hold them (it would add up to 8.3 ms).
+        // First the preview catches up with the typing above, so the first
+        // keystroke does not wait for the worker's last parse.
+        while !h.preview_current() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            h.pointer_over_source(0);
+        }
         h.settle();
         let mut until = Vec::new();
         let mut shown = Vec::new();
