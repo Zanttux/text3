@@ -68,9 +68,11 @@ pub struct Preload {
 
 impl Preload {
     /// Start loading `paths` in order. Without a thread they are loaded
-    /// when added.
-    pub fn start(paths: Vec<PathBuf>) -> Self {
-        let job = if paths.is_empty() {
+    /// when added. The store build loads them there too: its access to
+    /// remembered files comes back (`bookmarks::restore`) only after
+    /// this, before they are added.
+    pub fn start(paths: Vec<PathBuf>, store_build: bool) -> Self {
+        let job = if !Self::on_thread(&paths, store_build) {
             None
         } else {
             let todo = paths.clone();
@@ -80,6 +82,11 @@ impl Preload {
                 .ok()
         };
         Self { paths, job }
+    }
+
+    /// Whether `paths` load on a thread of their own.
+    fn on_thread(paths: &[PathBuf], store_build: bool) -> bool {
+        !paths.is_empty() && !store_build
     }
 }
 
@@ -796,45 +803,151 @@ mod tests {
         assert_eq!(ws.session(Some(&split)).layout, None);
     }
 
-    /// Files loaded on their own thread at start-up (#312) end up as
-    /// `startup` opening them in turn would leave them: the same tabs in
-    /// the same order, the last one active, a file named twice opened
-    /// once, and the same errors.
+    /// Tabs as the user sees them: file, text, encoding, fingerprint and
+    /// line ending, and which one is active.
+    #[allow(clippy::type_complexity)]
+    fn opened_view(
+        ws: &Workspace,
+    ) -> (
+        Vec<(
+            Option<PathBuf>,
+            String,
+            text3_io::TextEncoding,
+            Option<text3_io::Fingerprint>,
+            text3_core::LineEnding,
+        )>,
+        usize,
+    ) {
+        let tabs = ws
+            .tabs()
+            .iter()
+            .map(|t| {
+                let ed = &t.editor;
+                (
+                    ed.file().map(|f| f.path.clone()),
+                    ed.document().text(),
+                    ed.encoding(),
+                    ed.file().map(|f| f.fingerprint().clone()),
+                    ed.line_ending(),
+                )
+            })
+            .collect();
+        (tabs, ws.active_index())
+    }
+
+    fn error_names(e: &[(PathBuf, LoadError)]) -> Vec<(PathBuf, String)> {
+        e.iter().map(|(p, e)| (p.clone(), e.to_string())).collect()
+    }
+
+    /// Files loaded on their own thread at start-up (#312), or on the UI
+    /// thread when there is none (the store build), end up as `startup`
+    /// opening them in turn would leave them: the same tabs in the same
+    /// order, the last one active, a file named twice opened once, and
+    /// the same errors.
     #[test]
     fn preloaded_files_open_like_files_opened_at_startup() {
         let dir = tempfile::tempdir().unwrap();
         let a = dir.path().join("a.txt");
         let b = dir.path().join("b.txt");
-        fs::write(&a, "alpha\r\n").unwrap();
-        fs::write(&b, "beta").unwrap();
+        fs::write(&a, "alpha\r\nbeta\r\n").unwrap();
+        fs::write(&b, b"\xEF\xBB\xBFbeta\n").unwrap();
         let missing = dir.path().join("missing.txt");
         let bad = dir.path().join("bad.txt");
         fs::write(&bad, b"\xEF\xBB\xBFok \xFF").unwrap();
         let paths = vec![a.clone(), missing, b.clone(), bad, a.clone()];
-        let view = |ws: &Workspace| {
-            let tabs: Vec<_> = (0..ws.len())
-                .map(|i| {
-                    let ed = &ws.tabs()[i].editor;
-                    (ed.file().map(|f| f.path.clone()), ed.document().text())
-                })
-                .collect();
-            (tabs, ws.active_index())
-        };
         let (want, want_errors, _) = Workspace::startup(None, Vec::new(), &paths);
-        let (mut ws, errors, _) = Workspace::startup(None, Vec::new(), &[]);
-        assert!(errors.is_empty());
-        let got_errors = ws.open_preloaded(Preload::start(paths.clone()));
-        assert_eq!(view(&ws), view(&want));
-        assert_eq!(view(&ws).1, 0, "the file named last (a) is active");
-        let names = |e: &[(PathBuf, LoadError)]| -> Vec<_> {
-            e.iter().map(|(p, e)| (p.clone(), e.to_string())).collect()
-        };
-        assert_eq!(names(&got_errors), names(&want_errors));
-        assert_eq!(got_errors.len(), 2);
+        for store_build in [false, true] {
+            let preload = Preload::start(paths.clone(), store_build);
+            assert_eq!(preload.job.is_some(), !store_build);
+            let (mut ws, errors, _) = Workspace::startup(None, Vec::new(), &[]);
+            assert!(errors.is_empty());
+            let got_errors = ws.open_preloaded(preload);
+            assert_eq!(opened_view(&ws), opened_view(&want), "store {store_build}");
+            assert_eq!(ws.active_index(), 0, "the file named last (a) is active");
+            assert_eq!(error_names(&got_errors), error_names(&want_errors));
+            assert_eq!(got_errors.len(), 2);
+        }
         // Nothing named: nothing loaded, the untitled tab stays.
         let (mut empty, _, _) = Workspace::startup(None, Vec::new(), &[]);
-        assert!(empty.open_preloaded(Preload::start(Vec::new())).is_empty());
+        assert!(
+            empty
+                .open_preloaded(Preload::start(Vec::new(), false))
+                .is_empty()
+        );
         assert_eq!(empty.len(), 1);
+    }
+
+    /// Only a normal build with files named loads them on a thread; the
+    /// store build waits for its file access to come back (bookmarks).
+    #[test]
+    fn preload_thread_only_outside_the_store_build_and_with_files() {
+        let some = vec![PathBuf::from("a.txt")];
+        assert!(Preload::on_thread(&some, false));
+        assert!(!Preload::on_thread(&some, true));
+        assert!(!Preload::on_thread(&[], false));
+        assert!(!Preload::on_thread(&[], true));
+        assert!(Preload::start(Vec::new(), false).job.is_none());
+    }
+
+    /// A file with unsaved text in a recovery snapshot, also named on the
+    /// command line: one tab, the snapshot's text, active, as without the
+    /// preload.
+    #[test]
+    fn preloaded_file_with_a_recovered_tab_keeps_the_unsaved_text() {
+        use text3_io::recovery::Snapshot;
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.txt");
+        fs::write(&a, "on disk\r\n").unwrap();
+        let base = Editor::open(&a)
+            .unwrap()
+            .file()
+            .unwrap()
+            .fingerprint()
+            .clone();
+        let store_dir = dir.path().join("r");
+        let snapshots = |store: &RecoveryStore| -> Vec<Entry> {
+            store
+                .list()
+                .unwrap()
+                .into_iter()
+                .filter_map(Result::ok)
+                .collect()
+        };
+        let write = |store: &RecoveryStore| {
+            let s = Snapshot {
+                path: Some(a.clone()),
+                encoding: text3_io::TextEncoding::Utf8,
+                text: "unsaved\r\nedit\r\n".into(),
+                base: Some(base.clone()),
+            };
+            store.write("one", &s).unwrap();
+        };
+        let store = RecoveryStore::open(&store_dir).unwrap();
+        write(&store);
+        let (want, _, restored) = Workspace::startup(
+            Some(store.clone()),
+            snapshots(&store),
+            std::slice::from_ref(&a),
+        );
+        assert_eq!(restored, 1);
+        let want_view = opened_view(&want);
+        drop(want);
+        for store_build in [false, true] {
+            let store = RecoveryStore::open(&store_dir).unwrap();
+            for e in snapshots(&store) {
+                let _ = store.remove_if_unchanged(&e);
+            }
+            write(&store);
+            let preload = Preload::start(vec![a.clone()], store_build);
+            let (mut ws, _, restored) =
+                Workspace::startup(Some(store.clone()), snapshots(&store), &[]);
+            assert_eq!(restored, 1);
+            assert!(ws.open_preloaded(preload).is_empty());
+            assert_eq!(ws.len(), 1);
+            assert_eq!(ws.tabs()[0].editor.document().text(), "unsaved\r\nedit\r\n");
+            assert!(ws.tabs()[0].editor.document().is_dirty());
+            assert_eq!(opened_view(&ws), want_view, "store {store_build}");
+        }
     }
 
     #[test]

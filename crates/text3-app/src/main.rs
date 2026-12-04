@@ -76,8 +76,9 @@ fn main() -> eframe::Result {
     }
     // The files load on a thread of their own while settings, recovery,
     // the window and its renderer are made; the app takes them when it is
-    // built (#312).
-    let preload = Preload::start(paths.clone());
+    // built (#312). Not in the store build: its file access comes back
+    // with the bookmarks below, so they load when the app is built.
+    let preload = Preload::start(paths.clone(), text3_app::STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
