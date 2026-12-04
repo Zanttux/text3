@@ -111,6 +111,8 @@ pub struct Document {
     /// [`LOG_BYTES`].
     log: std::collections::VecDeque<(Revision, Vec<Transaction>)>,
     log_bytes: usize,
+    /// No edits, undo or redo while set ([`Document::set_read_only`]).
+    read_only: bool,
 }
 
 /// At most this many recent edits are kept for [`Document::map_since`].
@@ -136,6 +138,7 @@ impl Document {
             saved: None,
             log: std::collections::VecDeque::new(),
             log_bytes: 0,
+            read_only: false,
         }
     }
 
@@ -191,10 +194,24 @@ impl Document {
         !self.redo.is_empty()
     }
 
+    /// Take no edits, undo or redo until set back (Text³ is quitting and
+    /// has kept this text for the next start, #604): [`Self::apply`]
+    /// fails with [`EditError::ReadOnly`], undo and redo do nothing.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Apply `tx` as one undoable step. Empty transactions are ignored.
     pub fn apply(&mut self, tx: &Transaction) -> Result<(), EditError> {
         if tx.is_empty() {
             return Ok(());
+        }
+        if self.read_only {
+            return Err(EditError::ReadOnly);
         }
         let inverse = tx.apply(&mut self.rope)?;
         let id = self.next_id;
@@ -244,6 +261,9 @@ impl Document {
     }
 
     fn step(&mut self, redo: bool) -> Option<Vec<usize>> {
+        if self.read_only {
+            return None;
+        }
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
@@ -595,6 +615,23 @@ mod tests {
         assert_eq!(doc.text(), "a\r\n🙂xé\r\n");
         doc.undo();
         assert_eq!(doc.text(), "a\r\n🙂é\r\n");
+    }
+
+    #[test]
+    fn read_only_takes_no_edit_undo_or_redo() {
+        let mut d = Document::new();
+        let mut tx = Transaction::new();
+        tx.push(Change::insert(0, "ab"));
+        d.apply(&tx).unwrap();
+        let rev = d.revision();
+        d.set_read_only(true);
+        assert_eq!(d.apply(&tx), Err(EditError::ReadOnly));
+        assert!(!d.undo());
+        assert_eq!(d.undo_carets(), None);
+        assert_eq!((d.text().as_str(), d.revision()), ("ab", rev));
+        d.set_read_only(false);
+        assert!(d.undo());
+        assert_eq!(d.text(), "");
     }
 
     #[test]
