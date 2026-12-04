@@ -34,6 +34,8 @@ type Shown = (TabId, Range<usize>, Revision, Vec<Range<usize>>);
 const MD_STEP: usize = 512;
 /// Time per frame for reading the starts of the lines above the view.
 const MD_BUDGET: Duration = Duration::from_millis(2);
+/// Time Next Spelling Error searches at most.
+const NEXT_LIMIT: Duration = Duration::from_millis(300);
 
 /// `at[k]`: the Markdown state at the start of line `k * MD_STEP`, at
 /// revision `rev`.
@@ -99,6 +101,13 @@ pub(super) struct SpellState {
     /// `budget` or `MD_BUDGET` (tests).
     #[cfg(test)]
     md_budget: Option<Duration>,
+    /// Time for Next Spelling Error instead of `budget` or `NEXT_LIMIT`
+    /// (tests).
+    #[cfg(test)]
+    next_budget: Option<Duration>,
+    /// Lines and blocks Next Spelling Error has read (tests).
+    #[cfg(test)]
+    next_units_read: usize,
 }
 
 /// Misspelled ranges (in chars) per line of tab `id` at revision `rev`,
@@ -508,7 +517,7 @@ impl Shell {
         {
             self.spell.md_lines_read += lines.end.saturating_sub(k * MD_STEP);
         }
-        let skips = spell::markdown_skips_in(rope, lines.clone(), state);
+        let skips = spell::markdown_skips_in(rope, lines.clone(), state, LONG_LINE);
         if remember {
             states.last.retain(|(l, _)| *l != lines);
             states.last.push((lines, skips.clone()));
@@ -554,6 +563,7 @@ impl Shell {
         let n_lines = self.ws.tabs()[i].editor.document().rope().len_lines();
         let from = lines.start.saturating_sub(MARGIN);
         let to = (lines.end + MARGIN).min(n_lines);
+        let markdown = Self::is_markdown(&self.ws.tabs()[i].editor);
         let mut skips = None;
         for l in from..to {
             #[cfg(test)]
@@ -561,19 +571,30 @@ impl Shell {
                 self.spell.words_scanned += 1;
             }
             let rope = self.ws.tabs()[i].editor.document().rope();
-            let texts: Vec<(usize, String)> = line_units(rope, l, long)
+            let texts: Vec<(usize, String, bool)> = line_units(rope, l, long)
                 .into_iter()
                 .filter_map(|u| match u {
-                    Unit::Line(start, text) => Some((start, text)),
+                    Unit::Line(start, text) => Some((start, text, false)),
                     Unit::Block {
                         k,
                         line_start,
                         content_end,
-                    } => block_text(rope, k, line_start, content_end),
+                    } => block_text(rope, k, line_start, content_end)
+                        .map(|(start, text)| (start, text, true)),
                 })
                 .collect();
-            for (start, text) in texts {
+            for (start, text, block) in texts {
+                // A long line's inline Markdown parts, a block at a time
+                // (#502).
+                let inline = if markdown && block {
+                    spell::inline_skips(&text)
+                } else {
+                    Vec::new()
+                };
                 for r in spell::words(&text) {
+                    if spell::skipped(&inline, &r) {
+                        continue;
+                    }
                     let abs = start + r.start..start + r.end;
                     if skips.is_none() {
                         // Not known yet (a view far down a long Markdown
@@ -731,11 +752,18 @@ impl Shell {
                     self.spell.lines_read += 1;
                 }
                 let chars: Vec<char> = text.chars().collect();
+                // A long line's inline Markdown parts, a block at a time
+                // (#502).
+                let inline = if markdown && key.is_some() {
+                    spell::inline_skips(&text)
+                } else {
+                    Vec::new()
+                };
                 let mut found = Vec::new();
                 let mut complete = true;
                 for r in spell::words(&text) {
                     let abs = start + r.start..start + r.end;
-                    if spell::skipped(&skips, &abs) {
+                    if spell::skipped(&skips, &abs) || spell::skipped(&inline, &r) {
                         continue;
                     }
                     // The word being typed is not underlined (below), so it
@@ -901,100 +929,168 @@ impl Shell {
     }
 
     /// Move to the next (or previous) misspelled word, wrapping around, and
-    /// read it out with its suggestions.
+    /// read it out with its suggestions. Searches for at most
+    /// [`NEXT_LIMIT`]; a line longer than [`LONG_LINE`] is read in blocks,
+    /// from the caret's on its first visit, with the time checked before
+    /// each (#502: a 100 MB line was copied and split whole first).
     pub(super) fn next_spelling_error(&mut self, ctx: &egui::Context, forward: bool) {
         let id = self.ws.active().id;
         if !self.spell_ready(ctx, true) {
             self.toggle_spelling_message();
             return;
         }
-        let (caret, n_lines) = {
+        let (caret, n_lines, markdown) = {
             let ed = self.editor();
             (
                 ed.selections().primary().range(),
                 ed.document().rope().len_lines(),
+                Self::is_markdown(ed),
             )
         };
         // The non-prose parts of the lines searched, a block at a time.
-        let mut block: Option<(usize, Vec<Range<usize>>)> = None;
+        let mut md_block: Option<(usize, Vec<Range<usize>>)> = None;
         let caret_line = self.editor().document().rope().char_to_line(caret.start);
-        let deadline = Instant::now() + Duration::from_millis(300);
+        #[cfg(not(test))]
+        let limit = NEXT_LIMIT;
+        // Tests: wall-clock time runs out under load (#503).
+        #[cfg(test)]
+        let limit = self
+            .spell
+            .next_budget
+            .or(self.spell.budget)
+            .unwrap_or(NEXT_LIMIT);
+        let deadline = Instant::now() + limit;
         // Lines in search order, starting with the caret's line.
-        let order: Vec<usize> = if forward {
-            (caret_line..n_lines).chain(0..=caret_line).collect()
+        let order: Box<dyn Iterator<Item = usize>> = if forward {
+            Box::new((caret_line..n_lines).chain(0..=caret_line))
         } else {
-            (0..=caret_line)
-                .rev()
-                .chain((caret_line..n_lines).rev())
-                .collect()
+            Box::new((0..=caret_line).rev().chain((caret_line..n_lines).rev()))
         };
-        for (k, l) in order.into_iter().enumerate() {
-            if Instant::now() > deadline {
-                break;
-            }
-            let (start, text) = {
+        for (k, l) in order.enumerate() {
+            // On the caret's own line (first visit) only words after
+            // (before) the selection; the wrapped second visit takes all.
+            let first_visit = k == 0;
+            let (line_start, content_end) = {
                 let rope = self.editor().document().rope();
-                let text: String = rope
-                    .line(l)
-                    .chars()
-                    .filter(|c| *c != '\n' && *c != '\r')
-                    .collect();
-                (rope.line_to_char(l), text)
+                let line_start = rope.line_to_char(l);
+                let content_end = (rope.line(l).len_chars() > LONG_LINE)
+                    .then(|| text3_core::selection::line_content_end(rope, l))
+                    .filter(|&end| end - line_start > LONG_LINE);
+                (line_start, content_end)
             };
-            let chars: Vec<char> = text.chars().collect();
-            let mut words: Vec<Range<usize>> = spell::words(&text);
-            if !forward {
-                words.reverse();
-            }
-            for r in words {
-                let abs = start + r.start..start + r.end;
-                // On the caret's own line (first visit) only words after
-                // (before) the selection; the wrapped second visit takes all.
-                let first_visit = k == 0;
-                if first_visit
-                    && ((forward && abs.start < caret.end) || (!forward && abs.end > caret.start))
-                {
-                    continue;
-                }
-                let b = l / MD_STEP;
-                if block.as_ref().is_none_or(|(at, _)| *at != b) {
-                    let skips = self.md_skips(id, b * MD_STEP..(b + 1) * MD_STEP, None, false);
-                    block = Some((b, skips.unwrap_or_default()));
-                }
-                if block
-                    .as_ref()
-                    .is_some_and(|(_, skips)| spell::skipped(skips, &abs))
-                {
-                    continue;
-                }
-                let word: String = chars[r].iter().collect();
-                if self.spell_ok(id, &word, None) == Some(false) {
-                    self.editor_mut().select(abs.clone());
-                    self.active_view(id).reveal();
-                    let mut sugg = self
-                        .spell
-                        .engine
-                        .as_mut()
-                        .map(|(_, e)| e.suggest(&word))
-                        .unwrap_or_default();
-                    sugg.truncate(3);
-                    let msg = if sugg.is_empty() {
-                        self.t("spell-misspelled-no-suggestions", &[("word", word.into())])
-                    } else {
-                        self.t(
-                            "spell-misspelled",
-                            &[
-                                ("word", word.into()),
-                                ("suggestions", sugg.join(", ").into()),
-                            ],
-                        )
+            // The whole line (`None`), or the blocks of a long one; on the
+            // caret's line first, those from the caret's on (a word after
+            // the caret is in its block or, cut there, the one before).
+            let units: Box<dyn Iterator<Item = Option<usize>>> = match content_end {
+                None => Box::new(std::iter::once(None)),
+                Some(end) => {
+                    let n = (end - line_start).div_ceil(BLOCK);
+                    let block_of = |c: usize| (c.saturating_sub(line_start) / BLOCK).min(n);
+                    let (a, b) = match (first_visit, forward) {
+                        (true, true) => (block_of(caret.end).saturating_sub(1), n),
+                        (true, false) => (0, (block_of(caret.start) + 1).min(n)),
+                        _ => (0, n),
                     };
-                    self.status = Some((msg, false));
+                    if forward {
+                        Box::new((a..b).map(Some))
+                    } else {
+                        Box::new((a..b).rev().map(Some))
+                    }
+                }
+            };
+            for unit in units {
+                if Instant::now() > deadline {
+                    self.status = Some((self.t("spell-no-errors", &[]), false));
                     return;
+                }
+                let (start, text) = {
+                    let rope = self.editor().document().rope();
+                    match (unit, content_end) {
+                        (Some(b), Some(end)) => match block_text(rope, b, line_start, end) {
+                            Some(t) => t,
+                            None => continue,
+                        },
+                        _ => (
+                            line_start,
+                            rope.line(l)
+                                .chars()
+                                .filter(|c| *c != '\n' && *c != '\r')
+                                .collect(),
+                        ),
+                    }
+                };
+                #[cfg(test)]
+                {
+                    self.spell.next_units_read += 1;
+                }
+                // A long line's inline Markdown parts, a block at a time.
+                let inline = if markdown && unit.is_some() {
+                    spell::inline_skips(&text)
+                } else {
+                    Vec::new()
+                };
+                let chars: Vec<char> = text.chars().collect();
+                let mut words: Vec<Range<usize>> = spell::words(&text);
+                if !forward {
+                    words.reverse();
+                }
+                for r in words {
+                    let abs = start + r.start..start + r.end;
+                    if first_visit
+                        && ((forward && abs.start < caret.end)
+                            || (!forward && abs.end > caret.start))
+                    {
+                        continue;
+                    }
+                    if spell::skipped(&inline, &r) {
+                        continue;
+                    }
+                    let b = l / MD_STEP;
+                    if md_block.as_ref().is_none_or(|(at, _)| *at != b) {
+                        let skips = self.md_skips(id, b * MD_STEP..(b + 1) * MD_STEP, None, false);
+                        md_block = Some((b, skips.unwrap_or_default()));
+                    }
+                    if md_block
+                        .as_ref()
+                        .is_some_and(|(_, skips)| spell::skipped(skips, &abs))
+                    {
+                        continue;
+                    }
+                    let word: String = chars[r].iter().collect();
+                    if self.spell_ok(id, &word, None) == Some(false) {
+                        self.show_misspelling(id, abs, word);
+                        return;
+                    }
                 }
             }
         }
         self.status = Some((self.t("spell-no-errors", &[]), false));
+    }
+
+    /// Select the misspelled `word` at `range`, show it and read it out
+    /// with its suggestions.
+    fn show_misspelling(&mut self, id: TabId, range: Range<usize>, word: String) {
+        self.editor_mut().select(range);
+        self.active_view(id).reveal();
+        let mut sugg = self
+            .spell
+            .engine
+            .as_mut()
+            .map(|(_, e)| e.suggest(&word))
+            .unwrap_or_default();
+        sugg.truncate(3);
+        let msg = if sugg.is_empty() {
+            self.t("spell-misspelled-no-suggestions", &[("word", word.into())])
+        } else {
+            self.t(
+                "spell-misspelled",
+                &[
+                    ("word", word.into()),
+                    ("suggestions", sugg.join(", ").into()),
+                ],
+            )
+        };
+        self.status = Some((msg, false));
     }
 
     fn toggle_spelling_message(&mut self) {
@@ -2056,5 +2152,151 @@ mod tests {
                 || s.spell.failed.as_ref().is_some_and(|(l, _)| l == "zz_YY")
                 || s.spell.engine.is_some()
         );
+    }
+    /// `text` in a file called `name`, opened with an engine that knows
+    /// "this", "is" and "text", with no time limits.
+    fn file_shell(name: &str, text: &str) -> (Shell, egui::Context, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(name);
+        std::fs::write(&path, text).unwrap();
+        let (mut s, ctx) = unloaded();
+        s.open(&path);
+        s.set_spell_engine("en_US", Box::new(Words(vec!["this", "is", "text"])));
+        s.spell.budget = Some(Duration::from_secs(24 * 3600));
+        (s, ctx, dir)
+    }
+
+    /// The char range of the `n`th `w` in `text`.
+    fn nth(text: &str, w: &str, n: usize) -> Range<usize> {
+        let b = text.match_indices(w).nth(n).unwrap().0;
+        let a = text[..b].chars().count();
+        a..a + w.chars().count()
+    }
+
+    /// A Markdown line longer than `LONG_LINE` (#502): its inline code,
+    /// links and tags are skipped a block at a time, in the view and by
+    /// Next Spelling Error, both ways; its words in prose are not.
+    #[test]
+    fn a_long_markdown_line_skips_code_a_block_at_a_time() {
+        let mut long = "this is text ".repeat(300);
+        long.push_str("wrnog `cdoe` [lnik](adress hree) <spna> ");
+        long.push_str(&"this is text ".repeat(300));
+        long.push_str("misspeled `cdoe` ");
+        long.push_str(&"this is text ".repeat(300));
+        let text = format!("this is text\n{long}\nthis is text\n");
+        let (mut s, ctx, _dir) = file_shell("long.md", &text);
+        let id = s.ws.active().id;
+        // The line's inline parts are not in the line's skips.
+        let skips = s.md_skips(id, 0..3, None, false).unwrap();
+        assert!(skips.is_empty(), "{skips:?}");
+        let l1 = "this is text\n".len();
+        let (wrong, lnik, missp) = (
+            nth(&text, "wrnog", 0),
+            nth(&text, "lnik", 0),
+            nth(&text, "misspeled", 0),
+        );
+        let whole = l1..l1 + long.len();
+        let (bad, _) = settled(&mut s, &ctx, id, &[whole]);
+        assert_eq!(bad, vec![wrong.clone(), lnik.clone(), missp.clone()]);
+        // Next Spelling Error: forward from the start, then backward from
+        // the end, wrapping around.
+        let mut found = Vec::new();
+        for _ in 0..4 {
+            s.next_spelling_error(&ctx, true);
+            found.push(s.editor().selections().primary().range());
+        }
+        assert_eq!(
+            found,
+            [wrong.clone(), lnik.clone(), missp.clone(), wrong.clone()]
+        );
+        let end = text.chars().count();
+        s.editor_mut().select(end..end);
+        found.clear();
+        for _ in 0..4 {
+            s.next_spelling_error(&ctx, false);
+            found.push(s.editor().selections().primary().range());
+        }
+        assert_eq!(found, [missp.clone(), lnik, wrong, missp]);
+        // A .txt reads the same line's code as prose.
+        let (mut s, ctx, _dir) = file_shell("long.txt", &text);
+        let id = s.ws.active().id;
+        let (bad, _) = settled(&mut s, &ctx, id, &[l1..l1 + long.len()]);
+        assert!(bad.contains(&nth(&text, "cdoe", 1)), "{bad:?}");
+    }
+
+    /// Next Spelling Error on a long line reads the blocks from the
+    /// caret's on, not the whole line before it (#502).
+    #[test]
+    fn next_spelling_error_reads_a_long_line_from_the_caret() {
+        let mut long = "this is text ".repeat(20_000);
+        long.push_str("wrnog ");
+        long.push_str(&"this is text ".repeat(100));
+        long.push_str("lsat ");
+        let text = format!("this is text\n{long}\nthis is text\n");
+        let (mut s, ctx, _dir) = file_shell("long.txt", &text);
+        let (wrong, last) = (nth(&text, "wrnog", 0), nth(&text, "lsat", 0));
+        // From a few blocks before the first: those blocks only.
+        let at = wrong.start - 3 * BLOCK;
+        s.editor_mut().select(at..at);
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), wrong);
+        assert!(
+            s.spell.next_units_read <= 5,
+            "{} read",
+            s.spell.next_units_read
+        );
+        // Backward from the end: the last block or two.
+        let read = s.spell.next_units_read;
+        let end = text.chars().count();
+        s.editor_mut().select(end..end);
+        s.next_spelling_error(&ctx, false);
+        assert_eq!(s.editor().selections().primary().range(), last);
+        assert!(s.spell.next_units_read - read <= 4);
+        // Past the last: around through the other lines to the first.
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), wrong);
+        // Right after the first word: the next one, not the same.
+        s.next_spelling_error(&ctx, true);
+        assert_eq!(s.editor().selections().primary().range(), last);
+        s.next_spelling_error(&ctx, false);
+        assert_eq!(s.editor().selections().primary().range(), wrong);
+    }
+
+    /// Knows every word, slowly, and counts them.
+    struct SlowCounting(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+    impl Engine for SlowCounting {
+        fn check(&mut self, _w: &str) -> bool {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::thread::sleep(Duration::from_micros(200));
+            true
+        }
+        fn suggest(&mut self, _w: &str) -> Vec<String> {
+            Vec::new()
+        }
+    }
+
+    /// Next Spelling Error's time limit holds inside a long line (#502):
+    /// it was checked only between lines, after a whole line was split
+    /// and every word of it checked.
+    #[test]
+    fn next_spelling_error_stops_on_time_inside_a_long_line() {
+        // 60,000 different words of letters.
+        let word = |mut k: usize| {
+            let mut w = String::from("w");
+            while k > 0 {
+                w.push(char::from(b'a' + (k % 26) as u8));
+                k /= 26;
+            }
+            w
+        };
+        let long: String = (1..=60_000).map(|n| word(n) + " ").collect();
+        let (mut s, ctx, _dir) = file_shell("long.txt", &format!("x\n{long}\n"));
+        let checked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        s.set_spell_engine("en_US", Box::new(SlowCounting(checked.clone())));
+        s.spell.next_budget = Some(Duration::from_millis(20));
+        s.next_spelling_error(&ctx, true);
+        let n = checked.load(std::sync::atomic::Ordering::Relaxed);
+        assert!((1..5_000).contains(&n), "{n} words checked");
+        assert_eq!(s.status.as_ref().unwrap().0, s.t("spell-no-errors", &[]));
     }
 }

@@ -784,6 +784,57 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
+## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
+After #493 (blocks of long lines) and #519 (lines above the view), a
+Markdown file's spell check still copied a line longer than the view
+whole, twice, on every edit (the pass that finds code, links and tags),
+and Next Spelling Error copied and split a whole line before it looked
+at its 300 ms limit. Now the Markdown pass reads only the start of a
+line over 4096 chars and finds its code, links and tags in each 1024-char
+block it checks; Next Spelling Error reads such lines in the same blocks,
+from the caret's, and checks its limit before each block.
+
+`cargo test -p text3-app --release --bin text3 -- --ignored --nocapture
+--test-threads=1 --exact shell::frame_bench::long_markdown_line_frame_times
+shell::frame_bench::next_spelling_error_long_line_times`, Apple M5, the
+same benches built from main 643a2a5 and from this branch, 2 rounds
+alternating; load average 11–63 (other agents' builds), so the main
+column of round 1 was much slower and is left out. An engine that knows
+every word (`AllWords`, `AllBut`), so the numbers are Text³'s own work.
+Files: one Markdown line of made-up words, every 31st in inline code,
+a link or a tag, and a short last line. Per-frame `ui` p50 / p95.
+
+| Case | main | branch (2 rounds) |
+|---|---|---|
+| 10 MB line, unwrapped: typing at the start | 35.7 / 40.6 ms | 1.0–1.3 / 2.5–2.8 ms |
+| 10 MB line, unwrapped: Page Down | 0.18 / 36.8 ms | 0.06 / 1.1 ms |
+| 10 MB line, unwrapped: typing after End | 42.0 / 60.7 ms | 0.8–1.3 / 2.1 ms |
+| 10 MB line, wrapped: typing at the start | 64.6 / 124.5 ms | 34.7–38.5 / 44–53 ms |
+| 10 MB line, wrapped: Page Down | 0.77 / 38.6 ms | 0.61–0.71 / 1.5–3.2 ms |
+| 10 MB line, wrapped: typing after End | 68.9 / 83.8 ms | 31.9–37.9 / 39–48 ms |
+| 100 MB line (.md): Next Spelling Error, error 1 MB after the caret | 2,805 ms | 23–45 ms |
+| 100 MB line (.md): from near the end, error after the caret | 2,370 ms | 0.1–0.2 ms |
+| 100 MB line (.md): Previous from near the end | 2,327 ms | 0.1–0.2 ms |
+| 100 MB line (.md): next error 99 MB away | 3,680 ms, found | 300 ms, not found (limit) |
+| 100 MB line (.txt): error 1 MB after the caret | 1,882 ms | 24–34 ms |
+
+The wrapped typing frames that remain (about 35 ms) are most likely
+not spell check: unwrapped, the same spell code runs in frames of about
+1 ms in all; the rest is probably the wrapped layout of the 10 MB line
+after an edit (not measured on its own here). Next Spelling Error now stops at its limit
+inside a line, as it did between lines: the second unknown word, 99 MB
+further along the line, is found after the caret moves nearer, not
+after 3.7 s of frozen window.
+
+Normal files, same builds (`pagedown_frame_times`, 10 MB of short
+lines; `preview_bench::jump_frame_times` with `TEXT3_JUMP_BENCH=10`,
+typing at the end of 10 MiB of Markdown), 2 rounds, p50: Page Down
+0.397–0.411 → 0.403–0.410 ms, typing 0.69–0.73 → 0.71–1.99 ms (the
+1.99 ms round ran at load average 39; the other 0.71), Markdown typing at the end
+wrapped 1.04–1.96 → 0.92–1.32 ms, unwrapped 0.56–0.71 → 0.62–0.80 ms:
+within the noise of a loaded machine; the code on these paths is one
+length check per line.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
