@@ -5,9 +5,13 @@ use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 
 /// Whether File › Print… exists on this platform (docs/adr/0005-printing.md;
-/// Windows and Linux follow in later slices). Where it does, Mod+P prints
+/// macOS and Windows; Linux follows in a later slice). Where it does, Mod+P prints
 /// and Go to Anything is Mod+T.
 pub const PRINTS: bool = text3_platform::print::available();
+
+/// Whether File › Export as PDF… exists (#537): where Text³ prints, except
+/// the Mac App Store build until the export is checked in its sandbox.
+pub const EXPORTS: bool = PRINTS && !text3_app::STORE;
 
 /// Everything a menu item can do. Both menu implementations emit these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,10 +151,11 @@ pub enum MenuAction {
     CopyPath,
     Reveal,
     Print,
+    ExportPdf,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 135] = [
+    pub const ALL: [MenuAction; 136] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -286,6 +291,7 @@ impl MenuAction {
         Self::CopyPath,
         Self::Reveal,
         Self::Print,
+        Self::ExportPdf,
     ];
 
     /// Stable identifier used for native menu item ids.
@@ -426,6 +432,7 @@ impl MenuAction {
             Self::CloseAll => "file.close-all",
             Self::CopyPath => "file.copy-path",
             Self::Print => "file.print",
+            Self::ExportPdf => "file.export-pdf",
             Self::Reveal => "file.reveal",
         }
     }
@@ -572,6 +579,7 @@ impl MenuAction {
             Self::CloseAll => "tab-close-all",
             Self::CopyPath => "file-copy-path",
             Self::Print => "file-print",
+            Self::ExportPdf => "file-export-pdf",
             Self::Reveal => REVEAL_LABEL,
         }
     }
@@ -624,7 +632,7 @@ impl MenuAction {
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
-            // exists (D46; slice 1: macOS only).
+            // exists (D46; macOS and Windows so far).
             Self::Print if PRINTS => (cmd, Key::P),
             Self::Print => return None,
             Self::GotoAnything if PRINTS => (cmd, Key::T),
@@ -680,7 +688,7 @@ impl MenuAction {
             Self::FindInFolder => (cmd_shift, Key::F),
             Self::FolderSidebar => (cmd_shift, Key::B),
             Self::MarkdownSplit => (cmd_shift, Key::V),
-            Self::MarkdownSource | Self::MarkdownPreview => return None,
+            Self::MarkdownSource | Self::MarkdownPreview | Self::ExportPdf => return None,
             Self::JsonValidate
             | Self::JsonFormat
             | Self::JsonMinify
@@ -1131,11 +1139,15 @@ fn has_checks(items: &[Item]) -> bool {
 /// The File menu's own items (without Settings, updates and Quit, which
 /// macOS keeps in the app menu). Print… ends them in a group of its own
 /// (G1 on #468; Export as PDF… joins it before Print…), only where
-/// printing exists (slice 1: macOS).
+/// printing exists (macOS and Windows so far).
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if PRINTS {
-        file.extend([Sep, A(MenuAction::Print)]);
+        file.push(Sep);
+        if EXPORTS {
+            file.push(A(MenuAction::ExportPdf));
+        }
+        file.push(A(MenuAction::Print));
     }
     file
 }
@@ -1524,7 +1536,9 @@ mod native {
             MenuAction::FindInFolder => (cmd_shift, ch("f")),
             MenuAction::FolderSidebar => (cmd_shift, ch("b")),
             MenuAction::MarkdownSplit => (cmd_shift, ch("v")),
-            MenuAction::MarkdownSource | MenuAction::MarkdownPreview => return None,
+            MenuAction::MarkdownSource | MenuAction::MarkdownPreview | MenuAction::ExportPdf => {
+                return None;
+            }
             MenuAction::JsonValidate
             | MenuAction::JsonFormat
             | MenuAction::JsonMinify
@@ -2004,10 +2018,12 @@ mod tests {
     fn print_ends_the_file_menu_where_it_exists() {
         // The native macOS File menu is built from the same items.
         let native = file_items();
-        assert_eq!(
-            native.iter().any(|i| matches!(i, A(MenuAction::Print))),
-            PRINTS
-        );
+        for (a, exists) in [
+            (MenuAction::Print, PRINTS),
+            (MenuAction::ExportPdf, EXPORTS),
+        ] {
+            assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), exists);
+        }
         let (_, file) = top_level().into_iter().next().unwrap();
         let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
         if !PRINTS {
@@ -2015,8 +2031,15 @@ mod tests {
             return;
         }
         let at = at.expect("File › Print…");
-        assert!(matches!(file[at - 1], Sep));
-        assert!(matches!(file[at - 2], A(MenuAction::Reveal)));
+        // G1 (#468, #537): … Show in … · sep · Export as PDF… · Print… · sep.
+        let first = if EXPORTS {
+            assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
+            at - 1
+        } else {
+            at
+        };
+        assert!(matches!(file[first - 1], Sep));
+        assert!(matches!(file[first - 2], A(MenuAction::Reveal)));
         assert!(matches!(file[at + 1], Sep));
         assert!(matches!(file[at + 2], A(MenuAction::Settings)));
     }

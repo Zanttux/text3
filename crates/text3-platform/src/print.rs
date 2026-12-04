@@ -4,15 +4,16 @@
 //! asks for that layout, and draws each page with the platform's drawing
 //! API. macOS: NSPrintOperation with a paginating NSView, the print panel
 //! as a sheet on the editor window and Text³'s three options in its
-//! accessory view. Other platforms follow in later slices
-//! ([`available`] is false there). Nothing here runs or loads before the
-//! user prints.
+//! accessory view. Windows: the modern print dialog (PrintManager) with
+//! the three options as custom toggle options and Direct2D pages, else the
+//! classic dialog and GDI. Linux follows in a later slice ([`available`]
+//! is false there). Nothing here runs or loads before the user prints.
 
 use std::path::PathBuf;
 
 /// Whether this platform can print yet.
 pub const fn available() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", windows))
 }
 
 /// Text³'s print options: the check boxes in the print dialog.
@@ -53,10 +54,11 @@ pub struct Decor {
 
 /// What gets printed. Called on the thread that lays it out first (the
 /// caller's preparing thread), then on the main thread for the dialog's
-/// preview and on the print operation's own thread while printing, never
-/// two at once (it sits behind a mutex); it draws only from its own
-/// snapshot. `layout` is called again when the user picks another paper
-/// size, scale or option.
+/// preview and on the print operation's own thread while printing (on
+/// Windows, the print system's worker threads), never two at once (it
+/// sits behind a mutex); it draws only from its own snapshot. `layout`
+/// is called again when the user picks another paper size, scale or
+/// option.
 pub trait PrintSource: Send {
     /// Lays the document (or with `selection_only` the selection) out on
     /// pages of `cols` × `rows` and returns the number of pages (≥ 1).
@@ -93,15 +95,22 @@ pub struct Labels {
     pub options: [String; 3],
     /// Title of Text³'s part of the panel's summary (the app's name).
     pub summary: String,
+    /// Windows: the "Text to print" choice and its two items (All text,
+    /// Selection), offered when there is a selection (#536).
+    pub range: [String; 3],
 }
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
 /// off the main thread, so the dialog's first preview does not lay the
-/// document out again.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// document out again. On Windows it also carries the DirectWrite font
+/// made there, so the UI thread does not build it.
+#[derive(Debug)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
+    #[cfg(windows)]
+    text: Option<win::Text>,
 }
 
 /// What a layout depends on: columns, rows, line numbers and "Selection
@@ -117,6 +126,9 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
+    /// The editor window's native handle (Win32 `HWND`) for the dialog;
+    /// the Windows dialog needs it, macOS finds its window itself.
+    pub window: Option<isize>,
 }
 
 impl std::fmt::Debug for Job {
@@ -145,15 +157,129 @@ pub enum Destination {
         scale: f64,
         sheet: bool,
     },
+    /// File › Export as PDF… (#537): the pages, as the print dialog would
+    /// lay them out on the paper last chosen there (else the system's
+    /// default paper), straight into the PDF file `path` with no print
+    /// dialog. macOS shows its progress panel (with Stop) as a sheet;
+    /// Windows makes the pages on a thread of its own ([`cancel`] stops
+    /// it). `done` runs once the file is completely written.
+    Export { path: PathBuf, selection_only: bool },
 }
 
-/// How a print job ended: printed (or saved) or cancelled, and the
-/// options as the user left them in the dialog.
+/// The Export as PDF save dialog (#537): the system's own save panel with
+/// Text³'s options in it.
+#[derive(Debug, Clone, Default)]
+pub struct SaveDialog {
+    /// Title ("Export as PDF") and default button ("Export").
+    pub title: String,
+    pub button: String,
+    /// Suggested file name (with `.pdf`) and folder.
+    pub file_name: String,
+    pub folder: Option<PathBuf>,
+    /// Line numbers, Syntax colors, Header and footer, and their values.
+    pub labels: [String; 3],
+    pub options: PrintOptions,
+    /// "Selection only", offered when there is a selection.
+    pub selection: Option<String>,
+    /// The editor window's native handle (Windows).
+    pub window: Option<isize>,
+}
+
+/// What the save dialog returned: where to write, and the options as the
+/// user left them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveChoice {
+    pub path: PathBuf,
+    pub options: PrintOptions,
+    pub selection_only: bool,
+}
+
+/// Shows the Export as PDF save dialog, modal on the editor window (UI
+/// thread). The system dialog asks before replacing an existing file.
+/// `None` when cancelled or where it cannot be shown.
+pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
+    #[cfg(target_os = "macos")]
+    return macos::save_dialog(d);
+    #[cfg(windows)]
+    return win::save_dialog(d);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = d;
+        None
+    }
+}
+
+/// A new, empty partial file for an export into `target` (the file it
+/// resolves to): on macOS in the system's item-replacement folder for
+/// `target` (inside the sandbox's reach in the Mac App Store build, and
+/// on the same volume); `None` elsewhere, where the caller puts it beside
+/// the target.
+pub fn partial_for(target: &std::path::Path) -> Option<std::io::Result<PathBuf>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::partial_for(target));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        None
+    }
+}
+
+/// Swaps the finished `partial` in for `target` (the file it resolves to)
+/// with the system's own call, which keeps the target's attributes and
+/// permissions: macOS `replaceItemAtURL:`, Windows `ReplaceFileW` (ACL,
+/// attributes) or `MoveFileExW` for a new file. `None` where there is
+/// none (the caller renames). On failure the target is unchanged and
+/// `partial` stays.
+pub fn replace_file(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+) -> Option<std::io::Result<()>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::replace_file(partial, target));
+    #[cfg(windows)]
+    return Some(win::replace_file(partial, target));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (partial, target);
+        None
+    }
+}
+
+/// Stops a running export (Windows; macOS has its progress panel's Stop).
+/// Its `done` then reports [`End::Cancelled`].
+pub fn cancel() {
+    #[cfg(windows)]
+    win::CANCEL.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// How a print job ended, and the options as the user left them in the
+/// dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Outcome {
-    pub printed: bool,
+    pub end: End,
     pub pages: usize,
     pub options: PrintOptions,
+}
+
+impl Outcome {
+    /// Whether the job was printed (or saved).
+    pub fn printed(&self) -> bool {
+        self.end == End::Printed
+    }
+}
+
+/// How a print job ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// Printed (or saved).
+    Printed,
+    /// The user cancelled.
+    Cancelled,
+    /// The system could not print it.
+    Failed,
+    /// Windows: the modern dialog could not be shown; the caller retries
+    /// on the UI thread with [`retry_classic`], which keeps the job.
+    RetryClassic,
 }
 
 /// Why printing did not start.
@@ -165,10 +291,21 @@ pub enum PrintError {
     NotMainThread,
     /// Another print dialog or job is still running.
     Busy,
+    /// Printing to a file needs the "Microsoft Print to PDF" printer,
+    /// which is not installed (Windows).
+    NoPdfPrinter,
+    /// The file could not be written (permissions, disk full, …).
+    Io(std::io::ErrorKind),
+    /// The system refused the job.
+    Failed,
 }
 
-/// Starts printing `job`. `done` runs on the main thread when the dialog
-/// closes and the job has finished (at once for a file without `sheet`).
+/// Starts printing `job`. `done` runs when the dialog closes and the job
+/// has finished (at once for a file without `sheet`): on the main thread
+/// on macOS, on the print system's thread that ends the job on Windows.
+/// On Windows a file goes through the "Microsoft Print to PDF" printer,
+/// which writes it a moment after `done`; `letter` applies, `scale` and
+/// `sheet` do not.
 pub fn print(
     job: Job,
     to: Destination,
@@ -176,11 +313,39 @@ pub fn print(
 ) -> Result<(), PrintError> {
     #[cfg(target_os = "macos")]
     return macos::print(job, to, done);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::print(job, to, done);
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (job, to, done);
         Err(PrintError::Unavailable)
     }
+}
+
+/// After an [`End::RetryClassic`] outcome: prints the same job with the
+/// classic print dialog, on the UI thread, for `window`. `done` runs as
+/// for [`print`].
+pub fn retry_classic(
+    window: Option<isize>,
+    done: Box<dyn FnOnce(Outcome) + Send>,
+) -> Result<(), PrintError> {
+    #[cfg(windows)]
+    return win::retry_classic(window, done);
+    #[cfg(not(windows))]
+    {
+        let _ = (window, done);
+        Err(PrintError::Unavailable)
+    }
+}
+
+/// Whether a printed job is still being handed to the system (Quit waits
+/// for that). On Windows only while the job's pages are being made, not
+/// while the dialog is open; on macOS while the panel or job runs.
+pub fn making() -> bool {
+    #[cfg(windows)]
+    return win::MAKING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(windows))]
+    busy()
 }
 
 /// Lays `source` out for the default paper (the system's page setup with
@@ -193,7 +358,9 @@ pub fn lay_out_for_default_paper(
 ) -> Option<Prelaid> {
     #[cfg(target_os = "macos")]
     return Some(macos::lay_out_for_default_paper(source, font, options));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::lay_out_for_default_paper(source, font, options);
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (source, font, options);
         None
@@ -234,6 +401,32 @@ pub struct PdfTextBox {
     pub inside: bool,
 }
 
+/// The Title of the PDF at `path`, from the system's PDF reader (tests of
+/// Export as PDF); `None` where there is none.
+#[doc(hidden)]
+pub fn pdf_title(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_title(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The text of the PDF at `path`, from the system's PDF reader (tests of
+/// Export as PDF); `None` where there is none (Windows, Linux).
+#[doc(hidden)]
+pub fn pdf_text(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_text(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
 /// PDF reader (other platforms) or the file is not a PDF.
 #[doc(hidden)]
@@ -252,13 +445,15 @@ pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
 pub fn local_date() -> Option<String> {
     #[cfg(target_os = "macos")]
     return macos::local_date();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::local_date();
+    #[cfg(not(any(target_os = "macos", windows)))]
     None
 }
 
 /// Rows above and below the text when the header and footer are on: the
 /// header and a blank row, a blank row and the footer.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const DECOR_ROWS: usize = 4;
 
 /// Grey for the header and footer: the Light theme's muted text colour.
@@ -266,3 +461,5 @@ pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod win;

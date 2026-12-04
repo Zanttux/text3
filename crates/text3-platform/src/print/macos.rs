@@ -26,11 +26,12 @@ use objc2_app_kit::{
     NSAffineTransformNSAppKitAdditions, NSAttributedStringNSStringDrawing, NSBackingStoreType,
     NSButton, NSColor, NSControlStateValueOn, NSFont, NSFontAttributeName,
     NSForegroundColorAttributeName, NSGraphicsContext, NSLayoutAttribute, NSPrintAllPages,
-    NSPrintCopies, NSPrintFirstPage, NSPrintInfo, NSPrintJobSavingURL, NSPrintLastPage,
-    NSPrintOperation, NSPrintPanelAccessorizing, NSPrintPanelAccessorySummaryItemDescriptionKey,
-    NSPrintPanelAccessorySummaryItemNameKey, NSPrintPanelAccessorySummaryKey, NSPrintPanelOptions,
-    NSPrintSaveJob, NSPrintSpoolJob, NSRectFill, NSStackView, NSUserInterfaceLayoutOrientation,
-    NSView, NSViewController, NSWindow, NSWindowStyleMask,
+    NSPrintCancelJob, NSPrintCopies, NSPrintFirstPage, NSPrintInfo, NSPrintJobSavingURL,
+    NSPrintLastPage, NSPrintOperation, NSPrintPanelAccessorizing,
+    NSPrintPanelAccessorySummaryItemDescriptionKey, NSPrintPanelAccessorySummaryItemNameKey,
+    NSPrintPanelAccessorySummaryKey, NSPrintPanelOptions, NSPrintSaveJob, NSPrintSpoolJob,
+    NSRectFill, NSStackView, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow,
+    NSWindowStyleMask,
 };
 use objc2_core_foundation::{CFArray, CFData, CFRetained, CFString};
 use objc2_core_text::{CTFont, CTFontDescriptor, CTFontOrientation, CTFontUIFontType};
@@ -41,7 +42,7 @@ use objc2_foundation::{
 };
 
 use super::{
-    BUSY, DECOR_RGB, DECOR_ROWS, Destination, Job, LayoutKey, Outcome, Prelaid, PrintError,
+    BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
     PrintFont, PrintOptions, PrintSource, Run,
 };
 
@@ -612,9 +613,12 @@ impl Accessory {
 // The end of a sheet: AppKit calls the delegate, maybe on the operation's
 // thread; it passes the end on to the main thread.
 
-type Finish = Box<dyn FnOnce(bool) + Send>;
+type Finish = Box<dyn FnOnce(End) + Send>;
 
 pub(crate) struct DelegateIvars {
+    /// An export: a run that did not succeed and was not cancelled by
+    /// the user failed (AppKit reports both as `success = NO`).
+    export: bool,
     finish: Mutex<Option<Finish>>,
     printed: AtomicBool,
 }
@@ -658,6 +662,16 @@ define_class!(
         #[unsafe(method(finishOnMain:))]
         fn finish_on_main(&self, info: &NSPrintInfo) {
             let printed = self.ivars().printed.load(Ordering::Acquire);
+            // SAFETY: NSPrintCancelJob is a valid disposition constant.
+            #[allow(unsafe_code)]
+            let cancelled = unsafe { *info.jobDisposition() == *NSPrintCancelJob };
+            let end = if printed {
+                End::Printed
+            } else if self.ivars().export && !cancelled {
+                End::Failed
+            } else {
+                End::Cancelled
+            };
             if printed {
                 // Paper, orientation and scale stay for the next print in
                 // this session; not a "Save as PDF" destination or
@@ -682,7 +696,7 @@ define_class!(
             let finish = lock(&self.ivars().finish).take();
             BUSY.store(false, Ordering::Release);
             if let Some(f) = finish {
-                f(printed);
+                f(end);
             }
         }
     }
@@ -707,8 +721,8 @@ pub(super) fn print(
         m,
         page: NSSize::new(1.0, 1.0),
         scale: 1.0,
-        pages: job.prelaid.map_or(1, |p| p.pages),
-        laid_out: job.prelaid.map(|p| p.key),
+        pages: job.prelaid.as_ref().map_or(1, |p| p.pages),
+        laid_out: job.prelaid.as_ref().map(|p| p.key),
     }));
     let view = PrintView::new(
         mtm,
@@ -743,23 +757,27 @@ pub(super) fn print(
             NSSize::new(595.28, 841.89)
         });
         info.setScalingFactor(*scale);
-        let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
-        // SAFETY: the print info dictionary takes an NSURL for
-        // NSPrintJobSavingURL.
-        #[allow(unsafe_code)]
-        unsafe {
-            info.dictionary()
-                .insert(NSPrintJobSavingURL, url.as_ref() as &AnyObject);
-        }
+        save_to(&info, path);
+    }
+    if let Destination::Export {
+        path,
+        selection_only,
+    } = &to
+    {
+        // The session's paper, orientation and scale, as the print panel
+        // last left them.
+        sheet = true;
+        save_to(&info, path);
+        info.setSelectionOnly(*selection_only);
     }
     apply_margins(&info);
     let op = NSPrintOperation::printOperationWithView_printInfo(&view, &info);
     op.setJobTitle(Some(&NSString::from_str(&job.labels.job)));
 
-    let finish: Finish = Box::new(move |printed: bool| {
+    let finish: Finish = Box::new(move |end: End| {
         let pages = lock(&state).pages;
         done(Outcome {
-            printed,
+            end,
             pages,
             options: *lock(&options),
         });
@@ -786,9 +804,14 @@ pub(super) fn print(
         }
     }
     op.setShowsPrintPanel(dialog);
-    op.setShowsProgressPanel(dialog);
+    // An export shows its progress (with Stop) too.
+    op.setShowsProgressPanel(dialog || matches!(to, Destination::Export { .. }));
     if !sheet {
-        let printed = op.runOperation();
+        let printed = if op.runOperation() {
+            End::Printed
+        } else {
+            End::Cancelled
+        };
         BUSY.store(false, Ordering::Release);
         finish(printed);
         return Ok(());
@@ -798,11 +821,235 @@ pub(super) fn print(
     op.setCanSpawnSeparateThread(true);
     let app = objc2_app_kit::NSApplication::sharedApplication(mtm);
     let window = match (&to, app.mainWindow().or_else(|| app.keyWindow())) {
-        (Destination::Dialog, Some(w)) => w,
+        (Destination::Dialog | Destination::Export { .. }, Some(w)) => w,
         _ => hidden_window(mtm),
     };
-    run_sheet(&op, &window, finish);
+    run_sheet(
+        &op,
+        &window,
+        finish,
+        matches!(to, Destination::Export { .. }),
+    );
     Ok(())
+}
+
+/// Makes `info` save the job as a PDF at `path` instead of printing it.
+fn save_to(info: &NSPrintInfo, path: &std::path::Path) {
+    // SAFETY: NSPrintSaveJob is a valid disposition constant.
+    #[allow(unsafe_code)]
+    unsafe {
+        info.setJobDisposition(NSPrintSaveJob);
+    }
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: the print info dictionary takes an NSURL for
+    // NSPrintJobSavingURL.
+    #[allow(unsafe_code)]
+    unsafe {
+        info.dictionary()
+            .insert(NSPrintJobSavingURL, url.as_ref() as &AnyObject);
+    }
+}
+
+/// The Export as PDF save panel (NSSavePanel) with Text³'s options as its
+/// accessory view: check boxes stacked one per row, so longer labels widen
+/// the view (G1 on #468). Modal; AppKit asks before replacing a file.
+pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
+    use objc2_app_kit::{NSModalResponseOK, NSSavePanel};
+    let mtm = MainThreadMarker::new()?;
+    let panel = NSSavePanel::savePanel(mtm);
+    panel.setTitle(Some(&NSString::from_str(&d.title)));
+    panel.setPrompt(Some(&NSString::from_str(&d.button)));
+    panel.setNameFieldStringValue(&NSString::from_str(&d.file_name));
+    panel.setCanCreateDirectories(true);
+    panel.setExtensionHidden(false);
+    #[allow(deprecated)]
+    panel.setAllowedFileTypes(Some(&NSArray::from_retained_slice(&[NSString::from_str(
+        "pdf",
+    )])));
+    if let Some(dir) = &d.folder {
+        let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
+        panel.setDirectoryURL(Some(&url));
+    }
+    let o = d.options;
+    let mut labels: Vec<(&str, bool)> = d
+        .labels
+        .iter()
+        .map(String::as_str)
+        .zip([o.line_numbers, o.syntax_colors, o.header_footer])
+        .collect();
+    if let Some(sel) = &d.selection {
+        labels.push((sel.as_str(), false));
+    }
+    let boxes: Vec<Retained<NSButton>> = labels
+        .iter()
+        .map(|(label, on)| {
+            // SAFETY: a check box with no target or action; its state is
+            // read after the panel closes.
+            #[allow(unsafe_code)]
+            let b = unsafe {
+                NSButton::checkboxWithTitle_target_action(
+                    &NSString::from_str(label),
+                    None,
+                    None,
+                    mtm,
+                )
+            };
+            b.setState(if *on { NSControlStateValueOn } else { 0 });
+            b
+        })
+        .collect();
+    let views: Vec<&NSView> = boxes.iter().map(|b| b.as_ref()).collect();
+    let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(NSLayoutAttribute::Leading);
+    stack.setSpacing(8.0);
+    stack.setEdgeInsets(NSEdgeInsets {
+        top: 12.0,
+        left: 20.0,
+        bottom: 12.0,
+        right: 20.0,
+    });
+    panel.setAccessoryView(Some(&stack));
+    if panel.runModal() != NSModalResponseOK {
+        return None;
+    }
+    let path = std::path::PathBuf::from(panel.URL()?.path()?.to_string());
+    let on: Vec<bool> = boxes
+        .iter()
+        .map(|b| b.state() == NSControlStateValueOn)
+        .collect();
+    Some(super::SaveChoice {
+        path,
+        options: PrintOptions {
+            line_numbers: on[0],
+            syntax_colors: on[1],
+            header_footer: on[2],
+        },
+        selection_only: on.get(3).copied().unwrap_or(false),
+    })
+}
+
+/// A new, empty partial file in the item-replacement folder that macOS
+/// gives for `target` (`URLForDirectory:NSItemReplacementDirectory`).
+pub(super) fn partial_for(target: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
+    use objc2_foundation::{NSFileManager, NSSearchPathDirectory, NSSearchPathDomainMask};
+    // The folder must be appropriate for a file that exists; for a new
+    // file its folder is.
+    let near = if target.exists() {
+        target
+    } else {
+        target.parent().unwrap_or(target)
+    };
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&near.to_string_lossy()));
+    let dir = NSFileManager::defaultManager()
+        .URLForDirectory_inDomain_appropriateForURL_create_error(
+            NSSearchPathDirectory::ItemReplacementDirectory,
+            NSSearchPathDomainMask::UserDomainMask,
+            Some(&url),
+            true,
+        )
+        .map_err(|e| std::io::Error::other(e.localizedDescription().to_string()))?;
+    let dir = dir
+        .path()
+        .map(|p| std::path::PathBuf::from(p.to_string()))
+        .ok_or_else(|| std::io::Error::other("no replacement folder"))?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "export.pdf".into());
+    let path = dir.join(name);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
+    Ok(path)
+}
+
+/// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes);
+/// a new target is moved in. The replacement folder goes afterwards.
+pub(super) fn replace_file(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
+    let url =
+        |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
+    let done = if target.exists() {
+        NSFileManager::defaultManager()
+            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                &url(target),
+                &url(partial),
+                None,
+                NSFileManagerItemReplacementOptions(0),
+                None,
+            )
+            .map_err(|e| {
+                // Keep the POSIX reason where there is one (permissions).
+                let code = e.code();
+                if e.domain().to_string() == "NSPOSIXErrorDomain" {
+                    std::io::Error::from_raw_os_error(code as i32)
+                } else {
+                    std::io::Error::other(e.localizedDescription().to_string())
+                }
+            })
+    } else {
+        std::fs::rename(partial, target)
+    };
+    // The replacement folder, now empty (never the target's own folder,
+    // and never anything that is not empty).
+    if done.is_ok()
+        && let Some(dir) = partial.parent()
+        && Some(dir) != target.parent()
+    {
+        let _ = std::fs::remove_dir(dir);
+    }
+    done
+}
+
+/// The PDF's Title attribute, from PDFKit (tests of Export as PDF).
+pub(super) fn pdf_title(path: &std::path::Path) -> Option<String> {
+    let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
+        "/System/Library/Frameworks/PDFKit.framework",
+    ))?;
+    // SAFETY: loads a system framework's code into the process.
+    #[allow(unsafe_code)]
+    if !unsafe { kit.load() } {
+        return None;
+    }
+    let cls = AnyClass::get(c"PDFDocument")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: PDFDocument's documented initialiser and documentAttributes
+    // (an NSDictionary keyed by PDFDocumentTitleAttribute, "Title").
+    #[allow(unsafe_code)]
+    unsafe {
+        let doc: Option<Retained<AnyObject>> = msg_send![msg_send![cls, alloc], initWithURL: &*url];
+        let attrs: Option<Retained<AnyObject>> = msg_send![&*doc?, documentAttributes];
+        let key = NSString::from_str("Title");
+        let title: Option<Retained<NSString>> = msg_send![&*attrs?, objectForKey: &*key];
+        Some(title?.to_string())
+    }
+}
+
+/// PDFKit's text of a PDF, page by page (tests of Export as PDF).
+pub(super) fn pdf_text(path: &std::path::Path) -> Option<String> {
+    let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
+        "/System/Library/Frameworks/PDFKit.framework",
+    ))?;
+    // SAFETY: loads a system framework's code into the process.
+    #[allow(unsafe_code)]
+    if !unsafe { kit.load() } {
+        return None;
+    }
+    let cls = AnyClass::get(c"PDFDocument")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: PDFDocument's documented initialiser and `string`, with the
+    // types they declare.
+    #[allow(unsafe_code)]
+    unsafe {
+        let doc: Option<Retained<AnyObject>> = msg_send![msg_send![cls, alloc], initWithURL: &*url];
+        let text: Option<Retained<NSString>> = msg_send![&*doc?, string];
+        Some(text?.to_string())
+    }
 }
 
 /// A window that is never shown, to attach a test's sheet to.
@@ -824,10 +1071,11 @@ fn hidden_window(mtm: MainThreadMarker) -> Retained<NSWindow> {
     }
 }
 
-fn run_sheet(op: &NSPrintOperation, window: &NSWindow, finish: Finish) {
+fn run_sheet(op: &NSPrintOperation, window: &NSWindow, finish: Finish, export: bool) {
     let delegate = Delegate::alloc().set_ivars(DelegateIvars {
         finish: Mutex::new(Some(finish)),
         printed: AtomicBool::new(false),
+        export,
     });
     // SAFETY: NSObject's initialiser on a fresh instance.
     #[allow(unsafe_code)]
