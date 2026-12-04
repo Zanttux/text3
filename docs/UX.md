@@ -21,7 +21,9 @@ against these before it is built.
    Tab order is left to right; segments keep their ids as others come
    and go. In a narrow window the message elides, then hides; then the
    counts, the selections and the indentation hide; then the update
-   notice elides and hides; last the language and encoding elide.
+   notice elides and hides; then "● Recording macro" collapses to its
+   "●" (named in full, full text in its tooltip); last the language and
+   encoding elide.
    Ln/Col, encoding, line endings and language never hide, and a
    segment cut off by the window edge is not a Tab stop. An elided
    message or notice keeps its whole text as its accessible name (and

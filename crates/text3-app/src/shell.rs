@@ -8332,12 +8332,15 @@ impl Shell {
         // Their widths, and what fits.
         let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
         let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
+        // Macro recording: "● Recording macro", or only the "●" for
+        // lack of room.
         let recording = recording.map(|name| {
             let font = egui::TextStyle::Body.resolve(ui.style());
             let mut job = egui::text::LayoutJob::default();
             job.append("●", 0.0, egui::TextFormat::simple(font.clone(), p.error));
+            let dot = bw::status_text(ui, job.clone(), None);
             job.append(&name, 4.0, egui::TextFormat::simple(font, p.text));
-            (bw::status_text(ui, job, None), name)
+            (bw::status_text(ui, job, None), dot, name)
         });
         let pos_g = text(&pos);
         let selections = selections.map(|s| (text(&s), s));
@@ -8354,7 +8357,9 @@ impl Shell {
         let fit = bw::fit_status(
             ui.available_width(),
             bw::StatusWidths {
-                fixed: recording.as_ref().map_or(0.0, |(g, _)| width(g)) + width(&pos_g),
+                fixed: width(&pos_g),
+                recording: recording.as_ref().map_or(0.0, |(g, _, _)| width(g)),
+                recording_dot: recording.as_ref().map_or(0.0, |(_, d, _)| width(d)),
                 message: message_w,
                 counts: counts.as_ref().map_or(0.0, |_| counts_w),
                 selections: selections.as_ref().map_or(0.0, |(g, _)| width(g)),
@@ -8388,8 +8393,14 @@ impl Shell {
             // one in a window narrower than the bar's minimum.
             let row = ui.max_rect();
             let stop = |r: &egui::Response| (r.rect.right() <= row.right() + 0.5).then_some(r.id);
-            if let Some((g, name)) = recording {
-                bw::status_segment(ui, "recording", g, p.text, Segment::Static, &name, None);
+            if let Some((g, dot, name)) = recording {
+                // Collapsed: still named in full, and in the tooltip.
+                let (g, tip) = if fit.recording_label {
+                    (g, None)
+                } else {
+                    (dot, Some(name.as_str()))
+                };
+                bw::status_segment(ui, "recording", g, p.text, Segment::Static, &name, tip);
             }
             // Click for Go to Line.
             let r = bw::status_segment(
@@ -10432,10 +10443,10 @@ mod count_tests {
         names
     }
 
-    /// #549 review: with a nightly's notice, long labels and narrow
-    /// windows nothing is pushed off the bar: the notice elides or hides
-    /// after the message and the optional items, then the language and
-    /// encoding elide. Encoding, line endings and language stay stops.
+    /// #549 review: with a nightly's notice, long labels, macro recording
+    /// and narrow windows nothing is pushed off the bar: the notice elides
+    /// or hides after the message and the optional items, recording
+    /// collapses to its "●", then the language and encoding elide. Encoding, line endings and language stay stops.
     #[test]
     fn long_labels_and_the_notice_stay_in_the_bar() {
         for locale in ["fi-FI", "de-DE", "fr-FR"] {
@@ -10451,6 +10462,36 @@ mod count_tests {
                 let enc = stops[stops.len() - 3].clone();
                 assert!(enc.starts_with("UTF-8"), "{locale} at {width}: {stops:?}");
             }
+        }
+        // Recording a macro, on a five-digit line: the label collapses to
+        // its "●" (still named in full) before any label elides.
+        for (locale, width) in [
+            ("en-US", 360.0),
+            ("fi-FI", 360.0),
+            ("el-GR", 360.0),
+            ("ru-RU", 420.0),
+        ] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = width;
+            h.shell.update_found(nightly_found(), false);
+            let text = "x\n".repeat(12_344);
+            h.shell.editor_mut().replace_range(0..0, &text);
+            h.shell
+                .editor_mut()
+                .execute(text3_app::Command::PlaceCaret {
+                    at: text.len(),
+                    extend: false,
+                });
+            h.shell.editor_mut().start_recording();
+            h.settle();
+            let what = format!("recording, {locale} at {width}");
+            let stops = assert_fits(&mut h, &what);
+            assert!(stops[0].contains("12"), "{what}: {stops:?}");
+            assert!(stops.len() >= 4, "{what}: {stops:?}");
+            let recording = h.shell.t("macro-recording", &[]);
+            let shown = segments(&mut h);
+            let node = shown.iter().find(|s| s.0 == recording);
+            assert!(node.is_some_and(|s| s.3 > 0.0), "{what}: {shown:?}");
         }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("vanha.txt");

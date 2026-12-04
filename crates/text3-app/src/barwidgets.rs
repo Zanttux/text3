@@ -425,12 +425,8 @@ pub fn status_elastic(
         None => {
             let (_, space) = ui.allocate_space(egui::vec2(0.0, STATUS_HEIGHT));
             let r = ui.interact(space, status_id(ui, salt), egui::Sense::hover());
-            let role = if kind == Segment::Static {
-                Role::Label
-            } else {
-                Role::Button
-            };
-            r.widget_info(|| WidgetInfo::labeled(role, true, text));
+            // Not shown, so not a button: read out as text.
+            r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
             r
         }
     };
@@ -445,8 +441,11 @@ pub type Shown = Option<f32>;
 /// The status-bar segments' whole widths, padding included (0: absent).
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct StatusWidths {
-    /// Macro recording and Ln/Col: always whole.
+    /// Ln/Col: always whole.
     pub fixed: f32,
+    /// "● Recording macro", and the "●" it collapses to.
+    pub recording: f32,
+    pub recording_dot: f32,
     pub message: f32,
     pub counts: f32,
     pub selections: f32,
@@ -461,6 +460,8 @@ pub struct StatusWidths {
 /// as text widths ([`Shown`], never `None`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StatusFit {
+    /// Macro recording shows its label (else only "●").
+    pub recording_label: bool,
     pub message: Shown,
     pub notice: Shown,
     pub counts: bool,
@@ -496,12 +497,14 @@ fn shown_width(shown: Shown, width: f32) -> f32 {
 /// What fits in `avail` px of status bar. Things give way in this order:
 /// the message elides, then hides below [`STATUS_ELIDE_MIN`]; the
 /// counts, the selections and the indentation hide; the update notice
-/// elides, then hides; and last the language, line endings and encoding
-/// elide down to [`STATUS_ELIDE_MIN`]. The message, elided, takes any
-/// room the others leave. Only Ln/Col (and macro recording) can still
-/// overflow, in a window narrower than the bar's minimum.
+/// elides, then hides; macro recording collapses to its "●"; and last
+/// the language, line endings and encoding elide down to
+/// [`STATUS_ELIDE_MIN`]. The message, elided, takes any room the others
+/// leave. Only Ln/Col can still overflow, in a window narrower than the
+/// bar's minimum.
 pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
     let mut fit = StatusFit {
+        recording_label: true,
         message: None,
         notice: None,
         counts: true,
@@ -511,7 +514,7 @@ pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
         line_ending: f32::INFINITY,
         language: f32::INFINITY,
     };
-    let fixed = w.fixed + w.encoding + w.line_ending + w.language;
+    let fixed = w.fixed + w.recording + w.encoding + w.line_ending + w.language;
     let mut used = fixed + w.counts + w.selections + w.indent + w.notice;
     for (width, shown) in [
         (w.counts, &mut fit.counts),
@@ -526,6 +529,10 @@ pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
     used -= w.notice;
     fit.notice = elastic(avail - used, w.notice);
     used += shown_width(fit.notice, w.notice);
+    if used > avail && w.recording > 0.0 {
+        fit.recording_label = false;
+        used -= w.recording - w.recording_dot;
+    }
     let mut over = used - avail;
     for (width, shown) in [
         (w.language, &mut fit.language),
@@ -845,6 +852,8 @@ mod status_tests {
     fn status_items_give_way_in_order() {
         let widths = StatusWidths {
             fixed: 100.0,
+            recording: 0.0,
+            recording_dot: 0.0,
             message: 200.0,
             counts: 150.0,
             selections: 100.0,
@@ -857,6 +866,7 @@ mod status_tests {
         let fit = |avail| fit_status(avail, widths);
         let inf = f32::INFINITY;
         let all = StatusFit {
+            recording_label: true,
             message: Some(inf),
             notice: Some(inf),
             counts: true,
@@ -911,6 +921,32 @@ mod status_tests {
         let f = fit(100.0);
         assert_eq!((f.language, f.line_ending, f.encoding), (48.0, inf, 48.0));
         assert_eq!((f.notice, f.message, f.counts), (None, None, false));
+        // Macro recording (150 px, "●" 30 px) collapses to its dot after
+        // the notice hides and before any label elides.
+        let rec = |avail| {
+            fit_status(
+                avail,
+                StatusWidths {
+                    recording: 150.0,
+                    recording_dot: 30.0,
+                    ..widths
+                },
+            )
+        };
+        // Fixed part now 480 px: the notice elides and hides first.
+        let f = rec(600.0);
+        assert!(f.recording_label);
+        assert_eq!(f.notice, Some(600.0 - 480.0 - 16.0));
+        let f = rec(480.0 + 63.0);
+        assert!(f.recording_label && f.notice.is_none());
+        // Then the label goes, the dot stays; the labels stay whole.
+        let f = rec(479.0);
+        assert!(!f.recording_label);
+        assert_eq!((f.language, f.line_ending, f.encoding), (inf, inf, inf));
+        // Then the language elides.
+        let f = rec(359.0);
+        assert!(!f.recording_label);
+        assert_eq!(f.language, 100.0 - 1.0 - 16.0);
         // Absent items take no room and are not hidden for it.
         let lone = fit_status(
             200.0,
