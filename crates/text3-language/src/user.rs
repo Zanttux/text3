@@ -142,6 +142,21 @@ impl UserLanguage {
         &self.filenames
     }
 
+    /// Its words for word completion (#494): keywords (fold words
+    /// included), constants, types and functions, borrowed. Lower case in
+    /// a case-insensitive language; a word may be in more than one list.
+    pub fn words(&self) -> impl Iterator<Item = &str> {
+        [
+            &self.keywords,
+            &self.constants,
+            &self.types,
+            &self.functions,
+        ]
+        .into_iter()
+        .flatten()
+        .map(String::as_str)
+    }
+
     /// Run `f` with this language's rules as a lexer [`Spec`]. The word
     /// lists are borrowed into short vectors of `&str` for the call
     /// (bounded by the 64 KB file size; microseconds next to lexing).
@@ -613,6 +628,11 @@ fold_close = end
             "fold words are keywords"
         );
         assert!(matches!(&l.folds, UserFolds::Words(o, c) if o.len() == 4 && c == "end"));
+        // Word completion's words: every list, fold words included (#494).
+        let words: Vec<&str> = l.words().collect();
+        for w in ["procedure", "record", "integer", "nil", "writeln"] {
+            assert!(words.contains(&w), "{w}: {words:?}");
+        }
     }
 
     #[test]

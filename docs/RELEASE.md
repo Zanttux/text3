@@ -34,7 +34,7 @@ rights, optional Open With registration; macOS: `.dmg`; Linux: `.deb`)
 and a portable archive (`-portable`, with a `text3-portable` marker that
 keeps settings and data in a `data` folder next to the program) in
 `target/dist/` (macOS: `Text³.app` in a zip;
-Windows: zip; Linux: tar.gz) with LICENSE, README, CHANGELOG, the
+Windows: zip; Linux: tar.xz) with LICENSE, README, CHANGELOG, the
 third-party notices and a `.sha256` file. The `Package` workflow runs it
 on Linux, Windows and macOS for `v*` tags and on manual dispatch, and
 keeps the archives as workflow artifacts for 14 days. Since 2026-11-26

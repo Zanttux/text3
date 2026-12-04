@@ -11,14 +11,14 @@
 //! tab is typed in or Complete Word is used: no thread, no memory before.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Arc, Weak};
 use std::thread;
 use std::time::Duration;
 
 use text3_core::Revision;
 use text3_core::words;
-use text3_language::Lang;
+use text3_language::{Lang, Language, UserLanguage};
 
 pub use crate::syntax::SETTLE_AFTER;
 use crate::workspace::TabId;
@@ -125,13 +125,8 @@ impl WordIndex {
     }
 
     /// A language's keywords (count 0: they follow the documents' words).
-    pub fn keywords(list: &[String]) -> Self {
-        Self::from_counts(
-            list.iter()
-                .map(String::as_str)
-                .filter(|w| suggestible(w))
-                .map(|w| (w, 0)),
-        )
+    pub fn keywords<'a>(list: impl IntoIterator<Item = &'a str>) -> Self {
+        Self::from_counts(list.into_iter().filter(|w| suggestible(w)).map(|w| (w, 0)))
     }
 
     fn from_counts<'a>(counts: impl Iterator<Item = (&'a str, u32)>) -> Self {
@@ -335,8 +330,9 @@ pub struct Job {
     pub tab: TabId,
     pub revision: Revision,
     pub rope: ropey::Rope,
-    /// Its language, for the keywords.
-    pub lang: Option<Lang>,
+    /// Its language, for the keywords: a bundled one or a user-defined
+    /// one (#494), shared, never copied.
+    pub lang: Option<Language>,
     /// Complete Word is waiting for it: do not wait for typing to pause.
     pub now: bool,
     /// Byte ranges of the words at the carets, left out.
@@ -349,7 +345,6 @@ pub struct Indexed {
     pub tab: TabId,
     pub revision: Revision,
     pub words: Arc<WordIndex>,
-    pub lang: Option<Lang>,
     pub keywords: Arc<WordIndex>,
 }
 
@@ -385,10 +380,51 @@ impl Indexer {
     }
 }
 
+/// The keyword indexes made so far, built on the indexer thread once per
+/// language: bundled ones for good, user-defined ones (#494) while their
+/// rules live. A user language read again is a new `Arc`, so its new words
+/// get a new index; the old entry goes once nothing holds the old rules.
+#[derive(Default)]
+struct Keywords {
+    builtin: HashMap<Lang, Arc<WordIndex>>,
+    /// Held weakly: the cache never keeps a reloaded language's rules.
+    /// The `Weak` keeps the allocation, so its address is not reused.
+    user: Vec<(Weak<UserLanguage>, Arc<WordIndex>)>,
+    none: Arc<WordIndex>,
+}
+
+impl Keywords {
+    fn of(&mut self, lang: Option<&Language>) -> Arc<WordIndex> {
+        // Free the indexes of languages no tab or job holds any more.
+        self.user.retain(|(w, _)| w.strong_count() > 0);
+        match lang {
+            None => self.none.clone(),
+            Some(Language::Builtin(l)) => self
+                .builtin
+                .entry(*l)
+                .or_insert_with(|| {
+                    Arc::new(WordIndex::keywords(l.keywords().iter().map(String::as_str)))
+                })
+                .clone(),
+            Some(Language::User(u)) => {
+                if let Some((_, idx)) = self
+                    .user
+                    .iter()
+                    .find(|(w, _)| std::ptr::eq(w.as_ptr(), Arc::as_ptr(u)))
+                {
+                    return idx.clone();
+                }
+                let idx = Arc::new(WordIndex::keywords(u.words()));
+                self.user.push((Arc::downgrade(u), idx.clone()));
+                idx
+            }
+        }
+    }
+}
+
 fn run(jobs: Receiver<Job>, out: Sender<Indexed>, wake: impl Fn()) {
     let mut pending: HashMap<TabId, Job> = HashMap::new();
-    let mut keywords: HashMap<Lang, Arc<WordIndex>> = HashMap::new();
-    let none = Arc::new(WordIndex::default());
+    let mut keywords = Keywords::default();
     let add = |pending: &mut HashMap<TabId, Job>, mut job: Job| {
         if let Some(old) = pending.remove(&job.tab) {
             job.now |= old.now;
@@ -421,18 +457,11 @@ fn run(jobs: Receiver<Job>, out: Sender<Indexed>, wake: impl Fn()) {
         batch.sort_by_key(|j| !j.now);
         for job in batch {
             let words = Arc::new(WordIndex::build_rope(&job.rope, MAX_DOC_WORDS, &job.skip));
-            let keywords = match job.lang {
-                Some(lang) => keywords
-                    .entry(lang)
-                    .or_insert_with(|| Arc::new(WordIndex::keywords(&lang.keywords())))
-                    .clone(),
-                None => none.clone(),
-            };
+            let keywords = keywords.of(job.lang.as_ref());
             let sent = out.send(Indexed {
                 tab: job.tab,
                 revision: job.revision,
                 words,
-                lang: job.lang,
                 keywords,
             });
             if sent.is_err() {
@@ -484,7 +513,7 @@ mod tests {
     fn candidates_are_ordered_and_deterministic() {
         let doc = index("config configure configure Config_x CONFIGURED cfg_x conf");
         let other = index("configuration config confide");
-        let kw = WordIndex::keywords(&["const".into(), "continue".into()]);
+        let kw = WordIndex::keywords(["const", "continue"]);
         let sources = [&doc, &other, &kw];
         assert_eq!(
             candidates(&sources, "conf", false),
@@ -542,7 +571,7 @@ mod tests {
             tab: 1,
             revision: Revision(0),
             rope: rope.clone(),
-            lang: Some(Lang::Rust),
+            lang: Some(Lang::Rust.into()),
             now: true,
             skip: Vec::new(),
         });
@@ -577,6 +606,43 @@ mod tests {
         assert!(woke_rx.try_recv().is_err(), "no repaint for typing");
     }
 
+    /// A user-defined language's words are its keywords (#494), built
+    /// once per loaded language; a language read again gets its new words
+    /// and the cache never keeps the old rules alive. Bundled languages
+    /// keep theirs.
+    #[test]
+    fn user_language_keywords_are_offered_and_follow_a_reload() {
+        let user = |text: &str| Arc::new(text3_language::user::parse(text).unwrap());
+        let mut kw = Keywords::default();
+        let pascal = user(
+            "name = Pascal\ncase_sensitive = false\nkeywords = Begin procedure\ntypes = integer\nconstants = nil\nfunctions = writeln\n",
+        );
+        let lang = Language::User(pascal.clone());
+        let idx = kw.of(Some(&lang));
+        assert_eq!(candidates(&[&idx], "pro", false), ["procedure"]);
+        assert_eq!(candidates(&[&idx], "Beg", false), ["begin"], "lower case");
+        for (prefix, word) in [("int", "integer"), ("ni", "nil"), ("wri", "writeln")] {
+            assert_eq!(candidates(&[&idx], prefix, false), [word]);
+        }
+        assert!(
+            Arc::ptr_eq(&idx, &kw.of(Some(&lang))),
+            "built once per language, not per job"
+        );
+        // Read again with other words: a new `Arc`, a new index.
+        let reloaded = user("name = Pascal\nkeywords = program\n");
+        let new = kw.of(Some(&Language::User(reloaded.clone())));
+        assert_eq!(candidates(&[&new], "pro", false), ["program"]);
+        let old = Arc::downgrade(&pascal);
+        drop((lang, pascal));
+        assert!(old.upgrade().is_none(), "the cache keeps no old rules");
+        kw.of(None);
+        assert_eq!(kw.user.len(), 1, "the old entry goes on any lookup");
+        // Bundled and no language: as before.
+        let rust = kw.of(Some(&Lang::Rust.into()));
+        assert!(candidates(&[&rust], "mat", false).contains(&"match".to_owned()));
+        assert!(kw.of(None).is_empty());
+    }
+
     /// Lookup time per keystroke (#465 G2: at most 0.1 ms p95 in a
     /// 50 k-word index). Run with `--release --ignored --nocapture`.
     #[test]
@@ -603,7 +669,7 @@ mod tests {
         let t = std::time::Instant::now();
         let doc = index(&text);
         println!("built {} words in {:?}", doc.len(), t.elapsed());
-        let kw = WordIndex::keywords(&Lang::Rust.keywords());
+        let kw = WordIndex::keywords(Lang::Rust.keywords().iter().map(String::as_str));
         let sources = [&doc, &kw];
         let prefixes = [
             "get", "get_", "get_c", "con", "conf", "val", "han", "req", "buf", "tok", "par", "ren",

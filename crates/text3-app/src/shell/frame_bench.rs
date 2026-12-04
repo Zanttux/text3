@@ -71,6 +71,9 @@ struct Times {
     ui: f64,
     tessellate: f64,
     passes: usize,
+    /// From the start of `ui` to the start of egui's second pass (the
+    /// first pass and egui's switch between passes), when it ran one.
+    first_pass: f64,
 }
 
 impl Harness {
@@ -147,9 +150,13 @@ impl Harness {
         let shell = &mut self.shell;
         let frame = &mut self.frame;
         let mut passes = 0;
+        let mut second = None;
         let t0 = Instant::now();
         let mut out = self.ctx.run_ui(input, |ui| {
             passes += 1;
+            if passes == 2 {
+                second = Some(Instant::now());
+            }
             eframe::App::ui(shell, ui, frame);
         });
         let t1 = Instant::now();
@@ -163,6 +170,7 @@ impl Harness {
             ui: (t1 - t0).as_secs_f64() * 1e3,
             tessellate: (t2 - t1).as_secs_f64() * 1e3,
             passes,
+            first_pass: (second.unwrap_or(t1) - t0).as_secs_f64() * 1e3,
         }
     }
 
@@ -255,15 +263,18 @@ fn pagedown_frame_times() {
     let mut h = Harness::new(10 << 20);
     let line0 = h.caret_line();
     let (mut ui, mut tess, mut total) = (Vec::new(), Vec::new(), Vec::new());
+    let mut first = Vec::new();
     for _ in 0..200 {
         let t = h.key(Key::PageDown);
         assert_eq!(t.passes, 2);
         ui.push(t.ui);
+        first.push(t.first_pass);
         tess.push(t.tessellate);
         total.push(t.ui + t.tessellate);
     }
     println!("Page Down moved {} lines", h.caret_line() - line0);
     report("Page Down ui", ui);
+    report("Page Down ui, first pass incl. pass switch", first);
     report("Page Down tessellate", tess);
     report("Page Down ui + tessellate", total);
     report(
@@ -279,6 +290,44 @@ fn pagedown_frame_times() {
             })
             .collect(),
     );
+}
+
+/// One very long line, unwrapped: every frame draws only the columns in
+/// view (`LONG_LINE` clipping), so a frame must not cost time in the
+/// line's length (#311 review). 10 MB and 100 MB, 200 pointer moves and
+/// 50 Page Downs each (run with `--release --ignored --nocapture`). A
+/// .log file, as minified or log data usually is: no spell check, which
+/// reads a whole line again on every frame until it has checked every
+/// word of it.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_line_frame_times() {
+    for mib in [10, 100] {
+        let mut one = String::with_capacity((mib << 20) + 64);
+        for n in 0.. {
+            let l = line(n);
+            if one.len() + l.len() > mib << 20 {
+                break;
+            }
+            one.push_str(l.trim_end_matches('\n'));
+            one.push(' ');
+        }
+        one.push_str("\nlast line\n");
+        let settings = Settings {
+            word_wrap: false,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("one-line.log", &one, settings);
+        assert_eq!(h.shell.editor().document().rope().len_lines(), 3);
+        report(
+            &format!("{mib} MB line, pointer move ui"),
+            (0..200).map(|i| h.pointer_move(i).ui).collect(),
+        );
+        report(
+            &format!("{mib} MB line, Page Down ui"),
+            (0..50).map(|_| h.key(Key::PageDown).ui).collect(),
+        );
+    }
 }
 
 /// Block `n` of the generated Rust file, as `rust_block` in

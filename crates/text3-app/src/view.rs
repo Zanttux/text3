@@ -8,7 +8,7 @@ use eframe::egui::{
 use std::sync::Arc;
 use text3_app::syntax::CharSpan;
 use text3_app::{Command, Editor};
-use text3_core::selection::line_content_end;
+use text3_core::selection::{LineAt, LineSpan, LineWalker, line_content_end};
 
 use crate::theme;
 use crate::wordlist::{ListKey, WordList};
@@ -611,6 +611,13 @@ impl EditorView {
         self.focus_requested = true;
     }
 
+    /// Whether keyboard focus was asked for since the last call (tests:
+    /// the view is not drawn there).
+    #[cfg(test)]
+    pub fn take_focus_request(&mut self) -> bool {
+        std::mem::take(&mut self.focus_requested)
+    }
+
     /// Paint the minimap in `strip` and let a click or drag there move the
     /// view (centred on the pointer). Never touches the caret, selection or
     /// keyboard focus; hidden from screen readers.
@@ -877,12 +884,12 @@ impl EditorView {
             let view_col0 = (((viewport.min.x - gutter_w) / char_w).floor().max(0.0) as usize)
                 .saturating_sub(8);
             let view_cols = (viewport.width() / char_w).ceil() as usize + 16;
-            // One display row, clipped to the visible columns when the
-            // (unwrapped) line is very long.
-            let layout_row = |ui: &Ui, seg: Seg, editor: &Editor| -> RowLayout {
-                let rope = editor.document().rope();
-                let start = rope.line_to_char(seg.line);
-                let content_end = line_content_end(rope, seg.line);
+            // One display row of the line at `span`, clipped to the
+            // visible columns when the (unwrapped) line is very long.
+            let layout_line = |ui: &Ui, seg: Seg, at: LineAt| -> RowLayout {
+                let LineSpan {
+                    start, content_end, ..
+                } = at.span;
                 let mut from = (start + seg.start).min(content_end);
                 let mut to = seg
                     .end
@@ -895,7 +902,7 @@ impl EditorView {
                     to = (from + view_cols).min(content_end);
                     x = c0 as f32 * char_w;
                 }
-                let text = rope.slice(from..to).to_string();
+                let text = at.text.slice(from - start..to - start).to_string();
                 let job = line_job(text, from, syntax, &font, palette);
                 RowLayout {
                     galley: ui.fonts_mut(|f| f.layout_job(job)),
@@ -904,6 +911,9 @@ impl EditorView {
                     x,
                     clipped,
                 }
+            };
+            let layout_row = |ui: &Ui, seg: Seg, editor: &Editor| -> RowLayout {
+                layout_line(ui, seg, LineAt::of(editor.document().rope(), seg.line))
             };
             let row_at = |pos: Pos2, rows: &Rows| -> usize {
                 (((pos.y - origin.y) / row_h).floor().max(0.0) as usize)
@@ -1503,19 +1513,25 @@ impl EditorView {
                 .then(|| text3_core::selection::matching_bracket(rope, primary_head, 20_000))
                 .flatten();
             let mut caret_rect = None;
+            // The rows' lines, read top to bottom (#311).
+            let mut lines = LineWalker::new(rope);
             for row in first..last {
                 let seg = rows.at(row);
                 let line = seg.line;
                 let y = origin.y + row as f32 * row_h;
+                let at = lines.get(line);
                 let RowLayout {
                     galley,
                     from: start,
                     to: clip_end,
                     x: dx,
                     clipped,
-                } = layout_row(ui, seg, editor);
-                let line_start = rope.line_to_char(line);
-                let content_end = line_content_end(rope, line);
+                } = layout_line(ui, seg, at);
+                let LineSpan {
+                    start: line_start,
+                    content_end,
+                    end: line_end,
+                } = at.span;
                 self.max_width = self.max_width.max(if clipped {
                     (content_end - line_start) as f32 * char_w
                 } else {
@@ -1529,7 +1545,6 @@ impl EditorView {
                 };
                 // Where this row's text starts (shifted for clipped lines).
                 let gx = text_x + dx;
-                let line_end = line_start + rope.line(line).len_chars();
                 // Where this row's chars end for selection purposes: a
                 // wrapped row ends where the next begins.
                 let row_end = if seg.last { line_end } else { seg_end };
@@ -1599,7 +1614,7 @@ impl EditorView {
                         },
                     );
                 }
-                let folded = editor.is_folded(line);
+                let folded = editor.is_folded_at(line_start);
                 if seg.start == 0
                     && opts.gutter
                     && (folded || ((gutter_hover || caret_line) && editor.is_fold_start(line, tab)))
@@ -2975,6 +2990,47 @@ mod tests {
             assert_eq!(p.line_col(), (40 + k, 0), "wrap {wrap}");
             p.key(Key::PageUp, NONE);
             assert_eq!(p.line_col(), (0, 0), "wrap {wrap}");
+        }
+    }
+
+    /// The text of every row drawn, top to bottom (line numbers and fold
+    /// markers in the gutter left out).
+    fn drawn_rows(out: &egui::FullOutput) -> Vec<String> {
+        out.shapes
+            .iter()
+            .filter_map(|c| match &c.shape {
+                egui::Shape::Text(t) => Some(t.galley.text().to_owned()),
+                _ => None,
+            })
+            .filter(|t| {
+                !t.is_empty() && !t.chars().all(|c| c.is_ascii_digit()) && t != "▸" && t != "▾"
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rows_show_each_lines_text_over_mixed_breaks_folds_and_wrapping() {
+        // #311: the rows' lines are read one after the other; every kind
+        // of line break, a fold longer than the walk skips and the wrapped
+        // rows of one line must still show each line's own text.
+        let mut text = String::from("crlf\r\ncr\rlf\nblock:\r\n");
+        for i in 0..40 {
+            text.push_str(&format!("    hidden {i}\r\n"));
+        }
+        text.push_str("after\u{2028}sep\n");
+        let long = "long ".repeat(40);
+        text.push_str(&long);
+        text.push_str("\r\nend");
+        let head = ["crlf", "cr", "lf", "block:", "…", "after", "sep"];
+        for wrap in [false, true] {
+            let mut p = Probe::new(&text, wrap, SCREEN);
+            assert!(p.editor.toggle_fold(3, 4));
+            let rows = drawn_rows(&p.settle());
+            assert_eq!(rows[..head.len()], head, "wrap {wrap}");
+            assert_eq!(rows.last().map(String::as_str), Some("end"), "wrap {wrap}");
+            let middle = &rows[head.len()..rows.len() - 1];
+            assert_eq!(middle.concat(), long, "wrap {wrap}");
+            assert_eq!(middle.len() > 1, wrap, "{middle:?}");
         }
     }
 

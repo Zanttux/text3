@@ -65,6 +65,7 @@ pub enum MenuAction {
     IndentToSpaces,
     IndentToTabs,
     IndentSettings,
+    ChooseLanguage,
     CompareTabs,
     StructuredView,
     ReopenWithEncoding,
@@ -143,7 +144,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 133] = [
+    pub const ALL: [MenuAction; 134] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -202,6 +203,7 @@ impl MenuAction {
         Self::IndentToSpaces,
         Self::IndentToTabs,
         Self::IndentSettings,
+        Self::ChooseLanguage,
         Self::CompareTabs,
         Self::StructuredView,
         Self::ReopenWithEncoding,
@@ -340,6 +342,7 @@ impl MenuAction {
             Self::IndentToSpaces => "tools.indent-to-spaces",
             Self::IndentToTabs => "tools.indent-to-tabs",
             Self::IndentSettings => "tools.indent-settings",
+            Self::ChooseLanguage => "tools.choose-language",
             Self::CompareTabs => "tools.compare",
             Self::StructuredView => "view.structured",
             Self::ReopenWithEncoding => "file.reopen-encoding",
@@ -485,6 +488,7 @@ impl MenuAction {
             Self::IndentToSpaces => "tools-indent-to-spaces",
             Self::IndentToTabs => "tools-indent-to-tabs",
             Self::IndentSettings => "tools-indent-settings",
+            Self::ChooseLanguage => "tools-choose-language",
             Self::CompareTabs => "tools-compare",
             Self::StructuredView => "view-structured",
             Self::ReopenWithEncoding => "file-reopen-encoding",
@@ -696,6 +700,7 @@ impl MenuAction {
             | Self::IndentToSpaces
             | Self::IndentToTabs
             | Self::IndentSettings
+            | Self::ChooseLanguage
             | Self::CompareTabs
             | Self::StructuredView
             | Self::ReopenWithEncoding
@@ -931,6 +936,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-case", CASE_ITEMS),
     Sub("menu-line-endings", LINE_ENDING_ITEMS),
     Sub("menu-indentation", INDENT_ITEMS),
+    A(MenuAction::ChooseLanguage),
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
@@ -1524,6 +1530,7 @@ mod native {
             | MenuAction::IndentToSpaces
             | MenuAction::IndentToTabs
             | MenuAction::IndentSettings
+            | MenuAction::ChooseLanguage
             | MenuAction::CompareTabs
             | MenuAction::StructuredView
             | MenuAction::ReopenWithEncoding
@@ -2246,6 +2253,57 @@ mod in_window_tests {
         assert_eq!(line.role(), Role::MenuItem);
         assert_eq!(find(&nodes, "Go To").is_expanded(), Some(true));
         find(&nodes, "Next Spelling Error");
+    }
+
+    /// Edit › Lines (#471, #478): opened on hover, its items are shown
+    /// top to bottom in LINE_ITEMS order, Toggle Line Comment right after
+    /// Outdent Lines, with a gap where each separator is.
+    #[test]
+    fn edit_lines_submenu_shows_its_items_in_order() {
+        let mut bar = Bar::new();
+        let nodes = bar.frame(Vec::new());
+        let nodes = bar.click(center(find(&nodes, "menu-edit")));
+        let lines = find(&nodes, "menu-lines");
+        assert_eq!(lines.has_popup(), Some(HasPopup::Menu));
+        let title = lines.bounds().unwrap();
+        let at = Pos2::new(title.x1 as f32 - 4.0, ((title.y0 + title.y1) / 2.0) as f32);
+        bar.frame(vec![Event::PointerMoved(at)]);
+        let nodes = bar.frame(Vec::new());
+        assert_eq!(find(&nodes, "menu-lines").is_expanded(), Some(true));
+        let mut last: Option<(f64, f64)> = None;
+        let mut after_sep = false;
+        let mut shown = Vec::new();
+        for item in LINE_ITEMS {
+            let A(action) = item else {
+                after_sep = true;
+                continue;
+            };
+            let node = find(&nodes, action.label_id());
+            assert_eq!(node.role(), Role::MenuItem, "{}", action.label_id());
+            let b = node.bounds().unwrap();
+            assert!(b.x0 >= title.x1 - 8.0, "in the submenu, not in Edit");
+            if let Some((y0, y1)) = last {
+                assert!(b.y0 > y0, "{} below the item before", action.label_id());
+                if after_sep {
+                    assert!(b.y0 > y1 + 1.0, "{}: separator gap", action.label_id());
+                }
+            }
+            last = Some((b.y0, b.y1));
+            after_sep = false;
+            shown.push(*action);
+        }
+        assert_eq!(
+            shown,
+            [
+                MenuAction::IndentLines,
+                MenuAction::OutdentLines,
+                MenuAction::ToggleComment,
+                MenuAction::DuplicateLine,
+                MenuAction::DeleteLine,
+                MenuAction::MoveLineUp,
+                MenuAction::MoveLineDown,
+            ]
+        );
     }
 }
 
