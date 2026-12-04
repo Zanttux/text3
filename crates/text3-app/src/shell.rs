@@ -6203,6 +6203,9 @@ impl Shell {
             }
         }
         let Some((model, blocks, digest)) = self.md_model(id, true, true) else {
+            // A large document's first parse is under way (#387).
+            ui.painter()
+                .rect_filled(ui.available_rect_before_wrap(), 0.0, p.canvas);
             return;
         };
         // A model the outline parsed has no digest yet.
@@ -6282,13 +6285,17 @@ impl Shell {
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
                     let layout = self.md_layout.entry((id, pane)).or_default();
+                    // Not animated: a page key moves the view in the pass
+                    // that takes it, so the offset the preview keeps its
+                    // blocks in place with (`take_scroll`) includes it.
                     let mut area = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
-                        .auto_shrink(false);
+                        .auto_shrink(false)
+                        .animated(false);
                     if let Some(y) = layout.take_scroll() {
                         area = area.vertical_scroll_offset(y);
                     }
-                    let _scrolled = area.show_viewport(ui, |ui, viewport| {
+                    let scrolled = area.show_viewport(ui, |ui, viewport| {
                         ui.set_max_width(760.0_f32.min(ui.available_width()));
                         // Page keys with the preview or a link in it
                         // focused (#216), judged by last frame's
@@ -6304,7 +6311,6 @@ impl Shell {
                                         && content.is_some_and(|c| c.contains(r.rect.center()))
                                 })
                         });
-                        let mut to_end = false;
                         if focus_in
                             && let Some(n) = crate::pagekeys::take_where(ui, |n| {
                                 use crate::pagekeys::Nav;
@@ -6314,7 +6320,6 @@ impl Shell {
                         {
                             let line_h = ui.text_style_height(&egui::TextStyle::Body);
                             crate::pagekeys::scroll(ui, n, line_h);
-                            to_end = n.document_edge() == Some(true);
                         }
                         event = preview::show(
                             ui,
@@ -6326,15 +6331,15 @@ impl Shell {
                             caret_line,
                             scroll,
                             anchor.as_deref(),
-                            to_end,
                         );
                         let rect = ui.min_rect();
                         ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                     });
+                    layout.scrolled(scrolled.state.clamped_offset().y);
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
                         let key = preview_focus_id(id, pane).with("offset");
-                        d.insert_temp(key, _scrolled.state.clamped_offset().y);
+                        d.insert_temp(key, scrolled.state.clamped_offset().y);
                     });
                 });
         });
@@ -6361,7 +6366,8 @@ impl Shell {
     /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
     /// that has a model keeps it while its new text is parsed off the UI
     /// thread (#435); the worker asks for a frame when it is done, and the
-    /// newer model replaces it here.
+    /// newer model replaces it here. Such a document without a model has
+    /// none (`None`) until its first parse comes in the same way (#387).
     fn md_model(&mut self, id: TabId, stale_ok: bool, digest: bool) -> Option<MdModel> {
         match self.md_parser.as_ref().map(|p| p.poll()) {
             Some(Some(parsed)) => self.take_parsed(parsed),
@@ -6371,28 +6377,31 @@ impl Shell {
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let rev = doc.revision();
         let mut lost = false;
-        if let Some(model) = self.md_cache.get(&id) {
-            if model.0 == rev {
-                return Some(model.clone());
+        let model = self.md_cache.get(&id);
+        if let Some(model) = model
+            && model.0 == rev
+        {
+            return Some(model.clone());
+        }
+        // A large document's first model is parsed off the UI thread too
+        // (50 ms at 2 MiB, #387): until it is in, there is none.
+        if stale_ok
+            && model.is_none_or(|m| m.0 < rev)
+            && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
+        {
+            if self.md_parser.is_none() && !self.md_parser_lost {
+                let ctx = self.ctx.clone();
+                self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
             }
-            if stale_ok
-                && model.0 < rev
-                && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
-            {
-                if self.md_parser.is_none() && !self.md_parser_lost {
-                    let ctx = self.ctx.clone();
-                    self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
+            if let Some(parser) = &self.md_parser {
+                parser.speak(self.md_speaks);
+                if self.md_requested.get(&id) == Some(&(rev, false))
+                    || parser.submit(id, rev, doc.rope().clone(), false)
+                {
+                    self.md_requested.insert(id, (rev, false));
+                    return model.cloned();
                 }
-                if let Some(parser) = &self.md_parser {
-                    parser.speak(self.md_speaks);
-                    if self.md_requested.get(&id) == Some(&(rev, false))
-                        || parser.submit(id, rev, doc.rope().clone(), false)
-                    {
-                        self.md_requested.insert(id, (rev, false));
-                        return Some(model.clone());
-                    }
-                    lost = true;
-                }
+                lost = true;
             }
         }
         if lost {
@@ -10332,7 +10341,8 @@ mod page_key_tests {
     }
 
     /// Ctrl/Cmd+End before the blocks below the view were measured still
-    /// goes to the very end (#387): the rest is measured at once.
+    /// goes to the very end (#387): the blocks that fill the view from the
+    /// end are measured, and the end is drawn at the bottom of the view.
     #[test]
     fn preview_end_key_reaches_the_end_before_everything_is_measured() {
         let mut shell = Shell::new(
@@ -10350,9 +10360,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10361,22 +10369,25 @@ mod page_key_tests {
             let update = preview_frame(shell, &ctx, time, Vec::new());
             // The lowest text drawn reaches the bottom of the 400 pt
             // window: the view is not past the content.
-            let bottom = update
-                .nodes
-                .iter()
-                .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
-                .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
-                .fold(f64::MIN, f64::max);
+            let bottom = lowest_text(&update);
             assert!(bottom > 300.0, "text ends at {bottom}");
-            content_top(&ctx, id)
+            assert!(heading_y(&update, 299).is_some(), "the last heading");
+            bottom
         };
         let early = end(&mut shell, &mut time);
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
         while !shell.md_layout[&(id, 0)].measured() {
             preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         let settled = end(&mut shell, &mut time);
-        assert_eq!(early, settled, "Cmd+End stopped short");
+        // The last text ends where it does once everything is measured,
+        // give or take the pixel the scroll area rounds its content to
+        // (the view's offset differs, being made of estimates).
+        assert!(
+            (early - settled).abs() <= 1.0,
+            "Cmd+End stopped short: the text ends at {early}, not {settled}"
+        );
     }
 
     fn shell_with(text: &str) -> Shell {
@@ -10411,11 +10422,11 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        let mut update = None;
+        let mut update = until_current(&mut shell, &ctx, &mut time);
         for _ in 0..30 {
-            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        let y = heading_y(&update.unwrap(), 150).expect("heading 150 drawn");
+        let y = heading_y(&update, 150).expect("heading 150 drawn");
         for width in [700.0, 700.0, 640.0, 640.0, 640.0] {
             for _ in 0..4 {
                 let (update, _) =
@@ -10427,8 +10438,20 @@ mod page_key_tests {
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
     }
 
+    /// Where the lowest text drawn in the preview ends.
+    fn lowest_text(update: &egui::accesskit::TreeUpdate) -> f64 {
+        update
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+            .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
+            .fold(f64::MIN, f64::max)
+    }
+
     /// Dragging to the end before everything is measured (no key, so the
-    /// view is found at the end) ends at the real end too.
+    /// view is found at the end) ends at the real end too, and stays
+    /// there, the last text not moving, while the blocks above are
+    /// measured (#387).
     #[test]
     fn view_at_the_end_stays_at_the_end_while_measuring() {
         let mut shell = shell_with(&uneven_markdown());
@@ -10436,9 +10459,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let wheel = || {
             vec![
                 Event::PointerMoved(egui::pos2(400.0, 200.0)),
@@ -10456,18 +10477,18 @@ mod page_key_tests {
         for _ in 0..3 {
             preview_frame(&mut shell, &ctx, &mut time, wheel());
         }
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
-        let early = content_top(&ctx, id);
+        let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let early = lowest_text(&update);
+        assert!(heading_y(&update, 299).is_some(), "the last heading");
         while !shell.md_layout[&(id, 0)].measured() {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(early, lowest_text(&update), "moved while measuring");
         }
         preview_frame(&mut shell, &ctx, &mut time, wheel());
         for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
+        assert_eq!(early, lowest_text(&update), "stopped short of the end");
     }
 
     /// The revision the preview's model was parsed at, and the text's.
@@ -10514,9 +10535,7 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let (before, _) = model_and_text(&shell);
         shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10597,10 +10616,16 @@ mod page_key_tests {
             out.textures_delta.clear();
             assert!(out.platform_output.accesskit_update.is_none());
         };
-        for _ in 0..3 {
+        let id = shell.ws.active().id;
+        // The first model comes from the worker too (#387).
+        let start = std::time::Instant::now();
+        while !shell.md_cache.contains_key(&id) {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
             frame(&mut shell);
         }
-        let id = shell.ws.active().id;
+        frame(&mut shell);
+        assert_eq!(shell.md_cache[&id].2.as_ref().unwrap().spoken(), None);
         assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
         shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
         let rev = shell.editor().document().revision();
@@ -10617,21 +10642,21 @@ mod page_key_tests {
     }
 
     /// The screen reader nodes are the same whether their text was made
-    /// on the UI thread (the first, in-place parse) or by the worker with
-    /// the model (#443).
+    /// on the UI thread (by the layout, for a model parsed without it) or
+    /// by the worker with the model (#443).
     #[test]
     fn screen_reader_text_from_the_worker_matches_the_ui_threads() {
         let mut shell = shell_with(&uneven_markdown());
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        let mut update = None;
-        for _ in 0..3 {
-            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
-        }
+        // The first model, parsed while accessibility was not known to be
+        // on: the layout makes the text.
+        until_current(&mut shell, &ctx, &mut time);
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         let id = shell.ws.active().id;
         assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_none());
-        let lazy = text_nodes_of(&update.unwrap());
+        let lazy = text_nodes_of(&update);
         assert!(lazy.len() > 100, "{} nodes", lazy.len());
         // An edit undone in the same frame: the same text, now parsed by
         // the worker.
@@ -10652,9 +10677,7 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         shell.editor_mut().replace_range(0..0, "a");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         // The worker's answer, held back until the text has moved on.
@@ -10709,9 +10732,7 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let closed = shell.ws.active().id;
         shell.editor_mut().replace_range(0..0, "a");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10913,9 +10934,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10982,11 +11001,16 @@ mod page_key_tests {
         assert!(content_top(&ctx, id) > -1.0, "not back at the top");
         let order = tree_order(&update);
         let at = |id: egui::accesskit::NodeId| order.iter().position(|&o| o == id).unwrap();
+        // The node with this text (out of view, with the blocks around it
+        // in one node).
         let text_node = |want: &str| {
             update
                 .nodes
                 .iter()
-                .find(|(_, n)| n.label() == Some(want) || n.value() == Some(want))
+                .find(|(_, n)| {
+                    n.label().is_some_and(|l| l.contains(want))
+                        || n.value().is_some_and(|v| v.contains(want))
+                })
                 .map(|(id, _)| *id)
                 .unwrap_or_else(|| panic!("no node {want}"))
         };
@@ -11240,7 +11264,7 @@ mod page_key_tests {
         // before the preview was ever drawn.
         shell.editor_mut().go_to(line(200), 0);
         let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
-            let mut update = preview_frame(shell, ctx, time, Vec::new());
+            let mut update = until_current(shell, ctx, time);
             for _ in 0..20 {
                 update = preview_frame(shell, ctx, time, Vec::new());
             }
@@ -11291,6 +11315,166 @@ mod page_key_tests {
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 50, top);
         shell.md_anchor.insert(id, "heading-250".to_owned());
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
+    }
+
+    /// A large document's first preview is parsed off the UI thread
+    /// (#387): the frames until it is in draw the empty pane, then the
+    /// worker's model is shown.
+    #[test]
+    fn large_document_first_preview_is_parsed_in_the_background() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        // The opening frame waits; the next hands the text to the worker.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_parser.is_some(), "no worker");
+        assert!(shell.md_requested.contains_key(&id), "not handed over");
+        let update = until_current(&mut shell, &ctx, &mut time);
+        assert!(heading_y(&update, 0).is_some(), "the preview is not drawn");
+        // A small document is still parsed in place, at once.
+        let mut small = shell_with("# One\n\ntext\n");
+        preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        assert!(small.md_parser.is_none());
+        let (model, text) = model_and_text(&small);
+        assert_eq!(model, text);
+    }
+
+    /// A jump (outline, caret sync, Find) to a far heading before the
+    /// blocks above it are measured lays out about a view of blocks, not
+    /// every block above it, puts the heading at the top of the view and
+    /// keeps it exactly there while the blocks above are measured (#387).
+    #[test]
+    fn far_jump_before_measuring_stays_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let update = until_current(&mut shell, &ctx, &mut time);
+        let top = heading_y(&update, 0).expect("heading 0 at the top");
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        let jump = |shell: &mut Shell, time: &mut f64, k: usize| {
+            shell.editor_mut().go_to(heading_line(&text, k), 0);
+            preview_frame(shell, &ctx, time, Vec::new());
+            let laid = shell.md_layout[&(id, 0)].laid_out;
+            assert!(laid < 100, "{laid} blocks laid out for the jump");
+            let update = preview_frame(shell, &ctx, time, Vec::new());
+            assert_heading_on_top(&update, k, top);
+            heading_y(&update, k).unwrap()
+        };
+        let y = jump(&mut shell, &mut time, 250);
+        let mut frames = 0;
+        while !shell.md_layout[&(id, 0)].measured() {
+            let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(heading_y(&update, 250), Some(y), "moved while measuring");
+            frames += 1;
+        }
+        assert!(frames > 1, "measured in one go");
+        // And back up, once everything is measured.
+        jump(&mut shell, &mut time, 20);
+
+        // Find moves the caret to its match: the preview follows.
+        let mut shell = shell_with(&text);
+        until_current(&mut shell, &ctx, &mut time);
+        shell.find.open(false, Some("Heading 180".to_owned()));
+        let start = std::time::Instant::now();
+        while shell.editor().selections().primary().range().is_empty() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            shell.find_step(true);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_heading_on_top(&update, 180, top);
+    }
+
+    /// A jump near the end before the blocks are measured, where the
+    /// estimates put the content's end further down than it is, never
+    /// leaves the view past the end: egui would spring back from there
+    /// for seconds, a frame each (#387).
+    #[test]
+    fn far_jump_near_the_end_never_scrolls_past_it() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        shell.editor_mut().go_to(heading_line(&text, 299), 0);
+        let mut frames = 0;
+        loop {
+            let (update, again) =
+                preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            frames += 1;
+            assert!(frames < 2000, "never settled");
+            // The last text never ends above the bottom of the view.
+            if frames > 2 {
+                let low = lowest_text(&update);
+                assert!(low > 350.0, "past the end: the text ends at {low}");
+            }
+            if !again {
+                break;
+            }
+        }
+        assert!(shell.md_layout[&(id, 0)].measured());
+    }
+
+    /// Page Down in the preview while blocks above the view are still
+    /// being measured moves the view a page: keeping the view in place
+    /// does not undo the key (#387).
+    #[test]
+    fn page_down_while_measuring_moves_a_page() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        // Somewhere below the blocks measured so far.
+        shell
+            .editor_mut()
+            .go_to(heading_line(&uneven_markdown(), 200), 0);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..3 {
+            assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+            let before = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::PageDown, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            let after = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            // The last line of text that started in view before the key
+            // moved up by about a page.
+            let tops = |u: &egui::accesskit::TreeUpdate| -> Vec<(egui::accesskit::NodeId, f64)> {
+                u.nodes
+                    .iter()
+                    .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+                    .filter_map(|(id, n)| n.bounds().map(|b| (*id, b.y0)))
+                    .collect()
+            };
+            let (node, y) = tops(&before)
+                .into_iter()
+                .filter(|(_, y)| *y < 400.0)
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap();
+            let now = tops(&after)
+                .into_iter()
+                .find(|(id, _)| *id == node)
+                .map(|(_, y)| y)
+                .expect("the text is still drawn");
+            assert!(y - now > 200.0, "moved {}", y - now);
+        }
     }
 
     /// The row area is a named keyboard stop for screen readers.

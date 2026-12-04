@@ -48,6 +48,8 @@ struct Harness {
     time: f64,
     /// Window width in points.
     width: f32,
+    /// The 0-based line of the document's last heading.
+    last_heading: usize,
     _dir: tempfile::TempDir,
 }
 
@@ -70,7 +72,15 @@ impl Harness {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
         let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
-        std::fs::write(&path, markdown(bytes, few)).unwrap();
+        let text = markdown(bytes, few);
+        let last_heading = text
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| l.starts_with('#'))
+            .last()
+            .unwrap()
+            .0;
+        std::fs::write(&path, text).unwrap();
         let shell = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
@@ -90,6 +100,7 @@ impl Harness {
             frame: eframe::Frame::_new_kittest(),
             time: 0.0,
             width: 1200.0,
+            last_heading,
             _dir: dir,
         };
         h.frame(Vec::new());
@@ -177,6 +188,22 @@ impl Harness {
         self.frame(vec![Event::PointerMoved(p)])
     }
 
+    /// The pointer over the source (the left half of the window): an
+    /// event, so frame pacing does not hold the frame.
+    fn pointer_over_source(&mut self, i: usize) -> Times {
+        self.frame(vec![Event::PointerMoved(egui::pos2(
+            300.0,
+            400.0 + (i % 2) as f32,
+        ))])
+    }
+
+    /// The caret to 0-based `line`, as an outline jump puts it, and the
+    /// frame that scrolls the preview there.
+    fn jump(&mut self, line: usize) -> Times {
+        self.shell.editor_mut().go_to(line, 0);
+        self.pointer_over_source(line)
+    }
+
     /// A wheel step down over the preview.
     fn wheel(&mut self) -> Times {
         self.wheel_by(120.0)
@@ -232,13 +259,35 @@ fn preview_frame_times() {
         }
         let mut h = Harness::new(bytes);
         let sum = |t: Times| t.ui + t.tessellate;
-        // The opening frame (the preview waits) and the first preview.
+        // The opening frame (the preview waits), then frames until the
+        // preview is shown: the slowest of them, and the wall time from
+        // the opening frame's start until it is shown.
+        let t0 = Instant::now();
         let opening = sum(h.frame(Vec::new()));
-        let first = sum(h.frame(Vec::new()));
+        let mut first = 0.0_f64;
+        let mut waited = 0;
+        while !h.preview_current() {
+            assert!(t0.elapsed().as_secs() < 10, "the preview never came");
+            if waited > 0 {
+                std::thread::sleep(std::time::Duration::from_micros(500));
+            }
+            first = first.max(sum(h.pointer_over_source(waited)));
+            waited += 1;
+        }
+        // The frame that draws it.
+        first = first.max(sum(h.pointer_over_source(waited)));
+        let shown = t0.elapsed().as_secs_f64() * 1e3;
+        // Right away, as an outline jump does: the caret to the last
+        // heading, before the blocks above it are measured.
+        let jump = sum(h.jump(h.last_heading));
         let (frames, total) = h.settle();
+        // Back to the top, where the frames below are measured.
+        h.shell.editor_mut().go_to(0, 0);
+        h.settle();
         println!(
-            "{name}: opening frame {opening:.1} ms, first preview {first:.1} ms, \
-             then {frames} frames ({total:.0} ms) until idle"
+            "{name}: opening frame {opening:.1} ms, slowest frame until the preview \
+             is shown {first:.1} ms ({waited} frames, shown after {shown:.1} ms), \
+             jump to the last heading {jump:.1} ms, then {frames} frames ({total:.0} ms) until idle"
         );
         report(
             &format!("{name} pointer move"),
@@ -266,7 +315,40 @@ fn preview_frame_times() {
                 })
                 .collect(),
         );
+        // The same at the end of the document (a window resized with the
+        // view at the end): 20 frames.
         h.width = 1200.0;
+        h.wheel_by(f32::MAX / 4.0);
+        h.settle();
+        report(
+            &format!("{name} resize at the end"),
+            (0..20)
+                .map(|i| {
+                    h.width = 1200.0 - (i % 20) as f32;
+                    sum(h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]))
+                })
+                .collect(),
+        );
+        // A new width, then a jump: the blocks above the target have only
+        // estimates of their height at the new width.
+        report(
+            &format!("{name} jump after a width change"),
+            (0..10)
+                .map(|i| {
+                    h.width = 1100.0 + i as f32;
+                    h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
+                    let to = if i % 2 == 0 {
+                        h.last_heading
+                    } else {
+                        h.last_heading / 2
+                    };
+                    sum(h.jump(to))
+                })
+                .collect(),
+        );
+        h.width = 1200.0;
+        h.settle();
+        h.shell.editor_mut().go_to(0, 0);
         h.settle();
         report(
             &format!("{name} typing"),
