@@ -57,6 +57,32 @@ pub struct HotExit {
     pub failed: Vec<(TabId, KeepError)>,
 }
 
+/// Files named at start-up, loaded on a thread of their own while the
+/// window and its renderer are made (#312); [`Workspace::open_preloaded`]
+/// adds them as [`Workspace::open`] would have opened them.
+#[derive(Debug)]
+pub struct Preload {
+    paths: Vec<PathBuf>,
+    job: Option<std::thread::JoinHandle<Vec<Result<Editor, LoadError>>>>,
+}
+
+impl Preload {
+    /// Start loading `paths` in order. Without a thread they are loaded
+    /// when added.
+    pub fn start(paths: Vec<PathBuf>) -> Self {
+        let job = if paths.is_empty() {
+            None
+        } else {
+            let todo = paths.clone();
+            std::thread::Builder::new()
+                .name("text3-open".into())
+                .spawn(move || todo.iter().map(|p| Editor::open(p)).collect())
+                .ok()
+        };
+        Self { paths, job }
+    }
+}
+
 #[derive(Debug)]
 pub struct Workspace {
     tabs: Vec<Tab>,
@@ -227,6 +253,30 @@ impl Workspace {
     pub fn new_tab(&mut self) -> usize {
         self.active = self.push(Editor::new(), None);
         self.active
+    }
+
+    /// Add the files of `preload` in order (waiting for them), each as
+    /// [`Self::open`] would: a file already open is switched to. Returns
+    /// the files that could not be opened.
+    pub fn open_preloaded(&mut self, preload: Preload) -> Vec<(PathBuf, LoadError)> {
+        let loaded = preload.job.and_then(|job| job.join().ok());
+        let mut loaded = loaded.into_iter().flatten();
+        let mut errors = Vec::new();
+        for path in preload.paths {
+            let opened = match (self.find(&path), loaded.next()) {
+                (Some(i), _) => {
+                    self.active = i;
+                    Ok(i)
+                }
+                (None, Some(editor)) => editor.map(|ed| self.add(ed, None)),
+                // No thread, or it failed: load here.
+                (None, None) => self.open(&path),
+            };
+            if let Err(e) = opened {
+                errors.push((path, e));
+            }
+        }
+        errors
     }
 
     /// Open `path` in a tab, or switch to it if it is already open.
@@ -744,6 +794,47 @@ mod tests {
         split.set_tab(1, untitled);
         split.set_tab(2, untitled);
         assert_eq!(ws.session(Some(&split)).layout, None);
+    }
+
+    /// Files loaded on their own thread at start-up (#312) end up as
+    /// `startup` opening them in turn would leave them: the same tabs in
+    /// the same order, the last one active, a file named twice opened
+    /// once, and the same errors.
+    #[test]
+    fn preloaded_files_open_like_files_opened_at_startup() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a.txt");
+        let b = dir.path().join("b.txt");
+        fs::write(&a, "alpha\r\n").unwrap();
+        fs::write(&b, "beta").unwrap();
+        let missing = dir.path().join("missing.txt");
+        let bad = dir.path().join("bad.txt");
+        fs::write(&bad, b"\xEF\xBB\xBFok \xFF").unwrap();
+        let paths = vec![a.clone(), missing, b.clone(), bad, a.clone()];
+        let view = |ws: &Workspace| {
+            let tabs: Vec<_> = (0..ws.len())
+                .map(|i| {
+                    let ed = &ws.tabs()[i].editor;
+                    (ed.file().map(|f| f.path.clone()), ed.document().text())
+                })
+                .collect();
+            (tabs, ws.active_index())
+        };
+        let (want, want_errors, _) = Workspace::startup(None, Vec::new(), &paths);
+        let (mut ws, errors, _) = Workspace::startup(None, Vec::new(), &[]);
+        assert!(errors.is_empty());
+        let got_errors = ws.open_preloaded(Preload::start(paths.clone()));
+        assert_eq!(view(&ws), view(&want));
+        assert_eq!(view(&ws).1, 0, "the file named last (a) is active");
+        let names = |e: &[(PathBuf, LoadError)]| -> Vec<_> {
+            e.iter().map(|(p, e)| (p.clone(), e.to_string())).collect()
+        };
+        assert_eq!(names(&got_errors), names(&want_errors));
+        assert_eq!(got_errors.len(), 2);
+        // Nothing named: nothing loaded, the untitled tab stays.
+        let (mut empty, _, _) = Workspace::startup(None, Vec::new(), &[]);
+        assert!(empty.open_preloaded(Preload::start(Vec::new())).is_empty());
+        assert_eq!(empty.len(), 1);
     }
 
     #[test]

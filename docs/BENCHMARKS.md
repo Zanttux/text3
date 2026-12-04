@@ -750,6 +750,59 @@ p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
 
+## Windows VM: opening 100 MB, where the time goes (2026-12-04, #312)
+Opening a 100 MB file from the command line, as the editor comparison
+does. Windows 11 Pro 26H2 ARM64 VM (4 virtual cores, 8 GB, UTM on an
+Apple M5; GLOn12 on WARP, Text³'s default glow renderer; Defender on),
+release builds for aarch64-pc-windows-gnullvm of main `501b6a0` and of
+this change. `scripts/bench/editors.py --only open-100mb start --runs 9
+--candidate …` (main, branch and Notepad++ 8.9.9.1 alternating), which
+now also keeps Text³'s start-up marks for the open runs. Raw data:
+bench/results/2026-12-04-open-100mb-windows-vm.json.
+
+Main, median ms since `main()` (startprobe marks): `files` 189 (the file
+read, decoded and built into a rope before the window is made),
+`window` 250 (window and renderer: 61 ms), `text_frame` 298 (first frame
+with the text: 48 ms). Per-thread CPU (GetThreadTimes, own sampler) and
+the load path alone (`text3_io::load_into` into a rope, 4 runs): FNV-1a
+over the bytes 100 ms, building the rope 60 ms, reading 6 ms, UTF-8
+check 2 ms; about half of the UI thread's time in the load was kernel
+time (page faults for the rope). After the first frame one more thread
+works for about 170 ms of CPU: the word-wrap row map of the whole file
+(`view.rs`, all platforms), which the *ready* time counts. The VM has no
+CPU sampling profiler (xperf's PROFILE provider is not supported there).
+
+The change: the files named at start-up load on a thread of their own
+while settings, recovery, window and renderer are made (`Preload`,
+joined when the app is built), and files from 4 MiB up are hashed on a
+second thread while the text is decoded and the rope built (same
+FNV-1a value, so fingerprints and recovery snapshots are unchanged).
+
+| Open 100 MB, median (p95) | main | branch | Notepad++ |
+|---|---|---|---|
+| Window | 326 ms | 195 ms | 335 ms |
+| Ready | 585 (697) ms | 443 (484) ms | 435 (486) ms |
+| First frame with the text, in-app | 298 ms | 170 ms | |
+| Working set / private bytes | 218 / 185 MiB | 220 / 185 MiB | 264 / 232 MiB |
+| Start with a 2000-line file, window | 147 ms | 146 ms | 206 ms |
+
+`scripts/bench/workloads.py --only open-10mb open-100mb --runs 3` (wgpu
+on WARP; the file is opened after the first frame), 2 alternating rounds
+per build: open-100mb `shown_ms` 232.9 → 153.5 ms, `open_call_ms` 195.8
+→ 116.8 ms, peak memory 186.7 → 189.9 MiB (the hashing thread and its
+two queued 1 MiB pieces); open-10mb `open_call_ms` 21.0 → 15.9 ms, peak
+82.6 → 84.7 MiB. macOS (Apple M5, load path alone, alternating, median):
+100 MB 124.8 → 99.2 ms, 10 MB 12.5 → 10.3 ms, 1 MB and 4 KB unchanged
+(1.25 and 0.02 ms).
+
+Reading: in the VM the window now comes 130 ms sooner than on main and
+140 ms before Notepad++'s, and *ready* is level with Notepad++. What is
+left after the window is mostly the word-wrap row map (above). Not
+measured: the owner's Windows PC with a graphics card (#306: ready
+876 ms against Notepad++ 606 ms), where window and renderer creation
+take longer and hide more of the load; `scripts/bench/run-windows.ps1`
+measures it.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
