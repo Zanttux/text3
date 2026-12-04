@@ -2,33 +2,34 @@
 
 Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). Unsigned `nightly`
 pre-release published automatically from main (D23).
-M0 complete except trademark search. M0–M5 deliverables built; now in M6
-(packaging, docs, beta): store releases, printing, Windows verification
-and the public launch.
+M0 complete except trademark search. M1 and M2 done. M3–M5 features
+built, exit gates not all met (IME, screen readers, Linux runtime). Now
+in M6 (packaging, docs, beta): store releases, printing, Windows
+verification and the public launch.
 
 ## Summary for the owner
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
   https://github.com/Zanttux/text3/wiki.
-- 301 pull requests merged, each with CI on Linux, Windows and macOS;
+- 302 pull requests merged, each with CI on Linux, Windows and macOS;
   independent code review on every PR since 2026-11-28 (G8). Main CI
   2026-12-04: 1044 automated tests pass on macOS, 1042 on Linux, 1032
   on Windows.
-- Merged since 0.2.4 (60 PRs), user-visible: user-defined syntax
+- Merged since 0.2.4 (61 PRs), user-visible: user-defined syntax
   languages from `.language` files (#480, keywords in completion #500);
   word and keyword completion (#476, typed case #517); Tools › Choose
   Syntax Language… (#499); jumps land at once without scroll animation
   (#521); Markdown preview lays out only what is in view, jumps and the
-  first parse without full layouts, edits parsed off the UI thread (#434,
-  #518, #452); faster Page Down frame (#491); spell check reads only the
+  first parse without full layouts, edits parsed off the UI thread, the
+  end stays at the end through resizes (#434, #518, #452, #545); faster Page Down frame (#491); spell check reads only the
   drawn parts of very long lines (#498, #542); macOS shows the frame of
   an input instead of replacing it (#496, D44); window size, place and
   maximized state remembered (#432); one keyboard focus ring (#444);
   smaller downloads (LZMA dmg, xz Linux packages, #488). CI stability:
   uncounted warm-up runs (#475), two flaky tests fixed (#507).
 - In progress: printing (#468): ADR 0005 and D46 (#534), macOS print
-  panel (#540), Windows print dialog (#536); idle memory, D45 (#530).
+  panel (#540), Windows print dialog (#536, no PR yet); idle memory, D45 (#530).
 - Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
   bar buttons in every theme (#341), Local History, Markdown split view,
   minimap drag (#402), installer icon in Explorer (#405).

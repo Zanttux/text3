@@ -35,8 +35,8 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Open: extensions ADR and threat model (#464).
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
   - Open: Git change marks (#466).
-  - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480), Tools › Choose Syntax Language… (#499).
-  - In progress: print (#468): ADR 0005 and D46 (#534), macOS print panel (#540), Windows print dialog (#536).
+  - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
+  - In progress: print (#468): ADR 0005 and D46 (#534), macOS print panel (#540), Windows print dialog (#536, in progress, no PR yet).
 - (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
 
 ## Cross-cutting gates
