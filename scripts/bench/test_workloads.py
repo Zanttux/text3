@@ -207,5 +207,47 @@ class UiCpuTime(unittest.TestCase):
         self.assertEqual(failed, [])
 
 
+class HighlightedVariant(unittest.TestCase):
+    """#600: type-4mb-rs-highlighted types what type-4mb-rs types into the
+    same file, after highlighting has finished, and has no budget."""
+
+    def test_same_file_and_typing_as_type_4mb_rs(self):
+        for quick in (True, False):
+            chosen = wl.workloads(quick)
+            scenario, size, env = chosen["type-4mb-rs-highlighted"]
+            base = chosen["type-4mb-rs"]
+            self.assertEqual((scenario, size), base[:2])
+            self.assertEqual(env, base[2] | {"HIGHLIGHTED": "1"})
+            self.assertNotIn("HIGHLIGHTED", base[2])
+
+    def test_uses_the_generated_rust_file(self):
+        calls = []
+        real = wl.rust_dataset
+        wl.rust_dataset = lambda data, size: calls.append(size) or "x.rs"
+        try:
+            for name in ("type-4mb-rs", "type-4mb-rs-highlighted"):
+                self.assertEqual(wl.dataset_for(name, None, 4), "x.rs")
+        finally:
+            wl.rust_dataset = real
+        self.assertEqual(calls, [4, 4])
+
+    def test_without_limits_it_is_reported_and_never_fails(self):
+        runs = [{"ui_ms_p95": 900.0, "peak_rss_mib": 9000.0, "highlighted_ms": 1500.0,
+                 "inserted": 0, "list_open_steps": 0}] * 3
+        w = {"summary": wl.summarize(runs), "runs": runs,
+             "env": {"STEPS": "100", "TEXT": "x", "HIGHLIGHTED": "1"}}
+        res = {"workloads": {"type-4mb-rs-highlighted": w}}
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            failed = wl.check(res, {"workloads": {"type-4mb-rs": {"peak_rss_mib": 260}}})
+        self.assertEqual(failed, [])
+        self.assertIn("peak_rss_mib", out.getvalue())
+        self.assertIn("highlighted_ms", out.getvalue())
+        self.assertIn("no budget", out.getvalue())
+        measure, calls = fake_measure([])
+        quiet(wl.confirm, res, {}, measure, 4)
+        self.assertEqual(calls, [])
+
+
 if __name__ == "__main__":
     unittest.main()

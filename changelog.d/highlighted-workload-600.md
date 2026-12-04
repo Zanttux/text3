@@ -1,0 +1,2 @@
+## Status
+- #600: new informational workload `type-4mb-rs-highlighted` (`scripts/bench/workloads.py`, all four CI workloads jobs): the same 4 MB .rs file and typed text as `type-4mb-rs`, but typing starts only once syntax highlighting has finished (`TEXT3_BENCH_HIGHLIGHTED=1`, read only in a `TEXT3_BENCH` run), so the syntax tree's memory is in its peak RSS; it also writes `highlighted_ms`. No budget: `--check` prints its medians as `info` lines. `type-4mb-rs` and its limits are unchanged (docs/TESTING.md, docs/BENCHMARKS.md).

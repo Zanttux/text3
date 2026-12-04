@@ -102,6 +102,8 @@ pub(super) struct Driver {
     list_open: u64,
     /// Document length and caret line before stepping.
     before: (usize, usize),
+    /// When the file was opened (for `highlighted_ms`, #600).
+    opened: Option<Instant>,
 }
 
 impl Driver {
@@ -126,6 +128,7 @@ impl Driver {
             frames: 0,
             list_open: 0,
             before: (0, 0),
+            opened: None,
         }
     }
 
@@ -256,6 +259,7 @@ impl Shell {
                     return;
                 }
                 let t0 = Instant::now();
+                d.opened = Some(t0);
                 if cfg.scenario == Scenario::Log {
                     // File › Open Log…
                     self.open_log(&cfg.file, ctx);
@@ -436,6 +440,16 @@ impl Shell {
                 if cfg.scenario == Scenario::Type && !cfg.text.is_empty() && !self.words_ready() {
                     ctx.request_repaint();
                     return;
+                }
+                // Typing after a pause, with the syntax tree built (#600).
+                if cfg.scenario == Scenario::Type && cfg.highlighted {
+                    if !self.highlighted(self.ws.active().id) {
+                        ctx.request_repaint();
+                        return;
+                    }
+                    if let Some(t0) = d.opened.take() {
+                        d.line = d.take_line().num("highlighted_ms", ms(t0.elapsed()));
+                    }
                 }
                 let ed = self.editor();
                 let head = ed.selections().primary().head;
