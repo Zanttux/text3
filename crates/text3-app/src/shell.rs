@@ -9018,7 +9018,10 @@ impl eframe::App for Shell {
         // From the first frame on: the title bar has the drawn theme before
         // the window is shown (egui does not set it on Windows, #365).
         #[cfg(windows)]
-        self.keep_title_bar(&ctx, _frame);
+        self.keep_title_bar(&ctx, frame);
+        // The frame (its window handle) is only needed on Windows and macOS.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = frame;
         // Last of all drawing: the keyboard focus ring (#438).
         theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);
