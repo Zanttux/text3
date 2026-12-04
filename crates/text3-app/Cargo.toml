@@ -85,6 +85,11 @@ raw-window-handle = "0.6"
 [target.'cfg(windows)'.build-dependencies]
 embed-resource = "3"
 
+# Unix: O_NONBLOCK, so opening the chosen theme file never waits on a
+# FIFO (#501); already in the tree through winit, wgpu and others.
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 tempfile.workspace = true
 
