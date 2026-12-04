@@ -164,8 +164,10 @@ impl Shell {
         {
             self.user_langs.applied += 1;
         }
-        // Ask again for every tab: unchanged languages and texts come back
-        // from the worker at once.
+        // Every tab is highlighted again, as `highlight_again` does for
+        // one: each keeps its colours and folds until its new ones
+        // arrive, a hidden tab is asked when it is next shown, and an
+        // unchanged language and text come back from the worker at once.
         self.requested.clear();
         // Word completion's keywords follow the new rules (#494).
         self.words_languages_changed();
@@ -451,8 +453,9 @@ mod tests {
         assert!(refresh(&mut s));
         s.open(&code);
         let code_tab = s.ws.active().id;
+        let revision = s.editor().document().revision();
         s.requested
-            .insert(code_tab, s.editor().document().revision());
+            .insert(code_tab, crate::shell::SyntaxAsk { revision, seq: 1 });
         s.open(&def);
         // Rename the language and save.
         s.editor_mut().replace_range(7..13, "Delphi");

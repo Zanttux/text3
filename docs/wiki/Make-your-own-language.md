@@ -10,7 +10,9 @@ strings, comments and numbers, and can fold blocks. It cannot run code
 and has no regular expressions: it only lists words and marks.
 Word completion also suggests the words of its `keywords`, `types`,
 `constants` and `functions` lists, and their new words once the file is
-read again.
+read again. With `case_sensitive = false` they follow what you type:
+in capitals after two or more capitals, in lower case after two or more
+lower-case letters, and otherwise as the file spells them.
 
 ## Quick start
 
