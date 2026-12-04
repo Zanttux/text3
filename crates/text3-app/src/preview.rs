@@ -547,6 +547,13 @@ fn block_text(b: &Block) -> (Option<u8>, String) {
 /// [`RUN_BYTES`] of text), which keeps the tree small (#443: a node per
 /// block was 55,000 nodes and over 11 ms a frame at 2 MiB). Does nothing
 /// when accessibility is off.
+///
+/// The nodes are not egui widgets (#474): a widget each (its rect, hit
+/// test and response) was over half the cost of a frame at 2 MiB, and
+/// more on typing frames, when the background threads woken by the edit
+/// run alongside. They go in one container node, which screen readers
+/// do not show, in the place of the range; a screen reader moving to one
+/// still scrolls the preview to it.
 fn text_nodes(
     ui: &mut egui::Ui,
     layout: &mut Layout,
@@ -554,7 +561,7 @@ fn text_nodes(
     range: Range<usize>,
     (origin, width, stride): (egui::Pos2, f32, f32),
 ) {
-    use egui::accesskit::{Rect as AkRect, Role};
+    use egui::accesskit::{Action, NodeId, Rect as AkRect, Role};
     let rect_of = |layout: &Layout, run: &Range<usize>| {
         let top = layout.tops[run.start];
         let h = (layout.tops[run.end] - top - stride).max(0.0);
@@ -563,37 +570,50 @@ fn text_nodes(
     if range.is_empty() {
         return;
     }
-    // The texts are made only when accessibility is on: an empty node for
-    // the first block tells (it gets its text below).
-    let mut probed = None;
-    if layout.texts.is_none() {
-        let id = block_id(ui, range.start).with("text");
-        let rect = rect_of(layout, &(range.start..range.start + 1));
-        ui.interact(rect, id, Sense::hover());
-        layout.speaks = ui.ctx().accesskit_node_builder(id, |_| ()).is_some();
-        if !layout.speaks {
-            return;
-        }
-        layout.texts = Some(Arc::new(Spoken::new(blocks)));
-        probed = Some(id);
+    // The container, a widget in the range's place in the tree; it also
+    // tells whether accessibility is on (the texts are made only then).
+    let ctx = ui.ctx().clone();
+    let group = block_id(ui, range.start).with("texts");
+    ui.interact(rect_of(layout, &range), group, Sense::hover());
+    layout.speaks = ctx
+        .accesskit_node_builder(group, |n| n.set_role(Role::GenericContainer))
+        .is_some();
+    if !layout.speaks {
+        return;
     }
-    let Some(spoken) = layout.texts.clone() else {
+    let spoken = layout
+        .texts
+        .get_or_insert_with(|| Arc::new(Spoken::new(blocks)))
+        .clone();
+    // Nodes a screen reader asked to see (it moved to them).
+    let wanted: Vec<NodeId> = ui.input(|i| {
+        i.events
+            .iter()
+            .filter_map(|e| match e {
+                egui::Event::AccessKitActionRequest(r) if r.action == Action::ScrollIntoView => {
+                    Some(r.target_node)
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    // A node that is not a widget has no parent in egui: it is made a
+    // child of the root, from where it moves into the container.
+    let root = egui::accesskit_root_id();
+    let Some(before) = ctx.accesskit_node_builder(root, |n| n.children().len()) else {
         return;
     };
+    let mut made = Vec::new();
     let mut i = range.start;
     while i < range.end {
         let (run, level, text) = spoken.run(i, range.end);
         i = run.end;
-        let id = block_id(ui, run.start).with("text");
         if text.is_empty() {
-            if probed == Some(id) {
-                ui.ctx().accesskit_node_builder(id, |n| n.set_hidden());
-            }
             continue;
         }
+        let id = block_id(ui, run.start).with("text");
         let rect = rect_of(layout, &run);
-        ui.interact(rect, id, Sense::hover());
-        let made = ui.ctx().accesskit_node_builder(id, |n| {
+        ctx.accesskit_node_builder(id, |n| {
             match level {
                 Some(l) => {
                     n.set_role(Role::Heading);
@@ -602,6 +622,8 @@ fn text_nodes(
                 None => n.set_role(Role::Paragraph),
             }
             n.set_label(text);
+            // Screen readers can ask to see it (handled below).
+            n.add_action(Action::ScrollIntoView);
             n.set_bounds(AkRect {
                 x0: rect.min.x.into(),
                 y0: rect.min.y.into(),
@@ -609,11 +631,36 @@ fn text_nodes(
                 y1: rect.max.y.into(),
             });
         });
-        // Accessibility was turned off (the texts came with the digest).
-        layout.speaks = made.is_some();
-        if made.is_none() {
-            return;
+        made.push(id.accesskit_id());
+        if wanted.contains(&id.accesskit_id()) {
+            // As egui scrolls to a widget a screen reader moved to.
+            let now = egui::style::ScrollAnimation::none();
+            ui.scroll_to_rect_animation(rect, Some(egui::Align::Center), now);
         }
+    }
+    if made.is_empty() {
+        return;
+    }
+    let moved = ctx.accesskit_node_builder(root, |n| {
+        let children = n.children();
+        // Only what was added here, which should be the nodes made.
+        let added = children.get(before..).unwrap_or_default();
+        debug_assert_eq!(added, made.as_slice(), "egui placed the nodes elsewhere");
+        let moved = added == made.as_slice();
+        if moved {
+            let kept = children[..before].to_vec();
+            n.set_children(kept);
+        }
+        moved
+    });
+    if moved == Some(true) {
+        ctx.accesskit_node_builder(group, |n| n.set_children(made));
+    } else {
+        // The nodes stay where egui put them (an egui change, #474).
+        static WARNED: std::sync::Once = std::sync::Once::new();
+        WARNED.call_once(|| {
+            eprintln!("text3: preview screen reader text not placed in its container");
+        });
     }
 }
 
