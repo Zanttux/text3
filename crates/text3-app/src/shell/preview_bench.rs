@@ -67,6 +67,11 @@ impl Harness {
     /// also builds the accessibility tree each frame, as when a screen
     /// reader is active.
     fn new(bytes: usize) -> Self {
+        Self::with_settings(bytes, Settings::default())
+    }
+
+    /// The same with `settings`.
+    fn with_settings(bytes: usize, settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bench.md");
         let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
@@ -77,7 +82,7 @@ impl Harness {
             Vec::new(),
             0,
             None,
-            Settings::default(),
+            settings,
             None,
         );
         let ctx = egui::Context::default();
@@ -353,4 +358,123 @@ fn outline_memory() {
         opened as f64 / 1024.0,
         typed as f64 / 1024.0
     );
+}
+
+/// A frame with only a pointer move over the source (the left half of the
+/// window): an event, so frame pacing does not hold it (its sleep would
+/// be counted as the frame's time).
+fn over_source(h: &mut Harness, i: usize) -> Times {
+    h.frame(vec![Event::PointerMoved(egui::pos2(
+        300.0,
+        400.0 + (i % 2) as f32,
+    ))])
+}
+
+fn ctrl_end() -> Event {
+    Event::Key {
+        key: egui::Key::End,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::COMMAND,
+    }
+}
+
+/// The frames after a far jump in a Markdown tab in Split (#519), at
+/// 1 MiB and 10 MiB, wrapped and unwrapped: Cmd/Ctrl+End from the start
+/// and Go to line back to the middle, ten of each: the jump's frame, the
+/// slowest of the 30 frames after it and all of them. The first Cmd+End
+/// of each case is the first time the view is far down. Then typing at
+/// the end. Every frame carries an event (a pointer move over the
+/// source), so frame pacing does not hold it. Run with `--release
+/// --ignored --nocapture`; `TEXT3_JUMP_BENCH=1` (or `10`) runs one size.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn jump_frame_times() {
+    let only = std::env::var("TEXT3_JUMP_BENCH").unwrap_or_default();
+    for mib in [1usize, 10] {
+        if !only.is_empty() && only != mib.to_string() {
+            continue;
+        }
+        for wrap in [true, false] {
+            let settings = Settings {
+                word_wrap: wrap,
+                ..Settings::default()
+            };
+            let mut h = Harness::with_settings(mib << 20, settings);
+            let id = h.shell.ws.active().id;
+            h.settle();
+            let sum = |t: Times| t.ui + t.tessellate;
+            // The 30 frames after a jump: the slowest, and all of them.
+            let after = |h: &mut Harness, worst: &mut Vec<f64>, all: &mut Vec<f64>| {
+                let mut most = 0.0_f64;
+                for i in 0..30 {
+                    let t = sum(over_source(h, i));
+                    most = most.max(t);
+                    all.push(t);
+                }
+                worst.push(most);
+                h.settle();
+            };
+            let (mut end, mut end_worst, mut end_all) = (Vec::new(), Vec::new(), Vec::new());
+            let (mut go, mut go_worst, mut go_all) = (Vec::new(), Vec::new(), Vec::new());
+            for _ in 0..10 {
+                h.shell
+                    .editor_mut()
+                    .execute(text3_app::Command::PlaceCaret {
+                        at: 0,
+                        extend: false,
+                    });
+                h.shell.active_view(id).reveal();
+                over_source(&mut h, 0);
+                h.settle();
+                end.push(sum(h.frame(vec![ctrl_end()])));
+                after(&mut h, &mut end_worst, &mut end_all);
+                let mid = h.shell.editor().document().rope().len_lines() / 2;
+                h.shell.editor_mut().go_to(mid, 0);
+                h.shell.active_view(id).reveal();
+                go.push(sum(over_source(&mut h, 1)));
+                after(&mut h, &mut go_worst, &mut go_all);
+            }
+            let case = format!("{mib} MiB wrap={wrap}");
+            println!(
+                "{case} first Cmd+End: slowest frame after {:.2} ms",
+                end_worst[0]
+            );
+            report(&format!("{case} Cmd+End frame"), end);
+            report(&format!("{case} Cmd+End slowest frame after"), end_worst);
+            report(&format!("{case} Cmd+End frames after"), end_all);
+            report(&format!("{case} Go to line frame"), go);
+            report(&format!("{case} Go to line slowest frame after"), go_worst);
+            report(&format!("{case} Go to line frames after"), go_all);
+            h.frame(vec![ctrl_end()]);
+            h.settle();
+            report(
+                &format!("{case} typing at the end"),
+                (0..30)
+                    .map(|i| {
+                        let c = char::from(b'a' + (i % 26) as u8);
+                        sum(h.frame(vec![Event::Text(c.to_string())]))
+                    })
+                    .collect(),
+            );
+        }
+    }
+}
+
+/// Cmd/Ctrl+End in a freshly opened 10 MiB Markdown tab in Split, again
+/// and again for 20 s, for a sampling profiler (`sample` on macOS, `perf`
+/// on Linux; build with `--profile profiling`).
+#[test]
+#[ignore = "profiling loop"]
+fn jump_profile_loop() {
+    let end = Instant::now() + std::time::Duration::from_secs(20);
+    while Instant::now() < end {
+        let mut h = Harness::new(10 << 20);
+        h.settle();
+        h.frame(vec![ctrl_end()]);
+        for i in 0..30 {
+            over_source(&mut h, i);
+        }
+    }
 }

@@ -26,6 +26,22 @@ const LINES_KEPT: usize = 4096;
 
 type Loaded = (String, Result<Box<dyn Engine + Send>, String>);
 
+/// Lines between the kept Markdown states (#519): finding the state at a
+/// line reads the start of at most this many lines.
+const MD_STEP: usize = 512;
+/// Time per frame for reading the starts of the lines above the view.
+const MD_BUDGET: Duration = Duration::from_millis(2);
+
+/// `at[k]`: the Markdown state at the start of line `k * MD_STEP`, at
+/// revision `rev`.
+struct MdStates {
+    rev: Revision,
+    at: Vec<spell::MdState>,
+    /// The last lines asked for at `rev` and their non-prose parts, for
+    /// the frames that move nothing.
+    last: Option<(Range<usize>, Vec<Range<usize>>)>,
+}
+
 #[derive(Default)]
 pub(super) struct SpellState {
     /// Check Spelling turned on or off for a tab (else the default by
@@ -39,7 +55,9 @@ pub(super) struct SpellState {
     personal: Option<Personal>,
     /// Ignore in This Document (this session only).
     pub ignored: HashMap<TabId, HashSet<String>>,
-    md_skips: HashMap<TabId, (Revision, usize, Vec<Range<usize>>)>,
+    /// Per Markdown tab, what is open (front matter, a fence) at every
+    /// [`MD_STEP`]th line start, as far down as read (#519).
+    md_states: HashMap<TabId, MdStates>,
     /// Per tab: (revision, caret) last frame and the revision when the
     /// caret last moved without an edit; while they differ the user is
     /// typing, and the word at the caret is not underlined yet.
@@ -59,6 +77,9 @@ pub(super) struct SpellState {
     /// Lines `spell_has_words` has read (tests).
     #[cfg(test)]
     words_scanned: usize,
+    /// Lines `md_skips` has read, in whole or only their start (tests).
+    #[cfg(test)]
+    md_lines_read: usize,
     /// The languages the system offers, instead of asking it (tests).
     #[cfg(test)]
     system_langs: Option<Vec<String>>,
@@ -292,25 +313,84 @@ impl Shell {
         Some(ok)
     }
 
-    /// Non-prose ranges of a Markdown tab up to `line` (cached).
-    fn md_skips(&mut self, id: TabId, line: usize) -> Vec<Range<usize>> {
+    /// Non-prose ranges of `lines` of a Markdown tab. Reads those lines
+    /// and the starts of at most [`MD_STEP`] lines above them, after the
+    /// starts of the lines above, read once (and again from an edit above
+    /// them) and only until `deadline`: `None` when the lines above were
+    /// not all read by then (#519: every frame of a view far down, and
+    /// every keystroke there, read every line above the view; reading
+    /// the starts of 10 MiB of lines takes about 30 ms).
+    fn md_skips(
+        &mut self,
+        id: TabId,
+        lines: Range<usize>,
+        deadline: Option<Instant>,
+    ) -> Option<Vec<Range<usize>>> {
         let Some(i) = self.ws.position(id) else {
-            return Vec::new();
+            return Some(Vec::new());
         };
         let ed = &self.ws.tabs()[i].editor;
         if !Self::is_markdown(ed) {
-            return Vec::new();
+            return Some(Vec::new());
         }
-        let rev = ed.document().revision();
-        if let Some((r, upto, skips)) = self.spell.md_skips.get(&id)
-            && *r == rev
-            && *upto >= line
+        let doc = ed.document();
+        let rope = doc.rope();
+        let rev = doc.revision();
+        let states = self.spell.md_states.entry(id).or_insert_with(|| MdStates {
+            rev,
+            at: vec![spell::MdState::default()],
+            last: None,
+        });
+        if states.rev != rev {
+            // The lines above the first edit are as they were, and so is
+            // the state at their starts. (Its line is taken from the char
+            // before, in case the edit joined or split a CR LF.)
+            let keep = doc.edits_since(states.rev).map_or(1, |edits| {
+                edits
+                    .iter()
+                    .map(|(r, _)| r.start)
+                    .min()
+                    .map_or(usize::MAX, |c| {
+                        let c = c.saturating_sub(1).min(rope.len_chars());
+                        rope.char_to_line(c) / MD_STEP + 1
+                    })
+            });
+            states.at.truncate(keep.max(1));
+            states.rev = rev;
+            states.last = None;
+        }
+        if let Some((l, skips)) = &states.last
+            && *l == lines
         {
-            return skips.clone();
+            return Some(skips.clone());
         }
-        let skips = spell::markdown_skips(ed.document().rope(), line);
-        self.spell.md_skips.insert(id, (rev, line, skips.clone()));
-        skips
+        let k = lines.start.min(rope.len_lines()) / MD_STEP;
+        while states.at.len() <= k {
+            let n = states.at.len();
+            let last = states.at[n - 1];
+            states.at.push(spell::markdown_state(
+                rope,
+                (n - 1) * MD_STEP,
+                n * MD_STEP,
+                last,
+            ));
+            #[cfg(test)]
+            {
+                self.spell.md_lines_read += MD_STEP;
+            }
+            // At least one step a call, so later frames get there.
+            if states.at.len() <= k && deadline.is_some_and(|d| Instant::now() > d) {
+                return None;
+            }
+        }
+        let state = spell::markdown_state(rope, k * MD_STEP, lines.start, states.at[k]);
+        #[cfg(test)]
+        {
+            self.spell.md_lines_read += lines.end.saturating_sub(k * MD_STEP);
+        }
+        let skips = spell::markdown_skips_in(rope, lines.clone(), state);
+        states.last = Some((lines, skips.clone()));
+        Some(skips)
     }
 
     /// Whether `lines` (± the margin) of tab `id` have a word to check,
@@ -339,8 +419,19 @@ impl Shell {
             };
             for r in spell::words(&text) {
                 let abs = start + r.start..start + r.end;
-                let skips = skips.get_or_insert_with(|| self.md_skips(id, to));
-                if !spell::skipped(skips, &abs) {
+                if skips.is_none() {
+                    // Not known yet (a view far down a long Markdown
+                    // document): as if there were words.
+                    let Some(s) = self.md_skips(id, from..to, Some(Instant::now() + MD_BUDGET))
+                    else {
+                        return true;
+                    };
+                    skips = Some(s);
+                }
+                if skips
+                    .as_ref()
+                    .is_some_and(|skips| !spell::skipped(skips, &abs))
+                {
                     return true;
                 }
             }
@@ -394,7 +485,19 @@ impl Shell {
         };
         let from = lines.start.saturating_sub(MARGIN);
         let to = (lines.end + MARGIN).min(n_lines);
-        let skips = self.md_skips(id, to);
+        // Far down a long Markdown document, the lines above are read for
+        // a few frames first (in a frame's first pass: a second pass, as
+        // after a jump, takes one step only); meanwhile nothing is
+        // underlined.
+        let md_budget = if ctx.current_pass_index() == 0 {
+            MD_BUDGET
+        } else {
+            Duration::ZERO
+        };
+        let Some(skips) = self.md_skips(id, from..to, Some(Instant::now() + md_budget)) else {
+            ctx.request_repaint();
+            return (Vec::new(), None);
+        };
         #[cfg(not(test))]
         let budget = BUDGET;
         #[cfg(test)]
@@ -569,7 +672,8 @@ impl Shell {
                 ed.document().rope().len_lines(),
             )
         };
-        let skips = self.md_skips(id, n_lines);
+        // The non-prose parts of the lines searched, a block at a time.
+        let mut block: Option<(usize, Vec<Range<usize>>)> = None;
         let caret_line = self.editor().document().rope().char_to_line(caret.start);
         let deadline = Instant::now() + Duration::from_millis(300);
         // Lines in search order, starting with the caret's line.
@@ -609,7 +713,15 @@ impl Shell {
                 {
                     continue;
                 }
-                if spell::skipped(&skips, &abs) {
+                let b = l / MD_STEP;
+                if block.as_ref().is_none_or(|(at, _)| *at != b) {
+                    let skips = self.md_skips(id, b * MD_STEP..(b + 1) * MD_STEP, None);
+                    block = Some((b, skips.unwrap_or_default()));
+                }
+                if block
+                    .as_ref()
+                    .is_some_and(|(_, skips)| spell::skipped(skips, &abs))
+                {
                     continue;
                 }
                 let word: String = chars[r].iter().collect();
@@ -899,6 +1011,124 @@ mod tests {
         assert_eq!(edited[0], line(19) + 9..line(19) + 14);
         s.spell_action(id, SpellAction::Ignore("wrnog".into()));
         assert!(s.spell_view(&ctx, id, 39..79).0.is_empty());
+    }
+
+    /// A Markdown document of `n` lines with a fenced block (its words
+    /// not prose) every 50 lines, front matter and `ending` line breaks.
+    fn long_markdown(n: usize, ending: &str) -> String {
+        let mut text = format!("---{ending}title: Tset{ending}---{ending}");
+        for l in 3..n {
+            let line = match l % 50 {
+                10 => "```rust".to_owned(),
+                11 => format!("fn cdoe_{l}() {{}} wrnog"),
+                12 => "```".to_owned(),
+                _ => format!("Line {l} has `cdoe` and wrnog [lnik](http://x/{l})"),
+            };
+            text.push_str(&line);
+            text.push_str(ending);
+        }
+        text
+    }
+
+    /// `md_skips` of `lines`, and the same read from the document's start.
+    fn skips_both_ways(
+        s: &mut Shell,
+        lines: Range<usize>,
+    ) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
+        let id = s.ws.active().id;
+        let kept = s.md_skips(id, lines.clone(), None).unwrap();
+        let rope = s.editor().document().rope();
+        let start = rope.line_to_char(lines.start);
+        let end = rope.line_to_char(lines.end.min(rope.len_lines()));
+        let full = spell::markdown_skips(rope, lines.end)
+            .into_iter()
+            .filter(|r| r.start >= start && r.start < end.max(start + 1))
+            .collect();
+        (kept, full)
+    }
+
+    /// The kept Markdown states give the same non-prose parts as reading
+    /// from the start, after edits above, inside and below them that
+    /// open and close fences and join or split CR LF line breaks (#519).
+    #[test]
+    fn kept_markdown_states_follow_edits() {
+        for ending in ["\n", "\r\n"] {
+            let dir = tempfile::tempdir().unwrap();
+            let md = dir.path().join("long.md");
+            std::fs::write(&md, long_markdown(3000, ending)).unwrap();
+            let (mut s, _ctx) = unloaded();
+            s.open(&md);
+            let check = |s: &mut Shell, what: &str| {
+                for lines in [0..60, 500..530, 1020..1030, 2940..3001] {
+                    let (kept, full) = skips_both_ways(s, lines.clone());
+                    assert!(!full.is_empty(), "{what} {lines:?}");
+                    assert_eq!(kept, full, "{what} {lines:?} {ending:?}");
+                }
+            };
+            check(&mut s, "opened");
+            let at = |s: &Shell, l: usize| s.editor().document().rope().line_to_char(l);
+            // A fence opened at line 1000 (never closed after it: every
+            // later fence turns around), then removed again.
+            let p = at(&s, 1000);
+            s.editor_mut().replace_range(p..p, &format!("~~~{ending}"));
+            check(&mut s, "fence opened");
+            let p = at(&s, 1000);
+            s.editor_mut().replace_range(p..p + 3 + ending.len(), "");
+            check(&mut s, "fence removed");
+            // A fence line's break removed at a kept state's line, and put
+            // back (a CR LF split into CR and LF and joined again).
+            let p = at(&s, 1024) - 1;
+            s.editor_mut().replace_range(p..p + 1, "");
+            check(&mut s, "break removed");
+            s.editor_mut().replace_range(p..p, "\n");
+            check(&mut s, "break put back");
+            // Front matter closed late: a line above everything.
+            s.editor_mut().replace_range(0..0, &format!("---{ending}"));
+            check(&mut s, "front matter");
+            s.editor_mut().execute(text3_app::Command::Undo);
+            check(&mut s, "undo");
+        }
+    }
+
+    /// Typing far down a long Markdown document reads the lines near the
+    /// edit, not every line above it (#519: 24 ms a keystroke at 1 MiB,
+    /// 230 ms at 10 MiB). A first look far down reads the starts of the
+    /// lines above once, a step at a time when out of time.
+    #[test]
+    fn far_down_a_markdown_document_reads_only_near_lines() {
+        let dir = tempfile::tempdir().unwrap();
+        let md = dir.path().join("long.md");
+        std::fs::write(&md, long_markdown(20_000, "\n")).unwrap();
+        let (mut s, _ctx) = unloaded();
+        s.open(&md);
+        let id = s.ws.active().id;
+        let view = 19_900..19_960;
+        // Out of time at once: one step of the lines above per call.
+        let past = Some(Instant::now());
+        let mut calls = 0;
+        while s.md_skips(id, view.clone(), past).is_none() {
+            calls += 1;
+            assert_eq!(s.spell.md_lines_read, calls * MD_STEP);
+        }
+        assert_eq!(calls, 19_900 / MD_STEP - 1);
+        // In view: no more than a step above the view.
+        let read = s.spell.md_lines_read;
+        s.md_skips(id, view.clone(), past).unwrap();
+        assert!(s.spell.md_lines_read - read <= MD_STEP + view.len());
+        // Typing at the end of the view.
+        let p = s.editor().document().rope().line_to_char(19_950);
+        for c in ["a", "b", "c"] {
+            s.editor_mut().replace_range(p..p, c);
+            let read = s.spell.md_lines_read;
+            s.md_skips(id, view.clone(), past).unwrap();
+            assert!(
+                s.spell.md_lines_read - read <= 2 * MD_STEP + view.len(),
+                "{} lines read for a keystroke",
+                s.spell.md_lines_read - read
+            );
+        }
+        let (kept, full) = skips_both_ways(&mut s, view);
+        assert_eq!(kept, full);
     }
 
     /// Counts the words it is asked about.
