@@ -4,15 +4,16 @@
 //! asks for that layout, and draws each page with the platform's drawing
 //! API. macOS: NSPrintOperation with a paginating NSView, the print panel
 //! as a sheet on the editor window and Text³'s three options in its
-//! accessory view. Other platforms follow in later slices
-//! ([`available`] is false there). Nothing here runs or loads before the
-//! user prints.
+//! accessory view. Windows: the modern print dialog (PrintManager) with
+//! the three options as custom toggle options and Direct2D pages, else the
+//! classic dialog and GDI. Linux follows in a later slice ([`available`]
+//! is false there). Nothing here runs or loads before the user prints.
 
 use std::path::PathBuf;
 
 /// Whether this platform can print yet.
 pub const fn available() -> bool {
-    cfg!(target_os = "macos")
+    cfg!(any(target_os = "macos", windows))
 }
 
 /// Text³'s print options: the check boxes in the print dialog.
@@ -53,9 +54,9 @@ pub struct Decor {
 
 /// What gets printed. Called on the thread that lays it out first (the
 /// caller's preparing thread), then on the main thread for the dialog's
-/// preview and on the print operation's own thread while printing, never
-/// two at once (it sits behind a mutex); it draws only from its own
-/// snapshot. `layout` is called again when the user picks another paper
+/// preview and on the print operation's own thread while printing (on
+/// Windows, the print system's worker threads), never two at once (it
+/// sits behind a mutex); it draws only from its own snapshot. `layout` is called again when the user picks another paper
 /// size, scale or option.
 pub trait PrintSource: Send {
     /// Lays the document (or with `selection_only` the selection) out on
@@ -167,8 +168,12 @@ pub enum PrintError {
     Busy,
 }
 
-/// Starts printing `job`. `done` runs on the main thread when the dialog
-/// closes and the job has finished (at once for a file without `sheet`).
+/// Starts printing `job`. `done` runs when the dialog closes and the job
+/// has finished (at once for a file without `sheet`): on the main thread
+/// on macOS, on the print system's thread that ends the job on Windows.
+/// On Windows a file goes through the "Microsoft Print to PDF" printer,
+/// which writes it a moment after `done`; `letter` applies, `scale` and
+/// `sheet` do not.
 pub fn print(
     job: Job,
     to: Destination,
@@ -176,7 +181,9 @@ pub fn print(
 ) -> Result<(), PrintError> {
     #[cfg(target_os = "macos")]
     return macos::print(job, to, done);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::print(job, to, done);
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (job, to, done);
         Err(PrintError::Unavailable)
@@ -193,7 +200,9 @@ pub fn lay_out_for_default_paper(
 ) -> Option<Prelaid> {
     #[cfg(target_os = "macos")]
     return Some(macos::lay_out_for_default_paper(source, font, options));
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::lay_out_for_default_paper(source, font, options);
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = (source, font, options);
         None
@@ -252,13 +261,15 @@ pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
 pub fn local_date() -> Option<String> {
     #[cfg(target_os = "macos")]
     return macos::local_date();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return win::local_date();
+    #[cfg(not(any(target_os = "macos", windows)))]
     None
 }
 
 /// Rows above and below the text when the header and footer are on: the
 /// header and a blank row, a blank row and the footer.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 const DECOR_ROWS: usize = 4;
 
 /// Grey for the header and footer: the Light theme's muted text colour.
@@ -266,3 +277,5 @@ pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(windows)]
+mod win;
