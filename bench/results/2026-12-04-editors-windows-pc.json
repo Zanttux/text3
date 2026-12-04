@@ -11,7 +11,7 @@
  "machine": "AMD64",
  "cpus": 12,
  "gpu": "AMD Radeon 660M",
- "source": "Converted by hand from the markdown that editors.py printed on the owner's PC (its JSON was not kept): no per-run raw data, Text³ commit, screen size or window p95 for the open workloads; values as printed (whole numbers from 100 up, one decimal below); runs per workload are editors.py's defaults, which match the printed key counts (120 = 3 x 40, 90 = 3 x 30). The GPU name is from the owner's earlier reports (docs/STATUS.md), not from this output.",
+ "source": "Converted by hand from the markdown that editors.py printed on the owner's PC (its JSON was not kept): no per-run raw data, Text³ commit, screen size or window p95 for the open workloads; values as printed (whole numbers from 100 up, one decimal below); runs per workload are editors.py's defaults, which match the printed key counts (120 = 3 x 40, 90 = 3 x 30). The GPU name is from the owner's earlier reports (docs/STATUS.md), not from this output. The key workloads (type, type-10mb, pagedown-10mb) have no window_ms_median because the markdown does not print it, so editors.py's own markdown() would show those rows as \"failed\"; report.py reads only latency_ms for them.",
  "editors": [
   {
    "app": "Text³",
