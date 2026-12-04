@@ -113,6 +113,7 @@ mod language_pick;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
+mod print;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
@@ -428,6 +429,11 @@ pub struct Shell {
     syntax: SyntaxWorker,
     /// Word completion's indexes (#465).
     words: words::WordState,
+    /// File › Print… in progress (#468).
+    print: print::PrintState,
+    /// This frame's Print came from its keyboard shortcut (for the
+    /// one-time "Go to Anything moved" notice).
+    print_keyed: bool,
     /// Latest highlight result, with its request's sequence number, and
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
@@ -917,6 +923,8 @@ impl Shell {
             folder_access: FolderAccess::default(),
             syntax: SyntaxWorker::start(),
             words: words::WordState::default(),
+            print: print::PrintState::default(),
+            print_keyed: false,
             spans: HashMap::new(),
             requested: HashMap::new(),
             counts: text3_app::counts::Counter::start(),
@@ -1439,6 +1447,10 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     fn request_quit(&mut self, ctx: &egui::Context) {
+        // A print job still running goes first; quitting goes on after it.
+        if self.quit_waits_for_print() {
+            return;
+        }
         // Keep unsaved tabs on every step of the flow (a tab already on
         // disk at its revision is not written again). The session is
         // recorded once per attempt, before the flow starts closing tabs;
@@ -1846,6 +1858,18 @@ impl Shell {
                 )
             {
                 self.debug_title_bar(ctx, frame, path);
+            }
+            if self.title_bar_dark.is_none()
+                && !text3_platform::use_program_icons(hwnd)
+                && text3_platform::program_icon_embedded()
+            {
+                // Once, before the window is shown; the title bar's
+                // window procedure keeps them for its DPI (#529). eframe
+                // was given no icon because the executable has one: if it
+                // could not be loaded, the window gets the PNG instead of
+                // none.
+                eprintln!("text3: window icon not loaded; using the built-in one");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(crate::png_icon())));
             }
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);
@@ -2632,6 +2656,7 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                                             .map(|a| {
                                                 let label = l(a.label_id())
                                                     .trim_end_matches('…')
@@ -6760,6 +6785,19 @@ impl Shell {
         self.requested.remove(&id);
     }
 
+    /// Whether tab `id` shows the finished highlighting of its current
+    /// text: the result of the latest request, made at this revision, is
+    /// in. The workload driver waits for it (#600); nothing else reads it.
+    pub(super) fn highlighted(&self, id: TabId) -> bool {
+        let Some(tab) = self.ws.position(id).map(|i| &self.ws.tabs()[i]) else {
+            return false;
+        };
+        let rev = tab.editor.document().revision();
+        self.requested.get(&id).is_some_and(|a| {
+            a.revision == rev && self.spans.get(&id).is_some_and(|(s, _)| *s == a.seq)
+        })
+    }
+
     /// What the menus show for `action` this frame (#188).
     fn item_state(&self, action: MenuAction) -> menu::ItemState {
         let id = self.ws.active().id;
@@ -6883,6 +6921,7 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
+                MenuAction::Print => menu::PRINTS && !self.printing(),
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -7266,6 +7305,13 @@ impl Shell {
             MenuAction::Reveal => {
                 let id = self.ws.active().id;
                 self.reveal(id);
+                return;
+            }
+            MenuAction::Print => {
+                self.start_print(ctx);
+                if self.print_keyed {
+                    self.goto_moved_notice();
+                }
                 return;
             }
             MenuAction::OpenRecent => {
@@ -8772,7 +8818,7 @@ impl eframe::App for Shell {
         self.exiting();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
@@ -8780,6 +8826,20 @@ impl eframe::App for Shell {
             std::process::exit(0);
         }
         self.pace_frame(&ctx);
+        // The Metal drawable that waits for the next frame is freed a
+        // second after the last frame while another app is active or the
+        // window is hidden (#326). Only this window's: its content view
+        // (an address, only compared) picks it out.
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let view = match frame.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+                _ => 0,
+            };
+            let ctx = ctx.clone();
+            (view, Box::new(move || ctx.request_repaint()))
+        });
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
             self.bench_frame_start(&ctx);
@@ -8797,6 +8857,9 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        if self.printing() {
+            self.poll_print(&ctx);
+        }
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
@@ -8837,9 +8900,16 @@ impl eframe::App for Shell {
                 actions.push(MenuAction::ZoomIn);
             }
         }
+        // Which of them came from a keyboard shortcut.
+        let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
-            actions.extend(m.poll());
+            for (a, key) in m.poll() {
+                actions.push(a);
+                if key {
+                    keyed.push(a);
+                }
+            }
         }
         // Without a native menu, file, tab and quit shortcuts are handled
         // here; editing shortcuts arrive as key events in the view.
@@ -8897,6 +8967,7 @@ impl eframe::App for Shell {
                     })
                 {
                     actions.push(a);
+                    keyed.push(a);
                 }
             }
         }
@@ -8914,9 +8985,11 @@ impl eframe::App for Shell {
                 }
             });
         }
+        self.print_keyed = keyed.contains(&MenuAction::Print);
         for a in actions {
             self.dispatch(a, &ctx);
         }
+        self.print_keyed = false;
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
             m.update(&|a| self.item_state(a), &|id: &str| self.t(id, &[]));
@@ -9117,6 +9190,7 @@ impl eframe::App for Shell {
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
+                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -9141,7 +9215,10 @@ impl eframe::App for Shell {
         // From the first frame on: the title bar has the drawn theme before
         // the window is shown (egui does not set it on Windows, #365).
         #[cfg(windows)]
-        self.keep_title_bar(&ctx, _frame);
+        self.keep_title_bar(&ctx, frame);
+        // The frame (its window handle) is only needed on Windows and macOS.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = frame;
         // Last of all drawing: the keyboard focus ring (#438).
         theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);
@@ -13948,6 +14025,7 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
+                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
@@ -15777,6 +15855,31 @@ mod split_syntax_tests {
             assert!(!shell.spans.contains_key(&right));
             assert!(!shell.requested.contains_key(&right));
         }
+    }
+
+    /// The workload driver's readiness signal (#600): set once the
+    /// current text's highlighting is in, cleared by an edit until the
+    /// edited text's is; a tab too large to highlight never has it.
+    #[test]
+    fn highlighted_follows_the_latest_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
+        let ctx = egui::Context::default();
+        assert!(!shell.highlighted(left));
+        let until_idle = |shell: &mut Shell| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while syntax_frame(shell, &ctx) {
+                assert!(std::time::Instant::now() < deadline, "never highlighted");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        until_idle(&mut shell);
+        assert!(shell.highlighted(left));
+        assert!(!shell.highlighted(right));
+        shell.editor_mut().execute(Command::Insert("x".into()));
+        assert!(!shell.highlighted(left));
+        until_idle(&mut shell);
+        assert!(shell.highlighted(left));
     }
 
     /// Panes hidden by distraction-free mode or a log viewer or
