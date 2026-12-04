@@ -106,6 +106,7 @@ const MACRO_TIMES_MAX: usize = 10_000;
 
 mod bench;
 mod default_apps;
+pub(crate) mod end_session;
 #[cfg(test)]
 mod frame_bench;
 mod goto_anything;
@@ -289,9 +290,32 @@ enum PaneContent {
 
 /// The content of a pane: the structured view when it is on for a data
 /// file, else the Markdown mode (`md` is `None` for other files).
-/// How long hot exit waits for one tab's text to reach disk before asking
-/// about that tab instead.
+/// How long hot exit waits for the unsaved tabs' texts to reach disk (all
+/// written side by side) before asking about the tabs not confirmed.
 const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the end of a Windows session does (#603).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionEnd {
+    /// The session ends and the process with it: keep everything and let
+    /// other instances restore it.
+    Exit,
+    /// An installer asks Text³ to close (`ENDSESSION_CLOSEAPP`) with hot
+    /// exit on: keep everything, then close the window without asking.
+    KeepThenClose,
+    /// The same with hot exit off: close as the user would, asking about
+    /// unsaved tabs.
+    Close,
+}
+
+fn session_end(close_app: bool, hot_exit: bool) -> SessionEnd {
+    match (close_app, hot_exit) {
+        (false, _) => SessionEnd::Exit,
+        (true, true) => SessionEnd::KeepThenClose,
+        (true, false) => SessionEnd::Close,
+    }
+}
+
 /// How long quitting waits for local history still being written (a save
 /// made just before quitting is copied on a background thread). Counted
 /// from the start of the exit, so it overlaps the hot exit; usually the
@@ -304,6 +328,10 @@ const _: () = assert!(HISTORY_EXIT_WAIT.as_secs() >= 10);
 /// The least time local history still gets after a slow hot exit, which
 /// may have used up `HISTORY_EXIT_WAIT` itself.
 const HISTORY_EXIT_MIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// The longest the end of a Windows session (log-off, shutdown, restart)
+/// waits for all of that together (#603). Windows offers to end an app
+/// that keeps the session from ending after about 5 s.
+const END_SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
 
 /// When quitting stops waiting for local history: `HISTORY_EXIT_WAIT`
 /// after the exit began at `start`, but at least `HISTORY_EXIT_MIN` after
@@ -1585,18 +1613,66 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        self.exit_waiting(HISTORY_EXIT_WAIT);
+        self.exit_by(HISTORY_EXIT_WAIT, None);
+        // Other instances may restore what is left once this one is gone.
+        drop(self.owner.take());
     }
 
-    /// [`Self::exiting`], waiting at most `history_wait` for local history;
-    /// returns whether every queued record reached disk.
-    fn exit_waiting(&mut self, history_wait: std::time::Duration) -> bool {
+    /// The Windows session is ending (#603). `close_app` is the Restart
+    /// Manager's request (`ENDSESSION_CLOSEAPP`, an installer replacing
+    /// Text³), after which the process goes on running; otherwise the
+    /// session is logging off, restarting or shutting down and Windows
+    /// ends the process once this returns, without `on_exit`. `block` is
+    /// given the reason Windows shows while this waits.
+    pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        let plan = session_end(close_app, self.settings.hot_exit);
+        if plan != SessionEnd::Close {
+            block(&self.tr("end-session-saving"));
+            let until = std::time::Instant::now() + END_SESSION_WAIT;
+            self.exit_by(END_SESSION_WAIT, Some(until));
+        }
+        match plan {
+            SessionEnd::Exit => drop(self.owner.take()),
+            // Kept; the owner file goes when the process does (`on_exit`),
+            // so no other instance takes this one's texts meanwhile. A tab
+            // hot exit could not keep (a write error, too large, no
+            // recovery folder, out of time) is asked about as on any quit.
+            SessionEnd::KeepThenClose => {
+                if self.ws.first_unkept(&self.hot_exited).is_none() {
+                    self.allow_close = true;
+                }
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+            // The usual quit, which asks about unsaved tabs.
+            SessionEnd::Close => {
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+        }
+    }
+
+    /// [`Self::exiting`] without letting go of the recovery folder: every
+    /// unsaved tab written, the session, pending checkpoints and local
+    /// history (waited for as [`history_exit_deadline`] says for
+    /// `history_wait`). With `until`, no wait goes past it, not even the
+    /// least time local history gets. Whether every history record reached
+    /// disk.
+    fn exit_by(
+        &mut self,
+        history_wait: std::time::Duration,
+        until: Option<std::time::Instant>,
+    ) -> bool {
         let start = std::time::Instant::now();
+        let mut hot_exit_deadline = start + HOT_EXIT_WAIT;
+        if let Some(until) = until {
+            hot_exit_deadline = hot_exit_deadline.min(until);
+        }
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
             .ws
-            .hot_exit(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT);
+            .hot_exit_by(text3_io::recovery::MAX_TEXT, hot_exit_deadline);
         for (id, e) in &result.failed {
             eprintln!("text3: unsaved tab {id} could not be kept: {e:?}");
         }
@@ -1608,15 +1684,16 @@ impl Shell {
             };
             self.save_session();
         }
-        self.ws.flush();
-        let history_deadline =
+        self.ws.flush_by(until);
+        let mut history_deadline =
             history_exit_deadline(start, std::time::Instant::now(), history_wait);
+        if let Some(until) = until {
+            history_deadline = history_deadline.min(until);
+        }
         let history_done = self.wait_for_history(history_deadline);
         if !history_done {
             eprintln!("text3: local history was still being written at exit");
         }
-        // Other instances may restore what is left once this one is gone.
-        drop(self.owner.take());
         history_done
     }
 
@@ -15740,7 +15817,7 @@ mod history_tests {
         // is `exit_wait_for_history_is_bounded`.
         std::thread::spawn(move || release.send(()));
         let far = std::time::Duration::from_secs(120);
-        assert!(shell.exit_waiting(far), "exit saw the records written");
+        assert!(shell.exit_by(far, None), "exit saw the records written");
         assert_eq!(
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
@@ -15814,7 +15891,7 @@ mod history_tests {
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
         // Quitting too: the stuck thread is left behind, the app ends.
         let start = std::time::Instant::now();
-        assert!(!shell.exit_waiting(std::time::Duration::from_millis(50)));
+        assert!(!shell.exit_by(std::time::Duration::from_millis(50), None));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
@@ -15866,6 +15943,20 @@ mod history_tests {
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
         );
+    }
+
+    /// The end of a Windows session waits no longer than its bound for a
+    /// stuck history thread either (#603).
+    #[test]
+    fn end_session_wait_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let _release = block_history(&mut shell);
+        let start = std::time::Instant::now();
+        let until = start + std::time::Duration::from_millis(50);
+        assert!(!shell.exit_by(END_SESSION_WAIT, Some(until)));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
     /// Records still queued when history is cleared do not come back

@@ -62,6 +62,7 @@ status-recovered = Az előző munkamenet nem mentett módosításai visszaállí
 status-recovery-failed = Nem sikerült helyreállítási másolatot menteni: { $reason }
 status-hot-exit-failed = A nem mentett módosításokat nem sikerült megőrizni a következő indításig ({ $reason }), ezért rákérdez.
 status-hot-exit-too-large = { $name } túl nagy ahhoz, hogy a következő indításig megőrizze, ezért rákérdez.
+end-session-saving = A nem mentett módosítások megőrzése a következő indításhoz
 status-restored-changed = { $name } megváltozott a lemezen, miután a nem mentett módosításait megőrizte. A szöveg a lapon van; a fájlhoz nem nyúlt.
 status-restored-missing = { $name } már nincs a lemezen. A nem mentett szövege a lapon maradt; mentéskor a fájl újra létrejön.
 edit-duplicate-line = Sor megkettőzése

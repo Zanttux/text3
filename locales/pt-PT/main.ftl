@@ -64,6 +64,7 @@ status-recovered = As alterações não guardadas da última sessão foram resta
 status-recovery-failed = Não foi possível guardar uma cópia de recuperação: { $reason }
 status-hot-exit-failed = Não foi possível manter as alterações não guardadas para o próximo arranque ({ $reason }); em vez disso, será perguntado.
 status-hot-exit-too-large = { $name } é demasiado grande para ser mantido até ao próximo arranque; em vez disso, será perguntado.
+end-session-saving = A guardar alterações não guardadas para o próximo arranque
 status-restored-changed = { $name } mudou no disco depois de as alterações não guardadas terem sido mantidas. O texto está no separador; o ficheiro não foi alterado.
 status-restored-missing = { $name } já não está no disco. O texto não guardado mantém-se no separador; guardar cria o ficheiro novamente.
 edit-duplicate-line = Duplicar linha
