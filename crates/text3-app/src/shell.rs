@@ -9486,6 +9486,10 @@ mod tab_strip_tests {
             );
             let ctx = egui::Context::default();
             theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
             let mut h = Self {
                 shell,
                 ctx,
@@ -15299,6 +15303,10 @@ mod scroll_jump_tests {
             );
             let ctx = egui::Context::default();
             theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
             let mut w = Self {
                 shell,
                 ctx,
@@ -15372,6 +15380,18 @@ mod scroll_jump_tests {
             tops
         }
 
+        /// The jump reached its target: the view scrolled down and the
+        /// caret's row is wholly in view.
+        fn landed(&mut self, tops: &[f32]) {
+            assert!(self.top() > 0.0, "nothing scrolled: {tops:?}");
+            let id = self.shell.ws.active().id;
+            assert!(
+                self.shell.active_view(id).caret_shown(),
+                "caret out of view at {}: {tops:?}",
+                self.top()
+            );
+        }
+
         /// Find Next to the far match; the offsets it scrolls through.
         fn find_far(&mut self) -> Vec<f32> {
             self.shell.find.open(false, Some("needle".into()));
@@ -15394,7 +15414,7 @@ mod scroll_jump_tests {
         let mut w = Window::new();
         let tops = w.find_far();
         assert_eq!(tops.len(), 1, "one frame to land, not {tops:?}");
-        assert!(tops[0] > 2400.0 * 10.0, "the match is in view: {tops:?}");
+        w.landed(&tops);
     }
 
     /// Go to line lands at once too.
@@ -15407,6 +15427,7 @@ mod scroll_jump_tests {
         w.frame(Vec::new());
         let tops = w.after();
         assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
     }
 
     /// So does Ctrl/Cmd+End, from the keyboard.
@@ -15424,6 +15445,7 @@ mod scroll_jump_tests {
         assert_eq!(w.shell.editor().selections().primary().head, end);
         let tops = w.after();
         assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
     }
 
     /// Mouse wheel scrolling stays smooth: egui spreads a wheel notch
