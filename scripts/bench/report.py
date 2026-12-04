@@ -224,6 +224,19 @@ def large_files(w):
 EDITOR_TITLES = {"linux": "Linux", "windows": "Windows", "macos": "macOS"}
 
 
+def is_variant(app):
+    """Another build or renderer of Text³ measured beside it ("Text³ (wgpu)",
+    "Text³ candidate"): shown in the tables, not ranked against Text³."""
+    return app.startswith("Text³ ")
+
+
+def measured_build(e):
+    """Text³'s commit, or its version when the commit was not recorded."""
+    if e.get("commit"):
+        return f"Text³ commit `{e['commit']}`"
+    return f"Text³ {e['version']} (commit not recorded)" if e.get("version") else "Text³ commit `?`"
+
+
 def editors_section(e, charts_dir):
     """A "Compared with other editors" section from an editors.py result."""
     plat = e["platform"]
@@ -258,7 +271,7 @@ def editors_section(e, charts_dir):
     md = [
         f"## Compared with other editors: {EDITOR_TITLES[plat]} ({e['date']})",
         "",
-        f"{e.get('note') or e['os']}. Text³ commit `{e.get('commit') or '?'}`. "
+        f"{e.get('note') or e['os']}. {measured_build(e)}. "
         f"Method: `scripts/bench/editors.py`: every editor, Text³ included, is "
         "started and driven from outside in the same way, with a fresh scratch "
         "profile per launch, one warm-up, and the order of the editors alternating "
@@ -413,13 +426,14 @@ def score_cells(editors, mac):
         for label, wl, key, unit in SCORE_ROWS:
             data = e["workloads"].get(wl, {})
             vals = {a: d.get("summary", {}).get(f"{key or mem}_median") for a, d in data.items()}
-            vals = {a: v for a, v in vals.items() if v is not None}
+            vals = {a: v for a, v in vals.items() if v is not None and not is_variant(a)}
             if "Text³" in vals and len(vals) > 1:
                 cells[label] = rank_of(vals, unit)
         note = e.get("note") or ""
-        gpu = ("VM, no GPU" if "virtual machine" in note else
-               note.split(",")[0] if plat == "macos" else "no GPU")
-        cols[title] = (title, f"{len(e['editors'])} editors · {gpu}", cells)
+        gpu = (e.get("gpu") or ("VM, no GPU" if "virtual machine" in note else
+               note.split(",")[0] if plat == "macos" else "no GPU"))
+        n = sum(not is_variant(x["app"]) for x in e["editors"])
+        cols[title] = (title, f"{n} editors · {gpu}", cells)
     return cols
 
 
@@ -599,11 +613,20 @@ def generate(out, charts_dir):
         "",
         "- Search speed in other editors (their find dialogs differ too much to",
         "  drive the same way from outside); Text³'s own is above.",
-        "- Linux and Windows on real hardware with a graphics driver: those",
-        "  comparisons run in virtual machines and on CI runners, which paint in",
-        "  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).",
-        "",
     ]
+    if editors.get("windows", {}).get("gpu"):
+        md += [
+            "- Linux on real hardware with a graphics driver: that comparison runs",
+            "  in a virtual machine and on CI runners, which paint in software.",
+            "",
+        ]
+    else:
+        md += [
+            "- Linux and Windows on real hardware with a graphics driver: those",
+            "  comparisons run in virtual machines and on CI runners, which paint in",
+            "  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).",
+            "",
+        ]
     write(out, "\n".join(md))
 
 

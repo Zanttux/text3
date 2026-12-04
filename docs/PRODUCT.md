@@ -28,7 +28,7 @@ Windows power users, developers switching platforms, sysadmins, technical writer
 P0 means stable v1 scope, not first prototype. P1 follows stable unless human reprioritizes. All features remain free. Default UI has tabs, editor, menu, status bar; no permanent AI/sidebar clutter. Settings include restore behavior, privacy, font, tab width, encoding, theme, keymap. No destructive operation without preview/confirmation where appropriate.
 
 ## Competitor feature map (2026-12)
-Checked 2026-12-03 (#357; replaces the top-3 map of 2026-11-27, #152). Text³ status is **Yes**, **Partly** or **No**, checked against CHANGELOG.md (0.2.4 and merged changes), docs/ROADMAP.md and `locales/en-US/main.ftl`. Speed and memory figures are from docs/PERFORMANCE.md and, for the owner's Windows PC, #306, with the machine named; nothing here is a measured claim unless a number and machine are given. Review-site pages (G2, Capterra) and some news sites block automated reading and were seen only through search summaries; that is marked "via search summary". Web pages were read as data.
+Checked 2026-12-03 (#357; replaces the top-3 map of 2026-11-27, #152). Text³ status is **Yes**, **Partly** or **No**, checked against CHANGELOG.md (0.2.4 and merged changes), docs/ROADMAP.md and `locales/en-US/main.ftl`. Speed and memory figures are from docs/PERFORMANCE.md (the owner's Windows PC since 2026-12-04, earlier #306), with the machine named; nothing here is a measured claim unless a number and machine are given. Review-site pages (G2, Capterra) and some news sites block automated reading and were seen only through search summaries; that is marked "via search summary". Web pages were read as data.
 
 **Choice of the five.** Popularity evidence for a text editor on Windows, macOS and Linux:
 
@@ -45,7 +45,7 @@ All five appear in the README scoreboard and docs/PERFORMANCE.md. VS Code was le
 ### Notepad++
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Lightweight, fast, free and open source [S7][S8] | Partly — free and open source. Owner's Windows 11 x64 PC with a graphics card (2026-11-30, #306): start 661 ms, 4th of 5, against 337 ms; working set at start 92 MiB against 58 MiB; 100 MB ready 876 ms against 606 ms. Windows 11 ARM64 VM without a GPU driver (2026-11-30): window 294 ms against 258 ms, 100 MB file ready 924 ms against 442 ms, typing 55 ms against 45 ms; working set with the 100 MB file 208 MiB against 264 MiB |
+| 1 | Lightweight, fast, free and open source [S7][S8] | Partly — free and open source. Owner's Windows 11 x64 PC with a graphics card (2026-12-04, 0.2.4): start 321 ms, 2nd of 5, against 351 ms; working set at start 88.5 MiB against 58.3 MiB; 100 MB ready 877 ms against 626 ms; typing into 10 MB 16 ms against 182 ms. Windows 11 ARM64 VM without a GPU driver (2026-11-30): window 294 ms against 258 ms, 100 MB file ready 924 ms against 442 ms, typing 55 ms against 45 ms; working set with the 100 MB file 208 MiB against 264 MiB |
 | 2 | Highlighting and folding for about 90 languages, plus user-defined languages (405 in the community collection) [S7][S12] | Partly — 39 languages with folding; no user-defined languages (#467) |
 | 3 | Regex find/replace, Find in Files, bookmarks [S7] | Yes — regex, whole word, case, preview before Replace All, Find in Folder, Replace in Files, line bookmarks with Notepad++'s keys |
 | 4 | Unsaved tabs survive a restart without prompting [S9] | Yes — hot exit, on by default, untitled tabs included |
@@ -59,7 +59,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 ### Sublime Text
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-11-30, #306): start 661 ms against 191 ms (Sublime Text first of 5). Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
+| 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-12-04, 0.2.4): start 321 ms against 190 ms (Text³ 2nd of 5); typing into 10 MB 16.1 ms against 15.1 ms. Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
 | 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+P with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
@@ -71,7 +71,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 ### Windows Notepad
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Always there, opens instantly, plain text [S18][S19] | Partly — not preinstalled. Owner's Windows 11 x64 PC (2026-11-30, #306): Text³ started 4th of the 5 editors measured, Notepad among them (661 ms). Windows 11 ARM64 VM (2026-11-30): window 294 ms against 374 ms, 100 MB ready 924 ms against 18.8 s; typing 55 ms against 33 ms |
+| 1 | Always there, opens instantly, plain text [S18][S19] | Partly — not preinstalled. Owner's Windows 11 x64 PC (2026-12-04, 0.2.4): start 321 ms against 355 ms, 100 MB ready 877 ms against 19.2 s; typing 15.7 ms against 49.1 ms. Windows 11 ARM64 VM (2026-11-30): window 294 ms against 374 ms, 100 MB ready 924 ms against 18.8 s; typing 55 ms against 33 ms |
 | 2 | Tabs [S20] | Yes |
 | 3 | Unsaved text kept across restarts [S20][S21] | Yes — hot exit |
 | 4 | Dark theme following the system [S21] | Yes — plus light and dark high contrast |

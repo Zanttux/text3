@@ -1,0 +1,459 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Owner's Windows 11 PC, x64 (AMD64), 12 logical CPUs, AMD Radeon 660M graphics with the vendor driver, in the owner's own desktop session; Text³ draws with its default OpenGL (glow) renderer, and \"Text³ (wgpu)\" is the same executable with TEXT3_RENDERER=wgpu (Direct3D 12 on the same GPU, `--text3-wgpu`)",
+ "commit": null,
+ "version": "0.2.4",
+ "date": "2026-12-04",
+ "platform": "windows",
+ "os": "Windows-11-10.0.26300-SP0",
+ "machine": "AMD64",
+ "cpus": 12,
+ "gpu": "AMD Radeon 660M",
+ "source": "Converted by hand from the markdown that editors.py printed on the owner's PC (its JSON was not kept): no per-run raw data, Text³ commit, screen size or window p95 for the open workloads; values as printed (whole numbers from 100 up, one decimal below); runs per workload are editors.py's defaults, which match the printed key counts (120 = 3 x 40, 90 = 3 x 30). The GPU name is from the owner's earlier reports (docs/STATUS.md), not from this output.",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.4",
+   "size_mib": 44.1,
+   "size_note": "executable"
+  },
+  {
+   "app": "Text³ (wgpu)",
+   "version": "0.2.4",
+   "size_mib": 44.1,
+   "size_note": "executable"
+  },
+  {
+   "app": "Notepad++",
+   "version": "8.9.9.1",
+   "size_mib": 26.4,
+   "size_note": "portable folder"
+  },
+  {
+   "app": "Sublime Text",
+   "version": "4215",
+   "size_mib": 65.8,
+   "size_note": "portable folder"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.148.0",
+   "size_mib": 1088,
+   "size_note": "zip folder"
+  },
+  {
+   "app": "Notepad",
+   "version": "11.2609.11.0",
+   "size_mib": 17.7,
+   "size_note": "package folder"
+  }
+ ],
+ "skipped": [],
+ "workloads": {
+  "start": {
+   "Text³": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 321,
+     "window_ms_p95": 333,
+     "ws_mib_median": 88.5,
+     "private_mib_median": 93.2,
+     "marks_ms_median": {
+      "settings": 0.5,
+      "files": 5.0,
+      "window": 149,
+      "app": 157,
+      "first_ui": 167,
+      "first_frame": 194,
+      "text_frame": 194
+     }
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 414,
+     "window_ms_p95": 420,
+     "ws_mib_median": 179,
+     "private_mib_median": 332,
+     "marks_ms_median": {
+      "settings": 0.5,
+      "files": 5.0,
+      "window": 238,
+      "app": 250,
+      "first_ui": 260,
+      "first_frame": 289,
+      "text_frame": 289
+     }
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 351,
+     "window_ms_p95": 363,
+     "ws_mib_median": 58.3,
+     "private_mib_median": 40.5
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 190,
+     "window_ms_p95": 200,
+     "ws_mib_median": 84.7,
+     "private_mib_median": 44.5
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 1621,
+     "window_ms_p95": 1642,
+     "ws_mib_median": 1415,
+     "private_mib_median": 1186
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 10,
+     "failed": 0,
+     "window_ms_median": 355,
+     "window_ms_p95": 402,
+     "ws_mib_median": 156,
+     "private_mib_median": 85.9
+    }
+   }
+  },
+  "open-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 368,
+     "ready_ms_median": 368,
+     "ready_ms_p95": 438,
+     "ws_mib_median": 105,
+     "private_mib_median": 110
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 440,
+     "ready_ms_median": 440,
+     "ready_ms_p95": 455,
+     "ws_mib_median": 194,
+     "private_mib_median": 349
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 356,
+     "ready_ms_median": 498,
+     "ready_ms_p95": 527,
+     "ws_mib_median": 81.5,
+     "private_mib_median": 63.5
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 192,
+     "ready_ms_median": 774,
+     "ready_ms_p95": 800,
+     "ws_mib_median": 128,
+     "private_mib_median": 89.7
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 1631,
+     "ready_ms_median": 5115,
+     "ready_ms_p95": 5539,
+     "ws_mib_median": 1462,
+     "private_mib_median": 1247
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 545,
+     "ready_ms_median": 4594,
+     "ready_ms_p95": 4719,
+     "ws_mib_median": 200,
+     "private_mib_median": 130
+    }
+   }
+  },
+  "open-100mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 560,
+     "ready_ms_median": 877,
+     "ready_ms_p95": 921,
+     "ws_mib_median": 233,
+     "private_mib_median": 246
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 627,
+     "ready_ms_median": 946,
+     "ready_ms_p95": 975,
+     "ws_mib_median": 319,
+     "private_mib_median": 485
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 481,
+     "ready_ms_median": 626,
+     "ready_ms_p95": 643,
+     "ws_mib_median": 274,
+     "private_mib_median": 255
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 197,
+     "ready_ms_median": 3666,
+     "ready_ms_p95": 3706,
+     "ws_mib_median": 328,
+     "private_mib_median": 293
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 1626,
+     "ready_ms_median": 3802,
+     "ready_ms_p95": 5919,
+     "ws_mib_median": 1505,
+     "private_mib_median": 1307
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 2052,
+     "ready_ms_median": 19247,
+     "ready_ms_p95": 19303,
+     "ws_mib_median": 604,
+     "private_mib_median": 536
+    }
+   }
+  },
+  "type": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.7,
+     "latency_ms_p95": 17.0,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.7,
+     "latency_ms_p95": 16.8,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.3,
+     "latency_ms_p95": 16.6,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.8,
+     "latency_ms_p95": 33.6,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.4,
+     "latency_ms_p95": 34.3,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 49.1,
+     "latency_ms_p95": 67.1,
+     "keys": 120,
+     "missed": 0
+    }
+   }
+  },
+  "type-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 16.1,
+     "latency_ms_p95": 17.3,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 16.3,
+     "latency_ms_p95": 17.7,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 182,
+     "latency_ms_p95": 184,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.1,
+     "latency_ms_p95": 16.3,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 32.1,
+     "latency_ms_p95": 34.1,
+     "keys": 120,
+     "missed": 0
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 65.3,
+     "latency_ms_p95": 133,
+     "keys": 120,
+     "missed": 0
+    }
+   }
+  },
+  "pagedown-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.8,
+     "latency_ms_p95": 17.2,
+     "keys": 90,
+     "missed": 0
+    }
+   },
+   "Text³ (wgpu)": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.8,
+     "latency_ms_p95": 16.9,
+     "keys": 90,
+     "missed": 0
+    }
+   },
+   "Notepad++": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 14.9,
+     "latency_ms_p95": 16.5,
+     "keys": 90,
+     "missed": 0
+    }
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.2,
+     "latency_ms_p95": 33.4,
+     "keys": 90,
+     "missed": 0
+    }
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 32.5,
+     "latency_ms_p95": 48.0,
+     "keys": 90,
+     "missed": 0
+    }
+   },
+   "Notepad": {
+    "summary": {
+     "runs": 3,
+     "failed": 0,
+     "latency_ms_median": 15.7,
+     "latency_ms_p95": 50.0,
+     "keys": 90,
+     "missed": 0
+    }
+   }
+  }
+ },
+ "reading": "Reading: Text³ is first in opening a 10 MB file (368 ms, Notepad++ 498 ms) and in memory with the 100 MB file open (233 MiB working set, Notepad++ 274 MiB); second in start-up (321 ms, Sublime Text 190 ms), in opening 100 MB (877 ms, Notepad++ 626 ms; #312) and in typing into the 10 MB file (16.1 ms, Sublime Text 15.1 ms, Notepad++ 182 ms); third in memory with the small file (88.5 MiB, Notepad++ 58.3 MiB; #309). Typing into the small file and Page Down: the first four editors are within 1 ms of each other, so their order there is not meaningful. Text³'s own marks: window and OpenGL renderer made 149 ms after main(), first frame 194 ms; most of the start is eframe's window and context creation (#554). \"Text³ (wgpu)\" is the same build on Direct3D 12, measured to choose the Windows renderer (#327): slower to start (414 ms) and with 3.6 times the private memory (332 MiB), so OpenGL stays the default (D36); it is not counted in the ranks. The earlier run on this PC (2026-11-30, #306) had invalid typing numbers and is not kept as a results file."
+}

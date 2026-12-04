@@ -91,9 +91,9 @@ Reading: Text³ opens fastest or second fastest (window 127 ms; 100 MB ready in 
 
 Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
 
-## Compared with other editors: Windows (2026-11-30)
+## Compared with other editors: Windows (2026-12-04)
 
-Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP; no OpenGL 2.0 in the VM then (GLOn12 came on 2026-12-02), so Text³ drew with wgpu on Direct3D 12 WARP after its one-time OpenGL fallback. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
+Owner's Windows 11 PC, x64 (AMD64), 12 logical CPUs, AMD Radeon 660M graphics with the vendor driver, in the owner's own desktop session; Text³ draws with its default OpenGL (glow) renderer, and "Text³ (wgpu)" is the same executable with TEXT3_RENDERER=wgpu (Direct3D 12 on the same GPU, `--text3-wgpu`). Text³ 0.2.4 (commit not recorded). Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -103,23 +103,25 @@ Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Appl
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| Notepad++ | 258 ms | 240 ms | 442 ms | 264 MiB | 45 ms / 53 ms | 154 ms / 177 ms | 48 ms / 65 ms |
-| **Text³** | 294 ms | 423 ms | 924 ms | 208 MiB | 55 ms / 78 ms | 46 ms / 71 ms | 59 ms / 80 ms |
-| Visual Studio Code | 1,484 ms | 5,549 ms | 3,328 ms | 1,487 MiB | 58 ms / 80 ms | 58 ms / 93 ms | 55 ms / 80 ms |
-| Notepad | 374 ms | 2,986 ms | 18.8 s | 582 MiB | 33 ms / 64 ms | 62 ms / 134 ms | 53 ms / 122 ms |
+| Notepad++ | 351 ms | 498 ms | 626 ms | 274 MiB | 15 ms / 17 ms | 182 ms / 184 ms | 15 ms / 16 ms |
+| **Text³** | 321 ms | 368 ms | 877 ms | 233 MiB | 16 ms / 17 ms | 16 ms / 17 ms | 16 ms / 17 ms |
+| Text³ (wgpu) | 414 ms | 440 ms | 946 ms | 319 MiB | 16 ms / 17 ms | 16 ms / 18 ms | 16 ms / 17 ms |
+| Sublime Text | 190 ms | 774 ms | 3,666 ms | 328 MiB | 16 ms / 34 ms | 15 ms / 16 ms | 15 ms / 33 ms |
+| Visual Studio Code | 1,621 ms | 5,115 ms | 3,802 ms | 1,505 MiB | 15 ms / 34 ms | 32 ms / 34 ms | 32 ms / 48 ms |
+| Notepad | 355 ms | 4,594 ms | 19.2 s | 604 MiB | 49 ms / 67 ms | 65 ms / 133 ms | 16 ms / 50 ms |
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.2 | 44.0 MiB (executable) |
-| Notepad++ | 8.9.9.1 | 27.4 MiB (portable folder) |
-| Visual Studio Code | 1.148.0 | 1,013.8 MiB (zip folder) |
-| Notepad | 11.2609.11.0 | 23.9 MiB (package folder) |
+| Text³ | 0.2.4 | 44.1 MiB (executable) |
+| Text³ (wgpu) | 0.2.4 | 44.1 MiB (executable) |
+| Notepad++ | 8.9.9.1 | 26.4 MiB (portable folder) |
+| Sublime Text | 4215 | 65.8 MiB (portable folder) |
+| Visual Studio Code | 1.148.0 | 1,088.0 MiB (zip folder) |
+| Notepad | 11.2609.11.0 | 17.7 MiB (package folder) |
 
-Not installed here: Sublime Text.
+Reading: Text³ is first in opening a 10 MB file (368 ms, Notepad++ 498 ms) and in memory with the 100 MB file open (233 MiB working set, Notepad++ 274 MiB); second in start-up (321 ms, Sublime Text 190 ms), in opening 100 MB (877 ms, Notepad++ 626 ms; #312) and in typing into the 10 MB file (16.1 ms, Sublime Text 15.1 ms, Notepad++ 182 ms); third in memory with the small file (88.5 MiB, Notepad++ 58.3 MiB; #309). Typing into the small file and Page Down: the first four editors are within 1 ms of each other, so their order there is not meaningful. Text³'s own marks: window and OpenGL renderer made 149 ms after main(), first frame 194 ms; most of the start is eframe's window and context creation (#554). "Text³ (wgpu)" is the same build on Direct3D 12, measured to choose the Windows renderer (#327): slower to start (414 ms) and with 3.6 times the private memory (332 MiB), so OpenGL stays the default (D36); it is not counted in the ranks. The earlier run on this PC (2026-11-30, #306) had invalid typing numbers and is not kept as a results file.
 
-Reading: Text³ is first or second in opening (second to Notepad++, far ahead of Notepad and VS Code), first in memory with the 100 MB file and in typing into the 10 MB file, and behind Notepad and Notepad++ in typing into the small file and in Page Down. Without a GPU driver Text³ draws through Direct3D's software adapter (WARP), redrawing the whole window each frame; Notepad and Notepad++ draw with GDI. Private bytes count memory WARP reserves without using it (working set 71 MiB). Sublime Text has no ARM64 build for Windows, so it is measured on the CI runner only (Editor comparison workflow). A CPU renderer for machines without a GPU is #292.
-
-Raw data: `bench/results/2026-11-30-editors-windows-vm.json`.
+Raw data: `bench/results/2026-12-04-editors-windows-pc.json`.
 
 ## Large files (2026-11-29)
 
@@ -354,6 +356,5 @@ The quick workloads of every CI run on main (22 commits, 2026-11-28 to 2026-11-2
 
 - Search speed in other editors (their find dialogs differ too much to
   drive the same way from outside); Text³'s own is above.
-- Linux and Windows on real hardware with a graphics driver: those
-  comparisons run in virtual machines and on CI runners, which paint in
-  software (`scripts/bench/run-windows.ps1` runs it on any Windows PC).
+- Linux on real hardware with a graphics driver: that comparison runs
+  in a virtual machine and on CI runners, which paint in software.
