@@ -17,7 +17,7 @@ def main():
     dist = REPO / "target" / "dist"
     over = []
     pkgs = [p for p in sorted(dist.iterdir()) if p.is_file()
-            and p.suffix in {".dmg", ".zip", ".gz", ".exe", ".deb"}]
+            and p.suffix in {".dmg", ".zip", ".xz", ".exe", ".deb"}]
     if not pkgs:
         sys.exit("no packages in target/dist")
     for p in pkgs:

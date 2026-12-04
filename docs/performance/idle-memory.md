@@ -11,7 +11,8 @@ Mappings from `/proc/<pid>/smaps` 8 s after start (5 runs per case,
 medians, spread under 1 MiB). Heap owners from `valgrind --tool=massif`
 (`vgdb detailed_snapshot` at idle, threshold 0.01 %), each allocation
 given to the first known component on its stack. Windows: Windows 11
-ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`), release
+ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`;
+before the VM had OpenGL, 2026-12-02), release
 build, working set from `QueryWorkingSet` mapped to loaded modules,
 10 s after start. Savings: a throwaway build with the font atlas limited
 to 2048 px wide (`max_texture_side` in `raw_input_hook`) and the spell
@@ -71,7 +72,9 @@ memory in use.
 macOS (estimated, not measured; the footprint after start with the file
 is 45.6 MiB against TextEdit's 30.3): two Metal drawables for a 960 × 680
 pt window at 2× are 2 × 10.0 MiB (wgpu keeps `maximum_frame_latency + 1`
-= 2; CAMetalLayer allows no fewer), the font atlas is 16384 px wide (Metal's
+= 2; CAMetalLayer allows no fewer; measured 2026-12-03 while pressing
+keys: IOSurface 20 MB, footprint 148 MB with a 10 MB file open; a third
+drawable added 10 MB and was not taken, D44), the font atlas is 16384 px wide (Metal's
 limit) and at 2× at least 32 px high, 2–4 MiB on the CPU plus the same
 again as a texture, and Text³'s own heap was about 3 MB on 2026-11-27
 (`malloc_history`). The rest is AppKit, Metal and NSSpellChecker, much

@@ -109,10 +109,12 @@ mod default_apps;
 #[cfg(test)]
 mod frame_bench;
 mod goto_anything;
+mod language_pick;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+mod theme_errors;
 mod user_languages;
 mod words;
 
@@ -445,6 +447,8 @@ pub struct Shell {
     outline_open: bool,
     /// Languages chosen by hand per tab (`None` = plain text).
     lang_override: HashMap<TabId, Option<Language>>,
+    /// The Choose Syntax Language… list while it is open (#479).
+    lang_pick: Option<language_pick::LanguagePick>,
     /// The user's `.language` files (#467).
     user_langs: user_languages::UserLanguages,
     /// Indentation chosen in the status bar for one tab, over
@@ -578,7 +582,10 @@ pub struct Shell {
     /// Window focus and system theme last frame, to notice those changes.
     seen_system: (bool, Option<egui::Theme>),
     /// Bundled and user colour themes, and user theme files that failed.
-    themes: (Vec<crate::themes::ThemeEntry>, Vec<(String, String)>),
+    themes: (
+        Vec<crate::themes::ThemeEntry>,
+        Vec<crate::themes::ThemeError>,
+    ),
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// Tabs whose unsaved text hot exit kept for the next start during the
@@ -600,8 +607,14 @@ pub struct Shell {
     menu_pending: bool,
     /// `TEXT3_BENCH`: the workload being measured (shell/bench.rs).
     bench: Option<bench::Driver>,
-    /// When the last frame started (shell/pacing.rs).
+    /// When the last frame started and whether it had input
+    /// (shell/pacing.rs).
     last_frame: Option<std::time::Instant>,
+    last_input: bool,
+    /// macOS: the wait after an input frame for the display the window is
+    /// on, when and for which window place it was asked (shell/pacing.rs,
+    /// D44).
+    display_hold: Option<(pacing::HoldKey, std::time::Instant, std::time::Duration)>,
 }
 
 impl Shell {
@@ -911,6 +924,7 @@ impl Shell {
             default_apps: None,
             outline_open: false,
             lang_override: HashMap::new(),
+            lang_pick: None,
             user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
@@ -985,6 +999,8 @@ impl Shell {
             menu_pending: false,
             bench: text3_app::benchprobe::config().map(bench::Driver::new),
             last_frame: None,
+            last_input: false,
+            display_hold: None,
         };
         // Files that are not UTF-8/UTF-16 go to the encoding picker; other
         // failures are reported together.
@@ -1978,7 +1994,7 @@ impl Shell {
             Vec::new()
         };
         let theme_list = self.themes.0.clone();
-        let theme_errors = self.themes.1.clone();
+        let theme_errors: Vec<String> = self.themes.1.iter().map(|e| self.theme_error(e)).collect();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
         let mut open_themes = false;
         let mut open = true;
@@ -2446,13 +2462,10 @@ impl Shell {
                                                     open_themes = true;
                                                 }
                                                 let warning = theme::palette(ui.ctx()).warning;
-                                                for (file, err) in &theme_errors {
-                                                    detail_text_at(
-                                                        ui,
-                                                        &format!("{file}: {err}"),
-                                                        warning,
-                                                        0.0,
-                                                    );
+                                                // Wrapped at the column, never cut
+                                                // short (#479).
+                                                for err in &theme_errors {
+                                                    detail_text_at(ui, err, warning, 0.0);
                                                 }
                                             });
                                             ui.end_row();
@@ -3755,6 +3768,10 @@ impl Shell {
             }
             Mode::Anything => {
                 self.goto_anything(ctx);
+                None
+            }
+            Mode::Language => {
+                self.language_palette(ctx);
                 None
             }
             Mode::Commands => None,
@@ -6559,6 +6576,11 @@ impl Shell {
         if let Some(choice) = self.lang_override.get(&id) {
             return choice.clone();
         }
+        self.detected_language(ed)
+    }
+
+    /// The language automatic detection gives a tab.
+    fn detected_language(&self, ed: &Editor) -> Option<Language> {
         let path = ed.file().map(|f| f.path.as_path());
         if let Some(u) = path.and_then(|p| text3_language::user::detect(&self.user_langs.list, p)) {
             return Some(Language::User(u.clone()));
@@ -7410,6 +7432,10 @@ impl Shell {
                 self.palette.open(crate::palette::Mode::Bookmarks);
                 return;
             }
+            MenuAction::ChooseLanguage => {
+                self.open_language_pick();
+                return;
+            }
             MenuAction::ClearBookmarks => {
                 self.ws.active_mut().marks.clear();
                 self.status = Some((self.t("bookmark-cleared", &[]), false));
@@ -8075,7 +8101,7 @@ impl Shell {
         }
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
-        let mut choice: Option<Option<Option<Language>>> = None;
+        let mut choice: Option<language_pick::LangChoice> = None;
         let mut action: Option<MenuAction> = None;
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
@@ -8087,10 +8113,11 @@ impl Shell {
             Some(_) => None,
         };
         let goto_tip = self.t("status-position-choose", &[]);
-        let auto_l = self.t("language-auto", &[]);
         let plain_l = self.t("language-plain", &[]);
         let tip = self.t("language-choose", &[]);
-        let current_choice = self.lang_override.get(&id).cloned();
+        // The menu's first shown frame: scroll to the current choice.
+        let reveal_lang = !self.user_langs.menu_open || self.user_langs.reveal;
+        let mut revealed = false;
         let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
         // Character and word count; not for the log viewer.
@@ -8228,35 +8255,46 @@ impl Shell {
                 let r = ui
                     .menu_button(muted(lang), |ui| {
                         lang_menu_open = true;
-                        if ui
-                            .selectable_label(current_choice.is_none(), &auto_l)
-                            .clicked()
-                        {
-                            choice = Some(None);
-                            ui.close();
-                        }
-                        if ui
-                            .selectable_label(current_choice == Some(None), &plain_l)
-                            .clicked()
-                        {
-                            choice = Some(Some(None));
-                            ui.close();
+                        // The palette's Choose Syntax Language… list has
+                        // the same rows (#479): Detect automatically and
+                        // Plain Text, then bundled and user languages in
+                        // one list by name (#467).
+                        let rows = self.language_rows();
+                        let current = self.language_row(id, &rows);
+                        let (fixed, langs) = rows.split_at(2);
+                        for (i, (label, c)) in fixed.iter().enumerate() {
+                            if ui.selectable_label(i == current, label).clicked() {
+                                choice = Some(c.clone());
+                                ui.close();
+                            }
                         }
                         ui.separator();
-                        // Bundled and user languages in one list by name
-                        // (#467); user names never repeat a bundled one.
-                        let all = self.languages_by_name();
-                        egui::ScrollArea::vertical()
-                            .max_height(320.0)
-                            .show(ui, |ui| {
-                                for l in all {
-                                    let on = current_choice.as_ref() == Some(&Some(l.clone()));
-                                    if ui.selectable_label(on, l.name()).clicked() {
-                                        choice = Some(Some(Some(l)));
-                                        ui.close();
-                                    }
+                        let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
+                        // The current choice in view as the menu opens
+                        // (#481); not in the invisible sizing pass of its
+                        // first frame, whose scrolling is not kept.
+                        if reveal_lang && !ui.is_sizing_pass() {
+                            revealed = true;
+                            if let Some(row) = current.checked_sub(2) {
+                                let s = ui.spacing();
+                                let text = ui.text_style_height(&egui::TextStyle::Button);
+                                let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
+                                    + s.item_spacing.y;
+                                let offset =
+                                    crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
+                                list = list.vertical_scroll_offset(offset);
+                            }
+                        }
+                        list.show(ui, |ui| {
+                            for (i, (label, c)) in langs.iter().enumerate() {
+                                let on = i + 2 == current;
+                                let r = ui.selectable_label(on, label);
+                                if r.clicked() {
+                                    choice = Some(c.clone());
+                                    ui.close();
                                 }
-                            });
+                            }
+                        });
                         self.language_menu_footer(ui, &mut action);
                     })
                     .response
@@ -8316,6 +8354,7 @@ impl Shell {
             self.refresh_user_languages();
         }
         self.user_langs.menu_open = lang_menu_open;
+        self.user_langs.reveal = lang_menu_open && reveal_lang && !revealed;
         if open_notice {
             self.open_update_notice();
         }
@@ -8323,24 +8362,15 @@ impl Shell {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
         }
-        match choice {
-            Some(None) => {
-                self.lang_override.remove(&id);
-            }
-            Some(Some(l)) => {
-                self.lang_override.insert(id, l);
-            }
-            None => return,
+        if let Some(c) = choice {
+            self.choose_language(id, c);
         }
-        // Highlight again with the new language (and its keywords).
-        self.highlight_again(id);
-        self.words.forget(id);
     }
 
     /// Highlight tab `id` from scratch on the next frame: its language
     /// changed. Plain until the new spans arrive, so the frames keep
     /// coming until they do.
-    fn highlight_again(&mut self, id: TabId) {
+    pub(super) fn highlight_again(&mut self, id: TabId) {
         self.requested.remove(&id);
         self.spans.remove(&id);
         if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
@@ -10822,8 +10852,32 @@ mod page_key_tests {
             }
         };
         measured(&mut shell, &mut time);
+        // The worker the shell would start, counting its wakes: it sends a
+        // result before it asks for a frame, so the frame may take the
+        // result before the wake comes (late on a slow runner, #506).
+        let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        assert!(shell.md_parser.is_none(), "a worker was started already");
+        shell.md_parser = crate::mdparse::MdParser::start_with(
+            {
+                let (ctx, woke) = (ctx.clone(), woke.clone());
+                move || {
+                    ctx.request_repaint();
+                    woke.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            },
+            text3_markdown::parse,
+        );
         shell.editor_mut().replace_range(0..0, "# New\n\n");
         until_current(&mut shell, &ctx, &mut time);
+        // The parse's wake has come: what follows is the shell's own.
+        let start = std::time::Instant::now();
+        while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "the worker never woke the UI"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         measured(&mut shell, &mut time);
         let quiet =
             (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
@@ -10833,6 +10887,8 @@ mod page_key_tests {
             let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
             assert!(!again, "repainting again");
         }
+        let wakes = woke.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(wakes, 1, "parsed again");
     }
 
     /// Once every block is measured the preview stops asking for frames.
@@ -11294,6 +11350,63 @@ mod page_key_tests {
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 50, top);
         shell.md_anchor.insert(id, "heading-250".to_owned());
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
+    }
+
+    /// The preview's text out of view is screen reader nodes only, not
+    /// egui widgets (a widget each was most of the cost of a frame with
+    /// accessibility on, #474): still in document order, and a screen
+    /// reader moving to one still scrolls the preview to it.
+    #[test]
+    fn far_preview_text_is_nodes_not_widgets_and_scrolls_into_view() {
+        use egui::accesskit::{Action, ActionRequest, Role, TreeId};
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let mut settle = |shell: &mut Shell, events: Vec<Event>| {
+            let mut update = preview_frame(shell, &ctx, &mut time, events);
+            for _ in 0..20 {
+                update = preview_frame(shell, &ctx, &mut time, Vec::new());
+            }
+            update
+        };
+        let mut update = settle(&mut shell, Vec::new());
+        // Every block measured, so the scroll lands where the heading is
+        // and not where it was estimated (a few blocks a frame under load).
+        let tab = shell.ws.active().id;
+        let start = std::time::Instant::now();
+        while !shell.md_layout[&(tab, 0)].measured() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            update = settle(&mut shell, Vec::new());
+        }
+        assert!(heading_y(&update, 250).is_none(), "Heading 250 in view");
+        let (node, _) = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.role() == Role::Heading && n.label() == Some("Heading 250"))
+            .expect("no node for Heading 250");
+        // Gathered in a container that screen readers do not show.
+        let parent = update
+            .nodes
+            .iter()
+            .find(|(_, n)| n.children().contains(node))
+            .map(|(_, n)| n.role());
+        assert_eq!(parent, Some(Role::GenericContainer));
+        // Platform adapters offer "scroll to visible" for it.
+        let heading = update.nodes.iter().find(|(id, _)| id == node).unwrap();
+        assert!(heading.1.supports_action(Action::ScrollIntoView));
+
+        let request = Event::AccessKitActionRequest(ActionRequest {
+            action: Action::ScrollIntoView,
+            target_tree: TreeId::ROOT,
+            target_node: *node,
+            data: None,
+        });
+        let update = settle(&mut shell, vec![request]);
+        assert!(
+            heading_y(&update, 250).is_some(),
+            "Heading 250 not scrolled into view"
+        );
     }
 
     /// The row area is a named keyboard stop for screen readers.
@@ -11937,6 +12050,9 @@ fn fixed_label(ui: &mut egui::Ui, w: f32, text: impl Into<egui::WidgetText>) -> 
     });
     r
 }
+
+/// The height of the status-bar language menu's list.
+const LANG_LIST_HEIGHT: f32 = 320.0;
 
 /// Explanation text indented by `indent` (a check box's text, or 0 under a
 /// combo box), wrapped at 440 px. Laid out top-down so that every wrapped
@@ -12667,8 +12783,7 @@ mod settings_tests {
     #[test]
     fn long_translations_do_not_widen_settings() {
         use egui::accesskit::Role;
-        let locales: std::collections::BTreeSet<&str> =
-            text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect();
+        let locales: std::collections::BTreeSet<&str> = text3_i18n::tags().collect();
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
         let folders: std::collections::BTreeSet<String> = std::fs::read_dir(dir)
             .unwrap()
@@ -12681,7 +12796,7 @@ mod settings_tests {
                 .iter()
                 .map(String::as_str)
                 .eq(locales.iter().copied()),
-            "locales/ {folders:?} is not RESOURCES {locales:?}"
+            "locales/ {folders:?} is not text3_i18n::tags() {locales:?}"
         );
         let tabs = [
             SettingsTab::Shortcuts,
@@ -12978,7 +13093,7 @@ mod settings_tests {
             // Every language at 560 pt; at the smallest window English
             // and Greek, the widest section list.
             let locales: Vec<&str> = if size.x >= 560.0 {
-                text3_i18n::RESOURCES.iter().map(|(tag, _)| *tag).collect()
+                text3_i18n::tags().collect()
             } else {
                 vec!["en-US", "el-GR"]
             };
@@ -13702,7 +13817,8 @@ mod ui_font_tests {
     /// font for ja, ko and zh (skipped, and said so, where it is missing).
     #[test]
     fn every_language_renders_without_missing_glyphs() {
-        for (tag, source) in text3_i18n::RESOURCES {
+        for tag in text3_i18n::tags() {
+            let source = text3_i18n::source(tag).unwrap();
             let chars: std::collections::BTreeSet<char> = source
                 .lines()
                 .filter(|l| !l.trim_start().starts_with('#'))
@@ -15378,9 +15494,9 @@ mod save_as_language_tests {
         let pas = dir.path().join("a.pas");
         assert!(shell.save_as_path(&pas));
         assert_eq!(spans(&mut shell, &ctx, id), pascal, "Pascal");
-        until("Rust's keywords to go", || {
+        until("Pascal's keywords", || {
             shell.update_words();
-            !keyword(&shell, id, "continue")
+            !keyword(&shell, id, "continue") && keyword(&shell, id, "begin")
         });
         assert_eq!(shell.editor().document().revision(), rev, "no edit");
 

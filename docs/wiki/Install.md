@@ -29,7 +29,7 @@ The version number is part of each file name (shown here as `…`).
 |---|---|---|
 | Windows 10 or 11 (x64) | `text3-…-windows-x86_64-setup.exe` | `text3-…-windows-x86_64-portable.zip` |
 | macOS 11 or later (Apple Silicon) | `text3-…-macos-aarch64.dmg` | `text3-…-macos-aarch64-portable.zip` |
-| Linux (x86-64) | `text3_…_amd64.deb` | `text3-…-linux-x86_64-portable.tar.gz` |
+| Linux (x86-64) | `text3_…_amd64.deb` | `text3-…-linux-x86_64-portable.tar.xz` |
 
 Other systems, such as Intel Macs, Windows on ARM and 64-bit ARM
 Linux, have no download yet; you can

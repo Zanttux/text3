@@ -2,7 +2,7 @@
  "kind": "editors",
  "tool": "scripts/bench/editors.py",
  "format": 1,
- "note": "Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP",
+ "note": "Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP; no OpenGL 2.0 in the VM then (GLOn12 came on 2026-12-02), so Text³ drew with wgpu on Direct3D 12 WARP after its one-time OpenGL fallback",
  "commit": "cecd493",
  "date": "2026-11-30",
  "platform": "windows",

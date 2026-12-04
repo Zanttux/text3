@@ -36,9 +36,9 @@ Sources: [SitePoint, best free monospace fonts](https://www.sitepoint.com/best-m
   is chosen; downloads grow by 1.8 MB.
 - Download size (#198, measured 2026-11-29): the six files are 1.8 MB,
   0.86 MB compressed (tar.gz or zip -9), so each package grows by about
-  0.86 MB. Nightly 0.2.2 packages are 11.5–16.4 MB (largest: the Linux
-  portable tar.gz) against the 18 MB budget in bench/budgets.json: 1.6 MB
-  left. All six stay; Inconsolata is the variable font (347 KB) and its
+  0.86 MB. Packages on 2026-12-03 (#310) are 8.5–12.3 MB (largest: the
+  Windows portable zip) against the 13.5 MB budget in bench/budgets.json.
+  All six stay; Inconsolata is the variable font (347 KB) and its
   static Regular would save about 250 KB if room gets tight.
 - Settings › Appearance › Font lists the recommended fonts that are available
   first (`text3_app::fonts::RECOMMENDED`), then every other installed
