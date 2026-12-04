@@ -209,6 +209,42 @@ pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
     }
 }
 
+/// A new, empty partial file for an export into `target` (the file it
+/// resolves to): on macOS in the system's item-replacement folder for
+/// `target` (inside the sandbox's reach in the Mac App Store build, and
+/// on the same volume); `None` elsewhere, where the caller puts it beside
+/// the target.
+pub fn partial_for(target: &std::path::Path) -> Option<std::io::Result<PathBuf>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::partial_for(target));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        None
+    }
+}
+
+/// Swaps the finished `partial` in for `target` (the file it resolves to)
+/// with the system's own call, which keeps the target's attributes and
+/// permissions: macOS `replaceItemAtURL:`, Windows `ReplaceFileW` (ACL,
+/// attributes) or `MoveFileExW` for a new file. `None` where there is
+/// none (the caller renames). On failure the target is unchanged and
+/// `partial` stays.
+pub fn replace_file(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+) -> Option<std::io::Result<()>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::replace_file(partial, target));
+    #[cfg(windows)]
+    return Some(win::replace_file(partial, target));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (partial, target);
+        None
+    }
+}
+
 /// Stops a running export (Windows; macOS has its progress panel's Stop).
 /// Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
@@ -363,6 +399,19 @@ pub struct PdfTextBox {
     pub glyph_height: f64,
     /// Every character lies within its page.
     pub inside: bool,
+}
+
+/// The Title of the PDF at `path`, from the system's PDF reader (tests of
+/// Export as PDF); `None` where there is none.
+#[doc(hidden)]
+pub fn pdf_title(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_title(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 /// The text of the PDF at `path`, from the system's PDF reader (tests of

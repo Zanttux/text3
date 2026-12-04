@@ -943,10 +943,12 @@ mod source {
         ) -> windows::core::Result<()> {
             let options: PrintTaskOptions = options.ok()?.cast()?;
             let geom = Geom::of(&options.GetPageDescription(1)?);
-            *lock(&LAST_GEOM) = Some(geom);
             let pages = self.doc.paginate(geom);
             let chosen = chosen_pages(&options, pages);
-            self.doc.make_document(target.ok()?, &chosen)
+            self.doc.make_document(target.ok()?, &chosen)?;
+            // Export as PDF uses the paper of the last job that printed.
+            *lock(&LAST_GEOM) = Some(geom);
+            Ok(())
         }
     }
 
@@ -958,9 +960,9 @@ mod source {
             } else {
                 current.max(1)
             };
-            let geom = Geom::of(&options.GetPageDescription(page)?);
-            *lock(&LAST_GEOM) = Some(geom);
-            let pages = self.doc.paginate(geom);
+            let pages = self
+                .doc
+                .paginate(Geom::of(&options.GetPageDescription(page)?));
             if let Some(p) = lock(&self.doc.preview).as_ref() {
                 // SAFETY: a valid preview target.
                 #[allow(unsafe_code)]
@@ -1437,17 +1439,25 @@ fn to_pdf(
     Ok(())
 }
 
-/// How long the spooler may take to write the PDF after the last page.
-const SPOOL_TIME_OUT: std::time::Duration = std::time::Duration::from_secs(600);
+/// How long the spooler may write nothing to the PDF before the export
+/// counts as failed (it writes as it goes; a 100 MB document keeps it busy
+/// for minutes, but never silent for this long).
+const SPOOL_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How long a cancelled job may take to let go of the file.
+const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn write_pdf(doc: &Arc<Doc>, path: &std::path::Path, geom: Geom) -> End {
     let pages = doc.paginate(geom);
     let (tx, rx) = std::sync::mpsc::channel();
+    let activity = watched::Activity::default();
+    let mut target: Option<IPrintDocumentPackageTarget> = None;
     let sent = (|| -> windows::core::Result<()> {
-        let stream: IStream = watched::Watched::new(file_stream(path)?, tx).into();
+        let stream: IStream =
+            watched::Watched::new(file_stream(path)?, tx, activity.clone()).into();
         // SAFETY: COM calls with valid arguments and live strings.
         #[allow(unsafe_code)]
-        let target = unsafe {
+        let made = unsafe {
             let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
                 &PrintDocumentPackageTargetFactory,
                 None,
@@ -1460,14 +1470,56 @@ fn write_pdf(doc: &Arc<Doc>, path: &std::path::Path, geom: Geom) -> End {
                 None,
             )?
         };
-        doc.make_document(&target, &(0..pages).collect::<Vec<_>>())
+        let made = target.insert(made);
+        doc.make_document(made, &(0..pages).collect::<Vec<_>>())
     })();
+    // Stops the job and gives the spooler a moment to let go of the file.
+    let cancel = |target: &Option<IPrintDocumentPackageTarget>| {
+        if let Some(t) = target {
+            // SAFETY: a valid package target.
+            #[allow(unsafe_code)]
+            let _ = unsafe { t.Cancel() };
+        }
+        let _ = rx.recv_timeout(CANCEL_GRACE);
+    };
     match sent {
-        Err(e) if e.code() == windows::Win32::Foundation::E_ABORT => End::Cancelled,
-        Err(_) => End::Failed,
-        // The spooler lets go of the stream when it has written the file.
-        Ok(()) if rx.recv_timeout(SPOOL_TIME_OUT).is_ok() && pdf_complete(path) => End::Printed,
-        Ok(()) => End::Failed,
+        Err(e) if e.code() == windows::Win32::Foundation::E_ABORT => {
+            cancel(&target);
+            return End::Cancelled;
+        }
+        Err(_) => {
+            cancel(&target);
+            return End::Failed;
+        }
+        Ok(()) => {}
+    }
+    // The spooler lets go of the stream when it has written the file, and
+    // only once the package target is released. Esc now marks the export
+    // cancelled (the spooler finishes or fails quickly, then the partial
+    // file can go); a spooler that stops writing fails it.
+    drop(target);
+    activity.touch();
+    let mut cancelled = false;
+    loop {
+        match rx.recv_timeout(std::time::Duration::from_millis(100)) {
+            Ok(()) | Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        cancelled |= CANCEL.load(Ordering::Acquire);
+        if activity.silent_for() > SPOOL_SILENCE {
+            return if cancelled {
+                End::Cancelled
+            } else {
+                End::Failed
+            };
+        }
+    }
+    if cancelled {
+        End::Cancelled
+    } else if pdf_complete(path) {
+        End::Printed
+    } else {
+        End::Failed
     }
 }
 
@@ -1500,17 +1552,40 @@ mod watched {
     };
     use windows::core::{HRESULT, Ref, implement};
 
+    /// When the stream was last written to.
+    #[derive(Clone, Default)]
+    pub(super) struct Activity(std::sync::Arc<Mutex<Option<std::time::Instant>>>);
+
+    impl Activity {
+        pub(super) fn touch(&self) {
+            if let Ok(mut t) = self.0.lock() {
+                *t = Some(std::time::Instant::now());
+            }
+        }
+
+        /// How long nothing has been written (since the last `touch`).
+        pub(super) fn silent_for(&self) -> std::time::Duration {
+            self.0
+                .lock()
+                .ok()
+                .and_then(|t| *t)
+                .map_or(std::time::Duration::ZERO, |t| t.elapsed())
+        }
+    }
+
     #[implement(IStream)]
     pub(super) struct Watched {
         inner: IStream,
         released: Mutex<Option<Sender<()>>>,
+        activity: Activity,
     }
 
     impl Watched {
-        pub(super) fn new(inner: IStream, released: Sender<()>) -> Self {
+        pub(super) fn new(inner: IStream, released: Sender<()>, activity: Activity) -> Self {
             Self {
                 inner,
                 released: Mutex::new(Some(released)),
+                activity,
             }
         }
     }
@@ -1532,6 +1607,7 @@ mod watched {
         }
 
         fn Write(&self, pv: *const core::ffi::c_void, cb: u32, written: *mut u32) -> HRESULT {
+            self.activity.touch();
             // SAFETY: the caller's buffer and out-pointer, passed on.
             unsafe { self.inner.Write(pv, cb, Some(written)) }
         }
@@ -1591,6 +1667,64 @@ mod watched {
     }
 }
 
+/// `ReplaceFileW` for an existing target (keeps its ACL and attributes),
+/// else `MoveFileExW`. If Windows removed the target but could not move
+/// the new file in (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`), it is moved in.
+pub(super) fn replace_file(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
+        REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    };
+    const ERROR_UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
+    let wide =
+        |p: &std::path::Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
+    let (from, to) = (wide(partial), wide(target));
+    let move_in = || {
+        // SAFETY: two NUL-terminated paths.
+        #[allow(unsafe_code)]
+        let ok = unsafe {
+            MoveFileExW(
+                from.as_ptr(),
+                to.as_ptr(),
+                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+            )
+        };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
+    };
+    if !target.exists() {
+        return move_in();
+    }
+    // SAFETY: two NUL-terminated paths; no backup file, no reserved
+    // arguments.
+    #[allow(unsafe_code)]
+    let ok = unsafe {
+        ReplaceFileW(
+            to.as_ptr(),
+            from.as_ptr(),
+            std::ptr::null(),
+            REPLACEFILE_IGNORE_MERGE_ERRORS,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if ok != 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    if e.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT) {
+        return move_in();
+    }
+    Err(e)
+}
+
 /// The Export as PDF save dialog: the common file dialog with Text³'s
 /// options as check boxes (`IFileDialogCustomize`). It asks before
 /// replacing a file (`FOS_OVERWRITEPROMPT`).
@@ -1598,8 +1732,9 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
     use windows::Win32::UI::Shell::{
-        FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FileSaveDialog, IFileDialogCustomize,
-        IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+        FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FOS_STRICTFILETYPES, FileSaveDialog,
+        IFileDialogCustomize, IFileSaveDialog, IShellItem, SHCreateItemFromParsingName,
+        SIGDN_FILESYSPATH,
     };
     use windows::core::w;
     let o = d.options;
@@ -1629,7 +1764,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
         }];
         dlg.SetFileTypes(&types).ok()?;
         let options = dlg.GetOptions().ok()?;
-        dlg.SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)
+        dlg.SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM | FOS_STRICTFILETYPES)
             .ok()?;
         if let Some(dir) = &d.folder
             && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(
@@ -1653,7 +1788,12 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
             .ok()?
             .GetDisplayName(SIGDN_FILESYSPATH)
             .ok()?;
-        let path = name.to_string();
+        // The path as Windows gives it (UTF-16, which need not be valid
+        // Unicode).
+        let path = {
+            use std::os::windows::ffi::OsStringExt;
+            std::ffi::OsString::from_wide(name.as_wide())
+        };
         CoTaskMemFree(Some(name.0 as *const _));
         let on = |i: usize| {
             custom
@@ -1661,7 +1801,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 .is_ok_and(|b| b.as_bool())
         };
         Some(super::SaveChoice {
-            path: std::path::PathBuf::from(path.ok()?),
+            path: std::path::PathBuf::from(path),
             options: PrintOptions {
                 line_numbers: on(0),
                 syntax_colors: on(1),

@@ -9,6 +9,10 @@ use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 /// and Go to Anything is Mod+T.
 pub const PRINTS: bool = text3_platform::print::available();
 
+/// Whether File › Export as PDF… exists (#537): where Text³ prints, except
+/// the Mac App Store build until the export is checked in its sandbox.
+pub const EXPORTS: bool = PRINTS && !text3_app::STORE;
+
 /// Everything a menu item can do. Both menu implementations emit these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
@@ -1139,7 +1143,11 @@ fn has_checks(items: &[Item]) -> bool {
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if PRINTS {
-        file.extend([Sep, A(MenuAction::ExportPdf), A(MenuAction::Print)]);
+        file.push(Sep);
+        if EXPORTS {
+            file.push(A(MenuAction::ExportPdf));
+        }
+        file.push(A(MenuAction::Print));
     }
     file
 }
@@ -2010,8 +2018,11 @@ mod tests {
     fn print_ends_the_file_menu_where_it_exists() {
         // The native macOS File menu is built from the same items.
         let native = file_items();
-        for a in [MenuAction::Print, MenuAction::ExportPdf] {
-            assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), PRINTS);
+        for (a, exists) in [
+            (MenuAction::Print, PRINTS),
+            (MenuAction::ExportPdf, EXPORTS),
+        ] {
+            assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), exists);
         }
         let (_, file) = top_level().into_iter().next().unwrap();
         let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
@@ -2021,9 +2032,14 @@ mod tests {
         }
         let at = at.expect("File › Print…");
         // G1 (#468, #537): … Show in … · sep · Export as PDF… · Print… · sep.
-        assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
-        assert!(matches!(file[at - 2], Sep));
-        assert!(matches!(file[at - 3], A(MenuAction::Reveal)));
+        let first = if EXPORTS {
+            assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
+            at - 1
+        } else {
+            at
+        };
+        assert!(matches!(file[first - 1], Sep));
+        assert!(matches!(file[first - 2], A(MenuAction::Reveal)));
         assert!(matches!(file[at + 1], Sep));
         assert!(matches!(file[at + 2], A(MenuAction::Settings)));
     }

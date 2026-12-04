@@ -2656,12 +2656,9 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                                             .filter(|a| {
-                                                menu::PRINTS
-                                                    || !matches!(
-                                                        a,
-                                                        MenuAction::Print | MenuAction::ExportPdf
-                                                    )
+                                                menu::EXPORTS || *a != MenuAction::ExportPdf
                                             })
                                             .map(|a| {
                                                 let label = l(a.label_id())
@@ -6914,7 +6911,10 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
-                MenuAction::Print | MenuAction::ExportPdf => menu::PRINTS && !self.printing(),
+                MenuAction::Print => menu::PRINTS && !self.printing() && !self.ws.active().viewer,
+                MenuAction::ExportPdf => {
+                    menu::EXPORTS && !self.printing() && !self.ws.active().viewer
+                }
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -9005,6 +9005,7 @@ impl eframe::App for Shell {
             });
         }
 
+        self.export_escape(&ctx);
         self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
@@ -9191,7 +9192,8 @@ impl eframe::App for Shell {
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
-                .filter(|a| menu::PRINTS || !matches!(a, MenuAction::Print | MenuAction::ExportPdf))
+                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -14026,10 +14028,8 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
-                            .filter(|a| {
-                                menu::PRINTS
-                                    || !matches!(a, MenuAction::Print | MenuAction::ExportPdf)
-                            })
+                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                            .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();

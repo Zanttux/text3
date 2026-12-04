@@ -39,7 +39,7 @@ windows-numerics = { version = "0.3", default-features = false }
 # NSArray::iter; list it here so `cargo test -p text3-platform` builds
 # without features unified in from other workspace members (#483).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle", "NSFileManager", "NSPathUtilities"] }
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
 # and eframe, only more of their features.
