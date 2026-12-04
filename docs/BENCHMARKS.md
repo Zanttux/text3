@@ -466,6 +466,58 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
+Closed in #436 (2026-12-04): both were measured at 64, 128 and 256 KiB
+(section "Markdown split-view default raised to 256 KiB" below) and the
+default was raised to 256 KiB, not 1–2 MiB, with the memory accepted as
+D47.
+
+## Markdown split-view default raised to 256 KiB (2026-12-04, #436, D47)
+`DEFAULT_SPLIT_MAX_BYTES` 64 → 256 KiB. What a Markdown file in the new
+range costs in Split, on main 776d473 with this branch's limit (the
+benches pick Split themselves, so the limit does not change them);
+headless, Apple M5, release, load average 13–17, three runs each.
+
+Memory and background measuring (`split_memory` from #569, not on main
+when this was measured, with the frames and their time until idle added;
+RSS of the test process, not the app's idle size, every block measured;
+"until idle" counts the harness's 21 settle rounds, at least a frame
+each, so Source's 23 frames and about 40 ms are the floor):
+
+| Document | Source RSS | Split RSS | Split costs | Frames until idle, Source → Split | UI time until idle, Source → Split |
+|---|---|---|---|---|---|
+| 64 KiB | 52.8 MiB | 63.5–63.8 MiB | +11 MiB | 23 → 28–30 | 38–42 → 101–137 ms |
+| 128 KiB | 59.7–63.3 MiB | 76.0–77.8 MiB | +14 to +16 MiB | 23 → 32–34 | 37–44 → 143–170 ms |
+| 256 KiB | 85.8 MiB | 101.0–107.3 MiB | +15 to +21 MiB | 23 → 40–45 | 38–40 → 230–288 ms |
+
+So after opening a 256 KiB file in Split the UI thread works about
+200–250 ms more than for the source alone, spread over about 20 frames
+(the 3 ms measuring budget a frame, plus the first preview frame); with
+frame pacing that is under half a second of wall time, once per opening.
+The memory is held only while the file is shown in Split.
+
+Frames (`preview_frame_times`, the new 128 KiB size added; one size per
+process, so every first preview frame is a fresh process's; median of
+the runs' p50 (p95), ms):
+
+| Frame | 64 KiB | 128 KiB | 256 KiB |
+|---|---|---|---|
+| Pointer move | 0.09 (0.10) | 0.10 (0.10) | 0.09 (0.10) |
+| Wheel scroll | 0.11 (0.21) | 0.12 (0.22) | 0.11 (0.22) |
+| Resize a third of the way down | 0.17 (0.48) | 0.20 (0.81) | 0.30 (1.54) |
+| Resize with the view at the end | 0.18 (0.24) | 0.21 (0.26) | 0.27 (0.38) |
+| Jump after a width change | 3.21 (3.25) | 3.20 (3.28) | 3.23 (3.29) |
+| Typing a character | 0.31 (0.44) | 0.33 (0.97) | 0.38 (0.91) |
+| Frame that shows the edit | 0.24 (0.48) | 0.65 (1.01) | 0.47 (0.74) |
+| Keystroke until the preview shows it | 2.19 (2.50) | 4.11 (7.35) | 6.89 (7.09) |
+| Slowest frame until the preview is shown | 16.2 | 16.5 | 16.5 |
+| Opening until the preview is shown (wall) | 41.8 | 45.4 | 49.0 |
+
+The slowest frame until shown is the same at every size: it is the
+syntax highlighter compiled on the UI thread for the first code block
+(#573); with #579 it is about 5 ms. Every other frame stays under 2 ms
+(p95) except jumps (the 3 ms measuring budget), and an edit reaches the
+preview within 7.4 ms (p95) at 256 KiB, parsed on the worker.
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container
