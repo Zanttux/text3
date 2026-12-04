@@ -14,7 +14,7 @@ publish.workspace = true
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security"] }
+windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security", "Win32_UI_Controls_Dialogs", "Win32_Storage_Xps"] }
 # Spell check (roadmap): the Windows Spell Checking API is COM, which
 # windows-sys does not wrap. Same version as already in the tree (wgpu).
 windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com"] }
@@ -25,7 +25,10 @@ windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_C
 # NSArray::iter; list it here so `cargo test -p text3-platform` builds
 # without features unified in from other workspace members (#483).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary"] }
+# Printing (ADR 0005, spike): AppKit print classes; objc2-app-kit is
+# already in the tree through winit.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSResponder", "NSView", "NSPrintOperation", "NSPrintInfo", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics"] }
 
 # Same as the workspace lints, except that unsafe code is denied rather
 # than forbidden, so the audited blocks below can allow it one by one.

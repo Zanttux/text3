@@ -42,6 +42,33 @@ use text3_io::recovery::RecoveryStore;
 fn main() -> eframe::Result {
     // TEXT3_MEASURE_STARTUP: start-up timings (text3_app::startprobe).
     text3_app::startprobe::start();
+    // Spike (ADR 0005): TEXT3_SPIKE_PRINT=<file>|<out.pdf>[|letter] prints
+    // <file> through the system print path into a PDF, no panels.
+    if let Some(spec) = std::env::var_os("TEXT3_SPIKE_PRINT") {
+        let spec = spec.to_string_lossy().into_owned();
+        let mut parts = spec.split('|');
+        let (Some(input), Some(out)) = (parts.next(), parts.next()) else {
+            return Ok(());
+        };
+        let letter = parts.next() == Some("letter");
+        let text = std::fs::read_to_string(input).unwrap_or_default();
+        let name = std::path::Path::new(input)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let doc = text3_app::print::Document::new(&name, &text, true);
+        let font = text3_platform::print::PrintFont {
+            family: std::env::var("TEXT3_SPIKE_FONT").ok(),
+            size: 10.0,
+        };
+        let to = text3_platform::print::Destination::File {
+            path: out.into(),
+            letter,
+        };
+        let r = text3_platform::print::print(&name, Box::new(doc), &font, to);
+        println!("{r:?}");
+        return Ok(());
+    }
     let parsed = text3_app::cli::parse(std::env::args_os().skip(1));
     match &parsed {
         text3_app::cli::Parsed::Version
