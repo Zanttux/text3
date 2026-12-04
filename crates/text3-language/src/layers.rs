@@ -417,6 +417,25 @@ fn shift_node(n: &mut CombinedNode, e: &InputEdit) {
     }
 }
 
+/// Drop the spare capacity of a layer's lists and of everything injected
+/// into it, after a from-scratch analysis whose layers are kept until the
+/// next edit: a Markdown document has a layer per paragraph, most with one
+/// range, and the spare room of the grown lists was 11 MiB of 2 MiB of
+/// Markdown (#570). Not done on edits, which build only a few layers.
+pub(crate) fn shrink(layer: &mut Layer) {
+    layer.ranges.shrink_to_fit();
+    layer.injections.shrink_to_fit();
+    for i in &mut layer.injections {
+        shrink(&mut i.layer);
+    }
+    for c in &mut layer.combined {
+        c.nodes.shrink_to_fit();
+        if let Some(l) = &mut c.layer {
+            shrink(l);
+        }
+    }
+}
+
 /// Bring a layer's tree to the coordinates of its ranges.
 fn normalize(layer: &mut Layer) {
     let Some(first) = layer.ranges.first() else {
@@ -440,16 +459,7 @@ fn normalize(layer: &mut Layer) {
 
 /// The ranges `nodes` cover within `parent`, leaving out each node's
 /// `children` (a port of `tree_sitter_highlight`'s `intersect_ranges`).
-/// Kept with each layer, so without spare capacity: a Markdown document
-/// has a layer per paragraph, most with one range, and the spare room
-/// of a grown list was 11 MiB of 2 MiB of Markdown (#570).
 fn intersect_ranges(parent: &[TsRange], nodes: &[(TsRange, &[TsRange])]) -> Vec<TsRange> {
-    let mut result = intersect_ranges_grown(parent, nodes);
-    result.shrink_to_fit();
-    result
-}
-
-fn intersect_ranges_grown(parent: &[TsRange], nodes: &[(TsRange, &[TsRange])]) -> Vec<TsRange> {
     let mut result = Vec::new();
     let mut parents = parent.iter();
     let Some(mut parent_range) = parents.next() else {
@@ -1142,11 +1152,7 @@ pub(crate) fn highlight(
             candidates(cursor, layer, source, region.clone(), cancel)?,
         ));
     }
-    let (mut spans, extent) = merge(&streams, region);
-    // Kept for the next edit: no spare room from growing (5 MiB of 12 at
-    // 2 MiB of Markdown, #570).
-    spans.shrink_to_fit();
-    Ok((spans, extent))
+    Ok(merge(&streams, region))
 }
 
 /// Merge the highlights of several layers (each with its depth): at each

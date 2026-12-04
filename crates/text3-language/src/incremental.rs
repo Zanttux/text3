@@ -285,8 +285,13 @@ impl Highlighter {
             spots: Vec::new(),
         };
         let mut top = ctx.build_top(lang)?;
-        let (spans, _) =
+        let (mut spans, _) =
             layers::highlight(&mut top, &mut self.cursor, source, 0..source.len(), cancel)?;
+        // Kept until the next edit: without the spare room of growing
+        // (5 MiB of spans and 11 MiB of layer lists at 2 MiB of Markdown,
+        // #570). Edits splice into an exact-size list.
+        layers::shrink(&mut top);
+        spans.shrink_to_fit();
         Ok((top, spans))
     }
 
@@ -349,7 +354,8 @@ impl Highlighter {
         let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
         else {
             let (top, spans) = self.analyze_fresh(builtin, source, cancel)?;
-            let folds = folds::collect(builtin, top.tree.root_node(), source);
+            let mut folds = folds::collect(builtin, top.tree.root_node(), source);
+            folds.shrink_to_fit();
             return Ok(Syntax {
                 lang,
                 rehighlighted: 0..text.len(),
