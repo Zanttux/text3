@@ -1,5 +1,15 @@
 # Benchmarks
 
+Idle memory is read at a fixed time after the first frame, and each
+entry says when. On macOS that is 30 s since 2026-12-04 (D45,
+`scripts/measure-startup.py` default, which also keeps the 5 s
+reading); elsewhere 5 s. The Apple GPU driver keeps about 3 MiB until
+10–20 s after the last frame (#527, docs/PERFORMANCE.md "Start-up GPU
+memory"), so macOS idle figures below read at 5 s are about 3 MiB
+higher than a 30 s reading. Older macOS idle and peak figures from the
+bare `target/release/text3` are also about 2.7 MiB high: outside
+Text³.app it decodes its Dock icon (#309).
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
@@ -522,6 +532,41 @@ Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
 
+## Typing with the syntax tree built (2026-12-04, #600)
+`type-4mb-rs` types into its 4 MB generated .rs file about a second after
+opening it, and each keystroke cancels the first full parse, so its runs
+have no syntax tree. `type-4mb-rs-highlighted` (report only, no budget;
+docs/TESTING.md) opens the same file, waits until highlighting has
+finished (`TEXT3_BENCH_HIGHLIGHTED=1`), then types the same 100
+characters (`--quick`). CI run of PR #601 (commit 7f6d5c6 on main
+0928ce1), 3 runs each, medians (peak memory: the three runs):
+
+| Runner | Peak memory, type-4mb-rs | Peak memory, highlighted | `highlighted_ms` | `ui` p95, plain → highlighted | frame p95, plain → highlighted |
+|---|---|---|---|---|---|
+| ubuntu-latest | 165, 170, 170 MiB | 307, 305, 307 MiB | 1324 ms | 1.1 → 1.8 ms | 8.3 → 9.0 ms |
+| windows-latest (working set) | 207, 208, 208 MiB | 289, 292, 293 MiB | 2163 ms | 3.8 → 3.8 ms | 168 → 167 ms |
+| windows-11-arm (working set) | 222, 219, 223 MiB | 298, 300, 297 MiB | 1720 ms | 2.0 → 4.0 ms | 151 → 166 ms |
+| macos-latest | 309, 413, 229 MiB | 444, 454, 548 MiB | 1348 ms | 10.2 → 3.7 ms | 18.8 → 6.2 ms |
+
+With the tree, peak memory is about 140 MiB higher on Linux (above
+`type-4mb-rs`'s 260 MiB Linux limit), 80-85 MiB on Windows and
+100-250 MiB on the macOS runners, whose spread between runs is large.
+Typing stays well inside a frame: each keystroke now updates the tree
+incrementally instead of restarting a parse. Word completion's list was
+open in 55 of 100 frames in both workloads, and all 100 characters were
+inserted.
+
+CI cost: the variant's three runs take about 6.6 s on ubuntu (2.2 s
+each; `type-4mb-rs` 1.0 s), 5.8 s on macOS, 53 s on windows-latest and
+54 s on windows-11-arm (17-18 s each: 100 frames at about 170 ms on the
+software adapter plus the 1.3-2.2 s wait). The workloads step went from
+33 to 36 s (ubuntu), 55 to 57 s (macOS) and 235 to 295 s
+(windows-latest) against main's run at 0928ce1; windows-11-arm's step
+(106 → 286 s) ran on a slower runner (`type-4mb-rs` frame p95 63 ms on
+main, 151 ms here), so its own difference is about the 54 s above.
+Whether the highlighted state needs a limit, and what Rust syntax tree
+memory work it implies, is left to the issue's follow-up decision.
+
 ## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
 After a jump to the end of a large Markdown file, frames were slow
 because of spell check's Markdown pass, not the caret follow, the wrap
@@ -783,6 +828,323 @@ kept).
 p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
+
+## Memory of a large highlighted file (2026-12-04, #570)
+Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
+headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`
+(`TEXT3_MEM_EXT=md|txt|rs`, `TEXT3_MEM_TABS`, `TEXT3_MEM_OFF=wrap,counts,
+spell,suggest,minimap`; heap = bytes malloc'd and in use from
+`/usr/bin/heap`, which unlike RSS and the physical footprint does not
+move with memory pressure or freed pages the allocator keeps). Release,
+Apple M5, main = 7c8644f, two runs each (identical heap numbers).
+
+Feature switches at 2 MiB .md (RSS): all on 388; wrap off 384; spell
+check off 369 (NSSpellChecker's ICU data); counts, suggestions, minimap
+± 1. The same text as .txt: 43 MiB RSS, 8.4 MiB heap. So almost all of
+it is Markdown highlighting. Heap profile (`MallocStackLogging=lite`,
+`malloc_history -allBySize`, profiling build), 2 MiB .md, idle:
+
+| What | MiB | Allocations |
+|---|---|---|
+| Tree-sitter tree of the Markdown block grammar (kept for incremental edits) | 198 | 1 962 000 |
+| Trees of ~65 000 injected layers (inline per paragraph, fenced code) | 114 | 1 231 000 |
+| Layer bookkeeping (range lists, `Box<Layer>`, injection lists) | 25 | 130 000 |
+| Spans (worker 12, UI 7.4) | 19 | 46 |
+| Rope, wrap rows, egui and the harness | < 10 | |
+
+The real app adds the window, wgpu and Metal (about 100 MiB at idle,
+"Start-up and memory" above) but the same syntax worker, so a 2 MiB
+Markdown file should cost it about the same 330 MiB on top; not measured
+in a GUI session here.
+
+Fixed (cheap and safe): the worker keeps analyses of tabs neither shown
+(active tab, split panes) nor analysed last only up to 1 MiB of text in
+all (`KEEP_OTHERS_BYTES`; it kept the last four whatever their size); a
+from-scratch analysis is not cancelled by newer requests for its own
+tab, so typing in a tab whose analysis was dropped gets colours after
+one fresh parse (about 1 s at 2 MiB of Markdown) and incrementally from
+then on (the first version restarted the parse with every key: no
+colours until typing stopped); after from-scratch analyses only, layer
+lists, spans and folds lose their spare capacity (nothing extra per
+edit); `CharSpan` with `u32` offsets (12 bytes, was 24).
+
+Main = 776d473 with this bench file, branch = it merged, release,
+Apple M5, both builds side by side and run in turns. Heap (identical in
+every run) and RSS (two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md, one tab | 335.7 → 318.6 | 386.9–387.6 → 380.9–382.7 |
+| 2 MiB .md, three tabs | 1003.3 → 342.6 | 1049.9–1052.6 → 710.6–710.7 |
+| 2 MiB .rs | 111.3 → 104.4 | 143.3–145.2 → 137.4–139.1 |
+| 256 KiB .md (first version, 7c8644f) | 45.1 → 42.8 | 85.8 → 83.3–83.4 |
+| 2 MiB .txt (first version) | 8.4 → 8.4 | 42.8–43.4 → 42.8–42.9 |
+| 2 MiB .md after typing 20 characters (`outline_memory`, panel closed) | 324.9 → 322.5 | 707.3–711.0 → 698.6–700.2 |
+
+RSS after the three-tab run and after typing stays high: the freed trees'
+pages stay with the allocator until the system asks for them (#577).
+
+Highlighting while typing (`syntax::bench::bench_one_char_edit`, time
+from submitting a one-character edit to its result, median of 30 edits
+per run; ten runs each, main and branch in turns, load average 4 to 16
+from other agents' builds; median of the runs, ms): Rust 1 MiB 12.29 →
+11.54, JSON 512 KiB 3.04 → 3.04, Markdown 512 KiB 15.34 → 14.98,
+Markdown 2 MiB 71.38 → 70.89; fastest run 14.27 → 14.26 and 68.89 →
+68.60 for the two Markdown sizes. The first version of this change also
+dropped spare capacity on every edit and was 2 to 6 % slower on
+Markdown; that is gone.
+
+Left, filed with these numbers: the block tree (#575), the inline
+layers' trees (#576), the full re-analysis after each typing pause, 1 s
+of CPU at 2 MiB of Markdown, and the pages it leaves behind (#577).
+
+Typing right after opening (CI `type-4mb-rs` on ubuntu-latest, budget
+260 MiB peak RSS; main 157–177): with every from-scratch analysis left
+uninterrupted by keystrokes, the 4 MB file's first parse finished while
+typing went on (on main typing keeps interrupting it, so the run ends
+without a syntax tree): 276.3 MiB. Freeing the incremental trees before
+settling (from 1 MiB of text, `SETTLE_FREES_FROM`, part of #577) left it
+at 275.6–277.3. Now only an analysis the worker itself let go of (budget
+or settling) runs on through same-tab requests; a first analysis is
+interrupted as on main (CI numbers in #578). On the Ubuntu VM (aarch64, 7 runs, VM
+shared with other agents' builds, load 11–14 on 4 cores) the peak
+depends on timing: main median 223.2 MiB (max 227.5), the first version
+193.2 (225.1), with the settle change 176.2 (210.1, 11 runs).
+
+## Windows VM: opening 100 MB, where the time goes (2026-12-04, #312)
+Opening a 100 MB file from the command line, as the editor comparison
+does. Windows 11 Pro 26H2 ARM64 VM (4 virtual cores, 8 GB, UTM on an
+Apple M5; GLOn12 on WARP, Text³'s default glow renderer; Defender on),
+release builds for aarch64-pc-windows-gnullvm of main `501b6a0` and of
+this change. `scripts/bench/editors.py --only open-100mb start --runs 9
+--candidate …` (main, branch and Notepad++ 8.9.9.1 alternating), which
+now also keeps Text³'s start-up marks for the open runs. Raw data:
+bench/results/2026-12-04-open-100mb-windows-vm.json.
+
+Main, median ms since `main()` (startprobe marks): `files` 189 (the file
+read, decoded and built into a rope before the window is made),
+`window` 250 (window and renderer: 61 ms), `text_frame` 298 (first frame
+with the text: 48 ms). Per-thread CPU (GetThreadTimes, own sampler) and
+the load path alone (`text3_io::load_into` into a rope, 4 runs): FNV-1a
+over the bytes 100 ms, building the rope 60 ms, reading 6 ms, UTF-8
+check 2 ms; about half of the UI thread's time in the load was kernel
+time (page faults for the rope). After the first frame one more thread
+works for about 170 ms of CPU: the word-wrap row map of the whole file
+(`view.rs`, all platforms), which the *ready* time counts. The VM has no
+CPU sampling profiler (xperf's PROFILE provider is not supported there).
+
+The change: the files named at start-up load on a thread of their own
+while settings, recovery, window and renderer are made (`Preload`,
+joined when the app is built), and files from 4 MiB up are hashed on a
+second thread while the text is decoded and the rope built (same
+FNV-1a value, so fingerprints and recovery snapshots are unchanged).
+
+| Open 100 MB, median (p95) | main | branch | Notepad++ |
+|---|---|---|---|
+| Window | 326 ms | 195 ms | 335 ms |
+| Ready | 585 (697) ms | 443 (484) ms | 435 (486) ms |
+| First frame with the text, in-app | 298 ms | 170 ms | |
+| Working set / private bytes | 218 / 185 MiB | 220 / 185 MiB | 264 / 232 MiB |
+| Start with a 2000-line file, window | 147 ms | 146 ms | 206 ms |
+
+`scripts/bench/workloads.py --only open-10mb open-100mb --runs 3` (wgpu
+on WARP; the file is opened after the first frame), 2 alternating rounds
+per build: open-100mb `shown_ms` 232.9 → 153.5 ms, `open_call_ms` 195.8
+→ 116.8 ms, peak memory 186.7 → 189.9 MiB (the hashing thread and its
+two queued 1 MiB pieces); open-10mb `open_call_ms` 21.0 → 15.9 ms, peak
+82.6 → 84.7 MiB. macOS (Apple M5, load path alone, alternating, median):
+100 MB 124.8 → 99.2 ms, 10 MB 12.5 → 10.3 ms, 1 MB and 4 KB unchanged
+(1.25 and 0.02 ms).
+
+Reading: in the VM the window now comes 130 ms sooner than on main and
+140 ms before Notepad++'s, and *ready* is level with Notepad++. What is
+left after the window is mostly the word-wrap row map (above). Not
+measured: the owner's Windows PC with a graphics card (#306: ready
+876 ms against Notepad++ 606 ms), where window and renderer creation
+take longer and hide more of the load; `scripts/bench/run-windows.ps1`
+measures it.
+
+## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
+After #493 (blocks of long lines) and #519 (lines above the view), a
+Markdown file's spell check still copied a line longer than the view
+whole, twice, on every edit (the pass that finds code, links and tags),
+and Next Spelling Error copied and split a whole line before it looked
+at its 300 ms limit. Now the Markdown pass reads only the start of a
+line over 4096 chars and finds its code, links and tags in each 1024-char
+block it checks (read with up to 256 chars before the block); Next Spelling Error reads such lines in the same blocks,
+from the caret's, and checks its limit before each block.
+
+`cargo test -p text3-app --release --bin text3 -- --ignored --nocapture
+--test-threads=1 --exact shell::frame_bench::long_markdown_line_frame_times
+shell::frame_bench::next_spelling_error_long_line_times`, Apple M5, the
+same benches built from main 643a2a5 and from this branch, 2 rounds
+alternating; load average 11–63 (other agents' builds), so the main
+column of round 1 was much slower and is left out. An engine that knows
+every word (`AllWords`, `AllBut`), so the numbers are Text³'s own work.
+Files: one Markdown line of made-up words, every 31st in inline code,
+a link or a tag, and a short last line. Per-frame `ui` p50 / p95.
+
+| Case | main | branch (2 rounds) |
+|---|---|---|
+| 10 MB line, unwrapped: typing at the start | 35.7 / 40.6 ms | 1.0–1.3 / 2.5–2.8 ms |
+| 10 MB line, unwrapped: Page Down | 0.18 / 36.8 ms | 0.06 / 1.1 ms |
+| 10 MB line, unwrapped: typing after End | 42.0 / 60.7 ms | 0.8–1.3 / 2.1 ms |
+| 10 MB line, wrapped: typing at the start | 64.6 / 124.5 ms | 34.7–38.5 / 44–53 ms |
+| 10 MB line, wrapped: Page Down | 0.77 / 38.6 ms | 0.61–0.71 / 1.5–3.2 ms |
+| 10 MB line, wrapped: typing after End | 68.9 / 83.8 ms | 31.9–37.9 / 39–48 ms |
+| 100 MB line (.md): Next Spelling Error, error 1 MB after the caret | 2,805 ms | 23–45 ms |
+| 100 MB line (.md): from near the end, error after the caret | 2,370 ms | 0.1–0.2 ms |
+| 100 MB line (.md): Previous from near the end | 2,327 ms | 0.1–0.2 ms |
+| 100 MB line (.md): next error 99 MB away | 3,680 ms in one frozen press | 300 ms a press, says it is still looking; found on the 10th press (2.3 s in all, at load 31) |
+| 100 MB line (.txt): error 1 MB after the caret | 1,882 ms | 24–34 ms |
+
+The wrapped typing frames that remain (about 35 ms) are not this
+change's spell code (unwrapped, the same code runs in frames of about
+1 ms in all); they are followed up in #553. Next Spelling Error now stops at its limit
+inside a line too. When it does, it says it is still looking and names
+the shortcut (before, the limit between lines showed "No spelling
+errors."); pressing again continues where it stopped, so the second
+unknown word, 99 MB further along the line, is found on the tenth press
+instead of after 3.7 s of frozen window.
+
+Normal files, same builds (`pagedown_frame_times`, 10 MB of short
+lines; `preview_bench::jump_frame_times` with `TEXT3_JUMP_BENCH=10`,
+typing at the end of 10 MiB of Markdown), 2 rounds, p50: Page Down
+0.397–0.411 → 0.403–0.410 ms, typing 0.69–0.73 → 0.71–1.99 ms (the
+1.99 ms round ran at load average 39; the other 0.71), Markdown typing at the end
+wrapped 1.04–1.96 → 0.92–1.32 ms, unwrapped 0.56–0.71 → 0.62–0.80 ms:
+within the noise of a loaded machine; the code on these paths is one
+length check per line.
+
+## Owner's Windows PC, nightly 5e02d73 (2026-12-04)
+The editor comparison on a Windows PC with a graphics driver, the
+machine most Windows users have. It replaces the Windows VM as the
+Windows column of the scoreboard and docs/PERFORMANCE.md ("Compared with
+other editors: Windows"); the VM run stays in
+bench/results/2026-11-30-editors-windows-vm.json.
+
+Machine: the owner's Windows 11 PC (build 26300), AMD Ryzen 5 7535HS
+(x64, 12 logical CPUs) with AMD Radeon 660M graphics and the vendor
+driver, 1920 × 1080 screen, the owner's desktop session. Method: the owner ran
+`scripts/bench/editors.py --text3-wgpu` (as `scripts/bench/run-windows.ps1`
+does): every editor started and driven from outside the same way, a
+fresh scratch profile per launch, one warm-up, alternating order; 10 runs
+for start, 5 per open, 3 × 40 typed keys and 3 × 30 Page Downs per editor,
+median / p95. Text³ is the nightly build of main 5e02d73 (after the
+0.2.4 tag; the binary reports 0.2.4). Text³ draws with its default OpenGL
+(glow); "Text³ (wgpu)" is the same executable with
+`TEXT3_RENDERER=wgpu` (Direct3D 12 on the same GPU). Raw data, every
+run: bench/results/2026-12-04-editors-windows-pc.json, the file
+editors.py wrote on the PC.
+
+| Test | Text³ | Text³ (wgpu) | Notepad++ 8.9.9.1 | Sublime Text 4215 | VS Code 1.148.0 | Notepad 11.2609 |
+|---|---|---|---|---|---|---|
+| Start, 2000 lines: window | 321 / 333 ms | 414 / 420 ms | 351 / 363 ms | **190 / 200 ms** | 1,621 / 1,642 ms | 355 / 402 ms |
+| … working set / private | 88.5 / 93.2 MiB | 179 / 332 MiB | **58.3 / 40.5 MiB** | 84.7 / 44.5 MiB | 1,415 / 1,186 MiB | 156 / 85.9 MiB |
+| Open 10 MB: ready | **368 / 438 ms** | 440 / 455 ms | 498 / 527 ms | 774 / 800 ms | 5,115 / 5,539 ms | 4,594 / 4,719 ms |
+| … window | 368 ms | 440 ms | 356 ms | 192 ms | 1,631 ms | 545 ms |
+| … working set / private | 105 / 110 MiB | 194 / 349 MiB | 81.5 / 63.5 MiB | 128 / 89.7 MiB | 1,462 / 1,247 MiB | 200 / 130 MiB |
+| Open 100 MB: ready | 877 / 921 ms | 946 / 975 ms | **626 / 643 ms** | 3,666 / 3,706 ms | 3,802 / 5,919 ms | 19,247 / 19,303 ms |
+| … window | 560 ms | 627 ms | 481 ms | 197 ms | 1,626 ms | 2,052 ms |
+| … working set / private | **233 / 246 MiB** | 319 / 485 MiB | 274 / 255 MiB | 328 / 293 MiB | 1,505 / 1,307 MiB | 604 / 536 MiB |
+| Typing, 2000 lines | 15.7 / 17.0 ms | 15.7 / 16.8 ms | **15.3 / 16.6 ms** | 15.8 / 33.6 ms | 15.4 / 34.3 ms | 49.1 / 67.1 ms |
+| Typing, 10 MB | 16.1 / 17.3 ms | 16.3 / 17.7 ms | 182 / 184 ms | **15.1 / 16.3 ms** | 32.1 / 34.1 ms | 65.3 / 133 ms |
+| Page Down, 10 MB | 15.8 / 17.2 ms | 15.8 / 16.9 ms | **14.9 / 16.5 ms** | 15.2 / 33.4 ms | 32.5 / 48.0 ms | 15.7 / 50.0 ms |
+| Size on disk | 44.1 MiB (exe) | same | 26.4 MiB (portable) | 65.8 MiB (portable) | 1,088 MiB (zip) | 17.7 MiB (package) |
+
+Median / p95; open windows are medians only. No key was missed (120
+typed, 90 Page Downs per editor). Bold: the best of the five editors
+(Text³ (wgpu) is not counted).
+
+Text³'s start-up marks, median ms since its `main()` (2000-line file):
+
+| Mark | glow | wgpu |
+|---|---|---|
+| settings | 0.5 | 0.5 |
+| files | 5.0 | 5.0 |
+| window (window and renderer made) | 149 | 238 |
+| app | 157 | 250 |
+| first_ui | 167 | 260 |
+| first_frame = text_frame | 194 | 289 |
+
+Against the targets:
+- **Start-up** (warm ≤ 250 ms from launch to the first frame, G2):
+  missed. The window is seen from outside at 321 ms; inside, the first
+  frame is 194 ms after `main()`. Second of five (Sublime Text 190 ms),
+  ahead of Notepad++ (351 ms), which was the goal of #373. 144 ms of the
+  194 ms is eframe making the window and the OpenGL context (`files` →
+  `window`), against 45 ms for Text³'s own shell, layout and first paint:
+  #554. About 127 ms more is before `main()` or between the first present
+  and the window being seen, not measured yet. The first run on this PC
+  (2026-11-30, #306) measured 661 ms, with a harness that could not keep
+  the keyboard; the two runs are not an A/B.
+- **Open 100 MB** (≤ 2 s; #312, beat Notepad++): 877 ms, second, 251 ms
+  behind Notepad++. PR #546 (load beside the window, hash beside the
+  read) measured −142 ms *ready* in the Windows VM; a re-run here is
+  needed once it ships.
+- **Open 10 MB**: first, 130 ms ahead of Notepad++.
+- **Memory, small file** (D34: working set on Windows ≤ 100 MiB, met;
+  #309: ≤ 58 MiB, Notepad++): 88.5 MiB, third, 30 MiB above Notepad++ and
+  3.8 above Sublime Text. Private bytes 93.2 MiB against 40.5 and 44.5.
+  D45 restated only the macOS target; the Windows one is unchanged.
+- **Memory, 100 MB file**: first (233 MiB working set, Notepad++ 274).
+- **Typing into 10 MB**: 16.1 ms, 11 times faster than Notepad++ (182 ms)
+  and level with Sublime Text (15.1); the same as typing into 2000 lines.
+- **Typing into 2000 lines and Page Down**: the first four editors are
+  within 1 ms of each other (14.9–15.8 ms), so the order there is noise;
+  Text³'s p95 (17 ms) is about half of Sublime Text's (34 and 33 ms).
+- **Renderer** (D36, #327): on this GPU OpenGL is ahead of Direct3D 12 in
+  start-up and opening (start 321 against 414 ms, 10 MB 368 against
+  440 ms, 100 MB 877 against 946 ms), level in typing and Page Down, and
+  far lighter (private bytes at start 93 against 332 MiB; 246 against
+  485 MiB with 100 MB), with the same typing. This confirms glow as the
+  Windows default on a PC with a graphics driver.
+
+## Word wrap of a large file after it opens (2026-12-04, #547)
+After the first frame a wrapped file's display rows are built on a
+thread over the whole file (`RowMap::build`); in #312 that was most of
+the time between the window showing the text and the process going
+quiet. The build now scans the rope's chunks eight bytes at a time and
+wraps char by char only lines that may not fit; while it runs, the
+lines around the caret are wrapped at once and the caret (or the top
+line) stays in place when the rows arrive.
+
+`RowMap::build` alone (`cargo test -p text3-core --release --lib
+probe_build_time -- --ignored --nocapture`, Apple M5, 5 runs, same
+rows checked equal):
+
+| Text | before (line by line) | after |
+|---|---|---|
+| 100 MB of `workloads.py` log lines, 110 columns (one row each) | 143–157 ms | 19–22 ms |
+| 50 MB of 108-char lines, 80 columns (every line wraps) | 244 ms | 245 ms |
+
+Opening 100 MB with wrap on, headless (`cargo test -p text3-app
+--release --bin text3 open_wrapped_ready_times -- --ignored
+--nocapture`, the whole window's `ui` at 1000 × 700 pt, main 9a73b85
+and this branch built in separate target directories, 6 rounds
+alternating, 3 runs each, load average 9–17 from other builds).
+*Ready*: the frame that takes the wrap thread's rows; CPU: the whole
+process from the open call to 300 ms after that (`ps`, 10 ms steps).
+Median (p95):
+
+| Open 100 MB | main | branch |
+|---|---|---|
+| open call (read, tab) | 174 (288) ms | 184 (242) ms |
+| first frame with the text | 195 (317) ms | 199 (263) ms |
+| ready | 436 (555) ms | **230 (306) ms** |
+| first frame to ready | 197 (266) ms | 27 (48) ms |
+| process CPU | 380 (410) ms | **200 (220) ms** |
+
+Frames in a wrapped 10 MB file (`pagedown_frame_times`, 3 rounds
+alternating, same load), p50 per round: Page Down `ui` 0.44 / 0.46 /
+0.42 ms → 0.44 / 0.43 / 0.43 ms, pointer move 0.053 / 0.055 / 0.050 →
+0.052 / 0.052 / 0.051 ms, typing 1.20 / 1.60 / 0.72 → 0.73 / 0.78 /
+0.82 ms (an earlier run at load 8, with main's binary wrongly linked
+to the new `text3-core` but this view: typing 0.62–0.63 ms both):
+unchanged within the noise.
+
+Files whose lines mostly wrap (long paragraphs at a narrow width) are
+not faster: their time is `wrap_line` itself.
 
 ## Earlier informal observations
 Single runs, not baselines:

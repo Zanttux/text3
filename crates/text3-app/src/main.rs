@@ -35,7 +35,7 @@ use std::path::PathBuf;
 
 use text3_app::session::Session;
 use text3_app::settings::Settings;
-use text3_app::workspace::Workspace;
+use text3_app::workspace::{Preload, Workspace};
 use text3_i18n::Localizer;
 use text3_io::recovery::RecoveryStore;
 
@@ -74,6 +74,11 @@ fn main() -> eframe::Result {
         paths.push(r.clone());
         paths.push(l.clone());
     }
+    // The files load on a thread of their own while settings, recovery,
+    // the window and its renderer are made; the app takes them when it is
+    // built (#312). Not in the store build: its file access comes back
+    // with the bookmarks below, so they load when the app is built.
+    let preload = Preload::start(paths.clone(), text3_app::STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
@@ -226,7 +231,8 @@ fn main() -> eframe::Result {
         .and_then(|s| s.list().ok())
         .map(|l| l.into_iter().filter_map(Result::ok).collect())
         .unwrap_or_default();
-    let (mut workspace, load_errors, restored) = Workspace::startup(store, snapshots, &paths);
+    // The files named are added below, once the window exists.
+    let (mut workspace, mut load_errors, restored) = Workspace::startup(store, snapshots, &[]);
     if !paths.is_empty() || !large.is_empty() {
         text3_app::startprobe::expect_text();
     }
@@ -312,6 +318,7 @@ fn main() -> eframe::Result {
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
             theme::install(&cc.egui_ctx);
+            load_errors.extend(workspace.open_preloaded(preload));
             // Missing glyphs (CJK in a document, other scripts) come from the
             // system's fonts, picked for the interface language: Japanese
             // forms for a Japanese interface, not the system locale's.
@@ -358,7 +365,8 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            Ok(Box::new(shell))
+            // On Windows also reachable at the end of the session (#603).
+            Ok(shell::end_session::app(shell))
         }),
     );
     #[cfg(not(target_os = "macos"))]
@@ -557,14 +565,24 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
 /// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
-/// which also saves decoding the PNG and a 2 MB Dock image.
+/// which also saves decoding the PNG and a 2 MB Dock image. On Windows
+/// the window takes the executable's own icon at the sizes for its DPI
+/// on the first frame, before it is shown (#529); a build without it
+/// (cross-built) keeps this one.
 fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
-    if cfg!(target_os = "macos")
+    if (cfg!(target_os = "macos")
         && std::env::current_exe()
-            .is_ok_and(|exe| text3_app::settings::app_bundle_of(&exe).is_some())
+            .is_ok_and(|exe| text3_app::settings::app_bundle_of(&exe).is_some()))
+        || text3_platform::program_icon_embedded()
     {
         return std::sync::Arc::new(eframe::egui::IconData::default());
     }
+    png_icon()
+}
+
+/// The 256 px window icon, decoded (empty if it cannot be). Windows also
+/// falls back to it when the executable's icon cannot be loaded (#529).
+fn png_icon() -> std::sync::Arc<eframe::egui::IconData> {
     let png = include_bytes!("../../../packaging/icons/text3-256.png");
     let icon = image::load_from_memory(png)
         .map(|i| i.into_rgba8())
