@@ -90,11 +90,11 @@ fn main() -> eframe::Result {
     let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
     let chosen_renderer = renderer(renderer_file.as_deref());
     // Windows: the OpenGL driver loads on a helper thread while this one
-    // reads the settings, opens the files and creates the window (#554).
-    #[cfg(windows)]
+    // reads the settings, opens the files and creates the window (#554);
+    // a no-op elsewhere.
     if warm_gl(
         cli.is_some(),
-        chosen_renderer == eframe::Renderer::Glow,
+        !matches!(chosen_renderer, eframe::Renderer::Wgpu),
         text3_app::migrate::var("GL_WARM").as_deref(),
     ) {
         text3_platform::warm_opengl(text3_app::startprobe::mark);
@@ -465,8 +465,7 @@ fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
 
 /// Load the OpenGL driver ahead (Windows, #554): only when the editor
 /// starts and draws with OpenGL, and not with `TEXT3_GL_WARM=0` (to
-/// compare start-up times with and without it).
-#[cfg_attr(not(windows), allow(dead_code))]
+/// compare start-up times with and without it; only exactly `0`).
 fn warm_gl(starts_editor: bool, glow: bool, switch: Option<&str>) -> bool {
     starts_editor && glow && switch != Some("0")
 }

@@ -55,3 +55,13 @@ fn describe_screen_format() -> bool {
     };
     formats > 0
 }
+
+#[cfg(test)]
+mod tests {
+    /// Runs the unsafe calls on Windows CI; whether the runner has an
+    /// OpenGL pixel format is not asserted.
+    #[test]
+    fn describing_the_screen_format_returns() {
+        let _ = super::describe_screen_format();
+    }
+}
