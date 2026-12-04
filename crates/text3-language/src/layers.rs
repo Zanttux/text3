@@ -417,6 +417,25 @@ fn shift_node(n: &mut CombinedNode, e: &InputEdit) {
     }
 }
 
+/// Drop the spare capacity of a layer's lists and of everything injected
+/// into it, after a from-scratch analysis whose layers are kept until the
+/// next edit: a Markdown document has a layer per paragraph, most with one
+/// range, and the spare room of the grown lists was 11 MiB of 2 MiB of
+/// Markdown (#570). Not done on edits, which build only a few layers.
+pub(crate) fn shrink(layer: &mut Layer) {
+    layer.ranges.shrink_to_fit();
+    layer.injections.shrink_to_fit();
+    for i in &mut layer.injections {
+        shrink(&mut i.layer);
+    }
+    for c in &mut layer.combined {
+        c.nodes.shrink_to_fit();
+        if let Some(l) = &mut c.layer {
+            shrink(l);
+        }
+    }
+}
+
 /// Bring a layer's tree to the coordinates of its ranges.
 fn normalize(layer: &mut Layer) {
     let Some(first) = layer.ranges.first() else {

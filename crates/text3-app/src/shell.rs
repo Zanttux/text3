@@ -6703,6 +6703,8 @@ impl Shell {
                 count += 1;
             }
         }
+        // Their analyses stay with the worker whatever their size (#570).
+        self.syntax.set_shown(&shown[..count]);
         let mut waiting = false;
         for &id in &shown[..count] {
             waiting |= self.request_syntax(id);
