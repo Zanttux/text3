@@ -190,5 +190,22 @@ class WarmUp(unittest.TestCase):
             wl.count_arg("-1")
 
 
+class UiCpuTime(unittest.TestCase):
+    """#524: ui_cpu_ms_* and the clock rate pass through to the summary
+    and have no limit: a large value never fails a check."""
+
+    def test_passed_through_without_a_limit(self):
+        runs = [{"ui_ms_p95": 10.0, "ui_cpu_ms_p50": 2.0, "ui_cpu_ms_p95": p95,
+                 "ui_cpu_clock_mhz": 1000.0, "lines_moved": 4000}
+                for p95 in (2.5, 900.0, 3.0)]
+        summary = wl.summarize(runs)
+        self.assertEqual(summary["ui_cpu_ms_p50"]["median"], 2.0)
+        self.assertEqual(summary["ui_cpu_ms_p95"]["median"], 3.0)
+        self.assertEqual(summary["ui_cpu_clock_mhz"]["median"], 1000.0)
+        res = {"workloads": {"scroll-50mb": {"summary": summary, "runs": runs}}}
+        failed = quiet(wl.check, res, {"workloads": {"scroll-50mb": {"ui_ms_p95": 30}}})
+        self.assertEqual(failed, [])
+
+
 if __name__ == "__main__":
     unittest.main()

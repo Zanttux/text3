@@ -28,14 +28,18 @@
 //! - Windows: [`use_program_icons`] gives the window the program's own
 //!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
 //!   tells whether the executable has them.
+//! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
+//!   for the workload bench only (#524).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
+pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]

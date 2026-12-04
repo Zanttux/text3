@@ -118,7 +118,12 @@ mod spelling;
 mod syntax_tests;
 mod theme_errors;
 mod user_languages;
+mod user_themes;
 mod words;
+
+/// A theme choice as applied: Text³ theme, colour theme, and the
+/// system's high-contrast palette under Match system.
+type ThemeKey = (ThemeChoice, Option<String>, Option<egui::Theme>);
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
@@ -569,9 +574,9 @@ pub struct Shell {
     /// Accessibility was on for the preview drawn last: the worker makes
     /// the blocks' screen reader text with each model (#443).
     md_speaks: bool,
-    /// Revision last handed to `md_parser`, per tab, and whether for the
-    /// headings only.
-    md_requested: HashMap<TabId, (Revision, bool)>,
+    /// Revision last handed to `md_parser`, per tab and kind (for the
+    /// headings only, or the preview's model).
+    md_requested: HashMap<(TabId, bool), Revision>,
     /// Caret line the preview was last scrolled to, per tab and pane.
     md_synced: HashMap<(TabId, usize), usize>,
     /// Block heights of the preview, per tab and pane (#387).
@@ -579,7 +584,7 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
+    applied_theme: Option<ThemeKey>,
     /// The title bar theme handed to Windows (#341), once it has been:
     /// dark, and whether Text³ follows the system.
     #[cfg(windows)]
@@ -593,11 +598,9 @@ pub struct Shell {
     os_high_contrast: bool,
     /// Window focus and system theme last frame, to notice those changes.
     seen_system: (bool, Option<egui::Theme>),
-    /// Bundled and user colour themes, and user theme files that failed.
-    themes: (
-        Vec<crate::themes::ThemeEntry>,
-        Vec<crate::themes::ThemeError>,
-    ),
+    /// Bundled and user colour themes, and user theme files that failed
+    /// (#501: the folder is read in the background).
+    themes: user_themes::UserThemes,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// Tabs whose unsaved text hot exit kept for the next start during the
@@ -999,7 +1002,7 @@ impl Shell {
             caption_pending: true,
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
-            themes: (Vec::new(), Vec::new()),
+            themes: Default::default(),
             quit_recorded: false,
             hot_exited: Vec::new(),
             owner: None,
@@ -1602,7 +1605,7 @@ impl Shell {
                     {
                         parser.retire(model);
                     }
-                    self.md_requested.remove(&id);
+                    self.md_requested.retain(|(t, _), _| *t != id);
                     self.md_modes.remove(&id);
                     self.md_auto_source.remove(&id);
                     self.md_synced.retain(|(t, _), _| *t != id);
@@ -1743,9 +1746,7 @@ impl Shell {
         self.seen_system = now;
         if regained || theme_changed {
             self.os_high_contrast = text3_platform::high_contrast();
-            if self.settings_open && self.settings_tab == SettingsTab::Appearance {
-                self.reload_themes();
-            }
+            self.themes_maybe_edited();
         }
     }
 
@@ -1766,18 +1767,10 @@ impl Shell {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let os_hc = self.system_high_contrast(ctx);
-        let key = (
-            self.settings.theme,
-            self.settings.color_theme.clone(),
-            os_hc,
-        );
-        if self.applied_theme.as_ref() == Some(&key) {
+        let Some(key) = self.theme_to_apply(ctx) else {
             return;
-        }
-        if self.themes.0.is_empty() {
-            self.reload_themes();
-        }
+        };
+        let os_hc = key.2;
         if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
         } else {
@@ -1800,6 +1793,25 @@ impl Shell {
             });
         }
         self.applied_theme = Some(key);
+    }
+
+    /// The theme choice to apply, if it differs from the applied one. On
+    /// the first frame this reads the chosen user theme's file, not the
+    /// themes folder (#501).
+    fn theme_to_apply(&mut self, ctx: &egui::Context) -> Option<ThemeKey> {
+        let os_hc = self.system_high_contrast(ctx);
+        let key = (
+            self.settings.theme,
+            self.settings.color_theme.clone(),
+            os_hc,
+        );
+        if self.applied_theme.as_ref() == Some(&key) {
+            return None;
+        }
+        if self.themes.list.is_empty() {
+            self.load_chosen_theme();
+        }
+        Some(key)
     }
 
     /// Keep the Windows title bar dark or light as Text³ draws itself
@@ -1981,35 +1993,22 @@ impl Shell {
         }
     }
 
-    /// Read the bundled themes and the user's `.theme` files again, and
-    /// apply the chosen theme again when its colours changed (#394):
-    /// `apply_theme` only notices a different choice, not an edited file.
-    fn reload_themes(&mut self) {
-        let before = self.chosen_palette().copied();
-        self.themes = crate::themes::all(self.settings_dir.as_deref());
-        if before != self.chosen_palette().copied() {
-            self.applied_theme = None;
-        }
-    }
-
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
         let id = self.settings.color_theme.as_ref()?;
         self.themes
-            .0
+            .list
             .iter()
             .find(|t| &t.id == id)
             .map(|t| t.palette)
     }
 
     fn settings_window(&mut self, ctx: &egui::Context) {
+        self.appearance_shown(self.settings_open && self.settings_tab == SettingsTab::Appearance);
         if !self.settings_open {
             return;
         }
         let before = self.settings.clone();
-        if self.settings_tab == SettingsTab::Appearance && self.themes.0.is_empty() {
-            self.reload_themes();
-        }
         // Spelling languages, asked of the system once Settings › Editor
         // is shown, with their names (#451); the setting keeps the code.
         let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
@@ -2017,8 +2016,13 @@ impl Shell {
         } else {
             Vec::new()
         };
-        let theme_list = self.themes.0.clone();
-        let theme_errors: Vec<String> = self.themes.1.iter().map(|e| self.theme_error(e)).collect();
+        let theme_list = self.themes.list.clone();
+        let theme_errors: Vec<String> = self
+            .themes
+            .errors
+            .iter()
+            .map(|e| self.theme_error(e))
+            .collect();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
         let mut open_themes = false;
         let mut open = true;
@@ -6168,8 +6172,11 @@ impl Shell {
         } else {
             self.pane_views.get(&(pane, id))
         }
-        .map_or(0..60, |v| v.visible_lines.clone());
-        let (spelling, spell_menu) = self.spell_view(ui.ctx(), id, shown);
+        .map_or((0..60, Vec::new()), |v| {
+            (v.visible_lines.clone(), v.long_parts.clone())
+        });
+        let spell_on = self.spell_enabled(id);
+        let (spelling, spell_menu) = self.spell_view_drawn(ui.ctx(), id, shown.0.clone(), &shown.1);
         let Some(i) = self.ws.position(id) else {
             return false;
         };
@@ -6212,6 +6219,20 @@ impl Shell {
                 touched = view.show(ui, editor, &name, highlights, syntax, &opts);
             });
         });
+        // Spelling was checked for what the view drew last frame. When this
+        // frame drew other parts of a long line, or lines past the checked
+        // margin (a jump to the end), one more frame checks and underlines
+        // them without waiting for input (#493).
+        if spell_on {
+            let m = spelling::MARGIN;
+            let lines = &view.visible_lines;
+            if view.long_parts != shown.1
+                || lines.start < shown.0.start.saturating_sub(m)
+                || lines.end > shown.0.end + m
+            {
+                ui.ctx().request_repaint();
+            }
+        }
         let spell_action = view.spell_action.take();
         if touched {
             self.status = None;
@@ -6242,13 +6263,14 @@ impl Shell {
             let first = preview_focus_id(id, pane).with("deferred");
             if ui.ctx().data_mut(|d| d.get_temp::<()>(first).is_none()) {
                 ui.ctx().data_mut(|d| d.insert_temp(first, ()));
-                ui.painter()
-                    .rect_filled(ui.available_rect_before_wrap(), 0.0, p.canvas);
+                self.preview_waiting(ui, id, pane);
                 ui.ctx().request_repaint();
                 return;
             }
         }
         let Some((model, blocks, digest)) = self.md_model(id, true, true) else {
+            // A large document's first parse is under way (#387).
+            self.preview_waiting(ui, id, pane);
             return;
         };
         // A model the outline parsed has no digest yet.
@@ -6328,13 +6350,17 @@ impl Shell {
                 .inner_margin(egui::Margin::symmetric(24, 16))
                 .show(ui, |ui| {
                     let layout = self.md_layout.entry((id, pane)).or_default();
+                    // Not animated: a page key moves the view in the pass
+                    // that takes it, so the offset the preview keeps its
+                    // blocks in place with (`take_scroll`) includes it.
                     let mut area = egui::ScrollArea::vertical()
                         .id_salt(("md-preview", id))
-                        .auto_shrink(false);
+                        .auto_shrink(false)
+                        .animated(false);
                     if let Some(y) = layout.take_scroll() {
                         area = area.vertical_scroll_offset(y);
                     }
-                    let _scrolled = area.show_viewport(ui, |ui, viewport| {
+                    let scrolled = area.show_viewport(ui, |ui, viewport| {
                         ui.set_max_width(760.0_f32.min(ui.available_width()));
                         // Page keys with the preview or a link in it
                         // focused (#216), judged by last frame's
@@ -6350,7 +6376,6 @@ impl Shell {
                                         && content.is_some_and(|c| c.contains(r.rect.center()))
                                 })
                         });
-                        let mut to_end = false;
                         if focus_in
                             && let Some(n) = crate::pagekeys::take_where(ui, |n| {
                                 use crate::pagekeys::Nav;
@@ -6360,7 +6385,6 @@ impl Shell {
                         {
                             let line_h = ui.text_style_height(&egui::TextStyle::Body);
                             crate::pagekeys::scroll(ui, n, line_h);
-                            to_end = n.document_edge() == Some(true);
                         }
                         event = preview::show(
                             ui,
@@ -6372,15 +6396,15 @@ impl Shell {
                             caret_line,
                             scroll,
                             anchor.as_deref(),
-                            to_end,
                         );
                         let rect = ui.min_rect();
                         ui.ctx().data_mut(|d| d.insert_temp(content_id, rect));
                     });
+                    layout.scrolled(scrolled.state.clamped_offset().y);
                     #[cfg(test)]
                     ui.ctx().data_mut(|d| {
                         let key = preview_focus_id(id, pane).with("offset");
-                        d.insert_temp(key, _scrolled.state.clamped_offset().y);
+                        d.insert_temp(key, scrolled.state.clamped_offset().y);
                     });
                 });
         });
@@ -6401,13 +6425,32 @@ impl Shell {
         }
     }
 
+    /// The preview pane before its first model is in: empty, but the same
+    /// focusable document region, so keyboard focus given to the preview
+    /// (Tab, F6, a preview-only tab) stays there until it is drawn.
+    fn preview_waiting(&self, ui: &mut egui::Ui, id: TabId, pane: usize) {
+        let p = theme::palette(ui.ctx());
+        let region = egui::UiBuilder::new()
+            .scope_id(preview_focus_id(id, pane))
+            .sense(egui::Sense::focusable_noninteractive())
+            .accessibility_role(egui::accesskit::Role::Document)
+            .accessibility_label(self.t("view-markdown-preview", &[]));
+        let shown = ui.scope_builder(region, |ui| {
+            let rect = ui.available_rect_before_wrap();
+            ui.painter().rect_filled(rect, 0.0, p.canvas);
+            ui.allocate_rect(rect, egui::Sense::hover());
+        });
+        theme::own_focus_ring(ui, preview_focus_id(id, pane), shown.response.rect);
+    }
+
     /// The parsed Markdown of tab `id` and the revision it was parsed at:
     /// the current text's, parsed here if need be (with the layout's
     /// digest when `digest`). With `stale_ok`, a document of
     /// [`BACKGROUND_FROM`](crate::mdparse::BACKGROUND_FROM) bytes or more
     /// that has a model keeps it while its new text is parsed off the UI
     /// thread (#435); the worker asks for a frame when it is done, and the
-    /// newer model replaces it here.
+    /// newer model replaces it here. Such a document without a model has
+    /// none (`None`) until its first parse comes in the same way (#387).
     fn md_model(&mut self, id: TabId, stale_ok: bool, digest: bool) -> Option<MdModel> {
         match self.md_parser.as_ref().map(|p| p.poll()) {
             Some(Some(parsed)) => self.take_parsed(parsed),
@@ -6417,28 +6460,31 @@ impl Shell {
         let doc = self.ws.tabs()[self.ws.position(id)?].editor.document();
         let rev = doc.revision();
         let mut lost = false;
-        if let Some(model) = self.md_cache.get(&id) {
-            if model.0 == rev {
-                return Some(model.clone());
+        let model = self.md_cache.get(&id);
+        if let Some(model) = model
+            && model.0 == rev
+        {
+            return Some(model.clone());
+        }
+        // A large document's first model is parsed off the UI thread too
+        // (50 ms at 2 MiB, #387): until it is in, there is none.
+        if stale_ok
+            && model.is_none_or(|m| m.0 < rev)
+            && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
+        {
+            if self.md_parser.is_none() && !self.md_parser_lost {
+                let ctx = self.ctx.clone();
+                self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
             }
-            if stale_ok
-                && model.0 < rev
-                && doc.rope().len_bytes() >= crate::mdparse::BACKGROUND_FROM
-            {
-                if self.md_parser.is_none() && !self.md_parser_lost {
-                    let ctx = self.ctx.clone();
-                    self.md_parser = crate::mdparse::MdParser::start(move || ctx.request_repaint());
+            if let Some(parser) = &self.md_parser {
+                parser.speak(self.md_speaks);
+                if self.md_requested.get(&(id, false)) == Some(&rev)
+                    || parser.submit(id, rev, doc.rope().clone(), false)
+                {
+                    self.md_requested.insert((id, false), rev);
+                    return model.cloned();
                 }
-                if let Some(parser) = &self.md_parser {
-                    parser.speak(self.md_speaks);
-                    if self.md_requested.get(&id) == Some(&(rev, false))
-                        || parser.submit(id, rev, doc.rope().clone(), false)
-                    {
-                        self.md_requested.insert(id, (rev, false));
-                        return Some(model.clone());
-                    }
-                    lost = true;
-                }
+                lost = true;
             }
         }
         if lost {
@@ -6481,8 +6527,8 @@ impl Shell {
             return false;
         };
         let rope = self.editor().document().rope().clone();
-        if self.md_requested.get(&id) == Some(&(rev, true)) || parser.submit(id, rev, rope, true) {
-            self.md_requested.insert(id, (rev, true));
+        if self.md_requested.get(&(id, true)) == Some(&rev) || parser.submit(id, rev, rope, true) {
+            self.md_requested.insert((id, true), rev);
             return true;
         }
         self.lose_md_parser();
@@ -8761,6 +8807,7 @@ impl eframe::App for Shell {
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.poll_user_languages();
+        self.poll_themes();
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
@@ -9567,9 +9614,15 @@ mod tab_strip_tests {
                 Settings::default(),
                 None,
             );
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
             let mut h = Self {
                 shell,
-                ctx: egui::Context::default(),
+                ctx,
                 time: 0.0,
                 width,
             };
@@ -9671,11 +9724,11 @@ mod tab_strip_tests {
         assert!(plus.left() >= 0.0);
         h.click(plus.center());
         assert_eq!(h.shell.ws.len(), 32);
-        // Scrolling is animated.
-        for _ in 0..20 {
-            h.frame(Vec::new());
-        }
-        // The new (active) tab is scrolled into view, left of "+".
+        // The new (active) tab is scrolled into view, left of "+", without
+        // frames of scroll animation to wait for (#520; it took 20): egui
+        // applies a scroll target one pass after it is set, and rectangles
+        // read back are a pass behind.
+        h.frame(Vec::new());
         let active = h.shell.focus.last.active_tab.unwrap();
         let tab = h.ctx.read_response(active).unwrap().rect;
         let plus = h.plus();
@@ -10415,7 +10468,8 @@ mod page_key_tests {
     }
 
     /// Ctrl/Cmd+End before the blocks below the view were measured still
-    /// goes to the very end (#387): the rest is measured at once.
+    /// goes to the very end (#387): the blocks that fill the view from the
+    /// end are measured, and the end is drawn at the bottom of the view.
     #[test]
     fn preview_end_key_reaches_the_end_before_everything_is_measured() {
         let mut shell = Shell::new(
@@ -10433,9 +10487,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10444,22 +10496,25 @@ mod page_key_tests {
             let update = preview_frame(shell, &ctx, time, Vec::new());
             // The lowest text drawn reaches the bottom of the 400 pt
             // window: the view is not past the content.
-            let bottom = update
-                .nodes
-                .iter()
-                .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
-                .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
-                .fold(f64::MIN, f64::max);
+            let bottom = lowest_text(&update);
             assert!(bottom > 300.0, "text ends at {bottom}");
-            content_top(&ctx, id)
+            assert!(heading_y(&update, 299).is_some(), "the last heading");
+            bottom
         };
         let early = end(&mut shell, &mut time);
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
         while !shell.md_layout[&(id, 0)].measured() {
             preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         let settled = end(&mut shell, &mut time);
-        assert_eq!(early, settled, "Cmd+End stopped short");
+        // The last text ends where it does once everything is measured,
+        // give or take the pixel the scroll area rounds its content to
+        // (the view's offset differs, being made of estimates).
+        assert!(
+            (early - settled).abs() <= 1.0,
+            "Cmd+End stopped short: the text ends at {early}, not {settled}"
+        );
     }
 
     fn shell_with(text: &str) -> Shell {
@@ -10494,11 +10549,11 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        let mut update = None;
+        let mut update = until_current(&mut shell, &ctx, &mut time);
         for _ in 0..30 {
-            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        let y = heading_y(&update.unwrap(), 150).expect("heading 150 drawn");
+        let y = heading_y(&update, 150).expect("heading 150 drawn");
         for width in [700.0, 700.0, 640.0, 640.0, 640.0] {
             for _ in 0..4 {
                 let (update, _) =
@@ -10510,8 +10565,20 @@ mod page_key_tests {
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured in one go");
     }
 
+    /// Where the lowest text drawn in the preview ends.
+    fn lowest_text(update: &egui::accesskit::TreeUpdate) -> f64 {
+        update
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+            .filter_map(|(_, n)| n.bounds().map(|b| b.y1))
+            .fold(f64::MIN, f64::max)
+    }
+
     /// Dragging to the end before everything is measured (no key, so the
-    /// view is found at the end) ends at the real end too.
+    /// view is found at the end) ends at the real end too, and stays
+    /// there, the last text not moving, while the blocks above are
+    /// measured (#387).
     #[test]
     fn view_at_the_end_stays_at_the_end_while_measuring() {
         let mut shell = shell_with(&uneven_markdown());
@@ -10519,9 +10586,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let wheel = || {
             vec![
                 Event::PointerMoved(egui::pos2(400.0, 200.0)),
@@ -10539,18 +10604,18 @@ mod page_key_tests {
         for _ in 0..3 {
             preview_frame(&mut shell, &ctx, &mut time, wheel());
         }
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
-        let early = content_top(&ctx, id);
+        let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let early = lowest_text(&update);
+        assert!(heading_y(&update, 299).is_some(), "the last heading");
         while !shell.md_layout[&(id, 0)].measured() {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(early, lowest_text(&update), "moved while measuring");
         }
         preview_frame(&mut shell, &ctx, &mut time, wheel());
         for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
-        assert_eq!(early, content_top(&ctx, id), "stopped short of the end");
+        assert_eq!(early, lowest_text(&update), "stopped short of the end");
     }
 
     /// The revision the preview's model was parsed at, and the text's.
@@ -10597,9 +10662,7 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let (before, _) = model_and_text(&shell);
         shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -10680,10 +10743,16 @@ mod page_key_tests {
             out.textures_delta.clear();
             assert!(out.platform_output.accesskit_update.is_none());
         };
-        for _ in 0..3 {
+        let id = shell.ws.active().id;
+        // The first model comes from the worker too (#387).
+        let start = std::time::Instant::now();
+        while !shell.md_cache.contains_key(&id) {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(2));
             frame(&mut shell);
         }
-        let id = shell.ws.active().id;
+        frame(&mut shell);
+        assert_eq!(shell.md_cache[&id].2.as_ref().unwrap().spoken(), None);
         assert_eq!(shell.md_layout[&(id, 0)].spoken(), None);
         shell.editor_mut().replace_range(0..0, "# Edited title\n\n");
         let rev = shell.editor().document().revision();
@@ -10700,21 +10769,21 @@ mod page_key_tests {
     }
 
     /// The screen reader nodes are the same whether their text was made
-    /// on the UI thread (the first, in-place parse) or by the worker with
-    /// the model (#443).
+    /// on the UI thread (by the layout, for a model parsed without it) or
+    /// by the worker with the model (#443).
     #[test]
     fn screen_reader_text_from_the_worker_matches_the_ui_threads() {
         let mut shell = shell_with(&uneven_markdown());
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        let mut update = None;
-        for _ in 0..3 {
-            update = Some(preview_frame(&mut shell, &ctx, &mut time, Vec::new()));
-        }
+        // The first model, parsed while accessibility was not known to be
+        // on: the layout makes the text.
+        until_current(&mut shell, &ctx, &mut time);
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         let id = shell.ws.active().id;
         assert!(shell.md_cache[&id].2.as_ref().unwrap().spoken().is_none());
-        let lazy = text_nodes_of(&update.unwrap());
+        let lazy = text_nodes_of(&update);
         assert!(lazy.len() > 100, "{} nodes", lazy.len());
         // An edit undone in the same frame: the same text, now parsed by
         // the worker.
@@ -10735,9 +10804,7 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         shell.editor_mut().replace_range(0..0, "a");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         // The worker's answer, held back until the text has moved on.
@@ -10792,13 +10859,11 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         let closed = shell.ws.active().id;
         shell.editor_mut().replace_range(0..0, "a");
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        assert!(shell.md_requested.contains_key(&closed));
+        assert!(shell.md_requested.contains_key(&(closed, false)));
         let i = shell.ws.new_tab();
         shell.ws.activate(i);
         shell.editor_mut().replace_range(0..0, &uneven_markdown());
@@ -10901,10 +10966,11 @@ mod page_key_tests {
                 assert!(frames < 5000, "never measured");
             }
         };
-        measured(&mut shell, &mut time);
-        // The worker the shell would start, counting its wakes: it sends a
-        // result before it asks for a frame, so the frame may take the
-        // result before the wake comes (late on a slow runner, #506).
+        // The worker the shell would start, counting its wakes, in place
+        // before the first frame: a large document's first parse runs on
+        // it too (#387). It sends a result before it asks for a frame, so
+        // a frame may take the result before the wake comes (late on a
+        // slow runner, #506).
         let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         assert!(shell.md_parser.is_none(), "a worker was started already");
         shell.md_parser = crate::mdparse::MdParser::start_with(
@@ -10917,17 +10983,24 @@ mod page_key_tests {
             },
             text3_markdown::parse,
         );
+        // Each parse's wake has come: what follows is the shell's own.
+        let wakes = |n: usize| {
+            let start = std::time::Instant::now();
+            while woke.load(std::sync::atomic::Ordering::SeqCst) < n {
+                assert!(
+                    start.elapsed() < std::time::Duration::from_secs(20),
+                    "the worker never woke the UI"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(1));
+            }
+        };
+        until_current(&mut shell, &ctx, &mut time);
+        wakes(1);
+        measured(&mut shell, &mut time);
+        assert_eq!(woke.load(std::sync::atomic::Ordering::SeqCst), 1);
         shell.editor_mut().replace_range(0..0, "# New\n\n");
         until_current(&mut shell, &ctx, &mut time);
-        // The parse's wake has come: what follows is the shell's own.
-        let start = std::time::Instant::now();
-        while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 {
-            assert!(
-                start.elapsed() < std::time::Duration::from_secs(20),
-                "the worker never woke the UI"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
+        wakes(2);
         measured(&mut shell, &mut time);
         let quiet =
             (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
@@ -10937,8 +11010,9 @@ mod page_key_tests {
             let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
             assert!(!again, "repainting again");
         }
+        // The first parse and the edit's, nothing more.
         let wakes = woke.load(std::sync::atomic::Ordering::SeqCst);
-        assert_eq!(wakes, 1, "parsed again");
+        assert_eq!(wakes, 2, "parsed again");
     }
 
     /// Once every block is measured the preview stops asking for frames.
@@ -11022,9 +11096,7 @@ mod page_key_tests {
         ctx.enable_accesskit();
         let mut time = 0.0;
         let id = shell.ws.active().id;
-        for _ in 0..3 {
-            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
-        }
+        until_current(&mut shell, &ctx, &mut time);
         assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
         ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
         preview_frame(&mut shell, &ctx, &mut time, Vec::new());
@@ -11091,11 +11163,16 @@ mod page_key_tests {
         assert!(content_top(&ctx, id) > -1.0, "not back at the top");
         let order = tree_order(&update);
         let at = |id: egui::accesskit::NodeId| order.iter().position(|&o| o == id).unwrap();
+        // The node with this text (out of view, with the blocks around it
+        // in one node).
         let text_node = |want: &str| {
             update
                 .nodes
                 .iter()
-                .find(|(_, n)| n.label() == Some(want) || n.value() == Some(want))
+                .find(|(_, n)| {
+                    n.label().is_some_and(|l| l.contains(want))
+                        || n.value().is_some_and(|v| v.contains(want))
+                })
                 .map(|(id, _)| *id)
                 .unwrap_or_else(|| panic!("no node {want}"))
         };
@@ -11349,7 +11426,7 @@ mod page_key_tests {
         // before the preview was ever drawn.
         shell.editor_mut().go_to(line(200), 0);
         let settle = |shell: &mut Shell, ctx: &egui::Context, time: &mut f64| {
-            let mut update = preview_frame(shell, ctx, time, Vec::new());
+            let mut update = until_current(shell, ctx, time);
             for _ in 0..20 {
                 update = preview_frame(shell, ctx, time, Vec::new());
             }
@@ -11402,6 +11479,252 @@ mod page_key_tests {
         assert_heading_on_top(&settle(&mut shell, &ctx, &mut time), 250, top);
     }
 
+    /// A large document's first preview is parsed off the UI thread
+    /// (#387): the frames until it is in draw the empty pane, then the
+    /// worker's model is shown.
+    #[test]
+    fn large_document_first_preview_is_parsed_in_the_background() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        // The opening frame waits; the next hands the text to the worker.
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert!(shell.md_parser.is_some(), "no worker");
+        assert!(
+            shell.md_requested.contains_key(&(id, false)),
+            "not handed over"
+        );
+        let update = until_current(&mut shell, &ctx, &mut time);
+        assert!(heading_y(&update, 0).is_some(), "the preview is not drawn");
+        // A small document is still parsed in place, at once.
+        let mut small = shell_with("# One\n\ntext\n");
+        preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        preview_frame(&mut small, &ctx, &mut time, Vec::new());
+        assert!(small.md_parser.is_none());
+        let (model, text) = model_and_text(&small);
+        assert_eq!(model, text);
+    }
+
+    /// A jump (outline, caret sync, Find) to a far heading before the
+    /// blocks above it are measured lays out about a view of blocks, not
+    /// every block above it, puts the heading at the top of the view and
+    /// keeps it exactly there while the blocks above are measured (#387).
+    #[test]
+    fn far_jump_before_measuring_stays_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let update = until_current(&mut shell, &ctx, &mut time);
+        let top = heading_y(&update, 0).expect("heading 0 at the top");
+        assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+        let jump = |shell: &mut Shell, time: &mut f64, k: usize| {
+            shell.editor_mut().go_to(heading_line(&text, k), 0);
+            preview_frame(shell, &ctx, time, Vec::new());
+            let laid = shell.md_layout[&(id, 0)].laid_out;
+            assert!(laid < 100, "{laid} blocks laid out for the jump");
+            let update = preview_frame(shell, &ctx, time, Vec::new());
+            assert_heading_on_top(&update, k, top);
+            heading_y(&update, k).unwrap()
+        };
+        let y = jump(&mut shell, &mut time, 250);
+        let mut frames = 0;
+        while !shell.md_layout[&(id, 0)].measured() {
+            let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(heading_y(&update, 250), Some(y), "moved while measuring");
+            frames += 1;
+        }
+        assert!(frames > 1, "measured in one go");
+        // And back up, once everything is measured.
+        jump(&mut shell, &mut time, 20);
+
+        // Find moves the caret to its match: the preview follows.
+        let mut shell = shell_with(&text);
+        until_current(&mut shell, &ctx, &mut time);
+        shell.find.open(false, Some("Heading 180".to_owned()));
+        let start = std::time::Instant::now();
+        while shell.editor().selections().primary().range().is_empty() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            shell.find_step(true);
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        assert_heading_on_top(&update, 180, top);
+    }
+
+    /// A jump near the end before the blocks are measured, where the
+    /// estimates put the content's end further down than it is, never
+    /// leaves the view past the end: egui would spring back from there
+    /// for seconds, a frame each (#387).
+    #[test]
+    fn far_jump_near_the_end_never_scrolls_past_it() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        shell.editor_mut().go_to(heading_line(&text, 299), 0);
+        let mut frames = 0;
+        loop {
+            let (update, again) =
+                preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
+            frames += 1;
+            assert!(frames < 2000, "never settled");
+            // The last text never ends above the bottom of the view.
+            if frames > 2 {
+                let low = lowest_text(&update);
+                assert!(low > 350.0, "past the end: the text ends at {low}");
+            }
+            if !again {
+                break;
+            }
+        }
+        assert!(shell.md_layout[&(id, 0)].measured());
+    }
+
+    /// Keyboard focus given to the preview of a large document before its
+    /// first parse is in (a preview-only tab) stays on it while the
+    /// worker parses, and the empty pane is already the named document
+    /// region (#387).
+    #[test]
+    fn preview_keeps_focus_while_the_first_parse_runs() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        let region = preview_focus_id(id, 0);
+        ctx.memory_mut(|m| m.request_focus(region));
+        let mut frames = 0;
+        loop {
+            let update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(ctx.memory(|m| m.focused()), Some(region), "focus lost");
+            let named = update.nodes.iter().any(|(_, n)| {
+                n.role() == egui::accesskit::Role::Document
+                    && n.label().is_some_and(|l| l.contains("Markdown Preview"))
+            });
+            assert!(named, "no document region");
+            if shell.md_cache.contains_key(&id) {
+                break;
+            }
+            frames += 1;
+            assert!(frames < 10_000, "the preview never came");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        assert!(frames >= 2, "not parsed in the background");
+    }
+
+    /// Once every block is measured the preview stops asking for frames:
+    /// after a jump and after a width change, at 1 and 2 pixels per point.
+    /// A correction of half a pixel must not flip the view by a pixel back
+    /// and forth forever (#387).
+    #[test]
+    fn preview_goes_idle_after_jumps_and_width_changes() {
+        let text = uneven_markdown();
+        for ppp in [1.0, 2.0] {
+            let mut shell = shell_with(&text);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            ctx.set_pixels_per_point(ppp);
+            let mut time = 0.0;
+            let id = shell.ws.active().id;
+            until_current(&mut shell, &ctx, &mut time);
+            // Frames at `width` until egui stops asking for one, which
+            // must be soon once every block is measured.
+            let idle = |shell: &mut Shell, time: &mut f64, width: f32, what: &str| {
+                // The first frame sees the new caret line or width.
+                preview_frame_sized(shell, &ctx, time, Vec::new(), width);
+                // Frames that ask for another with every block measured,
+                // in a row. (Fonts installed by a test running beside this
+                // one measure every block again: that is not a loop.)
+                let mut busy = 0;
+                for frame in 0.. {
+                    assert!(frame < 10_000, "{what}: never idle");
+                    let measured = shell.md_layout[&(id, 0)].measured();
+                    let (_, again) = preview_frame_sized(shell, &ctx, time, Vec::new(), width);
+                    if !again {
+                        break;
+                    }
+                    busy = if measured { busy + 1 } else { 0 };
+                    assert!(
+                        busy < 10,
+                        "{what} at {ppp} px/pt: still repainting: {:?}",
+                        ctx.repaint_causes()
+                    );
+                }
+            };
+            for k in [250, 120, 299] {
+                shell.editor_mut().go_to(heading_line(&text, k), 0);
+                idle(&mut shell, &mut time, 800.0, "jump");
+            }
+            for width in [700.0, 640.0, 800.0] {
+                idle(&mut shell, &mut time, width, "width change");
+                shell.editor_mut().go_to(heading_line(&text, 180), 0);
+                idle(&mut shell, &mut time, width, "jump after a width change");
+            }
+        }
+    }
+
+    /// Page Down in the preview while blocks above the view are still
+    /// being measured moves the view a page: keeping the view in place
+    /// does not undo the key (#387).
+    #[test]
+    fn page_down_while_measuring_moves_a_page() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        // Somewhere below the blocks measured so far.
+        shell
+            .editor_mut()
+            .go_to(heading_line(&uneven_markdown(), 200), 0);
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..3 {
+            assert!(!shell.md_layout[&(id, 0)].measured(), "measured too soon");
+            let before = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            preview_frame(
+                &mut shell,
+                &ctx,
+                &mut time,
+                vec![key(Key::PageDown, Modifiers::NONE)],
+            );
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            let after = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            // The last line of text that started in view before the key
+            // moved up by about a page.
+            let tops = |u: &egui::accesskit::TreeUpdate| -> Vec<(egui::accesskit::NodeId, f64)> {
+                u.nodes
+                    .iter()
+                    .filter(|(_, n)| n.role() == egui::accesskit::Role::Label)
+                    .filter_map(|(id, n)| n.bounds().map(|b| (*id, b.y0)))
+                    .collect()
+            };
+            let (node, y) = tops(&before)
+                .into_iter()
+                .filter(|(_, y)| *y < 400.0)
+                .max_by(|a, b| a.1.total_cmp(&b.1))
+                .unwrap();
+            let now = tops(&after)
+                .into_iter()
+                .find(|(id, _)| *id == node)
+                .map(|(_, y)| y)
+                .expect("the text is still drawn");
+            assert!(y - now > 200.0, "moved {}", y - now);
+        }
+    }
+
     /// The preview's text out of view is screen reader nodes only, not
     /// egui widgets (a widget each was most of the cost of a frame with
     /// accessibility on, #474): still in document order, and a screen
@@ -11413,6 +11736,8 @@ mod page_key_tests {
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
         let mut time = 0.0;
+        // The first model comes from the worker (#387).
+        until_current(&mut shell, &ctx, &mut time);
         let mut settle = |shell: &mut Shell, events: Vec<Event>| {
             let mut update = preview_frame(shell, &ctx, &mut time, events);
             for _ in 0..20 {
@@ -15434,6 +15759,202 @@ mod split_syntax_tests {
             assert_eq!(shell.split.as_ref().unwrap().focused().tab, focused);
             assert_eq!(shell.ws.active().id, focused);
         }
+    }
+}
+
+#[cfg(test)]
+mod scroll_jump_tests {
+    use super::*;
+
+    /// The whole window, headless, with Text³'s styles.
+    struct Window {
+        shell: Shell,
+        ctx: egui::Context,
+        frame: eframe::Frame,
+        time: f64,
+    }
+
+    impl Window {
+        /// A 3,000-line document with "needle" only on line 2,500, the
+        /// caret at the start.
+        fn new() -> Self {
+            let shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
+            let mut w = Self {
+                shell,
+                ctx,
+                frame: eframe::Frame::_new_kittest(),
+                time: 0.0,
+            };
+            let text: String = (0..3000)
+                .map(|n| {
+                    if n == 2500 {
+                        "needle\n".to_owned()
+                    } else {
+                        format!("line {n:04}\n")
+                    }
+                })
+                .collect();
+            w.shell.editor_mut().execute(Command::Insert(text));
+            w.shell.editor_mut().execute(Command::PlaceCaret {
+                at: 0,
+                extend: false,
+            });
+            let id = w.shell.ws.active().id;
+            w.shell.active_view(id).reveal();
+            for _ in 0..20 {
+                w.frame(Vec::new());
+            }
+            assert_eq!(w.top(), 0.0);
+            w
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 600.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (shell, frame) = (&mut self.shell, &mut self.frame);
+            let mut out = self
+                .ctx
+                .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+            out.textures_delta.clear();
+        }
+
+        /// The editor's scroll offset in the last frame.
+        fn top(&mut self) -> f32 {
+            let id = self.shell.ws.active().id;
+            self.shell.active_view(id).scroll_top()
+        }
+
+        /// The scroll offset of each frame after the one that asked for
+        /// the jump, until it has stood still for five frames.
+        fn after(&mut self) -> Vec<f32> {
+            let mut tops = Vec::new();
+            let mut still = 0;
+            while still < 5 {
+                assert!(tops.len() < 100, "never settled: {tops:?}");
+                self.frame(Vec::new());
+                let top = self.top();
+                still = if tops.last() == Some(&top) {
+                    still + 1
+                } else {
+                    0
+                };
+                tops.push(top);
+            }
+            tops.truncate(tops.len() - 5);
+            tops
+        }
+
+        /// The jump reached its target: the view scrolled down and the
+        /// caret's row is wholly in view.
+        fn landed(&mut self, tops: &[f32]) {
+            assert!(self.top() > 0.0, "nothing scrolled: {tops:?}");
+            let id = self.shell.ws.active().id;
+            assert!(
+                self.shell.active_view(id).caret_shown(),
+                "caret out of view at {}: {tops:?}",
+                self.top()
+            );
+        }
+
+        /// Find Next to the far match; the offsets it scrolls through.
+        fn find_far(&mut self) -> Vec<f32> {
+            self.shell.find.open(false, Some("needle".into()));
+            self.frame(Vec::new());
+            self.shell.find_step(true);
+            let sel = self.shell.editor().selections().primary().range();
+            let at = self.shell.editor().document().rope().line_to_char(2500);
+            assert_eq!(sel, at..at + "needle".len());
+            // This frame asks the scroll area to show the match.
+            self.frame(Vec::new());
+            self.after()
+        }
+    }
+
+    /// #520: a far Find jump lands in the next frame, as Page Down and
+    /// the preview do. With egui's default scroll animation it took 7
+    /// frames (6 of them repaints between the two places, about 0.3 s).
+    #[test]
+    fn a_far_find_jump_lands_in_one_frame() {
+        let mut w = Window::new();
+        let tops = w.find_far();
+        assert_eq!(tops.len(), 1, "one frame to land, not {tops:?}");
+        w.landed(&tops);
+    }
+
+    /// Go to line lands at once too.
+    #[test]
+    fn go_to_line_lands_in_one_frame() {
+        let mut w = Window::new();
+        w.shell.editor_mut().go_to(2900, 0);
+        let id = w.shell.ws.active().id;
+        w.shell.active_view(id).reveal();
+        w.frame(Vec::new());
+        let tops = w.after();
+        assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
+    }
+
+    /// So does Ctrl/Cmd+End, from the keyboard.
+    #[test]
+    fn ctrl_end_lands_in_one_frame() {
+        let mut w = Window::new();
+        w.frame(vec![egui::Event::Key {
+            key: egui::Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }]);
+        let end = w.shell.editor().document().len_chars();
+        assert_eq!(w.shell.editor().selections().primary().head, end);
+        let tops = w.after();
+        assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
+    }
+
+    /// Mouse wheel scrolling stays smooth: egui spreads a wheel notch
+    /// over a few frames, apart from the jump animation turned off here.
+    #[test]
+    fn wheel_scrolling_stays_smooth() {
+        let mut w = Window::new();
+        w.frame(vec![
+            egui::Event::PointerMoved(egui::pos2(500.0, 300.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -3.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ]);
+        let first = w.top();
+        let tops = w.after();
+        let last = *tops.last().unwrap();
+        assert!(last > 0.0, "scrolled down: {first} {tops:?}");
+        assert!(first < last, "spread over frames: {first} {tops:?}");
+        assert!(tops.len() >= 2, "{first} {tops:?}");
     }
 }
 

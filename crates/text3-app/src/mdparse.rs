@@ -160,21 +160,24 @@ impl Drop for OnDrop<'_> {
     }
 }
 
-/// Jobs waiting: the newest per tab, tabs in the order they first asked.
+/// Jobs waiting: the newest per tab and kind (a model, or the outline's
+/// headings alone; one does not replace the other), in the order they
+/// first asked.
 #[derive(Default)]
 struct Pending {
-    order: VecDeque<TabId>,
-    jobs: HashMap<TabId, Job>,
+    order: VecDeque<(TabId, bool)>,
+    jobs: HashMap<(TabId, bool), Job>,
 }
 
 impl Pending {
     fn take(&mut self, msg: Msg) {
         match msg {
             Msg::Parse(j) => {
-                if !self.jobs.contains_key(&j.tab) {
-                    self.order.push_back(j.tab);
+                let key = (j.tab, j.outline);
+                if !self.jobs.contains_key(&key) {
+                    self.order.push_back(key);
                 }
-                self.jobs.insert(j.tab, j);
+                self.jobs.insert(key, j);
             }
             Msg::Retire(model) => drop(model),
         }
@@ -192,8 +195,8 @@ impl Pending {
     }
 
     fn next(&mut self) -> Option<Job> {
-        let tab = self.order.pop_front()?;
-        self.jobs.remove(&tab)
+        let key = self.order.pop_front()?;
+        self.jobs.remove(&key)
     }
 }
 
@@ -307,6 +310,26 @@ mod tests {
             seen.extend(wait(p));
         }
         seen
+    }
+
+    /// A tab's outline job and model job are both answered: one does not
+    /// replace the other while they wait (the outline panel and a first
+    /// preview ask for the same tab at once, #387).
+    #[test]
+    fn outline_and_model_jobs_of_a_tab_both_run() {
+        let p = MdParser::start(|| {}).unwrap();
+        let big = "# Head\n\ntext\n\n".repeat(50_000);
+        // Keeps the worker busy while the next two wait.
+        assert!(p.submit(9, Revision(1), big.as_str().into(), false));
+        assert!(p.submit(1, Revision(5), "# A\n".into(), true));
+        assert!(p.submit(1, Revision(5), "# A\n".into(), false));
+        let seen = wait_for(&p, |s| s.iter().filter(|r| r.tab == 1).count() == 2);
+        let kinds: Vec<bool> = seen
+            .iter()
+            .filter(|r| r.tab == 1)
+            .map(|r| matches!(r.content, Content::Outline(_)))
+            .collect();
+        assert_eq!(kinds, [true, false]);
     }
 
     /// Every finished parse is sent, in increasing revision order per tab,
