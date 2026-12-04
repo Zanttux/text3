@@ -5,9 +5,14 @@ Without arguments (every CI run, any platform):
   - packaging/windows/text3.iss sets SetupIconFile and UninstallDisplayIcon,
     and SetupIconFile names an .ico that exists in the repository;
   - packaging/windows/text3.rc embeds an .ico that exists;
-  - that .ico holds 16, 32, 48 and 256 px images, and every size below
+  - every Square44x44Logo.targetsize-N.png of the MSIX has its
+    _altform-unplated and _altform-lightunplated copies, all N x N px;
+  - that .ico holds every size Windows 11 asks for at 100 to 200 %
+    scale (16, 20, 24, 30, 32, 36, 40, 48, 64 and 256 px; without an exact
+    size Windows scales a larger image down, #321), and every size below
     256 px is a classic bitmap (DIB): Windows showed no icon for the
-    installer with PNG-compressed small sizes (#313).
+    installer with PNG-compressed small sizes (#313), and each image is
+    as large as its directory entry says.
 
 With paths (the Package workflow, after building): each .exe, or text3.exe
 inside each .zip, must hold an icon group with the same sizes, smaller
@@ -26,9 +31,23 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
 RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
-SIZES = (16, 32, 48, 256)
+# Mirrors ICO_SIZES and MSIX_TARGET_SIZES in scripts/make-icons.py (128 px
+# is in the .ico too but Windows never asks for it).
+SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 256)
+MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
+MSIX_ASSETS = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
 PNG = b"\x89PNG\r\n\x1a\n"
 RT_ICON, RT_GROUP_ICON = 3, 14
+
+
+def image_size(data):
+    """(width, height) of a PNG or a classic icon bitmap (DIB), else None."""
+    if data.startswith(PNG) and len(data) >= 24:
+        return struct.unpack_from(">II", data, 16)
+    if data[:4] == b"\x28\0\0\0" and len(data) >= 12:
+        w, h = struct.unpack_from("<ii", data, 4)
+        return w, abs(h) // 2  # the height counts the AND mask too
+    return None
 
 
 def image_problems(images, where):
@@ -43,6 +62,31 @@ def image_problems(images, where):
             out.append(f"{where}: {n} px image is PNG-compressed, not a bitmap")
         elif not data.startswith(PNG) and data[:4] != b"\x28\0\0\0":
             out.append(f"{where}: {n} px image is neither a bitmap nor a PNG")
+            continue
+        size = image_size(data)
+        if size != (n, n):
+            out.append(f"{where}: {n} px entry holds a {size[0]}x{size[1]} image" if size
+                       else f"{where}: {n} px image is truncated")
+    return out
+
+
+def msix_problems():
+    out = []
+    if not os.path.isdir(MSIX_ASSETS):
+        return [f"{os.path.relpath(MSIX_ASSETS, ROOT)} does not exist"]
+    names = set(os.listdir(MSIX_ASSETS))
+    plated = {int(m.group(1)) for m in
+              (re.fullmatch(r"Square44x44Logo\.targetsize-(\d+)\.png", n) for n in names) if m}
+    for n in sorted(plated | set(MSIX_TARGET_SIZES)):
+        for suffix in ("", "_altform-unplated", "_altform-lightunplated"):
+            name = f"Square44x44Logo.targetsize-{n}{suffix}.png"
+            if name not in names:
+                out.append(f"MSIX Assets: {name} is missing")
+                continue
+            with open(os.path.join(MSIX_ASSETS, name), "rb") as f:
+                size = image_size(f.read(24))
+            if size != (n, n):
+                out.append(f"MSIX Assets: {name} is {'%dx%d' % size if size else 'not a PNG'}, not {n}x{n}")
     return out
 
 
@@ -92,7 +136,7 @@ def check_sources():
                 problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT))
             except (ValueError, struct.error) as e:
                 problems.append(f"{os.path.relpath(path, ROOT)}: {e}")
-    return problems
+    return problems + msix_problems()
 
 
 def pe_resources(data):
