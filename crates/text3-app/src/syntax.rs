@@ -15,6 +15,13 @@
 //! differs. When it does not, the incremental state is kept: Tree-sitter
 //! updates an incrementally parsed tree faster than a fresh one (about
 //! 50 ms against 10 ms for the first keystroke in 500 KB of Markdown).
+//!
+//! The worker calls a wake function (the window's repaint) after each
+//! result it sends and when its thread ends, so the window draws a frame
+//! to take the result instead of polling while it waits (#512): a result
+//! that comes late, such as a settled one, shows without input, and a
+//! request that gets no result (the worker failed or stopped) leaves the
+//! window idle.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -74,6 +81,36 @@ pub struct Highlighted {
     pub folds: Option<Vec<Range<usize>>>,
 }
 
+/// How the worker analyses a document: [`Highlighter::analyze`], or a
+/// stand-in in tests ([`SyntaxWorker::start_with`]).
+pub type Analyze = fn(
+    &mut Highlighter,
+    Language,
+    String,
+    Option<&Syntax>,
+    &AtomicUsize,
+) -> Result<Syntax, HighlightError>;
+
+fn analyze(
+    highlighter: &mut Highlighter,
+    lang: Language,
+    text: String,
+    prev: Option<&Syntax>,
+    cancel: &AtomicUsize,
+) -> Result<Syntax, HighlightError> {
+    highlighter.analyze(lang, text, prev, Some(cancel))
+}
+
+/// Calls the wake function when the worker thread ends, also by a panic
+/// (after the thread's channels are closed, so the woken frame sees that).
+struct WakeOnExit<'a>(&'a dyn Fn());
+
+impl Drop for WakeOnExit<'_> {
+    fn drop(&mut self) {
+        (self.0)();
+    }
+}
+
 #[derive(Debug)]
 pub struct SyntaxWorker {
     tx: Sender<Msg>,
@@ -81,38 +118,53 @@ pub struct SyntaxWorker {
     cancel: Arc<AtomicUsize>,
     /// The last sequence number given out.
     seq: u64,
-}
-
-impl Default for SyntaxWorker {
-    fn default() -> Self {
-        Self::start()
-    }
+    /// The worker thread failed to start or has ended: no result comes.
+    stopped: bool,
 }
 
 impl SyntaxWorker {
-    pub fn start() -> Self {
+    /// Start the worker thread. It calls `wake` after each result it
+    /// sends and when it ends: the window's repaint, so that a frame
+    /// takes the result.
+    pub fn start(wake: impl Fn() + Send + 'static) -> Self {
+        Self::start_with(wake, analyze)
+    }
+
+    /// [`Self::start`] with another analysis (tests: one that fails,
+    /// panics or differs when settled).
+    #[doc(hidden)]
+    pub fn start_with(wake: impl Fn() + Send + 'static, analyze: Analyze) -> Self {
         let (tx, jobs) = channel::<Msg>();
         let (out, rx) = channel();
         let cancel = Arc::new(AtomicUsize::new(0));
         let flag = cancel.clone();
         let spawned = thread::Builder::new()
             .name("text3-syntax".into())
-            .spawn(move || run(jobs, out, flag));
-        if let Err(e) = spawned {
-            eprintln!("text3: syntax highlighting disabled: {e}");
-        }
+            .spawn(move || {
+                let _exit = WakeOnExit(&wake);
+                run(jobs, out, &flag, &wake, analyze);
+            });
+        let stopped = match spawned {
+            Ok(_) => false,
+            Err(e) => {
+                eprintln!("text3: syntax highlighting disabled: {e}");
+                true
+            }
+        };
         Self {
             tx,
             rx,
             cancel,
             seq: 0,
+            stopped,
         }
     }
 
     /// Queue a snapshot for highlighting; cancels work in progress.
     /// Returns the request's sequence number, which its results carry
-    /// (later requests get larger numbers), or `None` for text above
-    /// [`MAX_BYTES`], which is not highlighted.
+    /// (later requests get larger numbers), or `None` when no result will
+    /// come: for text above [`MAX_BYTES`], which is not highlighted, and
+    /// once the worker has stopped ([`Self::stopped`]).
     pub fn submit(
         &mut self,
         tab: TabId,
@@ -120,18 +172,22 @@ impl SyntaxWorker {
         lang: impl Into<Language>,
         rope: ropey::Rope,
     ) -> Option<u64> {
-        if rope.len_bytes() > MAX_BYTES {
+        if rope.len_bytes() > MAX_BYTES || self.stopped {
             return None;
         }
         self.seq += 1;
         self.cancel.store(1, Ordering::Relaxed);
-        let _ = self.tx.send(Msg::Highlight(Request {
+        let sent = self.tx.send(Msg::Highlight(Request {
             tab,
             revision,
             seq: self.seq,
             lang: lang.into(),
             rope,
         }));
+        if sent.is_err() {
+            self.stopped = true;
+            return None;
+        }
         Some(self.seq)
     }
 
@@ -140,8 +196,26 @@ impl SyntaxWorker {
         let _ = self.tx.send(Msg::Forget(tab));
     }
 
-    pub fn poll(&self) -> Vec<Highlighted> {
-        self.rx.try_iter().collect()
+    /// The results sent since the last poll, oldest first.
+    pub fn poll(&mut self) -> Vec<Highlighted> {
+        let mut done = Vec::new();
+        loop {
+            match self.rx.try_recv() {
+                Ok(h) => done.push(h),
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.stopped = true;
+                    break;
+                }
+            }
+        }
+        done
+    }
+
+    /// Whether the worker thread failed to start or has ended (a panic):
+    /// requests get no results, and their tabs stay plain.
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 }
 
@@ -158,7 +232,13 @@ struct Kept {
     used: u64,
 }
 
-fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) {
+fn run(
+    jobs: Receiver<Msg>,
+    out: Sender<Highlighted>,
+    cancel: &AtomicUsize,
+    wake: &dyn Fn(),
+    analyze: Analyze,
+) {
     let mut highlighter = Highlighter::new();
     // Latest pending request per tab, so bursts of edits collapse.
     let mut pending: HashMap<TabId, Request> = HashMap::new();
@@ -204,8 +284,10 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                 Ok(m) => take(m, &mut pending, &mut kept),
                 Err(RecvTimeoutError::Timeout) => {
                     cancel.store(0, Ordering::Relaxed);
-                    if !settle(&mut highlighter, &mut kept, tab, &out, &cancel) {
-                        return;
+                    match settle(&mut highlighter, &mut kept, tab, &out, cancel, analyze) {
+                        Some(true) => wake(),
+                        Some(false) => {}
+                        None => return,
                     }
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
@@ -220,7 +302,13 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
         };
         cancel.store(0, Ordering::Relaxed);
         let prev = kept.get(&req.tab).map(|k| &k.syntax);
-        match highlighter.analyze(req.lang.clone(), req.rope.to_string(), prev, Some(&cancel)) {
+        match analyze(
+            &mut highlighter,
+            req.lang.clone(),
+            req.rope.to_string(),
+            prev,
+            cancel,
+        ) {
             Ok(syntax) => {
                 // Tree-sitter counts lines by `\n` only; skip syntax folds
                 // when the document also breaks lines elsewhere (lone
@@ -236,6 +324,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                 if out.send(result).is_err() {
                     return;
                 }
+                wake();
                 clock += 1;
                 kept.insert(
                     req.tab,
@@ -260,29 +349,44 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
             Err(HighlightError::Cancelled) => {
                 pending.entry(req.tab).or_insert(req);
             }
+            // An empty result: the tab shows plain text (and folds by
+            // indentation) instead of waiting for one that never comes.
             Err(HighlightError::Failed(e)) => {
                 eprintln!("text3: highlighting failed: {e}");
                 kept.remove(&req.tab);
+                let result = Highlighted {
+                    tab: req.tab,
+                    revision: req.revision,
+                    seq: req.seq,
+                    spans: Vec::new(),
+                    folds: None,
+                };
+                if out.send(result).is_err() {
+                    return;
+                }
+                wake();
             }
         }
     }
 }
 
 /// Analyse `tab`'s kept text from scratch and send the result if it
-/// differs from the incremental one. Returns false when the receiving
-/// side is gone.
+/// differs from the incremental one. Returns `None` when the receiving
+/// side is gone, else whether a result was sent.
 fn settle(
     highlighter: &mut Highlighter,
     kept: &mut HashMap<TabId, Kept>,
     tab: TabId,
     out: &Sender<Highlighted>,
     cancel: &AtomicUsize,
-) -> bool {
+    analyze: Analyze,
+) -> Option<bool> {
     let Some(k) = kept.get_mut(&tab) else {
-        return true;
+        return Some(false);
     };
     let lang = k.syntax.lang().clone();
-    match highlighter.analyze(lang, k.syntax.text().to_owned(), None, Some(cancel)) {
+    let mut sent = false;
+    match analyze(highlighter, lang, k.syntax.text().to_owned(), None, cancel) {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
                 let result = Highlighted {
@@ -292,9 +396,8 @@ fn settle(
                     spans: to_char_spans(fresh.text(), fresh.spans()),
                     folds: k.folds_apply.then(|| fresh.folds().to_vec()),
                 };
-                if out.send(result).is_err() {
-                    return false;
-                }
+                out.send(result).ok()?;
+                sent = true;
                 k.syntax = fresh;
             }
             // Same result: the incremental state is kept for its faster
@@ -308,7 +411,7 @@ fn settle(
             kept.remove(&tab);
         }
     }
-    true
+    Some(sent)
 }
 
 /// Lines as Tree-sitter counts them.
@@ -342,7 +445,7 @@ mod tests {
     use std::time::{Duration, Instant};
     use text3_language::Lang;
 
-    fn wait(worker: &SyntaxWorker) -> Highlighted {
+    fn wait(worker: &mut SyntaxWorker) -> Highlighted {
         let t = Instant::now();
         loop {
             if let Some(h) = worker.poll().into_iter().last() {
@@ -355,10 +458,10 @@ mod tests {
 
     #[test]
     fn highlights_in_background_with_char_offsets() {
-        let mut w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start(|| {});
         // "ä" is two bytes; the keyword after it must start at char 2.
         w.submit(7, Revision(3), Lang::Rust, "//ä\nfn x() {}".into());
-        let h = wait(&w);
+        let h = wait(&mut w);
         assert_eq!((h.tab, h.revision), (7, Revision(3)));
         let kw = h.spans.iter().find(|s| s.style == Style::Keyword).unwrap();
         assert_eq!(kw.range, 4..6);
@@ -366,9 +469,9 @@ mod tests {
 
     #[test]
     fn folds_come_with_spans() {
-        let mut w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start(|| {});
         w.submit(1, Revision(1), Lang::Json, "{\n}\n".into());
-        assert_eq!(wait(&w).folds, Some(vec![]), "nothing to hide");
+        assert_eq!(wait(&mut w).folds, Some(vec![]), "nothing to hide");
         w.submit(
             1,
             Revision(2),
@@ -376,7 +479,7 @@ mod tests {
             "{\n  \"a\": 1,\n  \"b\": 2\n}\n".into(),
         );
         assert_eq!(
-            wait(&w).folds.as_deref(),
+            wait(&mut w).folds.as_deref(),
             Some(std::slice::from_ref(&(0..3)))
         );
         // A lone CR is a line break for the editor but not for Tree-sitter.
@@ -386,7 +489,7 @@ mod tests {
             Lang::Json,
             "{\r  \"a\": 1,\n  \"b\": 2\n}\n".into(),
         );
-        assert_eq!(wait(&w).folds, None);
+        assert_eq!(wait(&mut w).folds, None);
     }
 
     fn fresh(lang: Lang, text: &str) -> Vec<CharSpan> {
@@ -397,7 +500,7 @@ mod tests {
     }
 
     /// The last result for `rev` once the worker has settled it.
-    fn settled(worker: &SyntaxWorker, rev: Revision) -> Highlighted {
+    fn settled(worker: &mut SyntaxWorker, rev: Revision) -> Highlighted {
         let mut last = None;
         let t = Instant::now();
         while t.elapsed() < SETTLE_AFTER * 3 || last.is_none() {
@@ -414,11 +517,11 @@ mod tests {
 
     #[test]
     fn edits_update_incrementally_and_match_a_fresh_highlight() {
-        let mut w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start(|| {});
         let base = "fn a() -> u32 { 1 }\n// c\nstruct S { x: String }\n".repeat(50);
         let mut rope = ropey::Rope::from_str(&base);
         w.submit(1, Revision(1), Lang::Rust, rope.clone());
-        wait(&w);
+        wait(&mut w);
         // Typing that passes through invalid code (`"` opens a string),
         // then deleting it again.
         let at = rope.line_to_char(20);
@@ -431,18 +534,87 @@ mod tests {
                 rope.remove(at + 3..at + 5);
             }
             w.submit(1, Revision(rev), Lang::Rust, rope.clone());
-            let h = settled(&w, Revision(rev));
+            let h = settled(&mut w, Revision(rev));
             assert_eq!(h.spans, fresh(Lang::Rust, &rope.to_string()), "rev {rev}");
         }
         // A closed tab's state is dropped; highlighting it again works.
         w.forget(1);
         w.submit(1, Revision(rev + 1), Lang::Rust, rope.clone());
-        assert_eq!(wait(&w).spans, fresh(Lang::Rust, &rope.to_string()));
+        assert_eq!(wait(&mut w).spans, fresh(Lang::Rust, &rope.to_string()));
+    }
+
+    /// Counts the wakes a worker gives.
+    fn counter() -> (Arc<AtomicUsize>, impl Fn() + Send + 'static) {
+        let woken = Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        (woken, move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        })
+    }
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let t = Instant::now();
+        while !done() {
+            assert!(t.elapsed() < Duration::from_secs(10), "waited for {what}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Each result wakes the window once; a fresh result needs no
+    /// settling, so nothing more comes (#512).
+    #[test]
+    fn a_result_wakes_the_window_once() {
+        let (woken, wake) = counter();
+        let mut w = SyntaxWorker::start(wake);
+        let seq = w.submit(1, Revision(1), Lang::Rust, "fn x() {}".into());
+        let h = wait(&mut w);
+        assert_eq!(Some(h.seq), seq);
+        until("the wake", || woken.load(Ordering::SeqCst) == 1);
+        thread::sleep(SETTLE_AFTER * 2);
+        assert_eq!(woken.load(Ordering::SeqCst), 1);
+        assert!(w.poll().is_empty());
+    }
+
+    /// A failed highlight answers its request with no spans, so the tab
+    /// shows plain text instead of waiting, and wakes the window (#512).
+    #[test]
+    fn a_failed_highlight_sends_an_empty_result() {
+        let (woken, wake) = counter();
+        let mut w = SyntaxWorker::start_with(wake, |_, _, _, _, _| {
+            Err(HighlightError::Failed("test".into()))
+        });
+        let seq = w.submit(3, Revision(2), Lang::Rust, "fn x() {}".into());
+        let h = wait(&mut w);
+        assert_eq!((h.tab, h.revision, Some(h.seq)), (3, Revision(2), seq));
+        assert!(h.spans.is_empty() && h.folds.is_none());
+        until("the wake", || woken.load(Ordering::SeqCst) == 1);
+        assert!(!w.stopped());
+    }
+
+    /// A worker that panics wakes the window as it ends; from then on it
+    /// counts as stopped and takes no requests (#512).
+    #[test]
+    fn a_panicked_worker_wakes_once_and_takes_no_more_requests() {
+        let (woken, wake) = counter();
+        let mut w =
+            SyntaxWorker::start_with(wake, |_, _, _, _, _| panic!("test: highlighter panics"));
+        assert!(
+            w.submit(1, Revision(1), Lang::Rust, "fn x() {}".into())
+                .is_some()
+        );
+        until("the wake", || woken.load(Ordering::SeqCst) == 1);
+        assert!(w.poll().is_empty());
+        assert!(w.stopped());
+        assert_eq!(
+            w.submit(1, Revision(2), Lang::Rust, "fn y() {}".into()),
+            None
+        );
+        assert_eq!(woken.load(Ordering::SeqCst), 1);
     }
 
     #[test]
     fn latest_submission_wins() {
-        let mut w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start(|| {});
         let big = "fn f() {}\n".repeat(20_000);
         w.submit(1, Revision(1), Lang::Rust, ropey::Rope::from_str(&big));
         w.submit(1, Revision(2), Lang::Rust, "fn g() {}".into());
@@ -538,7 +710,7 @@ mod bench {
         s
     }
 
-    fn wait_for(w: &SyntaxWorker, rev: Revision) -> Highlighted {
+    fn wait_for(w: &mut SyntaxWorker, rev: Revision) -> Highlighted {
         let t = Instant::now();
         loop {
             for h in w.poll() {
@@ -552,11 +724,11 @@ mod bench {
     }
 
     fn run(name: &str, lang: Lang, text: &str) {
-        let mut w = SyntaxWorker::start();
+        let mut w = SyntaxWorker::start(|| {});
         let mut rope = ropey::Rope::from_str(text);
         let t = Instant::now();
         w.submit(1, Revision(0), lang, rope.clone());
-        wait_for(&w, Revision(0));
+        wait_for(&mut w, Revision(0));
         let first = t.elapsed();
         let mid = rope.len_chars() / 2;
         let mut times = Vec::new();
@@ -569,7 +741,7 @@ mod bench {
             }
             let t = Instant::now();
             w.submit(1, Revision(i), lang, rope.clone());
-            wait_for(&w, Revision(i));
+            wait_for(&mut w, Revision(i));
             times.push(t.elapsed());
         }
         // A keystroke after a pause, once the worker has settled.
@@ -578,7 +750,7 @@ mod bench {
         rope.insert(mid, "y");
         let t = Instant::now();
         w.submit(1, Revision(31), lang, rope.clone());
-        wait_for(&w, Revision(31));
+        wait_for(&mut w, Revision(31));
         let paused = t.elapsed();
         times.sort();
         let ms = |d: Duration| d.as_secs_f64() * 1000.0;
