@@ -75,6 +75,10 @@ window-prev-tab = Önceki Sekme
 tab-close = Sekmeyi kapat
 tab-missing-on-disk = Diskte bulunamadı
 tab-read-only = Salt okunur
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Sekmeleri sola kaydır
+tabs-scroll-right = Sekmeleri sağa kaydır
 edit-find = Bul…
 edit-find-next = Sonrakini Bul
 edit-find-prev = Öncekini Bul
@@ -115,6 +119,9 @@ settings-theme = Tema
 settings-theme-system = Sistemle aynı
 settings-theme-system-detail = Sistemin açık, koyu ve yüksek karşıtlık ayarlarını izler.
 settings-theme-open-folder = Tema Klasörünü Aç
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Sekmeleri kaydırmak için okları göster
+settings-tab-scroll-arrows-detail = Tüm sekmeler sığmadığında oklar sekmelerin solunda görünür.
 settings-theme-folder-failed = Tema klasörü açılamadı: { $reason }
 settings-theme-light = Açık
 settings-theme-dark = Koyu

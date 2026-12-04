@@ -73,6 +73,10 @@ window-prev-tab = 上一個標籤頁
 tab-close = 關閉標籤頁
 tab-missing-on-disk = 磁碟上找不到
 tab-read-only = 唯讀
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = 向左捲動標籤頁
+tabs-scroll-right = 向右捲動標籤頁
 edit-find = 尋找…
 edit-find-next = 尋找下一個
 edit-find-prev = 尋找上一個
@@ -111,6 +115,9 @@ settings-theme = 主題
 settings-theme-system = 跟隨系統
 settings-theme-system-detail = 跟隨系統的淺色、深色與高對比設定。
 settings-theme-open-folder = 開啟主題資料夾
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = 顯示捲動標籤頁的箭頭
+settings-tab-scroll-arrows-detail = 標籤頁放不下時，箭頭會顯示在標籤頁左側。
 settings-theme-folder-failed = 無法開啟主題資料夾：{ $reason }
 settings-theme-light = 淺色
 settings-theme-dark = 深色

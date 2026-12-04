@@ -77,6 +77,10 @@ window-prev-tab = Onglet précédent
 tab-close = Fermer l’onglet
 tab-missing-on-disk = Introuvable sur le disque
 tab-read-only = Lecture seule
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Faire défiler les onglets vers la gauche
+tabs-scroll-right = Faire défiler les onglets vers la droite
 edit-find = Rechercher…
 edit-find-next = Rechercher le suivant
 edit-find-prev = Rechercher le précédent
@@ -119,6 +123,9 @@ settings-theme = Thème
 settings-theme-system = Selon le système
 settings-theme-system-detail = Suit les réglages clair, sombre et contraste élevé du système.
 settings-theme-open-folder = Ouvrir le dossier des thèmes
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Afficher des flèches pour faire défiler les onglets
+settings-tab-scroll-arrows-detail = Les flèches apparaissent à gauche des onglets quand ils ne tiennent pas tous.
 settings-theme-folder-failed = Impossible d’ouvrir le dossier des thèmes : { $reason }
 settings-theme-light = Clair
 settings-theme-dark = Sombre

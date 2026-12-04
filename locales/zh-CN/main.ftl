@@ -73,6 +73,10 @@ window-prev-tab = 上一个标签页
 tab-close = 关闭标签页
 tab-missing-on-disk = 磁盘上找不到
 tab-read-only = 只读
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = 向左滚动标签页
+tabs-scroll-right = 向右滚动标签页
 edit-find = 查找…
 edit-find-next = 查找下一个
 edit-find-prev = 查找上一个
@@ -111,6 +115,9 @@ settings-theme = 主题
 settings-theme-system = 跟随系统
 settings-theme-system-detail = 跟随系统的浅色、深色和高对比度设置。
 settings-theme-open-folder = 打开主题文件夹
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = 显示用于滚动标签页的箭头
+settings-tab-scroll-arrows-detail = 标签页放不下时，箭头显示在标签页左侧。
 settings-theme-folder-failed = 无法打开主题文件夹：{ $reason }
 settings-theme-light = 浅色
 settings-theme-dark = 深色

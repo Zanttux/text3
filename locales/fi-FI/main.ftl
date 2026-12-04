@@ -75,6 +75,10 @@ window-prev-tab = Edellinen välilehti
 tab-close = Sulje välilehti
 tab-missing-on-disk = Ei löydy levyltä
 tab-read-only = Vain luku
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Vieritä välilehtiä vasemmalle
+tabs-scroll-right = Vieritä välilehtiä oikealle
 edit-find = Etsi…
 edit-find-next = Etsi seuraava
 edit-find-prev = Etsi edellinen
@@ -115,6 +119,9 @@ settings-theme = Teema
 settings-theme-system = Järjestelmän mukaan
 settings-theme-system-detail = Seuraa järjestelmän vaaleaa, tummaa ja suuren kontrastin asetusta.
 settings-theme-open-folder = Avaa teemakansio
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Näytä nuolet välilehtien vierittämiseen
+settings-tab-scroll-arrows-detail = Nuolet näkyvät välilehtien vasemmalla puolella, kun kaikki välilehdet eivät mahdu näkyviin.
 settings-theme-folder-failed = Teemakansiota ei voitu avata: { $reason }
 settings-theme-light = Vaalea
 settings-theme-dark = Tumma

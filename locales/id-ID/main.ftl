@@ -73,6 +73,10 @@ window-prev-tab = Tab Sebelumnya
 tab-close = Tutup tab
 tab-missing-on-disk = Tidak ditemukan di disk
 tab-read-only = Hanya baca
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Gulir tab ke kiri
+tabs-scroll-right = Gulir tab ke kanan
 edit-find = Cari…
 edit-find-next = Cari Berikutnya
 edit-find-prev = Cari Sebelumnya
@@ -111,6 +115,9 @@ settings-theme = Tema
 settings-theme-system = Ikuti sistem
 settings-theme-system-detail = Mengikuti pengaturan terang, gelap, dan kontras tinggi sistem.
 settings-theme-open-folder = Buka Folder Tema
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Tampilkan panah untuk menggulir tab
+settings-tab-scroll-arrows-detail = Panah muncul di sebelah kiri tab jika tidak semua tab muat.
 settings-theme-folder-failed = Folder tema tidak dapat dibuka: { $reason }
 settings-theme-light = Terang
 settings-theme-dark = Gelap

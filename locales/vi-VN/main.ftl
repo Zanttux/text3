@@ -73,6 +73,10 @@ window-prev-tab = Thẻ trước
 tab-close = Đóng thẻ
 tab-missing-on-disk = Không tìm thấy trên đĩa
 tab-read-only = Chỉ đọc
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Cuộn thẻ sang trái
+tabs-scroll-right = Cuộn thẻ sang phải
 edit-find = Tìm…
 edit-find-next = Tìm tiếp
 edit-find-prev = Tìm trước
@@ -111,6 +115,9 @@ settings-theme = Chủ đề
 settings-theme-system = Theo hệ thống
 settings-theme-system-detail = Theo cài đặt sáng, tối và độ tương phản cao của hệ thống.
 settings-theme-open-folder = Mở thư mục chủ đề
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Hiện mũi tên để cuộn các thẻ
+settings-tab-scroll-arrows-detail = Mũi tên xuất hiện bên trái các thẻ khi không đủ chỗ cho tất cả các thẻ.
 settings-theme-folder-failed = Không thể mở thư mục chủ đề: { $reason }
 settings-theme-light = Sáng
 settings-theme-dark = Tối

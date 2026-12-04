@@ -57,6 +57,7 @@ the status bar. If a folder has an `.editorconfig` file, its
 |---|---|---|
 | Theme | Match system | One list with the Text³ themes (Match system, Light, Dark, High contrast light, High contrast dark), then the bundled colour themes, then your own themes. Arrow keys move through the open list; Return or a click chooses. |
 | Open Themes Folder | | Opens the folder for your own `.theme` files. Errors in those files are shown under this button. See [[Make your own theme]]. |
+| Show arrows to scroll the tabs | Off | When not all tabs fit, ‹ and › appear at the left of the tabs. Each click scrolls the row by one tab; hold to keep scrolling. They don't switch tabs. |
 | Font | Built-in monospace | The editor font. Recommended monospaced fonts come first, then every other monospaced font installed on your computer. Type to filter the list. |
 | Font size | 14 pt | From 8 to 40 points. |
 
@@ -65,6 +66,7 @@ together.
 
 The paths are **Settings › Appearance › Theme**,
 **Settings › Appearance › Open Themes Folder**,
+**Settings › Appearance › Show arrows to scroll the tabs**,
 **Settings › Appearance › Font** and
 **Settings › Appearance › Font size**.
 

@@ -75,6 +75,10 @@ window-prev-tab = Forrige fane
 tab-close = Lukk fane
 tab-missing-on-disk = Ikke funnet på disken
 tab-read-only = Skrivebeskyttet
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Rull faner til venstre
+tabs-scroll-right = Rull faner til høyre
 edit-find = Søk…
 edit-find-next = Søk etter neste
 edit-find-prev = Søk etter forrige
@@ -115,6 +119,9 @@ settings-theme = Tema
 settings-theme-system = Følg systemet
 settings-theme-system-detail = Følger systemets innstillinger for lys, mørk og høy kontrast.
 settings-theme-open-folder = Åpne temamappen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Vis piler for å rulle fanene
+settings-tab-scroll-arrows-detail = Pilene vises til venstre for fanene når ikke alle faner får plass.
 settings-theme-folder-failed = Temamappen kunne ikke åpnes: { $reason }
 settings-theme-light = Lyst
 settings-theme-dark = Mørkt
