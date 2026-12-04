@@ -1199,9 +1199,8 @@ impl Phase {
         if self.timed_out.load(Ordering::Acquire) {
             return None;
         }
-        if !self.requested.load(Ordering::Acquire) {
-            // Nothing can ask for a task once the job has gone.
-            self.requested.store(true, Ordering::Release);
+        // Nothing can ask for a task once the job has gone.
+        if !self.requested.swap(true, Ordering::AcqRel) {
             return Some(End::RetryClassic);
         }
         (!shown).then_some(End::Failed)
