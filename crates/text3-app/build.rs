@@ -1,4 +1,5 @@
-//! Windows: embed the application icon (packaging/windows/text3.rc).
+//! Windows: embed the application icon and manifest (common controls 6,
+//! DPI awareness; packaging/windows/text3.rc).
 //! macOS: embed an Info.plist in the executable (`__TEXT,__info_plist`), so
 //! a binary run outside the app bundle (e.g. `cargo run`) still has the
 //! bundle name "Text³" in the menu bar instead of the file name. Inside
@@ -12,12 +13,14 @@ fn main() {
     build_info();
     #[cfg(windows)]
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        // Icon shown by Explorer, the taskbar pin and the installer.
+        // Icon shown by Explorer, the taskbar pin and the installer, and
+        // the application manifest (#533).
         println!("cargo:rerun-if-changed=../../packaging/windows/text3.rc");
+        println!("cargo:rerun-if-changed=../../packaging/windows/text3.exe.manifest");
         println!("cargo:rerun-if-changed=../../packaging/icons/text3.ico");
         embed_resource::compile("../../packaging/windows/text3.rc", embed_resource::NONE)
             .manifest_optional()
-            .expect("embed the Windows icon");
+            .expect("embed the Windows icon and manifest");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("macos") {
         return;

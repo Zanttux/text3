@@ -35,14 +35,17 @@ const MAX_DEPTH: usize = 32;
 
 /// Notepad++ menu command ids (`menuCmdID.h`) → Text³ command ids.
 pub const INTERNAL_COMMANDS: &[(u32, &str)] = &[
-    (41001, "file.new"),              // IDM_FILE_NEW
-    (41002, "file.open"),             // IDM_FILE_OPEN
-    (41003, "file.close-tab"),        // IDM_FILE_CLOSE
-    (41004, "file.close-all"),        // IDM_FILE_CLOSEALL
-    (41005, "file.close-others"),     // IDM_FILE_CLOSEALL_BUT_CURRENT
-    (41006, "file.save"),             // IDM_FILE_SAVE
-    (41007, "file.save-all"),         // IDM_FILE_SAVEALL
-    (41008, "file.save-as"),          // IDM_FILE_SAVEAS
+    (41001, "file.new"),          // IDM_FILE_NEW
+    (41002, "file.open"),         // IDM_FILE_OPEN
+    (41003, "file.close-tab"),    // IDM_FILE_CLOSE
+    (41004, "file.close-all"),    // IDM_FILE_CLOSEALL
+    (41005, "file.close-others"), // IDM_FILE_CLOSEALL_BUT_CURRENT
+    (41006, "file.save"),         // IDM_FILE_SAVE
+    (41007, "file.save-all"),     // IDM_FILE_SAVEALL
+    (41008, "file.save-as"),      // IDM_FILE_SAVEAS
+    // IDM_FILE_PRINT (IDM_FILE + 10). Only where Text³ prints (#468); Print
+    // Now (IDM_FILE_PRINTNOW, 1001) has no Text³ command and is skipped.
+    (41010, "file.print"),
     (42001, "edit.cut"),              // IDM_EDIT_CUT
     (42002, "edit.copy"),             // IDM_EDIT_COPY
     (42003, "edit.undo"),             // IDM_EDIT_UNDO
@@ -191,7 +194,11 @@ fn read_attrs(e: &quick_xml::events::BytesStart<'_>) -> Result<Attrs, ImportErro
 }
 
 fn lookup(table: &[(u32, &'static str)], id: u32) -> Option<&'static str> {
-    table.iter().find(|(n, _)| *n == id).map(|(_, c)| *c)
+    table
+        .iter()
+        .find(|(n, _)| *n == id)
+        .map(|(_, c)| *c)
+        .filter(|c| *c != "file.print" || text3_platform::print::available())
 }
 
 /// The chord for an entry: `Ok(None)` for a removed shortcut, `Err(())`
@@ -359,6 +366,24 @@ mod tests {
         // Unknown id 99999, Backslash key 220, Shift+U without Ctrl/Alt,
         // one macro, one run command, SCI_LINEDUPLICATE (not mapped).
         assert_eq!(got.skipped, 6);
+    }
+
+    /// #468: Notepad++'s Print maps to File › Print… where Text³ prints;
+    /// Print Now (1001) is skipped everywhere.
+    #[test]
+    fn print_maps_and_print_now_is_skipped() {
+        let xml = r#"<NotepadPlus><InternalCommands>
+            <Shortcut id="41010" Ctrl="yes" Alt="no" Shift="yes" Key="80"/>
+            <Shortcut id="1001" Ctrl="yes" Alt="yes" Shift="no" Key="80"/>
+            </InternalCommands></NotepadPlus>"#;
+        let got = parse(xml.as_bytes()).unwrap();
+        if text3_platform::print::available() {
+            assert_eq!(got.entries, vec![("file.print", chord("Mod+Shift+P"))]);
+            assert_eq!(got.skipped, 1);
+        } else {
+            assert!(got.entries.is_empty());
+            assert_eq!(got.skipped, 2);
+        }
     }
 
     #[test]

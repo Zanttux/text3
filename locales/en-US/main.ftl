@@ -61,6 +61,18 @@ status-recovered = Restored unsaved changes from the last session
 status-recovery-failed = Could not save a recovery copy: { $reason }
 status-hot-exit-failed = Could not keep unsaved changes for the next start ({ $reason }); asking about them instead.
 status-hot-exit-too-large = { $name } is too large to keep for the next start; asking about it instead.
+# Windows shows this under Text³'s name on the sign-out, restart or shutdown
+# screen while Text³ writes unsaved changes to disk so they come back at the
+# next start (a few seconds at most). Keep it short.
+end-session-saving = Keeping unsaved changes for the next start
+# Status bar after Quit while unsaved text is still being written for the next start (hot exit).
+# Text³ closes by itself when this is done; nothing is lost.
+quit-waiting-unsaved = Text³ quits when your unsaved changes are kept for the next start.
+# Status bar after Quit while the local history copy of a just-saved file is still being written.
+# $name is a file name. Quitting again skips that copy; the file itself is already saved.
+quit-waiting-history = Text³ quits when { $name } is in local history. Quit again to quit now.
+# Status bar after Quit while clearing local history still finishes in the background. Quitting again stops waiting.
+quit-waiting-history-clear = Text³ quits when local history is cleared. Quit again to quit now.
 status-restored-changed = { $name } changed on disk after your unsaved changes were kept. Your text is in the tab; the file was not touched.
 status-restored-missing = { $name } is no longer on disk. Its unsaved text is kept in the tab; saving creates the file again.
 edit-duplicate-line = Duplicate Line
@@ -385,6 +397,13 @@ spell-no-suggestions = No suggestions
 spell-add = Add to Dictionary
 spell-ignore = Ignore in This Document
 spell-no-errors = No spelling errors.
+# Shown when Next or Previous Spelling Error has searched for its time limit
+# (in a very long document or line) without finding a misspelled word yet.
+# { $shortcut } is that command's keyboard shortcut (for example F7 or ⌘;),
+# { $command } its menu name when it has no shortcut. Pressing it again
+# continues the search from where it stopped.
+spell-search-paused = Still looking for spelling errors. Press { $shortcut } again to continue.
+spell-search-paused-no-shortcut = Still looking for spelling errors. Choose { $command } again to continue.
 spell-misspelled = Misspelled: { $word }. Suggestions: { $suggestions }.
 spell-misspelled-no-suggestions = Misspelled: { $word }. No suggestions.
 spell-needs-dictionary = Spell check needs a Hunspell dictionary. Install one for your language (for example hunspell-en-us).
@@ -811,3 +830,32 @@ theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+
+# Printing (#468).
+# File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
+file-print = Print…
+# Check box in the print dialog: print a line number before each line.
+print-line-numbers = Line numbers
+# Check box in the print dialog: print code in the colors of the syntax highlighting (always on white paper). Off prints black text.
+print-syntax-colors = Syntax colors
+# Check box in the print dialog: print the file name and date at the top of each page and the page number at the bottom.
+print-header-footer = Header and footer
+# Windows print dialog: name of the choice between printing all the text and only the selected text (shown only when there is a selection). Sentence case, no colon.
+print-range = Text to print
+# Windows print dialog: item of “Text to print” that prints the whole document.
+print-range-all = All text
+# Windows print dialog: item of “Text to print” that prints only the selected text; its lines keep their line numbers.
+print-range-selection = Selection
+# Footer on each printed page, e.g. “Page 2 of 5”.
+print-page-of = Page { $page } of { $pages }
+# Status bar while a long document is split into pages. $name is a file name.
+print-preparing = Preparing { $name } for printing…
+# Status bar error when printing could not start. $name is a file name. Says what is kept.
+print-failed = { $name } was not printed. Your text is unchanged.
+# Status bar after Quit while a printed job is still being sent to the printer. $name is a file name. Quit again quits at once (unsaved text is kept as on any quit).
+print-quit-waiting = Text³ quits when { $name } has gone to the printer. Quit again to quit now.
+# Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
+# $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
+goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.
+# macOS shows this under “Allow Text³ to find devices on local networks?” the first time the print dialog opens. Keep Text³ as it is.
+macos-local-network-usage = Lets the print dialog find printers on your local network. Text³ uses this for nothing else.

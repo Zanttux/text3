@@ -12,6 +12,10 @@
 //! "—" until the counts summary is opened for that tab, after which the tab
 //! keeps its counts up to date like a small one.
 //!
+//! The worker calls a wake function (the window's repaint) after each
+//! result, so the status bar shows it on the next frame without polling
+//! while counting runs (#512).
+//!
 //! See [`text3_core::stats`] for what counts as a character, word or line.
 
 use std::collections::HashMap;
@@ -127,12 +131,6 @@ pub struct Counter {
     in_flight: [Option<Key>; 2],
 }
 
-impl Default for Counter {
-    fn default() -> Self {
-        Self::start()
-    }
-}
-
 impl Drop for Counter {
     fn drop(&mut self) {
         if let Ok(mut s) = self.shared.slots.lock() {
@@ -153,13 +151,15 @@ fn slot(kind: Kind) -> usize {
 }
 
 impl Counter {
-    pub fn start() -> Self {
+    /// Start the worker thread. It calls `wake` after each result it
+    /// sends: the window's repaint, so that a frame takes the result.
+    pub fn start(wake: impl Fn() + Send + 'static) -> Self {
         let shared = Arc::new(Shared::default());
         let (tx, rx) = channel();
         let worker = shared.clone();
         let spawned = thread::Builder::new()
             .name("text3-counts".into())
-            .spawn(move || run(&worker, &tx));
+            .spawn(move || run(&worker, &tx, &wake));
         if let Err(e) = spawned {
             eprintln!("text3: character count disabled: {e}");
         }
@@ -297,7 +297,7 @@ impl Counter {
     }
 }
 
-fn run(shared: &Shared, out: &Sender<Done>) {
+fn run(shared: &Shared, out: &Sender<Done>, wake: &dyn Fn()) {
     loop {
         let (kind, job) = {
             let Ok(mut s) = shared.slots.lock() else {
@@ -322,17 +322,20 @@ fn run(shared: &Shared, out: &Sender<Done>) {
         };
         let generation = shared.generation(kind);
         let cancel = || generation.load(Ordering::Relaxed) != job.generation;
-        if let Some(stats) = count(&job.rope, &job.key, &cancel)
-            && out
-                .send(Done {
-                    kind,
-                    key: job.key,
-                    stats,
-                })
-                .is_err()
-        {
+        // A cancelled count sends nothing: the newer request that
+        // cancelled it sends (and wakes) instead.
+        let Some(stats) = count(&job.rope, &job.key, &cancel) else {
+            continue;
+        };
+        let done = Done {
+            kind,
+            key: job.key,
+            stats,
+        };
+        if out.send(done).is_err() {
             return;
         }
+        wake();
     }
 }
 
@@ -378,7 +381,7 @@ mod tests {
 
     #[test]
     fn counts_document_and_selection_in_the_background() {
-        let mut c = Counter::start();
+        let mut c = Counter::start(|| {});
         let rope = ropey::Rope::from_str("Hello wörld\r\nsecond line\r\n");
         let v = c.view(1, &rope, rev(1), TextEncoding::Utf8Bom, [], false);
         // Nothing yet: queued.
@@ -407,7 +410,7 @@ mod tests {
 
     #[test]
     fn edits_keep_the_old_count_until_the_new_one_arrives() {
-        let mut c = Counter::start();
+        let mut c = Counter::start(|| {});
         let mut rope = ropey::Rope::from_str("one two");
         c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
         c.settle();
@@ -428,7 +431,7 @@ mod tests {
 
     #[test]
     fn large_text_waits_for_the_summary() {
-        let mut c = Counter::start();
+        let mut c = Counter::start(|| {});
         let rope = ropey::Rope::from_str(&"word ".repeat(LAZY_BYTES / 5 + 1));
         assert!(rope.len_bytes() > LAZY_BYTES);
         let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
@@ -447,6 +450,33 @@ mod tests {
         let v = c.view(1, &rope, rev(2), TextEncoding::Utf8, [], false);
         assert!(!v.deferred);
         assert_eq!(v.doc.unwrap().counts.words, (LAZY_BYTES / 5 + 1) as u64);
+    }
+
+    /// A finished count wakes the window once (#512): the status bar
+    /// shows it without polling while counting runs.
+    #[test]
+    fn a_finished_count_wakes_the_window_once() {
+        let woken = Arc::new(AtomicU64::new(0));
+        let w = woken.clone();
+        let mut c = Counter::start(move || {
+            w.fetch_add(1, Ordering::SeqCst);
+        });
+        let rope = ropey::Rope::from_str("one two");
+        assert!(
+            c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false)
+                .pending
+        );
+        c.settle();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while woken.load(Ordering::SeqCst) == 0 {
+            assert!(std::time::Instant::now() < deadline, "no wake");
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
+        assert!(!v.pending);
+        assert_eq!(v.doc.unwrap().counts.words, 2);
+        thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(woken.load(Ordering::SeqCst), 1, "one result, one wake");
     }
 
     #[test]

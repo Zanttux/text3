@@ -1,2 +1,18 @@
-// Windows resources: application icon and version information.
+// Windows resources: application icon and application manifest.
 1 ICON "../icons/text3.ico"
+
+// Application manifest (#533), CREATEPROCESS_MANIFEST_RESOURCE_ID (1),
+// RT_MANIFEST (24). The portable build, the installer and the MSIX ship
+// the same text3.exe, so all get it; scripts/check-windows-icon.py checks
+// the file and the built program. Its entries:
+// - Common Controls 6: system dialogs (print, message boxes) use the
+//   current visual style, and LoadIconWithScaleDown is there for the
+//   window icons (text3-platform window_icon.rs).
+// - Per-monitor DPI awareness V2 (true/pm fallback): what winit sets at run
+//   time anyway, here fixed before any code runs.
+// - longPathAware: paths over 260 characters where Windows allows them.
+// - supportedOS Windows 10 and 11: no shims for older systems.
+// - asInvoker: the user's rights, never elevation.
+// Not set on purpose: activeCodePage UTF-8 (it changes what every ANSI
+// call in the libraries means) and heapType (a memory change of its own).
+1 24 "text3.exe.manifest"
