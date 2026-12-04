@@ -16,10 +16,10 @@
 //! updates an incrementally parsed tree faster than a fresh one (about
 //! 50 ms against 10 ms for the first keystroke in 500 KB of Markdown).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread;
 use std::time::Duration;
@@ -35,13 +35,44 @@ pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 /// Analyses kept for incremental updates, least recently used dropped.
 const KEEP: usize = 4;
 
+/// Text of the kept analyses of tabs neither shown nor analysed last, at
+/// most: their syntax trees take far more than the text (about 150 bytes
+/// a byte of Markdown, 300 MiB at 2 MiB, #570). Others beyond it are
+/// dropped, least recently used first, once settled; their next edit is
+/// analysed from scratch (about 140 ms a MiB of Rust, 500 ms a MiB of
+/// Markdown, on this thread), and newer edits of the same tab do not
+/// interrupt that (see [`SyntaxWorker::submit`]).
+const KEEP_OTHERS_BYTES: usize = 1 << 20;
+
+/// From this much text, [`settle`] frees the incremental analysis's
+/// trees before its fresh parse, so two full sets are never held at once:
+/// typing into a 4 MB Rust file right after opening it peaked 100 MiB
+/// higher than that (`type-4mb-rs`, #578, #577). If an edit interrupts
+/// the settling, the next analysis parses from scratch.
+const SETTLE_FREES_FROM: usize = 1 << 20;
+
 /// Idle time after which incremental results are replaced by fresh ones.
 pub const SETTLE_AFTER: Duration = Duration::from_millis(300);
 
+/// A highlight in chars. 12 bytes: a 2 MiB Markdown file has about
+/// 300 000 of them, kept per tab (#570). Highlighted text is at most
+/// [`MAX_BYTES`], so its char offsets fit in `u32`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharSpan {
-    pub range: Range<usize>,
+    pub range: Range<u32>,
     pub style: Style,
+}
+
+impl CharSpan {
+    /// The first char.
+    pub fn start(&self) -> usize {
+        self.range.start as usize
+    }
+
+    /// The char after the last.
+    pub fn end(&self) -> usize {
+        self.range.end as usize
+    }
 }
 
 #[derive(Debug)]
@@ -59,6 +90,9 @@ enum Msg {
     Highlight(Request),
     /// The tab closed: drop what the worker keeps for it.
     Forget(TabId),
+    /// The tabs on screen (the active one and the split's panes): their
+    /// analyses are kept whatever their size.
+    Shown(Vec<TabId>),
 }
 
 #[derive(Debug)]
@@ -79,8 +113,19 @@ pub struct SyntaxWorker {
     tx: Sender<Msg>,
     rx: Receiver<Highlighted>,
     cancel: Arc<AtomicUsize>,
+    /// The tab (plus one; 0: none) the worker is analysing from scratch
+    /// after letting go of its analysis itself (dropped for the
+    /// [`KEEP_OTHERS_BYTES`] budget, or its trees freed for settling, see
+    /// [`SETTLE_FREES_FROM`]): a newer request for the same tab does not
+    /// interrupt that, or typing in such a tab would restart a 1 s parse
+    /// with every key and show no new colours until typing stops (#570).
+    /// The newest text is analysed incrementally right after. A tab's
+    /// first analysis is interrupted by its newer requests as before.
+    fresh: Arc<AtomicU64>,
     /// The last sequence number given out.
     seq: u64,
+    /// The shown tabs last sent.
+    shown: Vec<TabId>,
 }
 
 impl Default for SyntaxWorker {
@@ -91,13 +136,25 @@ impl Default for SyntaxWorker {
 
 impl SyntaxWorker {
     pub fn start() -> Self {
+        Self::with_budget(KEEP_OTHERS_BYTES)
+    }
+
+    /// [`Self::start`] with `budget` bytes for [`KEEP_OTHERS_BYTES`].
+    fn with_budget(budget: usize) -> Self {
         let (tx, jobs) = channel::<Msg>();
         let (out, rx) = channel();
         let cancel = Arc::new(AtomicUsize::new(0));
-        let flag = cancel.clone();
+        let fresh = Arc::new(AtomicU64::new(0));
+        let worker = Worker {
+            jobs,
+            out,
+            cancel: cancel.clone(),
+            fresh: fresh.clone(),
+            budget,
+        };
         let spawned = thread::Builder::new()
             .name("text3-syntax".into())
-            .spawn(move || run(jobs, out, flag));
+            .spawn(move || run(worker));
         if let Err(e) = spawned {
             eprintln!("text3: syntax highlighting disabled: {e}");
         }
@@ -105,11 +162,22 @@ impl SyntaxWorker {
             tx,
             rx,
             cancel,
+            fresh,
             seq: 0,
+            shown: Vec::new(),
         }
     }
 
-    /// Queue a snapshot for highlighting; cancels work in progress.
+    /// The tabs on screen; sent to the worker when they change.
+    pub fn set_shown(&mut self, tabs: &[TabId]) {
+        if self.shown != tabs {
+            self.shown = tabs.to_vec();
+            let _ = self.tx.send(Msg::Shown(self.shown.clone()));
+        }
+    }
+
+    /// Queue a snapshot for highlighting; cancels work in progress, except
+    /// a from-scratch analysis of the same tab (see [`Self::fresh`]).
     /// Returns the request's sequence number, which its results carry
     /// (later requests get larger numbers), or `None` for text above
     /// [`MAX_BYTES`], which is not highlighted.
@@ -124,7 +192,9 @@ impl SyntaxWorker {
             return None;
         }
         self.seq += 1;
-        self.cancel.store(1, Ordering::Relaxed);
+        if self.fresh.load(Ordering::Relaxed) != tab.wrapping_add(1) {
+            self.cancel.store(1, Ordering::Relaxed);
+        }
         let _ = self.tx.send(Msg::Highlight(Request {
             tab,
             revision,
@@ -158,15 +228,37 @@ struct Kept {
     used: u64,
 }
 
-fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) {
+/// The worker thread's ends of the channels and flags.
+struct Worker {
+    jobs: Receiver<Msg>,
+    out: Sender<Highlighted>,
+    cancel: Arc<AtomicUsize>,
+    fresh: Arc<AtomicU64>,
+    /// [`KEEP_OTHERS_BYTES`], smaller in tests.
+    budget: usize,
+}
+
+fn run(w: Worker) {
+    let Worker {
+        jobs,
+        out,
+        cancel,
+        fresh,
+        budget,
+    } = w;
     let mut highlighter = Highlighter::new();
     // Latest pending request per tab, so bursts of edits collapse.
     let mut pending: HashMap<TabId, Request> = HashMap::new();
     let mut kept: HashMap<TabId, Kept> = HashMap::new();
+    let mut shown: HashSet<TabId> = HashSet::new();
+    // Tabs whose analysis the budget dropped, until a new one is in.
+    let mut evicted: HashSet<TabId> = HashSet::new();
     let mut clock = 0u64;
     let take = |msg: Msg,
                 pending: &mut HashMap<TabId, Request>,
-                kept: &mut HashMap<TabId, Kept>| {
+                kept: &mut HashMap<TabId, Kept>,
+                shown: &mut HashSet<TabId>,
+                evicted: &mut HashSet<TabId>| {
         match msg {
             Msg::Highlight(r) => {
                 pending.insert(r.tab, r);
@@ -174,13 +266,17 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
             Msg::Forget(tab) => {
                 pending.remove(&tab);
                 kept.remove(&tab);
+                evicted.remove(&tab);
+            }
+            Msg::Shown(tabs) => {
+                *shown = tabs.into_iter().collect();
             }
         }
     };
     loop {
         loop {
             match jobs.try_recv() {
-                Ok(m) => take(m, &mut pending, &mut kept),
+                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
@@ -195,18 +291,26 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                 .map(|(&tab, _)| tab);
             let Some(tab) = unsettled else {
                 match jobs.recv() {
-                    Ok(m) => take(m, &mut pending, &mut kept),
+                    Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                     Err(_) => return,
                 }
                 continue;
             };
             match jobs.recv_timeout(SETTLE_AFTER) {
-                Ok(m) => take(m, &mut pending, &mut kept),
+                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
                     cancel.store(0, Ordering::Relaxed);
-                    if !settle(&mut highlighter, &mut kept, tab, &out, &cancel) {
+                    if !settle(
+                        &mut highlighter,
+                        &mut kept,
+                        tab,
+                        &out,
+                        &cancel,
+                        SETTLE_FREES_FROM,
+                    ) {
                         return;
                     }
+                    evict_marking(&mut kept, budget, &shown, &mut evicted);
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -218,9 +322,27 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
         let Some(req) = pending.remove(&tab) else {
             continue;
         };
+        let same = kept
+            .get(&req.tab)
+            .map(|k| &k.syntax)
+            .filter(|p| *p.lang() == req.lang);
+        let prev = same.filter(|p| !p.trees_dropped());
+        // From scratch after the worker let go of this tab's analysis:
+        // newer requests for it wait (see `SyntaxWorker::fresh`); set
+        // before the flag is cleared, so a request for it in between does
+        // not set it. A first analysis stays interruptible.
+        let let_go = evicted.contains(&req.tab) || same.is_some_and(|p| p.trees_dropped());
+        let scratch = if prev.is_none() && let_go {
+            req.tab.wrapping_add(1)
+        } else {
+            0
+        };
+        fresh.store(scratch, Ordering::Relaxed);
         cancel.store(0, Ordering::Relaxed);
-        let prev = kept.get(&req.tab).map(|k| &k.syntax);
-        match highlighter.analyze(req.lang.clone(), req.rope.to_string(), prev, Some(&cancel)) {
+        let analysed =
+            highlighter.analyze(req.lang.clone(), req.rope.to_string(), prev, Some(&cancel));
+        fresh.store(0, Ordering::Relaxed);
+        match analysed {
             Ok(syntax) => {
                 // Tree-sitter counts lines by `\n` only; skip syntax folds
                 // when the document also breaks lines elsewhere (lone
@@ -248,13 +370,8 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
                         used: clock,
                     },
                 );
-                while kept.len() > KEEP {
-                    let Some(oldest) = kept.iter().min_by_key(|(_, k)| k.used).map(|(&t, _)| t)
-                    else {
-                        break;
-                    };
-                    kept.remove(&oldest);
-                }
+                evicted.remove(&req.tab);
+                evict_marking(&mut kept, budget, &shown, &mut evicted);
             }
             // Interrupted by a newer submission: retry unless superseded.
             Err(HighlightError::Cancelled) => {
@@ -268,20 +385,75 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
     }
 }
 
+/// [`evict`], noting the tabs whose analyses went in `evicted`.
+fn evict_marking(
+    kept: &mut HashMap<TabId, Kept>,
+    budget: usize,
+    shown: &HashSet<TabId>,
+    evicted: &mut HashSet<TabId>,
+) {
+    let before: Vec<TabId> = kept.keys().copied().collect();
+    evict(kept, budget, shown);
+    evicted.extend(before.into_iter().filter(|t| !kept.contains_key(t)));
+}
+
+/// Drop analyses of tabs neither `shown` nor analysed last: the least
+/// recently used beyond [`KEEP`] in all, then settled ones while their
+/// text is above `budget` bytes. An unsettled one stays until it is
+/// settled (or beyond `KEEP`). Shown tabs and the latest are always kept.
+fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>) {
+    let Some(latest) = kept.values().map(|k| k.used).max() else {
+        return;
+    };
+    let others = |kept: &HashMap<TabId, Kept>| -> Vec<(TabId, u64, usize, bool)> {
+        let mut v: Vec<_> = kept
+            .iter()
+            .filter(|(t, k)| k.used != latest && !shown.contains(t))
+            .map(|(&t, k)| (t, k.used, k.syntax.text().len(), k.settled))
+            .collect();
+        v.sort_by_key(|o| o.1);
+        v
+    };
+    for (tab, ..) in others(kept) {
+        if kept.len() <= KEEP {
+            break;
+        }
+        kept.remove(&tab);
+    }
+    let rest = others(kept);
+    let mut bytes: usize = rest.iter().map(|o| o.2).sum();
+    for (tab, _, len, settled) in rest {
+        if bytes <= budget {
+            break;
+        }
+        if settled {
+            kept.remove(&tab);
+            bytes -= len;
+        }
+    }
+}
+
 /// Analyse `tab`'s kept text from scratch and send the result if it
-/// differs from the incremental one. Returns false when the receiving
-/// side is gone.
+/// differs from the incremental one. From `frees_from` bytes of text the
+/// incremental trees are freed first and the fresh analysis is kept
+/// ([`SETTLE_FREES_FROM`]). Returns false when the receiving side is
+/// gone.
 fn settle(
     highlighter: &mut Highlighter,
     kept: &mut HashMap<TabId, Kept>,
     tab: TabId,
     out: &Sender<Highlighted>,
     cancel: &AtomicUsize,
+    frees_from: usize,
 ) -> bool {
     let Some(k) = kept.get_mut(&tab) else {
         return true;
     };
     let lang = k.syntax.lang().clone();
+    let large = k.syntax.text().len() >= frees_from;
+    if large {
+        k.syntax.drop_trees();
+    }
     match highlighter.analyze(lang, k.syntax.text().to_owned(), None, Some(cancel)) {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
@@ -296,12 +468,15 @@ fn settle(
                     return false;
                 }
                 k.syntax = fresh;
+            } else if large {
+                k.syntax = fresh;
             }
-            // Same result: the incremental state is kept for its faster
-            // updates.
+            // Same result: below `frees_from`, the incremental state is
+            // kept for its faster updates.
             k.settled = true;
         }
-        // A request came in; it is served first and settling starts over.
+        // A request came in; it is served first (from scratch when the
+        // trees were freed) and settling starts over.
         Err(HighlightError::Cancelled) => {}
         Err(HighlightError::Failed(e)) => {
             eprintln!("text3: highlighting failed: {e}");
@@ -314,6 +489,15 @@ fn settle(
 /// Lines as Tree-sitter counts them.
 fn line_count(text: &str) -> usize {
     text.bytes().filter(|&b| b == b'\n').count() + 1
+}
+
+// Char offsets of highlighted text fit in `CharSpan`'s `u32`.
+const _: () = assert!(MAX_BYTES <= u32::MAX as usize);
+
+/// A char offset of highlighted text (at most [`MAX_BYTES`]) as `u32`.
+fn char_offset(c: usize) -> u32 {
+    debug_assert!(c <= MAX_BYTES, "highlighted text above MAX_BYTES");
+    u32::try_from(c).unwrap_or(u32::MAX)
 }
 
 /// Convert ascending byte-range spans into char ranges in one pass.
@@ -329,7 +513,7 @@ pub fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
         chr += text[s.range.clone()].chars().count();
         byte = s.range.end;
         out.push(CharSpan {
-            range: start..chr,
+            range: char_offset(start)..char_offset(chr),
             style: s.style,
         });
     }
@@ -362,6 +546,246 @@ mod tests {
         assert_eq!((h.tab, h.revision), (7, Revision(3)));
         let kw = h.spans.iter().find(|s| s.style == Style::Keyword).unwrap();
         assert_eq!(kw.range, 4..6);
+    }
+
+    /// A kept analysis of `bytes` of Rust, last used at `used`.
+    fn kept_rust(hl: &mut Highlighter, bytes: usize, used: u64, settled: bool) -> Kept {
+        let text = "fn f() {}\n".repeat(bytes / 10);
+        Kept {
+            revision: Revision(1),
+            seq: used,
+            syntax: hl.analyze(Lang::Rust, text, None, None).unwrap(),
+            folds_apply: true,
+            settled,
+            used,
+        }
+    }
+
+    /// Analyses of other tabs above the text budget are dropped, least
+    /// recently used first; the latest and unsettled ones stay (#570).
+    #[test]
+    fn kept_analyses_of_other_tabs_have_a_text_budget() {
+        let mut hl = Highlighter::new();
+        let mut kept = HashMap::new();
+        kept.insert(1, kept_rust(&mut hl, 600, 1, true));
+        kept.insert(2, kept_rust(&mut hl, 600, 2, false));
+        kept.insert(3, kept_rust(&mut hl, 600, 3, true));
+        kept.insert(4, kept_rust(&mut hl, 5000, 4, true));
+        let none = HashSet::new();
+        evict(&mut kept, 1000, &none);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        // Tab 1 (oldest, settled) and tab 3 go; tab 2 is unsettled; tab 4
+        // is the latest, however large.
+        assert_eq!(left, vec![2, 4]);
+        // A newer one: tab 4 is no longer the latest and goes; tab 2's
+        // 600 bytes are within the budget.
+        kept.insert(5, kept_rust(&mut hl, 100, 5, true));
+        evict(&mut kept, 1000, &none);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        assert_eq!(left, vec![2, 5]);
+        // Beyond KEEP the least recently used goes, settled or not.
+        kept.insert(6, kept_rust(&mut hl, 100, 6, true));
+        kept.insert(7, kept_rust(&mut hl, 100, 7, true));
+        kept.insert(8, kept_rust(&mut hl, 100, 8, true));
+        evict(&mut kept, usize::MAX, &none);
+        assert_eq!(kept.len(), KEEP);
+        assert!(!kept.contains_key(&2));
+    }
+
+    /// Tabs on screen (the split's panes) keep their analyses however
+    /// large, whichever was analysed last (#570).
+    #[test]
+    fn shown_tabs_keep_their_analyses() {
+        let mut hl = Highlighter::new();
+        let mut kept = HashMap::new();
+        kept.insert(1, kept_rust(&mut hl, 5000, 1, true));
+        kept.insert(2, kept_rust(&mut hl, 5000, 2, true));
+        kept.insert(3, kept_rust(&mut hl, 5000, 3, true));
+        // Tabs 1 and 2 in a split, tab 3 analysed last (highlighted again
+        // after a language change, say).
+        let shown: HashSet<TabId> = [1, 2].into();
+        evict(&mut kept, 0, &shown);
+        assert_eq!(kept.len(), 3);
+        // Tab 2 leaves the screen: it goes, the others stay.
+        let shown: HashSet<TabId> = [1].into();
+        evict(&mut kept, 0, &shown);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        assert_eq!(left, vec![1, 3]);
+        // More shown tabs than KEEP: all stay.
+        for t in 4..=7 {
+            kept.insert(t, kept_rust(&mut hl, 100, t, true));
+        }
+        let shown: HashSet<TabId> = [1, 3, 4, 5, 6].into();
+        evict(&mut kept, 0, &shown);
+        let mut left: Vec<TabId> = kept.keys().copied().collect();
+        left.sort();
+        assert_eq!(left, vec![1, 3, 4, 5, 6, 7]);
+    }
+
+    /// Typing in a large tab whose analysis was dropped: each keystroke
+    /// used to cancel the from-scratch analysis, so no colours came until
+    /// typing stopped. Now results come while typing, and the final one
+    /// equals a fresh highlight of the final text (#570).
+    #[test]
+    fn typing_in_a_dropped_tab_gets_colours_while_typing() {
+        let text = bench::markdown_source(64 * 1024);
+        // Nothing of other tabs is kept: tab 1 is dropped once tab 2 is
+        // analysed.
+        let mut w = SyntaxWorker::with_budget(0);
+        let mut rope = ropey::Rope::from_str(&text);
+        let wait_seq = |w: &SyntaxWorker, seq: u64| {
+            let t = Instant::now();
+            loop {
+                if let Some(h) = w.poll().into_iter().find(|h| h.seq == seq) {
+                    return h;
+                }
+                assert!(t.elapsed() < Duration::from_secs(60), "no result");
+                thread::sleep(Duration::from_millis(2));
+            }
+        };
+        let s = w
+            .submit(1, Revision(0), Lang::Markdown, rope.clone())
+            .unwrap();
+        wait_seq(&w, s);
+        let s = w
+            .submit(2, Revision(0), Lang::Rust, "fn x() {}".into())
+            .unwrap();
+        wait_seq(&w, s);
+        // Type into tab 1 faster than it can be analysed from scratch
+        // until a result for it comes in.
+        let started = Instant::now();
+        let mut rev = 0;
+        let got = loop {
+            rev += 1;
+            rope.insert(rope.len_chars() / 2, "x");
+            w.submit(1, Revision(rev), Lang::Markdown, rope.clone());
+            thread::sleep(Duration::from_millis(5));
+            if let Some(h) = w.poll().into_iter().find(|h| h.tab == 1) {
+                break h;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "no colours while typing ({rev} keys)"
+            );
+        };
+        assert!(
+            got.revision < Revision(rev),
+            "a result while typing went on"
+        );
+        // The last keystroke's result equals a fresh highlight.
+        rev += 1;
+        rope.insert(0, "y");
+        let last = w
+            .submit(1, Revision(rev), Lang::Markdown, rope.clone())
+            .unwrap();
+        let mine = wait_seq(&w, last);
+        let mut fresh = SyntaxWorker::start();
+        let s = fresh
+            .submit(9, Revision(0), Lang::Markdown, rope.clone())
+            .unwrap();
+        assert_eq!(mine.spans, wait_seq(&fresh, s).spans);
+    }
+
+    /// A tab's first analysis is interrupted by newer requests for it, as
+    /// before #578: typing into a file right after opening it gives no
+    /// colours until typing pauses, and holds no half-built trees
+    /// (`type-4mb-rs`); only the latest text is analysed.
+    #[test]
+    fn typing_during_a_first_analysis_interrupts_it() {
+        let text = bench::markdown_source(64 * 1024);
+        // How long a first analysis takes here.
+        let mut probe = SyntaxWorker::start();
+        let t = Instant::now();
+        probe.submit(1, Revision(0), Lang::Markdown, text.as_str().into());
+        wait(&probe);
+        let took = t.elapsed();
+        // Type much faster than that, for several times as long.
+        let mut w = SyntaxWorker::start();
+        let mut rope = ropey::Rope::from_str(&text);
+        let typing = (took * 4).max(Duration::from_millis(400));
+        let started = Instant::now();
+        let mut rev = 0;
+        let mut got = Vec::new();
+        while started.elapsed() < typing {
+            rev += 1;
+            rope.insert(rope.len_chars() / 2, "x");
+            w.submit(1, Revision(rev), Lang::Markdown, rope.clone());
+            thread::sleep(Duration::from_millis(2));
+            got.extend(w.poll());
+        }
+        assert!(
+            got.is_empty(),
+            "a result while typing (first analysis {took:?}): {:?}",
+            got.iter().map(|h| h.revision).collect::<Vec<_>>()
+        );
+        // Then the latest text, and only it, is analysed.
+        let h = wait(&w);
+        assert_eq!(h.revision, Revision(rev));
+    }
+
+    /// Settling a large file frees the incremental trees before its fresh
+    /// parse, so it never holds two sets, and keeps the fresh analysis; a
+    /// small file keeps its incremental trees until the fresh result is
+    /// in (#578, #577).
+    #[test]
+    fn settling_a_large_file_holds_one_set_of_trees() {
+        let mut hl = Highlighter::new();
+        let (out, _rx) = channel();
+        let text = "fn f() { let x = 1; }\n".repeat(200);
+        let unsettled = |hl: &mut Highlighter| {
+            let first = hl.analyze(Lang::Rust, text.clone(), None, None).unwrap();
+            let edited = text.replacen("x = 1", "x = 2", 1);
+            let syntax = hl.analyze(Lang::Rust, edited, Some(&first), None).unwrap();
+            assert!(!syntax.is_fresh() && !syntax.trees_dropped());
+            Kept {
+                revision: Revision(2),
+                seq: 2,
+                syntax,
+                folds_apply: true,
+                settled: false,
+                used: 1,
+            }
+        };
+        // Interrupted right away: the large file's trees are already gone
+        // (the next analysis parses from scratch), the small file's not.
+        let stop = AtomicUsize::new(1);
+        for (frees_from, dropped) in [(0, true), (usize::MAX, false)] {
+            let mut kept = HashMap::from([(1, unsettled(&mut hl))]);
+            assert!(settle(&mut hl, &mut kept, 1, &out, &stop, frees_from));
+            let k = &kept[&1];
+            assert_eq!(k.syntax.trees_dropped(), dropped, "frees from {frees_from}");
+            assert!(!k.settled);
+        }
+        // Not interrupted: settled; the large file keeps the fresh analysis,
+        // the small one its incremental one (same spans).
+        let go = AtomicUsize::new(0);
+        for (frees_from, fresh) in [(0, true), (usize::MAX, false)] {
+            let mut kept = HashMap::from([(1, unsettled(&mut hl))]);
+            assert!(settle(&mut hl, &mut kept, 1, &out, &go, frees_from));
+            let k = &kept[&1];
+            assert!(k.settled && !k.syntax.trees_dropped());
+            assert_eq!(k.syntax.is_fresh(), fresh, "frees from {frees_from}");
+        }
+    }
+
+    /// Spans are 12 bytes (char offsets as `u32`), so a large file's
+    /// highlights take half of what `usize` ranges did (#570).
+    #[test]
+    fn char_spans_are_compact() {
+        assert_eq!(std::mem::size_of::<CharSpan>(), 12);
+        let text = "ä fn";
+        let spans = to_char_spans(
+            text,
+            &[Span {
+                range: 3..5,
+                style: Style::Keyword,
+            }],
+        );
+        assert_eq!(spans[0].range, 2..4);
+        assert_eq!((spans[0].start(), spans[0].end()), (2, 4));
     }
 
     #[test]
@@ -600,6 +1024,7 @@ mod bench {
         run("rust", Lang::Rust, &rust_source(1024 * 1024));
         run("json", Lang::Json, &json_source(512 * 1024));
         run("markdown", Lang::Markdown, &markdown_source(512 * 1024));
+        run("markdown", Lang::Markdown, &markdown_source(2 << 20));
         run("html", Lang::Html, &html_source(512 * 1024));
         run("php", Lang::Php, &php_source(512 * 1024));
     }
