@@ -380,6 +380,82 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Markdown preview: jumps, the end and the first parse (2026-12-04, #387)
+Slice 2 of #387. The first slice laid out only the blocks in view, but a
+scroll target (caret sync, outline jump, Find, `#anchor`), Ctrl/Cmd+End,
+a view at the end and a link reached by Tab still measured every block
+above them in one frame, and a large document's first parse ran on the
+UI thread. Now no frame measures more than the view and the 3 ms
+background budget: targets are placed by the heights known so far and
+kept in place on screen while the blocks above are measured; the end
+measures only the blocks that fill the view; the first parse of a
+document of 64 KiB or more runs on the worker (#435).
+
+Same bench and documents as above, with new cases (preview_bench.rs):
+the slowest frame from opening until the preview is shown, a jump to the
+last heading right after it, resizing a point a frame with the view at
+the end, and a jump after a width change (the heights are then old
+estimates). main = 7aec90b with this bench file; five alternating runs
+main/branch, Apple M5, release, load average 3.3 to 11.7 (other agents'
+work); median of the runs' p50 (p95 in brackets), ms:
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Jump to the last heading right after opening | 5.6 → 3.3 | 197.8 → 3.5 | 392.8 → 3.5 |
+| Jump after a width change | 6.60 (9.79) → 3.28 (3.44) | 94.35 (187.06) → 3.44 (3.69) | 194.58 (376.55) → 3.71 (3.93) |
+| Resize with the view at the end | 6.17 (7.07) → 0.19 (0.31) | 131.95 (145.60) → 1.31 (2.61) | 264.77 (298.89) → 1.24 (2.11) |
+| Slowest frame until the preview is shown | 23.4 → 17.4 | 41.1 → 16.9 | 64.7 → 16.7 |
+| Opening until the preview is shown (wall time) | 41.1 → 41.8 | 68.0 → 70.7 | 84.4 → 86.2 |
+| Resize a third of the way down | 0.16 (0.48) → 0.16 (0.48) | 0.81 (5.79) → 0.91 (6.15) | 1.62 (2.17) → 1.63 (2.17) |
+| Pointer move | 0.10 → 0.10 | 0.10 → 0.13 | 0.10 → 0.10 |
+| Wheel scroll | 0.11 (0.22) → 0.11 (0.22) | 0.12 (0.26) → 0.13 (0.28) | 0.11 (0.29) → 0.13 (0.32) |
+| Typing a character | 0.30 (0.72) → 0.39 (0.65) | 0.65 (1.45) → 0.71 (1.42) | 1.04 (2.25) → 1.07 (2.11) |
+| Keystroke until the preview shows it | 2.24 (2.78) → 2.53 (3.22) | 22.52 (27.93) → 22.05 (30.69) | 45.36 (49.09) → 44.51 (53.13) |
+
+The jump right after opening is one frame, so its row is the median of
+the five runs. The slowest frame until the preview is shown is now the
+frame that first draws it, about 16 ms at any size (egui's first layout
+of the preview's text styles; 18 ms at 64 KiB in #435's table too); the
+parse no longer adds to it. The preview appears as soon as before (the
+wall time row): the parse takes as long, but on the worker, so the frames
+meanwhile stay short.
+
+Earlier rounds of the same comparison at load 2.3 to 3.9 (six runs each,
+a build of this branch with a debugging print since removed) gave the
+same picture: jumps 188–390 → 3.4 ms, resize at the end 127–259 →
+1.5–2.3 ms, slowest frame until shown 45–63 → 16.3–16.4 ms. In those
+rounds pointer and wheel frames of the branch were 0.2 to 0.4 ms against
+main's 0.10 to 0.16 at 1–2 MiB, and at 64 KiB the other way round; in
+other rounds, and in the final ones above, they are equal (0.09 to
+0.13 ms). Likely the CPU's clock: main's heavy jump and resize frames
+just before (190 to 390 ms) leave it at full speed for the pointer
+frames, the branch's light ones do not.
+
+The same goes for the highest "keystroke until the preview shows it" of
+ten (p95 30.7 against 27.9 ms at 1 MiB): it is the first keystroke,
+whose parse on the worker takes about 20 instead of 15.5 ms; with 300 ms
+of busy work on the UI thread just before it (a test patch, not kept) it
+is 16 to 17.7 ms like the others. The bench now also waits for the
+preview to catch up with the typing above before the keystrokes, so the
+first one no longer waits for the worker's last parse (on both builds).
+
+Not measured here: start-up (`scripts/measure-startup.py`): the first
+frame does not run the preview on either build (it waits a frame, #364)
+and Markdown under 64 KiB, as `md-warm`, still parses in place on the UI
+thread. Memory: not measured (no new caches; the layout gained three small
+fields).
+
+What this means for the 64 KiB split-view default (#436): at 1 and
+2 MiB every preview frame measured is now under 4 ms except the first
+one that draws it (about 16 ms at any size, also at 64 KiB), and typing
+frames stay under 2.5 ms (p95) with the parse on the worker (the preview
+shows an edit 22 ms after the keystroke at 1 MiB and 45 ms at 2 MiB).
+Frame times no longer argue for the 64 KiB limit. What still does, and
+should be measured in #436 before raising it: the idle memory of a 1–2 MiB
+document in Split (the parsed model and the layout's heights), and the
+background measuring after opening (3 ms of work a frame until every
+block is measured).
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container
