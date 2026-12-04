@@ -67,6 +67,7 @@ status-hot-exit-too-large = { $name } é demasiado grande para ser mantido até 
 end-session-saving = A guardar alterações não guardadas para o próximo arranque
 quit-waiting-unsaved = O Text³ fecha quando as alterações não guardadas tiverem sido mantidas para o próximo arranque.
 quit-waiting-history = O Text³ fecha quando { $name } estiver no histórico local. Saia novamente para fechar já.
+quit-waiting-history-clear = O Text³ fecha quando o histórico local tiver sido limpo. Saia novamente para fechar já.
 status-restored-changed = { $name } mudou no disco depois de as alterações não guardadas terem sido mantidas. O texto está no separador; o ficheiro não foi alterado.
 status-restored-missing = { $name } já não está no disco. O texto não guardado mantém-se no separador; guardar cria o ficheiro novamente.
 edit-duplicate-line = Duplicar linha

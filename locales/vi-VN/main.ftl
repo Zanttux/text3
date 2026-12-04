@@ -63,6 +63,7 @@ status-hot-exit-too-large = { $name } quá lớn để giữ đến lần khởi
 end-session-saving = Đang giữ các thay đổi chưa lưu cho lần khởi động sau
 quit-waiting-unsaved = Text³ sẽ thoát khi các thay đổi chưa lưu của bạn được giữ cho lần khởi động sau.
 quit-waiting-history = Text³ sẽ thoát khi { $name } đã vào lịch sử cục bộ. Thoát lần nữa để thoát ngay.
+quit-waiting-history-clear = Text³ sẽ thoát khi lịch sử cục bộ đã được xóa. Thoát lần nữa để thoát ngay.
 status-restored-changed = { $name } đã thay đổi trên đĩa sau khi các thay đổi chưa lưu của bạn được giữ lại. Văn bản của bạn nằm trong thẻ; tệp không bị động đến.
 status-restored-missing = { $name } không còn trên đĩa. Văn bản chưa lưu vẫn nằm trong thẻ; lưu sẽ tạo lại tệp.
 edit-duplicate-line = Nhân đôi dòng

@@ -485,13 +485,22 @@ pub fn hide_window(window: usize) {
     }
     #[cfg(windows)]
     {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
-        // SAFETY: ShowWindow only takes a window handle; a stale or
-        // foreign one makes it fail, never touch memory.
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, SW_HIDE, ShowWindow,
+        };
+        let hwnd = window as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: both only take a window handle (a stale one makes them
+        // fail, never touch memory) and write the owner's process id into
+        // `pid`. A handle reused by another process's window is left
+        // alone.
         #[allow(unsafe_code)]
         unsafe {
-            ShowWindow(window as windows_sys::Win32::Foundation::HWND, SW_HIDE)
-        };
+            let mut pid = 0u32;
+            if GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == GetCurrentProcessId() {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
     }
     #[cfg(target_os = "macos")]
     hide_macos_window(window);

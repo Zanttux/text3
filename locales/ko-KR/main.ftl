@@ -63,6 +63,7 @@ status-hot-exit-too-large = { $name }은(는) 너무 커서 다음 시작까지 
 end-session-saving = 다음 실행을 위해 저장하지 않은 변경 내용을 보관하는 중
 quit-waiting-unsaved = 저장하지 않은 변경 내용이 다음 실행을 위해 보관되면 Text³이 종료됩니다.
 quit-waiting-history = { $name }이(가) 로컬 기록에 저장되면 Text³이 종료됩니다. 지금 종료하려면 다시 종료하세요.
+quit-waiting-history-clear = 로컬 기록이 지워지면 Text³이 종료됩니다. 지금 종료하려면 다시 종료하세요.
 status-restored-changed = 저장되지 않은 변경 사항을 보관한 후 { $name }이(가) 디스크에서 변경되었습니다. 텍스트는 탭에 있으며 파일은 건드리지 않았습니다.
 status-restored-missing = { $name }이(가) 더 이상 디스크에 없습니다. 저장되지 않은 텍스트는 탭에 남아 있으며, 저장하면 파일이 다시 만들어집니다.
 edit-duplicate-line = 줄 복제

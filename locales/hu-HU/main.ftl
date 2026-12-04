@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } túl nagy ahhoz, hogy a következő indít
 end-session-saving = A nem mentett módosítások megőrzése a következő indításhoz
 quit-waiting-unsaved = A Text³ kilép, amint a nem mentett módosításai megmaradnak a következő indításhoz.
 quit-waiting-history = A Text³ kilép, amint a(z) { $name } bekerül a helyi előzményekbe. Lépjen ki újra az azonnali kilépéshez.
+quit-waiting-history-clear = A Text³ kilép, amint a helyi előzmények törlődtek. Lépjen ki újra az azonnali kilépéshez.
 status-restored-changed = { $name } megváltozott a lemezen, miután a nem mentett módosításait megőrizte. A szöveg a lapon van; a fájlhoz nem nyúlt.
 status-restored-missing = { $name } már nincs a lemezen. A nem mentett szövege a lapon maradt; mentéskor a fájl újra létrejön.
 edit-duplicate-line = Sor megkettőzése

@@ -67,6 +67,7 @@ status-hot-exit-too-large = { $name } est trop volumineux pour être conservé j
 end-session-saving = Conservation des modifications non enregistrées pour le prochain démarrage
 quit-waiting-unsaved = Text³ se fermera quand vos modifications non enregistrées seront conservées pour le prochain démarrage.
 quit-waiting-history = Text³ se fermera quand { $name } sera dans l’historique local. Quittez à nouveau pour fermer maintenant.
+quit-waiting-history-clear = Text³ se fermera quand l’historique local sera effacé. Quittez à nouveau pour fermer maintenant.
 status-restored-changed = { $name } a changé sur le disque après la conservation de vos modifications non enregistrées. Votre texte est dans l’onglet ; le fichier n’a pas été modifié.
 status-restored-missing = { $name } n’existe plus sur le disque. Son texte non enregistré est conservé dans l’onglet ; l’enregistrer recrée le fichier.
 edit-duplicate-line = Dupliquer la ligne

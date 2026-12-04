@@ -711,7 +711,10 @@ pub struct Shell {
     history_name: Option<String>,
     /// The main window's native handle (HWND, or the content NSView's
     /// address), to hide it before an exit that waits (#604).
-    native_window: usize,
+    native_window: Option<usize>,
+    /// Files dropped or opened from the system while a quit waits
+    /// (#604), opened once it no longer does.
+    deferred_opens: Vec<std::path::PathBuf>,
     /// Tabs whose unsaved text hot exit kept for the next start during the
     /// current quit attempt, at that revision: they are not asked about
     /// unless edited since.
@@ -1115,7 +1118,8 @@ impl Shell {
             quit_wait: None,
             quit_history_done: false,
             history_name: None,
-            native_window: 0,
+            native_window: None,
+            deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
@@ -1183,6 +1187,7 @@ impl Shell {
                 self.find.open = false;
                 self.focus_active();
             }
+            FindEvent::Replace | FindEvent::ReplaceAll if self.quit_wait.is_some() => {}
             FindEvent::Replace => {
                 self.find.refresh(id, &self.ws.active().editor, &self.ctx);
                 let with = self.find.replacement.clone();
@@ -1395,6 +1400,10 @@ impl Shell {
 
     /// Close a tab, asking first if it has unsaved changes.
     fn request_close_tab(&mut self, id: TabId, ctx: &egui::Context) {
+        // Not while a quit waits for what it keeps (#604).
+        if self.quit_wait.is_some() {
+            return;
+        }
         let Some(i) = self.ws.position(id) else {
             return;
         };
@@ -1409,6 +1418,9 @@ impl Shell {
     /// Close every tab except `keep` (or all), leaving pinned tabs and tabs
     /// with unsaved changes open; the status bar says how many stayed.
     fn close_many(&mut self, keep: Option<TabId>, ctx: &egui::Context) {
+        if self.quit_wait.is_some() {
+            return;
+        }
         let ids: Vec<(TabId, bool)> = self
             .ws
             .tabs()
@@ -1594,7 +1606,8 @@ impl Shell {
                 self.dialog = Some(Dialog::Unsaved(Then::Quit));
             }
             None => {
-                self.ws.flush();
+                // Pending checkpoints are flushed by `on_exit` (after the
+                // window is hidden).
                 if !self.quit_history_done && self.history_running() {
                     let start = self
                         .quit_wait
@@ -1605,7 +1618,7 @@ impl Shell {
                     self.wait_to_quit(None, Some(deadline));
                     return;
                 }
-                self.close_to_quit(ctx);
+                self.finish_quit(ctx);
             }
         }
     }
@@ -1658,7 +1671,7 @@ impl Shell {
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
         // Nothing frozen stays on screen while this waits (#604).
-        text3_platform::hide_window(self.native_window);
+        text3_platform::hide_window(self.native_window.unwrap_or(0));
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
@@ -4563,6 +4576,10 @@ impl Shell {
     /// Replace the folder search matches in the files of its results: in
     /// the tab for open files (undoable, not saved), on disk otherwise.
     fn replace_in_files(&mut self, ctx: &egui::Context) {
+        // It writes files: not while a quit waits (#604).
+        if self.quit_wait.is_some() {
+            return;
+        }
         // The matcher of the shown results, not the query as edited since.
         let Some(matcher) = self.folder.hits_matcher() else {
             return;
@@ -9023,11 +9040,17 @@ impl eframe::App for Shell {
         self.exiting();
     }
 
+    /// Before every `ui`, and alone while the window is minimized or
+    /// hidden: a waiting quit goes on either way (#604).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_quit_wait(ctx);
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
-        if self.native_window == 0 {
-            self.native_window = native_window(frame);
+        if self.native_window.is_none() {
+            self.native_window = Some(native_window(frame));
         }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
@@ -9078,7 +9101,16 @@ impl eframe::App for Shell {
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        dropped.extend(text3_platform::take_opened_files());
+        // While a quit waits (#604) they wait too: a tab added now would not
+        // be kept by it.
+        self.deferred_opens.extend(dropped);
+        if self.quit_wait.is_some() {
+            dropped = Vec::new();
+        } else {
+            self.deferred_opens
+                .extend(text3_platform::take_opened_files());
+            dropped = std::mem::take(&mut self.deferred_opens);
+        }
         for p in dropped {
             if p.is_file() {
                 self.open(&p);
@@ -9088,7 +9120,6 @@ impl eframe::App for Shell {
         // A quit attempt that neither closed the window nor left a dialog
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
-        self.poll_quit_wait(&ctx);
         if self.quit_recorded
             && !self.allow_close
             && self.dialog.is_none()

@@ -33,7 +33,7 @@ enum Job {
     Flush(Sender<()>),
     /// Tests: hold the writer until the sender is dropped or sends (not
     /// in release builds).
-    #[cfg(debug_assertions)]
+    #[cfg(any(test, debug_assertions))]
     Stall(Receiver<()>),
 }
 
@@ -107,7 +107,7 @@ impl std::fmt::Debug for Job {
             Job::WriteNow(id, ..) => write!(f, "WriteNow({id})"),
             Job::Remove(id) => write!(f, "Remove({id})"),
             Job::Flush(_) => write!(f, "Flush"),
-            #[cfg(debug_assertions)]
+            #[cfg(any(test, debug_assertions))]
             Job::Stall(_) => write!(f, "Stall"),
         }
     }
@@ -134,7 +134,7 @@ impl Recovery {
                             let _ = done.send(());
                             Ok(())
                         }
-                        #[cfg(debug_assertions)]
+                        #[cfg(any(test, debug_assertions))]
                         Job::Stall(release) => {
                             let _ = release.recv();
                             Ok(())
@@ -288,7 +288,7 @@ impl Recovery {
 
     /// Tests: hold the writer thread until the returned sender sends or is
     /// dropped (a disk that does not answer). Not in release builds.
-    #[cfg(debug_assertions)]
+    #[cfg(any(test, debug_assertions))]
     #[doc(hidden)]
     pub fn stall(&self) -> Sender<()> {
         let (release, wait) = channel();

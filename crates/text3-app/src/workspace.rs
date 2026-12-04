@@ -130,6 +130,8 @@ pub struct Workspace {
     restore_notes: Vec<(TabId, Restored)>,
     /// Other instances running at start-up (sharing the recovery folder).
     others: usize,
+    /// Every tab, also one added later, takes no edits (#604).
+    read_only: bool,
 }
 
 const CLOSED_HISTORY: usize = 20;
@@ -147,6 +149,7 @@ impl Workspace {
             next_id: 1,
             restore_notes: Vec::new(),
             others: 0,
+            read_only: false,
         };
         ws.push(Editor::new(), None);
         ws
@@ -221,7 +224,8 @@ impl Workspace {
         self.store.is_some()
     }
 
-    fn push(&mut self, editor: Editor, recovery_id: Option<String>) -> usize {
+    fn push(&mut self, mut editor: Editor, recovery_id: Option<String>) -> usize {
+        editor.set_read_only(self.read_only);
         let recovery = self.store.clone().map(|s| Recovery::start(s, recovery_id));
         let id = self.next_id;
         self.next_id += 1;
@@ -332,7 +336,8 @@ impl Workspace {
         path: &Path,
         encoding: text3_io::TextEncoding,
     ) -> Result<usize, LoadError> {
-        let ed = Editor::open_as(path, encoding)?;
+        let mut ed = Editor::open_as(path, encoding)?;
+        ed.set_read_only(self.read_only);
         match self.find(path) {
             Some(i) => {
                 self.tabs[i].editor = ed;
@@ -580,7 +585,7 @@ impl Workspace {
     /// Tests: hold every tab's recovery writer until the returned senders
     /// send or are dropped (a disk that does not answer). Not in release
     /// builds.
-    #[cfg(debug_assertions)]
+    #[cfg(any(test, debug_assertions))]
     #[doc(hidden)]
     pub fn stall_recovery(&self) -> Vec<std::sync::mpsc::Sender<()>> {
         self.tabs
@@ -590,8 +595,9 @@ impl Workspace {
     }
 
     /// Make every tab read-only, or editable again (#604: while a quit
-    /// waits for the texts it keeps).
+    /// waits for the texts it keeps). Tabs added meanwhile follow.
     pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
         for tab in &mut self.tabs {
             tab.editor.set_read_only(read_only);
         }

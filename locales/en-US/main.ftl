@@ -71,6 +71,8 @@ quit-waiting-unsaved = Text³ quits when your unsaved changes are kept for the n
 # Status bar after Quit while the local history copy of a just-saved file is still being written.
 # $name is a file name. Quitting again skips that copy; the file itself is already saved.
 quit-waiting-history = Text³ quits when { $name } is in local history. Quit again to quit now.
+# Status bar after Quit while clearing local history still finishes in the background. Quitting again stops waiting.
+quit-waiting-history-clear = Text³ quits when local history is cleared. Quit again to quit now.
 status-restored-changed = { $name } changed on disk after your unsaved changes were kept. Your text is in the tab; the file was not touched.
 status-restored-missing = { $name } is no longer on disk. Its unsaved text is kept in the tab; saving creates the file again.
 edit-duplicate-line = Duplicate Line

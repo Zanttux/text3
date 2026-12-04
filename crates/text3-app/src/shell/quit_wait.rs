@@ -128,13 +128,28 @@ impl Shell {
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 
-    /// Quit chosen again while the quit waits.
+    /// Quit chosen again while the quit waits. Local history is skipped
+    /// from now on in any case; hot exit's writes are still waited for.
     pub(super) fn quit_again(&mut self, ctx: &egui::Context) {
         let waits = self.quit_wait.as_ref().and_then(QuitWait::waits_for);
+        // The history copy is cut off; on_exit does not wait for it.
+        self.quit_history_done = true;
         if quit_again_quits(waits) {
-            // The history copy is cut off; on_exit does not wait for it.
-            self.quit_history_done = true;
-            self.close_to_quit(ctx);
+            self.finish_quit(ctx);
+        }
+    }
+
+    /// Close, unless a tab has changes hot exit did not keep (one added
+    /// or edited after it took the texts): that one is asked about, as on
+    /// any quit.
+    pub(super) fn finish_quit(&mut self, ctx: &egui::Context) {
+        match self.ws.first_unkept(&self.hot_exited) {
+            Some(i) => {
+                self.stop_waiting_to_quit();
+                self.ws.activate(i);
+                self.dialog = Some(super::Dialog::Unsaved(super::Then::Quit));
+            }
+            None => self.close_to_quit(ctx),
         }
     }
 
@@ -167,7 +182,7 @@ impl Shell {
             if !self.history_running() || now >= deadline {
                 self.quit_history_done = true;
                 self.quit_wait = Some(w);
-                self.close_to_quit(ctx);
+                self.finish_quit(ctx);
                 return;
             }
         } else {
@@ -178,13 +193,16 @@ impl Shell {
         if now.saturating_duration_since(w.since) >= SHOW_AFTER {
             let msg = match w.waits_for() {
                 Some(WaitsFor::Unsaved) => self.t("quit-waiting-unsaved", &[]),
-                _ => {
-                    let name = self
-                        .history_name
-                        .clone()
-                        .unwrap_or_else(|| self.display_name());
-                    self.t("quit-waiting-history", &[("name", name.into())])
-                }
+                // A copy of a saved file, or only clearing local history
+                // (finished in the background) without a file to name.
+                _ => match self
+                    .history_name
+                    .clone()
+                    .filter(|_| self.history_job.as_ref().is_some_and(|j| !j.is_finished()))
+                {
+                    Some(name) => self.t("quit-waiting-history", &[("name", name.into())]),
+                    None => self.t("quit-waiting-history-clear", &[]),
+                },
             };
             if w.shown.as_ref() != Some(&msg) {
                 self.status = Some((msg.clone(), false));
@@ -278,6 +296,8 @@ mod tests {
     /// edits and only Quit, Copy and Select All are enabled; the message
     /// comes after 300 ms and AccessKit reads it; Quit again does not
     /// drop the write; the window closes once it is on disk.
+    // The stalled writer exists only in debug builds.
+    #[cfg(debug_assertions)]
     #[test]
     fn slow_hot_exit_keeps_drawing_then_closes() {
         let dir = tempfile::tempdir().unwrap();
@@ -332,6 +352,7 @@ mod tests {
 
     /// A write still out at its deadline is not kept: the tab is asked
     /// about as on any quit, and it is editable again.
+    #[cfg(debug_assertions)]
     #[test]
     fn hot_exit_deadline_asks_about_the_tab() {
         let dir = tempfile::tempdir().unwrap();
@@ -393,6 +414,101 @@ mod tests {
         assert!(start.elapsed() < Duration::from_secs(1), "no second wait");
         drop(release);
         drop(dir);
+    }
+
+    fn history_held(s: &mut Shell) -> std::sync::mpsc::Sender<()> {
+        let (release, wait) = std::sync::mpsc::channel::<()>();
+        s.history_job = Some(std::thread::spawn(move || {
+            let _ = wait.recv();
+        }));
+        release
+    }
+
+    fn plain_shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    /// A tab added during the wait is read-only too; one that still got
+    /// unkept changes (as a tab made with text in it) is asked about
+    /// instead of being closed without asking (G4).
+    #[test]
+    fn a_tab_added_while_waiting_is_asked_about_not_lost() {
+        let mut s = plain_shell();
+        let release = history_held(&mut s);
+        let ctx = s.ctx.clone();
+        s.request_quit(&ctx);
+        assert!(s.quit_wait.is_some());
+        let i = s.ws.new_tab();
+        s.ws.activate(i);
+        s.editor_mut().execute(Command::Insert("typed".into()));
+        assert_eq!(s.editor().document().text(), "", "new tab is read-only");
+        // One that has changes anyway.
+        let ed = &mut s.ws.tab_mut(i).unwrap().editor;
+        ed.set_read_only(false);
+        ed.execute(Command::Insert("typed".into()));
+        drop(release);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while s.quit_wait.is_some() {
+            assert!(Instant::now() < deadline, "still waiting");
+            s.poll_quit_wait(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!s.allow_close, "not closed without asking");
+        assert!(s.dialog.is_some());
+    }
+
+    /// Files dropped or opened from the system wait until the quit no
+    /// longer does; tabs cannot be closed meanwhile.
+    #[test]
+    fn opens_and_closes_wait_for_the_quit() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.txt");
+        std::fs::write(&file, "a").unwrap();
+        let mut s = plain_shell();
+        let _release = history_held(&mut s);
+        let ctx = s.ctx.clone();
+        s.request_quit(&ctx);
+        s.deferred_opens.push(file);
+        let tabs = s.ws.len();
+        let id = s.ws.active().id;
+        s.request_close_tab(id, &ctx);
+        s.close_many(None, &ctx);
+        assert_eq!(s.ws.len(), tabs);
+        assert_eq!(s.deferred_opens.len(), 1, "kept for later");
+    }
+
+    /// Both pending: Quit again during hot exit does not drop it, but the
+    /// local history wait after it is skipped.
+    #[cfg(debug_assertions)]
+    #[test]
+    fn quit_again_during_hot_exit_skips_the_history_wait_after_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let mut s = shell(&store);
+        let _history = history_held(&mut s);
+        let held = s.ws.stall_recovery();
+        let ctx = s.ctx.clone();
+        s.request_quit(&ctx);
+        s.request_quit(&ctx);
+        assert!(s.quit_wait.is_some() && !s.allow_close, "hot exit kept");
+        assert!(s.quit_history_done);
+        drop(held);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !s.allow_close {
+            assert!(Instant::now() < deadline, "never closed");
+            s.poll_quit_wait(&ctx);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // Closed with the history thread still held: not waited for.
+        assert!(s.history_running());
     }
 
     /// Local history that finishes closes the window by itself.

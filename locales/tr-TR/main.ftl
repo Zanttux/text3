@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } bir sonraki başlatmaya kadar saklanamayac
 end-session-saving = Kaydedilmemiş değişiklikler bir sonraki açılış için korunuyor
 quit-waiting-unsaved = Text³, kaydedilmemiş değişiklikleriniz bir sonraki açılış için korunduğunda kapanacak.
 quit-waiting-history = Text³, { $name } yerel geçmişe alındığında kapanacak. Hemen kapatmak için yeniden çıkın.
+quit-waiting-history-clear = Text³, yerel geçmiş temizlendiğinde kapanacak. Hemen kapatmak için yeniden çıkın.
 status-restored-changed = Kaydedilmemiş değişiklikleriniz saklandıktan sonra { $name } diskte değişti. Metniniz sekmede; dosyaya dokunulmadı.
 status-restored-missing = { $name } artık diskte yok. Kaydedilmemiş metni sekmede duruyor; kaydetmek dosyayı yeniden oluşturur.
 edit-duplicate-line = Satırı Çoğalt

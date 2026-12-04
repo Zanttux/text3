@@ -67,6 +67,7 @@ status-hot-exit-too-large = { $name } este prea mare pentru a fi păstrat până
 end-session-saving = Se păstrează modificările nesalvate pentru următoarea pornire
 quit-waiting-unsaved = Text³ se închide după ce modificările nesalvate sunt păstrate pentru următoarea pornire.
 quit-waiting-history = Text³ se închide după ce { $name } este în istoricul local. Ieșiți din nou pentru a închide acum.
+quit-waiting-history-clear = Text³ se închide după ce istoricul local este golit. Ieșiți din nou pentru a închide acum.
 status-restored-changed = { $name } s-a modificat pe disc după ce modificările dvs. nesalvate au fost păstrate. Textul dvs. este în filă; fișierul nu a fost atins.
 status-restored-missing = { $name } nu mai există pe disc. Textul său nesalvat este păstrat în filă; salvarea creează din nou fișierul.
 edit-duplicate-line = Duplică linia

@@ -877,6 +877,9 @@ impl Editor {
 
     /// Replace every match in one undoable step; returns how many.
     pub fn replace_all(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> usize {
+        if self.doc.is_read_only() {
+            return 0;
+        }
         let (tx, n) = matcher.replace_all(self.doc.rope(), with);
         self.apply_replacement(&tx);
         n
@@ -897,7 +900,7 @@ impl Editor {
     /// whether a replacement happened.
     pub fn replace_selected(&mut self, matcher: &text3_core::search::Matcher, with: &str) -> bool {
         let range = self.sels.primary().range();
-        if range.is_empty() {
+        if range.is_empty() || self.doc.is_read_only() {
             return false;
         }
         match matcher.replacement_for(self.doc.rope(), range.clone(), with) {

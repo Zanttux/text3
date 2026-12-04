@@ -63,6 +63,7 @@ status-hot-exit-too-large = { $name } 太大，无法保留到下次启动，将
 end-session-saving = 正在保留未保存的更改，供下次启动时使用
 quit-waiting-unsaved = 未保存的更改保留供下次启动使用后，Text³ 将退出。
 quit-waiting-history = { $name } 存入本地历史记录后，Text³ 将退出。再次退出可立即退出。
+quit-waiting-history-clear = 本地历史记录清除后，Text³ 将退出。再次退出可立即退出。
 status-restored-changed = 保留未保存的更改后，{ $name } 在磁盘上被修改。你的文本仍在标签页中，文件未被改动。
 status-restored-missing = { $name } 已不在磁盘上。其未保存的文本保留在标签页中；保存会重新创建该文件。
 edit-duplicate-line = 复制行

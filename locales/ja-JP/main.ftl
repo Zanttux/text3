@@ -63,6 +63,7 @@ status-hot-exit-too-large = { $name } は大きすぎて次回の起動まで保
 end-session-saving = 次回の起動のために未保存の変更を保持しています
 quit-waiting-unsaved = 未保存の変更が次回の起動のために保持されたら Text³ を終了します。
 quit-waiting-history = { $name } がローカル履歴に入ったら Text³ を終了します。すぐに終了するにはもう一度終了してください。
+quit-waiting-history-clear = ローカル履歴が消去されたら Text³ を終了します。すぐに終了するにはもう一度終了してください。
 status-restored-changed = 未保存の変更を保持した後で、{ $name } がディスク上で変更されました。テキストはタブにあり、ファイルには手を加えていません。
 status-restored-missing = { $name } はディスク上にありません。未保存のテキストはタブに残っています。保存するとファイルが再作成されます。
 edit-duplicate-line = 行を複製

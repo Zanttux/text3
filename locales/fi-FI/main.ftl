@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } on liian suuri säilytettäväksi seuraava
 end-session-saving = Tallentamattomia muutoksia säilytetään seuraavaa käynnistystä varten
 quit-waiting-unsaved = Text³ sulkeutuu, kun tallentamattomat muutoksesi on säilytetty seuraavaa käynnistystä varten.
 quit-waiting-history = Text³ sulkeutuu, kun { $name } on paikallisessa historiassa. Lopeta uudelleen, niin se sulkeutuu heti.
+quit-waiting-history-clear = Text³ sulkeutuu, kun paikallinen historia on tyhjennetty. Lopeta uudelleen, niin se sulkeutuu heti.
 status-restored-changed = { $name } muuttui levyllä sen jälkeen, kun tallentamattomat muutoksesi säilytettiin. Tekstisi on välilehdellä, eikä tiedostoon ole koskettu.
 status-restored-missing = Tiedostoa { $name } ei enää ole levyllä. Sen tallentamaton teksti on tallessa välilehdellä; tallentaminen luo tiedoston uudelleen.
 edit-duplicate-line = Monista rivi

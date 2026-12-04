@@ -69,6 +69,7 @@ status-hot-exit-too-large = { $name } jest zbyt duży, aby zachować go do nast�
 end-session-saving = Zachowywanie niezapisanych zmian do następnego uruchomienia
 quit-waiting-unsaved = Text³ zakończy działanie, gdy niezapisane zmiany zostaną zachowane do następnego uruchomienia.
 quit-waiting-history = Text³ zakończy działanie, gdy { $name } trafi do historii lokalnej. Zakończ ponownie, aby zamknąć teraz.
+quit-waiting-history-clear = Text³ zakończy działanie, gdy historia lokalna zostanie wyczyszczona. Zakończ ponownie, aby zamknąć teraz.
 status-restored-changed = { $name } zmienił się na dysku po zachowaniu niezapisanych zmian. Tekst jest w karcie; plik pozostał nietknięty.
 status-restored-missing = { $name } nie istnieje już na dysku. Niezapisany tekst pozostaje w karcie; zapisanie utworzy plik ponownie.
 edit-duplicate-line = Duplikuj wiersz

@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } is te groot om te bewaren voor de volgende
 end-session-saving = Niet-opgeslagen wijzigingen bewaren voor de volgende start
 quit-waiting-unsaved = Text³ sluit af zodra je niet-opgeslagen wijzigingen zijn bewaard voor de volgende start.
 quit-waiting-history = Text³ sluit af zodra { $name } in de lokale geschiedenis staat. Sluit nogmaals af om nu te stoppen.
+quit-waiting-history-clear = Text³ sluit af zodra de lokale geschiedenis is gewist. Sluit nogmaals af om nu te stoppen.
 status-restored-changed = { $name } is op de schijf gewijzigd nadat je niet-opgeslagen wijzigingen waren bewaard. Je tekst staat in het tabblad; het bestand is niet aangeraakt.
 status-restored-missing = { $name } staat niet meer op de schijf. De niet-opgeslagen tekst blijft in het tabblad; opslaan maakt het bestand opnieuw aan.
 edit-duplicate-line = Dupliceer regel

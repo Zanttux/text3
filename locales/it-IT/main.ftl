@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } è troppo grande per essere conservato fin
 end-session-saving = Conservazione delle modifiche non salvate per il prossimo avvio
 quit-waiting-unsaved = Text³ si chiuderà quando le modifiche non salvate saranno conservate per il prossimo avvio.
 quit-waiting-history = Text³ si chiuderà quando { $name } sarà nella cronologia locale. Esci di nuovo per chiudere subito.
+quit-waiting-history-clear = Text³ si chiuderà quando la cronologia locale sarà cancellata. Esci di nuovo per chiudere subito.
 status-restored-changed = { $name } è cambiato sul disco dopo che le tue modifiche non salvate erano state conservate. Il tuo testo è nella scheda; il file non è stato toccato.
 status-restored-missing = { $name } non è più sul disco. Il suo testo non salvato resta nella scheda; salvando, il file viene ricreato.
 edit-duplicate-line = Duplica riga

@@ -65,6 +65,7 @@ status-hot-exit-too-large = { $name } ist zu groß, um für den nächsten Start 
 end-session-saving = Ungespeicherte Änderungen werden für den nächsten Start aufbewahrt
 quit-waiting-unsaved = Text³ wird beendet, sobald Ihre ungespeicherten Änderungen für den nächsten Start aufbewahrt sind.
 quit-waiting-history = Text³ wird beendet, sobald { $name } im lokalen Verlauf ist. Erneut beenden, um sofort zu beenden.
+quit-waiting-history-clear = Text³ wird beendet, sobald der lokale Verlauf gelöscht ist. Erneut beenden, um sofort zu beenden.
 status-restored-changed = { $name } wurde auf dem Datenträger geändert, nachdem Ihre ungespeicherten Änderungen behalten wurden. Ihr Text ist im Tab; die Datei blieb unverändert.
 status-restored-missing = { $name } ist nicht mehr auf dem Datenträger. Der ungespeicherte Text bleibt im Tab; beim Speichern wird die Datei neu angelegt.
 edit-duplicate-line = Zeile duplizieren
