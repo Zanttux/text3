@@ -116,6 +116,7 @@ mod preview_bench;
 mod spelling;
 mod theme_errors;
 mod user_languages;
+mod user_themes;
 mod words;
 
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
@@ -581,11 +582,9 @@ pub struct Shell {
     os_high_contrast: bool,
     /// Window focus and system theme last frame, to notice those changes.
     seen_system: (bool, Option<egui::Theme>),
-    /// Bundled and user colour themes, and user theme files that failed.
-    themes: (
-        Vec<crate::themes::ThemeEntry>,
-        Vec<crate::themes::ThemeError>,
-    ),
+    /// Bundled and user colour themes, and user theme files that failed
+    /// (#501: the folder is read in the background).
+    themes: user_themes::UserThemes,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
     /// Tabs whose unsaved text hot exit kept for the next start during the
@@ -981,7 +980,7 @@ impl Shell {
             caption_pending: true,
             os_high_contrast: text3_platform::high_contrast(),
             seen_system: (true, None),
-            themes: (Vec::new(), Vec::new()),
+            themes: Default::default(),
             quit_recorded: false,
             hot_exited: Vec::new(),
             owner: None,
@@ -1709,9 +1708,7 @@ impl Shell {
         self.seen_system = now;
         if regained || theme_changed {
             self.os_high_contrast = text3_platform::high_contrast();
-            if self.settings_open && self.settings_tab == SettingsTab::Appearance {
-                self.reload_themes();
-            }
+            self.themes_maybe_edited();
         }
     }
 
@@ -1741,8 +1738,8 @@ impl Shell {
         if self.applied_theme.as_ref() == Some(&key) {
             return;
         }
-        if self.themes.0.is_empty() {
-            self.reload_themes();
+        if self.themes.list.is_empty() {
+            self.load_chosen_theme();
         }
         if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
@@ -1935,35 +1932,22 @@ impl Shell {
         }
     }
 
-    /// Read the bundled themes and the user's `.theme` files again, and
-    /// apply the chosen theme again when its colours changed (#394):
-    /// `apply_theme` only notices a different choice, not an edited file.
-    fn reload_themes(&mut self) {
-        let before = self.chosen_palette().copied();
-        self.themes = crate::themes::all(self.settings_dir.as_deref());
-        if before != self.chosen_palette().copied() {
-            self.applied_theme = None;
-        }
-    }
-
     /// The palette of the chosen colour theme, if it is in the list.
     fn chosen_palette(&self) -> Option<&'static theme::Palette> {
         let id = self.settings.color_theme.as_ref()?;
         self.themes
-            .0
+            .list
             .iter()
             .find(|t| &t.id == id)
             .map(|t| t.palette)
     }
 
     fn settings_window(&mut self, ctx: &egui::Context) {
+        self.appearance_shown(self.settings_open && self.settings_tab == SettingsTab::Appearance);
         if !self.settings_open {
             return;
         }
         let before = self.settings.clone();
-        if self.settings_tab == SettingsTab::Appearance && self.themes.0.is_empty() {
-            self.reload_themes();
-        }
         // Spelling languages, asked of the system once Settings › Editor
         // is shown, with their names (#451); the setting keeps the code.
         let spell_langs: Vec<(String, String)> = if self.settings_tab == SettingsTab::Editor {
@@ -1971,8 +1955,13 @@ impl Shell {
         } else {
             Vec::new()
         };
-        let theme_list = self.themes.0.clone();
-        let theme_errors: Vec<String> = self.themes.1.iter().map(|e| self.theme_error(e)).collect();
+        let theme_list = self.themes.list.clone();
+        let theme_errors: Vec<String> = self
+            .themes
+            .errors
+            .iter()
+            .map(|e| self.theme_error(e))
+            .collect();
         let themes_dir = self.settings_dir.as_ref().map(|d| d.join("themes"));
         let mut open_themes = false;
         let mut open = true;
@@ -8678,6 +8667,7 @@ impl eframe::App for Shell {
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.poll_user_languages();
+        self.poll_themes();
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.

@@ -29,7 +29,7 @@ size sampled every 50 ms until then.
 
 Usage: scripts/measure-startup.py [--runs 20] [--big-runs 5]
        [--scratch DIR] [--no-build | --binary PATH] [--json results.json]
-       [--baseline PATH] [--user-languages N]
+       [--baseline PATH] [--user-languages N] [--user-themes N]
 macOS and Linux (`/usr/bin/time` output differs; on Linux only the max
 RSS is read). Not for Windows.
 """
@@ -51,6 +51,9 @@ from pathlib import Path
 LOCALE = "en-US"
 # `.language` files in every profile's languages folder (--user-languages).
 USER_LANGUAGES = 0
+# `.theme` files in every profile's themes folder, the first one chosen
+# (--user-themes).
+USER_THEMES = 0
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_SCRATCH = Path(
@@ -115,7 +118,22 @@ def fresh_profile(path, editor_font=None):
     settings = "text3-settings 1\ndefault_apps_asked=true\nupdates_asked=true\n"
     if editor_font:
         settings += f"editor_font={editor_font}\n"
+    if USER_THEMES:
+        settings += "color_theme=user:theme00\n"
     (path / "config" / "settings").write_text(settings)
+    if USER_THEMES:
+        # User themes (#501): the chosen one is read before the first
+        # frame, the folder only when Settings › Appearance is shown.
+        themes = path / "config" / "themes"
+        themes.mkdir()
+        keys = (
+            "canvas surface text muted accent border control error warning keyword "
+            "string escape comment number function type tag attribute"
+        ).split()
+        for n in range(USER_THEMES):
+            lines = [f"# Measured theme {n}", f"name = Measured {n}", "dark = true"]
+            lines += [f"{k} = #{(n * 7 + i * 13) % 256:02x}{i * 9:02x}{n % 256:02x}" for i, k in enumerate(keys)]
+            (themes / f"theme{n:02}.theme").write_text("\n".join(lines) + "\n")
     if USER_LANGUAGES:
         # User-defined languages (#467), read in the background at start.
         langs = path / "config" / "languages"
@@ -352,14 +370,21 @@ def main():
         help="put this many .language files in each profile (#467, at most 50 are read)",
     )
     ap.add_argument(
+        "--user-themes",
+        type=int,
+        default=0,
+        help="put this many .theme files in each profile and choose the first (#501)",
+    )
+    ap.add_argument(
         "--locale",
         default="en-US",
         help="interface language for every run (ja-JP loads a CJK font, #185)",
     )
     args = ap.parse_args()
-    global LOCALE, USER_LANGUAGES
+    global LOCALE, USER_LANGUAGES, USER_THEMES
     LOCALE = args.locale
     USER_LANGUAGES = args.user_languages
+    USER_THEMES = args.user_themes
 
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)

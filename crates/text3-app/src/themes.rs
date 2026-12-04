@@ -482,21 +482,90 @@ fn load(path: &Path, file: String) -> Result<(String, Palette), ThemeError> {
     parse(&text).map_err(|error| ThemeError::Parse { file, error })
 }
 
-/// All themes: bundled, then user themes from `config_dir/themes`, and
-/// the user theme files that did not load.
-pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
-    let mut out: Vec<ThemeEntry> = BUNDLED
+/// The bundled themes.
+fn bundled() -> Vec<ThemeEntry> {
+    BUNDLED
         .iter()
         .map(|(id, name, p)| ThemeEntry {
             id: (*id).to_owned(),
             name: (*name).to_owned(),
             palette: p,
         })
-        .collect();
+        .collect()
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// Read one user theme file into an entry with the id `user:<stem>`.
+fn user_entry(path: &Path, stem: &str) -> Result<ThemeEntry, ThemeError> {
+    let (name, p) = load(path, file_name(path))?;
+    Ok(ThemeEntry {
+        id: format!("user:{stem}"),
+        name,
+        palette: intern(p),
+    })
+}
+
+/// Only a regular file is read: a folder is skipped, and a pipe would
+/// block the read.
+fn is_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file())
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Listings of a themes folder made on this thread (#501 tests).
+    static FOLDER_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread listed a themes folder (#501 tests).
+#[cfg(test)]
+pub fn folder_reads() -> usize {
+    FOLDER_READS.with(std::cell::Cell::get)
+}
+
+/// What the first frame needs (#501): the bundled themes and, when `id`
+/// names a user theme (`user:<stem>`), that one file from
+/// `config_dir/themes`, without listing the folder. A missing file gives
+/// the bundled themes alone, so the plain theme is shown.
+pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
+    let mut out = bundled();
+    let mut errors = Vec::new();
+    let stem = id.and_then(|id| id.strip_prefix("user:"));
+    // A plain file name only: never a path out of the themes folder.
+    let stem = stem.filter(|s| {
+        !s.is_empty()
+            && Path::new(s)
+                .file_name()
+                .is_some_and(|n| n == std::ffi::OsStr::new(s))
+    });
+    if let (Some(dir), Some(stem)) = (config_dir, stem) {
+        let path = dir.join("themes").join(format!("{stem}.theme"));
+        if is_file(&path) {
+            match user_entry(&path, stem) {
+                Ok(entry) => out.push(entry),
+                Err(e) => errors.push(e),
+            }
+        }
+    }
+    (out, errors)
+}
+
+/// All themes: bundled, then user themes from `config_dir/themes`, and
+/// the user theme files that did not load. Lists the folder: the shell
+/// calls it on a background thread only (#501).
+pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
+    let mut out = bundled();
     let mut errors = Vec::new();
     let Some(dir) = config_dir.map(|d| d.join("themes")) else {
         return (out, errors);
     };
+    #[cfg(test)]
+    FOLDER_READS.with(|n| n.set(n.get() + 1));
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return (out, errors);
     };
@@ -504,27 +573,17 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "theme"))
-        // Files only: a folder is skipped, and a pipe would block the read.
-        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
+        .filter(|p| is_file(p))
         .collect();
     files.sort();
-    let file_name = |path: &Path| {
-        path.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
     let rest = files.split_off(files.len().min(MAX_FILES));
     for path in files {
         let stem = path
             .file_stem()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        match load(&path, file_name(&path)) {
-            Ok((name, p)) => out.push(ThemeEntry {
-                id: format!("user:{stem}"),
-                name,
-                palette: intern(p),
-            }),
+        match user_entry(&path, &stem) {
+            Ok(entry) => out.push(entry),
             Err(e) => errors.push(e),
         }
     }
@@ -619,6 +678,46 @@ mod tests {
         assert_eq!(list.last().unwrap().id, "user:ocean");
         assert_eq!(errors.len(), 1);
         assert_eq!(errors[0].file(), "bad.theme");
+    }
+
+    /// Before the first frame only the chosen user theme's file is read,
+    /// not the folder (#501); a missing, broken or out-of-folder choice
+    /// gives the bundled themes (and the error).
+    #[test]
+    fn chosen_reads_only_the_chosen_file() {
+        let d = tempfile::tempdir().unwrap();
+        std::fs::create_dir(d.path().join("themes")).unwrap();
+        std::fs::write(d.path().join("themes/ocean.theme"), "name = Ocean\n").unwrap();
+        std::fs::write(d.path().join("themes/other.theme"), "name = Other\n").unwrap();
+        std::fs::write(d.path().join("themes/bad.theme"), "nonsense\n").unwrap();
+        std::fs::write(d.path().join("outside.theme"), "name = Outside\n").unwrap();
+        let reads = folder_reads();
+        let dir = Some(d.path());
+
+        let (list, errors) = chosen(dir, Some("user:ocean"));
+        assert_eq!(list.len(), BUNDLED.len() + 1);
+        assert_eq!(list.last().unwrap().id, "user:ocean");
+        assert_eq!(list.last().unwrap().name, "Ocean");
+        assert!(errors.is_empty());
+
+        let (list, errors) = chosen(dir, Some("user:bad"));
+        assert_eq!(list.len(), BUNDLED.len());
+        assert_eq!(errors[0].file(), "bad.theme");
+
+        for id in [
+            None,
+            Some("nord"),
+            Some("user:gone"),
+            Some("user:"),
+            Some("user:../outside"),
+            Some("user:.."),
+        ] {
+            let (list, errors) = chosen(dir, id);
+            assert_eq!(list.len(), BUNDLED.len(), "{id:?}");
+            assert!(errors.is_empty(), "{id:?}");
+        }
+        assert_eq!(chosen(None, Some("user:ocean")).0.len(), BUNDLED.len());
+        assert_eq!(folder_reads(), reads, "the folder is never listed");
     }
 
     /// The bundled edge colours are the ones the user-theme rule gives,
