@@ -71,7 +71,9 @@ pub struct ContextLabels {
 
 /// The widest text in a popup menu (points): a spelling suggestion in
 /// the right-click menu ends in "…" past it (#413); an error line in the
-/// status bar's language menu wraps at it (#467).
+/// status bar's language menu wraps at it (#467). The right-click menu's
+/// own labels stay within it in every UI language (tested, #558), so they
+/// are never wrapped.
 pub(crate) const MENU_TEXT_MAX_WIDTH: f32 = 320.0;
 
 /// A suggestion in the right-click menu: bold, on one line, cut short with
