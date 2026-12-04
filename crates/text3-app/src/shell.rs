@@ -9517,6 +9517,13 @@ impl eframe::App for Shell {
 
 /// The main window's native handle for [`text3_platform::hide_window`]:
 /// the HWND on Windows, the content NSView's address on macOS, else 0.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn native_window(_frame: &eframe::Frame) -> usize {
+    0
+}
+
+/// The main window's native handle (see above).
+#[cfg(any(windows, target_os = "macos"))]
 fn native_window(frame: &eframe::Frame) -> usize {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match frame.window_handle().map(|h| h.as_raw()) {
