@@ -27,6 +27,13 @@ def added_at(path):
 
 def parse(path):
     text = path.read_text(encoding="utf-8").strip("\n")
+    # A developer-only change (build, CI) has no CHANGELOG entry: the
+    # fragment then starts with '## Status' (#483).
+    if text.startswith("## Status\n"):
+        status = text[len("## Status\n"):]
+        if not status.strip() or "\n### " in "\n" + status:
+            raise SystemExit(f"{path.name}: '## Status' needs an entry")
+        return None, None, status.strip("\n")
     changes, _, status = text.partition("\n## Status\n")
     m = re.match(r"### (.+)\n", changes)
     if not m or not changes[m.end():].strip() or not status.strip():
@@ -46,24 +53,30 @@ def main():
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     status = (ROOT / "docs" / "STATUS.md").read_text(encoding="utf-8")
     for path, section, entry, done in parsed:
-        head = "## [Unreleased]\n\n"
-        i = log.index(head) + len(head)
-        # Search from the blank line before i: with an empty Unreleased
-        # section the next version heading starts right at i (#400 release).
-        end = log.find("\n## [", i - 1)
-        unreleased = log[i:end] if end != -1 else log[i:]
-        heading = f"### {section}\n"
-        if heading in unreleased:
-            j = i + unreleased.index(heading) + len(heading)
-            log = log[:j] + entry + "\n" + log[j:]
-        else:
-            log = log[:i] + heading + entry + "\n\n" + log[i:]
+        if section is not None:
+            log = add_entry(log, section, entry)
         k = status.index("## Done\n") + len("## Done\n")
         status = status[:k] + done + "\n" + status[k:]
         path.unlink()
     (ROOT / "CHANGELOG.md").write_text(log, encoding="utf-8")
     (ROOT / "docs" / "STATUS.md").write_text(status, encoding="utf-8")
     print(f"collated {len(parsed)} fragments")
+
+
+def add_entry(log, section, entry):
+    head = "## [Unreleased]\n\n"
+    i = log.index(head) + len(head)
+    # Search from the blank line before i: with an empty Unreleased
+    # section the next version heading starts right at i (#400 release).
+    end = log.find("\n## [", i - 1)
+    unreleased = log[i:end] if end != -1 else log[i:]
+    heading = f"### {section}\n"
+    if heading in unreleased:
+        j = i + unreleased.index(heading) + len(heading)
+        log = log[:j] + entry + "\n" + log[j:]
+    else:
+        log = log[:i] + heading + entry + "\n\n" + log[i:]
+    return log
 
 
 if __name__ == "__main__":
