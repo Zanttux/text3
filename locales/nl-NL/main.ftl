@@ -62,6 +62,7 @@ status-recovered = Niet-bewaarde wijzigingen van de vorige sessie zijn hersteld
 status-recovery-failed = Kan geen herstelkopie bewaren: { $reason }
 status-hot-exit-failed = Kan niet-opgeslagen wijzigingen niet bewaren voor de volgende start ({ $reason }); in plaats daarvan wordt gevraagd.
 status-hot-exit-too-large = { $name } is te groot om te bewaren voor de volgende start; in plaats daarvan wordt gevraagd.
+end-session-saving = Niet-opgeslagen wijzigingen bewaren voor de volgende start
 status-restored-changed = { $name } is op de schijf gewijzigd nadat je niet-opgeslagen wijzigingen waren bewaard. Je tekst staat in het tabblad; het bestand is niet aangeraakt.
 status-restored-missing = { $name } staat niet meer op de schijf. De niet-opgeslagen tekst blijft in het tabblad; opslaan maakt het bestand opnieuw aan.
 edit-duplicate-line = Dupliceer regel

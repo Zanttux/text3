@@ -97,9 +97,12 @@ impl Packed {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RowMap {
     rows: Vec<Packed>,
-    /// Per document line, the index of its first row (hidden lines: the
-    /// first row of the line they are folded into).
+    /// Per document line from `line0`, the index of its first row (hidden
+    /// lines: the first row of the line they are folded into).
     first: Vec<u32>,
+    /// The first line the map covers: 0, or the start of a window
+    /// ([`RowMap::build_lines`]).
+    line0: usize,
 }
 
 /// Rows and `first` entries being made for a run of lines.
@@ -160,6 +163,12 @@ impl Builder {
             });
             return;
         }
+        self.wrapped(text, cols, line);
+    }
+
+    /// Push the rows of `line`, whose text without its break is `text`,
+    /// wrapping it char by char.
+    fn wrapped(&mut self, text: RopeSlice, cols: usize, line: usize) {
         let segs = wrap_line(text.chars(), cols);
         let n = segs.len();
         for (k, r) in segs.into_iter().enumerate() {
@@ -194,27 +203,183 @@ fn edited_span(edits: &[(Range<usize>, usize)]) -> Option<(usize, usize, usize)>
     span.map(|(lo, hi, delta)| (lo, (hi as isize - delta) as usize, hi))
 }
 
+/// Where [`RowMap::build`]'s scan is: the line being read.
+struct LineEnd<'a> {
+    rope: &'a Rope,
+    hidden: &'a [Range<usize>],
+    cols: usize,
+    /// The first hidden range not before `line`.
+    h: usize,
+    line: usize,
+    /// Char index of the line's start.
+    start: usize,
+}
+
+impl LineEnd<'_> {
+    /// The line ends after `chars` chars of at most `width` columns and a
+    /// line break of `brk` chars: push its rows and go to the next line.
+    fn end(&mut self, b: &mut Builder, chars: usize, width: usize, brk: usize) {
+        let line = self.line;
+        while self.hidden.get(self.h).is_some_and(|r| r.end <= line) {
+            self.h += 1;
+        }
+        if self.hidden.get(self.h).is_some_and(|r| r.start <= line) {
+            b.first.push(b.last_visible);
+        } else {
+            b.last_visible = b.rows.len() as u32;
+            b.first.push(b.last_visible);
+            if width <= self.cols {
+                b.rows.push(Packed {
+                    line: line as u32 | LAST,
+                    start: 0,
+                    end: chars as u32,
+                });
+            } else {
+                let text = self.rope.slice(self.start..self.start + chars);
+                b.wrapped(text, self.cols, line);
+            }
+        }
+        self.line += 1;
+        self.start += chars + brk;
+    }
+}
+
+/// Bytes that end a run of plain ASCII in [`RowMap::build`]'s scan: the
+/// controls up to `\r` (line breaks and the tab among them) and every
+/// byte of a multi-byte character.
+const fn plain8(w: u64) -> bool {
+    // A byte under 0x0E borrows (sets its top bit) when 0x0E is taken
+    // away; any byte from 0x80 has it already. Borrows only ever run up
+    // from a byte that is flagged anyway, so the answer is exact.
+    (w.wrapping_sub(0x0E0E_0E0E_0E0E_0E0E) | w) & 0x8080_8080_8080_8080 == 0
+}
+
 impl RowMap {
     /// Wrap `rope` at `cols` columns; lines hidden by `folds` get no rows.
     /// Documents over [`MAX_CHARS`] are not supported.
+    ///
+    /// One pass over the rope's chunks, eight bytes at a time through
+    /// plain ASCII, without looking up any line (#547): a line whose
+    /// width is known to fit gets its one row at once, and only the
+    /// lines that may not fit are wrapped char by char. The rows are the
+    /// same as wrapping every line ([`wrap_line`]).
     pub fn build(rope: &Rope, folds: &FoldMap, cols: usize) -> Self {
+        let cols = cols.max(1);
         let lines = rope.len_lines();
         let mut b = Builder {
             // One row per line plus one per `cols` chars: room for the
             // wrapped rows without the vector doubling as it grows.
-            rows: Vec::with_capacity(lines + rope.len_chars() / cols.max(1)),
+            rows: Vec::with_capacity(lines + rope.len_chars() / cols),
             first: Vec::with_capacity(lines),
             last_visible: 0,
             base: 0,
         };
-        // One pass over the lines (no lookup per line).
-        for (line, slice) in rope.lines().enumerate() {
-            b.line_slice(slice, folds, cols, line);
+        let mut at = LineEnd {
+            rope,
+            hidden: folds.hidden(),
+            cols,
+            h: 0,
+            line: 0,
+            start: 0,
+        };
+        // The line's chars so far, and an upper bound of their width
+        // (exact but for controls, which count one column and take none).
+        let (mut chars, mut width) = (0usize, 0usize);
+        // Ropey never splits a "\r\n" pair between two chunks (its
+        // chunks keep CRLF whole), so a "\r" is read with what follows it
+        // in the same chunk.
+        let mut last: Option<u8> = None;
+        for chunk in rope.chunks() {
+            let bytes = chunk.as_bytes();
+            debug_assert!(
+                !(last == Some(b'\r') && bytes.first() == Some(&b'\n')),
+                "Ropey split a CRLF pair between chunks"
+            );
+            last = bytes.last().copied();
+            let mut i = 0;
+            while i < bytes.len() {
+                if let Some(w) = bytes.get(i..i + 8)
+                    && plain8(u64::from_le_bytes(w.try_into().unwrap_or_default()))
+                {
+                    chars += 8;
+                    width += 8;
+                    i += 8;
+                    continue;
+                }
+                let c = bytes[i];
+                if c < 0x80 {
+                    i += 1;
+                    match c {
+                        b'\n' | 0x0B | 0x0C => {}
+                        b'\r' => {
+                            if bytes.get(i) == Some(&b'\n') {
+                                i += 1;
+                                at.end(&mut b, chars, width, 2);
+                                (chars, width) = (0, 0);
+                                continue;
+                            }
+                        }
+                        b'\t' => {
+                            chars += 1;
+                            width += 4;
+                            continue;
+                        }
+                        _ => {
+                            chars += 1;
+                            width += 1;
+                            continue;
+                        }
+                    }
+                    at.end(&mut b, chars, width, 1);
+                    (chars, width) = (0, 0);
+                } else {
+                    // `i` is at a char boundary: only whole chars and
+                    // ASCII bytes are stepped over.
+                    let ch = chunk[i..].chars().next().unwrap_or_default();
+                    i += ch.len_utf8().max(1);
+                    if matches!(ch, '\u{85}' | '\u{2028}' | '\u{2029}') {
+                        at.end(&mut b, chars, width, 1);
+                        (chars, width) = (0, 0);
+                    } else {
+                        chars += 1;
+                        width += self::width(ch);
+                    }
+                }
+            }
+        }
+        at.end(&mut b, chars, width, 0);
+        debug_assert_eq!(b.first.len(), lines);
+        Self {
+            rows: b.rows,
+            first: b.first,
+            line0: 0,
+        }
+    }
+
+    /// The rows of the lines `lines` only (a window around the view while
+    /// the whole document is wrapped on a thread, #547): row 0 is the
+    /// first row of `lines.start`, which should not be hidden by `folds`.
+    pub fn build_lines(rope: &Rope, folds: &FoldMap, cols: usize, lines: Range<usize>) -> Self {
+        let lines = lines.start.min(rope.len_lines())..lines.end.min(rope.len_lines());
+        let mut b = Builder {
+            rows: Vec::with_capacity(lines.len()),
+            first: Vec::with_capacity(lines.len()),
+            last_visible: 0,
+            base: 0,
+        };
+        for line in lines.clone() {
+            b.line(rope, folds, cols, line);
         }
         Self {
             rows: b.rows,
             first: b.first,
+            line0: lines.start,
         }
+    }
+
+    /// The lines the map has rows for.
+    pub fn lines(&self) -> Range<usize> {
+        self.line0..self.line0 + self.first.len()
     }
 
     /// Bring a map built for `old` (with `old_folds`) up to date with `new`
@@ -239,6 +404,7 @@ impl RowMap {
             || new_hi > new.len_chars()
             || old.len_chars() - old_hi != new.len_chars() - new_hi
             || self.first.len() != old_lines
+            || self.line0 != 0
             || new.len_chars() > MAX_CHARS
         {
             return false;
@@ -362,7 +528,8 @@ impl RowMap {
 
     /// The char index where the display row containing `head` starts or
     /// (with `to_end`) ends. A wrapped row ends before its wrap point
-    /// (usually the space it broke after).
+    /// (usually the space it broke after). `head`'s line must be one of
+    /// the map's [`RowMap::lines`].
     pub fn row_edge(&self, rope: &Rope, head: usize, to_end: bool) -> usize {
         let line = rope.char_to_line(head.min(rope.len_chars()));
         let start = rope.line_to_char(line);
@@ -378,9 +545,19 @@ impl RowMap {
 
     /// The row showing column `col` (chars from the line start) of `line`.
     /// A position at a row boundary belongs to the later row, except at
-    /// the end of the line.
+    /// the end of the line. `line` must be one of the map's
+    /// [`RowMap::lines`].
     pub fn row_of(&self, line: usize, col: usize) -> usize {
-        let Some(f) = self.first.get(line).map(|&f| f as usize) else {
+        debug_assert!(
+            self.lines().contains(&line),
+            "line {line} outside the map's lines {:?}",
+            self.lines()
+        );
+        let Some(f) = self
+            .first
+            .get(line.wrapping_sub(self.line0))
+            .map(|&f| f as usize)
+        else {
             return self.rows.len().saturating_sub(1);
         };
         let mut r = f;
@@ -627,15 +804,219 @@ mod tests {
         assert_eq!(m, RowMap::build(&new, &none, 10));
     }
 
+    /// The rows as wrapping each line of `rope.lines()` gives them (the
+    /// build before #547), to check the scanning build against.
+    fn build_by_lines(rope: &Rope, folds: &FoldMap, cols: usize) -> RowMap {
+        let mut b = Builder {
+            rows: Vec::new(),
+            first: Vec::new(),
+            last_visible: 0,
+            base: 0,
+        };
+        for (line, slice) in rope.lines().enumerate() {
+            b.line_slice(slice, folds, cols, line);
+        }
+        RowMap {
+            rows: b.rows,
+            first: b.first,
+            line0: 0,
+        }
+    }
+
+    /// Text of random pieces: every line break Ropey knows, tabs,
+    /// controls, wide and combining characters, long words and spaces.
+    fn random_text(rnd: &mut impl FnMut(usize) -> usize, pieces: usize) -> String {
+        const PIECES: [&str; 24] = [
+            "a",
+            "bb ",
+            "word ",
+            "\n",
+            "\r\n",
+            "\r",
+            "\u{0B}",
+            "\u{0C}",
+            "\u{85}",
+            "\u{2028}",
+            "\u{2029}",
+            "\t",
+            "\u{1}",
+            "\u{7f}",
+            "日本",
+            "é",
+            "e\u{301}",
+            "  ",
+            "longerwordthatwraps",
+            "0123456789abcdef",
+            "ä ö ",
+            "\u{1F600}",
+            "x\ty",
+            "        ",
+        ];
+        let mut text = String::new();
+        for _ in 0..pieces {
+            text.push_str(PIECES[rnd(PIECES.len())]);
+        }
+        text
+    }
+
+    fn rng(mut seed: u64) -> impl FnMut(usize) -> usize {
+        move |n: usize| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % n.max(1) as u64) as usize
+        }
+    }
+
+    #[test]
+    fn scanning_build_matches_wrapping_each_line() {
+        let mut rnd = rng(0x9e37_79b9_7f4a_7c15);
+        for round in 0..300 {
+            // Long texts span many chunks; ropes grown by inserts cut
+            // them in other places.
+            let n = [3, 40, 400, 3000][round % 4];
+            let text = random_text(&mut rnd, n);
+            let rope = if round % 3 == 0 {
+                let mut r = Rope::new();
+                let mut rest = text.as_str();
+                while !rest.is_empty() {
+                    let mut k = (1 + rnd(40)).min(rest.len());
+                    while !rest.is_char_boundary(k) {
+                        k += 1;
+                    }
+                    let at = if rnd(2) == 0 {
+                        r.len_chars()
+                    } else {
+                        rnd(r.len_chars() + 1)
+                    };
+                    r.insert(at, &rest[..k]);
+                    rest = &rest[k..];
+                }
+                r
+            } else {
+                Rope::from_str(&text)
+            };
+            let lines = rope.len_lines();
+            let folds = if round % 2 == 1 {
+                FoldMap::new(
+                    (0..rnd(4))
+                        .map(|_| {
+                            let a = 1 + rnd(lines);
+                            a..(a + 1 + rnd(3)).min(lines)
+                        })
+                        .filter(|r| r.start < r.end)
+                        .collect(),
+                )
+            } else {
+                FoldMap::default()
+            };
+            for cols in [1, 2, 5, 8, 13, 80] {
+                assert_eq!(
+                    RowMap::build(&rope, &folds, cols),
+                    build_by_lines(&rope, &folds, cols),
+                    "round {round}, {cols} columns: {:?}",
+                    rope.to_string()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_window_has_the_rows_of_its_lines() {
+        let mut rnd = rng(0x2545_f491_4f6c_dd1d);
+        for round in 0..100 {
+            let rope = Rope::from_str(&random_text(&mut rnd, 300));
+            let lines = rope.len_lines();
+            let folds = if round % 2 == 1 {
+                FoldMap::new(vec![2..4, 9..12])
+            } else {
+                FoldMap::default()
+            };
+            let cols = [3, 7, 20][round % 3];
+            let full = RowMap::build(&rope, &folds, cols);
+            let a = rnd(lines);
+            if folds.is_hidden(a) {
+                continue;
+            }
+            let b = a + rnd(lines - a + 1);
+            let w = RowMap::build_lines(&rope, &folds, cols, a..b);
+            assert_eq!(w.lines(), a..b);
+            let base = full.row_of(a, 0);
+            let end = if b < lines {
+                full.row_of(b, 0)
+            } else {
+                full.len()
+            };
+            let end = if b < lines && folds.is_hidden(b) {
+                // `b` is folded into a line of the window.
+                full.rows.partition_point(|r| r.line() < b)
+            } else {
+                end
+            };
+            let want: Vec<Row> = (base..end).filter_map(|r| full.row(r)).collect();
+            let got: Vec<Row> = (0..w.len()).filter_map(|r| w.row(r)).collect();
+            assert_eq!(got, want, "round {round}: lines {a}..{b}");
+            for line in a..b {
+                for col in [0, 1, 5, 30] {
+                    assert_eq!(
+                        base + w.row_of(line, col),
+                        full.row_of(line, col),
+                        "round {round}: line {line} col {col}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     #[ignore]
     fn probe_build_time() {
+        // Log lines as `scripts/bench/workloads.py` writes them (one row
+        // each at 110 columns), 100 MB: #547.
+        let mut text = String::new();
+        let mut n = 0usize;
+        while text.len() < 100 << 20 {
+            let s = n % 86400;
+            text.push_str(&format!(
+                "{n:09} 2026-01-01T{:02}:{:02}:{:02} INFO  worker-{:02} request id={:06} took {} ms ok\n",
+                s / 3600,
+                s / 60 % 60,
+                s % 60,
+                n % 16,
+                n * 7919 % 100_003,
+                n % 977
+            ));
+            n += 1;
+        }
+        let rope = Rope::from_str(&text);
+        for _ in 0..5 {
+            let t = std::time::Instant::now();
+            let m = RowMap::build(&rope, &FoldMap::default(), 110);
+            let fast = t.elapsed();
+            let t = std::time::Instant::now();
+            let old = build_by_lines(&rope, &FoldMap::default(), 110);
+            eprintln!(
+                "100MB log build: {fast:?} (line by line {:?}), rows {}",
+                t.elapsed(),
+                m.len()
+            );
+            assert_eq!(m, old);
+        }
+
         let line = "2026-11-28T09:00:14Z INFO api request handled in 12 ms for user 42 with a long tail of words to wrap around\n";
         let text = line.repeat(50_000_000 / line.len());
         let rope = Rope::from_str(&text);
         let t = std::time::Instant::now();
         let m = RowMap::build(&rope, &FoldMap::default(), 80);
-        eprintln!("50MB build: {:?}, rows {}", t.elapsed(), m.len());
+        let fast = t.elapsed();
+        let t = std::time::Instant::now();
+        let old = build_by_lines(&rope, &FoldMap::default(), 80);
+        eprintln!(
+            "50MB build, every line wrapped: {fast:?} (line by line {:?}), rows {}",
+            t.elapsed(),
+            m.len()
+        );
+        assert_eq!(m, old);
         let mut m = m;
         let none = FoldMap::default();
         for (name, at, ins) in [("type", 25_000_000, "x"), ("enter", 25_000_000, "\n")] {

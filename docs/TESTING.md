@@ -83,6 +83,9 @@ ssh -p 2222 -i $K text3@127.0.0.1 'mkdir -p text3 && tar xzf src.tgz -C text3 &&
 - GUI runs need the desktop session, not SSH: run them as a scheduled
   task (`schtasks /create ... /ru text3 /it /rl highest`, then `/run`),
   writing results under `%USERPROFILE%`.
+- Signing out (`shutdown /l`, #603) leaves the VM at the sign-in screen:
+  the account signs in automatically only at boot. Restart it over SSH
+  (`shutdown /r /t 0`) to get the desktop session back.
 - Memory is slow in this VM (touching 400 MB takes about 280 ms), which
   dominates opening large files; compare Windows VM numbers with each
   other, not with the Mac.

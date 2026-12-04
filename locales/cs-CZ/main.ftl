@@ -66,6 +66,7 @@ status-recovered = Neuložené změny z minulé relace byly obnoveny
 status-recovery-failed = Nelze uložit záložní kopii: { $reason }
 status-hot-exit-failed = Neuložené změny se nepodařilo uchovat pro další spuštění ({ $reason }); aplikace se místo toho zeptá.
 status-hot-exit-too-large = { $name } je příliš velký na uchování pro další spuštění; aplikace se místo toho zeptá.
+end-session-saving = Uchovávání neuložených změn pro příští spuštění
 status-restored-changed = { $name } se na disku změnil poté, co byly uchovány vaše neuložené změny. Váš text je v kartě; souboru se nic nestalo.
 status-restored-missing = { $name } už na disku není. Jeho neuložený text zůstává v kartě; uložením se soubor vytvoří znovu.
 edit-duplicate-line = Duplikovat řádek
