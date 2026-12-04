@@ -59,6 +59,10 @@ a stable release: Windows signing (SignPath Foundation declined on
 2026-12-03; reapply after the launch, #174, #366). A `v*` tag also uploads the Mac
 App Store package to App Store Connect (`package (Mac App Store)` job,
 docs/APP_STORE.md); a manual run of the workflow only validates it.
+The website's Download section links the newest `v*` tag, read when the
+site is built (`website/build.py`). The Website workflow runs only for
+website changes, so after a release has been published run it by hand
+(Actions › Website › Run workflow) to update the site.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.

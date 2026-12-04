@@ -58,6 +58,10 @@ table.dl th { color: var(--muted); font-weight: 600; font-size: 14px; }
 table.dl code { font: 13.5px var(--mono); overflow-wrap: anywhere; }
 .table-scroll { overflow-x: auto; }
 .warn { border-left: 3px solid var(--green); padding: 10px 14px; background: var(--surface); margin: 18px 0 0; max-width: 72ch; font-size: 15px; }
+.warn ul { margin: 0 0 10px; padding-left: 20px; }
+.warn li { margin: 0 0 4px; }
+.warn p { margin: 0; }
+.nightly { margin: 18px 0 0; }
 
 footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--border); }
 footer a { color: var(--link); }
