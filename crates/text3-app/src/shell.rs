@@ -1562,9 +1562,13 @@ impl Shell {
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
             // Kept; the owner file goes when the process does (`on_exit`),
-            // so no other instance takes this one's texts meanwhile.
+            // so no other instance takes this one's texts meanwhile. A tab
+            // hot exit could not keep (a write error, too large, no
+            // recovery folder, out of time) is asked about as on any quit.
             SessionEnd::KeepThenClose => {
-                self.allow_close = true;
+                if self.ws.first_unkept(&self.hot_exited).is_none() {
+                    self.allow_close = true;
+                }
                 self.ctx.send_viewport_cmd(ViewportCommand::Close);
                 self.ctx.request_repaint();
             }

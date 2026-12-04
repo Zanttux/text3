@@ -163,6 +163,35 @@ mod tests {
         }
     }
 
+    /// An installer close whose hot exit could not keep a tab (here: no
+    /// recovery folder) does not close without asking: the close request
+    /// goes to the usual quit, which asks about that tab.
+    #[test]
+    fn installer_close_asks_about_a_tab_hot_exit_could_not_keep() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            Some(dir.path().join("session")),
+            Settings::default(),
+            None,
+        );
+        s.editor_mut().execute(Command::Insert("not saved".into()));
+        let shared = Rc::new(RefCell::new(s));
+        work(Rc::downgrade(&shared))(true, &|_: &str| {});
+        let mut s = shared.borrow_mut();
+        assert!(!s.allow_close, "not closed without asking");
+        assert!(s.ws.first_unkept(&s.hot_exited).is_some());
+        // The close request the window then gets starts the usual quit,
+        // which stops at the unsaved-changes question for that tab.
+        let ctx = s.ctx.clone();
+        s.request_quit(&ctx);
+        assert!(s.dialog.is_some(), "asked about the unkept tab");
+        assert!(!s.allow_close);
+    }
+
     #[test]
     fn what_each_end_does() {
         use super::super::{SessionEnd, session_end};
