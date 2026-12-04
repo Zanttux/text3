@@ -24,7 +24,7 @@ Outputs:
 
 The app icon sits on a white rounded plate so it stays bold on dark
 desktops, taskbars and panels (#321). Small sizes are hinted, not just
-scaled: 16, 20 and 24 px show the face only, without the small forehead
+scaled: 16, 20 and 24 px show the face only, without the small ink
 marks, 30 to 40 px the head with ear tufts, 48 px and up the bust; 30 to
 48 px draw the ink lines half a pixel heavier (docs/BRAND.md).
 
@@ -56,8 +56,8 @@ BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
 SMALL = 40
 # Ink colour of the mascot master. At 16 to 24 px the ink marks whose
 # bounding box is under DETAIL x DETAIL master units (about 2 px or less)
-# are left out: they came out as grey specks (the forehead stripes in the
-# face crop). DETAIL_MARKS is how many the master has; a retrace that
+# are left out: they came out as grey specks (three forehead stripes in
+# the face crop, five body spots mostly outside it). DETAIL_MARKS is how many the master has; a retrace that
 # changes it stops the script, so the rule can never drop the eyes (#321).
 INK = "#221E13"
 DETAIL = 50
