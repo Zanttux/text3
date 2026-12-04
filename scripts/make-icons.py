@@ -58,6 +58,9 @@ SMALL = 40
 # scales the next larger one down, e.g. the 48 px bust on a 150 % taskbar
 # (36 px) (#321).
 ICO_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256)
+# MSIX Square44x44Logo target sizes: the same Windows sizes up to 200 %,
+# 60/72/80/96 for 250 to 300 % and 256 (scripts/check-windows-icon.py).
+MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 
 
 def master(name):
@@ -276,7 +279,7 @@ def msix_assets(mascot, document, tmp):
         for scale in (100, 200):
             n = base * scale // 100
             render(app_icon(mascot, n), os.path.join(out, f"{name}.scale-{scale}.png"), tmp)
-    for n in (16, 20, 24, 30, 32, 36, 40, 48, 256):
+    for n in MSIX_TARGET_SIZES:
         plated = os.path.join(out, f"Square44x44Logo.targetsize-{n}.png")
         render(app_icon(mascot, n), plated, tmp)
         for form in ("unplated", "lightunplated"):
