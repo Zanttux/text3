@@ -8,7 +8,8 @@ Visual Studio Code; each when installed. Every editor, Text³ included,
 is driven and measured from outside, the same way, with no in-app probe:
 
   start          a 2000-line file: time to the first window naming the
-                 file; memory after --settle seconds idle
+                 file; memory after --settle seconds idle (default 5;
+                 D45 reads macOS idle footprint with --settle 30)
   open-10mb      a generated 10 MB / 100 MB log file: time to the window,
   open-100mb     and time until the editor has finished: the last moment
                  its processes were busy (over 30 % of one CPU in 0.1 s)
@@ -1108,7 +1109,10 @@ def markdown(result):
     }
     for wl, data in result["workloads"].items():
         kind = WORKLOADS[wl][1]
-        lines += [f"### {titles[wl]}", ""]
+        title = titles[wl]
+        if kind == "start" and "settle_s" in result:
+            title += f", memory {result['settle_s']:g} s after the window"
+        lines += [f"### {title}", ""]
         if kind == "start":
             head = ["Editor", "Window, median / p95"] + [t for _, t in mem_cols]
         elif kind == "open":
@@ -1213,7 +1217,7 @@ def main():
     result = {
         "kind": "editors", "tool": "scripts/bench/editors.py", "format": 1,
         "note": a.note, "commit": a.commit,
-        "date": datetime.date.today().isoformat(),
+        "date": datetime.date.today().isoformat(), "settle_s": a.settle,
         "platform": "windows" if WINDOWS else "macos" if MACOS else "linux",
         "os": platform.platform(), "machine": platform.machine(), "cpus": os.cpu_count(),
         **be.describe(),

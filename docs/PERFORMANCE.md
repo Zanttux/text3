@@ -27,7 +27,7 @@ Machine load average at the end of the run: 6.4. Window time is not the same as 
 
 ## Compared with other editors: macOS (2026-11-30)
 
-Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `7a74a97`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `7a74a97`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file.
 
 ![Open a 100 MB file: ready (median)](performance/editors-macos-open-100mb-ready_ms.svg)
 
@@ -57,7 +57,7 @@ Raw data: `bench/results/2026-11-30-editors-macos.json`.
 
 ## Compared with other editors: Linux (2026-11-30)
 
-Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe, Linux's default since this commit (#290). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory after opening, with the file loaded.
+Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe, Linux's default since this commit (#290). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file.
 
 ![Open a 100 MB file: ready (median)](performance/editors-linux-open-100mb-ready_ms.svg)
 
@@ -93,7 +93,7 @@ Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
 
 ## Compared with other editors: Windows (2026-11-30)
 
-Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP; no OpenGL 2.0 in the VM then (GLOn12 came on 2026-12-02), so Text³ drew with wgpu on Direct3D 12 WARP after its one-time OpenGL fallback. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set after opening, with the file loaded.
+Windows 11 Pro ARM64 in a UTM virtual machine, 4 virtual cores, 8 GB, on an Apple M5; no GPU driver, Direct3D WARP; no OpenGL 2.0 in the VM then (GLOn12 came on 2026-12-02), so Text³ drew with wgpu on Direct3D 12 WARP after its one-time OpenGL fallback. Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set one second after the editor has finished loading the file.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -239,6 +239,17 @@ again as a texture, and Text³'s own heap was about 3 MB on 2026-11-27
 (`malloc_history`). The rest is AppKit, Metal and NSSpellChecker, much
 of which TextEdit pays too (not measured).
 
+macOS, measured since (2026-12-04, #309, Apple M5, release build in
+Text³.app, empty window, footprint 5 s after the first frame, 11 runs):
+53.4 MiB (53.5 with two drawables), 43.3 MiB with one; 33.3 MiB without the
+drawables' IOSurface. Text³'s own data (font atlas, Fluent, wgpu and naga,
+fonts) is about 3 MiB of it; its heap and AppKit share are the size of
+TextEdit's or smaller. TextEdit 1.21 (5 runs, 6.5 s): 28.6–37.1 MiB,
+median 32.0, with no drawable IOSurface and no GPU driver memory in its
+process. The gap is the Metal path: 10.1 MiB per drawable, about 5 MiB
+of GPU driver memory, 1.4 MiB of Metal buffers. The ≤ 30 MiB target is
+restated as TextEdit + 15 MiB at 30 s (D45).
+
 Fix candidates, ranked by expected saving on the target systems:
 
 | # | Candidate | Saving | Risk |
@@ -253,6 +264,86 @@ driver; on a GPU desktop the driver takes their place (on the Windows PC
 the OpenGL driver DLL, not measured), and a CPU renderer (#292) would
 remove them. Windows working set by module:
 `scripts/bench/wsmap.ps1`.
+
+### Start-up GPU memory (macOS, 2026-12-04)
+
+Issue #527. Apple M5, 24 GB, macOS 27.2.1; Text³ main `0a8a591`, release
+build in Text³.app, started with `scripts/measure-startup.py`'s environment
+and a fresh scratch profile, no input, one process at a time. The
+footprint peaks at about 128 MiB in the first second. 74 MiB of that is
+the Apple GPU driver's, not Text³'s, wgpu's, egui-wgpu's, the font
+atlas's or a staging buffer's: the driver keeps one command pool for the
+blit and compute channel and one for the render channel, allocates each
+the first time a command buffer using that channel is committed, and
+frees both about 1 s after the last submission. A 60-line Swift program
+using Metal directly (no wgpu, no window) shows it, reading its own
+`footprint` after each step ("Owned physical footprint (unmapped)
+(graphics)"; the same to 0.1 MiB over 3 or more runs):
+
+| Step | GPU driver memory |
+|---|---|
+| Device and command queue (default, or `maxCommandBufferCount` 2, 64 or 4096 as wgpu-hal uses) | 0.0 MiB |
+| Shader library and render pipeline compiled | 0.0 MiB |
+| Blit encoder made and encoded, not committed | 0.0 MiB |
+| **First commit with a blit encoder** (512 KiB `fillBuffer`) | **+28.5 MiB** |
+| **First commit with a render encoder** (64 × 64 target) | **+38.5 MiB** (and untagged unmapped +1.5–3.0, IOAccelerator +2.3) |
+| Compute encoder instead of blit | +28.5 MiB: the same pool as blit |
+| Blit and render in one command buffer | 67.0 MiB = 28.5 + 38.5 |
+| Idle afterwards | freed 0.75–1.0 s after the last commit |
+| A commit every 0.5 s or 0.9 s for 4 s | held throughout, freed 1 s after the last one |
+| A frame after the pools were freed | both allocated again at once (+67 MiB) |
+
+The pool sizes do not depend on the queue size or the render target
+size, and the memory comes at commit, not when the encoder is made.
+Text³ fits the pattern (Metal System Trace, one launch): its own Metal
+resources peak at 22.5 MiB (about 2.4 MiB of buffers and textures plus two
+10.1 MiB drawables); its first three submissions are blit only (wgpu-core's
+zero-buffer clear from `Queue::new`, then the atlas and buffer uploads);
+every frame has a blit (egui-wgpu's `write_buffer` goes through a staging
+copy) and a render encoder; nothing is submitted after the first 90 ms
+or so. 28.5 + 38.5 + about 3 untagged + about 2 IOAccelerator ≈
+72–74 MiB, the measured start-up peak.
+
+40 plain launches, footprint sampled continuously from spawn to the
+first frame + 6 s, then at + 10, + 20 and + 30 s (load average 1.1–11.9):
+
+| | Median | p95 | Min | Max |
+|---|---|---|---|---|
+| First frame (s after spawn) | 0.14 | 0.18 | 0.12 | 0.46 |
+| Peak footprint (MiB) | 128.3 | 128.7 | 118.0 | 135.0 |
+| Peak GPU driver memory (MiB) | 74.0 | 74.0 | 74.0 | 74.8 |
+| Pools freed at first frame + (s) | 1.11 | 1.30 | 1.06 | 1.35 |
+| Footprint at first frame + 5 s (MiB) | 53.6 | 54.1 | 43.5 | 58.2 |
+| Footprint at first frame + 30 s (MiB) | 50.3 | 50.9 | 40.3 | 51.9 |
+
+Pools still held at 5 s: 0 of 40; at 30 s: 0 of 40; allocated again
+later: 0 of 40. (Two runs in the #309 breakdown held them at 5 s; both
+were in a round with a test library loaded, and any later frame keeps or
+brings back the pools.)
+
+- **Read idle memory at 30 s.** A further 3.0 MiB of untagged driver
+  memory ("Owned physical footprint (unmapped)") was held at 5 s in 40 of
+  40 runs and gone by 30 s in 40 of 40 (it leaves between 10 and 20 s).
+  Since 2026-12-04 macOS idle memory is read 30 s after the first frame
+  (`scripts/measure-startup.py`, which keeps the 5 s reading beside it;
+  D45). Earlier macOS idle figures on this page and in docs/BENCHMARKS.md
+  were read at 5 s and include those 3 MiB.
+- **Typing (inferred, not measured).** Text³ submits blit and render work
+  in every frame, so each burst of input after 1 s or more of idle brings
+  the 67 MiB back for about 1 s: footprint while typing is about idle +
+  70 MiB. In the Swift program the first frame after the pools were freed
+  took 1.0–4.7 ms (median of 6 about 2.1) against 0.48 ms warm (p95
+  0.80); that includes the GPU clocking up.
+- **What Text³ could change.** The render pool comes with any Metal
+  drawing. The blit pool goes only if Text³ never commits a blit or
+  compute encoder: no zero-buffer clear in wgpu-core's `Queue::new`,
+  texture uploads with `replaceRegion` instead of a staging copy, and
+  vertex and index data in mapped shared buffers instead of `write_buffer`.
+  That is a patched wgpu for 28.5 MiB of peak for about 1 s; not done
+  (#527). It would be a separate issue and a G5 decision, only if the
+  peak becomes a goal.
+- **TextEdit** has no GPU driver memory at any point of its launch; its
+  peak footprint is 36.6 MiB (median of 5).
 
 ## Binary size (2026-12-01, 2026-12-03)
 

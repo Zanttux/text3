@@ -23,13 +23,20 @@ Per run it reports launch-to-first-frame (from just before the process is
 spawned to the start of the frame after the first one, i.e. the first
 frame is on screen), the in-process marks, and from `/usr/bin/time -l`
 the peak resident set size and (macOS) peak memory footprint. Separate
-runs without TEXT3_MEASURE_EXIT sample the resident size with `ps` after
-the window has been idle for --settle seconds, and the largest resident
-size sampled every 50 ms until then.
+runs without TEXT3_MEASURE_EXIT read the idle memory --settle seconds
+after the first frame: the resident size with `ps` and, on macOS, the
+physical footprint with `footprint` (Activity Monitor's "Memory"), plus
+the largest resident size sampled every 50 ms until then. --settle is
+30 s on macOS (D45: the GPU driver keeps about 3 MiB until 10–20 s after
+the last frame, #527) and 5 s elsewhere; with a longer settle the 5 s
+reading is kept too (`idle_rss_5s`, `idle_footprint_5s`). For the macOS
+target (D45) measure the bundled executable, --binary
+"target/release/Text³.app/Contents/MacOS/text3": the bare binary decodes
+the Dock icon, about +2.7 MiB.
 
 Usage: scripts/measure-startup.py [--runs 20] [--big-runs 5]
        [--scratch DIR] [--no-build | --binary PATH] [--json results.json]
-       [--baseline PATH] [--user-languages N]
+       [--baseline PATH] [--user-languages N] [--user-themes N]
 macOS and Linux (`/usr/bin/time` output differs; on Linux only the max
 RSS is read). Not for Windows.
 """
@@ -51,6 +58,9 @@ from pathlib import Path
 LOCALE = "en-US"
 # `.language` files in every profile's languages folder (--user-languages).
 USER_LANGUAGES = 0
+# `.theme` files in every profile's themes folder, the first one chosen
+# (--user-themes).
+USER_THEMES = 0
 
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_SCRATCH = Path(
@@ -115,7 +125,22 @@ def fresh_profile(path, editor_font=None):
     settings = "text3-settings 1\ndefault_apps_asked=true\nupdates_asked=true\n"
     if editor_font:
         settings += f"editor_font={editor_font}\n"
+    if USER_THEMES:
+        settings += "color_theme=user:theme00\n"
     (path / "config" / "settings").write_text(settings)
+    if USER_THEMES:
+        # User themes (#501): the chosen one is read before the first
+        # frame, the folder only when Settings › Appearance is shown.
+        themes = path / "config" / "themes"
+        themes.mkdir()
+        keys = (
+            "canvas surface text muted accent border control error warning keyword "
+            "string escape comment number function type tag attribute"
+        ).split()
+        for n in range(USER_THEMES):
+            lines = [f"# Measured theme {n}", f"name = Measured {n}", "dark = true"]
+            lines += [f"{k} = #{(n * 7 + i * 13) % 256:02x}{i * 9:02x}{n % 256:02x}" for i, k in enumerate(keys)]
+            (themes / f"theme{n:02}.theme").write_text("\n".join(lines) + "\n")
     if USER_LANGUAGES:
         # User-defined languages (#467), read in the background at start.
         langs = path / "config" / "languages"
@@ -171,9 +196,37 @@ def rss_of(pid):
     return int(out.stdout.strip()) * 1024 if out.stdout.strip() else None
 
 
+def footprint_of(pid, scratch):
+    """Physical footprint in bytes (macOS `footprint`), None elsewhere."""
+    if sys.platform != "darwin":
+        return None
+    out = scratch / "footprint.json"
+    out.unlink(missing_ok=True)
+    try:
+        subprocess.run(
+            ["footprint", "-j", str(out), "-p", str(pid)],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return None
+    try:
+        procs = json.loads(out.read_text())["processes"]
+        return next(p["footprint"] for p in procs if p["pid"] == pid)
+    except (OSError, ValueError, KeyError, StopIteration):
+        return None
+
+
+# The earlier idle reading kept beside a longer --settle (#527).
+EARLY_IDLE_S = 5.0
+
+
 def idle_rss(binary, args, profile, scratch, settle, timeout):
-    """Resident size (bytes) after the first full frame plus `settle` s
-    idle, and the largest size seen (sampled every 50 ms) until then."""
+    """Resident size and (macOS) footprint in bytes after the first full
+    frame plus `settle` s idle, and the largest resident size seen (sampled
+    every 50 ms) until then. With `settle` over 5 s the readings at 5 s are
+    returned too."""
     measure = scratch / "measure-idle.txt"
     measure.unlink(missing_ok=True)
     env = make_env(profile, measure, exit_after=False)
@@ -190,12 +243,24 @@ def idle_rss(binary, args, profile, scratch, settle, timeout):
                 raise RuntimeError("idle run did not reach the first frame")
             time.sleep(0.02)
         peak = 0
-        end = time.time() + settle
-        while time.time() < end:
+        start = time.time()
+        early = {} if settle > EARLY_IDLE_S else None
+        while time.time() < start + settle:
             peak = max(peak, rss_of(proc.pid) or 0)
+            if early == {} and time.time() - start >= EARLY_IDLE_S:
+                early = {
+                    "idle_rss_5s": rss_of(proc.pid),
+                    "idle_footprint_5s": footprint_of(proc.pid, scratch),
+                }
             time.sleep(0.05)
         rss = rss_of(proc.pid)
-        return {"idle_rss": rss, "idle_peak_rss": max(peak, rss or 0)}
+        out = {
+            "idle_rss": rss,
+            "idle_footprint": footprint_of(proc.pid, scratch),
+            "idle_peak_rss": max(peak, rss or 0),
+            **(early or {}),
+        }
+        return {k: v for k, v in out.items() if v is not None}
     finally:
         proc.send_signal(signal.SIGKILL)
         proc.wait()
@@ -275,7 +340,10 @@ def summarize(name, runs):
         ("peak_rss", mib, "MiB"),
         ("peak_footprint", mib, "MiB"),
         ("idle_rss", mib, "MiB"),
+        ("idle_footprint", mib, "MiB"),
         ("idle_peak_rss", mib, "MiB"),
+        ("idle_rss_5s", mib, "MiB"),
+        ("idle_footprint_5s", mib, "MiB"),
     ]
     out = {"runs": sum(1 for r in runs if "first_frame_ms" in r)}
     for key, scale, unit in keys:
@@ -329,7 +397,13 @@ def main():
     ap.add_argument("--runs", type=int, default=20)
     ap.add_argument("--big-runs", type=int, default=5, help="runs for the 100 MB file")
     ap.add_argument("--idle-runs", type=int, default=3)
-    ap.add_argument("--settle", type=float, default=5.0)
+    ap.add_argument(
+        "--settle",
+        type=float,
+        default=30.0 if sys.platform == "darwin" else 5.0,
+        help="seconds after the first frame before the idle reading "
+        "(default 30 on macOS, D45; 5 elsewhere)",
+    )
     ap.add_argument("--scratch", type=Path, default=DEFAULT_SCRATCH)
     ap.add_argument("--no-build", action="store_true")
     ap.add_argument("--binary", type=Path, help="measure this build (implies --no-build)")
@@ -352,14 +426,21 @@ def main():
         help="put this many .language files in each profile (#467, at most 50 are read)",
     )
     ap.add_argument(
+        "--user-themes",
+        type=int,
+        default=0,
+        help="put this many .theme files in each profile and choose the first (#501)",
+    )
+    ap.add_argument(
         "--locale",
         default="en-US",
         help="interface language for every run (ja-JP loads a CJK font, #185)",
     )
     args = ap.parse_args()
-    global LOCALE, USER_LANGUAGES
+    global LOCALE, USER_LANGUAGES, USER_THEMES
     LOCALE = args.locale
     USER_LANGUAGES = args.user_languages
+    USER_THEMES = args.user_themes
 
     scratch = args.scratch.resolve()
     scratch.mkdir(parents=True, exist_ok=True)
@@ -373,9 +454,15 @@ def main():
     if args.baseline:
         builds = {"baseline": args.baseline.resolve(), **builds}
     small, one_mb, hundred_mb, md, md_1mb = write_datasets(scratch / "data")
-    results = {"machine": machine(), "load_before": os.getloadavg()}
+    results = {
+        "machine": machine(),
+        "load_before": os.getloadavg(),
+        "idle_settle_s": args.settle,
+    }
     print(f"machine: {json.dumps(results['machine'])}")
     print(f"load average: {results['load_before']}")
+    early = f" (and {EARLY_IDLE_S:g} s: *_5s)" if args.settle > EARLY_IDLE_S else ""
+    print(f"idle memory read {args.settle:g} s after the first frame{early}")
     print(f"scratch: {scratch}")
     for k, b in builds.items():
         print(f"{k}: {b}")

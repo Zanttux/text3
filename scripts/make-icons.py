@@ -24,8 +24,8 @@ Outputs:
 
 The app icon sits on a white rounded plate so it stays bold on dark
 desktops, taskbars and panels (#321). Small sizes are hinted, not just
-scaled: 16 and 24 px show the face only, 32 px the head with ear tufts,
-48 px and up the bust (docs/BRAND.md).
+scaled: 16, 20 and 24 px show the face only, 30 to 40 px the head with
+ear tufts, 48 px and up the bust (docs/BRAND.md).
 
 Usage: python3 scripts/make-icons.py
 """
@@ -48,9 +48,19 @@ ARROW = "#9A9A9A"  # neutral; the DMG arrow must read on white
 WORDMARK = (795, 515, 690, 315)
 
 # Regions of the mascot master (reference pixel coordinates), square.
-HEAD = (228, 52, 520, 520)   # ears, tufts, face: 32 px
-FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 and 24 px
+HEAD = (228, 52, 520, 520)   # ears, tufts, face: app icon 30 to 40 px
+FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 to 24 px
 BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
+# Largest app icon drawn as a small icon: plate edge to edge, no bust.
+SMALL = 40
+# Sizes in text3.ico: each size Windows 11 asks for at 100 to 200 % scale
+# (title bar, taskbar, Start, desktop). Without an exact size Windows
+# scales the next larger one down, e.g. the 48 px bust on a 150 % taskbar
+# (36 px) (#321).
+ICO_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256)
+# MSIX Square44x44Logo target sizes: the same Windows sizes up to 200 %,
+# 60/72/80/96 for 250 to 300 % and 256 (scripts/check-windows-icon.py).
+MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 
 
 def master(name):
@@ -86,19 +96,19 @@ def render(svg, out, tmp, width=None):
 def app_icon(mascot, n):
     """App icon of n px (Windows, Linux, web): the mascot on a white rounded
     plate (#D4D4D4 rim) that fills the tile, so it stays bold on dark
-    desktops and panels without recolouring the art (#321). 16 and 24 px
-    show the face, 32 px the head; 48 px and up the bust (head, paw and
-    document top), cut by the plate's lower edge."""
+    desktops and panels without recolouring the art (#321). Up to 24 px
+    show the face, up to SMALL (40) px the head; 48 px and up the bust
+    (head, paw and document top), cut by the plate's lower edge."""
     k = n / 256
-    inset = 0 if n <= 32 else max(1.0, 6 * k)
+    inset = 0 if n <= SMALL else max(1.0, 6 * k)
     s = n - 2 * inset
     rim = 1.0 if n <= 64 else 2 * k
     shape = (f'x="{inset + rim / 2}" y="{inset + rim / 2}" width="{s - rim}" '
-             f'height="{s - rim}" rx="{s * (0.16 if n <= 32 else 0.18)}"')
-    pad = s * (0.05 if n <= 32 else 0.06)
-    view = FACE if n <= 24 else HEAD if n <= 32 else BUST
+             f'height="{s - rim}" rx="{s * (0.16 if n <= SMALL else 0.18)}"')
+    pad = s * (0.05 if n <= SMALL else 0.06)
+    view = FACE if n <= 24 else HEAD if n <= SMALL else BUST
     # The bust is pushed down by one padding so its cut lies under the plate edge.
-    top = inset + pad * (1 if n <= 32 else 2)
+    top = inset + pad * (1 if n <= SMALL else 2)
     art = nested(mascot, inset + pad, top, s - 2 * pad, s - 2 * pad, view)
     return doc(n, n, f'<rect {shape} fill="{WHITE}"/><g clip-path="url(#plate)">{art}</g>'
                f'<rect {shape} fill="none" stroke="{BORDER}" stroke-width="{rim}"/>',
@@ -260,17 +270,20 @@ def msix_assets(mascot, document, tmp):
     """Microsoft Store package logos (packaging/windows/msix/Assets): the
     plated app icon at each scale and target size Windows asks for;
     the small target sizes reuse the hinted crops. `altform-unplated`
-    copies are what the taskbar and Start show without a tile plate."""
+    copies are what the taskbar and Start show without a tile plate, and
+    `altform-lightunplated` the same on the light taskbar (Microsoft lists
+    both; without them Windows may add a system plate)."""
     out = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
     os.makedirs(out, exist_ok=True)
     for name, base in (("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)):
         for scale in (100, 200):
             n = base * scale // 100
             render(app_icon(mascot, n), os.path.join(out, f"{name}.scale-{scale}.png"), tmp)
-    for n in (16, 24, 32, 48, 256):
-        render(app_icon(mascot, n), os.path.join(out, f"Square44x44Logo.targetsize-{n}.png"), tmp)
-        shutil.copy(os.path.join(out, f"Square44x44Logo.targetsize-{n}.png"),
-                    os.path.join(out, f"Square44x44Logo.targetsize-{n}_altform-unplated.png"))
+    for n in MSIX_TARGET_SIZES:
+        plated = os.path.join(out, f"Square44x44Logo.targetsize-{n}.png")
+        render(app_icon(mascot, n), plated, tmp)
+        for form in ("unplated", "lightunplated"):
+            shutil.copy(plated, os.path.join(out, f"Square44x44Logo.targetsize-{n}_altform-{form}.png"))
     for n in (16, 32, 48, 256):
         render(doc(n, n, nested(document, 0, 0, n, n)),
                os.path.join(out, f"DocumentLogo.targetsize-{n}.png"), tmp)
@@ -294,8 +307,15 @@ def main():
         sizes = [16, 24, 32, 48, 64, 128, 256, 512, 1024]
         for n in sizes:
             render(app_icon(mascot, n), os.path.join(ICONS, f"text3-{n}.png"), tmp)
-        write_ico([(n, os.path.join(ICONS, f"text3-{n}.png")) for n in sizes if n <= 256],
-                  os.path.join(ICONS, "text3.ico"))
+        # The in-between Windows sizes go only into the .ico: package.py
+        # installs a fixed list of hicolor sizes from packaging/icons.
+        ico = []
+        for n in ICO_SIZES:
+            png = os.path.join(ICONS if n in sizes else tmp, f"text3-{n}.png")
+            if n not in sizes:
+                render(app_icon(mascot, n), png, tmp)
+            ico.append((n, png))
+        write_ico(ico, os.path.join(ICONS, "text3.ico"))
         def document_icon(n):
             return doc(n, n, nested(document, 0, 0, n, n))
         for n in (16, 32, 48, 64, 128, 256):

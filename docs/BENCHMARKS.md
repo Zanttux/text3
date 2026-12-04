@@ -1,5 +1,15 @@
 # Benchmarks
 
+Idle memory is read at a fixed time after the first frame, and each
+entry says when. On macOS that is 30 s since 2026-12-04 (D45,
+`scripts/measure-startup.py` default, which also keeps the 5 s
+reading); elsewhere 5 s. The Apple GPU driver keeps about 3 MiB until
+10–20 s after the last frame (#527, docs/PERFORMANCE.md "Start-up GPU
+memory"), so macOS idle figures below read at 5 s are about 3 MiB
+higher than a 30 s reading. Older macOS idle and peak figures from the
+bare `target/release/text3` are also about 2.7 MiB high: outside
+Text³.app it decodes its Dock icon (#309).
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
@@ -380,6 +390,82 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Markdown preview: jumps, the end and the first parse (2026-12-04, #387)
+Slice 2 of #387. The first slice laid out only the blocks in view, but a
+scroll target (caret sync, outline jump, Find, `#anchor`), Ctrl/Cmd+End,
+a view at the end and a link reached by Tab still measured every block
+above them in one frame, and a large document's first parse ran on the
+UI thread. Now no frame measures more than the view and the 3 ms
+background budget: targets are placed by the heights known so far and
+kept in place on screen while the blocks above are measured; the end
+measures only the blocks that fill the view; the first parse of a
+document of 64 KiB or more runs on the worker (#435).
+
+Same bench and documents as above, with new cases (preview_bench.rs):
+the slowest frame from opening until the preview is shown, a jump to the
+last heading right after it, resizing a point a frame with the view at
+the end, and a jump after a width change (the heights are then old
+estimates). main = 7aec90b with this bench file; five alternating runs
+main/branch, Apple M5, release, load average 3.3 to 11.7 (other agents'
+work); median of the runs' p50 (p95 in brackets), ms:
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Jump to the last heading right after opening | 5.6 → 3.3 | 197.8 → 3.5 | 392.8 → 3.5 |
+| Jump after a width change | 6.60 (9.79) → 3.28 (3.44) | 94.35 (187.06) → 3.44 (3.69) | 194.58 (376.55) → 3.71 (3.93) |
+| Resize with the view at the end | 6.17 (7.07) → 0.19 (0.31) | 131.95 (145.60) → 1.31 (2.61) | 264.77 (298.89) → 1.24 (2.11) |
+| Slowest frame until the preview is shown | 23.4 → 17.4 | 41.1 → 16.9 | 64.7 → 16.7 |
+| Opening until the preview is shown (wall time) | 41.1 → 41.8 | 68.0 → 70.7 | 84.4 → 86.2 |
+| Resize a third of the way down | 0.16 (0.48) → 0.16 (0.48) | 0.81 (5.79) → 0.91 (6.15) | 1.62 (2.17) → 1.63 (2.17) |
+| Pointer move | 0.10 → 0.10 | 0.10 → 0.13 | 0.10 → 0.10 |
+| Wheel scroll | 0.11 (0.22) → 0.11 (0.22) | 0.12 (0.26) → 0.13 (0.28) | 0.11 (0.29) → 0.13 (0.32) |
+| Typing a character | 0.30 (0.72) → 0.39 (0.65) | 0.65 (1.45) → 0.71 (1.42) | 1.04 (2.25) → 1.07 (2.11) |
+| Keystroke until the preview shows it | 2.24 (2.78) → 2.53 (3.22) | 22.52 (27.93) → 22.05 (30.69) | 45.36 (49.09) → 44.51 (53.13) |
+
+The jump right after opening is one frame, so its row is the median of
+the five runs. The slowest frame until the preview is shown is now the
+frame that first draws it, about 16 ms at any size (egui's first layout
+of the preview's text styles; 18 ms at 64 KiB in #435's table too); the
+parse no longer adds to it. The preview appears as soon as before (the
+wall time row): the parse takes as long, but on the worker, so the frames
+meanwhile stay short.
+
+Earlier rounds of the same comparison at load 2.3 to 3.9 (six runs each,
+a build of this branch with a debugging print since removed) gave the
+same picture: jumps 188–390 → 3.4 ms, resize at the end 127–259 →
+1.5–2.3 ms, slowest frame until shown 45–63 → 16.3–16.4 ms. In those
+rounds pointer and wheel frames of the branch were 0.2 to 0.4 ms against
+main's 0.10 to 0.16 at 1–2 MiB, and at 64 KiB the other way round; in
+other rounds, and in the final ones above, they are equal (0.09 to
+0.13 ms). Likely the CPU's clock: main's heavy jump and resize frames
+just before (190 to 390 ms) leave it at full speed for the pointer
+frames, the branch's light ones do not.
+
+The same goes for the highest "keystroke until the preview shows it" of
+ten (p95 30.7 against 27.9 ms at 1 MiB): it is the first keystroke,
+whose parse on the worker takes about 20 instead of 15.5 ms; with 300 ms
+of busy work on the UI thread just before it (a test patch, not kept) it
+is 16 to 17.7 ms like the others. The bench now also waits for the
+preview to catch up with the typing above before the keystrokes, so the
+first one no longer waits for the worker's last parse (on both builds).
+
+Not measured here: start-up (`scripts/measure-startup.py`): the first
+frame does not run the preview on either build (it waits a frame, #364)
+and Markdown under 64 KiB, as `md-warm`, still parses in place on the UI
+thread. Memory: not measured (no new caches; the layout gained three small
+fields).
+
+What this means for the 64 KiB split-view default (#436): at 1 and
+2 MiB every preview frame measured is now under 4 ms except the first
+one that draws it (about 16 ms at any size, also at 64 KiB), and typing
+frames stay under 2.5 ms (p95) with the parse on the worker (the preview
+shows an edit 22 ms after the keystroke at 1 MiB and 45 ms at 2 MiB).
+Frame times no longer argue for the 64 KiB limit. What still does, and
+should be measured in #436 before raising it: the idle memory of a 1–2 MiB
+document in Split (the parsed model and the layout's heights), and the
+background measuring after opening (3 ms of work a frame until every
+block is measured).
+
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
 out-of-view text nodes without an egui widget each (one container
@@ -445,6 +531,40 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
+After a jump to the end of a large Markdown file, frames were slow
+because of spell check's Markdown pass, not the caret follow, the wrap
+map or the preview (`sample` on a profiling build of
+`preview_bench::jump_profile_loop`: `md_skips` and ropey's line lookups
+filled the profile). It read every line from the document's start to the
+view, once on the first look far down and again after every edit, so
+every keystroke near the end paid for it too. Now the state that matters
+(front matter, an open fence) is kept at every 512th line and read at
+most 2 ms a frame. The 10–12 ms in #518's notes were frame pacing's
+8.3 ms sleep counted in frames without input; every frame of this bench
+carries a pointer move.
+
+Headless `preview_bench::jump_frame_times` (whole window `ui` +
+tessellation, Markdown in Split, 1200 × 800 pt at 2 px/pt, Apple M5,
+release), main 2b2ef2f against the branch, 5 rounds alternating, load
+average 7.7–12.8 (other agents building). Median of the rounds, ms:
+
+| Frame | 1 MiB main → branch | 10 MiB main → branch |
+|---|---|---|
+| Slowest frame after the first Cmd+End, wrapped | 32.3 → 2.5 | 280.3 → 2.4 |
+| The same, unwrapped | 33.6 → 2.5 | 278.1 → 2.2 |
+| Typing at the end, p50 / p95, wrapped | 34.7 / 43.6 → 0.46 / 1.20 | 275.7 / 304.3 → 0.82 / 1.87 |
+| Typing at the end, p50 / p95, unwrapped | 34.3 / 42.3 → 0.36 / 0.86 | 274.5 / 302.6 → 0.56 / 0.74 |
+| Cmd+End frame p50, wrapped / unwrapped | 0.34 / 0.33 → 0.33 / 0.31 | 0.35 / 0.36 → 0.17 / 0.17 |
+| Go to line (middle) frame p50, wrapped / unwrapped | 0.37 / 0.37 → 0.35 / 0.35 | 0.38 / 0.40 → 0.20 / 0.22 |
+| Frames after a jump, p50 / p95, wrapped | 0.22 / 0.41 → 0.19 / 0.48 | 0.23 / 0.37 → 0.13 / 2.09 |
+
+At 10 MiB (840,000 lines) the first look at the end reads the starts of
+the lines above over about 25 frames of 2 ms (the p95 of 2.09 ms);
+underlines in view appear after them. Later jumps and typing read at most
+512 lines above the view. Not measured: other platforms, a document with
+the view at the end when it opens (the same reading, spread the same way).
 
 ## macOS key to screen in the window (2026-12-03/04, #492, D44)
 Where the time between an input and the screen goes after Text³'s own
@@ -616,6 +736,63 @@ OpenGL on a PC's graphics driver, so it says nothing about a PC with a
 GPU (#327). Before 2026-12-02 every Text³ result in this VM was wgpu on
 WARP; to compare with them, run with `TEXT3_RENDERER=wgpu` (workloads.py
 does on Windows unless the variable is set).
+
+## Spell check of very long lines (2026-12-04, #493)
+A spell-checked file (.txt) holding one very long line: before this
+change the spell check copied the whole line and split it into words on
+every frame, ran out of its 4 ms engine time per frame before the last
+word, dropped what it had and asked for another frame, so the window
+drew frames for ever. Now lines longer than `LONG_LINE` (4096 chars) are
+checked in blocks of 1024 chars, only the blocks the drawn parts touch
+(the visible columns, or the wrapped rows in view), with results kept
+per block; shorter lines exactly as before.
+
+`cargo test -p text3-app --release --bin text3 long_spelled_line_frame_times
+pagedown_frame_times -- --ignored --nocapture`, Apple M5, the same bench
+built from main b147e47 and from this branch. Main: 3 rounds alternating
+with the first version of this change (results per drawn part); branch
+(blocks): 3 runs. 10 MB of short lines: 5 rounds alternating. Per-frame
+p50 / p95, median run. Files: one line of different made-up words (none
+in the dictionary, so each is asked of macOS's checker once) and a short
+last line. *Idle after*: frames drawn after opening until the window
+stops asking for another (at most 10 s). Load average 3–21 (other builds
+on the machine).
+
+| Case | main | branch |
+|---|---|---|
+| 10 MB line, unwrapped: pointer move | 232 / 250 ms | 0.036 / 0.043 ms |
+| 10 MB line, unwrapped: Page Down | 464 / 475 ms | 0.073 / 0.149 ms |
+| 10 MB line, unwrapped: idle after | never (still asking after 10 s) | 2–3 frames |
+| 10 MB line, wrapped: pointer move | 238 / 243 ms | 0.138 / 0.158 ms |
+| 10 MB line, wrapped: Page Down | 462 / 482 ms | 8.9 / 9.0 ms (see below) |
+| 10 MB line, wrapped: idle after | never | 24–25 frames, 0.26 s |
+| 100 MB line, unwrapped: pointer move | 2,254 / 3,354 ms | 0.036 / 0.045 ms |
+| 100 MB line, unwrapped: Page Down | 4,508 / 4,552 ms | 0.069 / 0.132 ms |
+| 100 MB line, wrapped: pointer move | 2,236 / 2,322 ms | 0.073 / 0.080 ms |
+| 100 MB line, wrapped: Page Down | 4,525 / 4,658 ms | 0.148 / 0.245 ms |
+| 100 MB line: idle after | never | 2–3 frames |
+
+The extra frame or two before idle is the frame the window asks for
+when the parts drawn differ from those the spelling was checked for (a
+jump such as End then shows its underlines without further input).
+Wrapped, a page of the line is about 600 words the checker has not
+seen; they take the engine time of the next frames (4 ms per pass, two
+passes for a Page Down) until all are checked, as a page of new words
+does in any file, and then the window is idle.
+
+Results kept (`long_line_spell_cache_after_scrolling`: a wrapped 2.7 MB
+line of words no dictionary knows, 4000 rows down one at a time, each
+followed by the frames the window asks for): with results kept per drawn
+part (the first version of this change; scroll animation on) 3,839
+entries holding 3.27 million misspellings, about 51 MiB; per block
+(scroll animation off) 415 blocks, 88,000 misspellings, about 1.4 MiB,
+at most 512 blocks per tab (about the text of the 4096 ordinary lines
+kept).
+
+10 MB of short lines (the Page Down file above), branch against main,
+p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
+move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
+0.750 ms: unchanged.
 
 ## Earlier informal observations
 Single runs, not baselines:
