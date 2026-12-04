@@ -122,7 +122,7 @@ impl Shell {
         let id = self.ws.active().id;
         // The spans shown are used when they belong to this text;
         // otherwise the thread highlights the snapshot itself.
-        let current = !self.request_syntax(id);
+        let current = !self.request_syntax(ctx, id);
         let ed = &self.ws.active().editor;
         let rope = ed.document().rope().clone();
         let selections = ed.selections().iter().map(|s| s.range()).collect();
