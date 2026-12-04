@@ -30,10 +30,16 @@
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
+//! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
+//!   while the main thread starts (#554).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(windows)]
+mod gl_warm;
+#[cfg(windows)]
+pub use gl_warm::warm_opengl;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 mod thread_cpu;
@@ -61,6 +67,10 @@ pub fn program_icon_embedded() -> bool {
 pub fn use_program_icons(_hwnd: isize) -> bool {
     false
 }
+
+/// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
+#[cfg(not(windows))]
+pub fn warm_opengl(_note: fn(&'static str)) {}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]

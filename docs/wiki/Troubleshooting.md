@@ -47,6 +47,12 @@ When Text³ has fallen back to wgpu by itself, it writes a file called
 `renderer` in your settings folder (see [[Settings]]). Delete it to make
 Text³ try OpenGL again; a new version of Text³ also tries OpenGL again.
 
+On Windows, Text³ starts loading the OpenGL driver on a second thread
+while it reads its settings, so the window appears sooner. If Text³
+stops starting with OpenGL after an update, try once with
+`TEXT3_GL_WARM=0` (set like `TEXT3_RENDERER` above), which turns that
+off, and tell us whether it helped.
+
 ## The title bar has the wrong colour (Windows)
 
 On Windows, Text³'s title bar follows the theme: dark for dark themes,
