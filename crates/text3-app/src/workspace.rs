@@ -12,7 +12,7 @@ use text3_io::recovery::{Entry, MAX_TEXT, RecoveryStore};
 use crate::Editor;
 use crate::editor::Restored;
 use crate::panes::Panes;
-use crate::recovery::{KeepError, Recovery};
+use crate::recovery::{KeepError, Recovery, SentWrite};
 use crate::session::{Session, SessionTab};
 
 /// Stable identity of a tab for the lifetime of the process.
@@ -55,6 +55,34 @@ pub struct HotExit {
     pub kept: Vec<(TabId, Revision)>,
     /// Not written; the user must be asked about these.
     pub failed: Vec<(TabId, KeepError)>,
+}
+
+/// Hot exit's writes, sent and not all confirmed yet
+/// ([`Workspace::hot_exit_start`], #604).
+#[derive(Debug)]
+pub struct PendingHotExit {
+    deadline: Instant,
+    waiting: Vec<(TabId, SentWrite)>,
+    out: HotExit,
+}
+
+impl PendingHotExit {
+    fn done(&mut self, id: TabId, result: Result<Revision, KeepError>) {
+        match result {
+            Ok(revision) => self.out.kept.push((id, revision)),
+            Err(e) => self.out.failed.push((id, e)),
+        }
+    }
+
+    /// Whether writes are still out.
+    pub fn is_waiting(&self) -> bool {
+        !self.waiting.is_empty()
+    }
+
+    /// What was kept and what was not; final once nothing is waiting.
+    pub fn result(self) -> HotExit {
+        self.out
+    }
 }
 
 /// Files named at start-up, loaded on a thread of their own while the
@@ -102,6 +130,8 @@ pub struct Workspace {
     restore_notes: Vec<(TabId, Restored)>,
     /// Other instances running at start-up (sharing the recovery folder).
     others: usize,
+    /// Every tab, also one added later, takes no edits (#604).
+    read_only: bool,
 }
 
 const CLOSED_HISTORY: usize = 20;
@@ -119,6 +149,7 @@ impl Workspace {
             next_id: 1,
             restore_notes: Vec::new(),
             others: 0,
+            read_only: false,
         };
         ws.push(Editor::new(), None);
         ws
@@ -193,7 +224,8 @@ impl Workspace {
         self.store.is_some()
     }
 
-    fn push(&mut self, editor: Editor, recovery_id: Option<String>) -> usize {
+    fn push(&mut self, mut editor: Editor, recovery_id: Option<String>) -> usize {
+        editor.set_read_only(self.read_only);
         let recovery = self.store.clone().map(|s| Recovery::start(s, recovery_id));
         let id = self.next_id;
         self.next_id += 1;
@@ -304,7 +336,8 @@ impl Workspace {
         path: &Path,
         encoding: text3_io::TextEncoding,
     ) -> Result<usize, LoadError> {
-        let ed = Editor::open_as(path, encoding)?;
+        let mut ed = Editor::open_as(path, encoding)?;
+        ed.set_read_only(self.read_only);
         match self.find(path) {
             Some(i) => {
                 self.tabs[i].editor = ed;
@@ -486,9 +519,28 @@ impl Workspace {
     /// after, so the tabs are written side by side and one that does not
     /// answer cannot use up the others' time (#603).
     pub fn hot_exit_by(&mut self, max_len: usize, deadline: Instant) -> HotExit {
-        let mut out = HotExit::default();
-        let mut sent = Vec::new();
-        for (i, tab) in self.tabs.iter_mut().enumerate() {
+        let mut pending = self.hot_exit_start(max_len, deadline);
+        for (id, write) in std::mem::take(&mut pending.waiting) {
+            let revision = write.revision();
+            let result = match self.tab_by_id_mut(id).and_then(|t| t.recovery.as_mut()) {
+                Some(r) => r.confirm(write, deadline),
+                None => continue, // closed meanwhile: nothing to keep
+            };
+            pending.done(id, result.map(|()| revision));
+        }
+        pending.out
+    }
+
+    /// Start hot exit without waiting (#604): every tab with unsaved
+    /// changes is sent to its writer; [`Self::hot_exit_poll`] collects
+    /// the results until `deadline`.
+    pub fn hot_exit_start(&mut self, max_len: usize, deadline: Instant) -> PendingHotExit {
+        let mut pending = PendingHotExit {
+            deadline,
+            waiting: Vec::new(),
+            out: HotExit::default(),
+        };
+        for tab in &mut self.tabs {
             if !tab.editor.document().is_dirty() {
                 continue;
             }
@@ -497,22 +549,58 @@ impl Workspace {
                 None => Err(KeepError::Failed("recovery is off".into())),
             };
             match result {
-                Ok(write) => sent.push((i, write)),
-                Err(e) => out.failed.push((tab.id, e)),
+                Ok(Some(write)) => pending.waiting.push((tab.id, write)),
+                Ok(None) => pending
+                    .out
+                    .kept
+                    .push((tab.id, tab.editor.document().revision())),
+                Err(e) => pending.out.failed.push((tab.id, e)),
             }
         }
-        for (i, write) in sent {
-            let tab = &mut self.tabs[i];
-            let result = match (write, &mut tab.recovery) {
-                (Some(write), Some(r)) => r.confirm(write, deadline),
-                _ => Ok(()), // already on disk at this revision
+        pending
+    }
+
+    /// Collect the hot-exit writes that have finished, without waiting;
+    /// those still out at the deadline count as failed. Whether every
+    /// write is accounted for ([`PendingHotExit::result`] is final then).
+    pub fn hot_exit_poll(&mut self, pending: &mut PendingHotExit, now: Instant) -> bool {
+        let late = now >= pending.deadline;
+        for (id, write) in std::mem::take(&mut pending.waiting) {
+            let Some(r) = self.tab_by_id_mut(id).and_then(|t| t.recovery.as_mut()) else {
+                continue; // closed meanwhile: nothing to keep
             };
-            match result {
-                Ok(()) => out.kept.push((tab.id, tab.editor.document().revision())),
-                Err(e) => out.failed.push((tab.id, e)),
+            match r.poll(&write) {
+                Some(result) => pending.done(id, result.map(|()| write.revision())),
+                None if late => pending.done(id, Err(KeepError::Failed("timed out".into()))),
+                None => pending.waiting.push((id, write)),
             }
         }
-        out
+        pending.waiting.is_empty()
+    }
+
+    fn tab_by_id_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Tests: hold every tab's recovery writer until the returned senders
+    /// send or are dropped (a disk that does not answer). Not in release
+    /// builds.
+    #[cfg(any(test, debug_assertions))]
+    #[doc(hidden)]
+    pub fn stall_recovery(&self) -> Vec<std::sync::mpsc::Sender<()>> {
+        self.tabs
+            .iter()
+            .filter_map(|t| t.recovery.as_ref().map(Recovery::stall))
+            .collect()
+    }
+
+    /// Make every tab read-only, or editable again (#604: while a quit
+    /// waits for the texts it keeps). Tabs added meanwhile follow.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+        for tab in &mut self.tabs {
+            tab.editor.set_read_only(read_only);
+        }
     }
 
     /// How many other instances were running when this one started (each
@@ -1066,10 +1154,7 @@ mod tests {
     }
 
     fn stall_all(ws: &Workspace) -> Vec<std::sync::mpsc::Sender<()>> {
-        ws.tabs
-            .iter()
-            .map(|t| t.recovery.as_ref().unwrap().stall())
-            .collect()
+        ws.stall_recovery()
     }
 
     /// Writers that do not answer (a stuck disk) keep hot exit and the
