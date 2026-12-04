@@ -1,8 +1,9 @@
 # ADR 0005: Printing through each system's own print API
 
 - Date: 2026-12-04
-- Status: Accepted (owner decisions 2026-12-04 on #468, recorded by
-  Claude as D46). The per-platform plan below is Claude's, from a macOS
+- Status: the four owner decisions below are Confirmed (owner,
+  2026-12-04, #468); the per-platform routes and slices are Accepted (PM,
+  this ADR). Both are recorded as D46. The macOS route was proven in a
   spike; the Windows and Linux routes are not yet run and are marked as
   such.
 - Issue: #468 (G1 design:
@@ -27,15 +28,22 @@ window with egui; nothing in egui or winit prints. The spike compared:
 1. Printing uses each operating system's own print API and print dialog
    (B). Not "render a PDF and hand it over".
 2. **Export as PDF…** is a separate command and its own slice.
-3. **Cmd/Ctrl+P prints.** Go to Anything moves; the designer proposes
-   its new key (G1 on #468).
+3. **Mod+P prints** and Go to Anything moves to **Mod+T** (Cmd on
+   macOS, Ctrl elsewhere; the key from the G1 addendum on #468). PM
+   decision: the keys move per platform only when Print exists there.
+   Slice 1 is macOS only (Cmd+P prints, Cmd+T is Go to Anything); Windows
+   and Linux keep Ctrl+P for Go to Anything until their print slice
+   lands. The one-time "Go to Anything moved" notice and the Notepad++
+   import mapping of IDM_FILE_PRINT (41010) apply only where Print
+   exists.
 4. Markdown prints its **source** in the first version.
 
 ## Decision
 ### Shared, UI-independent layout
-- `text3_core::print` (pure, tested): `paginate` splits lines (tabs
-  expanded) into printed rows with `text3_core::wrap::wrap_line`, the
-  same word-boundary wrapping as the editor, then into pages; only the
+- `text3_core::print` (pure, tested): `paginate` splits lines into
+  printed rows by the same word-boundary rule as the editor's Word Wrap
+  (`text3_core::wrap`), with tabs at tab stops, then into pages, keeping
+  only where each page starts; only the
   first row of a line carries its number; `cells` splits a row into
   runs of one-column characters and single wide characters, each placed
   at its column (a fallback font does not keep the editor font's
@@ -45,10 +53,11 @@ window with egui; nothing in egui or winit prints. The spike compared:
   colors off), line numbers, header (file name, date) and footer
   (`print-page-of`).
 - `text3_platform::print` (audited shims, ADR 0003) is the only place
-  that touches a print API. Its safe API: `print(title, source, font,
-  destination)`. The backend measures the font (advance of "0", line
-  height) and the paper the user chose, turns them into columns and rows,
-  calls `source.layout(cols, rows)`, and draws `source.rows(page)` as
+  that touches a print API. Its safe API: `print(job, destination,
+  done)`. The backend measures the font (advance of "0", line height)
+  and the paper the user chose, turns them into columns and rows, calls
+  `source.layout(cols, rows, options, selection_only)`, and draws
+  `source.rows(page)` as
   the system asks for each page. When the user picks another paper size
   the system asks again and the layout is redone: pages always fit the
   chosen paper.
@@ -63,11 +72,22 @@ window with egui; nothing in egui or winit prints. The spike compared:
   footer) go in the print panel's accessory view: an `NSViewController`
   that adopts `NSPrintPanelAccessorizing` (`addAccessoryController:`,
   macOS 10.5+), whose summary items appear in the panel and whose key
-  paths refresh the panel's preview. Selection uses the panel's own
-  `NSPrintPanelShowsPrintSelection`.
+  paths refresh the panel's preview. The panel observes those key paths
+  with KVO, so they must be KVO-compliant properties: the controller
+  uses its inherited `representedObject` and sets it on every toggle.
+  Selection uses the panel's own `NSPrintPanelShowsPrintSelection`.
 - The panel runs as a sheet on the editor window
   (`runOperationModalForWindow:delegate:didRunSelector:contextInfo:`)
-  so the window keeps drawing; the spike used `runOperation`.
+  so the window keeps drawing; the spike used `runOperation`. While a
+  sheet is open a second Print is refused, and the job works on its own
+  snapshot, so closing or editing the tab cannot change what prints.
+- Threads: the operation runs with `setCanSpawnSeparateThread:YES`, so
+  spooling a long document does not block the editor; the page source is
+  `Send` and draws only from its own snapshot (rope clone, spans,
+  options), never from main-thread state. If AppKit's view drawing off
+  the main thread proves unreliable, the fallback is the main thread with
+  AppKit's progress panel and a page-count threshold above which Text³
+  warns first.
 - Mac App Store build: add `com.apple.security.print` to
   `packaging/macos/store.entitlements` (sandboxed apps cannot print
   without it).
@@ -79,7 +99,9 @@ window with egui; nothing in egui or winit prints. The spike compared:
   editor's HWND (`IPrintManagerInterop::ShowPrintUIForWindowAsync`),
   the dialog Windows Notepad uses. The three options are custom toggle
   options (`PrintTaskOptionDetails::CreateToggleOption`), shown inside
-  the dialog with a live preview. Classic `PrintDlgEx` could hold them
+  the dialog with a live preview. The document source is the WinRT
+  `IPrintDocumentSource` that `PrintTask` takes, implemented together
+  with the Win32 `IPrintDocumentPageSource`. Classic `PrintDlgEx` could hold them
   only in a custom dialog template (lower part of its General page,
   `PD_ENABLEPRINTTEMPLATE`) or an extra property sheet tab
   (`lphPropertyPages`), in the old dialog style without preview; G1 chose
@@ -92,6 +114,12 @@ window with egui; nothing in egui or winit prints. The spike compared:
   is called again when the user changes paper or orientation.
 - Present on every Windows 10/11 edition, x64 and ARM64 alike (Direct2D,
   DirectWrite, the print spooler and PrintManager are OS components).
+- **Selection goes back to G1 in slice 2:** PrintManager has no
+  "Selection" choice. The options are a custom "All / Selection" list
+  option, no selection printing on Windows, or the classic dialog.
+- Threads: `Paginate` and `MakePage` run on the print system's worker
+  threads, with a multithreaded Direct2D factory and a `Send + Sync`
+  page source.
 - Bindings: `windows` 0.62, already a dependency of text3-platform;
   more features (Graphics_Printing, Graphics_Printing_OptionDetails,
   Win32_System_WinRT_Printing, Win32_Graphics_Direct2D,
@@ -99,8 +127,10 @@ window with egui; nothing in egui or winit prints. The spike compared:
   Win32_Graphics_Dxgi, Win32_Storage_Xps_Printing). Its macro crates
   `windows-implement` and `windows-interface` are already locked.
 - **Not run yet.** The risk is that the modern dialog's toggle options
-  or activation fail for an unpackaged desktop app on some Windows 10
-  build; slice 2 first proves it on the Windows 11 ARM VM. Fallback if it
+  or activation fail for an unpackaged desktop app; slice 2 first proves
+  it on the Windows 11 ARM VM, both as the unpackaged exe (Inno Setup,
+  portable zip) and as the MSIX. Windows 10 stays untested (no Windows 10
+  machine or VM) and is reported as such. Fallback if it
   fails: classic `PrintDlgEx` + GDI (`StartDoc`/`ExtTextOutW`), whose
   code is in the spike branch and passes clippy for Windows; the
   options would then be a property sheet tab, which goes back to G1
@@ -108,8 +138,7 @@ window with egui; nothing in egui or winit prints. The spike compared:
 
 ### Linux: GtkPrintOperation, loaded only when printing
 - `GtkPrintOperation` is the platform's print API and dialog (GNOME and
-  most other desktops; it also goes through the XDG portal inside
-  Flatpak). The three options are its custom tab (`create-custom-widget`,
+  most other desktops). The three options are its custom tab (`create-custom-widget`,
   titled `app-name`); selection uses `support-selection`/`has-selection`.
   Pages are drawn with Pango on the operation's Cairo context, which
   gives fontconfig fallback for CJK.
@@ -129,13 +158,26 @@ window with egui; nothing in egui or winit prints. The spike compared:
   shows the desktop's dialog without GTK, but it takes a finished
   document (PDF or PostScript), so it is option A again, and it cannot
   host the three options.
-- Without GTK 3 or 4: Print… explains that printing needs GTK. Any
-  other fallback (the portal with a PDF from the Export as PDF code)
-  goes back to G1 first.
-- **Not run yet.** Risks for slice 4: GTK's nested main loop next to
-  winit's (the print operation runs on the thread that called
-  `gtk_init`; the spike did not test whether that can be a thread other
-  than winit's), and the dialog not being transient for the Text³ window.
+- Without GTK 3 or 4: Print… explains that printing needs GTK. A
+  fallback through the XDG Print portal with a PDF that Text³ writes
+  would reverse owner decision 1, so it needs an owner decision, not
+  only G1.
+- **Not run yet.** Risks for slice 4:
+  - GTK and GLib stay loaded after the first print (a library cannot be
+    unloaded safely once GLib has started its threads). Measure idle
+    memory after one print with GTK 4 and with GTK 3, and consider GTK 3
+    first: it draws with Cairo and does not bring up GL or Vulkan.
+  - Call `gtk_disable_setlocale()` before `gtk_init`, so GTK does not
+    change the process locale.
+  - GTK installs X11 error handlers; they must not replace winit's
+    handling.
+  - `GTK_MODULES` and app-menu modules (for example appmenu-gtk-module)
+    load into Text³'s process; clear them before `gtk_init`.
+  - A dedicated GTK thread for the rest of the process's life, which runs
+    the GLib main loop (Wayland compositors ping the dialog's surface and
+    mark it unresponsive otherwise); GTK is only ever called there.
+  - The dialog is not transient for the Text³ window (winit does not
+    hand out an exportable surface handle).
 
 ### Export as PDF (separate slice)
 Each platform already writes PDF through the print path above, so the
@@ -150,7 +192,13 @@ first choice adds no crate:
   `IFileDialogCustomize`. Risk: that printer is an optional Windows
   feature and can be removed.
 - Linux: `GtkPrintOperation` with `GTK_PRINT_OPERATION_ACTION_EXPORT`
-  and `export-filename` (Cairo's PDF surface), same drawing code.
+  and `export-filename` (Cairo's PDF surface), same drawing code; the
+  save dialog's options as GtkFileChooser (or portal FileChooser)
+  choices.
+- Unverified: whether the PDFs from Microsoft Print to PDF and from GTK's
+  export carry the file name as Title metadata and text that extracts
+  correctly (G1 asks for both). If not, a small post-pass on the PDF or
+  the Rust writer below is needed.
 - Where a platform has no such path (Windows without Microsoft Print to
   PDF, Linux without GTK), the alternative is a PDF writer in Rust:
   `krilla` 0.8.2 (MIT OR Apache-2.0; pulls pdf-writer, subsetter,
@@ -166,8 +214,8 @@ first choice adds no crate:
   class registered (objc2 registers `Text3PrintView` at its first use),
   no library loaded (GTK by `libloading` at print time), no D3D/D2D
   device until the Windows dialog opens.
-- macOS spike, release build (D39 profile) against main at the same
-  commit (f441320): binary 40,741,952 → 40,775,456 bytes (**+33.5 KB,
+- macOS spike, release build (D39 profile) against its merge base
+  b49ff73 on main: binary 40,741,952 → 40,775,456 bytes (**+33.5 KB,
   +0.08 %**; `__text` +24 KB). This is the macOS backend, the layout and
   the source; the accessory view will add a little. Printing the 653-line
   file took 0.07 s for the whole process when warm (0.78 s on the first
@@ -176,14 +224,23 @@ first choice adds no crate:
 
 ### Big documents
 Layout is linear in the text. `paginate` on 100 MB of log lines at 80
-columns: 1.87 M rows, 31,153 pages in 0.12 s (release, Apple M5). The
-spike keeps every row (32 bytes each, about 60 MB for 100 MB); slice 1
-stores only each page's first row and wraps a page's lines again when it
-is drawn. The snapshot (a rope clone) and the syntax spans are prepared
+columns: 1.87 M rows, 31,153 pages in 0.12 s (release, Apple M5; the
+spike laid out `&str` lines). The spike keeps every row (32 bytes each,
+about 60 MB for 100 MB); slice 1 stores only each page's first row and
+wraps a page's lines again when it is drawn. The snapshot (a rope clone) and the syntax spans are prepared
 off the UI thread before the dialog opens ("Preparing … for printing…"
 after 300 ms, G1); each page's rows are produced only when the system
-draws that page. Syntax colours follow the highlighting limit (8 MB,
-D42): larger files print black.
+draws that page. Syntax colours follow the highlighting limit
+(`MAX_BYTES`, 8 MB, in `crates/text3-app/src/syntax.rs`): larger files
+print black.
+
+### Privacy and security (G6)
+Printing sends nothing over the network itself. The system print dialogs
+may discover network printers (Bonjour/IPP on macOS, the Windows print
+spooler, CUPS/Avahi on Linux) and send the job to the printer the user
+picks; that is the operating system's doing and only when the user
+prints. Slice 1 adds a line saying so to the privacy notes
+(docs/PRIVACY.md or the README privacy section).
 
 ## Evidence (spike, branch `spike/468-print-native`, not merged)
 - `TEXT3_SPIKE_PRINT='<file>|<out.pdf>[|letter]' text3` prints a file
@@ -207,20 +264,24 @@ D42): larger files print black.
 
 ## Slices
 1. **macOS printing.** `text3_core::print` and `text3_app::print`;
-   File › Print… with Cmd+P (Go to Anything to the designer's key, keymap
-   tests, Notepad++ preset and import mapping); `Text3PrintView`; print
+   File › Print… with Cmd+P (Go to Anything to Cmd+T, keymap tests,
+   Notepad++ import mapping, the one-time notice); `Text3PrintView` on
+   its own thread; print
    panel accessory with the three options (kept in settings); selection;
    sheet; Light colours with the 4.5:1 test; MAS print entitlement; all
    26 locales; a macOS test that prints a document to a PDF file with no
    panels and checks its pages. Windows and Linux: the menu item is
    hidden until their slice lands.
 2. **Windows printing.** Modern print dialog + Direct2D/DirectWrite with
-   the three toggle options, proven first on the Windows 11 ARM VM (and
-   x64 in CI build); fallback decision if it fails.
+   the three toggle options, proven first on the Windows 11 ARM VM as
+   the unpackaged exe and as the MSIX (and x64 in the CI build); Ctrl+P
+   moves to Print there; selection back to G1; fallback decision if the
+   dialog fails.
 3. **Export as PDF…** on macOS and Windows through the print paths above;
    save dialogs with the options; PDF text and font checks in tests.
 4. **Linux printing and export** with GtkPrintOperation loaded at print
-   time; the no-GTK case back to G1.
+   time on its own GTK thread; Ctrl+P moves to Print there; the no-GTK
+   case is an owner decision.
 
 ## Consequences
 - Each platform prints with its own dialog, preview, printers, paper
