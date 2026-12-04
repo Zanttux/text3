@@ -100,6 +100,10 @@ pub struct Layout {
     /// The block the next pass keeps in place (instead of the first in
     /// view): a link's, just scrolled to where it was drawn out of view.
     pin: Option<usize>,
+    /// The view's height when it showed the end last frame: a window made
+    /// shorter (egui keeps the offset, so the view now ends above the
+    /// content's end) still shows the end (#523).
+    end_height: Option<f32>,
     /// A link focused by Tab out of view, until it is scrolled into view
     /// at its exact place.
     reveal: Option<egui::Id>,
@@ -737,8 +741,15 @@ pub fn show(
     };
     // The view shows the end of what was drawn last frame (not on the
     // first frame, when nothing was); also when the text changed, so the
-    // end stays in view while typing there.
-    let at_end = total_before > 0.0 && viewport.min.y > 0.0 && viewport.max.y >= total_before - 1.0;
+    // end stays in view while typing there. A view at the end whose
+    // height changed stays there (below).
+    let resized = layout
+        .end_height
+        .take()
+        .is_some_and(|h| h != viewport.height());
+    let at_end = total_before > 0.0
+        && viewport.min.y > 0.0
+        && (resized || viewport.max.y >= total_before - 1.0);
 
     // A link reached by Tab out of view is scrolled to where it is drawn
     // out of view (below).
@@ -765,6 +776,15 @@ pub fn show(
         }
         layout.retop(blocks, st.size, stride);
     }
+    // Where the end is drawn: where it was, or after a new height at the
+    // bottom of the view (at the top's distance when it all fits), so a
+    // shorter window does not cut it off and a taller one does not show
+    // empty room below it.
+    let end_at = if resized {
+        viewport.max.y.min(viewport.min.y + layout.tops[n])
+    } else {
+        total_before
+    };
     // The blocks between the top of the view and the kept block are
     // measured, so they are drawn upwards from it exactly.
     if free && let Some((a, top)) = kept {
@@ -780,7 +800,7 @@ pub fn show(
     // where it was.
     let mut shift = match kept {
         Some((a, top)) if free => layout.tops[a] - top,
-        _ if end => layout.tops[n] - total_before,
+        _ if end => layout.tops[n] - end_at,
         _ => 0.0,
     };
 
@@ -986,7 +1006,7 @@ pub fn show(
         // Keep the first block drawn where it is if heights above it
         // changed this frame; at the end, stay at the end.
         let moved = if end {
-            layout.tops[n] - total_before
+            layout.tops[n] - end_at
         } else {
             layout.tops[still] - still_top
         };
@@ -1003,6 +1023,7 @@ pub fn show(
             ui.ctx().request_repaint();
         }
     }
+    layout.end_height = end.then(|| viewport.height());
     // The content's height, as laying out every block would make it.
     ui.expand_to_include_rect(egui::Rect::from_min_size(
         origin,
