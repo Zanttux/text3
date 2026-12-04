@@ -1044,10 +1044,24 @@ of 8 runs' edit medians, ms, base → branch): Markdown 512 KiB 15.35 →
 14.43, Markdown 2 MiB 70.37 → 68.50, Rust 1 MiB 11.65 → 11.54, JSON
 3.04 → 3.04, HTML 2.59 → 2.44, PHP 5.78 → 5.77. An edit inside a
 paragraph parses that paragraph's inline layer from scratch (microseconds)
-instead of updating its tree. The first analysis, on the worker thread,
-is 3 to 6 % slower (512 KiB 269.9 → 285.9 ms, 2 MiB 975 → 1008 ms):
-freeing the dropped trees. The release stress test
-(`stress_incremental_equals_fresh`) gives the same counts on both.
+instead of updating its tree. A from-scratch analysis is 3 to 6 % slower
+(512 KiB 269.9 → 285.9 ms, 2 MiB 975 → 1008 ms): freeing the dropped
+trees. That is the first analysis of a file and the check after each
+typing pause (settle, #577), both on the syntax worker; the Markdown
+preview's highlighter for fenced code blocks (preview.rs) runs on the UI
+thread and builds and drops such layers too, microseconds per block
+(#573 moves it off).
+
+Large edits: an edit whose region was at least half of the document used
+to highlight the whole document again, which now parsed every tree-less
+layer outside the edit too. Such an edit now highlights only its region
+(`bench_paste_half_markdown`: a 1100 KiB paste into 1000 KiB of
+Markdown, median of 7, three alternating runs): base 662.7–671.6 ms,
+this change before 849.3–868.9 ms (+29 %), after 579.7–592.0 ms
+(−12 %). The release stress test (`stress_incremental_equals_fresh`)
+checks the same number of updates as on the base (Markdown 3280,
+7 trees unlike a fresh parse on both); more of them are now partial,
+each still equal to a full highlight.
 
 ## Earlier informal observations
 Single runs, not baselines:

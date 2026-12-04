@@ -192,8 +192,8 @@ impl SyntaxWorker {
             return None;
         }
         self.seq += 1;
-        if self.fresh.load(Ordering::Relaxed) != tab.wrapping_add(1) {
-            self.cancel.store(1, Ordering::Relaxed);
+        if self.fresh.load(Ordering::Acquire) != tab.wrapping_add(1) {
+            self.cancel.store(1, Ordering::Release);
         }
         let _ = self.tx.send(Msg::Highlight(Request {
             tab,
@@ -211,8 +211,8 @@ impl SyntaxWorker {
         // The message first: the interrupted request goes back to the
         // queue, and the worker finds the message before taking it again.
         let _ = self.tx.send(Msg::Forget(tab));
-        if self.fresh.load(Ordering::Relaxed) == tab.wrapping_add(1) {
-            self.cancel.store(1, Ordering::Relaxed);
+        if self.fresh.load(Ordering::Acquire) == tab.wrapping_add(1) {
+            self.cancel.store(1, Ordering::Release);
         }
     }
 
@@ -305,7 +305,7 @@ fn run(w: Worker) {
             match jobs.recv_timeout(SETTLE_AFTER) {
                 Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
-                    cancel.store(0, Ordering::Relaxed);
+                    cancel.store(0, Ordering::Release);
                     if !settle(
                         &mut highlighter,
                         &mut kept,
@@ -343,11 +343,11 @@ fn run(w: Worker) {
         } else {
             0
         };
-        fresh.store(scratch, Ordering::Relaxed);
-        cancel.store(0, Ordering::Relaxed);
+        fresh.store(scratch, Ordering::Release);
+        cancel.store(0, Ordering::Release);
         let analysed =
             highlighter.analyze(req.lang.clone(), req.rope.to_string(), prev, Some(&cancel));
-        fresh.store(0, Ordering::Relaxed);
+        fresh.store(0, Ordering::Release);
         match analysed {
             Ok(syntax) => {
                 // Tree-sitter counts lines by `\n` only; skip syntax folds
@@ -805,17 +805,19 @@ mod tests {
         let edited = format!("x{text}");
         w.submit(1, Revision(1), Lang::Markdown, edited.as_str().into());
         let t = Instant::now();
-        while w.fresh.load(Ordering::Relaxed) != 2 {
+        while w.fresh.load(Ordering::Acquire) != 2 {
             assert!(t.elapsed() < Duration::from_secs(10), "analysis started");
             thread::sleep(Duration::from_micros(100));
         }
         w.forget(1);
         // Once the worker is done with it, nothing came for the closed tab.
-        while w.fresh.load(Ordering::Relaxed) != 0 {
+        while w.fresh.load(Ordering::Acquire) != 0 {
             assert!(t.elapsed() < Duration::from_secs(60), "analysis ended");
             thread::sleep(Duration::from_micros(100));
         }
         thread::sleep(Duration::from_millis(100));
+        // Not taken up again after the interruption.
+        assert_eq!(w.fresh.load(Ordering::Acquire), 0, "analysed again");
         let got = w.poll();
         assert!(
             got.iter().all(|h| h.tab != 1),

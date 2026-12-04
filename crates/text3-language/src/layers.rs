@@ -603,7 +603,7 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
 }
 
 fn cancelled(cancel: Option<&AtomicUsize>) -> bool {
-    cancel.is_some_and(|c| c.load(Ordering::Relaxed) != 0)
+    cancel.is_some_and(|c| c.load(Ordering::Acquire) != 0)
 }
 
 /// The ancestor `depth` levels above `node`, or the root when unknown.
@@ -842,6 +842,7 @@ impl Ctx<'_> {
             return Ok(());
         };
         // Called right after the layer is parsed; it has a tree.
+        debug_assert!(layer.tree.is_some(), "refresh of a layer without a tree");
         let Some(tree) = layer.tree.clone() else {
             return Ok(());
         };
@@ -1078,6 +1079,8 @@ fn candidates(
     cancel: Option<&AtomicUsize>,
 ) -> Result<Vec<Candidate>, HighlightError> {
     let config = &layer.config;
+    // `restore_trees_in` gave every layer reaching the region its tree.
+    debug_assert!(layer.tree.is_some(), "candidates of a layer without a tree");
     let Some(tree) = &layer.tree else {
         return Ok(Vec::new());
     };
@@ -1425,6 +1428,23 @@ impl Layer {
                 .combined
                 .iter()
                 .any(|c| c.layer.as_ref().is_some_and(|l| l.has_error(source)))
+    }
+
+    /// Each injected layer's grammar and whether it has a tree, outer
+    /// layers first.
+    pub(crate) fn injected_trees(&self) -> Vec<(Grammar, bool)> {
+        let mut out = Vec::new();
+        for c in &self.combined {
+            if let Some(l) = &c.layer {
+                out.push((l.grammar, l.tree.is_some()));
+                out.extend(l.injected_trees());
+            }
+        }
+        for i in &self.injections {
+            out.push((i.layer.grammar, i.layer.tree.is_some()));
+            out.extend(i.layer.injected_trees());
+        }
+        out
     }
 
     /// The number of layers and of those without a tree.
