@@ -16,6 +16,8 @@ import package  # noqa: E402
 
 # Logs each call as one line; `convert` and `attach` fail FAKE_FAILS times
 # ("Resource temporarily unavailable") and convert leaves a partial file.
+# `info -plist` call n lists FAKE_IMAGE at /dev/disk<FAKE_DISKS[n]> (the
+# last entry repeats; empty means not attached) and notes it in .listed.
 FAKE_HDIUTIL = r'''
 import os, plistlib, sys
 args = sys.argv[1:]
@@ -26,13 +28,21 @@ def note(line):
 out = args[args.index("-o") + 1] if "-o" in args else None
 note(" ".join(args) + (" out-exists=%d" % os.path.exists(out) if out else ""))
 if args == ["info", "-plist"]:
-    sys.stdout.buffer.write(plistlib.dumps({"images": [
-        {"image-path": os.environ["FAKE_IMAGE"], "system-entities": [
-            {"dev-entry": "/dev/disk9"}, {"dev-entry": "/dev/disk9s1"},
-            {"dev-entry": "/dev/disk10"}, {"dev-entry": "/dev/disk10s1"}]},
-        {"image-path": "/elsewhere/other.dmg", "system-entities": [
-            {"dev-entry": "/dev/disk8"}]},
-    ]}))
+    seq = os.environ.get("FAKE_DISKS", "9").split(",")
+    state = log + ".plist"
+    n = int(open(state).read()) if os.path.exists(state) else 0
+    open(state, "w").write(str(n + 1))
+    disk = seq[min(n, len(seq) - 1)]
+    with open(log + ".listed", "a") as f:
+        f.write(("/dev/disk" + disk if disk else "-") + "\n")
+    images = [{"image-path": "/elsewhere/other.dmg", "system-entities": [
+        {"dev-entry": "/dev/disk8"}]}]
+    if disk:
+        d = int(disk)
+        images.insert(0, {"image-path": os.environ["FAKE_IMAGE"], "system-entities": [
+            {"dev-entry": "/dev/disk%d" % d}, {"dev-entry": "/dev/disk%ds1" % d},
+            {"dev-entry": "/dev/disk%d" % (d + 1)}, {"dev-entry": "/dev/disk%ds1" % (d + 1)}]})
+    sys.stdout.buffer.write(plistlib.dumps({"images": images}))
     sys.exit(0)
 if args == ["info"]:
     print("fake hdiutil info")
@@ -86,7 +96,7 @@ class HdiutilRetryTest(unittest.TestCase):
         self.sleeps = []
         patches = [
             mock.patch.dict(os.environ, self.env),
-            mock.patch.object(package.time, "sleep", self.sleeps.append),
+            mock.patch.object(package, "pause", self.sleeps.append),
             # Keep the retry notes and `hdiutil info` out of the test output.
             mock.patch.object(sys, "stderr", open(os.devnull, "w")),
         ]
@@ -152,6 +162,57 @@ class HdiutilRetryTest(unittest.TestCase):
         )
         self.assertEqual(out.split()[0], "/dev/disk9")
         self.assertEqual(self.sleeps, [5])
+
+    def detaches_follow_lookups(self):
+        """Every detach names the disk the latest `info -plist` listed for
+        our image; returns the detach lines."""
+        with open(self.log + ".listed") as f:
+            listed = f.read().splitlines()
+        lookups, detaches = 0, []
+        for call in self.calls():
+            if call == "info -plist":
+                lookups += 1
+            elif call.startswith("detach"):
+                self.assertGreater(lookups, 0, call)
+                self.assertEqual(call.split()[1], listed[lookups - 1], call)
+                detaches.append(call)
+        return detaches
+
+    def test_detach_stops_once_gone(self):
+        os.environ["FAKE_DISKS"] = "9,"
+        package.detach_image(self.rw)
+        self.assertEqual(self.detaches_follow_lookups(), ["detach /dev/disk9 -quiet"])
+        self.assertEqual(self.sleeps, [])
+
+    def test_detach_never_reuses_a_stale_disk_number(self):
+        # Still attached, but listed at another disk after the first try.
+        os.environ["FAKE_DISKS"] = "9,11"
+        package.detach_image(self.rw)
+        detaches = self.detaches_follow_lookups()
+        self.assertEqual(detaches[0], "detach /dev/disk9 -quiet")
+        self.assertEqual(detaches[1:-1], ["detach /dev/disk11 -quiet"] * 4)
+        self.assertEqual(detaches[-1], "detach /dev/disk11 -force")
+        self.assertEqual(self.sleeps, [5, 15, 30, 60])
+
+    def test_detach_when_not_attached(self):
+        os.environ["FAKE_DISKS"] = ""
+        package.detach_image(self.rw)
+        self.assertEqual(self.detaches_follow_lookups(), [])
+
+    def test_cleanup_survives_timeouts(self):
+        real_run = subprocess.run
+
+        def run(cmd, *args, **kwargs):
+            if cmd[0] == "hdiutil":
+                self.assertEqual(kwargs.get("timeout"), 60)
+                raise subprocess.TimeoutExpired(cmd, 60)
+            return real_run(cmd, *args, **kwargs)
+        with open(self.dmg, "w") as f:
+            f.write("partial")
+        with mock.patch.object(package.subprocess, "run", run):
+            package.hdiutil_cleanup(images=(self.rw,), outputs=(self.dmg,))
+        self.assertEqual(self.calls(), ["sync"])
+        self.assertFalse(os.path.exists(self.dmg))
 
     def test_mounts_of_our_images_only(self):
         devices = package.hdiutil_mounts([self.rw])

@@ -55,6 +55,12 @@ def run(*cmd):
 RETRY_DELAYS = (5, 15, 30, 60)
 
 
+def pause(seconds):
+    """The wait between tries (replaced in tests; patching time.sleep would
+    also catch subprocess's own polling)."""
+    time.sleep(seconds)
+
+
 def run_retrying(*cmd, delays=RETRY_DELAYS, cleanup=None, capture=False):
     """Run `cmd`, trying again after each wait in `delays`. hdiutil on CI
     runners sometimes fails with "Resource temporarily unavailable" while
@@ -76,16 +82,30 @@ def run_retrying(*cmd, delays=RETRY_DELAYS, cleanup=None, capture=False):
                 f"{cmd[0]} {cmd[1]} failed, retry {i + 1} of {len(delays)} in {delays[i]} s",
                 file=sys.stderr, flush=True,
             )
-            time.sleep(delays[i])
+            pause(delays[i])
+
+
+def run_quietly(cmd, capture=False):
+    """Run a diagnostic or cleanup command that must not stop packaging:
+    no check, at most 60 s. None when it timed out."""
+    try:
+        return subprocess.run(
+            cmd, check=False, cwd=ROOT, timeout=60,
+            stdout=subprocess.PIPE if capture else None,
+            stderr=subprocess.PIPE if capture else None,
+        )
+    except subprocess.TimeoutExpired:
+        print(f"{' '.join(cmd)} timed out after 60 s", file=sys.stderr, flush=True)
+        return None
 
 
 def hdiutil_mounts(images):
     """The disks (/dev/diskN) where any of `images` is attached. Only the
     image's own disk: detaching it also detaches the APFS container disk
     macOS adds after it."""
-    out = subprocess.run(
-        ["hdiutil", "info", "-plist"], check=False, cwd=ROOT, capture_output=True
-    )
+    out = run_quietly(["hdiutil", "info", "-plist"], capture=True)
+    if out is None:
+        return []
     try:
         info = plistlib.loads(out.stdout)
     except Exception:
@@ -108,13 +128,13 @@ def hdiutil_cleanup(images=(), outputs=()):
     """After a failed hdiutil call: log `hdiutil info`, flush writes,
     force-detach `images` (only ours) and remove partial `outputs`."""
     print("hdiutil info after the failure:", file=sys.stderr, flush=True)
-    info = subprocess.run(
-        ["hdiutil", "info"], check=False, cwd=ROOT, capture_output=True, text=True
-    )
-    print(info.stdout + info.stderr, file=sys.stderr, flush=True)
+    info = run_quietly(["hdiutil", "info"], capture=True)
+    if info is not None:
+        text = (info.stdout + info.stderr).decode(errors="replace")
+        print(text, file=sys.stderr, flush=True)
     subprocess.run(["sync"], check=False)
     for device in hdiutil_mounts(images) if images else []:
-        subprocess.run(["hdiutil", "detach", device, "-force"], check=False, cwd=ROOT)
+        run_quietly(["hdiutil", "detach", device, "-force"])
     for path in outputs:
         if os.path.exists(path):
             os.remove(path)
@@ -290,14 +310,31 @@ def notarize(path):
         raise SystemExit(f"notarization of {path} failed: {result.get('status')}")
 
 
+def detach_image(image):
+    """Detach `image`, looking its disk up again right before every try:
+    once it is gone, macOS can give the same /dev/diskN to another disk."""
+    for wait in (0,) + RETRY_DELAYS:
+        if wait:
+            if not hdiutil_mounts([image]):
+                return
+            pause(wait)
+        devices = hdiutil_mounts([image])
+        if not devices:
+            return
+        run_quietly(["hdiutil", "detach", devices[0], "-quiet"])
+    if hdiutil_mounts([image]):
+        print(f"{image} is still attached; forcing the detach", file=sys.stderr, flush=True)
+        hdiutil_cleanup(images=(image,))
+
+
 def dmg_layout(rw):
     """Apply the window layout to the read-write image `rw`. Needs Finder
     (a logged-in session); on failure the DMG keeps Finder's default
     layout, which still works."""
-    mount = hdiutil(
+    # Captured to keep the mount listing out of the log.
+    hdiutil(
         "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
     )
-    device = mount.split()[0]
     try:
         # 400 pt of content plus the 32 pt title bar (bounds include it).
         bottom = 120 + 432
@@ -309,11 +346,7 @@ def dmg_layout(rw):
         return False
     finally:
         subprocess.run(["sync"], check=False)
-        try:
-            hdiutil("detach", device, "-quiet")
-        except subprocess.CalledProcessError:
-            print("hdiutil detach failed; forcing it", file=sys.stderr, flush=True)
-            hdiutil_cleanup(images=(rw,))
+        detach_image(rw)
 
 
 def macos_dmg(stage_app, dist, name, notices):
