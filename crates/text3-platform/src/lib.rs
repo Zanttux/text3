@@ -29,6 +29,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(any(test, all(windows, target_pointer_width = "64")))]
+mod report_file;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
 #[cfg(all(windows, target_pointer_width = "64"))]

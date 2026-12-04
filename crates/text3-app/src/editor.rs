@@ -1055,9 +1055,18 @@ impl Editor {
         }
     }
 
+    /// [`Self::is_folded`] for the line starting at char `line_start`,
+    /// when the caller knows it already (the view's rows, #311).
+    pub fn is_folded_at(&self, line_start: usize) -> bool {
+        self.folds.contains(&line_start)
+    }
+
     pub fn is_folded(&self, line: usize) -> bool {
         let rope = self.doc.rope();
-        line < rope.len_lines() && self.folds.contains(&rope.line_to_char(line))
+        // No folds: no lookup (asked for every row drawn, #311).
+        !self.folds.is_empty()
+            && line < rope.len_lines()
+            && self.folds.contains(&rope.line_to_char(line))
     }
 
     /// Fold or unfold at `line` if it starts a fold. Returns whether

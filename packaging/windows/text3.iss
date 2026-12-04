@@ -24,7 +24,8 @@ OutputBaseFilename={#OutputName}
 SetupIconFile={#RepoRoot}\packaging\icons\text3.ico
 UninstallDisplayIcon={app}\text3.exe
 LicenseFile={#SourceDir}\LICENSE
-Compression=lzma2
+; ultra64: a 64 MB dictionary holds the whole program (#310).
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ; Artwork rendered by scripts/make-icons.py (100 % and 200 % sizes).

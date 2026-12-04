@@ -773,3 +773,22 @@ sidebar-failed = This folder could not be read: { $reason }
 sidebar-open = Open
 sidebar-open-other-pane = Open in Other Pane
 goto-anything-no-folder = Save the file or open a folder to list its files.
+
+# User-defined syntax languages (#467). “Language” in the language-open-folder,
+# language-folder-failed, language-loaded and language-error-… messages means a
+# programming or markup language (syntax highlighting), not the interface
+# language or a spelling language.
+language-open-folder = Open Languages Folder
+language-folder-failed = The languages folder could not be opened: { $reason }
+language-loaded = Language “{ $name }” loaded.
+language-error-line = { $file }, line { $line }: { $reason }
+language-error-format = expected key = value
+language-error-key = unknown key “{ $key }”
+language-error-value = “{ $key }” has a value that is not allowed
+language-error-limit = “{ $key }” has more than { $max } entries
+language-error-name = { $file }: the name is missing or already used by another language
+language-error-size = { $file } is larger than { $max } KB
+language-error-read = { $file } could not be read: { $reason }
+language-error-encoding = { $file } is not UTF-8 text
+language-error-too-many = { $file } was not read: only the first { $max } language files are read
+language-error-skipped = { $error }. This file was not loaded; other languages still work. Fix it and save again.

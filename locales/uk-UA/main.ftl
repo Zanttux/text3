@@ -825,3 +825,18 @@ sidebar-failed = Не вдалося прочитати теку: { $reason }
 sidebar-open = Відкрити
 sidebar-open-other-pane = Відкрити в іншій панелі
 goto-anything-no-folder = Збережіть файл або відкрийте теку, щоб побачити її файли.
+
+language-open-folder = Відкрити теку визначень мов
+language-folder-failed = Не вдалося відкрити теку визначень мов: { $reason }
+language-loaded = Мову «{ $name }» завантажено.
+language-error-line = { $file }, рядок { $line }: { $reason }
+language-error-format = очікується ключ = значення
+language-error-key = невідомий ключ «{ $key }»
+language-error-value = «{ $key }» має недопустиме значення
+language-error-limit = «{ $key }» має понад { $max } елементів
+language-error-name = { $file }: назва відсутня або вже використовується іншою мовою
+language-error-size = { $file } більший за { $max } КБ
+language-error-read = Не вдалося прочитати { $file }: { $reason }
+language-error-encoding = { $file } — не текст у UTF-8
+language-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів мов
+language-error-skipped = { $error }. Цей файл не завантажено; інші мови й далі працюють. Виправте його та збережіть знову.

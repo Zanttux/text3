@@ -771,3 +771,18 @@ sidebar-failed = A mappa nem olvasható: { $reason }
 sidebar-open = Megnyitás
 sidebar-open-other-pane = Megnyitás a másik panelen
 goto-anything-no-folder = Mentsd a fájlt, vagy nyiss meg egy mappát a fájljai listázásához.
+
+language-open-folder = Nyelvdefiníciók mappájának megnyitása
+language-folder-failed = A nyelvdefiníciók mappája nem nyitható meg: { $reason }
+language-loaded = A(z) „{ $name }” nyelv betöltve.
+language-error-line = { $file }, { $line }. sor: { $reason }
+language-error-format = kulcs = érték formátum várható
+language-error-key = ismeretlen kulcs: „{ $key }”
+language-error-value = a(z) „{ $key }” értéke nem megengedett
+language-error-limit = a(z) „{ $key }” több mint { $max } elemet tartalmaz
+language-error-name = { $file }: a név hiányzik, vagy már egy másik nyelv használja
+language-error-size = a(z) { $file } nagyobb, mint { $max } KB
+language-error-read = a(z) { $file } nem olvasható: { $reason }
+language-error-encoding = a(z) { $file } nem UTF-8 szöveg
+language-error-too-many = a(z) { $file } nem lett beolvasva: csak az első { $max } nyelvfájl kerül beolvasásra
+language-error-skipped = { $error }. Ez a fájl nem töltődött be; a többi nyelv továbbra is működik. Javítsa ki, és mentse újra.
