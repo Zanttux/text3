@@ -1,0 +1,5 @@
+### Changed
+- CI: the speed checks for typing, scrolling and Page Down also record how much processor time the editor's own work took per frame, next to the time it took, to tell a busy editor from a waiting one. Report only; no new limit.
+
+## Status
+- UI-thread CPU time in the workload bench (#524, from the #343 analysis). `TEXT3_BENCH` type, scroll and pagedown runs write `ui_cpu_ms_p50/p95/max` (same span as `ui_ms`) and `ui_cpu_clock_mhz`. New `text3_platform::ThreadCpuClock`: `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` on macOS and Linux (`libc`, already in the tree), `QueryThreadCycleTime` on Windows with the cycle rate measured on the UI thread before the stepped frames (five 5 ms spins, highest rate kept; `GetThreadTimes` is tick-granular, 15.6 ms). The clock is created only after the settle frames of a bench run, so normal runs never read it. workloads.py passes the fields through (summary and JSON artifacts); report.py shows *CPU* beside *app* when a results file has them (the committed page is unchanged: its results predate the field). No limit in bench/budgets.json. CI values per OS to be read from the next workloads artifacts.

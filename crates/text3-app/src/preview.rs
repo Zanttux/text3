@@ -84,9 +84,28 @@ pub struct Layout {
     /// The focused widget and the block holding it: drawn even out of
     /// view, so a focused link keeps focus while the preview scrolls.
     focus: Option<(egui::Id, usize)>,
-    /// The scroll offset for the next pass: where the view keeps showing
-    /// what it showed while heights above it changed.
+    /// The scroll offset the next pass starts at.
     scroll_to: Option<f32>,
+    /// By how much the view moves for the next pass, so it keeps showing
+    /// what it showed while heights above it changed: the offset this
+    /// pass was drawn at, the move, and the largest offset. Made a
+    /// `scroll_to` once the pass ends (`scrolled`), keeping a wheel, key
+    /// or scroll bar move of the same pass.
+    move_by: Option<(f32, f32, f32)>,
+    /// What `scroll_to` could not move by: the view moves by whole pixels
+    /// (the scroll area draws its content on the pixel grid), so the rest
+    /// of the move is drawn this much higher, and the text stays exactly
+    /// where it was instead of wobbling by half a pixel.
+    carry: f32,
+    /// The block the next pass keeps in place (instead of the first in
+    /// view): a link's, just scrolled to where it was drawn out of view.
+    pin: Option<usize>,
+    /// The view's height when it showed the end last frame, and the
+    /// offset that pass was drawn at: a window made shorter (egui keeps
+    /// the offset, so the view now ends above the content's end) still
+    /// shows the end (#523). Dropped when the user moved the view in that
+    /// pass (`scrolled`).
+    end_height: Option<(f32, std::ops::RangeInclusive<f32>)>,
     /// A link focused by Tab out of view, until it is scrolled into view
     /// at its exact place.
     reveal: Option<egui::Id>,
@@ -304,7 +323,30 @@ impl Layout {
 
     /// The scroll offset the preview's next pass starts at, if it moved.
     pub fn take_scroll(&mut self) -> Option<f32> {
+        if let Some((drawn, by, max)) = self.move_by.take() {
+            return Some((drawn + by).min(max).max(0.0));
+        }
         self.scroll_to.take()
+    }
+
+    /// The scroll offset a pass of the preview ended at: when the user
+    /// moved the view in it, the next pass starts from there. Never past
+    /// the end: egui would spring back from there over seconds.
+    pub fn scrolled(&mut self, offset: f32) {
+        // Scrolled away from the end in the pass that showed it (egui
+        // may have clamped the offset it was drawn at, which is no move).
+        if self
+            .end_height
+            .as_ref()
+            .is_some_and(|(_, drawn)| offset < drawn.start() - 0.5 || offset > drawn.end() + 0.5)
+        {
+            self.end_height = None;
+        }
+        if let Some((drawn, by, max)) = self.move_by.take() {
+            let moved = (offset - drawn.clamp(0.0, max.max(0.0))).abs() > 0.5;
+            let from = if moved { offset } else { drawn };
+            self.scroll_to = Some((from + by).min(max).max(0.0));
+        }
     }
 
     /// Accessibility was on when the preview was last shown: the blocks'
@@ -645,8 +687,13 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 /// show_viewport`), laying out only the blocks in view. `sync_line`
 /// (1-based source line) scrolls the block at or before that line to the
 /// top when `scroll` is true. `anchor` scrolls to the heading with that
-/// slug. `to_end`: the view is about to go to the end, so every block is
-/// measured first.
+/// slug.
+///
+/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387): a
+/// scroll target, a link reached by Tab and the end are placed by the
+/// heights known so far (estimates for blocks not measured yet), and what
+/// the view shows then stays in place on screen while the blocks above it
+/// are measured.
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -658,7 +705,6 @@ pub fn show(
     sync_line: usize,
     scroll: bool,
     anchor: Option<&str>,
-    to_end: bool,
 ) -> Option<Event> {
     use egui::emath::GuiRounding as _;
     let n = blocks.len();
@@ -672,19 +718,29 @@ pub fn show(
     // heights above it change (a new width, measuring in the background).
     let same = std::sync::Weak::ptr_eq(&layout.blocks, &Arc::downgrade(blocks))
         && layout.tops.len() == n + 1;
-    let total_before = layout.tops.last().copied().unwrap_or(0.0);
+    if !same {
+        layout.carry = 0.0;
+    }
+    let carry = layout.carry;
+    // Where the end was drawn.
+    let total_before = layout.tops.last().copied().unwrap_or(0.0) - carry;
     // The kept block is the first that starts in view (else the last one
-    // starting above it), so the block above it may grow upwards.
+    // starting above it), so the block above it may grow upwards; with
+    // where it was drawn.
+    let pin = layout.pin.take().filter(|&e| e < n);
     let kept = (same && n > 0).then(|| {
-        let a = layout.tops[..n]
-            .partition_point(|&top| top < viewport.min.y)
-            .min(n - 1);
-        (a, layout.tops[a])
+        let a = pin.unwrap_or_else(|| {
+            layout.tops[..n]
+                .partition_point(|&top| top - carry < viewport.min.y)
+                .min(n - 1)
+        });
+        (a, layout.tops[a] - carry)
     });
     // While the width keeps changing (a window or divider drag), blocks
     // are measured once it stops, not again each frame.
     let resizing = layout.prepare(blocks, digest, layout_key(ui, st, width)) && same;
     layout.laid_out = 0;
+    layout.move_by = None;
     layout.retop(blocks, st.size, stride);
     let target = match anchor {
         Some(a) => blocks.iter().rposition(|b| match &b.kind {
@@ -694,23 +750,20 @@ pub fn show(
         None if scroll => blocks.iter().rposition(|b| b.line <= sync_line),
         None => None,
     };
-    let at_end = viewport.min.y > 0.0 && viewport.max.y >= total_before - 1.0;
+    // The view shows the end of what was drawn last frame (not on the
+    // first frame, when nothing was); also when the text changed, so the
+    // end stays in view while typing there. A view at the end whose
+    // height changed stays there (below).
+    let resized = layout
+        .end_height
+        .take()
+        .is_some_and(|(h, _)| h != viewport.height());
+    let at_end = total_before > 0.0
+        && viewport.min.y > 0.0
+        && (resized || viewport.max.y >= total_before - 1.0);
 
-    // The scroll target lands where laying out every block would put it:
-    // the blocks above it are measured first. Going to the end measures
-    // them all, so the end is the end.
-    if let Some(t) = target {
-        for i in layout.next..=t {
-            layout.ensure(ui, blocks, st, i);
-        }
-    }
-    if (to_end || at_end) && layout.next < n {
-        for i in layout.next..n {
-            layout.ensure(ui, blocks, st, i);
-        }
-    }
-    // A link reached by Tab out of view is a scroll target too: the
-    // blocks above it are measured, so it is scrolled to where it is.
+    // A link reached by Tab out of view is scrolled to where it is drawn
+    // out of view (below).
     let focused = ui.ctx().memory(|m| m.focused());
     layout.focus = layout.focus.filter(|(id, _)| Some(*id) == focused);
     layout.reveal = layout.reveal.filter(|id| Some(*id) == focused);
@@ -718,21 +771,31 @@ pub fn show(
         .reveal
         .and_then(|r| layout.focus.filter(|(id, _)| *id == r))
         .map(|(_, e)| e);
-    if let Some(e) = revealing {
-        for i in layout.next..=e {
-            layout.ensure(ui, blocks, st, i);
+    // A link being scrolled to is first drawn where the heights known so
+    // far put it, the view moved there, and then kept in place (`pin`).
+    let placing = revealing.is_some() && pin.is_none();
+    let free = target.is_none() && !placing && !at_end;
+    // At the end, it stays the end: the blocks that fill the view from
+    // the end up are measured, and drawn so the end is where it was.
+    let end = target.is_none() && !placing && at_end;
+    if end {
+        let mut room = viewport.height();
+        let mut i = n;
+        while room > 0.0 && i > 0 {
+            i -= 1;
+            room -= layout.ensure(ui, blocks, st, i) + stride;
         }
+        layout.retop(blocks, st.size, stride);
     }
-    layout.retop(blocks, st.size, stride);
-    if let Some(t) = target {
-        let top = origin + egui::vec2(0.0, layout.tops[t]);
-        let h = layout.tops[t + 1] - layout.tops[t] - stride;
-        ui.scroll_to_rect(
-            egui::Rect::from_min_size(top, egui::vec2(width, h.max(0.0))),
-            Some(egui::Align::TOP),
-        );
-    }
-    let free = target.is_none() && revealing.is_none() && !to_end && !at_end;
+    // Where the end is drawn: where it was, or after a new height at the
+    // bottom of the view (at the top's distance when it all fits), so a
+    // shorter window does not cut it off and a taller one does not show
+    // empty room below it.
+    let end_at = if resized {
+        viewport.max.y.min(viewport.min.y + layout.tops[n])
+    } else {
+        total_before
+    };
     // The blocks between the top of the view and the kept block are
     // measured, so they are drawn upwards from it exactly.
     if free && let Some((a, top)) = kept {
@@ -744,9 +807,11 @@ pub fn show(
         }
         layout.retop(blocks, st.size, stride);
     }
-    // Drawn this frame at `tops - shift`: the kept block where it was.
+    // Drawn this frame at `tops - shift`: the kept block, or the end,
+    // where it was.
     let mut shift = match kept {
         Some((a, top)) if free => layout.tops[a] - top,
+        _ if end => layout.tops[n] - end_at,
         _ => 0.0,
     };
 
@@ -831,7 +896,7 @@ pub fn show(
     // Then the other blocks, for the scroll bar, a few at a time.
     let start = std::time::Instant::now();
     let mut i = layout.next;
-    while !resizing && i < n && start.elapsed() < MEASURE_BUDGET {
+    while !resizing && !placing && i < n && start.elapsed() < MEASURE_BUDGET {
         if drawn.contains(&i) {
             i = drawn.end;
             continue;
@@ -881,8 +946,12 @@ pub fn show(
     }
     text_nodes(ui, layout, blocks, cur..n, (origin, width, stride));
 
+    // The largest offset with the content's height as drawn this frame
+    // (an offset past it would make egui spring back for seconds).
+    let max = (layout.tops[n] - viewport.height()).max(0.0);
     // Which block holds the focused widget, for the next frame. A link
     // reached by Tab out of view is scrolled into view.
+    let mut revealed = false;
     let shown = |r: egui::Rect| {
         let clip = ui.clip_rect();
         clip.y_range().contains(r.top()) || (r.top() <= clip.top() && r.bottom() >= clip.top())
@@ -902,8 +971,7 @@ pub fn show(
             .iter()
             .find(|(_, b)| gained && b.contains_rect(r.rect))
         {
-            // Scrolled to next frame, once the blocks above it are
-            // measured.
+            // Scrolled to next frame, where it is drawn out of view then.
             layout.focus = Some((f, i));
             layout.reveal = Some(f);
             ui.ctx().request_repaint();
@@ -915,8 +983,10 @@ pub fn show(
         if shown(r.rect) {
             layout.reveal = None;
         } else {
-            // Its exact place is known now: the next pass starts there
-            // (an offset, not an animation that might head elsewhere).
+            // Where it is drawn now: the next pass starts there (an
+            // offset, not an animation that might head elsewhere), and
+            // keeps its block in place while the blocks above it in view
+            // are measured.
             let clip = ui.clip_rect();
             let spacing = ui.spacing().item_spacing.y;
             let by = if r.rect.top() < clip.top() {
@@ -924,26 +994,49 @@ pub fn show(
             } else {
                 (r.rect.bottom() - clip.bottom() + spacing).min(r.rect.top() - clip.top())
             };
-            layout.scroll_to = Some((viewport.min.y + by).max(0.0));
+            layout.move_by = Some((viewport.min.y, by, max));
+            layout.pin = revealing;
+            revealed = true;
             ui.ctx().request_repaint();
         }
     }
     layout.last_focused = focused;
-    // Keep the first block drawn where it is if heights above it changed
-    // this frame; at the end, stay at the end.
-    // (An offset for the next pass rather than a scroll delta, so a pass
-    // egui runs again does not lose or repeat it.)
-    let moved = if free && drawn.start < drawn.end {
-        layout.tops[still] - still_top
-    } else if at_end && !to_end && target.is_none() {
-        layout.tops[n] - total_before
-    } else {
-        0.0
-    };
-    if moved.abs() > 0.01 {
-        layout.scroll_to = Some(viewport.min.y + moved);
+    // (Offsets for the next pass rather than scroll deltas or animations,
+    // so a pass egui runs again does not lose or repeat them, and heights
+    // corrected meanwhile do not send the view elsewhere.)
+    let ppp = ui.ctx().pixels_per_point();
+    let pixels = |y: f32| (y * ppp).round() / ppp;
+    layout.carry = 0.0;
+    if let Some(t) = target {
+        // The target block at the top of the view, where its height
+        // estimates put it; it stays there while they are corrected.
+        let spacing = ui.spacing().item_spacing.y;
+        layout.scroll_to = Some(pixels(layout.tops[t] - spacing).clamp(0.0, max));
         ui.ctx().request_repaint();
+    } else if !revealed && ((free && drawn.start < drawn.end) || end) {
+        // Keep the first block drawn where it is if heights above it
+        // changed this frame; at the end, stay at the end.
+        let moved = if end {
+            layout.tops[n] - end_at
+        } else {
+            layout.tops[still] - still_top
+        };
+        // Half a pixel or less stays in the carry: rounding it would move
+        // the view a pixel one frame and back the next, forever.
+        let by = if (moved * ppp).abs() <= 0.5 {
+            0.0
+        } else {
+            pixels(moved)
+        };
+        layout.carry = moved - by;
+        if by != 0.0 {
+            layout.move_by = Some((viewport.min.y, by, max));
+            ui.ctx().request_repaint();
+        }
     }
+    let clamped = viewport.min.y.clamp(0.0, max);
+    let drawn_at = clamped.min(viewport.min.y)..=clamped.max(viewport.min.y);
+    layout.end_height = end.then(|| (viewport.height(), drawn_at));
     // The content's height, as laying out every block would make it.
     ui.expand_to_include_rect(egui::Rect::from_min_size(
         origin,
