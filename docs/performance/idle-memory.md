@@ -82,7 +82,7 @@ of which TextEdit pays too (not measured).
 
 macOS, measured since (2026-12-04, #309, Apple M5, release build in
 Text³.app, empty window, footprint 5 s after the first frame, 11 runs):
-53.4 MiB with two drawables, 43.3 MiB with one; 33.3 MiB without the
+53.4 MiB (53.5 with two drawables), 43.3 MiB with one; 33.3 MiB without the
 drawables' IOSurface. Text³'s own data (font atlas, Fluent, wgpu and naga,
 fonts) is about 3 MiB of it; its heap and AppKit share are the size of
 TextEdit's or smaller. TextEdit 1.21 (5 runs, 6.5 s): 28.6–37.1 MiB,

@@ -29,7 +29,10 @@ physical footprint with `footprint` (Activity Monitor's "Memory"), plus
 the largest resident size sampled every 50 ms until then. --settle is
 30 s on macOS (D45: the GPU driver keeps about 3 MiB until 10–20 s after
 the last frame, #527) and 5 s elsewhere; with a longer settle the 5 s
-reading is kept too (`idle_rss_5s`, `idle_footprint_5s`).
+reading is kept too (`idle_rss_5s`, `idle_footprint_5s`). For the macOS
+target (D45) measure the bundled executable, --binary
+"target/release/Text³.app/Contents/MacOS/text3": the bare binary decodes
+the Dock icon, about +2.7 MiB.
 
 Usage: scripts/measure-startup.py [--runs 20] [--big-runs 5]
        [--scratch DIR] [--no-build | --binary PATH] [--json results.json]
@@ -181,9 +184,15 @@ def footprint_of(pid, scratch):
         return None
     out = scratch / "footprint.json"
     out.unlink(missing_ok=True)
-    subprocess.run(
-        ["footprint", "-j", str(out), "-p", str(pid)], capture_output=True, check=False
-    )
+    try:
+        subprocess.run(
+            ["footprint", "-j", str(out), "-p", str(pid)],
+            capture_output=True,
+            check=False,
+            timeout=30,
+        )
+    except subprocess.TimeoutExpired:
+        return None
     try:
         procs = json.loads(out.read_text())["processes"]
         return next(p["footprint"] for p in procs if p["pid"] == pid)
