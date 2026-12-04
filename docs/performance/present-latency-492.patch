@@ -1,0 +1,403 @@
+# Present-latency trace for #492 (throwaway measurement build, not shipped).
+#
+# Part 1 patches vendored copies of eframe 0.37.0, egui-wgpu 0.37.0 and
+# wgpu-hal 30.0.2 (copy each from ~/.cargo/registry/src/*/ into <VENDOR>/,
+# then `patch -p1 -d <VENDOR> < part1`). With TEXT3X_TRACE=<file> they
+# append "<CLOCK_UPTIME_RAW ns> <tag>" lines: frame and present marks,
+# "hal_present <n>", "shown <n> <presentedTime ns>" (0 = never shown, from
+# -[MTLDrawable addPresentedHandler:]) and "gpu <start> <end>".
+#
+# Part 2 patches the Text³ tree (main b147e47): [patch.crates-io] to the
+# vendored crates (replace <VENDOR>), and experiment switches read from the
+# environment:
+#   TEXT3X_LATENCY=<n>    desired_maximum_frame_latency (1 = main before
+#                         #492, 2 = three drawables)
+#   TEXT3X_PRESENT=fifo   present mode
+#   TEXT3X_GAP_MS=<ms>    workload driver: one input every <ms> (0 = every frame)
+#   TEXT3X_FOLLOW_MS=<ms> hold the frame after an input frame until <ms>
+#                         after it started (the "hold" variant, rounds 2-3)
+#   TEXT3X_HOLD=display   the shipped D44 rule: one refresh of the window's
+#                         display (round 4); needs text3_platform::refresh_rate_at
+#   TEXT3X_POS=x,y        window position (pick the display)
+# The setting under test was switched with TEXT3X_LATENCY on one binary
+# built from this tree; for the shipped change that equals main (1) and
+# the branch (2) on macOS.
+#
+# Runs: scripts/bench/workloads.py --quick --only <workload> --runs 1
+# --binary <built text3> with the variables above; analysis joins each
+# "inject" mark with the first later present that reached the screen.
+#
+# ===== Part 1: vendored crates =====
+diff -ru a/eframe-0.37.0/src/native/run.rs b/eframe-0.37.0/src/native/run.rs
+--- a/eframe-0.37.0/src/native/run.rs	2026-12-04 00:11:16
++++ b/eframe-0.37.0/src/native/run.rs	2026-12-04 00:11:16
+@@ -418,6 +418,8 @@
+         event_loop_context::with_event_loop_context(event_loop, move || {
+             let event_result = match event {
+                 winit::event::WindowEvent::RedrawRequested => {
++                    #[cfg(feature = "wgpu")]
++                    egui_wgpu::t3trace::mark("redraw");
+                     self.windows_redraw_deadlines.remove(&window_id);
+                     self.winit_app
+                         .run_ui_and_paint(event_loop, window_id, PassMode::Full)
+diff -ru a/eframe-0.37.0/src/native/wgpu_integration.rs b/eframe-0.37.0/src/native/wgpu_integration.rs
+--- a/eframe-0.37.0/src/native/wgpu_integration.rs	2026-12-04 00:11:16
++++ b/eframe-0.37.0/src/native/wgpu_integration.rs	2026-12-04 00:11:16
+@@ -636,6 +636,7 @@
+ 
+         let mut frame_timer = crate::stopwatch::Stopwatch::new();
+         frame_timer.start();
++        egui_wgpu::t3trace::mark("frame0");
+ 
+         let (viewport_ui_cb, raw_input, is_visible, show_ui) = {
+             profiling::scope!("Prepare");
+@@ -819,7 +820,9 @@
+         egui_winit.handle_platform_output_with_event_loop(window, event_loop, platform_output);
+ 
+         let vsync_secs = if is_visible {
++            egui_wgpu::t3trace::mark("tess0");
+             let clipped_primitives = egui_ctx.tessellate(shapes, pixels_per_point);
++            egui_wgpu::t3trace::mark("tess1");
+ 
+             let mut screenshot_commands = vec![];
+             viewport.actions_requested.retain(|cmd| {
+@@ -927,6 +930,11 @@
+             ..
+         } = self;
+         let mut shared = shared.borrow_mut();
++        if let winit::event::WindowEvent::KeyboardInput { event: k, .. } = event
++            && k.state == winit::event::ElementState::Pressed
++        {
++            egui_wgpu::t3trace::mark("key");
++        }
+ 
+         let viewport_id = shared.viewport_from_window.get(&window_id).copied();
+ 
+diff -ru a/egui-wgpu-0.37.0/src/lib.rs b/egui-wgpu-0.37.0/src/lib.rs
+--- a/egui-wgpu-0.37.0/src/lib.rs	2026-12-04 00:11:16
++++ b/egui-wgpu-0.37.0/src/lib.rs	2026-12-04 00:11:16
+@@ -552,3 +552,51 @@
+         _ => "Unknown",
+     }
+ }
++
++
++/// Latency trace for #311 (throwaway): `TEXT3X_TRACE=<file>` appends
++/// "<CLOCK_UPTIME_RAW ns> <tag>" lines.
++#[allow(unsafe_code)]
++pub mod t3trace {
++    use std::io::Write as _;
++    use std::sync::{Mutex, OnceLock};
++    #[cfg(target_os = "macos")]
++    unsafe extern "C" {
++        fn clock_gettime_nsec_np(clock: u32) -> u64;
++    }
++    pub fn now_ns() -> u64 {
++        #[cfg(target_os = "macos")]
++        unsafe {
++            clock_gettime_nsec_np(8)
++        }
++        #[cfg(not(target_os = "macos"))]
++        0
++    }
++    static OUT: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
++    fn out() -> &'static Option<Mutex<std::fs::File>> {
++        OUT.get_or_init(|| {
++            std::env::var_os("TEXT3X_TRACE")
++                .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
++                .map(Mutex::new)
++        })
++    }
++    /// `TEXT3X_FLUSH=1`: `[CATransaction flush]` after a present.
++    #[cfg(target_os = "macos")]
++    pub fn flush() {
++        static ON: OnceLock<bool> = OnceLock::new();
++        if *ON.get_or_init(|| std::env::var_os("TEXT3X_FLUSH").is_some())
++            && let Some(cls) = objc2::runtime::AnyClass::get(c"CATransaction")
++        {
++            unsafe {
++                let _: () = objc2::msg_send![cls, flush];
++            }
++        }
++    }
++
++    pub fn mark(tag: &str) {
++        if let Some(f) = out() {
++            let t = now_ns();
++            let _ = writeln!(f.lock().unwrap(), "{t} {tag}");
++        }
++    }
++}
+diff -ru a/egui-wgpu-0.37.0/src/winit.rs b/egui-wgpu-0.37.0/src/winit.rs
+--- a/egui-wgpu-0.37.0/src/winit.rs	2026-12-04 00:11:16
++++ b/egui-wgpu-0.37.0/src/winit.rs	2026-12-04 00:11:16
+@@ -595,7 +595,9 @@
+             profiling::scope!("get_current_texture");
+             // This is what vsync-waiting happens on my Mac.
+             let start = web_time::Instant::now();
++            crate::t3trace::mark("acq0");
+             let output_frame = surface_state.surface.get_current_texture();
++            crate::t3trace::mark("acq1");
+             vsync_sec += start.elapsed().as_secs_f32();
+             output_frame
+         };
+@@ -760,6 +762,7 @@
+             render_state
+                 .queue
+                 .submit(core::iter::chain(user_cmd_bufs, [encoded]));
++            crate::t3trace::mark("submit");
+             vsync_sec += start.elapsed().as_secs_f32();
+         };
+ 
+@@ -790,6 +793,9 @@
+             // wgpu doesn't document where vsync can happen. Maybe here?
+             let start = web_time::Instant::now();
+             render_state.queue.present(output_frame);
++            crate::t3trace::mark("present");
++            #[cfg(target_os = "macos")]
++            crate::t3trace::flush();
+             vsync_sec += start.elapsed().as_secs_f32();
+         }
+ 
+diff -ru a/wgpu-hal-30.0.2/src/metal/mod.rs b/wgpu-hal-30.0.2/src/metal/mod.rs
+--- a/wgpu-hal-30.0.2/src/metal/mod.rs	2026-12-04 00:11:16
++++ b/wgpu-hal-30.0.2/src/metal/mod.rs	2026-12-04 00:11:16
+@@ -736,7 +736,11 @@
+ 
+             let extra_command_buffer = {
+                 let fence_sync = Arc::clone(&signal_fence.sync);
+-                let block = block2::RcBlock::new(move |_cmd_buf| {
++                let block = block2::RcBlock::new(move |cmd_buf: NonNull<ProtocolObject<dyn MTLCommandBuffer>>| {
++                    let cb = unsafe { cmd_buf.as_ref() };
++                    let s: f64 = unsafe { objc2::msg_send![cb, GPUStartTime] };
++                    let e: f64 = unsafe { objc2::msg_send![cb, GPUEndTime] };
++                    t3x::mark(&format!("gpu {} {}", (s * 1e9) as u64, (e * 1e9) as u64));
+                     *fence_sync.0.lock() = signal_value;
+                     fence_sync.1.notify_all();
+                 });
+@@ -811,6 +815,16 @@
+             command_buffer.setLabel(Some(ns_string!("(wgpu internal) Present")));
+ 
+             // https://developer.apple.com/documentation/quartzcore/cametallayer/1478157-presentswithtransaction?language=objc
++            static SEQ: atomic::AtomicU64 = atomic::AtomicU64::new(0);
++            let seq = SEQ.fetch_add(1, atomic::Ordering::Relaxed);
++            t3x::mark(&format!("hal_present {seq}"));
++            if t3x::on() {
++                let block = block2::RcBlock::new(move |d: NonNull<ProtocolObject<dyn objc2_metal::MTLDrawable>>| {
++                    let pt: f64 = unsafe { objc2::msg_send![d.as_ref(), presentedTime] };
++                    t3x::mark(&format!("shown {seq} {}", (pt * 1e9) as u64));
++                });
++                unsafe { texture.drawable.addPresentedHandler(block2::RcBlock::as_ptr(&block)) };
++            }
+             if !texture.present_with_transaction {
+                 command_buffer.presentDrawable(&texture.drawable);
+             }
+@@ -1407,4 +1421,30 @@
+     Ios,
+     Tvos,
+     VisionOs,
++}
++
++
++/// #492 experiment trace (throwaway): `TEXT3X_TRACE=<file>`.
++#[allow(unsafe_code)]
++pub(crate) mod t3x {
++    use std::io::Write as _;
++    use std::sync::{Mutex, OnceLock};
++    unsafe extern "C" {
++        fn clock_gettime_nsec_np(clock: u32) -> u64;
++    }
++    static OUT: OnceLock<Option<Mutex<std::fs::File>>> = OnceLock::new();
++    fn out() -> &'static Option<Mutex<std::fs::File>> {
++        OUT.get_or_init(|| {
++            std::env::var_os("TEXT3X_TRACE")
++                .and_then(|p| std::fs::OpenOptions::new().create(true).append(true).open(p).ok())
++                .map(Mutex::new)
++        })
++    }
++    pub fn on() -> bool { out().is_some() }
++    pub fn mark(tag: &str) {
++        if let Some(f) = out() {
++            let t = unsafe { clock_gettime_nsec_np(8) };
++            let _ = writeln!(f.lock().unwrap(), "{t} {tag}");
++        }
++    }
+ }
+# ===== Part 2: Text³ tree =====
+diff --git a/Cargo.lock b/Cargo.lock
+index 021075b..4df4f06 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -908,8 +908,6 @@ dependencies = [
+ [[package]]
+ name = "eframe"
+ version = "0.37.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9c5642501a65ca657d05f00c643a5c14ff2346cb3818032bfe23d58e1f8e5f84"
+ dependencies = [
+  "ahash",
+  "bytemuck",
+@@ -965,8 +963,6 @@ dependencies = [
+ [[package]]
+ name = "egui-wgpu"
+ version = "0.37.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0309cbe1febed48af5b974e4bcc424b35e9664863a4d402697147b57a488c864"
+ dependencies = [
+  "ahash",
+  "bytemuck",
+@@ -974,6 +970,7 @@ dependencies = [
+  "egui",
+  "epaint",
+  "log",
++ "objc2 0.6.5",
+  "profiling",
+  "thiserror 2.0.21",
+  "type-map",
+@@ -4923,8 +4920,6 @@ dependencies = [
+ [[package]]
+ name = "wgpu-hal"
+ version = "30.0.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a57452fe453658e141aafdb09de1028afa498805fab518238ddf372a518813ff"
+ dependencies = [
+  "android_system_properties",
+  "arrayvec",
+diff --git a/Cargo.toml b/Cargo.toml
+index 41d9251..513fb68 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -126,3 +126,8 @@ tree-sitter-cmake.opt-level = 3
+ [profile.profiling]
+ inherits = "release"
+ strip = false
++
++[patch.crates-io]
++eframe = { path = "<VENDOR>/eframe-0.37.0" }
++egui-wgpu = { path = "<VENDOR>/egui-wgpu-0.37.0" }
++wgpu-hal = { path = "<VENDOR>/wgpu-hal-30.0.2" }
+diff --git a/crates/text3-app/src/main.rs b/crates/text3-app/src/main.rs
+index 8919960..c44203c 100644
+--- a/crates/text3-app/src/main.rs
++++ b/crates/text3-app/src/main.rs
+@@ -282,6 +282,12 @@ fn main() -> eframe::Result {
+             viewport = viewport.with_maximized(true);
+         }
+     }
++    if let Some((x, y)) = std::env::var("TEXT3X_POS").ok().and_then(|v| {
++        let (a, b) = v.split_once(',')?;
++        Some((a.parse::<f32>().ok()?, b.parse::<f32>().ok()?))
++    }) {
++        viewport = viewport.with_position([x, y]);
++    }
+     let options = eframe::NativeOptions {
+         renderer: renderer(renderer_file.as_deref()),
+         viewport,
+@@ -292,8 +298,15 @@ fn main() -> eframe::Result {
+         // throughput does not suffer (#290).
+         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
+             surface: eframe::egui_wgpu::SurfaceConfig {
+-                present_mode: wgpu_present_mode(),
+-                ..eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY
++                present_mode: match std::env::var("TEXT3X_PRESENT").as_deref() {
++                    Ok("immediate") => eframe::wgpu::PresentMode::Immediate,
++                    Ok("fifo") => eframe::wgpu::PresentMode::Fifo,
++                    _ => wgpu_present_mode(),
++                },
++                desired_maximum_frame_latency: std::env::var("TEXT3X_LATENCY")
++                    .ok()
++                    .and_then(|v| v.parse().ok())
++                    .or(eframe::egui_wgpu::SurfaceConfig::LOW_LATENCY.desired_maximum_frame_latency),
+             },
+             ..Default::default()
+         },
+diff --git a/crates/text3-app/src/shell/bench.rs b/crates/text3-app/src/shell/bench.rs
+index e746da7..0c5c681 100644
+--- a/crates/text3-app/src/shell/bench.rs
++++ b/crates/text3-app/src/shell/bench.rs
+@@ -91,6 +91,7 @@ pub(super) struct Driver {
+     list_open: u64,
+     /// Document length and caret line before stepping.
+     before: (usize, usize),
++    last_step: Option<Instant>,
+ }
+ 
+ impl Driver {
+@@ -112,6 +113,7 @@ impl Driver {
+             frames: 0,
+             list_open: 0,
+             before: (0, 0),
++            last_step: None,
+         }
+     }
+ 
+@@ -137,6 +139,15 @@ impl Driver {
+         if done >= self.cfg.steps {
+             return;
+         }
++        // #492 experiment: TEXT3X_GAP_MS between steps (idle like a person).
++        let gap = std::env::var("TEXT3X_GAP_MS").ok().and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
++        if gap > 0 {
++            if let Some(last) = self.last_step && last.elapsed() < std::time::Duration::from_millis(gap) {
++                return;
++            }
++            self.last_step = Some(Instant::now());
++        }
++        eframe::egui_wgpu::t3trace::mark("inject");
+         match self.cfg.scenario {
+             Scenario::Type => {
+                 let c = match self.cfg.text.chars().count() {
+@@ -222,7 +233,13 @@ impl Shell {
+                 d.list_open += u64::from(list_open);
+             }
+         }
+-        ctx.request_repaint();
++        match std::env::var("TEXT3X_GAP_MS").ok().and_then(|v| v.parse::<u64>().ok()) {
++            Some(g) if g > 0 && matches!(d.phase, Phase::Steps { .. }) => {
++                let left = d.last_step.map_or(std::time::Duration::ZERO, |l| std::time::Duration::from_millis(g).saturating_sub(l.elapsed()));
++                ctx.request_repaint_after(left);
++            }
++            _ => ctx.request_repaint(),
++        }
+     }
+ 
+     fn bench_step(&mut self, d: &mut Driver, ctx: &egui::Context) {
+diff --git a/crates/text3-app/src/shell/pacing.rs b/crates/text3-app/src/shell/pacing.rs
+index c7d4c0d..262aad9 100644
+--- a/crates/text3-app/src/shell/pacing.rs
++++ b/crates/text3-app/src/shell/pacing.rs
+@@ -27,7 +27,33 @@ impl super::Shell {
+             return;
+         }
+         let input = ctx.input(|i| !i.events.is_empty() || !i.raw.dropped_files.is_empty());
+-        let wait = delay(Instant::now(), self.last_frame, input);
++        let mut wait = delay(Instant::now(), self.last_frame, input);
++        // #492 experiment: TEXT3X_FOLLOW_MS holds the frame after an input frame.
++        static PREV_INPUT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
++        if !input && PREV_INPUT.load(std::sync::atomic::Ordering::Relaxed)
++            && let Some(f) = std::env::var("TEXT3X_FOLLOW_MS").ok().and_then(|v| v.parse::<u64>().ok())
++            && let Some(last) = self.last_frame
++        {
++            wait = Duration::from_millis(f).saturating_sub(last.elapsed());
++        }
++        // TEXT3X_HOLD=display: one refresh of the window's display (the
++        // shipped D44 rule: whole microseconds, 8.333..20 ms, 8.333 unknown).
++        if !input && PREV_INPUT.load(std::sync::atomic::Ordering::Relaxed)
++            && std::env::var("TEXT3X_HOLD").as_deref() == Ok("display")
++            && let Some(last) = self.last_frame
++        {
++            let hz = ctx
++                .input(|i| i.viewport().outer_rect.map(|r| r.center()))
++                .and_then(|c| text3_platform::refresh_rate_at([f64::from(c.x), f64::from(c.y)]));
++            let hold = match hz {
++                Some(hz) if hz.is_finite() && hz > 0.0 => Duration::from_micros((1e6 / hz) as u64)
++                    .clamp(MIN_FRAME, Duration::from_millis(20)),
++                _ => MIN_FRAME,
++            };
++            eframe::egui_wgpu::t3trace::mark(&format!("hold {}", hold.as_micros()));
++            wait = hold.saturating_sub(last.elapsed());
++        }
++        PREV_INPUT.store(input, std::sync::atomic::Ordering::Relaxed);
+         if !wait.is_zero() {
+             std::thread::sleep(wait);
+         }
