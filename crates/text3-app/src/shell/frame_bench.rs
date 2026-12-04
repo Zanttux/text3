@@ -645,3 +645,134 @@ fn pagedown_profile_loop() {
         down = !down;
     }
 }
+
+/// One Markdown line of about `bytes` of different words, some of them in
+/// inline code, links and HTML tags, and a short last line.
+fn markdown_line(bytes: usize) -> String {
+    let mut out = String::with_capacity(bytes + 64);
+    for n in 0.. {
+        let w = word(n);
+        let piece = match n % 31 {
+            7 => format!("`{w}`"),
+            17 => format!("[{w}](http://x/{n})"),
+            29 => format!("<b>{w}</b>"),
+            _ => w,
+        };
+        if out.len() + piece.len() + 1 > bytes {
+            break;
+        }
+        out.push_str(&piece);
+        out.push(' ');
+    }
+    out.push_str("\nlast line\n");
+    out
+}
+
+/// #502: one Markdown line of 10 MB, unwrapped and wrapped: 50 typed
+/// characters at its start, 10 Page Downs, 50 more typed characters, End
+/// and 50 typed at the line's end (run with `--release --ignored
+/// --nocapture`). Before #502, every edit made the spell check's Markdown
+/// pass copy the whole line twice.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn long_markdown_line_frame_times() {
+    let text = markdown_line(10 << 20);
+    for wrap in [false, true] {
+        let settings = Settings {
+            word_wrap: wrap,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file("long.md", &text, settings);
+        h.ctx
+            .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        h.shell.set_spell_engine("en_US", Box::new(AllWords));
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        let name = format!("10 MB Markdown line, wrap {wrap}");
+        let typing = |h: &mut Harness, what: &str| {
+            report(
+                &format!("{name}, typing {what} ui"),
+                (0..50)
+                    .map(|i| {
+                        let c = char::from(b'a' + (i % 26) as u8);
+                        h.frame(vec![Event::Text(c.to_string())]).ui
+                    })
+                    .collect(),
+            );
+        };
+        typing(&mut h, "at the start");
+        report(
+            &format!("{name}, Page Down ui"),
+            (0..10).map(|_| h.key(Key::PageDown).ui).collect(),
+        );
+        typing(&mut h, "after Page Downs");
+        let t = h.key(Key::End);
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        typing(&mut h, "after End");
+    }
+}
+
+/// #502: Next Spelling Error on one line of 100 MB (Markdown and .txt),
+/// one unknown word 1 MB after the line's start and one near its end:
+/// from the start (finds the first), from the first (the next is 99 MB
+/// away: the search's 300 ms limit, then pressed again until found), and
+/// from near the end (run with
+/// `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn next_spelling_error_long_line_times() {
+    let mut text = markdown_line(100 << 20);
+    let first = text[1 << 20..].find(' ').unwrap() + (1 << 20) + 1;
+    text.insert_str(first, "zz'bad ");
+    let near_end = text.len() - 20_000;
+    let last = text[near_end..].find(' ').unwrap() + near_end + 1;
+    text.insert_str(last, "zz'bad ");
+    for name in ["long.md", "long.txt"] {
+        let settings = Settings {
+            word_wrap: false,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file(name, &text, settings);
+        h.shell
+            .set_spell_engine("en_US", Box::new(AllBut("zz'bad")));
+        let next = |h: &mut Harness, from: usize, forward: bool, what: &str| {
+            h.shell
+                .editor_mut()
+                .execute(text3_app::Command::PlaceCaret {
+                    at: from,
+                    extend: false,
+                });
+            let t0 = Instant::now();
+            h.shell.next_spelling_error(&h.ctx, forward);
+            let ms = t0.elapsed().as_secs_f64() * 1e3;
+            let sel = h.shell.editor().selections().primary().range();
+            let found = h.shell.editor().document().rope().slice(sel.clone()) == "zz'bad";
+            println!(
+                "100 MB line {name}, {what}: {ms:.1} ms, {}",
+                if found {
+                    format!("found at {}", sel.start)
+                } else {
+                    "not found".to_owned()
+                }
+            );
+        };
+        next(&mut h, 0, true, "next from the start");
+        next(&mut h, first + 6, true, "next from the first error");
+        // Pressed again until found: each press goes on from where the
+        // last stopped.
+        let t0 = Instant::now();
+        let mut presses = 1;
+        while h.shell.editor().selections().primary().range().len() != 6 && presses < 1000 {
+            h.shell.next_spelling_error(&h.ctx, true);
+            presses += 1;
+        }
+        let sel = h.shell.editor().selections().primary().range();
+        println!(
+            "100 MB line {name}, the error 99 MB on: found at {} after {presses} presses, {:.0} ms more",
+            sel.start,
+            t0.elapsed().as_secs_f64() * 1e3
+        );
+        next(&mut h, last - 3000, true, "next from near the end");
+        next(&mut h, last + 3000, false, "previous from near the end");
+    }
+}
