@@ -344,9 +344,7 @@ impl Shell {
                 };
                 if let Some((l, result)) = got {
                     self.spell.loading = None;
-                    self.spell.cache.clear();
-                    self.spell.lines.clear();
-                    self.spell.suggest = None;
+                    self.spell_engine_changed();
                     match result {
                         Ok(e) => {
                             self.spell.engine = Some((l, e));
@@ -372,9 +370,7 @@ impl Shell {
             // API): made here, used on this (the main) thread.
             match spell::engine_for(&lang) {
                 Ok(e) => {
-                    self.spell.cache.clear();
-                    self.spell.lines.clear();
-                    self.spell.suggest = None;
+                    self.spell_engine_changed();
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
@@ -404,6 +400,15 @@ impl Shell {
         } else {
             false
         }
+    }
+
+    /// Forget what the engine of before answered: words checked, the
+    /// lines' misspellings and the menu's suggestions (#560). Called
+    /// wherever the engine or its language changes.
+    fn spell_engine_changed(&mut self) {
+        self.spell.cache.clear();
+        self.spell.lines.clear();
+        self.spell.suggest = None;
     }
 
     fn personal(&mut self) -> &mut Personal {
@@ -899,7 +904,6 @@ impl Shell {
         let id = self.ws.active().id;
         let on = !self.spell_enabled(id);
         self.spell.on.insert(id, on);
-        self.spell.suggest = None;
         if on && !self.spell_ready(ctx, true) {
             self.toggle_spelling_message();
         }
@@ -1019,10 +1023,7 @@ impl Shell {
     /// Use `engine` for `lang` (tests).
     pub(super) fn set_spell_engine(&mut self, lang: &str, engine: Box<dyn Engine + Send>) {
         self.settings.spelling_language = Some(lang.to_owned());
-        self.spell.lines.clear();
-        // Answers of an engine set before are not this one's.
-        self.spell.cache.clear();
-        self.spell.suggest = None;
+        self.spell_engine_changed();
         self.spell.engine = Some((lang.to_owned(), engine));
     }
 
@@ -1971,6 +1972,15 @@ mod tests {
         w.shell
             .set_spell_engine("de_DE", Box::new(Suggests(vec!["die"])));
         assert_eq!(shown(&mut w, &["the", "ten", "die"]), [false, false, true]);
+        // An engine loaded in the background (Hunspell) for another
+        // language: its suggestions, not the cached ones.
+        w.shell.settings.spelling_language = Some("fi_FI".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        w.shell.spell.loading = Some(("fi_FI".into(), rx));
+        let engine: Box<dyn Engine + Send> = Box::new(Suggests(vec!["tee"]));
+        tx.send(("fi_FI".into(), Ok(engine))).unwrap();
+        assert_eq!(shown(&mut w, &["die", "tee"]), [false, true]);
+        assert!(w.shell.spell.loading.is_none());
     }
 
     /// The spelling part of the right-click menu is in the menu when it is
