@@ -157,8 +157,10 @@ jobs:
         run: python3 scripts/check-secrets.py
       - name: Change fragments are well-formed
         run: python3 scripts/collate-changes.py --check
-      # The workloads budget rule: warm-up and confirmation runs (#397).
-      - name: workloads budget rule tests
+      # The workloads budget rule: warm-up and confirmation runs (#397);
+      # docs/PERFORMANCE.md is exactly what scripts/bench/report.py writes
+      # (#490).
+      - name: bench script tests
         run: python3 -m unittest discover -s scripts/bench -p 'test_*.py'
       # The installer's icon settings and the .ico they name (#313).
       - name: Windows icon check
