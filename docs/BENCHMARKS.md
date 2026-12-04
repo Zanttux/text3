@@ -212,6 +212,72 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 windows-latest moved and typed. The driver now marks its frames
 focused.
 
+## Page Down frame: reading the rows' lines (2026-12-03, #311)
+Second slice of #311. Where the Page Down frame went on main 11264d8
+(`sample` of `pagedown_profile_loop`, `--profile profiling`, Apple M5,
+headless as above): egui's text layout and shaping of the new page's rows
+and line numbers about half of the frame, Text³'s own rope lookups about
+a fifth (every drawn row asked the rope for its line's start four times
+and its content end twice; in a 10 MB rope each lookup counts line breaks
+from the start of a chunk), the first of the two passes (the one egui
+discards, #290) a third. The change asks once per row (`LineWalker`,
+text3-core: a row's line comes with its start, content end and text; the
+next line starts where the previous ended, so it needs no start lookup),
+and the fold check uses that start instead of looking it up. It never
+reads a line to its end, so a very long line, drawn clipped to the
+columns in view, stays as cheap as before.
+
+`cargo test -p text3-app --release --bin text3 pagedown_frame_times
+long_line_frame_times -- --ignored --nocapture`, the same bench binary
+built from main 11264d8 and from this branch, five runs alternating,
+per-frame p50 / p95, median run; load average 5.1 at the start, 4.6 at
+the end. *First pass* runs from the start of `ui` to the start of egui's
+second pass, so it includes egui's switch between passes. The long-line
+files are a single line of the same log text with spaces for line
+breaks (plus a short last line), unwrapped, named .log (no spell check,
+see below):
+
+| Frame | main | branch |
+|---|---|---|
+| Page Down, `ui` (both passes) | 0.415 / 0.464 ms | 0.362 / 0.406 ms (−13 %) |
+| … first pass incl. pass switch | 0.149 / 0.169 ms | 0.123 / 0.140 ms |
+| Page Down, tessellation | 0.030 / 0.032 ms | 0.030 / 0.034 ms |
+| Page Down, `ui` + tessellation | 0.445 / 0.496 ms | 0.392 / 0.439 ms (−12 %) |
+| Pointer move, `ui` | 0.070 / 0.075 ms | 0.044 / 0.046 ms (−37 %) |
+| Typing a character, `ui` | 0.638 / 0.677 ms | 0.605 / 0.639 ms (−5 %) |
+| 10 MB single line, pointer move | 0.034 / 0.035 ms | 0.031 / 0.033 ms |
+| 10 MB single line, Page Down | 0.060 / 0.069 ms | 0.058 / 0.064 ms |
+| 100 MB single line, pointer move | 0.032 / 0.032 ms | 0.030 / 0.032 ms |
+| 100 MB single line, Page Down | 0.059 / 0.066 ms | 0.057 / 0.068 ms |
+
+Found on the way, not changed here: the same 10 MB line in a .txt file
+(spell checked) costs 163 ms per frame on main, 1.6 s at 100 MB: the
+spell check reads the whole line and splits it into words again on
+every frame, and never keeps the result, because its 4 ms budget per
+frame runs out before the last word.
+
+The window itself (`scripts/bench/workloads.py --binary`, release
+builds of main and of this change's first version, which read the
+lines with ropey's line iterator; M5, wgpu Metal): two rounds of 5 runs alternating
+main/branch/branch/main (load 12.6 falling to 3.2), then 10 single runs
+interleaved per workload (load 2.8–3.3). The per-frame `ui` time of
+these runs moves between 0.4 and 2.3 ms from run to run on the same
+binary (the display's pacing and the CPU's clock), more than the
+difference above, so they show no regression rather than the gain:
+interleaved medians main → branch, `ui` p50 / p95: pagedown-10mb 1.77 /
+2.50 → 1.71 / 2.35 ms, scroll-10mb 1.71 / 3.35 → 1.67 / 2.77 ms,
+type-10mb 2.01 / 2.92 → 1.72 / 2.72 ms. Opening (10 runs each): 10 MB
+shown 68.9 → 66.7 ms, 100 MB 190.3 → 187.4 ms; peak memory unchanged
+(open 100 MB 225 MiB).
+
+What is left in the frame is egui's: about 80 % of the second pass is
+laying out the new rows and line numbers (HarfRust shaping, glyph
+lists), the rest of the window is drawn twice (the discarded pass). The
+whole frame is about 0.4 ms of the 17–20 ms from key to screen measured
+on this machine (#311 comments: event delivery about 3.4 ms, presenting
+to the screen about 11.5 ms), so the frame alone cannot bring Page Down
+under VS Code's 7.4 ms.
+
 ## Markdown preview frame, headless (2026-12-03, #387)
 What a frame with a Markdown tab in Split costs, on the generated
 Markdown of `scripts/measure-startup.py`'s `1mb.md` at four sizes (2 MiB
