@@ -29,9 +29,13 @@ def parse(path):
     text = path.read_text(encoding="utf-8").strip("\n")
     # A developer-only change (build, CI) has no CHANGELOG entry: the
     # fragment then starts with '## Status' (#483).
-    if text.startswith("## Status\n"):
+    if text == "## Status" or text.startswith("## Status\n"):
         status = text[len("## Status\n"):]
-        if not status.strip() or "\n### " in "\n" + status:
+        if "\n### " in "\n" + status:
+            raise SystemExit(
+                f"{path.name}: a Status-only fragment cannot contain '### ' sections"
+            )
+        if not status.strip():
             raise SystemExit(f"{path.name}: '## Status' needs an entry")
         return None, None, status.strip("\n")
     changes, _, status = text.partition("\n## Status\n")

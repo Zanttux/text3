@@ -267,6 +267,12 @@ fn slot<'a>(p: &'a mut Palette, key: &str) -> Option<&'a mut Color32> {
     })
 }
 
+/// Whether `key` sets a colour.
+fn is_colour_key(key: &str) -> bool {
+    let mut p = DARK;
+    slot(&mut p, key).is_some()
+}
+
 fn parse_hex(v: &str) -> Option<Color32> {
     let v = v.strip_prefix('#')?;
     (v.len() == 6 && v.is_ascii())
@@ -275,51 +281,119 @@ fn parse_hex(v: &str) -> Option<Color32> {
         .map(hex)
 }
 
+/// Why a user theme did not parse. Lines count from 1. The shell words
+/// these in the user's language (`theme-error-*`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ParseError {
+    /// A line that is not `key = value`.
+    Format { line: usize },
+    /// A key that is not `name`, `dark` or a colour key.
+    UnknownKey { line: usize, key: String },
+    /// A colour key whose value is not `#RRGGBB`.
+    Color { line: usize, key: String },
+    /// No `name`, or an empty one.
+    Name,
+}
+
+/// A user theme file that was not loaded, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ThemeError {
+    Parse {
+        file: String,
+        error: ParseError,
+    },
+    /// Larger than [`MAX_KB`] KB.
+    TooLarge {
+        file: String,
+    },
+    /// Not UTF-8 text.
+    Encoding {
+        file: String,
+    },
+    Read {
+        file: String,
+        reason: String,
+    },
+    /// Past the first [`MAX_FILES`] files.
+    TooMany {
+        file: String,
+    },
+}
+
+#[cfg(test)]
+impl ThemeError {
+    pub fn file(&self) -> &str {
+        match self {
+            Self::Parse { file, .. }
+            | Self::TooLarge { file }
+            | Self::Encoding { file }
+            | Self::Read { file, .. }
+            | Self::TooMany { file } => file,
+        }
+    }
+}
+
+/// User theme files read, in file name order.
+pub const MAX_FILES: usize = 100;
+/// Larger theme files are skipped and reported.
+pub const MAX_KB: u64 = 64;
+
 /// Parse a user theme. Errors name the first bad line.
-pub fn parse(text: &str) -> Result<(String, Palette), String> {
+pub fn parse(text: &str) -> Result<(String, Palette), ParseError> {
     let mut name = None;
     let mut dark = None;
     let mut colours: Vec<(String, Color32)> = Vec::new();
     for (n, raw) in text.lines().enumerate() {
+        let line = n + 1;
         // `#` starts a comment at the start of a line or after a space;
         // colour values (`#RRGGBB`) follow `=` directly or after spaces.
-        let line = raw.trim();
-        if line.is_empty() || line.starts_with('#') {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
             continue;
         }
-        let Some((k, v)) = line.split_once('=') else {
-            return Err(format!("line {}: expected key = value", n + 1));
+        let Some((k, v)) = trimmed.split_once('=') else {
+            return Err(ParseError::Format { line });
         };
         let (k, v) = (k.trim(), v.trim());
         let v = v.split(" #").next().unwrap_or(v).trim();
         match k {
-            "name" if !v.is_empty() => name = Some(v.chars().take(60).collect::<String>()),
+            "name" if v.is_empty() => return Err(ParseError::Name),
+            "name" => name = Some(v.chars().take(60).collect::<String>()),
             "dark" => dark = Some(v == "true"),
+            _ if !is_colour_key(k) => {
+                return Err(ParseError::UnknownKey {
+                    line,
+                    key: k.to_owned(),
+                });
+            }
             _ => match parse_hex(v) {
                 Some(c) => colours.push((k.to_owned(), c)),
-                None => return Err(format!("line {}: {k} is not a #RRGGBB colour", n + 1)),
+                None => {
+                    return Err(ParseError::Color {
+                        line,
+                        key: k.to_owned(),
+                    });
+                }
             },
         }
     }
-    let name = name.ok_or_else(|| "missing name".to_owned())?;
+    let name = name.ok_or(ParseError::Name)?;
     let dark = dark.unwrap_or(true);
     let mut p = if dark { DARK } else { LIGHT };
-    let colours_set: Vec<String> = colours.iter().map(|(k, _)| k.clone()).collect();
-    for (k, c) in colours {
-        let Some(slot) = slot(&mut p, &k) else {
-            return Err(format!("unknown key {k}"));
-        };
-        *slot = c;
-    }
+    let has = |key: &str| colours.iter().any(|(k, _)| k == key);
     // Without its own control colour the edges come from the border,
     // made readable on the theme's canvas and surface (#457). A theme
     // that changes none of those colours keeps the base theme's edges.
-    let has = |key: &str| colours_set.iter().any(|k| k == key);
-    if !has("control")
+    let derive = !has("control")
         && ["border", "text", "canvas", "surface"]
             .iter()
-            .any(|k| has(k))
-    {
+            .any(|k| has(k));
+    for (k, c) in &colours {
+        if let Some(slot) = slot(&mut p, k) {
+            *slot = *c;
+        }
+    }
+    if derive {
         p.control = derive_control(&p);
     }
     p.dark = dark;
@@ -382,9 +456,35 @@ fn leaked_equal_to(p: &Palette) -> usize {
     leaked.iter().filter(|old| ***old == *p).count()
 }
 
-/// All themes: bundled, then user themes from `config_dir/themes`. Bad
-/// user theme files are returned as (file name, error).
-pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<(String, String)>) {
+/// At most [`MAX_KB`] KB of `path` (one byte more tells that it is
+/// larger), however large the file has become since it was listed.
+fn read_bounded(path: &Path) -> std::io::Result<Vec<u8>> {
+    use std::io::Read;
+    let mut buf = Vec::new();
+    std::fs::File::open(path)?
+        .take(MAX_KB * 1024 + 1)
+        .read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// Read and parse one user theme file.
+fn load(path: &Path, file: String) -> Result<(String, Palette), ThemeError> {
+    let bytes = read_bounded(path).map_err(|e| ThemeError::Read {
+        file: file.clone(),
+        reason: e.to_string(),
+    })?;
+    if bytes.len() as u64 > MAX_KB * 1024 {
+        return Err(ThemeError::TooLarge { file });
+    }
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Err(ThemeError::Encoding { file });
+    };
+    parse(&text).map_err(|error| ThemeError::Parse { file, error })
+}
+
+/// All themes: bundled, then user themes from `config_dir/themes`, and
+/// the user theme files that did not load.
+pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<ThemeError>) {
     let mut out: Vec<ThemeEntry> = BUNDLED
         .iter()
         .map(|(id, name, p)| ThemeEntry {
@@ -404,33 +504,34 @@ pub fn all(config_dir: Option<&Path>) -> (Vec<ThemeEntry>, Vec<(String, String)>
         .filter_map(Result::ok)
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "theme"))
+        // Files only: a folder is skipped, and a pipe would block the read.
+        .filter(|p| std::fs::metadata(p).is_ok_and(|m| m.is_file()))
         .collect();
     files.sort();
-    for path in files.into_iter().take(100) {
-        let file = path
-            .file_name()
+    let file_name = |path: &Path| {
+        path.file_name()
             .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+            .unwrap_or_default()
+    };
+    let rest = files.split_off(files.len().min(MAX_FILES));
+    for path in files {
         let stem = path
             .file_stem()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        let text = match std::fs::metadata(&path) {
-            Ok(m) if m.len() <= 64 * 1024 => {
-                std::fs::read_to_string(&path).map_err(|e| e.to_string())
-            }
-            Ok(_) => Err("file too large".to_owned()),
-            Err(e) => Err(e.to_string()),
-        };
-        match text.and_then(|t| parse(&t)) {
+        match load(&path, file_name(&path)) {
             Ok((name, p)) => out.push(ThemeEntry {
                 id: format!("user:{stem}"),
                 name,
                 palette: intern(p),
             }),
-            Err(e) => errors.push((file, e)),
+            Err(e) => errors.push(e),
         }
     }
+    errors.extend(
+        rest.iter()
+            .map(|p| ThemeError::TooMany { file: file_name(p) }),
+    );
     (out, errors)
 }
 
@@ -499,10 +600,12 @@ mod tests {
         assert_eq!(p.canvas, Color32::from_rgb(0x00, 0x11, 0x22));
         assert_eq!(p.syntax.keyword, Color32::from_rgb(0xff, 0xcc, 0x00));
         assert_eq!(p.text, DARK.text, "missing colours from the base");
-        assert!(
-            parse("name = X\ncanvas = red\n")
-                .unwrap_err()
-                .contains("line 2")
+        assert_eq!(
+            parse("name = X\ncanvas = red\n").unwrap_err(),
+            ParseError::Color {
+                line: 2,
+                key: "canvas".into()
+            }
         );
         assert!(parse("canvas = #000000\n").is_err(), "name required");
         assert!(parse("name = X\nbogus = #000000\n").is_err());
@@ -515,7 +618,7 @@ mod tests {
         assert_eq!(list.len(), BUNDLED.len() + 1);
         assert_eq!(list.last().unwrap().id, "user:ocean");
         assert_eq!(errors.len(), 1);
-        assert_eq!(errors[0].0, "bad.theme");
+        assert_eq!(errors[0].file(), "bad.theme");
     }
 
     /// The bundled edge colours are the ones the user-theme rule gives,
@@ -613,6 +716,144 @@ mod tests {
         assert_eq!(leaked_equal_to(edited), 1);
     }
 
+    /// Each mistake in a theme file is reported by kind, with the line
+    /// where there is one (#479). Unknown keys name their line too.
+    #[test]
+    fn parse_errors_are_typed_with_their_line() {
+        assert_eq!(
+            parse("name = X\n\n# c\nnonsense\n").unwrap_err(),
+            ParseError::Format { line: 4 }
+        );
+        assert_eq!(
+            parse("name = X\ncanvas = #000000\ncolour = #ffffff\n").unwrap_err(),
+            ParseError::UnknownKey {
+                line: 3,
+                key: "colour".into()
+            }
+        );
+        // An unknown key is reported as such, whatever its value.
+        assert_eq!(
+            parse("name = X\nbogus = red\n").unwrap_err(),
+            ParseError::UnknownKey {
+                line: 2,
+                key: "bogus".into()
+            }
+        );
+        assert_eq!(
+            parse("name = X\naccent = #12345\n").unwrap_err(),
+            ParseError::Color {
+                line: 2,
+                key: "accent".into()
+            }
+        );
+        assert_eq!(
+            parse("dark = true\n").unwrap_err(),
+            ParseError::Name,
+            "missing name"
+        );
+        // An empty name is a missing name, not a bad colour.
+        assert_eq!(
+            parse("name =\ndark = true\n").unwrap_err(),
+            ParseError::Name
+        );
+    }
+
+    /// Files that cannot be used are reported by kind (#479): too large,
+    /// not UTF-8, unreadable, and past the first [`MAX_FILES`].
+    #[test]
+    fn file_errors_are_typed() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("a-big.theme"), "#".repeat(64 * 1024 + 1)).unwrap();
+        std::fs::write(dir.join("b-latin1.theme"), b"name = Caf\xe9\n").unwrap();
+        // A folder with the extension is not a theme file: skipped.
+        std::fs::create_dir(dir.join("c-folder.theme")).unwrap();
+        std::fs::write(dir.join("d-ok.theme"), "name = Fine\n").unwrap();
+        let (list, errors) = all(Some(d.path()));
+        assert_eq!(list.last().unwrap().name, "Fine");
+        assert_eq!(errors.len(), 2, "{errors:?}");
+        assert_eq!(
+            errors[0],
+            ThemeError::TooLarge {
+                file: "a-big.theme".into()
+            }
+        );
+        assert_eq!(
+            errors[1],
+            ThemeError::Encoding {
+                file: "b-latin1.theme".into()
+            }
+        );
+        // Exactly 64 KB still loads.
+        std::fs::write(
+            dir.join("a-big.theme"),
+            format!("name = Big\n{}", "#".repeat(64 * 1024 - 11)),
+        )
+        .unwrap();
+        let (list, errors) = all(Some(d.path()));
+        assert!(list.iter().any(|t| t.name == "Big"));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+    }
+
+    /// A theme file that cannot be opened is reported with the system's
+    /// reason.
+    #[cfg(unix)]
+    #[test]
+    fn unreadable_theme_files_are_reported() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("locked.theme");
+        std::fs::write(&file, "name = Locked\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&file).is_ok() {
+            return; // Run as root: permissions are not enforced.
+        }
+        let (_, errors) = all(Some(d.path()));
+        assert!(
+            matches!(&errors[..], [ThemeError::Read { file, reason }]
+                if file == "locked.theme" && !reason.is_empty()),
+            "{errors:?}"
+        );
+    }
+
+    /// A named pipe with the extension is skipped, never read (a read
+    /// would wait for a writer).
+    #[cfg(unix)]
+    #[test]
+    fn pipes_in_the_themes_folder_are_skipped() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        let fifo = dir.join("pipe.theme");
+        let made = std::process::Command::new("/usr/bin/mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        std::fs::write(dir.join("ok.theme"), "name = Fine\n").unwrap();
+        let (list, errors) = all(Some(d.path()));
+        assert_eq!(list.last().unwrap().name, "Fine");
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+
+    #[test]
+    fn theme_files_past_the_limit_are_reported() {
+        let d = tempfile::tempdir().unwrap();
+        let dir = d.path().join("themes");
+        std::fs::create_dir(&dir).unwrap();
+        for i in 0..MAX_FILES + 2 {
+            std::fs::write(dir.join(format!("t{i:03}.theme")), "name = T\n").unwrap();
+        }
+        let (list, errors) = all(Some(d.path()));
+        assert_eq!(list.len(), BUNDLED.len() + MAX_FILES);
+        let over: Vec<&str> = errors.iter().map(ThemeError::file).collect();
+        assert_eq!(over, ["t100.theme", "t101.theme"]);
+        assert!(matches!(errors[0], ThemeError::TooMany { .. }));
+    }
+
     /// The wiki's theme page (docs/wiki/Make-your-own-theme.md, #358).
     const WIKI_PAGE: &str = include_str!("../../../docs/wiki/Make-your-own-theme.md");
     /// Its complete example, also shown on the page.
@@ -629,7 +870,10 @@ mod tests {
         }
         assert_eq!(
             parse("name = X\nbogus = #000000\n").unwrap_err(),
-            "unknown key bogus"
+            ParseError::UnknownKey {
+                line: 2,
+                key: "bogus".into()
+            }
         );
     }
 
@@ -708,7 +952,7 @@ mod tests {
             if l.trim() == "```ini" {
                 let block: Vec<&str> = lines.by_ref().take_while(|l| l.trim() != "```").collect();
                 let text = block.join("\n");
-                parse(&text).unwrap_or_else(|e| panic!("snippet does not parse ({e}):\n{text}"));
+                parse(&text).unwrap_or_else(|e| panic!("snippet does not parse ({e:?}):\n{text}"));
                 blocks += 1;
             }
         }

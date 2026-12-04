@@ -72,7 +72,9 @@ memory in use.
 macOS (estimated, not measured; the footprint after start with the file
 is 45.6 MiB against TextEdit's 30.3): two Metal drawables for a window of
 960 × 712 pt (content 960 × 680) at 2× are 2 × 10.0 MiB (wgpu keeps `maximum_frame_latency + 1`
-= 2; CAMetalLayer allows no fewer), the font atlas is 16384 px wide (Metal's
+= 2; CAMetalLayer allows no fewer; measured 2026-12-03 while pressing
+keys: IOSurface 20 MB, footprint 148 MB with a 10 MB file open; a third
+drawable added 10 MB and was not taken, D44), the font atlas is 16384 px wide (Metal's
 limit) and at 2× at least 32 px high, 2–4 MiB on the CPU plus the same
 again as a texture, and Text³'s own heap was about 3 MB on 2026-11-27
 (`malloc_history`). The rest is AppKit, Metal and NSSpellChecker, much
