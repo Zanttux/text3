@@ -228,14 +228,16 @@ impl Shell {
             *drawn = shown;
         }
         if d.injected {
-            if let Some(t0) = d.frame_t0 {
-                d.ui_ms.push(ms(t0.elapsed()));
-                d.prev_injected = Some(t0);
-            }
+            // The CPU clock is read after the wall clock at the input
+            // hook and before it here, so its span sits inside `ui_ms`.
             if let Some((c, c0)) = d.cpu.zip(d.frame_cpu0)
                 && let Some(c1) = c.now()
             {
                 d.ui_cpu_ms.push(c.ms_between(c0, c1));
+            }
+            if let Some(t0) = d.frame_t0 {
+                d.ui_ms.push(ms(t0.elapsed()));
+                d.prev_injected = Some(t0);
             }
             if let Phase::Steps { done } = &mut d.phase {
                 *done += 1;

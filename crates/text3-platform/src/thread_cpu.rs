@@ -19,7 +19,9 @@
 //!   time. Microsoft does not promise a fixed cycle rate (it can follow
 //!   the CPU's frequency), so the result is the rate in effect when the
 //!   frames are timed; on x86-64 with an invariant time-stamp counter, as
-//!   on current CPUs and the CI runners, it is constant.
+//!   on current CPUs and the CI runners, it is constant. On ARM64 the
+//!   counter follows the core clock, so on a machine whose CPU frequency
+//!   changes during the run the values are approximate.
 
 use std::time::Duration;
 #[cfg(windows)]
@@ -193,12 +195,17 @@ mod tests {
         while t0.elapsed() < Duration::from_millis(20) {
             x = std::hint::black_box(x.wrapping_add(1));
         }
+        // The CPU reading first, so its span sits inside the wall span.
+        let c1 = c.now().expect("a reading");
         let wall = t0.elapsed().as_secs_f64() * 1000.0;
-        let cpu = c.ms_between(c0, c.now().expect("a reading"));
-        // Never more than the wall time (plus rounding of the measured
-        // rate on Windows); more than nothing even on a loaded machine.
+        let cpu = c.ms_between(c0, c1);
+        // Never more than the wall time, plus on Windows the error of the
+        // measured cycle rate (wider under load, where a frequency change
+        // between calibration and this loop moves it); more than nothing
+        // even on a loaded machine.
+        let slack = if cfg!(windows) { 1.5 } else { 1.1 };
         assert!(
-            cpu > 0.0 && cpu <= wall * 1.1,
+            cpu > 0.0 && cpu <= wall * slack,
             "cpu {cpu} ms, wall {wall} ms"
         );
     }

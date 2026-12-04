@@ -36,7 +36,7 @@ mod report_file;
 mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
-pub use thread_cpu::{ThreadCpuClock, ticks_to_ms};
+pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
 
