@@ -6,7 +6,7 @@ use std::path::Path;
 
 use eframe::egui::{self, ViewportCommand};
 use text3_app::editor::Restored;
-use text3_app::syntax::{CharSpan, MAX_BYTES, SyntaxWorker};
+use text3_app::syntax::{CharSpan, Highlighted, MAX_BYTES, SyntaxWorker};
 use text3_app::workspace::{TabId, Workspace};
 use text3_app::{Command, Editor, SaveOutcome};
 use text3_core::LineEnding;
@@ -114,6 +114,8 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+#[cfg(test)]
+mod syntax_tests;
 mod theme_errors;
 mod user_languages;
 mod words;
@@ -337,6 +339,15 @@ fn pane_content(structured: bool, md: Option<MdMode>) -> PaneContent {
     }
 }
 
+/// A tab's latest highlight request (#509).
+#[derive(Debug, Clone, Copy)]
+struct SyntaxAsk {
+    /// The text's revision it was made for.
+    revision: Revision,
+    /// Its sequence number, which its result carries.
+    seq: u64,
+}
+
 /// What to do once a tab's unsaved changes are resolved.
 #[derive(Debug, Clone, Copy)]
 enum Then {
@@ -412,9 +423,10 @@ pub struct Shell {
     syntax: SyntaxWorker,
     /// Word completion's indexes (#465).
     words: words::WordState,
-    /// Latest highlight result and the revision requested last, per tab.
-    spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
-    requested: HashMap<TabId, Revision>,
+    /// Latest highlight result, with its request's sequence number, and
+    /// the request made last, per tab.
+    spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
+    requested: HashMap<TabId, SyntaxAsk>,
     /// Character and word counts (status bar), counted in the background.
     counts: text3_app::counts::Counter,
     /// The counts summary was open last frame (counts large files too).
@@ -1191,12 +1203,26 @@ impl Shell {
             dialog = dialog.set_directory(dir);
         }
         match dialog.save_file() {
-            Some(path) => {
-                let outcome = self.editor_mut().save_as(&path);
-                self.handle_save(outcome)
-            }
+            Some(path) => self.save_as_path(&path),
             None => false,
         }
+    }
+
+    /// Save the active tab as `path`. A new name can mean another
+    /// language (untitled to `.pas`, `.txt` to `.rs`): the tab is then
+    /// highlighted and its keywords taken again at once, not at the next
+    /// edit (#505).
+    fn save_as_path(&mut self, path: &Path) -> bool {
+        let id = self.ws.active().id;
+        let before = self.language(id, self.editor());
+        let outcome = self.editor_mut().save_as(path);
+        let saved = matches!(outcome, SaveOutcome::Saved);
+        let done = self.handle_save(outcome);
+        if saved && self.language(id, self.editor()) != before {
+            self.highlight_again(id);
+            self.words.resend(id);
+        }
+        done
     }
 
     fn handle_save(&mut self, outcome: SaveOutcome) -> bool {
@@ -6609,10 +6635,7 @@ impl Shell {
     /// without a split) if its text changed, and collect finished results.
     fn update_syntax(&mut self, ctx: &egui::Context) {
         for h in self.syntax.poll() {
-            if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
-                t.editor.set_syntax_folds(h.revision, h.folds);
-            }
-            self.spans.insert(h.tab, (h.revision, h.spans));
+            self.take_highlight(h);
         }
         // The active tab and, while the split is shown, the other panes'
         // tabs: a pane that never had focus, as after a restored split, is
@@ -6665,14 +6688,54 @@ impl Shell {
                 t.editor.clear_syntax_folds();
             }
             self.spans.remove(&id);
+            // Asked again from scratch if the tab gains a language at
+            // this revision (saved as `.txt`, then as `.rs`).
+            self.requested.remove(&id);
             return false;
         };
-        if self.requested.get(&id) != Some(&rev) {
-            let rope = self.ws.tabs()[i].editor.document().rope().clone();
-            self.syntax.submit(id, rev, lang, rope);
-            self.requested.insert(id, rev);
+        let asked = self.requested.get(&id).copied();
+        let latest = match asked {
+            Some(a) if a.revision == rev => a.seq,
+            _ => {
+                let rope = self.ws.tabs()[i].editor.document().rope().clone();
+                // Only text above `MAX_BYTES` is refused, and that stays
+                // plain above.
+                let Some(seq) = self.syntax.submit(id, rev, lang, rope) else {
+                    return false;
+                };
+                self.requested.insert(id, SyntaxAsk { revision: rev, seq });
+                seq
+            }
+        };
+        // Waiting until the latest request's result is in: until then,
+        // the frames keep coming (and the spans shown are older ones).
+        !self.spans.get(&id).is_some_and(|(s, _)| *s == latest)
+    }
+
+    /// Use a finished highlight while its tab has a request out. A tab
+    /// highlighted again ([`Self::highlight_again`]) has none until the
+    /// next frame sends one, and that frame reads the finished results
+    /// first: those queued for the old language are dropped (#509). The
+    /// worker sends results in the order it makes them, so any later one
+    /// is soon replaced by the latest request's.
+    fn take_highlight(&mut self, h: Highlighted) {
+        if !self.requested.contains_key(&h.tab) {
+            return;
         }
-        !self.spans.get(&id).is_some_and(|(r, _)| *r == rev)
+        if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
+            t.editor.set_syntax_folds(h.revision, h.folds);
+        }
+        self.spans.insert(h.tab, (h.seq, h.spans));
+    }
+
+    /// Highlight tab `id` again on the next frame although its text is the
+    /// same: its language, or the language's rules, changed. The old spans
+    /// and syntax folds stay until the new ones arrive (no plain frame, no
+    /// folds jumping open); results already queued for the old language
+    /// are dropped, and the frames keep coming until the new result is
+    /// in.
+    pub(super) fn highlight_again(&mut self, id: TabId) {
+        self.requested.remove(&id);
     }
 
     /// What the menus show for `action` this frame (#188).
@@ -9517,9 +9580,15 @@ mod tab_strip_tests {
                 Settings::default(),
                 None,
             );
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
             let mut h = Self {
                 shell,
-                ctx: egui::Context::default(),
+                ctx,
                 time: 0.0,
                 width,
             };
@@ -9621,11 +9690,11 @@ mod tab_strip_tests {
         assert!(plus.left() >= 0.0);
         h.click(plus.center());
         assert_eq!(h.shell.ws.len(), 32);
-        // Scrolling is animated.
-        for _ in 0..20 {
-            h.frame(Vec::new());
-        }
-        // The new (active) tab is scrolled into view, left of "+".
+        // The new (active) tab is scrolled into view, left of "+", without
+        // frames of scroll animation to wait for (#520; it took 20): egui
+        // applies a scroll target one pass after it is set, and rectangles
+        // read back are a pass behind.
+        h.frame(Vec::new());
         let active = h.shell.focus.last.active_tab.unwrap();
         let tab = h.ctx.read_response(active).unwrap().rect;
         let plus = h.plus();
@@ -10864,8 +10933,32 @@ mod page_key_tests {
             }
         };
         measured(&mut shell, &mut time);
+        // The worker the shell would start, counting its wakes: it sends a
+        // result before it asks for a frame, so the frame may take the
+        // result before the wake comes (late on a slow runner, #506).
+        let woke = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        assert!(shell.md_parser.is_none(), "a worker was started already");
+        shell.md_parser = crate::mdparse::MdParser::start_with(
+            {
+                let (ctx, woke) = (ctx.clone(), woke.clone());
+                move || {
+                    ctx.request_repaint();
+                    woke.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                }
+            },
+            text3_markdown::parse,
+        );
         shell.editor_mut().replace_range(0..0, "# New\n\n");
         until_current(&mut shell, &ctx, &mut time);
+        // The parse's wake has come: what follows is the shell's own.
+        let start = std::time::Instant::now();
+        while woke.load(std::sync::atomic::Ordering::SeqCst) == 0 {
+            assert!(
+                start.elapsed() < std::time::Duration::from_secs(20),
+                "the worker never woke the UI"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
         measured(&mut shell, &mut time);
         let quiet =
             (0..10).any(|_| !preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0).1);
@@ -10875,6 +10968,8 @@ mod page_key_tests {
             let (_, again) = preview_frame_sized(&mut shell, &ctx, &mut time, Vec::new(), 800.0);
             assert!(!again, "repainting again");
         }
+        let wakes = woke.load(std::sync::atomic::Ordering::SeqCst);
+        assert_eq!(wakes, 1, "parsed again");
     }
 
     /// Once every block is measured the preview stops asking for frames.
@@ -15589,9 +15684,10 @@ mod split_syntax_tests {
             let highlighted = |s: &Shell, id: TabId| {
                 let i = s.ws.position(id).unwrap();
                 let rev = s.ws.tabs()[i].editor.document().revision();
-                s.spans
-                    .get(&id)
-                    .is_some_and(|(r, spans)| *r == rev && !spans.is_empty())
+                let latest = s.requested.get(&id).filter(|a| a.revision == rev);
+                s.spans.get(&id).is_some_and(|(seq, spans)| {
+                    latest.is_some_and(|a| a.seq == *seq) && !spans.is_empty()
+                })
             };
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
             loop {
@@ -15612,5 +15708,324 @@ mod split_syntax_tests {
             assert_eq!(shell.split.as_ref().unwrap().focused().tab, focused);
             assert_eq!(shell.ws.active().id, focused);
         }
+    }
+}
+
+#[cfg(test)]
+mod scroll_jump_tests {
+    use super::*;
+
+    /// The whole window, headless, with Text³'s styles.
+    struct Window {
+        shell: Shell,
+        ctx: egui::Context,
+        frame: eframe::Frame,
+        time: f64,
+    }
+
+    impl Window {
+        /// A 3,000-line document with "needle" only on line 2,500, the
+        /// caret at the start.
+        fn new() -> Self {
+            let shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            assert_eq!(
+                ctx.global_style().scroll_animation,
+                egui::style::ScrollAnimation::none()
+            );
+            let mut w = Self {
+                shell,
+                ctx,
+                frame: eframe::Frame::_new_kittest(),
+                time: 0.0,
+            };
+            let text: String = (0..3000)
+                .map(|n| {
+                    if n == 2500 {
+                        "needle\n".to_owned()
+                    } else {
+                        format!("line {n:04}\n")
+                    }
+                })
+                .collect();
+            w.shell.editor_mut().execute(Command::Insert(text));
+            w.shell.editor_mut().execute(Command::PlaceCaret {
+                at: 0,
+                extend: false,
+            });
+            let id = w.shell.ws.active().id;
+            w.shell.active_view(id).reveal();
+            for _ in 0..20 {
+                w.frame(Vec::new());
+            }
+            assert_eq!(w.top(), 0.0);
+            w
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 600.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (shell, frame) = (&mut self.shell, &mut self.frame);
+            let mut out = self
+                .ctx
+                .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+            out.textures_delta.clear();
+        }
+
+        /// The editor's scroll offset in the last frame.
+        fn top(&mut self) -> f32 {
+            let id = self.shell.ws.active().id;
+            self.shell.active_view(id).scroll_top()
+        }
+
+        /// The scroll offset of each frame after the one that asked for
+        /// the jump, until it has stood still for five frames.
+        fn after(&mut self) -> Vec<f32> {
+            let mut tops = Vec::new();
+            let mut still = 0;
+            while still < 5 {
+                assert!(tops.len() < 100, "never settled: {tops:?}");
+                self.frame(Vec::new());
+                let top = self.top();
+                still = if tops.last() == Some(&top) {
+                    still + 1
+                } else {
+                    0
+                };
+                tops.push(top);
+            }
+            tops.truncate(tops.len() - 5);
+            tops
+        }
+
+        /// The jump reached its target: the view scrolled down and the
+        /// caret's row is wholly in view.
+        fn landed(&mut self, tops: &[f32]) {
+            assert!(self.top() > 0.0, "nothing scrolled: {tops:?}");
+            let id = self.shell.ws.active().id;
+            assert!(
+                self.shell.active_view(id).caret_shown(),
+                "caret out of view at {}: {tops:?}",
+                self.top()
+            );
+        }
+
+        /// Find Next to the far match; the offsets it scrolls through.
+        fn find_far(&mut self) -> Vec<f32> {
+            self.shell.find.open(false, Some("needle".into()));
+            self.frame(Vec::new());
+            self.shell.find_step(true);
+            let sel = self.shell.editor().selections().primary().range();
+            let at = self.shell.editor().document().rope().line_to_char(2500);
+            assert_eq!(sel, at..at + "needle".len());
+            // This frame asks the scroll area to show the match.
+            self.frame(Vec::new());
+            self.after()
+        }
+    }
+
+    /// #520: a far Find jump lands in the next frame, as Page Down and
+    /// the preview do. With egui's default scroll animation it took 7
+    /// frames (6 of them repaints between the two places, about 0.3 s).
+    #[test]
+    fn a_far_find_jump_lands_in_one_frame() {
+        let mut w = Window::new();
+        let tops = w.find_far();
+        assert_eq!(tops.len(), 1, "one frame to land, not {tops:?}");
+        w.landed(&tops);
+    }
+
+    /// Go to line lands at once too.
+    #[test]
+    fn go_to_line_lands_in_one_frame() {
+        let mut w = Window::new();
+        w.shell.editor_mut().go_to(2900, 0);
+        let id = w.shell.ws.active().id;
+        w.shell.active_view(id).reveal();
+        w.frame(Vec::new());
+        let tops = w.after();
+        assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
+    }
+
+    /// So does Ctrl/Cmd+End, from the keyboard.
+    #[test]
+    fn ctrl_end_lands_in_one_frame() {
+        let mut w = Window::new();
+        w.frame(vec![egui::Event::Key {
+            key: egui::Key::End,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::COMMAND,
+        }]);
+        let end = w.shell.editor().document().len_chars();
+        assert_eq!(w.shell.editor().selections().primary().head, end);
+        let tops = w.after();
+        assert_eq!(tops.len(), 1, "{tops:?}");
+        w.landed(&tops);
+    }
+
+    /// Mouse wheel scrolling stays smooth: egui spreads a wheel notch
+    /// over a few frames, apart from the jump animation turned off here.
+    #[test]
+    fn wheel_scrolling_stays_smooth() {
+        let mut w = Window::new();
+        w.frame(vec![
+            egui::Event::PointerMoved(egui::pos2(500.0, 300.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: egui::vec2(0.0, -3.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ]);
+        let first = w.top();
+        let tops = w.after();
+        let last = *tops.last().unwrap();
+        assert!(last > 0.0, "scrolled down: {first} {tops:?}");
+        assert!(first < last, "spread over frames: {first} {tops:?}");
+        assert!(tops.len() >= 2, "{first} {tops:?}");
+    }
+}
+
+#[cfg(test)]
+mod save_as_language_tests {
+    use std::time::{Duration, Instant};
+
+    use super::*;
+    use text3_app::completion::candidates;
+
+    const PASCAL: &str =
+        "name = Pascal\nextensions = pas\nline_comment = //\nkeywords = begin end\n";
+    /// Rust to the eye, but untitled: no language until it is saved.
+    const CODE: &str = "fn main() {\n    let begin = 1; // continue\n}\n";
+
+    fn until(what: &str, mut done: impl FnMut() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done() {
+            assert!(Instant::now() < deadline, "waited for {what}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The spans of tab `id`'s current text, highlighting it as the
+    /// frames would.
+    fn spans(shell: &mut Shell, ctx: &egui::Context, id: TabId) -> Vec<CharSpan> {
+        until("highlighting", || {
+            let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+                shell.update_syntax(ui.ctx())
+            });
+            out.textures_delta.clear();
+            !shell.request_syntax(id)
+        });
+        shell
+            .spans
+            .get(&id)
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default()
+    }
+
+    /// Whether tab `id`'s keywords hold `word` (a list never offers the
+    /// whole word typed, so ask for all but its last letter).
+    fn keyword(shell: &Shell, id: TabId, word: &str) -> bool {
+        let prefix = &word[..word.len() - 1];
+        shell
+            .words
+            .keywords_of(id)
+            .is_some_and(|k| candidates(&[k], prefix, false).iter().any(|c| c == word))
+    }
+
+    /// Save As to another language highlights the tab and takes its
+    /// keywords again at once, without an edit; to the same language it
+    /// does nothing (#505).
+    #[test]
+    fn save_as_to_another_language_highlights_and_completes_it_at_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let langs = dir.path().join(text3_app::languages::FOLDER);
+        std::fs::create_dir_all(&langs).unwrap();
+        std::fs::write(langs.join("pascal.language"), PASCAL).unwrap();
+        let ctx = egui::Context::default();
+        let mut shell = Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            Some(dir.path().to_path_buf()),
+        );
+        shell.start_user_languages(&ctx);
+        until("the user languages", || {
+            shell.poll_user_languages();
+            !shell.user_langs.list.is_empty()
+        });
+        // The same text as Rust and as Pascal, highlighted on their own.
+        let mut reference = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, CODE).unwrap();
+            shell.open(&path);
+            let id = shell.ws.active().id;
+            spans(&mut shell, &ctx, id)
+        };
+        let rust = reference("ref.rs");
+        let pascal = reference("ref.pas");
+        assert_ne!(rust, pascal);
+
+        // Untitled, indexed by Complete Word's way: no keywords yet.
+        let i = shell.ws.new_tab();
+        shell.ws.activate(i);
+        let id = shell.ws.active().id;
+        shell.editor_mut().replace_range(0..0, CODE);
+        assert!(spans(&mut shell, &ctx, id).is_empty(), "plain");
+        shell.index_words_now();
+        until("the index", || {
+            shell.update_words();
+            shell.words_ready()
+        });
+        assert!(!keyword(&shell, id, "continue"));
+        let rev = shell.editor().document().revision();
+
+        let rs = dir.path().join("a.rs");
+        assert!(shell.save_as_path(&rs));
+        assert_eq!(spans(&mut shell, &ctx, id), rust, "Rust");
+        until("Rust's keywords", || {
+            shell.update_words();
+            keyword(&shell, id, "continue")
+        });
+
+        let pas = dir.path().join("a.pas");
+        assert!(shell.save_as_path(&pas));
+        assert_eq!(spans(&mut shell, &ctx, id), pascal, "Pascal");
+        until("Pascal's keywords", || {
+            shell.update_words();
+            !keyword(&shell, id, "continue") && keyword(&shell, id, "begin")
+        });
+        assert_eq!(shell.editor().document().revision(), rev, "no edit");
+
+        // The same language under another name: nothing to do again.
+        let again = dir.path().join("b.pas");
+        assert!(shell.save_as_path(&again));
+        assert!(shell.requested.contains_key(&id));
+        assert!(shell.spans.contains_key(&id));
+        assert!(shell.words.sent(id));
     }
 }
