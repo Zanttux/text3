@@ -4,48 +4,122 @@ Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, green accent
 only, lockup on white, system fonts, no slogans).
 Run: python3 website/build.py"""
 import html
+import json
 import os
 import re
 import subprocess
+import sys
+import urllib.error
+import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = "https://github.com/Zanttux/text3"
+API_RELEASES = "https://api.github.com/repos/Zanttux/text3/releases?per_page=30"
 SITE = "https://zanttux.github.io/text3/"
 NIGHTLY = REPO + "/releases/tag/nightly"
-TAG_RE = re.compile(r"^v(\d+)\.(\d+)\.(\d+)$")
+# Release tags only: v1.2.3. Not nightly, not v1.2.3-rc1, not peeled
+# "v1.2.3^{}" refs; ASCII digits only.
+TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)", re.ASCII)
+USER_AGENT = "text3-website-build"
 
 
-def newest_tag(names):
-    """The highest vX.Y.Z among `names` (other tags ignored), or None."""
-    tags = [(tuple(int(n) for n in m.groups()), m.group(0)) for m in map(TAG_RE.match, names) if m]
-    return max(tags)[1] if tags else None
+def release_key(tag):
+    """Sort key of a release tag, or None if `tag` is not vX.Y.Z."""
+    m = TAG_RE.fullmatch(tag)
+    return tuple(int(n) for n in m.groups()) if m else None
 
 
-def latest_release():
-    """Tag of the newest release, read when the site is built (#587).
+def newest_first(tags):
+    """The vX.Y.Z tags among `tags`, newest first; others are ignored."""
+    return sorted({t for t in tags if release_key(t)}, key=release_key, reverse=True)
+
+
+def tags_from_api(releases):
+    """Tags of published (non-draft) releases with files, from the GitHub
+    releases API's JSON list. Pre-releases count: every Text³ release is one."""
+    return [r.get("tag_name", "") for r in releases if not r.get("draft") and r.get("assets")]
+
+
+def tags_from_refs(text):
+    """Tag names from `git ls-remote --tags` or `git tag --list` output."""
+    names = []
+    for line in text.splitlines():
+        ref = line.split("\t")[-1].strip()
+        names.append(ref[len("refs/tags/"):] if ref.startswith("refs/tags/") else ref)
+    return names
+
+
+def fetch(url, method="GET"):
+    req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read() if method == "GET" else b""
+
+
+def has_files(tag):
+    """True if the release of `tag` is published with its files. Every
+    release carries SHA256SUMS; a tag without a release has none."""
+    try:
+        fetch(f"{REPO}/releases/download/{tag}/SHA256SUMS", method="HEAD")
+        return True
+    except urllib.error.HTTPError as err:
+        if err.code == 404:
+            return False
+        raise
+
+
+def git(*args):
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")  # never wait for a password
+    return subprocess.run(["git", *args], capture_output=True, text=True, timeout=30, check=True, env=env).stdout
+
+
+def latest_release(errors):
+    """(tag, source) of the newest published release, read when the site is
+    built (#587), or None; each failed source is appended to `errors`.
 
     GitHub's /releases/latest skips pre-releases, and every Text³ release is
-    one, so the page links the tag itself. The remote is asked first (the
-    Pages checkout is shallow and has no tags), then the local clone."""
-    for cmd in (
-        ["git", "ls-remote", "--tags", "--refs", REPO + ".git", "v*"],
-        ["git", "-C", HERE, "tag", "--list", "v*"],
+    one, so the page links the tag itself. Order: the releases API; then the
+    repository's tags (the Pages checkout is shallow and has none) and the
+    local clone's, each tag checked for a published release with files,
+    because some tags (v0.1.0 to v0.2.1) have no release."""
+    try:
+        tags = newest_first(tags_from_api(json.loads(fetch(API_RELEASES))))
+        if tags:
+            return tags[0], "api"
+        errors.append(("api", "no published vX.Y.Z release with files"))
+    except Exception as err:  # noqa: BLE001 - reported, then the next source
+        errors.append(("api", repr(err)))
+    for source, args in (
+        ("remote", ("ls-remote", "--tags", "--refs", REPO + ".git", "v*")),
+        ("local", ("-C", HERE, "tag", "--list", "v*")),
     ):
         try:
-            out = subprocess.run(cmd, capture_output=True, text=True, timeout=30, check=True).stdout
-        except (OSError, subprocess.SubprocessError):
-            continue
-        tag = newest_tag(line.split("refs/tags/")[-1].strip() for line in out.splitlines())
-        if tag:
-            return tag
+            tags = newest_first(tags_from_refs(git(*args)))
+            for tag in tags:
+                if has_files(tag):
+                    return tag, source
+            errors.append((source, f"no tag with a published release among {tags}"))
+        except subprocess.CalledProcessError as err:
+            errors.append((source, f"{err}: {err.stderr.strip()}"))
+        except Exception as err:  # noqa: BLE001 - reported, then the next source
+            errors.append((source, repr(err)))
     return None
 
 
-RELEASE_TAG = os.environ.get("TEXT3_RELEASE_TAG") or latest_release()
-if not RELEASE_TAG or not TAG_RE.match(RELEASE_TAG):
-    raise SystemExit("website/build.py: no vX.Y.Z release tag found (set TEXT3_RELEASE_TAG)")
-VERSION = RELEASE_TAG[1:]
-RELEASE = REPO + "/releases/tag/" + RELEASE_TAG
+def resolve_release():
+    """(tag, source); exits with every source's error if none gives one."""
+    env = os.environ.get("TEXT3_RELEASE_TAG")
+    if env:
+        if not release_key(env):
+            raise SystemExit(f"website/build.py: TEXT3_RELEASE_TAG={env!r} is not vX.Y.Z")
+        return env, "env"
+    errors = []
+    found = latest_release(errors)
+    if found:
+        return found
+    for source, msg in errors:
+        print(f"website/build.py: {source}: {msg}", file=sys.stderr)
+    raise SystemExit("website/build.py: no published vX.Y.Z release found (set TEXT3_RELEASE_TAG)")
+
 
 T = {
     "en": {
@@ -55,7 +129,7 @@ T = {
         "nav": ["Philosophy", "Features", "Download", "Privacy", "About"],
         "hero_h": "A native, open-source text editor",
         "hero_sub": "For everyday text, code, configuration files, Markdown and data.",
-        "cta": f"Download Text³ {VERSION}", "src": "Source on GitHub",
+        "cta": "Download Text³ {version}", "src": "Source on GitHub",
         "cta_note": "Pre-alpha. Free for everyone, every feature included.",
         "phil_h": "Philosophy",
         "phil": [
@@ -81,7 +155,7 @@ T = {
         "shots_h": "Screenshots",
         "shots": [("markdown.png", "Markdown source and preview with a Mermaid diagram"), ("editor.png", "Editor with tabs and syntax highlighting"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
         "dl_h": "Download",
-        "dl_release": ("The latest release is", f"Text³ {VERSION}", ". Its page lists the changes and has the files below."),
+        "dl_release": ("The latest release is", "Text³ {version}", ". Its page lists the changes and has the files below."),
         "dl_nightly": ("The", "nightly build", "is made automatically from every change. It has the newest work and has been tested less."),
         "dl_head": ["System", "Installer", "Portable"],
         "dl_rows": [
@@ -110,8 +184,11 @@ T = {
 def e(s):
     return html.escape(s, quote=True)
 
-def page(t):
+def page(t, tag):
     r = t["root"]
+    release = REPO + "/releases/tag/" + tag
+    cta = t["cta"].replace("{version}", tag[1:])
+    dl_release = (t["dl_release"][0], t["dl_release"][1].replace("{version}", tag[1:]), t["dl_release"][2])
     ids = ["philosophy", "features", "download", "privacy", "made"]
     nav = "".join(f'<a href="#{i}">{e(n)}</a>' for i, n in zip(ids, t["nav"]))
     feats = "".join(f"<div><h3>{e(h)}</h3><p>{e(p)}</p></div>" for h, p in t["feats"])
@@ -152,7 +229,7 @@ def page(t):
   <h1>{e(t['hero_h'])}</h1>
   <p class="lede">{e(t['hero_sub'])}</p>
   <div class="cta">
-    <a class="btn" href="{RELEASE}">{e(t['cta'])}</a>
+    <a class="btn" href="{release}">{e(cta)}</a>
     <a class="btn ghost" href="{REPO}">{e(t['src'])}</a>
   </div>
   <p class="note">{e(t['cta_note'])}</p>
@@ -182,7 +259,7 @@ def page(t):
 
 <section id="download">
   <h2>{e(t['dl_h'])}</h2>
-  <p>{e(t['dl_release'][0])} <a href="{RELEASE}">{e(t['dl_release'][1])}</a>{e(t['dl_release'][2])}</p>
+  <p>{e(dl_release[0])} <a href="{release}">{e(dl_release[1])}</a>{e(dl_release[2])}</p>
   <div class="table-scroll"><table class="dl"><thead><tr><th>{e(t['dl_head'][0])}</th><th>{e(t['dl_head'][1])}</th><th>{e(t['dl_head'][2])}</th></tr></thead><tbody>{rows}</tbody></table></div>
   <div class="warn"><ul>{sign}</ul><p>{e(t['dl_check'])}</p></div>
   <p class="nightly">{e(t['dl_nightly'][0])} <a href="{NIGHTLY}">{e(t['dl_nightly'][1])}</a> {e(t['dl_nightly'][2])}</p>
@@ -208,9 +285,16 @@ def page(t):
 </html>
 """
 
-for key, out in (("en", "index.html"),):
-    path = os.path.join(HERE, out)
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(page(T[key]))
-    print(path)
+def main():
+    tag, source = resolve_release()
+    print(f"release {tag} (from {source})")
+    for key, out in (("en", "index.html"),):
+        path = os.path.join(HERE, out)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(page(T[key], tag))
+        print(path)
+
+
+if __name__ == "__main__":
+    main()
