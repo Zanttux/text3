@@ -31,7 +31,7 @@ use windows::Graphics::Printing::{
     PrintTaskCompletedEventArgs, PrintTaskCompletion, PrintTaskOptions,
     PrintTaskRequestedEventArgs, PrintTaskSourceRequestedHandler, StandardPrintTaskOptions,
 };
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::{D2DERR_RECREATE_TARGET, HMODULE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::{
     D2D_RECT_F, D2D_SIZE_F, D2D1_ALPHA_MODE_PREMULTIPLIED, D2D1_COLOR_F, D2D1_PIXEL_FORMAT,
 };
@@ -40,7 +40,7 @@ use windows::Win32::Graphics::Direct2D::{
     D2D1_COLOR_SPACE_SRGB, D2D1_DEBUG_LEVEL_NONE, D2D1_DEVICE_CONTEXT_OPTIONS_NONE,
     D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_FACTORY_OPTIONS, D2D1_FACTORY_TYPE_MULTI_THREADED,
     D2D1_PRINT_CONTROL_PROPERTIES, D2D1_PRINT_FONT_SUBSET_MODE_DEFAULT, D2D1CreateFactory,
-    ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1SolidColorBrush,
+    ID2D1Device, ID2D1DeviceContext, ID2D1Factory1, ID2D1Multithread, ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP,
@@ -65,7 +65,8 @@ use windows::Win32::Storage::Xps::Printing::{
     PrintDocumentPackageTargetFactory,
 };
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, IStream,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
+    IStream,
 };
 use windows::Win32::System::WinRT::Printing::IPrintManagerInterop;
 use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
@@ -73,7 +74,7 @@ use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperatio
 use windows_numerics::Vector2;
 
 use super::{
-    BUSY, DECOR_RGB, DECOR_ROWS, Destination, Job, LayoutKey, Outcome, Prelaid, PrintError,
+    BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
     PrintFont, PrintOptions, PrintSource,
 };
 
@@ -221,7 +222,7 @@ pub(super) fn grid(g: &Geom, m: &Metrics, header_footer: bool) -> (usize, usize)
 }
 
 /// The editor font for DirectWrite at the print size, with its metrics.
-struct Text {
+pub(crate) struct Text {
     factory: IDWriteFactory,
     format: IDWriteTextFormat,
     m: Metrics,
@@ -239,6 +240,15 @@ unsafe impl Send for Text {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
 unsafe impl Sync for Text {}
+
+impl std::fmt::Debug for Text {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Text")
+            .field("family", &self.family)
+            .field("m", &self.m)
+            .finish_non_exhaustive()
+    }
+}
 
 impl Drop for Text {
     fn drop(&mut self) {
@@ -449,6 +459,9 @@ fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::cor
 struct Gpu {
     d3d: ID3D11Device,
     d2d: ID2D1Device,
+    /// The factory's lock, held around the preview target's use of a
+    /// Direct2D surface (`ID2D1Multithread`).
+    lock: ID2D1Multithread,
 }
 
 // SAFETY: the Direct3D 11 device is free-threaded, and the Direct2D device
@@ -467,12 +480,15 @@ impl Gpu {
         };
         // SAFETY: valid options; the device comes from a live DXGI device.
         #[allow(unsafe_code)]
-        let d2d = unsafe {
+        let (d2d, lock) = unsafe {
             let factory: ID2D1Factory1 =
                 D2D1CreateFactory(D2D1_FACTORY_TYPE_MULTI_THREADED, Some(&options))?;
-            factory.CreateDevice(&dxgi)?
+            (
+                factory.CreateDevice(&dxgi)?,
+                factory.cast::<ID2D1Multithread>()?,
+            )
         };
-        Ok(Self { d3d, d2d })
+        Ok(Self { d3d, d2d, lock })
     }
 }
 
@@ -506,6 +522,30 @@ struct Preview(IPrintPreviewDxgiPackageTarget);
 unsafe impl Send for Preview {}
 
 type Finish = Box<dyn FnOnce(Outcome) + Send>;
+
+/// A printed job's pages are being made (`MakeDocument`): Quit waits
+/// only for this, not for an open dialog.
+pub(super) static MAKING: AtomicBool = AtomicBool::new(false);
+
+/// The job of a modern dialog that could not be shown, kept for
+/// [`retry_classic`] on the UI thread.
+static RETRY: Mutex<Option<Arc<Doc>>> = Mutex::new(None);
+
+/// Clears [`MAKING`] when dropped.
+struct Making;
+
+impl Making {
+    fn start() -> Self {
+        MAKING.store(true, Ordering::Release);
+        Self
+    }
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        MAKING.store(false, Ordering::Release);
+    }
+}
 
 /// What the page source draws from, shared by the dialog's threads.
 struct Doc {
@@ -545,8 +585,8 @@ impl Doc {
             state: Mutex::new(State {
                 source: job.source,
                 geom,
-                pages: job.prelaid.map_or(1, |p| p.pages),
-                laid_out: job.prelaid.map(|p| p.key),
+                pages: job.prelaid.as_ref().map_or(1, |p| p.pages),
+                laid_out: job.prelaid.as_ref().map(|p| p.key),
             }),
             options: Mutex::new(job.options),
             text,
@@ -577,6 +617,15 @@ impl Doc {
         }
         s.geom = geom;
         s.pages
+    }
+
+    /// Forgets the devices when Direct2D says they must be made again (a
+    /// lost device), so the next page makes new ones.
+    fn check<T>(&self, r: windows::core::Result<T>) -> windows::core::Result<T> {
+        if matches!(&r, Err(e) if e.code() == D2DERR_RECREATE_TARGET) {
+            lock(&self.gpu).take();
+        }
+        r
     }
 
     fn gpu(&self) -> windows::core::Result<Gpu> {
@@ -680,6 +729,16 @@ impl Doc {
         target: &IPrintDocumentPackageTarget,
         pages: &[usize],
     ) -> windows::core::Result<()> {
+        let _making = Making::start();
+        let r = self.make_document_pages(target, pages);
+        self.check(r)
+    }
+
+    fn make_document_pages(
+        &self,
+        target: &IPrintDocumentPackageTarget,
+        pages: &[usize],
+    ) -> windows::core::Result<()> {
         let gpu = self.gpu()?;
         let paper = lock(&self.state).geom.paper;
         let props = D2D1_PRINT_CONTROL_PROPERTIES {
@@ -717,6 +776,11 @@ impl Doc {
 
     /// Draws preview page `page` (1-based) at `width` × `height` DIPs.
     fn make_preview_page(&self, page: u32, width: f32, height: f32) -> windows::core::Result<()> {
+        let r = self.preview_page(page, width, height);
+        self.check(r)
+    }
+
+    fn preview_page(&self, page: u32, width: f32, height: f32) -> windows::core::Result<()> {
         let gpu = self.gpu()?;
         let paper = lock(&self.state).geom.paper;
         let px = |v: f32| (v * self.dpi / 96.0).ceil().max(1.0) as u32;
@@ -768,24 +832,33 @@ impl Doc {
             ctx.EndDraw(None, None)?;
             drawn?;
             if let Some(p) = lock(&self.preview).as_ref() {
-                p.0.DrawPage(page, &surface, self.dpi, self.dpi)?;
+                // The preview reads the surface through Direct3D, outside
+                // Direct2D's own lock.
+                gpu.lock.Enter();
+                let drawn = p.0.DrawPage(page, &surface, self.dpi, self.dpi);
+                gpu.lock.Leave();
+                drawn?;
             }
         }
         Ok(())
     }
 
     /// Ends the job once: frees the print guard and tells the caller.
-    fn finish(&self, printed: bool) {
+    /// [`End::RetryClassic`] keeps the job for [`retry_classic`].
+    fn finish(self: &Arc<Self>, end: End) {
         let Some(done) = lock(&self.done).take() else {
             return;
         };
         lock(&self.preview).take();
         lock(&self.registration).take();
+        if end == End::RetryClassic {
+            *lock(&RETRY) = Some(self.clone());
+        }
         let pages = lock(&self.state).pages;
         let options = *lock(&self.options);
         BUSY.store(false, Ordering::Release);
         done(Outcome {
-            printed,
+            end,
             pages,
             options,
         });
@@ -902,41 +975,19 @@ fn chosen_pages(options: &PrintTaskOptions, pages: usize) -> Vec<usize> {
     pages_in(&ranges, pages)
 }
 
-/// Pages (0-based) for 1-based inclusive `ranges`; all pages when there
-/// are none (or none within the document).
+/// Pages (0-based) for 1-based inclusive `ranges`, only those within the
+/// document; all pages when there are no ranges.
 pub(super) fn pages_in(ranges: &[(i32, i32)], pages: usize) -> Vec<usize> {
+    if ranges.is_empty() {
+        return (0..pages).collect();
+    }
     let mut out = Vec::new();
     for &(first, last) in ranges {
         let first = usize::try_from(first.max(1)).unwrap_or(1);
         let last = usize::try_from(last.max(0)).unwrap_or(0).min(pages);
         out.extend((first..=last).map(|p| p - 1));
     }
-    if out.is_empty() {
-        out.extend(0..pages);
-    }
     out
-}
-
-/// The editor's window: the active window of this (the UI) thread, else
-/// this process's foreground window.
-fn our_window() -> Option<HWND> {
-    use windows_sys::Win32::System::Threading::GetCurrentProcessId;
-    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
-    // SAFETY: no arguments, or a window handle and a live out-pointer.
-    #[allow(unsafe_code)]
-    unsafe {
-        let active = GetActiveWindow();
-        if !active.is_null() {
-            return Some(HWND(active));
-        }
-        let fg = GetForegroundWindow();
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(fg, &mut pid);
-        (!fg.is_null() && pid == GetCurrentProcessId()).then_some(HWND(fg))
-    }
 }
 
 /// Whether this process runs elevated (as administrator).
@@ -980,6 +1031,8 @@ pub(super) fn print(job: Job, to: Destination, done: Finish) -> Result<(), Print
     if BUSY.swap(true, Ordering::AcqRel) {
         return Err(PrintError::Busy);
     }
+    // A job kept for a classic retry that never came is dropped.
+    lock(&RETRY).take();
     let result = match to {
         Destination::Dialog => dialog(job, done),
         Destination::File { path, letter, .. } => to_file(job, &path, letter, done),
@@ -990,10 +1043,22 @@ pub(super) fn print(job: Job, to: Destination, done: Finish) -> Result<(), Print
     result
 }
 
+/// The font the preparing thread made, else a new one.
+fn text_of(job: &mut Job) -> Result<Text, PrintError> {
+    match job.prelaid.as_mut().and_then(|p| p.text.take()) {
+        Some(t) => Ok(t),
+        None => Text::new(&job.font).map_err(|_| PrintError::Unavailable),
+    }
+}
+
 /// The modern print dialog, else the classic one.
-fn dialog(job: Job, done: Finish) -> Result<(), PrintError> {
-    let hwnd = our_window().ok_or(PrintError::Unavailable)?;
-    let text = Text::new(&job.font).map_err(|_| PrintError::Unavailable)?;
+fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
+    let hwnd = job
+        .window
+        .filter(|h| *h != 0)
+        .map(|h| HWND(h as *mut std::ffi::c_void))
+        .ok_or(PrintError::Unavailable)?;
+    let text = text_of(&mut job)?;
     let doc = Arc::new(Doc::new(job, text, window_dpi(hwnd), done));
     // The modern dialog runs in its own, less privileged process, which
     // cannot call back into an elevated Text³ ("Run as administrator"):
@@ -1005,6 +1070,21 @@ fn dialog(job: Job, done: Finish) -> Result<(), PrintError> {
     {
         return Ok(());
     }
+    classic::print(doc, hwnd);
+    Ok(())
+}
+
+pub(super) fn retry_classic(window: Option<isize>, done: Finish) -> Result<(), PrintError> {
+    let hwnd = window
+        .filter(|h| *h != 0)
+        .map(|h| HWND(h as *mut std::ffi::c_void))
+        .ok_or(PrintError::Unavailable)?;
+    let doc = lock(&RETRY).take().ok_or(PrintError::Unavailable)?;
+    if BUSY.swap(true, Ordering::AcqRel) {
+        *lock(&RETRY) = Some(doc);
+        return Err(PrintError::Busy);
+    }
+    *lock(&doc.done) = Some(done);
     classic::print(doc, hwnd);
     Ok(())
 }
@@ -1026,7 +1106,7 @@ fn modern(doc: &Arc<Doc>, hwnd: HWND) -> windows::core::Result<()> {
             }
             let made = create_task(&doc, args.ok()?);
             if made.is_err() {
-                doc.finish(false);
+                doc.finish(End::Failed);
             }
             made
         })
@@ -1044,13 +1124,14 @@ fn modern(doc: &Arc<Doc>, hwnd: HWND) -> windows::core::Result<()> {
             return Err(e);
         }
     };
-    // When the dialog could not be shown, no task ends the job.
+    // When the dialog could not be shown, no task ends the job: the
+    // caller retries with the classic dialog on its UI thread.
     let doc = doc.clone();
     op.SetCompleted(&AsyncOperationCompletedHandler::new(move |op, status| {
         let shown = status == AsyncStatus::Completed
             && op.ok().and_then(|o| o.GetResults()).unwrap_or(false);
         if !shown || !requested.load(Ordering::Acquire) {
-            doc.finish(false);
+            doc.finish(End::RetryClassic);
         }
         Ok(())
     }))?;
@@ -1087,49 +1168,57 @@ fn create_task(doc: &Arc<Doc>, args: &PrintTaskRequestedEventArgs) -> windows::c
     let end = doc.clone();
     task.Completed(
         &TypedEventHandler::<PrintTask, PrintTaskCompletedEventArgs>::new(move |_, args| {
-            let printed = args
-                .ok()
-                .and_then(|a| a.Completion())
-                .is_ok_and(|c| c == PrintTaskCompletion::Submitted);
-            end.finish(printed);
+            let how = args.ok().and_then(|a| a.Completion());
+            end.finish(match how {
+                Ok(PrintTaskCompletion::Submitted) => End::Printed,
+                Ok(PrintTaskCompletion::Canceled | PrintTaskCompletion::Abandoned) => {
+                    End::Cancelled
+                }
+                _ => End::Failed,
+            });
             Ok(())
         }),
     )?;
     Ok(())
 }
 
-/// Shows the Pages choice and Text³'s three toggle options in the dialog.
+/// Shows the Pages choice, Text³'s three toggle options and, with a
+/// selection, "Text to print" in the dialog. Each is added on its own, so
+/// one that fails does not take the others with it.
 fn add_options(doc: &Arc<Doc>, task: &PrintTask) -> windows::core::Result<()> {
     let options = task.Options()?;
     let details = PrintTaskOptionDetails::GetFromPrintTaskOptions(&options)?;
     let shown = details.DisplayedOptions()?;
-    let pages = StandardPrintTaskOptions::CustomPageRanges()?;
-    let mut index = 0;
-    if options
-        .PageRangeOptions()
-        .and_then(|r| r.SetAllowCustomSetOfPages(true))
-        .is_ok()
-        && !shown.IndexOf(&pages, &mut index)?
-    {
-        shown.Append(&pages)?;
-    }
+    let _ = (|| -> windows::core::Result<()> {
+        let pages = StandardPrintTaskOptions::CustomPageRanges()?;
+        options.PageRangeOptions()?.SetAllowCustomSetOfPages(true)?;
+        let mut index = 0;
+        if !shown.IndexOf(&pages, &mut index)? {
+            shown.Append(&pages)?;
+        }
+        Ok(())
+    })();
     let current = *lock(&doc.options);
     for (i, id) in OPTION_IDS.iter().enumerate() {
-        let id = HSTRING::from(*id);
-        let toggle = details.CreateToggleOption(&id, &HSTRING::from(doc.labels[i].as_str()))?;
-        toggle.TrySetValue(&PropertyValue::CreateBoolean(option_value(current, i))?)?;
-        shown.Append(&id)?;
+        let _ = (|| -> windows::core::Result<()> {
+            let id = HSTRING::from(*id);
+            let toggle = details.CreateToggleOption(&id, &HSTRING::from(doc.labels[i].as_str()))?;
+            toggle.TrySetValue(&PropertyValue::CreateBoolean(option_value(current, i))?)?;
+            shown.Append(&id)
+        })();
     }
     if let Some([label, all, selection]) = &doc.range {
-        let id = HSTRING::from(RANGE_ID);
-        let list = details.CreateItemListOption(&id, &HSTRING::from(label.as_str()))?;
-        list.AddItem(&HSTRING::from(RANGE_ALL), &HSTRING::from(all.as_str()))?;
-        list.AddItem(
-            &HSTRING::from(RANGE_SELECTION),
-            &HSTRING::from(selection.as_str()),
-        )?;
-        list.TrySetValue(&PropertyValue::CreateString(&HSTRING::from(RANGE_ALL))?)?;
-        shown.Append(&id)?;
+        let _ = (|| -> windows::core::Result<()> {
+            let id = HSTRING::from(RANGE_ID);
+            let list = details.CreateItemListOption(&id, &HSTRING::from(label.as_str()))?;
+            list.AddItem(&HSTRING::from(RANGE_ALL), &HSTRING::from(all.as_str()))?;
+            list.AddItem(
+                &HSTRING::from(RANGE_SELECTION),
+                &HSTRING::from(selection.as_str()),
+            )?;
+            list.TrySetValue(&PropertyValue::CreateString(&HSTRING::from(RANGE_ALL))?)?;
+            shown.Append(&id)
+        })();
     }
     let changed = doc.clone();
     details.OptionChanged(&TypedEventHandler::<
@@ -1182,34 +1271,78 @@ fn option_changed(
 /// Straight into a PDF through the "Microsoft Print to PDF" printer with
 /// the same Direct2D pages, no dialog (tests): the job is handed to the
 /// spooler, which writes the file a moment later.
-fn to_file(job: Job, path: &std::path::Path, letter: bool, done: Finish) -> Result<(), PrintError> {
-    // SAFETY: joins (or finds) this thread's COM apartment.
+fn to_file(
+    mut job: Job,
+    path: &std::path::Path,
+    letter: bool,
+    done: Finish,
+) -> Result<(), PrintError> {
+    if !has_pdf_printer() {
+        return Err(PrintError::NoPdfPrinter);
+    }
+    // SAFETY: joins this thread's COM apartment (or finds it joined), and
+    // leaves it again below when it joined here.
     #[allow(unsafe_code)]
-    let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-    let text = Text::new(&job.font).map_err(|_| PrintError::Unavailable)?;
-    let doc = Doc::new(job, text, 96.0, done);
-    let pages = doc.paginate(Geom::new(if letter { LETTER } else { A4 }, None));
-    let sent = (|| -> windows::core::Result<()> {
-        let stream = file_stream(path)?;
-        // SAFETY: COM calls with valid arguments and live strings.
-        #[allow(unsafe_code)]
-        let target = unsafe {
-            let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
-                &PrintDocumentPackageTargetFactory,
-                None,
-                CLSCTX_INPROC_SERVER,
-            )?;
-            factory.CreateDocumentPackageTargetForPrintJob(
-                &HSTRING::from("Microsoft Print to PDF"),
-                &HSTRING::from(doc.title.as_str()),
-                &stream,
-                None,
-            )?
-        };
-        doc.make_document(&target, &(0..pages).collect::<Vec<_>>())
+    let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let sent = (|| -> Result<(), PrintError> {
+        let text = text_of(&mut job)?;
+        let doc = Arc::new(Doc::new(job, text, 96.0, done));
+        let pages = doc.paginate(Geom::new(if letter { LETTER } else { A4 }, None));
+        let sent = (|| -> windows::core::Result<()> {
+            let stream = file_stream(path)?;
+            // SAFETY: COM calls with valid arguments and live strings.
+            #[allow(unsafe_code)]
+            let target = unsafe {
+                let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
+                    &PrintDocumentPackageTargetFactory,
+                    None,
+                    CLSCTX_INPROC_SERVER,
+                )?;
+                factory.CreateDocumentPackageTargetForPrintJob(
+                    &HSTRING::from(PDF_PRINTER),
+                    &HSTRING::from(doc.title.as_str()),
+                    &stream,
+                    None,
+                )?
+            };
+            doc.make_document(&target, &(0..pages).collect::<Vec<_>>())
+        })();
+        doc.finish(if sent.is_ok() {
+            End::Printed
+        } else {
+            End::Failed
+        });
+        sent.map_err(|_| PrintError::Failed)
     })();
-    doc.finish(sent.is_ok());
-    sent.map_err(|_| PrintError::Unavailable)
+    if joined {
+        // SAFETY: balances the CoInitializeEx that succeeded above.
+        #[allow(unsafe_code)]
+        unsafe {
+            CoUninitialize();
+        }
+    }
+    sent
+}
+
+/// The built-in PDF printer that [`to_file`] prints through.
+const PDF_PRINTER: &str = "Microsoft Print to PDF";
+
+/// Whether the "Microsoft Print to PDF" printer is installed (it is an
+/// optional Windows feature).
+fn has_pdf_printer() -> bool {
+    use windows_sys::Win32::Graphics::Printing::{ClosePrinter, OpenPrinterW};
+    let name: Vec<u16> = PDF_PRINTER.encode_utf16().chain([0]).collect();
+    let mut handle = std::ptr::null_mut();
+    // SAFETY: a NUL-terminated name and a live out-pointer; the handle is
+    // closed when it was opened.
+    #[allow(unsafe_code)]
+    unsafe {
+        if OpenPrinterW(name.as_ptr(), &mut handle, std::ptr::null()) == 0 {
+            return false;
+        }
+        ClosePrinter(handle);
+    }
+    true
 }
 
 fn file_stream(path: &std::path::Path) -> windows::core::Result<IStream> {
@@ -1247,6 +1380,7 @@ pub(super) fn lay_out_for_default_paper(
     Some(Prelaid {
         key: (cols, rows, options.line_numbers, false),
         pages,
+        text: Some(text),
     })
 }
 
@@ -1284,7 +1418,7 @@ mod classic {
         PD_SELECTION, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PrintDlgExW, START_PAGE_GENERAL,
     };
 
-    use super::{DECOR_RGB, DECOR_ROWS, Doc, Geom, Metrics, grid, lock};
+    use super::{DECOR_RGB, DECOR_ROWS, Doc, End, Geom, Making, Metrics, grid, lock};
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
@@ -1293,9 +1427,12 @@ mod classic {
     /// Asks for a printer (modal on the editor's window) and prints on a
     /// thread; a cancelled dialog ends the job unprinted.
     pub(super) fn print(doc: Arc<Doc>, owner: HWND) {
-        let Some(dc) = device(owner, &doc) else {
-            doc.finish(false);
-            return;
+        let dc = match device(owner, &doc) {
+            Ok(dc) => dc,
+            Err(end) => {
+                doc.finish(end);
+                return;
+            }
         };
         let dc = dc as usize;
         let job = doc.clone();
@@ -1303,13 +1440,13 @@ mod classic {
             .name("text3-print-gdi".into())
             .spawn(move || {
                 let dc = dc as HDC;
-                let printed = print_on(dc, &job);
+                let end = print_on(dc, &job);
                 // SAFETY: the dialog's DC, no longer used.
                 #[allow(unsafe_code)]
                 unsafe {
                     DeleteDC(dc);
                 }
-                job.finish(printed);
+                job.finish(end);
             });
         if spawned.is_err() {
             // SAFETY: the dialog's DC, never used.
@@ -1317,13 +1454,13 @@ mod classic {
             unsafe {
                 DeleteDC(dc as HDC);
             }
-            doc.finish(false);
+            doc.finish(End::Failed);
         }
     }
 
     /// The printer's device context from the classic print dialog.
     /// With a selection, its "Selection" choice prints only that.
-    fn device(owner: HWND, doc: &Doc) -> Option<HDC> {
+    fn device(owner: HWND, doc: &Doc) -> Result<HDC, End> {
         // SAFETY: PRINTDLGEXW is plain data; zeroed is its documented start.
         #[allow(unsafe_code)]
         let mut pd: PRINTDLGEXW = unsafe { std::mem::zeroed() };
@@ -1350,16 +1487,17 @@ mod classic {
                 if !pd.hDC.is_null() {
                     DeleteDC(pd.hDC);
                 }
-                return None;
+                return Err(if hr < 0 { End::Failed } else { End::Cancelled });
             }
         }
         *lock(&doc.selection) = pd.Flags & PD_SELECTION != 0;
-        Some(pd.hDC)
+        Ok(pd.hDC)
     }
 
-    /// Prints every page on `dc` with GDI; returns whether the job was
-    /// sent.
-    fn print_on(dc: HDC, doc: &Doc) -> bool {
+    /// Prints every page on `dc` with GDI; returns how the job ended (a
+    /// file-saving printer's own dialog can still cancel it).
+    fn print_on(dc: HDC, doc: &Doc) -> End {
+        let _making = Making::start();
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
         // SAFETY: GDI calls on a valid printer DC; every string is a live
@@ -1468,7 +1606,13 @@ mod classic {
                 lpszDatatype: std::ptr::null(),
                 fwType: 0,
             };
-            let mut ok = StartDocW(dc, &info) > 0;
+            let started = StartDocW(dc, &info) > 0;
+            // Microsoft Print to PDF asks for a file here; cancelling it
+            // cancels the job.
+            let cancelled = !started
+                && windows_sys::Win32::Foundation::GetLastError()
+                    == windows_sys::Win32::Foundation::ERROR_CANCELLED;
+            let mut ok = started;
             let s = lock(&doc.state);
             for page in 0..pages {
                 if !ok || StartPage(dc) <= 0 {
@@ -1509,7 +1653,13 @@ mod classic {
             if !memory_font.is_null() {
                 RemoveFontMemResourceEx(memory_font);
             }
-            ok
+            if ok {
+                End::Printed
+            } else if cancelled {
+                End::Cancelled
+            } else {
+                End::Failed
+            }
         }
     }
 }
@@ -1587,6 +1737,7 @@ mod tests {
         assert_eq!(pages_in(&[], 3), vec![0, 1, 2]);
         assert_eq!(pages_in(&[(2, 3)], 5), vec![1, 2]);
         assert_eq!(pages_in(&[(1, 1), (4, 9)], 5), vec![0, 3, 4]);
-        assert_eq!(pages_in(&[(7, 9)], 5), vec![0, 1, 2, 3, 4]);
+        // Out of the document: nothing, never everything.
+        assert_eq!(pages_in(&[(7, 9)], 5), Vec::<usize>::new());
     }
 }

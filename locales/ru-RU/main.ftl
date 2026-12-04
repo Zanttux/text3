@@ -865,5 +865,6 @@ print-range-selection = Выделение
 print-page-of = Страница { $page } из { $pages }
 print-preparing = Подготовка { $name } к печати…
 print-failed = { $name } не напечатан. Ваш текст не изменился.
+print-quit-waiting = Text³ закроется, когда { $name } будет отправлен на принтер. Выйдите ещё раз, чтобы закрыть сейчас.
 goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.
 macos-local-network-usage = Позволяет окну печати находить принтеры в вашей локальной сети. Text³ больше ни для чего это не использует.

@@ -814,5 +814,6 @@ print-range-selection = Valinta
 print-page-of = Sivu { $page }/{ $pages }
 print-preparing = Valmistellaan tiedostoa { $name } tulostusta varten…
 print-failed = Tiedostoa { $name } ei tulostettu. Tekstisi on ennallaan.
+print-quit-waiting = Text³ sulkeutuu, kun { $name } on lähetetty tulostimeen. Lopeta uudelleen, niin se sulkeutuu heti.
 goto-anything-moved = Tämä pikanäppäin tulostaa nyt. Siirry mihin tahansa on { $shortcut }.
 macos-local-network-usage = Antaa tulostusikkunan löytää tulostimet lähiverkostasi. Text³ ei käytä tätä mihinkään muuhun.

@@ -837,5 +837,6 @@ print-range-selection = Selecția
 print-page-of = Pagina { $page } din { $pages }
 print-preparing = Se pregătește { $name } pentru tipărire…
 print-failed = { $name } nu a fost tipărit. Textul tău nu s-a schimbat.
+print-quit-waiting = Text³ se închide după ce { $name } a fost trimis la imprimantă. Ieșiți din nou pentru a închide acum.
 goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
 macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.

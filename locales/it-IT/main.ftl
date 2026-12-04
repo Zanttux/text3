@@ -812,5 +812,6 @@ print-range-selection = Selezione
 print-page-of = Pagina { $page } di { $pages }
 print-preparing = Preparazione di { $name } per la stampa…
 print-failed = { $name } non è stato stampato. Il testo non è cambiato.
+print-quit-waiting = Text³ si chiuderà quando { $name } sarà stato inviato alla stampante. Esci di nuovo per chiudere subito.
 goto-anything-moved = Questa scorciatoia ora stampa. Vai a qualsiasi cosa è { $shortcut }.
 macos-local-network-usage = Consente alla finestra di stampa di trovare le stampanti nella rete locale. Text³ non lo usa per nient’altro.

@@ -811,5 +811,6 @@ print-range-selection = Markering
 print-page-of = Sida { $page } av { $pages }
 print-preparing = Förbereder { $name } för utskrift…
 print-failed = { $name } skrevs inte ut. Din text är oförändrad.
+print-quit-waiting = Text³ avslutas när { $name } har skickats till skrivaren. Avsluta igen för att avsluta nu.
 goto-anything-moved = Det här kortkommandot skriver nu ut. Gå till vad som helst är { $shortcut }.
 macos-local-network-usage = Låter utskriftsdialogen hitta skrivare i ditt lokala nätverk. Text³ använder det inte till något annat.

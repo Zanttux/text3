@@ -865,5 +865,6 @@ print-range-selection = Výběr
 print-page-of = Strana { $page } z { $pages }
 print-preparing = Příprava { $name } k tisku…
 print-failed = { $name } nebyl vytištěn. Váš text se nezměnil.
+print-quit-waiting = Text³ se ukončí, až bude { $name } odeslán na tiskárnu. Opětovným ukončením skončíte hned.
 goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.
 macos-local-network-usage = Umožňuje dialogu tisku najít tiskárny ve vaší místní síti. Text³ to k ničemu jinému nepoužívá.

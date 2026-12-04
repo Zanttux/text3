@@ -840,6 +840,8 @@ print-page-of = Page { $page } of { $pages }
 print-preparing = Preparing { $name } for printing…
 # Status bar error when printing could not start. $name is a file name. Says what is kept.
 print-failed = { $name } was not printed. Your text is unchanged.
+# Status bar after Quit while a printed job is still being sent to the printer. $name is a file name. Quit again quits at once (unsaved text is kept as on any quit).
+print-quit-waiting = Text³ quits when { $name } has gone to the printer. Quit again to quit now.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.

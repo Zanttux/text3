@@ -783,5 +783,6 @@ print-range-selection = 選択範囲
 print-page-of = { $page }/{ $pages } ページ
 print-preparing = { $name } をプリントの準備中…
 print-failed = { $name } はプリントされませんでした。テキストは変更されていません。
+print-quit-waiting = { $name } がプリンターに送られたら Text³ を終了します。すぐに終了するにはもう一度終了してください。
 goto-anything-moved = このショートカットはプリントになりました。どこへでも移動は { $shortcut } です。
 macos-local-network-usage = プリントダイアログがローカルネットワーク上のプリンタを見つけるために使います。Text³ はほかの目的には使いません。
