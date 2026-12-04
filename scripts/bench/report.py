@@ -127,6 +127,13 @@ def large_files(w):
     def query(name):
         return loads.get(name, {}).get("env", {}).get("QUERY", "")
 
+    def cpu(name):
+        """The UI thread's CPU time beside *app* (#524), when measured."""
+        if med(name, "ui_cpu_ms_p50") is None:
+            return ""
+        return (f" (CPU {ms(name, 'ui_cpu_ms_p50')} / p95 "
+                f"{ms(name, 'ui_cpu_ms_p95')})")
+
     ram = int(m.get("ram_bytes", 0)) // 2**30
     out = [
         f"## Large files ({w['date']})",
@@ -160,11 +167,13 @@ def large_files(w):
         f"{ms('find-100mb', 'find_ms')} ({count('find-100mb', 'find_matches')} matches); "
         f"regex {ms('find-100mb', 'find_regex_ms')} | {mib('find-100mb')} |",
         f"| Typing into the middle of 50 MB, one character per frame | app "
-        f"{ms('type-50mb', 'ui_ms_p50')} / p95 {ms('type-50mb', 'ui_ms_p95')}; on screen "
+        f"{ms('type-50mb', 'ui_ms_p50')} / p95 {ms('type-50mb', 'ui_ms_p95')}"
+        f"{cpu('type-50mb')}; on screen "
         f"{ms('type-50mb', 'frame_ms_p50')} / p95 {ms('type-50mb', 'frame_ms_p95')} "
         f"| {mib('type-50mb')} |",
         f"| Scrolling 50 MB, one screen (40 lines) per frame | app "
-        f"{ms('scroll-50mb', 'ui_ms_p50')} / p95 {ms('scroll-50mb', 'ui_ms_p95')}; on screen "
+        f"{ms('scroll-50mb', 'ui_ms_p50')} / p95 {ms('scroll-50mb', 'ui_ms_p95')}"
+        f"{cpu('scroll-50mb')}; on screen "
         f"{ms('scroll-50mb', 'frame_ms_p50')} / p95 {ms('scroll-50mb', 'frame_ms_p95')} "
         f"| {mib('scroll-50mb')} |",
         "",
@@ -176,6 +185,13 @@ def large_files(w):
         "40 lines per frame with the Down key (the editor has no Page Down yet).",
         "",
     ]
+    if cpu("type-50mb") or cpu("scroll-50mb"):
+        out += [
+            "*CPU* is the time the UI thread ran on a CPU in the same span as "
+            "*app* (`ui_cpu_ms`, report only, #524); an *app* time well above "
+            "it was spent waiting or preempted, not working.",
+            "",
+        ]
     confirmed = [f"{name} {len(x['runs'])}" for name, x in loads.items()
                  if x.get("confirmed")]
     if confirmed:

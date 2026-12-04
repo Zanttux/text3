@@ -25,14 +25,18 @@
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
+//! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
+//!   for the workload bench only (#524).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
+pub use thread_cpu::{ThreadCpuClock, ticks_to_ms};
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
 
