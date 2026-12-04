@@ -6,7 +6,7 @@ use std::path::Path;
 
 use eframe::egui::{self, ViewportCommand};
 use text3_app::editor::Restored;
-use text3_app::syntax::{CharSpan, MAX_BYTES, SyntaxWorker};
+use text3_app::syntax::{CharSpan, Highlighted, MAX_BYTES, SyntaxWorker};
 use text3_app::workspace::{TabId, Workspace};
 use text3_app::{Command, Editor, SaveOutcome};
 use text3_core::LineEnding;
@@ -114,6 +114,8 @@ mod pacing;
 #[cfg(test)]
 mod preview_bench;
 mod spelling;
+#[cfg(test)]
+mod syntax_tests;
 mod theme_errors;
 mod user_languages;
 mod words;
@@ -337,6 +339,15 @@ fn pane_content(structured: bool, md: Option<MdMode>) -> PaneContent {
     }
 }
 
+/// A tab's latest highlight request (#509).
+#[derive(Debug, Clone, Copy)]
+struct SyntaxAsk {
+    /// The text's revision it was made for.
+    revision: Revision,
+    /// Its sequence number, which its result carries.
+    seq: u64,
+}
+
 /// What to do once a tab's unsaved changes are resolved.
 #[derive(Debug, Clone, Copy)]
 enum Then {
@@ -412,9 +423,10 @@ pub struct Shell {
     syntax: SyntaxWorker,
     /// Word completion's indexes (#465).
     words: words::WordState,
-    /// Latest highlight result and the revision requested last, per tab.
-    spans: HashMap<TabId, (Revision, Vec<CharSpan>)>,
-    requested: HashMap<TabId, Revision>,
+    /// Latest highlight result, with its request's sequence number, and
+    /// the request made last, per tab.
+    spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
+    requested: HashMap<TabId, SyntaxAsk>,
     /// Character and word counts (status bar), counted in the background.
     counts: text3_app::counts::Counter,
     /// The counts summary was open last frame (counts large files too).
@@ -6603,10 +6615,7 @@ impl Shell {
     /// without a split) if its text changed, and collect finished results.
     fn update_syntax(&mut self, ctx: &egui::Context) {
         for h in self.syntax.poll() {
-            if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
-                t.editor.set_syntax_folds(h.revision, h.folds);
-            }
-            self.spans.insert(h.tab, (h.revision, h.spans));
+            self.take_highlight(h);
         }
         // The active tab and, while the split is shown, the other panes'
         // tabs: a pane that never had focus, as after a restored split, is
@@ -6659,14 +6668,54 @@ impl Shell {
                 t.editor.clear_syntax_folds();
             }
             self.spans.remove(&id);
+            // Asked again from scratch if the tab gains a language at
+            // this revision (saved as `.txt`, then as `.rs`).
+            self.requested.remove(&id);
             return false;
         };
-        if self.requested.get(&id) != Some(&rev) {
-            let rope = self.ws.tabs()[i].editor.document().rope().clone();
-            self.syntax.submit(id, rev, lang, rope);
-            self.requested.insert(id, rev);
+        let asked = self.requested.get(&id).copied();
+        let latest = match asked {
+            Some(a) if a.revision == rev => a.seq,
+            _ => {
+                let rope = self.ws.tabs()[i].editor.document().rope().clone();
+                // Only text above `MAX_BYTES` is refused, and that stays
+                // plain above.
+                let Some(seq) = self.syntax.submit(id, rev, lang, rope) else {
+                    return false;
+                };
+                self.requested.insert(id, SyntaxAsk { revision: rev, seq });
+                seq
+            }
+        };
+        // Waiting until the latest request's result is in: until then,
+        // the frames keep coming (and the spans shown are older ones).
+        !self.spans.get(&id).is_some_and(|(s, _)| *s == latest)
+    }
+
+    /// Use a finished highlight while its tab has a request out. A tab
+    /// highlighted again ([`Self::highlight_again`]) has none until the
+    /// next frame sends one, and that frame reads the finished results
+    /// first: those queued for the old language are dropped (#509). The
+    /// worker sends results in the order it makes them, so any later one
+    /// is soon replaced by the latest request's.
+    fn take_highlight(&mut self, h: Highlighted) {
+        if !self.requested.contains_key(&h.tab) {
+            return;
         }
-        !self.spans.get(&id).is_some_and(|(r, _)| *r == rev)
+        if let Some(t) = self.ws.position(h.tab).and_then(|i| self.ws.tab_mut(i)) {
+            t.editor.set_syntax_folds(h.revision, h.folds);
+        }
+        self.spans.insert(h.tab, (h.seq, h.spans));
+    }
+
+    /// Highlight tab `id` again on the next frame although its text is the
+    /// same: its language, or the language's rules, changed. The old spans
+    /// and syntax folds stay until the new ones arrive (no plain frame, no
+    /// folds jumping open); results already queued for the old language
+    /// are dropped, and the frames keep coming until the new result is
+    /// in.
+    pub(super) fn highlight_again(&mut self, id: TabId) {
+        self.requested.remove(&id);
     }
 
     /// What the menus show for `action` this frame (#188).
@@ -8369,17 +8418,6 @@ impl Shell {
         }
         if let Some(c) = choice {
             self.choose_language(id, c);
-        }
-    }
-
-    /// Highlight tab `id` from scratch on the next frame: its language
-    /// changed. Plain until the new spans arrive, so the frames keep
-    /// coming until they do.
-    pub(super) fn highlight_again(&mut self, id: TabId) {
-        self.requested.remove(&id);
-        self.spans.remove(&id);
-        if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
-            t.editor.clear_syntax_folds();
         }
     }
 
@@ -15365,9 +15403,10 @@ mod split_syntax_tests {
             let highlighted = |s: &Shell, id: TabId| {
                 let i = s.ws.position(id).unwrap();
                 let rev = s.ws.tabs()[i].editor.document().revision();
-                s.spans
-                    .get(&id)
-                    .is_some_and(|(r, spans)| *r == rev && !spans.is_empty())
+                let latest = s.requested.get(&id).filter(|a| a.revision == rev);
+                s.spans.get(&id).is_some_and(|(seq, spans)| {
+                    latest.is_some_and(|a| a.seq == *seq) && !spans.is_empty()
+                })
             };
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
             loop {
