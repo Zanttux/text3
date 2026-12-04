@@ -210,6 +210,30 @@ class ReleaseTests(unittest.TestCase):
         self.assert_no_empty_headings(log)
         self.assert_no_empty_headings(status)
 
+    def test_real_files(self):
+        log = (HERE.parent / "CHANGELOG.md").read_text(encoding="utf-8")
+        status = (HERE.parent / "docs" / "STATUS.md").read_text(encoding="utf-8")
+        (self.root / "CHANGELOG.md").write_text(log, encoding="utf-8")
+        (self.root / "docs" / "STATUS.md").write_text(status, encoding="utf-8")
+        self.run_collate(("a.md", NORMAL), ("b.md", STATUS_ONLY))
+        new_log = self.read("CHANGELOG.md")
+        head = "## [Unreleased]\n\n"
+        i = new_log.index(head) + len(head)
+        end = new_log.find("\n## [", i - 1)
+        self.assertIn("- A user-visible fix.\n", new_log[i:end])
+        # Only the one entry (and at most its heading) was added.
+        added = len(new_log) - len(log)
+        self.assertIn(added, (len("- A user-visible fix.\n"),
+                              len("### Fixed\n- A user-visible fix.\n\n")))
+        new_status = self.read("docs/STATUS.md")
+        self.assertIn(
+            "## Done\n- #2: developer-only change (CI).\n- #1: implementation notes.\n",
+            new_status,
+        )
+        self.assertEqual(len(new_status) - len(status),
+                         len("- #2: developer-only change (CI).\n- #1: implementation notes.\n"))
+        self.assertEqual(self.fragments_left(), ["README.md"])
+
     def test_invalid_fragment_changes_nothing(self):
         (self.root / "changelog.d" / "good.md").write_text(NORMAL, encoding="utf-8")
         with self.assertRaises(SystemExit):
