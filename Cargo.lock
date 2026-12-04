@@ -3853,6 +3853,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "objc2-foundation 0.3.2",
+ "text3-core",
  "windows",
  "windows-core",
  "windows-future",

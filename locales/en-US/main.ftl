@@ -864,6 +864,8 @@ pdf-reason-denied = you may not save in that folder
 pdf-reason-full = the disk is full
 # Reason in pdf-export-failed, lowercase, no full stop: Windows writes PDFs through its built-in “Microsoft Print to PDF” printer, an optional Windows feature. Keep the printer's name in English, as Windows shows it.
 pdf-reason-no-printer = the “Microsoft Print to PDF” printer is turned off in Windows Features or not installed
+# Reason in pdf-export-failed, lowercase, no full stop: the Windows PDF printer reported an error, went offline or needs attention; the job was removed. Keep the printer's name in English.
+pdf-reason-printer = the “Microsoft Print to PDF” printer reported a problem with the job
 # Reason in pdf-export-failed, lowercase, no full stop.
 pdf-reason-other = the system could not write the PDF
 # Reason in pdf-export-failed, lowercase, no full stop: the chosen PDF name is a document open in a tab.

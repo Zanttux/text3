@@ -795,6 +795,7 @@ pdf-export-failed = { $pdf }이(가) 저장되지 않았습니다: { $reason }. 
 pdf-reason-denied = 해당 폴더에 저장할 수 없습니다
 pdf-reason-full = 디스크가 가득 찼습니다
 pdf-reason-no-printer = “Microsoft Print to PDF” 프린터가 Windows 기능에서 꺼져 있거나 설치되어 있지 않습니다
+pdf-reason-printer = “Microsoft Print to PDF” 프린터가 작업에 문제가 있다고 알렸습니다
 pdf-reason-other = 시스템이 PDF를 쓸 수 없습니다
 pdf-reason-open = 그 파일은 Text³에서 열려 있습니다
 pdf-export-in-use = { $pdf }을(를) 다른 앱이 사용 중이어서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.

@@ -473,6 +473,13 @@ fn main() {
         let data = &defs.font_data[&name];
         Some(((*data.font).as_ref().to_vec(), data.index))
     };
+    // Combining marks, an emoji with VS16 and a CJK page label too (#619
+    // review): they take the columns the layout counts.
+    let mut parity = snap.clone();
+    let mut text = parity.rope.to_string();
+    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} ok\n");
+    parity.rope = ropey::Rope::from_str(&text);
+    parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
     let fonts: [(&str, Option<(Vec<u8>, u32)>, Option<String>); 3] = [
         ("Hack", hack, None),
         ("Consolas", None, Some("Consolas".into())),
@@ -489,7 +496,7 @@ fn main() {
                 Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
                 Destination::Dialog => unreachable!(),
             };
-            let mut source = Source::new(snap.clone());
+            let mut source = Source::new(parity.clone());
             let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
             let job = Job {
                 source: Box::new(source),

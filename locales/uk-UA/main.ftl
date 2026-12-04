@@ -877,6 +877,7 @@ pdf-export-failed = { $pdf } не збережено: { $reason }. Ваш тек
 pdf-reason-denied = до цієї папки не можна зберігати
 pdf-reason-full = диск заповнено
 pdf-reason-no-printer = принтер «Microsoft Print to PDF» вимкнено в компонентах Windows або не встановлено
+pdf-reason-printer = принтер «Microsoft Print to PDF» повідомив про проблему із завданням
 pdf-reason-other = системі не вдалося записати PDF
 pdf-reason-open = цей файл відкрито в Text³
 pdf-export-in-use = { $pdf } використовує інша програма, тому його не замінено. Новий PDF — { $kept }.

@@ -848,6 +848,7 @@ pdf-export-failed = { $pdf } não foi salvo: { $reason }. Seu texto não foi alt
 pdf-reason-denied = você não pode salvar nessa pasta
 pdf-reason-full = o disco está cheio
 pdf-reason-no-printer = a impressora “Microsoft Print to PDF” está desativada nos Recursos do Windows ou não está instalada
+pdf-reason-printer = a impressora “Microsoft Print to PDF” relatou um problema com o trabalho
 pdf-reason-other = o sistema não conseguiu gravar o PDF
 pdf-reason-open = esse arquivo está aberto no Text³
 pdf-export-in-use = { $pdf } está em uso por outro app, por isso não foi substituído. O novo PDF é { $kept }.

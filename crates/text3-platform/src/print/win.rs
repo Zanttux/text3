@@ -1943,13 +1943,13 @@ mod classic {
     use std::sync::Arc;
 
     use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::Foundation::GlobalFree;
+    use windows_sys::Win32::Foundation::{GlobalFree, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-        DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps, HDC,
-        LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX,
-        PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx, SelectObject, SetBkMode,
-        SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
+        DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps,
+        GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
+        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx, SelectObject,
+        SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -2120,20 +2120,21 @@ mod classic {
             // A row's top at `y`: its baseline, as DirectWrite puts it.
             let text = |x: f32, y: f32, s: &str, rgb: [u8; 3]| {
                 let u = wide(s);
-                // Each character one column on from the last (the second
-                // half of a surrogate pair takes none), from rounded
-                // positions so rounding never adds up.
+                // Each character as many columns on as the layout counts
+                // it (`char_width`: a combining mark, ZWJ or variation
+                // selector none, so it stays on its base; a wide one two),
+                // from rounded positions so rounding never adds up; the
+                // second half of a surrogate pair takes none.
                 let mut dx = Vec::with_capacity(u.len());
                 let mut col = 0usize;
                 let mut last = x_of(x);
-                for unit in &u {
-                    if (0xDC00..0xE000).contains(unit) {
-                        dx.push(0);
-                        continue;
-                    }
-                    col += 1;
+                for c in s.chars() {
+                    col += text3_core::print::char_width(c);
                     let next = x_of(x + col as f32 * m.advance);
                     dx.push(next - last);
+                    if c.len_utf16() == 2 {
+                        dx.push(0);
+                    }
                     last = next;
                 }
                 let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
@@ -2149,8 +2150,31 @@ mod classic {
                     dx.as_ptr(),
                 );
             };
-            // Header and footer widths in columns, as drawn.
-            let width = |s: &str| s.chars().count() as f32 * m.advance;
+            // Header and footer: natural advances (any script, any font
+            // the system falls back to), measured as drawn.
+            let decor = |x: f32, y: f32, s: &str| {
+                let u = wide(s);
+                let c = u32::from(DECOR_RGB[0])
+                    | u32::from(DECOR_RGB[1]) << 8
+                    | u32::from(DECOR_RGB[2]) << 16;
+                SetTextColor(dc, c);
+                ExtTextOutW(
+                    dc,
+                    x_of(x),
+                    y_of(y + m.baseline),
+                    0,
+                    std::ptr::null(),
+                    u.as_ptr(),
+                    u.len() as u32,
+                    std::ptr::null(),
+                );
+            };
+            let width = |s: &str| {
+                let u = wide(s);
+                let mut e = SIZE { cx: 0, cy: 0 };
+                GetTextExtentPoint32W(dc, u.as_ptr(), u.len() as i32, &mut e);
+                e.cx as f32 * sx
+            };
             let name = {
                 let mut n = wide(&doc.title);
                 n.push(0);
@@ -2169,6 +2193,10 @@ mod classic {
             };
             let job = StartDocW(dc, &info);
             let started = job > 0;
+            if started && output.is_some() {
+                super::EXPORT_JOB.store(job, std::sync::atomic::Ordering::Release);
+            }
+            let mut hidden = false;
             // Microsoft Print to PDF asks for a file here; cancelling it
             // cancels the job.
             let cancelled = !started
@@ -2183,6 +2211,14 @@ mod classic {
                     ok = false;
                     break;
                 }
+                // The spooler's file, hidden as soon as it exists (#613).
+                if let Some(path) = output
+                    && !hidden
+                    && page % 100 == 0
+                    && path.exists()
+                {
+                    hidden = hide(path);
+                }
                 if !ok || StartPage(dc) <= 0 {
                     ok = false;
                     break;
@@ -2191,15 +2227,10 @@ mod classic {
                 let mut first_row = 0;
                 if options.header_footer {
                     let d = s.source.decor(page, pages);
-                    text(g.left, g.top, &d.left, DECOR_RGB);
-                    text(
-                        g.left + g.width - width(&d.right),
-                        g.top,
-                        &d.right,
-                        DECOR_RGB,
-                    );
+                    decor(g.left, g.top, &d.left);
+                    decor(g.left + g.width - width(&d.right), g.top, &d.right);
                     let fx = g.left + (g.width - width(&d.footer)) / 2.0;
-                    text(fx, g.top + g.height - m.line, &d.footer, DECOR_RGB);
+                    decor(fx, g.top + g.height - m.line, &d.footer);
                     first_row = DECOR_ROWS / 2;
                 }
                 for (i, row) in s.source.rows(page, options).iter().enumerate() {
@@ -2409,6 +2440,9 @@ mod classic {
                         break End::Failed;
                     }
                 }
+                Job::Queued(status) if status & JOB_PROBLEM != 0 => {
+                    break End::PrinterProblem;
+                }
                 Job::Queued(status) => {
                     unknown = None;
                     let now = std::fs::metadata(path).map_or(0, |m| m.len());
@@ -2429,6 +2463,15 @@ mod classic {
         }
         end
     }
+
+    /// Job states that end an export: an error, the printer offline or out
+    /// of paper, the user asked to step in, or the queue blocked (paused
+    /// is not one).
+    const JOB_PROBLEM: u32 = windows_sys::Win32::Graphics::Printing::JOB_STATUS_ERROR
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_OFFLINE
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_PAPEROUT
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_USER_INTERVENTION
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_BLOCKED_DEVQ;
 
     /// Hides the partial file the spooler made (#613).
     fn hide(path: &std::path::Path) -> bool {

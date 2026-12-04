@@ -826,6 +826,7 @@ pdf-export-failed = Tiedostoa { $pdf } ei tallennettu: { $reason }. Tekstisi on 
 pdf-reason-denied = kansioon ei saa tallentaa
 pdf-reason-full = levy on täynnä
 pdf-reason-no-printer = tulostin ”Microsoft Print to PDF” on poistettu käytöstä Windowsin ominaisuuksista tai sitä ei ole asennettu
+pdf-reason-printer = tulostin ”Microsoft Print to PDF” ilmoitti ongelmasta tulostustyössä
 pdf-reason-other = järjestelmä ei voinut kirjoittaa PDF-tiedostoa
 pdf-reason-open = tiedosto on auki Text³:ssa
 pdf-export-in-use = { $pdf } on toisen sovelluksen käytössä, joten sitä ei korvattu. Uusi PDF on { $kept }.

@@ -823,6 +823,7 @@ pdf-export-failed = Το { $pdf } δεν αποθηκεύτηκε: { $reason }. 
 pdf-reason-denied = δεν επιτρέπεται η αποθήκευση σε αυτόν τον φάκελο
 pdf-reason-full = ο δίσκος είναι πλήρης
 pdf-reason-no-printer = ο εκτυπωτής «Microsoft Print to PDF» είναι απενεργοποιημένος στις Δυνατότητες των Windows ή δεν είναι εγκατεστημένος
+pdf-reason-printer = ο εκτυπωτής «Microsoft Print to PDF» ανέφερε πρόβλημα με την εργασία
 pdf-reason-other = το σύστημα δεν μπόρεσε να γράψει το PDF
 pdf-reason-open = αυτό το αρχείο είναι ανοιχτό στο Text³
 pdf-export-in-use = Το { $pdf } χρησιμοποιείται από άλλη εφαρμογή, οπότε δεν αντικαταστάθηκε. Το νέο PDF είναι το { $kept }.

@@ -457,7 +457,7 @@ impl Shell {
             }
             let name = std::mem::take(&mut self.print.name);
             match outcome.end {
-                End::Failed => self.print_failed(&name),
+                End::Failed | End::PrinterProblem => self.print_failed(&name),
                 End::RetryClassic => self.retry_classic(name, ctx),
                 End::Printed | End::Cancelled => {}
             }
@@ -637,6 +637,7 @@ impl Shell {
             },
             End::Cancelled => self.drop_partial(plan),
             End::Failed | End::RetryClassic => self.export_failed(plan, PrintError::Failed),
+            End::PrinterProblem => self.export_failed_with(plan, "pdf-reason-printer"),
         }
     }
 
@@ -1040,6 +1041,7 @@ mod tests {
             "pdf-reason-full",
             "pdf-reason-other",
             "pdf-reason-open",
+            "pdf-reason-printer",
         ] {
             assert_ne!(s.t(id, &[]), id, "{id} is a message");
         }

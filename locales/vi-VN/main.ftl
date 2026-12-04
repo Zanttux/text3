@@ -795,6 +795,7 @@ pdf-export-failed = Không lưu được { $pdf }: { $reason }. Văn bản của
 pdf-reason-denied = bạn không được lưu vào thư mục đó
 pdf-reason-full = ổ đĩa đã đầy
 pdf-reason-no-printer = máy in “Microsoft Print to PDF” bị tắt trong Tính năng Windows hoặc chưa được cài
+pdf-reason-printer = máy in “Microsoft Print to PDF” báo lỗi với lệnh in
 pdf-reason-other = hệ thống không ghi được tệp PDF
 pdf-reason-open = tệp đó đang mở trong Text³
 pdf-export-in-use = { $pdf } đang được ứng dụng khác dùng nên không bị thay thế. PDF mới là { $kept }.

@@ -293,6 +293,10 @@ pub enum End {
     Cancelled,
     /// The system could not print it.
     Failed,
+    /// Windows: the printer reported a problem with the job (error,
+    /// offline, out of paper, needs the user, queue blocked); the job was
+    /// removed from the queue.
+    PrinterProblem,
     /// Windows: the modern dialog could not be shown; the caller retries
     /// on the UI thread with [`retry_classic`], which keeps the job.
     RetryClassic,

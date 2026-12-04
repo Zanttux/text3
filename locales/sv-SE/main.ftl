@@ -823,6 +823,7 @@ pdf-export-failed = { $pdf } sparades inte: { $reason }. Din text är oförändr
 pdf-reason-denied = du får inte spara i den mappen
 pdf-reason-full = disken är full
 pdf-reason-no-printer = skrivaren ”Microsoft Print to PDF” är avstängd i Windows-funktioner eller inte installerad
+pdf-reason-printer = skrivaren ”Microsoft Print to PDF” rapporterade ett problem med jobbet
 pdf-reason-other = systemet kunde inte skriva PDF-filen
 pdf-reason-open = den filen är öppen i Text³
 pdf-export-in-use = { $pdf } används av en annan app och ersattes därför inte. Den nya PDF-filen är { $kept }.

@@ -877,6 +877,7 @@ pdf-export-failed = Nie zapisano { $pdf }: { $reason }. Tekst się nie zmienił.
 pdf-reason-denied = nie możesz zapisywać w tym folderze
 pdf-reason-full = dysk jest pełny
 pdf-reason-no-printer = drukarka „Microsoft Print to PDF” jest wyłączona w Funkcjach systemu Windows lub nie jest zainstalowana
+pdf-reason-printer = drukarka „Microsoft Print to PDF” zgłosiła problem z zadaniem
 pdf-reason-other = system nie mógł zapisać pliku PDF
 pdf-reason-open = ten plik jest otwarty w Text³
 pdf-export-in-use = { $pdf } jest używany przez inną aplikację, więc nie został zastąpiony. Nowy PDF to { $kept }.

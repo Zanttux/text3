@@ -877,6 +877,7 @@ pdf-export-failed = { $pdf } nebyl uložen: { $reason }. Váš text se nezměnil
 pdf-reason-denied = do této složky nemůžete ukládat
 pdf-reason-full = disk je plný
 pdf-reason-no-printer = tiskárna „Microsoft Print to PDF“ je vypnutá ve Funkcích systému Windows nebo není nainstalována
+pdf-reason-printer = tiskárna „Microsoft Print to PDF“ ohlásila problém s úlohou
 pdf-reason-other = systém nemohl PDF zapsat
 pdf-reason-open = tento soubor je otevřený v Text³
 pdf-export-in-use = { $pdf } používá jiná aplikace, proto nebyl nahrazen. Nové PDF je { $kept }.

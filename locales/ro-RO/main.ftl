@@ -849,6 +849,7 @@ pdf-export-failed = { $pdf } nu a fost salvat: { $reason }. Textul este neschimb
 pdf-reason-denied = nu puteți salva în acel dosar
 pdf-reason-full = discul este plin
 pdf-reason-no-printer = imprimanta „Microsoft Print to PDF” este dezactivată în Caracteristici Windows sau nu este instalată
+pdf-reason-printer = imprimanta „Microsoft Print to PDF” a raportat o problemă cu lucrarea
 pdf-reason-other = sistemul nu a putut scrie PDF-ul
 pdf-reason-open = acel fișier este deschis în Text³
 pdf-export-in-use = { $pdf } este folosit de altă aplicație, așa că nu a fost înlocuit. Noul PDF este { $kept }.
