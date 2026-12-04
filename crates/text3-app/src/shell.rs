@@ -10313,12 +10313,21 @@ mod page_key_tests {
         events: Vec<Event>,
         width: f32,
     ) -> (egui::accesskit::TreeUpdate, bool) {
+        preview_frame_in(shell, ctx, time, events, egui::vec2(width, 400.0))
+    }
+
+    /// A preview frame in a window of `size` pt; also whether egui asked
+    /// for the next frame right away.
+    fn preview_frame_in(
+        shell: &mut Shell,
+        ctx: &egui::Context,
+        time: &mut f64,
+        events: Vec<Event>,
+        size: egui::Vec2,
+    ) -> (egui::accesskit::TreeUpdate, bool) {
         *time += 0.05;
         let input = egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(width, 400.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
             time: Some(*time),
             events,
             ..Default::default()
@@ -10605,6 +10614,125 @@ mod page_key_tests {
             update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
         }
         assert_eq!(early, lowest_text(&update), "stopped short of the end");
+    }
+
+    /// A preview at the end stays at the end through any resize, like the
+    /// editor: a shorter window does not cut the last paragraph off below
+    /// the view, a taller one or a new width keeps it at the bottom, and
+    /// the preview then stops asking for frames (#523).
+    #[test]
+    fn preview_at_the_end_stays_at_the_end_through_resizes() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::End, Modifiers::COMMAND)],
+        );
+        let frame = |shell: &mut Shell, time: &mut f64, size: egui::Vec2| {
+            preview_frame_in(shell, &ctx, time, Vec::new(), size)
+        };
+        let tall = egui::vec2(800.0, 400.0);
+        // The last text ends this far above the window's bottom edge (the
+        // last paragraph is taller than the shortest views).
+        let margin = |update: &egui::accesskit::TreeUpdate, size: egui::Vec2| {
+            f64::from(size.y) - lowest_text(update)
+        };
+        // Once at the end in a shorter window, while measuring and after.
+        let mut update = frame(&mut shell, &mut time, tall).0;
+        assert!(heading_y(&update, 299).is_some(), "the last heading");
+        let at_end = margin(&update, tall);
+        assert!((0.0..40.0).contains(&at_end), "text ends {at_end} above");
+        let short = egui::vec2(800.0, 300.0);
+        for _ in 0..4 {
+            update = frame(&mut shell, &mut time, short).0;
+            let now = margin(&update, short);
+            assert!(
+                (now - at_end).abs() <= 1.0,
+                "end cut off: {now} not {at_end}"
+            );
+        }
+        while !shell.md_layout[&(id, 0)].measured() {
+            frame(&mut shell, &mut time, tall);
+        }
+        let mut sizes = vec![short, egui::vec2(800.0, 250.0), tall];
+        sizes.extend([700.0, 640.0, 800.0].map(|w| egui::vec2(w, 400.0)));
+        sizes.extend([egui::vec2(640.0, 300.0), egui::vec2(800.0, 350.0), tall]);
+        for size in sizes {
+            for _ in 0..4 {
+                update = frame(&mut shell, &mut time, size).0;
+                let now = margin(&update, size);
+                assert!(
+                    (now - at_end).abs() <= 1.0,
+                    "at {size:?} the text ends {now} above the bottom, not {at_end}"
+                );
+            }
+        }
+        // Measured again at the last width, the end still in place.
+        while !shell.md_layout[&(id, 0)].measured() {
+            update = frame(&mut shell, &mut time, tall).0;
+            assert!((margin(&update, tall) - at_end).abs() <= 1.0, "moved");
+        }
+        // egui itself may ask for a frame or two more after a change.
+        let quiet = (0..10).any(|_| !frame(&mut shell, &mut time, tall).1);
+        assert!(quiet, "still repainting");
+        for _ in 0..3 {
+            assert!(!frame(&mut shell, &mut time, tall).1, "repainting again");
+        }
+    }
+
+    /// A view scrolled up from the end in the pass that showed the end is
+    /// no longer at the end: a new height right after keeps it where the
+    /// user scrolled it (#523).
+    #[test]
+    fn preview_scrolled_up_from_the_end_stays_up_through_a_resize() {
+        let mut shell = shell_with(&uneven_markdown());
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        ctx.memory_mut(|m| m.request_focus(preview_focus_id(id, 0)));
+        preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        preview_frame(
+            &mut shell,
+            &ctx,
+            &mut time,
+            vec![key(Key::End, Modifiers::COMMAND)],
+        );
+        for _ in 0..3 {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let end = content_top(&ctx, id);
+        let wheel = vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, 300.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ];
+        preview_frame(&mut shell, &ctx, &mut time, wheel);
+        // The next frame is shorter; the wheel's smooth scroll ends a few
+        // frames later.
+        let shorter = egui::vec2(800.0, 380.0);
+        for _ in 0..8 {
+            preview_frame_in(&mut shell, &ctx, &mut time, Vec::new(), shorter);
+        }
+        let up = content_top(&ctx, id) - end;
+        assert!((up - 300.0).abs() <= 1.0, "{up} pt up, not 300");
     }
 
     /// The revision the preview's model was parsed at, and the text's.
