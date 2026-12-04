@@ -137,6 +137,69 @@ fn main() {
     println!(
         "print_pdf: A4 {a4}, Letter {letter}, without decor {without}, 50 % {half}, 200 % {double}, sheet {first} and {second} pages: ok"
     );
+
+    // Export as PDF (#537): the job goes into a partial file as a sheet
+    // with the progress panel, and the finished file replaces the target
+    // whole; "Selection only" exports the selection's lines.
+    let export = |selection_only: bool| -> (usize, String) {
+        let target = dir
+            .path()
+            .join(if selection_only { "sel.pdf" } else { "all.pdf" });
+        std::fs::write(&target, b"old").expect("an old target");
+        let temp = dir.path().join(".export.text3-partial.pdf");
+        let mut source = Source::new(snap.clone());
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+        let job = Job {
+            source: Box::new(source),
+            font: font.clone(),
+            options: all,
+            has_selection: true,
+            labels: Labels {
+                job: "all.pdf".into(),
+                ..Labels::default()
+            },
+            prelaid,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::Export {
+            path: temp.clone(),
+            selection_only,
+        };
+        text3_platform::print::print(job, to, done).expect("the export starts");
+        assert!(
+            text3_platform::print::wait(Duration::from_secs(60)),
+            "the export ended"
+        );
+        let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(outcome.printed());
+        text3_io::replace_with(&temp, &target).expect("the target is replaced");
+        assert!(!temp.exists());
+        let pdf = std::fs::read(&target).expect("a PDF");
+        assert!(pdf.starts_with(b"%PDF"), "not a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+        assert_eq!(outcome.pages, pages);
+        let text = text3_platform::print::pdf_text(&target).expect("PDFKit reads the text");
+        (pages, text)
+    };
+    let (pages, text) = export(false);
+    assert!(pages >= 9, "{pages} pages");
+    assert!(text.contains("line 299:"), "the last line is there");
+    assert!(text.contains("sample.rs"), "the header is there");
+    let (sel_pages, sel_text) = export(true);
+    assert_eq!(sel_pages, 1);
+    // Characters 0..20 cover lines 1 and 2 (0-based 0 and 1), which keep
+    // their numbers.
+    assert!(
+        sel_text.contains("line 0:")
+            && sel_text.contains("line 1:")
+            && !sel_text.contains("line 2:"),
+        "{sel_text:?}"
+    );
+    println!("print_pdf: export {pages} pages, selection {sel_pages}: ok");
 }
 
 #[cfg(windows)]
@@ -249,6 +312,60 @@ fn main() {
     assert_eq!((a4, letter, without), (a4_pdf, letter_pdf, without_pdf));
     assert!(without < a4, "no header, footer or numbers: fewer pages");
     println!("print_pdf: A4 {a4}, Letter {letter}, without decor {without} pages: ok");
+
+    // Export as PDF (#537): on a thread of its own; `done` comes once the
+    // spooler has written the whole file, which then replaces the target.
+    let target = dir.path().join("export.pdf");
+    std::fs::write(&target, b"old").expect("an old target");
+    let temp = dir.path().join(".export.pdf.text3-partial.pdf");
+    let mut source = Source::new(snap.clone());
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+    let job = Job {
+        source: Box::new(source),
+        font: font.clone(),
+        options: all,
+        has_selection: false,
+        labels: Labels {
+            job: "export.pdf".into(),
+            ..Labels::default()
+        },
+        prelaid,
+        window: None,
+    };
+    let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+    let set = got.clone();
+    let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+    let to = Destination::Export {
+        path: temp.clone(),
+        selection_only: false,
+    };
+    text3_platform::print::print(job, to, done).expect("the export starts");
+    let start = Instant::now();
+    let outcome = loop {
+        if let Some(o) = got.lock().expect("not poisoned").take() {
+            break o;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "the export ended"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(outcome.printed());
+    text3_io::replace_with(&temp, &target).expect("the target is replaced");
+    let pdf = std::fs::read(&target).expect("a PDF");
+    assert!(pdf.starts_with(b"%PDF"), "not a PDF");
+    assert!(
+        pdf[pdf.len().saturating_sub(64)..]
+            .windows(5)
+            .any(|w| w == b"%%EOF")
+    );
+    let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+    let pages = count(b"/Type /Page") + count(b"/Type/Page")
+        - count(b"/Type /Pages")
+        - count(b"/Type/Pages");
+    assert_eq!(outcome.pages, pages);
+    println!("print_pdf: export {pages} pages: ok");
 }
 
 #[cfg(not(any(target_os = "macos", windows)))]

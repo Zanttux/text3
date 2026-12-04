@@ -691,6 +691,20 @@ fn resolve_symlink(path: &Path) -> io::Result<PathBuf> {
 
 /// Make the rename durable. Best effort: not all platforms or filesystems
 /// support syncing a directory handle.
+/// Replace `target` with the finished file `temp`, written beside it by
+/// another writer (Export as PDF, #537): `temp` is synced and renamed over
+/// `target` atomically, so `target` is either its old contents or the
+/// whole new file, never a partial one. On failure `temp` is left for the
+/// caller to remove and `target` is unchanged.
+pub fn replace_with(temp: &Path, target: &Path) -> io::Result<()> {
+    fs::OpenOptions::new().write(true).open(temp)?.sync_all()?;
+    fs::rename(temp, target)?;
+    if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
 fn sync_dir(dir: &Path) {
     #[cfg(unix)]
     if let Ok(d) = fs::File::open(dir) {
@@ -704,6 +718,27 @@ fn sync_dir(dir: &Path) {
 mod tests {
     use super::*;
     use crate::encoding::STREAM_HEAD;
+
+    /// #537: a finished file replaces the target whole; a missing one
+    /// leaves the target as it was.
+    #[test]
+    fn replace_with_swaps_a_finished_file_in() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        let temp = d.path().join(".notes.pdf.text3-partial.pdf");
+        fs::write(&target, b"old").unwrap();
+        fs::write(&temp, b"%PDF new").unwrap();
+        replace_with(&temp, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        assert!(!temp.exists());
+        assert!(replace_with(&temp, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        // A new target is created.
+        let fresh = d.path().join("new.pdf");
+        fs::write(&temp, b"%PDF").unwrap();
+        replace_with(&temp, &fresh).unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
+    }
     use proptest::prelude::*;
 
     /// The pre-#220 whole-file path: read everything, then decode.

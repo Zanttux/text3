@@ -13,7 +13,8 @@ use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
 use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
 use text3_platform::print::{
-    Destination, End, Job, Labels, Outcome, Prelaid, PrintFont, PrintOptions,
+    Destination, End, Job, Labels, Outcome, Prelaid, PrintError, PrintFont, PrintOptions,
+    SaveDialog,
 };
 
 use super::Shell;
@@ -42,9 +43,56 @@ struct Preparing {
     shown: Option<String>,
 }
 
+/// An Export as PDF in progress (#537): written to `temp` beside
+/// `target`, which it replaces once complete.
+#[derive(Debug, Clone)]
+struct Export {
+    target: std::path::PathBuf,
+    temp: std::path::PathBuf,
+    selection_only: bool,
+    options: PrintOptions,
+}
+
+impl Export {
+    /// The PDF's file name, for messages.
+    fn pdf(&self) -> String {
+        self.target
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+}
+
+/// The partial file an export writes before it replaces `target`: hidden
+/// beside it, so the final rename stays on one volume.
+fn partial_path(target: &std::path::Path) -> std::path::PathBuf {
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    target.with_file_name(format!(".{name}.text3-partial.pdf"))
+}
+
+/// The suggested name for Export as PDF: the document's stem with `.pdf`
+/// (G1 on #468: "Untitled.pdf" for an untitled tab, in its language).
+pub(super) fn pdf_name(display: &str) -> String {
+    let stem = std::path::Path::new(display)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| display.to_owned());
+    format!("{stem}.pdf")
+}
+
 #[derive(Default)]
 pub(super) struct PrintState {
     preparing: Option<Preparing>,
+    /// Export as PDF: chosen in the save dialog, waiting for its job.
+    export_plan: Option<Export>,
+    /// Export as PDF: the job is running.
+    exporting: Option<Export>,
+    /// The folder of the last export, for untitled tabs.
+    last_folder: Option<std::path::PathBuf>,
     /// The dialog is open (or the job runs); its outcome arrives here.
     running: Option<Receiver<Outcome>>,
     /// The running job's file name, for its messages.
@@ -114,6 +162,58 @@ impl Shell {
         if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
             return;
         }
+        self.prepare_job(ctx, self.settings.print);
+    }
+
+    /// File › Export as PDF… (#537): the system's save dialog with the
+    /// options, then the same job as Print, written into a partial file
+    /// beside the chosen one, which replaces it once complete.
+    pub(super) fn start_export(&mut self, ctx: &egui::Context) {
+        if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
+            return;
+        }
+        let ed = &self.ws.active().editor;
+        let selected = ed.selections().iter().any(|s| !s.range().is_empty());
+        let folder = ed
+            .file()
+            .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf))
+            .or_else(|| self.print.last_folder.clone());
+        let dialog = SaveDialog {
+            title: self.t("pdf-export-title", &[]),
+            button: self.t("pdf-export-button", &[]),
+            file_name: pdf_name(&self.display_name()),
+            folder,
+            labels: [
+                self.t("print-line-numbers", &[]),
+                self.t("print-syntax-colors", &[]),
+                self.t("print-header-footer", &[]),
+            ],
+            options: self.settings.print,
+            selection: selected.then(|| self.t("pdf-export-selection", &[])),
+            window: self.print.window,
+        };
+        let Some(choice) = text3_platform::print::save_dialog(&dialog) else {
+            return;
+        };
+        if choice.options != self.settings.print {
+            self.settings.print = choice.options;
+            self.save_settings();
+        }
+        self.print.last_folder = choice.path.parent().map(std::path::Path::to_path_buf);
+        self.print.export_plan = Some(Export {
+            temp: partial_path(&choice.path),
+            target: choice.path,
+            selection_only: choice.selection_only,
+            options: choice.options,
+        });
+        if !self.prepare_job(ctx, choice.options) {
+            self.print.export_plan = None;
+        }
+    }
+
+    /// Snapshots the active tab and prepares its job on a thread; false
+    /// when the thread could not start (the failure is shown).
+    fn prepare_job(&mut self, ctx: &egui::Context, options: PrintOptions) -> bool {
         let id = self.ws.active().id;
         // The spans shown are used when they belong to this text;
         // otherwise the thread highlights the snapshot itself.
@@ -134,7 +234,6 @@ impl Shell {
             &[("page", PAGE_MARK.into()), ("pages", PAGES_MARK.into())],
         );
         let family = self.settings.editor_font.clone();
-        let options = self.settings.print;
         let snap = Snapshot {
             rope,
             name: name.clone(),
@@ -152,7 +251,7 @@ impl Shell {
             .spawn(move || prepare(snap, spans, lang, family, options, &tx, &wake));
         if spawned.is_err() {
             self.print_failed(&name);
-            return;
+            return false;
         }
         self.print.preparing = Some(Preparing {
             rx,
@@ -161,6 +260,7 @@ impl Shell {
             shown: None,
         });
         ctx.request_repaint_after(PREPARING_AFTER);
+        true
     }
 
     /// Each frame while printing: show "Preparing…" when it takes long,
@@ -176,7 +276,10 @@ impl Shell {
                     if shown.is_some() && self.status.as_ref().map(|(m, _)| m) == shown.as_ref() {
                         self.status = None;
                     }
-                    self.open_print_dialog(job, ctx);
+                    match self.print.export_plan.take() {
+                        Some(plan) => self.run_export(job, plan, ctx),
+                        None => self.open_print_dialog(job, ctx),
+                    }
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => {
                     // Never over another message (the one-time notice).
@@ -199,14 +302,32 @@ impl Shell {
                         .take()
                         .map(|p| p.name)
                         .unwrap_or_default();
-                    self.print_failed(&name);
+                    match self.print.export_plan.take() {
+                        Some(plan) => self.export_failed(&plan, PrintError::Failed),
+                        None => self.print_failed(&name),
+                    }
                 }
             }
+        }
+        // Windows makes an export's pages on a thread of its own, with no
+        // progress window: Esc stops it (macOS shows its progress panel).
+        if cfg!(windows)
+            && self.print.exporting.is_some()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            text3_platform::print::cancel();
         }
         if let Some(rx) = &self.print.running
             && let Ok(outcome) = rx.try_recv()
         {
             self.print.running = None;
+            if let Some(plan) = self.print.exporting.take() {
+                self.export_ended(&plan, outcome.end);
+                if std::mem::take(&mut self.print.quit_after) {
+                    self.request_quit(ctx);
+                }
+                return;
+            }
             if outcome.options != self.settings.print {
                 self.settings.print = outcome.options;
                 self.save_settings();
@@ -304,6 +425,76 @@ impl Shell {
         }
     }
 
+    /// Starts the export's job, into its partial file.
+    fn run_export(&mut self, job: Prepared, plan: Export, ctx: &egui::Context) {
+        let name = job.source.name().to_owned();
+        let has_selection = job.source.has_selection();
+        let (done, rx) = Self::outcome_channel(ctx);
+        let job = Job {
+            source: Box::new(job.source),
+            font: job.font,
+            options: plan.options,
+            has_selection,
+            // The PDF's title is the document's name, as in its header.
+            labels: Labels {
+                job: name.clone(),
+                ..Labels::default()
+            },
+            prelaid: job.prelaid,
+            window: self.print.window,
+        };
+        let to = Destination::Export {
+            path: plan.temp.clone(),
+            selection_only: plan.selection_only,
+        };
+        match text3_platform::print::print(job, to, done) {
+            Ok(()) => {
+                self.print.running = Some(rx);
+                self.print.name = name;
+                if cfg!(windows) {
+                    let msg = self.t("pdf-exporting", &[("pdf", plan.pdf().into())]);
+                    self.status = Some((msg, false));
+                }
+                self.print.exporting = Some(plan);
+            }
+            Err(e) => self.export_failed(&plan, e),
+        }
+    }
+
+    /// The export's job ended: the complete file replaces the chosen one
+    /// (atomically, via text3-io); otherwise the partial file goes.
+    fn export_ended(&mut self, plan: &Export, end: End) {
+        let shown = self.t("pdf-exporting", &[("pdf", plan.pdf().into())]);
+        if self.status.as_ref().map(|(m, _)| m) == Some(&shown) {
+            self.status = None;
+        }
+        match end {
+            End::Printed => match text3_io::replace_with(&plan.temp, &plan.target) {
+                Ok(()) => {
+                    let msg = self.t("pdf-exported", &[("pdf", plan.pdf().into())]);
+                    self.status = Some((msg, false));
+                }
+                Err(e) => self.export_failed(plan, PrintError::Io(e.kind())),
+            },
+            End::Cancelled => {
+                let _ = std::fs::remove_file(&plan.temp);
+            }
+            End::Failed | End::RetryClassic => self.export_failed(plan, PrintError::Failed),
+        }
+    }
+
+    /// "… was not saved: reason." The partial file goes; the chosen file
+    /// is never touched.
+    fn export_failed(&mut self, plan: &Export, e: PrintError) {
+        let _ = std::fs::remove_file(&plan.temp);
+        let reason = self.t(pdf_reason(e), &[]);
+        let msg = self.t(
+            "pdf-export-failed",
+            &[("pdf", plan.pdf().into()), ("reason", reason.into())],
+        );
+        self.status = Some((msg, true));
+    }
+
     fn print_failed(&mut self, name: &str) {
         let msg = self.t("print-failed", &[("name", name.to_owned().into())]);
         self.status = Some((msg, true));
@@ -328,6 +519,17 @@ impl Shell {
             self.status = Some((msg, false));
         }
         self.save_settings();
+    }
+}
+
+/// The message id of why an export failed.
+pub(super) fn pdf_reason(e: PrintError) -> &'static str {
+    use std::io::ErrorKind as K;
+    match e {
+        PrintError::NoPdfPrinter => "pdf-reason-no-printer",
+        PrintError::Io(K::PermissionDenied | K::ReadOnlyFilesystem) => "pdf-reason-denied",
+        PrintError::Io(K::StorageFull | K::QuotaExceeded) => "pdf-reason-full",
+        _ => "pdf-reason-other",
     }
 }
 
@@ -552,6 +754,57 @@ mod tests {
         assert!(!s.printing());
         assert_eq!(s.status, None);
         assert!(!s.settings.goto_moved_notice);
+    }
+
+    /// #537 (G1 on #468): the suggested name is the stem with `.pdf`, the
+    /// partial file lies hidden beside the target, and each failure has
+    /// its own reason.
+    #[test]
+    fn export_names_and_reasons() {
+        use std::io::ErrorKind as K;
+        assert_eq!(pdf_name("notes.md"), "notes.pdf");
+        assert_eq!(pdf_name("main.rs"), "main.pdf");
+        assert_eq!(pdf_name("Untitled"), "Untitled.pdf");
+        assert_eq!(pdf_name("Makefile"), "Makefile.pdf");
+        assert_eq!(pdf_name("archive.tar.gz"), "archive.tar.pdf");
+        let t = std::path::Path::new("/docs/notes.pdf");
+        assert_eq!(
+            partial_path(t),
+            std::path::Path::new("/docs/.notes.pdf.text3-partial.pdf")
+        );
+        assert_eq!(
+            pdf_reason(PrintError::NoPdfPrinter),
+            "pdf-reason-no-printer"
+        );
+        assert_eq!(
+            pdf_reason(PrintError::Io(K::PermissionDenied)),
+            "pdf-reason-denied"
+        );
+        assert_eq!(
+            pdf_reason(PrintError::Io(K::StorageFull)),
+            "pdf-reason-full"
+        );
+        assert_eq!(pdf_reason(PrintError::Failed), "pdf-reason-other");
+        let s = shell(upgraded());
+        for id in [
+            "pdf-reason-no-printer",
+            "pdf-reason-denied",
+            "pdf-reason-full",
+            "pdf-reason-other",
+        ] {
+            assert_ne!(s.t(id, &[]), id, "{id} is a message");
+        }
+    }
+
+    /// Export as PDF… does not start in a viewer tab (no dialog opens).
+    #[test]
+    fn export_does_not_start_in_a_viewer_tab() {
+        let mut s = shell(upgraded());
+        s.ws.active_mut().viewer = true;
+        let ctx = egui::Context::default();
+        s.dispatch(MenuAction::ExportPdf, &ctx);
+        assert!(!s.printing());
+        assert!(s.print.export_plan.is_none());
     }
 
     #[test]

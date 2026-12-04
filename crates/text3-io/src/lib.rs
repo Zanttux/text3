@@ -21,5 +21,5 @@ pub use encoding::{
 };
 pub use file::{
     Fingerprint, LoadError, LoadInfo, Loaded, SaveError, SaveMode, Written, load, load_as,
-    load_into, load_with_bytes, save, save_replacing, write_atomic, write_new,
+    load_into, load_with_bytes, replace_with, save, save_replacing, write_atomic, write_new,
 };

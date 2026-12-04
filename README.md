@@ -41,9 +41,10 @@ from the latest runs. Method, machines, versions and all numbers:
   (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).
-- **Print** (macOS so far): File › Print… through the system print panel,
-  with line numbers, syntax colours, the file name and page numbers;
-  long lines wrap at the page width.
+- **Print and Export as PDF** (macOS and Windows so far): File › Print…
+  through the system print dialog, and File › Export as PDF… through the
+  system save dialog, with line numbers, syntax colours, the file name and
+  page numbers; long lines wrap at the page width.
 - **Find:** find and replace with regular expressions, a preview before
   Replace All, search across a folder, and Replace in Files (after a
   confirmation; open files change in their tab, the others keep their

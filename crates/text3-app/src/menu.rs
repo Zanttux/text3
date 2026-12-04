@@ -147,10 +147,11 @@ pub enum MenuAction {
     CopyPath,
     Reveal,
     Print,
+    ExportPdf,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 135] = [
+    pub const ALL: [MenuAction; 136] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -286,6 +287,7 @@ impl MenuAction {
         Self::CopyPath,
         Self::Reveal,
         Self::Print,
+        Self::ExportPdf,
     ];
 
     /// Stable identifier used for native menu item ids.
@@ -426,6 +428,7 @@ impl MenuAction {
             Self::CloseAll => "file.close-all",
             Self::CopyPath => "file.copy-path",
             Self::Print => "file.print",
+            Self::ExportPdf => "file.export-pdf",
             Self::Reveal => "file.reveal",
         }
     }
@@ -572,6 +575,7 @@ impl MenuAction {
             Self::CloseAll => "tab-close-all",
             Self::CopyPath => "file-copy-path",
             Self::Print => "file-print",
+            Self::ExportPdf => "file-export-pdf",
             Self::Reveal => REVEAL_LABEL,
         }
     }
@@ -680,7 +684,7 @@ impl MenuAction {
             Self::FindInFolder => (cmd_shift, Key::F),
             Self::FolderSidebar => (cmd_shift, Key::B),
             Self::MarkdownSplit => (cmd_shift, Key::V),
-            Self::MarkdownSource | Self::MarkdownPreview => return None,
+            Self::MarkdownSource | Self::MarkdownPreview | Self::ExportPdf => return None,
             Self::JsonValidate
             | Self::JsonFormat
             | Self::JsonMinify
@@ -1135,7 +1139,7 @@ fn has_checks(items: &[Item]) -> bool {
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if PRINTS {
-        file.extend([Sep, A(MenuAction::Print)]);
+        file.extend([Sep, A(MenuAction::ExportPdf), A(MenuAction::Print)]);
     }
     file
 }
@@ -1524,7 +1528,9 @@ mod native {
             MenuAction::FindInFolder => (cmd_shift, ch("f")),
             MenuAction::FolderSidebar => (cmd_shift, ch("b")),
             MenuAction::MarkdownSplit => (cmd_shift, ch("v")),
-            MenuAction::MarkdownSource | MenuAction::MarkdownPreview => return None,
+            MenuAction::MarkdownSource | MenuAction::MarkdownPreview | MenuAction::ExportPdf => {
+                return None;
+            }
             MenuAction::JsonValidate
             | MenuAction::JsonFormat
             | MenuAction::JsonMinify
@@ -2004,10 +2010,9 @@ mod tests {
     fn print_ends_the_file_menu_where_it_exists() {
         // The native macOS File menu is built from the same items.
         let native = file_items();
-        assert_eq!(
-            native.iter().any(|i| matches!(i, A(MenuAction::Print))),
-            PRINTS
-        );
+        for a in [MenuAction::Print, MenuAction::ExportPdf] {
+            assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), PRINTS);
+        }
         let (_, file) = top_level().into_iter().next().unwrap();
         let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
         if !PRINTS {
@@ -2015,8 +2020,10 @@ mod tests {
             return;
         }
         let at = at.expect("File › Print…");
-        assert!(matches!(file[at - 1], Sep));
-        assert!(matches!(file[at - 2], A(MenuAction::Reveal)));
+        // G1 (#468, #537): … Show in … · sep · Export as PDF… · Print… · sep.
+        assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
+        assert!(matches!(file[at - 2], Sep));
+        assert!(matches!(file[at - 3], A(MenuAction::Reveal)));
         assert!(matches!(file[at + 1], Sep));
         assert!(matches!(file[at + 2], A(MenuAction::Settings)));
     }

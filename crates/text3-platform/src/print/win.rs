@@ -527,6 +527,13 @@ type Finish = Box<dyn FnOnce(Outcome) + Send>;
 /// only for this, not for an open dialog.
 pub(super) static MAKING: AtomicBool = AtomicBool::new(false);
 
+/// [`super::cancel`]: stop the export that is being made.
+pub(super) static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// The paper and margins the print dialog last laid out for, which Export
+/// as PDF uses too (G1: the paper last chosen in this session).
+static LAST_GEOM: Mutex<Option<Geom>> = Mutex::new(None);
+
 /// The job of a modern dialog that could not be shown, kept for
 /// [`retry_classic`] on the UI thread.
 static RETRY: Mutex<Option<Arc<Doc>>> = Mutex::new(None);
@@ -760,6 +767,9 @@ impl Doc {
                 .d2d
                 .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
             for &page in pages {
+                if CANCEL.load(Ordering::Acquire) {
+                    return Err(windows::Win32::Foundation::E_ABORT.into());
+                }
                 let list = ctx.CreateCommandList()?;
                 ctx.SetTarget(&list);
                 ctx.BeginDraw();
@@ -896,7 +906,7 @@ mod source {
     use windows_core::IUnknownImpl;
 
     use super::{
-        Doc, Geom, ID_PREVIEWPACKAGETARGET_DXGI, JOB_PAGE_APPLICATION_DEFINED, Preview,
+        Doc, Geom, ID_PREVIEWPACKAGETARGET_DXGI, JOB_PAGE_APPLICATION_DEFINED, LAST_GEOM, Preview,
         chosen_pages, lock,
     };
 
@@ -932,7 +942,9 @@ mod source {
             target: Ref<IPrintDocumentPackageTarget>,
         ) -> windows::core::Result<()> {
             let options: PrintTaskOptions = options.ok()?.cast()?;
-            let pages = self.doc.paginate(Geom::of(&options.GetPageDescription(1)?));
+            let geom = Geom::of(&options.GetPageDescription(1)?);
+            *lock(&LAST_GEOM) = Some(geom);
+            let pages = self.doc.paginate(geom);
             let chosen = chosen_pages(&options, pages);
             self.doc.make_document(target.ok()?, &chosen)
         }
@@ -946,9 +958,9 @@ mod source {
             } else {
                 current.max(1)
             };
-            let pages = self
-                .doc
-                .paginate(Geom::of(&options.GetPageDescription(page)?));
+            let geom = Geom::of(&options.GetPageDescription(page)?);
+            *lock(&LAST_GEOM) = Some(geom);
+            let pages = self.doc.paginate(geom);
             if let Some(p) = lock(&self.doc.preview).as_ref() {
                 // SAFETY: a valid preview target.
                 #[allow(unsafe_code)]
@@ -1044,9 +1056,20 @@ pub(super) fn print(job: Job, to: Destination, done: Finish) -> Result<(), Print
     }
     // A job kept for a classic retry that never came is dropped.
     lock(&RETRY).take();
+    CANCEL.store(false, Ordering::Release);
     let result = match to {
         Destination::Dialog => dialog(job, done),
-        Destination::File { path, letter, .. } => to_file(job, &path, letter, done),
+        Destination::File { path, letter, .. } => {
+            let geom = Geom::new(if letter { LETTER } else { A4 }, None);
+            to_pdf(job, path, geom, false, done, false)
+        }
+        Destination::Export {
+            path,
+            selection_only,
+        } => {
+            let geom = lock(&LAST_GEOM).unwrap_or_else(Geom::default_paper);
+            to_pdf(job, path, geom, selection_only, done, true)
+        }
     };
     if result.is_err() {
         BUSY.store(false, Ordering::Release);
@@ -1367,60 +1390,289 @@ fn option_changed(
 /// Straight into a PDF through the "Microsoft Print to PDF" printer with
 /// the same Direct2D pages, no dialog (tests): the job is handed to the
 /// spooler, which writes the file a moment later.
-fn to_file(
+/// Writes the job as a PDF at `path` through the "Microsoft Print to PDF"
+/// printer with the dialog's Direct2D pages, on a thread of its own with
+/// `background` (Export as PDF), else here (tests). `done` runs once the
+/// spooler has written the whole file: it lets go of the file's stream
+/// then, and the file ends in `%%EOF`.
+fn to_pdf(
     mut job: Job,
-    path: &std::path::Path,
-    letter: bool,
+    path: std::path::PathBuf,
+    geom: Geom,
+    selection_only: bool,
     done: Finish,
+    background: bool,
 ) -> Result<(), PrintError> {
     if !has_pdf_printer() {
         return Err(PrintError::NoPdfPrinter);
     }
-    // SAFETY: joins this thread's COM apartment (or finds it joined), and
-    // leaves it again below when it joined here.
-    #[allow(unsafe_code)]
-    let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let sent = (|| -> Result<(), PrintError> {
-        let text = text_of(&mut job)?;
-        let doc = Arc::new(Doc::new(job, text, 96.0, done));
-        let pages = doc.paginate(Geom::new(if letter { LETTER } else { A4 }, None));
-        let sent = (|| -> windows::core::Result<()> {
-            let stream = file_stream(path)?;
-            // SAFETY: COM calls with valid arguments and live strings.
-            #[allow(unsafe_code)]
-            let target = unsafe {
-                let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
-                    &PrintDocumentPackageTargetFactory,
-                    None,
-                    CLSCTX_INPROC_SERVER,
-                )?;
-                factory.CreateDocumentPackageTargetForPrintJob(
-                    &HSTRING::from(PDF_PRINTER),
-                    &HSTRING::from(doc.title.as_str()),
-                    &stream,
-                    None,
-                )?
-            };
-            doc.make_document(&target, &(0..pages).collect::<Vec<_>>())
-        })();
-        doc.finish(if sent.is_ok() {
-            End::Printed
-        } else {
-            End::Failed
-        });
-        sent.map_err(|_| PrintError::Failed)
-    })();
-    if joined {
-        // SAFETY: balances the CoInitializeEx that succeeded above.
+    // A folder that cannot be written fails here, with its reason.
+    std::fs::File::create(&path).map_err(|e| PrintError::Io(e.kind()))?;
+    let text = text_of(&mut job)?;
+    let doc = Arc::new(Doc::new(job, text, 96.0, done));
+    *lock(&doc.selection) = selection_only;
+    let run = move || {
+        // SAFETY: joins this thread's COM apartment (or finds it joined),
+        // and leaves it again below when it joined here.
         #[allow(unsafe_code)]
-        unsafe {
-            CoUninitialize();
+        let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let end = write_pdf(&doc, &path, geom);
+        if joined {
+            // SAFETY: balances the CoInitializeEx that succeeded above.
+            #[allow(unsafe_code)]
+            unsafe {
+                CoUninitialize();
+            }
         }
+        doc.finish(end);
+    };
+    if background {
+        std::thread::Builder::new()
+            .name("text3-pdf".into())
+            .spawn(run)
+            .map_err(|_| PrintError::Failed)?;
+    } else {
+        run();
     }
-    sent
+    Ok(())
 }
 
-/// The built-in PDF printer that [`to_file`] prints through.
+/// How long the spooler may take to write the PDF after the last page.
+const SPOOL_TIME_OUT: std::time::Duration = std::time::Duration::from_secs(600);
+
+fn write_pdf(doc: &Arc<Doc>, path: &std::path::Path, geom: Geom) -> End {
+    let pages = doc.paginate(geom);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let sent = (|| -> windows::core::Result<()> {
+        let stream: IStream = watched::Watched::new(file_stream(path)?, tx).into();
+        // SAFETY: COM calls with valid arguments and live strings.
+        #[allow(unsafe_code)]
+        let target = unsafe {
+            let factory: IPrintDocumentPackageTargetFactory = CoCreateInstance(
+                &PrintDocumentPackageTargetFactory,
+                None,
+                CLSCTX_INPROC_SERVER,
+            )?;
+            factory.CreateDocumentPackageTargetForPrintJob(
+                &HSTRING::from(PDF_PRINTER),
+                &HSTRING::from(doc.title.as_str()),
+                &stream,
+                None,
+            )?
+        };
+        doc.make_document(&target, &(0..pages).collect::<Vec<_>>())
+    })();
+    match sent {
+        Err(e) if e.code() == windows::Win32::Foundation::E_ABORT => End::Cancelled,
+        Err(_) => End::Failed,
+        // The spooler lets go of the stream when it has written the file.
+        Ok(()) if rx.recv_timeout(SPOOL_TIME_OUT).is_ok() && pdf_complete(path) => End::Printed,
+        Ok(()) => End::Failed,
+    }
+}
+
+/// Whether the file at `path` ends like a complete PDF.
+pub(super) fn pdf_complete(path: &std::path::Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut f) = std::fs::File::open(path) else {
+        return false;
+    };
+    let len = f.metadata().map_or(0, |m| m.len());
+    let mut tail = Vec::new();
+    f.seek(SeekFrom::Start(len.saturating_sub(1024)))
+        .and_then(|_| f.read_to_end(&mut tail))
+        .is_ok()
+        && len > 8
+        && tail.windows(5).any(|w| w == b"%%EOF")
+}
+
+/// A file stream that says when the print system lets go of it, which it
+/// does once the job's output is written. A module of its own: the
+/// `#[implement]` macro's COM glue is unsafe code, allowed only here.
+#[allow(unsafe_code)]
+mod watched {
+    use std::sync::Mutex;
+    use std::sync::mpsc::Sender;
+
+    use windows::Win32::System::Com::{
+        ISequentialStream_Impl, IStream, IStream_Impl, LOCKTYPE, STATFLAG, STATSTG, STGC,
+        STREAM_SEEK,
+    };
+    use windows::core::{HRESULT, Ref, implement};
+
+    #[implement(IStream)]
+    pub(super) struct Watched {
+        inner: IStream,
+        released: Mutex<Option<Sender<()>>>,
+    }
+
+    impl Watched {
+        pub(super) fn new(inner: IStream, released: Sender<()>) -> Self {
+            Self {
+                inner,
+                released: Mutex::new(Some(released)),
+            }
+        }
+    }
+
+    impl Drop for Watched {
+        fn drop(&mut self) {
+            if let Some(tx) = self.released.lock().ok().and_then(|mut t| t.take()) {
+                let _ = tx.send(());
+            }
+        }
+    }
+
+    // Every method passes its caller's arguments on to the file stream
+    // unchanged; the stream checks them as it would for the caller.
+    impl ISequentialStream_Impl for Watched_Impl {
+        fn Read(&self, pv: *mut core::ffi::c_void, cb: u32, read: *mut u32) -> HRESULT {
+            // SAFETY: the caller's buffer and out-pointer, passed on.
+            unsafe { self.inner.Read(pv, cb, Some(read)) }
+        }
+
+        fn Write(&self, pv: *const core::ffi::c_void, cb: u32, written: *mut u32) -> HRESULT {
+            // SAFETY: the caller's buffer and out-pointer, passed on.
+            unsafe { self.inner.Write(pv, cb, Some(written)) }
+        }
+    }
+
+    impl IStream_Impl for Watched_Impl {
+        fn Seek(&self, by: i64, origin: STREAM_SEEK, at: *mut u64) -> windows::core::Result<()> {
+            // SAFETY: the caller's out-pointer, passed on.
+            unsafe { self.inner.Seek(by, origin, Some(at)) }
+        }
+
+        fn SetSize(&self, size: u64) -> windows::core::Result<()> {
+            // SAFETY: a plain value, passed on.
+            unsafe { self.inner.SetSize(size) }
+        }
+
+        fn CopyTo(
+            &self,
+            to: Ref<IStream>,
+            cb: u64,
+            read: *mut u64,
+            written: *mut u64,
+        ) -> windows::core::Result<()> {
+            // SAFETY: the caller's stream and out-pointers, passed on.
+            unsafe { self.inner.CopyTo(to.ok()?, cb, Some(read), Some(written)) }
+        }
+
+        fn Commit(&self, flags: &STGC) -> windows::core::Result<()> {
+            // SAFETY: a plain value, passed on.
+            unsafe { self.inner.Commit(*flags) }
+        }
+
+        fn Revert(&self) -> windows::core::Result<()> {
+            // SAFETY: no arguments.
+            unsafe { self.inner.Revert() }
+        }
+
+        fn LockRegion(&self, at: u64, cb: u64, kind: &LOCKTYPE) -> windows::core::Result<()> {
+            // SAFETY: plain values, passed on.
+            unsafe { self.inner.LockRegion(at, cb, *kind) }
+        }
+
+        fn UnlockRegion(&self, at: u64, cb: u64, kind: u32) -> windows::core::Result<()> {
+            // SAFETY: plain values, passed on.
+            unsafe { self.inner.UnlockRegion(at, cb, kind) }
+        }
+
+        fn Stat(&self, stat: *mut STATSTG, flags: &STATFLAG) -> windows::core::Result<()> {
+            // SAFETY: the caller's out-pointer, passed on.
+            unsafe { self.inner.Stat(stat, *flags) }
+        }
+
+        fn Clone(&self) -> windows::core::Result<IStream> {
+            // SAFETY: no arguments.
+            unsafe { self.inner.Clone() }
+        }
+    }
+}
+
+/// The Export as PDF save dialog: the common file dialog with Text³'s
+/// options as check boxes (`IFileDialogCustomize`). It asks before
+/// replacing a file (`FOS_OVERWRITEPROMPT`).
+pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
+    use windows::Win32::System::Com::CoTaskMemFree;
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{
+        FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT, FileSaveDialog, IFileDialogCustomize,
+        IFileSaveDialog, IShellItem, SHCreateItemFromParsingName, SIGDN_FILESYSPATH,
+    };
+    use windows::core::w;
+    let o = d.options;
+    let mut boxes: Vec<(&str, bool)> = d
+        .labels
+        .iter()
+        .map(String::as_str)
+        .zip([o.line_numbers, o.syntax_colors, o.header_footer])
+        .collect();
+    if let Some(sel) = &d.selection {
+        boxes.push((sel.as_str(), false));
+    }
+    // SAFETY: COM calls on the UI thread (an STA) with live strings; the
+    // path the dialog returns is freed with CoTaskMemFree.
+    #[allow(unsafe_code)]
+    unsafe {
+        let dlg: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dlg.SetTitle(&HSTRING::from(d.title.as_str())).ok()?;
+        dlg.SetOkButtonLabel(&HSTRING::from(d.button.as_str()))
+            .ok()?;
+        dlg.SetFileName(&HSTRING::from(d.file_name.as_str())).ok()?;
+        dlg.SetDefaultExtension(w!("pdf")).ok()?;
+        let types = [COMDLG_FILTERSPEC {
+            pszName: w!("PDF"),
+            pszSpec: w!("*.pdf"),
+        }];
+        dlg.SetFileTypes(&types).ok()?;
+        let options = dlg.GetOptions().ok()?;
+        dlg.SetOptions(options | FOS_OVERWRITEPROMPT | FOS_FORCEFILESYSTEM)
+            .ok()?;
+        if let Some(dir) = &d.folder
+            && let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(
+                &HSTRING::from(dir.as_os_str()),
+                None,
+            )
+        {
+            let _ = dlg.SetFolder(&item);
+        }
+        let custom: IFileDialogCustomize = dlg.cast().ok()?;
+        for (i, (label, on)) in boxes.iter().enumerate() {
+            custom
+                .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
+                .ok()?;
+        }
+        let owner = d.window.filter(|h| *h != 0).map(|h| HWND(h as *mut _));
+        // Cancelling returns an error too.
+        dlg.Show(owner).ok()?;
+        let name = dlg
+            .GetResult()
+            .ok()?
+            .GetDisplayName(SIGDN_FILESYSPATH)
+            .ok()?;
+        let path = name.to_string();
+        CoTaskMemFree(Some(name.0 as *const _));
+        let on = |i: usize| {
+            custom
+                .GetCheckButtonState(i as u32 + 1)
+                .is_ok_and(|b| b.as_bool())
+        };
+        Some(super::SaveChoice {
+            path: std::path::PathBuf::from(path.ok()?),
+            options: PrintOptions {
+                line_numbers: on(0),
+                syntax_colors: on(1),
+                header_footer: on(2),
+            },
+            selection_only: d.selection.is_some() && on(3),
+        })
+    }
+}
+
+/// The built-in PDF printer that [`to_pdf`] prints through.
 const PDF_PRINTER: &str = "Microsoft Print to PDF";
 
 /// Whether the "Microsoft Print to PDF" printer is installed (it is an
