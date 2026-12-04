@@ -4,11 +4,11 @@
 //! Appearance is shown, and again when the window regains focus while it
 //! is shown. The result is used on a later frame.
 
-use std::thread::JoinHandle;
+use std::sync::mpsc::{Receiver, TryRecvError};
 
 use crate::themes::{self, ThemeEntry, ThemeError};
 
-use super::{SettingsTab, Shell};
+use super::Shell;
 
 type List = (Vec<ThemeEntry>, Vec<ThemeError>);
 
@@ -19,12 +19,15 @@ pub(super) struct UserThemes {
     pub list: Vec<ThemeEntry>,
     /// User theme files that failed.
     pub errors: Vec<ThemeError>,
-    /// The read of the folder in progress.
-    loading: Option<JoinHandle<List>>,
+    /// The read of the folder in progress: its result arrives here.
+    loading: Option<Receiver<List>>,
     /// Read again once the current read is done.
     again: bool,
     /// Settings › Appearance was shown last frame.
     shown: bool,
+    /// Reads used (tests).
+    #[cfg(test)]
+    used: usize,
 }
 
 impl UserThemes {
@@ -56,32 +59,35 @@ impl Shell {
         }
         let dir = self.settings_dir.clone();
         let ctx = self.ctx.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("text3-themes".into())
             .spawn(move || {
-                let list = themes::all(dir.as_deref());
+                // Sent before the repaint, so that frame finds it.
+                let _ = tx.send(themes::all(dir.as_deref()));
                 ctx.request_repaint();
-                list
             });
         match spawned {
-            Ok(h) => self.themes.loading = Some(h),
+            Ok(_) => self.themes.loading = Some(rx),
             // No thread: read here rather than show no user themes.
             Err(_) => self.use_themes(themes::all(self.settings_dir.as_deref())),
         }
     }
 
-    /// Use a finished read; while one runs, look again shortly (the
-    /// thread's repaint can come before it has quite ended).
+    /// Use a finished read, if any. Nothing is polled while it runs: the
+    /// thread asks for a repaint when it is done.
     pub(super) fn poll_themes(&mut self) {
-        let Some(handle) = &self.themes.loading else {
+        let Some(rx) = &self.themes.loading else {
             return;
         };
-        if !handle.is_finished() {
-            self.ctx
-                .request_repaint_after(std::time::Duration::from_millis(16));
-            return;
-        }
-        if let Some(list) = self.themes.loading.take().and_then(|h| h.join().ok()) {
+        let list = match rx.try_recv() {
+            Ok(list) => Some(list),
+            Err(TryRecvError::Empty) => return,
+            // The thread ended without a result (it panicked).
+            Err(TryRecvError::Disconnected) => None,
+        };
+        self.themes.loading = None;
+        if let Some(list) = list {
             self.use_themes(list);
         }
         if std::mem::take(&mut self.themes.again) {
@@ -102,7 +108,7 @@ impl Shell {
     /// folder again while Settings › Appearance is shown, for themes
     /// edited meanwhile.
     pub(super) fn themes_maybe_edited(&mut self) {
-        if self.settings_open && self.settings_tab == SettingsTab::Appearance {
+        if self.themes.shown {
             self.read_themes();
         }
     }
@@ -117,6 +123,10 @@ impl Shell {
         if before != self.chosen_palette().copied() {
             self.applied_theme = None;
         }
+        #[cfg(test)]
+        {
+            self.themes.used += 1;
+        }
         self.ctx.request_repaint();
     }
 
@@ -124,9 +134,9 @@ impl Shell {
     #[cfg(test)]
     pub(super) fn reload_themes(&mut self) {
         self.read_themes();
-        if let Some(h) = self.themes.loading.take() {
-            let list = h.join().unwrap();
-            self.use_themes(list);
+        while self.themes.is_loading() {
+            std::thread::sleep(std::time::Duration::from_millis(1));
+            self.poll_themes();
         }
     }
 }
@@ -175,13 +185,16 @@ mod tests {
             let ctx = ui.ctx().clone();
             shell.settings_window(&ctx);
             shell.poll_themes();
-            shell.apply_theme(&ctx);
+            // Not `apply_theme`: its palette override is global, shared
+            // by tests running at once.
+            if let Some(key) = shell.theme_to_apply(&ctx) {
+                shell.applied_theme = Some(key);
+            }
         });
         out.textures_delta.clear();
     }
 
-    /// The canvas of the theme applied (the palette override itself is
-    /// global, shared by tests running at once).
+    /// The canvas of the theme applied.
     fn drawn(s: &Shell) -> Option<egui::Color32> {
         let applied = s.applied_theme.as_ref()?;
         assert_eq!(applied.1, s.settings.color_theme, "the choice is applied");
@@ -307,5 +320,25 @@ mod tests {
         assert_eq!(s.themes.errors.len(), 1);
         let shown = s.theme_error(&s.themes.errors[0]);
         assert!(shown.contains("broken.theme"), "{shown}");
+    }
+
+    /// A read asked for while one runs follows it (the window regained
+    /// focus with Appearance shown): the later edit is not lost.
+    #[test]
+    fn a_read_asked_for_meanwhile_follows() {
+        let d = themes_dir();
+        let ctx = egui::Context::default();
+        let mut s = shell_in(d.path(), None);
+        run(&ctx, &mut s);
+        s.settings_open = true;
+        s.settings_tab = SettingsTab::Appearance;
+        run(&ctx, &mut s);
+        assert!(s.themes.is_loading() || s.themes.used == 1);
+        std::fs::write(d.path().join("themes/new.theme"), "name = New\n").unwrap();
+        s.themes_maybe_edited();
+        run_until_read(&ctx, &mut s);
+        assert!(s.themes.list.iter().any(|t| t.id == "user:new"));
+        assert!(!s.themes.again);
+        assert!(s.themes.used >= 1);
     }
 }

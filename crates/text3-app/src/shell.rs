@@ -119,6 +119,10 @@ mod user_languages;
 mod user_themes;
 mod words;
 
+/// A theme choice as applied: Text³ theme, colour theme, and the
+/// system's high-contrast palette under Match system.
+type ThemeKey = (ThemeChoice, Option<String>, Option<egui::Theme>);
+
 /// Parsed Markdown of a tab: the revision it was parsed at, its blocks and
 /// their digest for the preview's layout (made when the preview needs it).
 type MdModel = (
@@ -568,7 +572,7 @@ pub struct Shell {
     /// Heading anchor to scroll the preview to, per tab.
     md_anchor: HashMap<TabId, String>,
     images: std::cell::RefCell<crate::imagecache::ImageCache>,
-    applied_theme: Option<(ThemeChoice, Option<String>, Option<egui::Theme>)>,
+    applied_theme: Option<ThemeKey>,
     /// The title bar theme handed to Windows (#341), once it has been:
     /// dark, and whether Text³ follows the system.
     #[cfg(windows)]
@@ -1729,18 +1733,10 @@ impl Shell {
     }
 
     fn apply_theme(&mut self, ctx: &egui::Context) {
-        let os_hc = self.system_high_contrast(ctx);
-        let key = (
-            self.settings.theme,
-            self.settings.color_theme.clone(),
-            os_hc,
-        );
-        if self.applied_theme.as_ref() == Some(&key) {
+        let Some(key) = self.theme_to_apply(ctx) else {
             return;
-        }
-        if self.themes.list.is_empty() {
-            self.load_chosen_theme();
-        }
+        };
+        let os_hc = key.2;
         if let Some(p) = self.chosen_palette() {
             theme::set_override(ctx, Some(p));
         } else {
@@ -1763,6 +1759,25 @@ impl Shell {
             });
         }
         self.applied_theme = Some(key);
+    }
+
+    /// The theme choice to apply, if it differs from the applied one. On
+    /// the first frame this reads the chosen user theme's file, not the
+    /// themes folder (#501).
+    fn theme_to_apply(&mut self, ctx: &egui::Context) -> Option<ThemeKey> {
+        let os_hc = self.system_high_contrast(ctx);
+        let key = (
+            self.settings.theme,
+            self.settings.color_theme.clone(),
+            os_hc,
+        );
+        if self.applied_theme.as_ref() == Some(&key) {
+            return None;
+        }
+        if self.themes.list.is_empty() {
+            self.load_chosen_theme();
+        }
+        Some(key)
     }
 
     /// Keep the Windows title bar dark or light as Text³ draws itself

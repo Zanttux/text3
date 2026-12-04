@@ -59,7 +59,9 @@ own file is read (nothing for a bundled theme), so the themes folder
 costs the first frame nothing however many files it holds (#501). The
 folder is read in the background each time Settings › Appearance is
 shown, and again when the window becomes active while it is shown; the
-full list and the errors appear a moment later.
+full list and the errors appear a moment later. A chosen theme whose
+file is beyond the first 100 is drawn at start but dropped from the list
+then, as it always was from the list.
 
 The user guide, with what every key colours, contrast advice, the error
 messages and a complete example that a test loads: the wiki page

@@ -516,6 +516,13 @@ fn is_file(path: &Path) -> bool {
     std::fs::metadata(path).is_ok_and(|m| m.is_file())
 }
 
+/// The chosen file at start: also not empty (no theme is), so that a
+/// device name in a hand-edited settings file (Windows `COM1`, `NUL`)
+/// is never opened before the first frame.
+fn is_theme_file(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0)
+}
+
 #[cfg(test)]
 thread_local! {
     /// Listings of a themes folder made on this thread (#501 tests).
@@ -545,7 +552,7 @@ pub fn chosen(config_dir: Option<&Path>, id: Option<&str>) -> (Vec<ThemeEntry>, 
     });
     if let (Some(dir), Some(stem)) = (config_dir, stem) {
         let path = dir.join("themes").join(format!("{stem}.theme"));
-        if is_file(&path) {
+        if is_theme_file(&path) {
             match user_entry(&path, stem) {
                 Ok(entry) => out.push(entry),
                 Err(e) => errors.push(e),
@@ -691,6 +698,7 @@ mod tests {
         std::fs::write(d.path().join("themes/other.theme"), "name = Other\n").unwrap();
         std::fs::write(d.path().join("themes/bad.theme"), "nonsense\n").unwrap();
         std::fs::write(d.path().join("outside.theme"), "name = Outside\n").unwrap();
+        std::fs::write(d.path().join("themes/empty.theme"), "").unwrap();
         let reads = folder_reads();
         let dir = Some(d.path());
 
@@ -711,6 +719,7 @@ mod tests {
             Some("user:"),
             Some("user:../outside"),
             Some("user:.."),
+            Some("user:empty"),
         ] {
             let (list, errors) = chosen(dir, id);
             assert_eq!(list.len(), BUNDLED.len(), "{id:?}");
