@@ -380,6 +380,28 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
+Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
+out-of-view text nodes without an egui widget each (one container
+widget per range). Five alternating runs, Apple M5, release, load
+average 3.4 to 5.7 (other agents' builds), median p50 (p95):
+
+| Frame | Heading per section, main → branch | Few headings | Accessibility off |
+|---|---|---|---|
+| Pointer move | 3.21 → 1.65 ms | 0.65 → 0.37 ms | 0.25 → 0.19 ms |
+| Wheel scroll | 3.25 → 1.77 ms | 0.52 → 0.39 ms | 0.25 → 0.19 ms |
+| Resize | 4.81 → 3.12 ms | 1.98 → 1.89 ms | 1.62 → 1.61 ms |
+| Typing a character | 5.85 (8.56) → 3.24 (5.88) ms | 1.68 (3.41) → 1.36 (3.12) ms | 1.03 (2.42) → 1.05 (2.29) ms |
+| Frame that shows the edit | 6.18 → 4.59 ms | 3.20 → 3.02 ms | 2.57 → 2.52 ms |
+
+Where typing frames lost time (profiled with `sample`): the same
+`text_nodes` work as on pointer frames (about 18 500 nodes, ids and
+count unchanged by typing) ran 1.5 times slower, with spikes, while the
+threads each edit wakes (Markdown worker, syntax, counts) ran beside it;
+three synthetic parse threads during pointer frames did the same. Over
+half of that work was an egui widget per node. Accessibility-off rows
+are noise (single runs overlap).
+
 ## Word completion while typing (2026-12-03, #465)
 main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
 (not committed there), branch = word completion after the code review
@@ -423,6 +445,135 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## macOS key to screen in the window (2026-12-03/04, #492, D44)
+Where the time between an input and the screen goes after Text³'s own
+frame (about 0.4 ms headless, #311), and two ways to cut it: a third
+Metal drawable, or holding egui's frame after the input. Apple M5, macOS
+27.2.1, release builds, wgpu Metal, `AutoNoVsync`. Load average 2.7–12
+(other agents building); reported per run in the raw data.
+
+**Method** (no synthetic system input, no screen capture): a traced build
+of main b147e47 (`docs/performance/present-latency-492.patch`, not
+shipped) logs each drawable's `presentedTime` (when it reached the
+display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+`scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
+the input through the window's own code, one input every 300 ms (keys
+pressed by a person, display idle in between), every 33 ms (key repeat)
+or every frame (the scroll and type workloads). *Input to screen*: from
+the frame start that takes the input to the first drawable presented at
+or after it that reached the screen; the first 5 inputs are skipped. It
+leaves out the system's event delivery (about 3.4 ms in #311), so it is
+lower than the editor comparison. One binary; the variant was switched
+per run with environment variables and the variants alternated run by
+run; the window was placed on each display (`TEXT3X_POS`):
+- *main*: one queued frame (two drawables); egui's frame after an input
+  frame is held to 8.33 ms after it (`shell/pacing.rs`, #300).
+- *3 drawables*: `TEXT3X_LATENCY=2` (`desired_maximum_frame_latency` 2).
+- *hold*: two drawables; the frame after an input frame waits until
+  17 ms after it started (`TEXT3X_FOLLOW_MS=17`). Rounds 2–3.
+- *hold, display* (shipped): the same, but the wait is one refresh of the
+  display the window is on (`TEXT3X_HOLD=display`; `hold_for` in
+  shell/pacing.rs): 16.666 ms on the 60 Hz display (the same as *hold*
+  there), 8.333 ms on ProMotion (the same as main there). Round 4.
+
+**What happens on main:** after every input egui draws one more frame
+(any input asks for an immediate repaint). Presented 8–10 ms after the
+input's frame, it replaced that frame before the window server had shown
+it: on the 60 Hz display the input's own frame never reached the screen
+for 28–37 of 45 inputs per run in round 1 and 17–23 in round 2, and the
+change showed a refresh or more later. With two drawables `nextDrawable` also waited for the window
+server, up to 20 ms (with three, at most 4 ms in these runs).
+
+Median input to screen per run, ms (p95: median over runs):
+
+| Display, input | main | 3 drawables | hold (shipped) |
+|---|---|---|---|
+| LG 4K, 60 Hz, keys 300 ms apart, round 2 (5 runs each) | 42.7, 41.6, 39.7, 42.8, 41.8 (p95 66.0) | 34.6, 39.5, 37.8, 38.2, 41.6 (p95 49.3) | 30.4, 40.0, 27.5, 41.5, 33.2 (p95 49.3) |
+| … input frame not shown, of 45 | 17–23 | 16–21 | 1–2 |
+| LG 4K, 60 Hz, keys 33 ms apart (5 each) | 7.8, 49.4, 49.4, 9.3, 46.4 (p95 49.4) | 65.5, 41.6, 65.7, 65.6, 41.7 (p95 65.7) | 65.6, 41.6, 45.5, 47.1, 49.9 (p95 55.1) |
+| LG 4K, 60 Hz, scrolling, input every frame (5 each) | 65.5, 12.8, 11.8, 65.6, 65.6 | 65.5, 65.7, 65.7, 65.5, 65.6 | 12.6, 65.7, 65.7, 65.6, 65.6 |
+| LG 4K, 60 Hz, typing, input every frame (5 each) | 13.5, 65.7, 65.7, 65.6, 65.6 | 65.5, 65.6, 65.7, 65.5, 65.6 | 65.6, 12.5, 12.1, 65.6, 65.5 |
+| Built-in ProMotion, keys 300 ms apart (3 each, round 3) | 3.8, 3.3, 3.4 (p95 6.2) | — | 3.4, 3.4, 3.5 (p95 5.5) |
+| Built-in ProMotion, keys 33 ms apart (3 each) | 3.6, 3.4, 3.7 (p95 17.2) | — | 3.1, 3.2, 3.1 (p95 13.2) |
+| Built-in ProMotion, typing every frame (3 each) | 13.7, 13.2, 13.1 (p95 30.9) | — | 14.9, 12.8, 13.2 (p95 32.0) |
+
+The ProMotion rows of round 3 used the fixed 17 ms hold; the shipped
+rule keeps main's 8.333 ms there (round 4 below).
+
+Round 1 (the day before, main against 3 drawables only, 5 runs each,
+keys 300 ms apart): LG 60.1, 62.8, 58.3, 60.2, 58.0 against 43.5, 43.1,
+42.5, 39.5, 25.6 ms; built-in 3.8, 3.7, 4.8, 3.6, 3.8 against 3.2, 3.1,
+3.1, 3.2, 3.1 ms. The LG's level moved between the days (main 60 → 42 ms
+median) with nothing changed in Text³; compare within a round only.
+
+Reading:
+- With input every frame the LG run is in one of two states for the
+  whole run, about 12–13 ms or about 65 ms (four refreshes), for every
+  variant; with three drawables it never reached the fast state (0 of 10
+  runs, main 3 of 10, hold 3 of 10). At keys 33 ms apart three drawables
+  were also slower (median 65.5 against 46.4 ms). Three drawables keep
+  more frames queued under continuous input.
+- Holding the frame after an input frame gets the spaced-key gain (and
+  more) without the third drawable's memory, and leaves continuous input
+  and the built-in display as they were or slightly better.
+- Scrolling workload frame-to-frame time p50 16.6–16.7 ms in every
+  variant (60 Hz).
+
+**Events closer together than a refresh** (round 4, scroll workload
+with one Down-key step every 8 or 12 ms, like trackpad scrolling or a
+drag; 5 runs each, alternating, load 3.3–4.7; input frames per second
+and the median of the per-run input-to-screen medians):
+
+| Display, events every | main | hold, display (shipped) |
+|---|---|---|
+| LG 60 Hz, 8 ms | 81.2 input frames/s; 14.1 ms (p95 39.1) | 59.5 input frames/s; 15.3 ms (p95 37.1) |
+| LG 60 Hz, 12 ms | 55.6 /s; 14.2 ms (p95 36.4) | 54.7 /s; 19.1 ms (p95 65.5) |
+| ProMotion, 8 ms | 94.6 /s; 10.5 ms (p95 30.6) | 93.0 /s; 7.8 ms (p95 32.4) |
+| ProMotion, 12 ms | 53.4 /s; 7.1 ms (p95 19.4) | 54.9 /s; 7.6 ms (p95 24.5) |
+
+Per-run medians on the LG are again in two states (about 11–15 or
+59–65 ms) for both: 8 ms main 63.4, 58.7, 14.1, 13.3, 13.4, hold 64.9,
+15.3, 12.0, 64.9, 10.9; 12 ms main 64.9, 65.3, 13.9, 14.2, 12.8, hold
+64.8, 19.1, 65.4, 13.3, 11.2. On ProMotion the shipped rule is main's
+8.333 ms, so the two rows differ only by noise. The cost on a 60 Hz
+display: with events every 8 ms the window draws about 60 input frames a
+second instead of 81 (the display shows 60); each frame then takes the
+events that arrived meanwhile. With events every 12 ms, about +5 ms is
+expected for events landing inside the hold (median 14.2 → 19.1 ms, p95
+36.4 → 65.5 ms); runs are bimodal.
+
+**Rejected: three drawables.** Besides the continuous-input result, the
+third drawable is made once a frame needs it (the first key or pointer
+move): footprint while pressing keys in a 960 × 680 pt window at 2×,
+148 → 157–158 MB (IOSurface 20 → 30 MB, 2 runs each), ≈ +10 MB; about
+56 MiB on a 5K-backed display at full screen, more on larger displays.
+
+**Cost of the hold** (60 Hz display): a key or event that arrives while
+the held frame waits is drawn after the wait and after the held frame's
+own work (about 1 ms here): up to about 17.7 ms after the previous input
+frame started, against about 9.3 ms on main. Keys 33 ms apart: median
+46.4 → 47.1 ms, p95 49.4 → 55.1 ms (round 2). Events 8 and 12 ms apart:
+the table above. Memory and drawables unchanged. Not on Windows (not
+measured there); ProMotion and unknown rates keep main's 8.333 ms.
+
+Checks against main 74de87d, real builds without tracing (the fixed
+16.7 ms hold build; these workloads put input in every frame, where
+neither hold applies):
+- `workloads.py --quick --runs 3`, two rounds (main, branch, branch,
+  main; load 4.4 in the first, 25–28 in the second): every median within
+  the rounds' spread, peak memory within 1 %. Page Down again, three
+  alternating rounds (load 9): shown 68.5 / 67.3 ms, `ui` p95 0.86 /
+  0.82 ms, frame-to-frame p50 4.3 / 4.2 ms, main / branch medians.
+  Workloads put input in every frame, where the hold does not apply.
+- Idle CPU, empty window, 30 s from 5 s after start: 0.00 s on both;
+  footprint 52 / 43 MB (varies run to run, 43–53 MB on 2026-12-03 on
+  both builds). Raw per-run data:
+`bench/results/2026-12-04-present-latency-macos.json`.
+
+Not measured: the editor comparison (`scripts/bench/editors.py`, system
+key events and screen read-back) needs the owner's go-ahead for GUI
+automation.
 
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's

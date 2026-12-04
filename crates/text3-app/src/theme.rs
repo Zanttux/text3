@@ -293,6 +293,11 @@ pub(crate) fn apply(ctx: &egui::Context, theme: Theme, p: &Palette) {
             style.spacing.item_spacing = egui::vec2(8.0, 4.0);
             style.spacing.button_padding = egui::vec2(8.0, 4.0);
             style.animation_time = 0.0;
+            // Jumps (Find, Go to line, Ctrl/Cmd+End, a tab or list row
+            // scrolled into view) land at once (#520). Wheel and trackpad
+            // scrolling keep egui's smoothing: that is the input's own
+            // `smooth_scroll_delta`, not this animation.
+            style.scroll_animation = egui::style::ScrollAnimation::none();
             // High contrast (#438): check marks and scroll handles in the
             // text colour, the handle fully opaque (egui's gray at 60 %
             // was #858585 on black); egui's own values otherwise.

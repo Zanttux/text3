@@ -70,12 +70,8 @@ impl Shell {
             }
         }
         // Highlight again with the new language (and its keywords).
-        self.requested.remove(&id);
+        self.highlight_again(id);
         self.words.forget(id);
-        self.spans.remove(&id);
-        if let Some(t) = self.ws.position(id).and_then(|i| self.ws.tab_mut(i)) {
-            t.editor.clear_syntax_folds();
-        }
     }
 
     /// Tools › Choose Syntax Language…: the palette list, on the current
