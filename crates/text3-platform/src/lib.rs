@@ -22,6 +22,8 @@
 //!   window is shown; [`debug_title_bar`] reports its state to a file.
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
+//! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
+//!   drawable while another app is active or the window is hidden (#326).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
@@ -29,6 +31,8 @@
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod drawables;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -409,6 +413,21 @@ pub fn high_contrast_is_light() -> Option<bool> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// macOS: call on every frame the window draws. Once no further call has
+/// come for `idle` and another app is active (or the window is minimized or
+/// covered), the drawable that waits in the window's Metal layer for the
+/// next frame is freed; the one on screen stays, so nothing visible changes
+/// (#326). The window's next frame (when it is shown or focused again)
+/// makes a new one. Saves width × height × 4 bytes of the window in pixels:
+/// 10 MiB at 960 × 680 pt on a 2× display. Does nothing off the main thread
+/// or on other systems.
+pub fn trim_drawables_when_idle(idle: std::time::Duration) {
+    #[cfg(target_os = "macos")]
+    drawables::frame_drawn(idle);
+    #[cfg(not(target_os = "macos"))]
+    let _ = idle;
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock
