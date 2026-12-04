@@ -43,7 +43,9 @@ Text³ chooses the language from the file name (for example `.py`,
 `Makefile` or `Dockerfile`), or, when the name says nothing, from the
 first line: a `#!` line such as `#!/usr/bin/env python3`, an XML
 declaration or an HTML doctype. Files it does not recognise are plain
-text.
+text. For a language Text³ does not know, you can write your own
+language file: see [[Make your own language]]. Your languages are
+chosen before the built-in ones.
 
 To choose another language for a tab, click the language in the status
 bar. **Detect automatically** goes back to Text³'s own choice.

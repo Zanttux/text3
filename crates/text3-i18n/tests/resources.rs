@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fluent_bundle::FluentResource;
 use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement};
-use text3_i18n::{FALLBACK, RESOURCES, build_bundle};
+use text3_i18n::{FALLBACK, build_bundle, source, tags};
 
 fn messages(source: &str) -> BTreeMap<String, BTreeSet<String>> {
     let res = FluentResource::try_new(source.to_owned()).unwrap();
@@ -57,13 +57,34 @@ fn collect_inline(i: &InlineExpression<&str>, vars: &mut BTreeSet<String>) {
     }
 }
 
+/// The deflated resources (build.rs, #310) inflate to the exact bytes of
+/// every locales/*/main.ftl, and every folder there is shipped.
+#[test]
+fn embedded_locales_are_the_files_in_locales() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../locales");
+    let mut folders: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .collect();
+    folders.sort();
+    let mut shipped: Vec<&str> = tags().collect();
+    shipped.sort_unstable();
+    assert_eq!(folders, shipped);
+    for tag in tags() {
+        let file = std::fs::read_to_string(dir.join(tag).join("main.ftl")).unwrap();
+        assert_eq!(source(tag).unwrap(), file, "{tag}");
+    }
+    assert_eq!(source("xx-XX"), None);
+}
+
 #[test]
 fn all_locales_parse_and_match_canonical_messages() {
-    let canonical = messages(RESOURCES.iter().find(|(t, _)| *t == FALLBACK).unwrap().1);
+    let canonical = messages(&source(FALLBACK).unwrap());
     assert!(!canonical.is_empty());
-    for (tag, source) in RESOURCES {
-        build_bundle(tag, source).unwrap_or_else(|e| panic!("{e:?}"));
-        let msgs = messages(source);
+    for tag in tags() {
+        let text = source(tag).unwrap();
+        build_bundle(tag, text.as_str()).unwrap_or_else(|e| panic!("{e:?}"));
+        let msgs = messages(&text);
         for (id, vars) in &msgs {
             let expected = canonical
                 .get(id)
@@ -83,9 +104,9 @@ fn all_locales_parse_and_match_canonical_messages() {
 #[test]
 fn every_message_formats_without_errors_in_every_locale() {
     use fluent_bundle::FluentArgs;
-    let canonical = messages(RESOURCES.iter().find(|(t, _)| *t == FALLBACK).unwrap().1);
-    for (tag, source) in RESOURCES {
-        let bundle = build_bundle(tag, source).unwrap();
+    let canonical = messages(&source(FALLBACK).unwrap());
+    for tag in tags() {
+        let bundle = build_bundle(tag, source(tag).unwrap()).unwrap();
         for (id, vars) in &canonical {
             let Some(pattern) = bundle.get_message(id).and_then(|m| m.value()) else {
                 continue;
@@ -128,8 +149,7 @@ fn texts(p: &Pattern<&str>, out: &mut Vec<String>) {
 /// strings, no space before a percent sign.
 #[test]
 fn en_us_follows_the_wording_rules() {
-    let source = RESOURCES.iter().find(|(t, _)| *t == FALLBACK).unwrap().1;
-    let res = FluentResource::try_new(source.to_owned()).unwrap();
+    let res = FluentResource::try_new(source(FALLBACK).unwrap()).unwrap();
     let mut bad = Vec::new();
     for entry in res.entries() {
         let Entry::Message(m) = entry else { continue };

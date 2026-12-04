@@ -19,7 +19,7 @@
    0.8,
    0.4
   ],
-  "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa)",
+  "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (QEMU with Apple Hypervisor), 4 virtual cores, 8 GB, on the Apple M5 above; painting in software under Xvfb (Mesa); wgpu, Linux's default before #290 (adapter not recorded)",
   "commit": "c97bee1"
  },
  "binary_bytes": 56752120,

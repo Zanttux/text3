@@ -743,3 +743,18 @@ sidebar-failed = 无法读取此文件夹：{ $reason }
 sidebar-open = 打开
 sidebar-open-other-pane = 在另一窗格中打开
 goto-anything-no-folder = 保存文件或打开文件夹以列出其中的文件。
+
+language-open-folder = 打开语言定义文件夹
+language-folder-failed = 无法打开语言定义文件夹：{ $reason }
+language-loaded = 已加载语言“{ $name }”。
+language-error-line = { $file }，第 { $line } 行：{ $reason }
+language-error-format = 应为“键 = 值”
+language-error-key = 未知的键“{ $key }”
+language-error-value = “{ $key }”的值不允许
+language-error-limit = “{ $key }”的条目超过 { $max } 个
+language-error-name = { $file }：缺少名称，或名称已被其他语言使用
+language-error-size = { $file } 大于 { $max } KB
+language-error-read = 无法读取 { $file }：{ $reason }
+language-error-encoding = { $file } 不是 UTF-8 文本
+language-error-too-many = 未读取 { $file }：只读取前 { $max } 个语言文件
+language-error-skipped = { $error }。此文件未加载；其他语言仍可正常使用。请修正后重新保存。

@@ -743,3 +743,18 @@ sidebar-failed = 이 폴더를 읽을 수 없습니다: { $reason }
 sidebar-open = 열기
 sidebar-open-other-pane = 다른 창에서 열기
 goto-anything-no-folder = 파일을 저장하거나 폴더를 열면 파일 목록이 표시됩니다.
+
+language-open-folder = 언어 정의 폴더 열기
+language-folder-failed = 언어 정의 폴더를 열 수 없습니다: { $reason }
+language-loaded = 언어 “{ $name }”을(를) 불러왔습니다.
+language-error-line = { $file }, { $line }행: { $reason }
+language-error-format = 키 = 값 형식이 필요합니다
+language-error-key = 알 수 없는 키 “{ $key }”
+language-error-value = “{ $key }”에 허용되지 않는 값이 있습니다
+language-error-limit = “{ $key }” 항목이 { $max }개를 넘습니다
+language-error-name = { $file }: 이름이 없거나 다른 언어가 이미 사용 중입니다
+language-error-size = { $file }의 크기가 { $max }KB를 넘습니다
+language-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
+language-error-encoding = { $file }은(는) UTF-8 텍스트가 아닙니다
+language-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 언어 파일만 읽습니다
+language-error-skipped = { $error }. 이 파일은 불러오지 않았습니다. 다른 언어는 계속 작동합니다. 수정한 뒤 다시 저장하세요.

@@ -116,7 +116,9 @@ impl Shell {
             && !viewer
             && ed.file().is_some()
             && ed.document().rope().len_bytes() <= MAX_BYTES
-            && self.language(id, ed).is_some_and(|l| l != Lang::Markdown)
+            && self
+                .language(id, ed)
+                .is_some_and(|l| l.builtin() != Some(Lang::Markdown))
     }
 
     /// Index tab `id` from now on (starting the indexer).
@@ -286,7 +288,8 @@ impl Shell {
                 tab: id,
                 revision,
                 rope: ed.document().rope().clone(),
-                lang: s.language(id, ed),
+                // Keywords to complete come from bundled languages only.
+                lang: s.language(id, ed).and_then(|l| l.builtin()),
                 now: s.words.pending == Some(id) || s.words.now == Some(id),
                 skip: caret_words(ed),
             };

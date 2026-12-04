@@ -796,3 +796,18 @@ sidebar-failed = Não foi possível ler esta pasta: { $reason }
 sidebar-open = Abrir
 sidebar-open-other-pane = Abrir no outro painel
 goto-anything-no-folder = Salve o arquivo ou abra uma pasta para listar os arquivos.
+
+language-open-folder = Abrir pasta de definições de linguagem
+language-folder-failed = Não foi possível abrir a pasta de definições de linguagem: { $reason }
+language-loaded = Linguagem “{ $name }” carregada.
+language-error-line = { $file }, linha { $line }: { $reason }
+language-error-format = esperado chave = valor
+language-error-key = chave desconhecida “{ $key }”
+language-error-value = “{ $key }” tem um valor não permitido
+language-error-limit = “{ $key }” tem mais de { $max } entradas
+language-error-name = { $file }: o nome está faltando ou já é usado por outra linguagem
+language-error-size = { $file } é maior que { $max } KB
+language-error-read = Não foi possível ler { $file }: { $reason }
+language-error-encoding = { $file } não é texto UTF-8
+language-error-too-many = { $file } não foi lido: só os primeiros { $max } arquivos de linguagem são lidos
+language-error-skipped = { $error }. Este arquivo não foi carregado; as outras linguagens continuam funcionando. Corrija-o e salve novamente.

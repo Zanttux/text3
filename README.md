@@ -64,7 +64,9 @@ from the latest runs. Method, machines, versions and all numbers:
 - **Markdown:** source, split and preview, with tables, task lists,
   coloured code blocks, local images, safe links and Mermaid
   flowcharts (with subgraphs), sequence, state, class and entity relationship diagrams, Gantt, pie and quadrant charts, user journeys, timelines and mind maps drawn natively, plus an Outline panel. Nothing in a document runs or loads from the network.
-- **Data files:** syntax highlighting for 39 languages, JSON
+- **Data files:** syntax highlighting for 39 languages (add your own
+  with a small `.language` file, see the wiki page
+  [Make your own language](https://github.com/Zanttux/text3/wiki/Make-your-own-language)), JSON
   validate/format/minify that keeps your numbers and keys as written,
   XML and YAML validation, editable JSON, XML and YAML trees that keep
   comments and formatting (entities and aliases are never expanded), an
