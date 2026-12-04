@@ -97,6 +97,9 @@ impl Shell {
         if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
             return;
         }
+        // The print dialog can be modal on this thread (Windows' fallback),
+        // stopping checkpoints while it is open (#606).
+        self.before_native_dialog();
         let id = self.ws.active().id;
         // The spans shown are used when they belong to this text;
         // otherwise the thread highlights the snapshot itself.
