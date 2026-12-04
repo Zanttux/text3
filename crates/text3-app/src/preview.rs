@@ -119,6 +119,10 @@ pub struct Layout {
     texts: Option<Arc<Spoken>>,
     /// Accessibility was on when the preview was last shown.
     speaks: bool,
+    /// The frame (egui's count) and the time spent measuring in it: egui
+    /// may run a frame's pass twice (a new model's first frame does), and
+    /// the budget is per frame (#573).
+    spent: (u64, std::time::Duration),
 }
 
 /// At most this many blocks, and this many bytes of text, are one screen
@@ -233,6 +237,25 @@ pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
             .filter(|&i| any_block(&blocks[i], &has_link))
             .collect(),
     }
+}
+
+/// The languages of the code blocks in `blocks` that get syntax colours,
+/// each once, in the order they first appear.
+pub fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
+    let langs = std::cell::RefCell::new(Vec::new());
+    for b in blocks {
+        any_block(b, &|b| {
+            if let BlockKind::Code { lang, text } = &b.kind
+                && text.len() <= HIGHLIGHT_MAX
+                && let Some(l) = text3_language::Lang::from_fence(lang)
+                && !langs.borrow().contains(&l)
+            {
+                langs.borrow_mut().push(l);
+            }
+            false
+        });
+    }
+    langs.into_inner()
 }
 
 impl Layout {
@@ -893,10 +916,16 @@ pub fn show(
         layout.laid_out += 1;
         layout.record(i, h, settled);
     }
-    // Then the other blocks, for the scroll bar, a few at a time.
+    // Then the other blocks, for the scroll bar, a few at a time: within
+    // what is left of this frame's budget.
+    let frame = ui.ctx().cumulative_frame_nr();
+    if layout.spent.0 != frame {
+        layout.spent = (frame, std::time::Duration::ZERO);
+    }
+    let budget = MEASURE_BUDGET.saturating_sub(layout.spent.1);
     let start = std::time::Instant::now();
     let mut i = layout.next;
-    while !resizing && !placing && i < n && start.elapsed() < MEASURE_BUDGET {
+    while !resizing && !placing && i < n && start.elapsed() < budget {
         if drawn.contains(&i) {
             i = drawn.end;
             continue;
@@ -904,6 +933,7 @@ pub fn show(
         layout.ensure(ui, blocks, st, i);
         i += 1;
     }
+    layout.spent.1 += start.elapsed();
     layout.retop(blocks, st.size, stride);
     if layout.next < n {
         ui.ctx().request_repaint();
@@ -1506,19 +1536,27 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-fn spans_for(lang: text3_language::Lang, code: &str) -> std::rc::Rc<Vec<text3_language::Span>> {
+/// `code`'s syntax colours, once its language's grammar is compiled: that
+/// takes 10 to 60 ms, so it is done on the grammar thread (#573), and
+/// `ctx` repaints once it is. Until then the block is drawn in the text
+/// colour, the same size.
+fn spans_for(
+    ctx: &egui::Context,
+    lang: text3_language::Lang,
+    code: &str,
+) -> Option<std::rc::Rc<Vec<text3_language::Span>>> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     code.hash(&mut h);
     let key = (lang, h.finish());
     if let Some(s) = SPANS.with(|c| c.borrow().get(&key).cloned()) {
-        return s;
+        return Some(s);
     }
-    let spans = std::rc::Rc::new(
-        HIGHLIGHTER
-            .with(|hl| hl.borrow_mut().highlight(lang, code.as_bytes(), None))
-            .unwrap_or_default(),
-    );
+    let ctx = ctx.clone();
+    let spans = std::rc::Rc::new(HIGHLIGHTER.with(|hl| {
+        hl.borrow_mut()
+            .highlight_loaded(lang, code.as_bytes(), move || ctx.request_repaint())
+    })?);
     SPANS.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() > 512 {
@@ -1526,7 +1564,7 @@ fn spans_for(lang: text3_language::Lang, code: &str) -> std::rc::Rc<Vec<text3_la
         }
         c.insert(key, spans.clone());
     });
-    spans
+    Some(spans)
 }
 
 /// Colour `code` as `lang`: plain text between spans, palette colours on them.
@@ -1570,8 +1608,9 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     else {
         return code_frame(ui, code, st);
     };
-    let spans = spans_for(l, code);
-    let job = highlighted_job(code, &spans, FontId::monospace(st.size * 0.92), st.p);
+    let spans = spans_for(ui.ctx(), l, code);
+    let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
+    let job = highlighted_job(code, spans, FontId::monospace(st.size * 0.92), st.p);
     code_box(
         ui,
         code.len(),
@@ -4727,13 +4766,41 @@ mod tests {
     fn code_block_colours() {
         let p = crate::theme::DARK;
         let code = "fn main() { let s = \"ä\"; }";
-        let spans = super::spans_for(text3_language::Lang::Rust, code);
+        let ctx = egui::Context::default();
+        // The grammar is compiled in the background (#573).
+        let start = std::time::Instant::now();
+        let spans = loop {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code) {
+                break s;
+            }
+            assert!(start.elapsed().as_secs() < 30, "never coloured");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
         assert!(!spans.is_empty());
-        let job = super::highlighted_job(code, &spans, super::FontId::monospace(12.0), &p);
+        let font = super::FontId::monospace(12.0);
+        let job = super::highlighted_job(code, &spans, font.clone(), &p);
         assert_eq!(job.text, code, "text unchanged");
         let colours: std::collections::HashSet<_> =
             job.sections.iter().map(|s| s.format.color).collect();
         assert!(colours.len() >= 3, "keyword, string and plain text differ");
+        // Drawn before its colours are in, the block has the same size:
+        // nothing moves when they arrive (#573).
+        let code = "fn main() {\n    let s = \"ä\"; // note\n    s.len()\n}";
+        let spans = loop {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code) {
+                break s;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        };
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            let painter = ui.painter();
+            let plain = painter.layout_job(super::highlighted_job(code, &[], font.clone(), &p));
+            let coloured =
+                painter.layout_job(super::highlighted_job(code, &spans, font.clone(), &p));
+            assert_eq!(plain.size(), coloured.size());
+            assert_eq!(plain.rows.len(), coloured.rows.len());
+        });
+        out.textures_delta.clear();
     }
     #[test]
     fn mermaid_notes_exist_in_every_locale() {

@@ -488,6 +488,67 @@ three synthetic parse threads during pointer frames did the same. Over
 half of that work was an egui widget per node. Accessibility-off rows
 are noise (single runs overlap).
 
+## Markdown preview: syntax grammars off the UI thread (2026-12-04, #573)
+The frame a preview model arrived in cost 17–18 ms in a fresh process at
+any size: about 10 ms was compiling the first code block's grammar
+(`Highlighter::new` and a first Rust highlight, 8.7–10.3 ms; JavaScript,
+PHP or C# take 50–60 ms; every highlighter compiled its own copy), the
+rest the 3 ms measuring budget spent twice (egui runs that frame's pass
+twice) and the view. Now the grammars are compiled once per process on
+one grammar thread and shared; the preview uses only compiled ones and
+queues missing ones first in line, drawing the block in the text colour,
+same size, until then; the Markdown worker sends a model first and then
+queues its code blocks' languages (with the grammars their injections
+name); the measuring budget is per frame.
+
+A document with several languages (`preview_languages`, new: 100 KiB of
+sections with JavaScript, TypeScript, Python, Bash and C# blocks in
+turn, fresh process each run, 5 alternating runs, load average 15–35):
+
+| | main | branch |
+|---|---|---|
+| Slowest frame until the preview is shown | 55.7–61.7 ms | 4.9–5.0 ms |
+| Opening until the preview is shown (wall) | 80.1–85.0 ms | 28.0–30.4 ms |
+| Opening until every grammar is compiled (wall) | (in the frame above) | 53.3–55.4 ms, frames meanwhile ≤ 3.5 ms |
+
+On main the five grammars were compiled in the frame that drew the
+preview; on the branch the preview is shown in plain colours after
+30 ms and is fully coloured after 54 ms, still before main showed it.
+
+Headless `preview_frame_times`, Apple M5, release, main = 776d473,
+alternating runs, load average 5 to 9:
+
+Fresh process, 2 MiB only (`TEXT3_PREVIEW_BENCH="2 MiB"`, 5 runs each on the first version, which compiled the grammars on the Markdown worker before sending; 3 more runs on the final one: main 16.4–27.4, branch 4.6–6.7 ms):
+
+| | main | branch |
+|---|---|---|
+| Slowest frame until the preview is shown | 17.1–20.6 ms (median 17.4) | 4.7–6.4 ms (median 4.9) |
+| Opening until the preview is shown (wall) | 89.0–107.2 ms (median 92.6) | 82.6–108.2 ms (median 91.6) |
+
+All sizes in one process (3 runs each, median of the runs' p50 (p95), ms):
+
+| Frame | 64 KiB main → branch | 1 MiB | 2 MiB |
+|---|---|---|---|
+| Slowest frame until the preview is shown | 21.4 → 4.7 | 7.8 → 5.0 | 9.8 → 4.9 |
+| Opening until the preview is shown (wall) | 42.9 → 36.2 | 62.2 → 54.7 | 87.5 → 81.2 |
+| Typing a character | 0.40 (0.97) → 0.35 (0.86) | 0.95 (2.06) → 0.91 (1.98) | 1.33 (3.68) → 1.03 (2.34) |
+| Frame that shows the edit | 0.47 (0.64) → 0.50 (0.84) | 1.43 (2.79) → 1.35 (1.45) | 2.72 (3.61) → 2.71 (2.99) |
+| Resize a third of the way down | 0.48 (1.09) → 0.47 (1.15) | 0.83 (6.13) → 0.83 (6.28) | 1.69 (4.39) → 1.54 (4.42) |
+| Jump after a width change | 3.25 → 3.27 | 3.48 → 3.48 | 3.80 → 3.73 |
+
+Pointer and wheel frames at 2 MiB were 0.09–0.10 ms in 5 of 8 branch
+runs and 0.21–0.38 ms in 3; main showed the same split at 1 MiB (0.27–0.30
+in 2 of 3 runs). The pattern #518's notes put down to the CPU's clock;
+nothing in this change runs in an idle frame. Until idle after opening
+(background measuring) is a little shorter at 1–2 MiB (680 → 649 ms,
+1799 → 1584 ms) and longer at 64 KiB (19 → 41 ms): one 3 ms budget per
+frame instead of up to two.
+
+Memory (Split, test process, every block measured, 3 runs): 64 KiB
+62.5–63.7 → 61.4–63.1 MiB; at 2 MiB the runs spread over 236–517 MiB on
+both builds (when the allocator returns freed models), so no conclusion
+there. One compiled copy of each grammar instead of one per thread.
+
 ## Word completion while typing (2026-12-03, #465)
 main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
 (not committed there), branch = word completion after the code review
