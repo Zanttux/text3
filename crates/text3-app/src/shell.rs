@@ -188,6 +188,14 @@ enum EncodingPick {
     },
 }
 
+/// A tab's file, its `.editorconfig` indentation and the indentation
+/// guessed from its text (#563).
+type TabIndent = (
+    Option<std::path::PathBuf>,
+    text3_app::editorconfig::Indent,
+    Option<text3_core::indent::IndentGuess>,
+);
+
 /// Encodings offered: Unicode first, then legacy ones.
 fn encoding_choices(reopen: bool) -> Vec<TextEncoding> {
     let mut v = vec![TextEncoding::Utf8];
@@ -489,8 +497,9 @@ pub struct Shell {
     /// Scroll the outline to the current heading on the next frame.
     outline_follow: bool,
     recent: text3_app::recent::Recent,
-    /// `.editorconfig` indentation per tab, keyed by the file it was read for.
-    tab_indent: HashMap<TabId, (Option<std::path::PathBuf>, text3_app::editorconfig::Indent)>,
+    /// `.editorconfig` indentation per tab and the indentation guessed
+    /// from its text (#563), keyed by the file they were read for.
+    tab_indent: HashMap<TabId, TabIndent>,
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
@@ -670,23 +679,31 @@ impl Shell {
         false
     }
 
-    /// Indentation text and width for a tab: `.editorconfig` where it
-    /// configures them, then the indentation the file already uses
-    /// (#563), otherwise the editor settings. Worked out once per file.
+    /// Indentation text and tab width for a tab, working out (once per
+    /// file) what `.editorconfig` configures and the indentation the file
+    /// already uses (#563). The text follows [`Self::indent_of`]; tab
+    /// characters are drawn [`Self::tab_width_of`] wide.
     fn tab_indent(&mut self, id: TabId) -> (String, usize) {
         let pos = self.ws.position(id);
         let path = pos.and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
-        let fresh = self.tab_indent.get(&id).is_some_and(|(p, _)| *p == path);
+        let fresh = self.tab_indent.get(&id).is_some_and(|(p, ..)| *p == path);
         if !fresh {
-            let guess = pos.and_then(|i| {
-                text3_core::indent::guess(self.ws.tabs()[i].editor.document().rope())
-            });
-            let indent = path
+            let makefile = path
+                .as_deref()
+                .and_then(Path::file_name)
+                .is_some_and(|n| text3_core::indent::needs_tabs(&n.to_string_lossy()));
+            let guess = if makefile {
+                Some(text3_core::indent::IndentGuess::Tabs)
+            } else {
+                pos.and_then(|i| {
+                    text3_core::indent::guess(self.ws.tabs()[i].editor.document().rope())
+                })
+            };
+            let config = path
                 .as_deref()
                 .map(text3_app::editorconfig::indent_for)
-                .unwrap_or_default()
-                .or_guess(guess);
-            self.tab_indent.insert(id, (path, indent));
+                .unwrap_or_default();
+            self.tab_indent.insert(id, (path, config, guess));
         }
         let (tabs, width) = self.indent_of(id);
         let text = if tabs {
@@ -694,23 +711,24 @@ impl Shell {
         } else {
             " ".repeat(width)
         };
-        (text, width)
+        (text, self.tab_width_of(id))
     }
 
-    /// Whether a tab indents with tabs, and its indentation width: the
-    /// status-bar choice, else `.editorconfig` and the file's own
-    /// indentation (as last read by [`Self::tab_indent`]), else the
+    /// What a tab's Tab key inserts: tabs or not, and the indentation
+    /// width. The status-bar choice, else `.editorconfig`, else the file's
+    /// own indentation (as last read by [`Self::tab_indent`]), else the
     /// settings.
     fn indent_of(&self, id: TabId) -> (bool, usize) {
-        let mut indent = self
+        let (config, guess) = self
             .tab_indent
             .get(&id)
-            .map(|(_, i)| *i)
-            .unwrap_or_default();
-        if let Some(o) = self.indent_override.get(&id) {
-            indent.tabs = o.tabs.or(indent.tabs);
-            indent.size = o.size.or(indent.size);
+            .map_or((Default::default(), None), |(_, c, g)| (*c, *g));
+        let o = self.indent_override.get(&id).copied().unwrap_or_default();
+        let indent = text3_app::editorconfig::Indent {
+            tabs: o.tabs.or(config.tabs),
+            size: o.size.or(config.size),
         }
+        .or_guess(guess);
         (
             indent.tabs.unwrap_or(!self.settings.insert_spaces),
             indent
@@ -718,6 +736,28 @@ impl Shell {
                 .unwrap_or(usize::from(self.settings.tab_width))
                 .clamp(1, 16),
         )
+    }
+
+    /// Columns a tab character takes: the status-bar choice, else
+    /// `.editorconfig`, else the settings. A width guessed from the file's
+    /// spaces does not change how its tabs are drawn.
+    fn tab_width_of(&self, id: TabId) -> usize {
+        let config = self.tab_indent.get(&id).map(|(_, c, _)| c.size);
+        self.indent_override
+            .get(&id)
+            .and_then(|o| o.size)
+            .or(config.flatten())
+            .unwrap_or(usize::from(self.settings.tab_width))
+            .clamp(1, 16)
+    }
+
+    /// Reopen `path` with `encoding`, replacing its tab in place (Revert,
+    /// Reopen with Encoding); its indentation is guessed again.
+    fn reopen_as(&mut self, path: &Path, encoding: TextEncoding) -> Result<usize, LoadError> {
+        let i = self.ws.open_as(path, encoding)?;
+        let id = self.ws.tabs()[i].id;
+        self.tab_indent.remove(&id);
+        Ok(i)
     }
 
     /// Remember a file in Open Recent.
@@ -2950,7 +2990,7 @@ impl Shell {
             text3_io::guess_head(&bytes[..64 * 1024])
         };
         if let Some(enc) = suggested.filter(|e| text3_io::is_confident(*e))
-            && self.ws.open_as(path, enc).is_ok()
+            && self.reopen_as(path, enc).is_ok()
         {
             let msg = self.t("encoding-detected", &[("encoding", enc.name().into())]);
             self.status = Some((msg, false));
@@ -3169,7 +3209,7 @@ impl Shell {
                 ..
             } => {
                 let enc = choices.get(selected).copied().unwrap_or(TextEncoding::Utf8);
-                match self.ws.open_as(&path, enc) {
+                match self.reopen_as(&path, enc) {
                     Ok(_) => self.focus_active(),
                     Err(LoadError::Decode { source, .. }) => {
                         let msg = self.t(
@@ -4431,7 +4471,7 @@ impl Shell {
             return;
         };
         let enc = self.editor().encoding();
-        match self.ws.open_as(&path, enc) {
+        match self.reopen_as(&path, enc) {
             Ok(_) => {
                 let msg = self.t("revert-done", &[("name", self.display_name().into())]);
                 self.status = Some((msg, false));
@@ -6963,7 +7003,9 @@ impl Shell {
             }
         }
         let editor_cmd = |cmd| Some(cmd);
-        let (tab_indent, tab_width) = self.tab_indent(self.ws.active().id);
+        let (tab_indent, _) = self.tab_indent(self.ws.active().id);
+        // Outdent removes one level as Tab inserts it.
+        let (_, indent_width) = self.indent_of(self.ws.active().id);
         let cmd = match action {
             MenuAction::New => {
                 self.ws.new_tab();
@@ -7624,7 +7666,7 @@ impl Shell {
             MenuAction::SelectAll => editor_cmd(Command::SelectAll),
             MenuAction::DuplicateLine => editor_cmd(Command::DuplicateLine),
             MenuAction::IndentLines => editor_cmd(Command::IndentLines(tab_indent)),
-            MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(tab_width)),
+            MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(indent_width)),
             MenuAction::MdBold
             | MenuAction::MdItalic
             | MenuAction::MdCode
@@ -8219,6 +8261,8 @@ impl Shell {
         let id = self.ws.active().id;
         let mut choice: Option<language_pick::LangChoice> = None;
         let mut action: Option<MenuAction> = None;
+        // Worked out here too, so the first frame shows the file's own.
+        self.tab_indent(id);
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
             None => match Self::data_kind(self.editor()) {
@@ -10049,11 +10093,23 @@ mod count_tests {
     #[test]
     fn indentation_follows_the_file() {
         let dir = tempfile::tempdir().unwrap();
-        let samples: [(&str, &[u8], (bool, usize)); 5] = [
+        // A long continuation list and conditionals indented with spaces,
+        // one recipe line: the lines alone would say spaces.
+        let make_list = format!(
+            "SRCS = main.c \\\n{}       last.c\n\nifdef DEBUG\n  CFLAGS += -g\n  LDFLAGS += -g\nelse\n  CFLAGS += -O2\nendif\n\nall:\n\tcc $(SRCS)\n",
+            "       util.c \\\n".repeat(20)
+        );
+        assert!(matches!(
+            text3_core::indent::guess(&ropey::Rope::from_str(&make_list)),
+            Some(text3_core::indent::IndentGuess::Spaces(_))
+        ));
+        let samples: [(&str, &[u8], (bool, usize)); 6] = [
             ("main.rs", b"fn main() {\r\n    let x = 1;\r\n    if x > 0 {\r\n        go();\r\n    }\r\n}\r\n", (false, 4)),
             ("app.py", b"def f(x):\n    if x:\n        return 1\n    return 2\n", (false, 4)),
             ("ci.yml", b"jobs:\n  build:\n    steps:\n      - run: make\n", (false, 2)),
             ("Makefile", b"all: app\n\napp: main.o\n\t$(CC) -o $@ $^\n", (true, 3)),
+            // Makefiles: always tabs.
+            ("rules.mk", make_list.as_bytes(), (true, 3)),
             ("main.go", b"package main\n\nfunc main() {\n\tfor {\n\t\tbreak\n\t}\n}\n", (true, 3)),
         ];
         // Settings say spaces, 3 wide: what differs comes from the file.
@@ -10068,22 +10124,23 @@ mod count_tests {
             std::fs::write(&path, bytes).unwrap();
             h.shell.open(&path);
             let tab = h.shell.ws.active().id;
-            let (text, _) = h.shell.tab_indent(tab);
+            // The status bar's first frame shows the file's indentation.
+            assert_eq!(indent_label(&mut h), expected_label(&h, want), "{name}");
             assert_eq!(h.shell.indent_of(tab), want, "{name}");
-            assert_eq!(
-                text,
-                if want.0 {
-                    "\t".to_owned()
-                } else {
-                    " ".repeat(want.1)
-                }
-            );
-            // Saving keeps every byte the user did not change.
-            h.shell.editor_mut().replace_range(0..0, "x");
+            // Tab characters keep the settings' width.
+            assert_eq!(h.shell.tab_width_of(tab), 3, "{name}");
+            // Indent the first line as Tab does, save: every byte the user
+            // did not change is kept.
+            h.shell.dispatch(MenuAction::IndentLines, &ctx);
+            let level = if want.0 {
+                "\t".to_owned()
+            } else {
+                " ".repeat(want.1)
+            };
             h.shell.dispatch(MenuAction::Save, &ctx);
             assert_eq!(
                 std::fs::read(&path).unwrap(),
-                [b"x", bytes].concat(),
+                [level.as_bytes(), bytes].concat(),
                 "{name}"
             );
         }
@@ -10091,9 +10148,7 @@ mod count_tests {
         let flat = dir.path().join("notes.txt");
         std::fs::write(&flat, "one\ntwo\n").unwrap();
         h.shell.open(&flat);
-        let tab = h.shell.ws.active().id;
-        h.shell.tab_indent(tab);
-        assert_eq!(h.shell.indent_of(tab), (false, 3));
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 3)));
         // `.editorconfig` comes before the file's indentation.
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).unwrap();
@@ -10105,20 +10160,44 @@ mod count_tests {
         let rs = sub.join("lib.rs");
         std::fs::write(&rs, "fn f() {\n    g();\n}\n").unwrap();
         h.shell.open(&rs);
-        let tab = h.shell.ws.active().id;
-        h.shell.tab_indent(tab);
-        assert_eq!(h.shell.indent_of(tab), (true, 3));
+        assert_eq!(indent_label(&mut h), expected_label(&h, (true, 3)));
         // Converting the indentation guesses again.
-        std::fs::remove_file(sub.join(".editorconfig")).unwrap();
         let py = dir.path().join("conv.py");
         std::fs::write(&py, "if x:\n    y()\n").unwrap();
         h.shell.open(&py);
-        let tab = h.shell.ws.active().id;
-        h.shell.tab_indent(tab);
-        assert_eq!(h.shell.indent_of(tab), (false, 4));
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 4)));
         h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
-        h.shell.tab_indent(tab);
-        assert_eq!(h.shell.indent_of(tab), (true, 3));
+        assert_eq!(indent_label(&mut h), expected_label(&h, (true, 3)));
+        // So does Revert, which reads the file again in place.
+        h.shell.dispatch(MenuAction::Save, &ctx);
+        assert!(!h.shell.editor().document().is_dirty());
+        std::fs::write(&py, "if x:\n  y()\n").unwrap();
+        h.shell.dispatch(MenuAction::Revert, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n  y()\n");
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
+    }
+
+    /// The status bar's indentation label after one frame.
+    fn indent_label(h: &mut Harness) -> String {
+        let update = h.frame(Vec::new()).unwrap();
+        // Right to left: encoding, then indentation.
+        let stops = &h.shell.focus.last.status;
+        let id = stops[stops.len() - 2];
+        update
+            .nodes
+            .into_iter()
+            .find(|(n, _)| *n == id.accesskit_id())
+            .and_then(|(_, node)| node.label().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    fn expected_label(h: &Harness, (tabs, width): (bool, usize)) -> String {
+        if tabs {
+            h.shell.t("status-indent-tabs", &[])
+        } else {
+            h.shell
+                .t("status-indent-spaces", &[("count", (width as i64).into())])
+        }
     }
 }
 

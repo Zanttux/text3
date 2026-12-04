@@ -20,40 +20,60 @@ pub enum IndentGuess {
     Spaces(Option<usize>),
 }
 
+/// Leading (and trailing) whitespace read per line; a line indented
+/// deeper than this tells nothing.
+const SCAN: usize = 256;
+
 /// The indentation most indented lines of `rope` use, or `None` when the
 /// sample has no indented lines or as many tab- as space-indented ones.
 ///
 /// A line counts as tab-indented when its indentation starts with a tab
 /// (alignment spaces after it, as in Go, do not matter) and as
 /// space-indented when it starts with two or more spaces; a single space
-/// (` * ` inside a block comment) is ignored. The width is the most common
-/// step, 2 to 8 columns, between neighbouring space-indented lines (ties:
-/// the smaller step). Blank lines are skipped.
+/// (` * ` inside a block comment) is ignored. Continuation lines, those
+/// after a line ending in `(`, `,` or `\`, are skipped: their indentation
+/// aligns with the line above rather than showing a level. The width is
+/// the most common increase, 2 to 8 columns, from one space-indented line
+/// to the next (ties: the smaller step). Blank lines are skipped.
 pub fn guess(rope: &Rope) -> Option<IndentGuess> {
     let mut tab_lines = 0usize;
     let mut space_lines = 0usize;
-    // Steps of 2..=8 columns between neighbouring lines, by width.
+    // Increases of 2..=8 columns between neighbouring lines, by width.
     let mut steps = [0usize; 9];
-    // Indentation of the previous non-blank line in spaces (`None` after
-    // a tab-indented line).
+    // Indentation of the previous counted line in spaces (`None` after a
+    // tab-indented line).
     let mut prev: Option<usize> = Some(0);
+    // The previous non-blank line continues on this one.
+    let mut continued = false;
     for line in rope.lines().take(SAMPLE_LINES) {
         let mut spaces = 0usize;
         let mut first = None;
-        let mut blank = true;
-        for c in line.chars() {
+        let mut text = false;
+        for c in line.chars().take(SCAN) {
             match c {
                 ' ' => spaces += 1,
                 '\t' => {}
                 '\n' | '\r' => break,
                 _ => {
-                    blank = false;
+                    text = true;
                     break;
                 }
             }
             first.get_or_insert(c);
         }
-        if blank {
+        if !text {
+            // Blank, or whitespace longer than `SCAN`: no information.
+            continue;
+        }
+        let after_continuation = continued;
+        continued = matches!(
+            line.chars_at(line.len_chars())
+                .reversed()
+                .take(SCAN)
+                .find(|c| !c.is_whitespace()),
+            Some('(' | ',' | '\\')
+        );
+        if after_continuation {
             continue;
         }
         if first == Some('\t') {
@@ -65,11 +85,10 @@ pub fn guess(rope: &Rope) -> Option<IndentGuess> {
         if spaces >= 2 {
             space_lines += 1;
         }
-        if let Some(p) = prev {
-            let step = spaces.abs_diff(p);
-            if (2..=8).contains(&step) {
-                steps[step] += 1;
-            }
+        if let Some(p) = prev
+            && (2..=8).contains(&spaces.saturating_sub(p))
+        {
+            steps[spaces - p] += 1;
         }
         prev = Some(spaces);
     }
@@ -86,6 +105,17 @@ pub fn guess(rope: &Rope) -> Option<IndentGuess> {
         .filter(|&w| steps[w] > 0)
         .max_by_key(|&w| steps[w]);
     Some(IndentGuess::Spaces(width))
+}
+
+/// Whether a file of this name must be indented with tabs whatever its
+/// lines look like: a Makefile's recipe lines start with a tab, and a
+/// continuation list (`SRCS = a.c \`) aligned with spaces must not turn
+/// the Tab key into spaces.
+pub fn needs_tabs(file_name: &str) -> bool {
+    matches!(file_name, "Makefile" | "makefile" | "GNUmakefile")
+        || file_name
+            .rsplit_once('.')
+            .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("mk"))
 }
 
 #[cfg(test)]
@@ -227,6 +257,55 @@ func main() {
             g("a\n          b\n          c\n"),
             Some(IndentGuess::Spaces(None))
         );
+    }
+
+    #[test]
+    fn python_alignment_and_docstrings_keep_four() {
+        let aligned = "\
+def main():
+    result = compute(alpha,
+                     beta,
+                     gamma)
+    if result:
+        print(result)
+";
+        assert_eq!(g(aligned), Some(IndentGuess::Spaces(Some(4))));
+        let docstring = "\
+def fetch(url, timeout):
+    \"\"\"Fetch a URL.
+
+    Args:
+        url: The address.
+        timeout: Seconds to wait.
+
+    Returns:
+        The body.
+    \"\"\"
+    return get(url, timeout)
+";
+        assert_eq!(g(docstring), Some(IndentGuess::Spaces(Some(4))));
+    }
+
+    #[test]
+    fn continuation_lines_are_skipped() {
+        // Only the lines after `(`, `,` or `\` are indented: nothing.
+        assert_eq!(g("f(\n      a,\n      b)\nx = 1 \\\n      + 2\n"), None);
+    }
+
+    #[test]
+    fn makefiles_need_tabs() {
+        for name in ["Makefile", "makefile", "GNUmakefile", "rules.mk", "X.MK"] {
+            assert!(needs_tabs(name), "{name}");
+        }
+        for name in ["main.rs", "Makefile.am", ".mk", "mk"] {
+            assert!(!needs_tabs(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn very_deep_whitespace_tells_nothing() {
+        let deep = format!("a\n{}b\n", " ".repeat(300));
+        assert_eq!(g(&deep), None);
     }
 
     #[test]
