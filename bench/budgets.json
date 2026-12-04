@@ -47,10 +47,10 @@
       "peak_rss_mib": 820
     },
     "type-4mb-rs": {
-      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames (workloads.py fails a run whose list was open in fewer than 40 % of the typed frames). Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.69 ms (main 0.66), ui_ms_p50 0.43 (main 0.38), frame_ms_p95 17 ms, peak memory 472 MiB (main 464: the 4 MB syntax tree). First CI run (PR #476, 3 runs each, before the review's faster lookup), medians ui_ms_p95 / frame_ms_p95: ubuntu 1.8 / 9.0, windows-latest (faster adapter) 9.5 / 21.7, macOS 5.1 / 19.5; peak memory 165 (ubuntu), 91 (Windows working set), 311 MiB (macOS). Limits about 3x those, rounded up; Windows frame as type-50mb's for the WARP runners; memory about 2x the M5. One CI run: revisit after more.",
+      "_comment": "#465: 4 MB of generated Rust (under the 8 MB highlighting limit), typing words so word completion's list opens and narrows in about half the frames (workloads.py fails a run whose list was open in fewer than 40 % of the typed frames). Apple M5, 3 alternating rounds of 5 runs (2026-12-03), medians: ui_ms_p95 0.69 ms (main 0.66), ui_ms_p50 0.43 (main 0.38), frame_ms_p95 17 ms, peak memory 472 MiB (main 464: the 4 MB syntax tree). First CI run (PR #476, 3 runs each, before the review's faster lookup), medians ui_ms_p95 / frame_ms_p95: ubuntu 1.8 / 9.0, windows-latest (faster adapter) 9.5 / 21.7, macOS 5.1 / 19.5; peak memory 165 (ubuntu), 91 (Windows working set), 311 MiB (macOS). Limits about 3x those, rounded up; Windows frame as type-50mb's for the WARP runners. Peak memory (#478, 2026-12-03): 950 MiB (2x the M5) until more CI runs; in 50 CI jobs of 2026-12-03 (13 workflow runs on main and branches, 12-13 jobs per runner, 3 runs each) the job medians were ubuntu 159-173 MiB, windows-latest 90-215, windows-11-arm 179-223 and macOS 284-467 (single runs 208-498), and Apple M5 on main debe7a0 448.6 MiB (--quick) and 446.4 MiB (full set; 5 runs each, 437-458). Limits about 1.5x the highest job median, rounded up: 700 MiB shared (macOS and local runs), 260 on Linux, 340 on Windows.",
       "ui_ms_p95": 2,
       "frame_ms_p95": 100,
-      "peak_rss_mib": 950
+      "peak_rss_mib": 700
     },
     "scroll-50mb": {
       "ui_ms_p95": 16,
@@ -91,7 +91,8 @@
       },
       "type-4mb-rs": {
         "ui_ms_p95": 30,
-        "frame_ms_p95": 650
+        "frame_ms_p95": 650,
+        "peak_rss_mib": 340
       },
       "scroll-50mb": {
         "ui_ms_p95": 30,
@@ -156,7 +157,8 @@
       },
       "type-4mb-rs": {
         "ui_ms_p95": 6,
-        "frame_ms_p95": 30
+        "frame_ms_p95": 30,
+        "peak_rss_mib": 260
       },
       "scroll-50mb": {
         "ui_ms_p95": 7,
