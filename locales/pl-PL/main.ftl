@@ -852,3 +852,27 @@ theme-error-size = { $file } jest większy niż { $max } KB
 theme-error-encoding = { $file } nie jest tekstem UTF-8
 theme-error-read = Nie można odczytać { $file }: { $reason }
 theme-error-too-many = Nie odczytano { $file }: odczytywanych jest tylko pierwszych { $max } plików motywów
+
+# Toolbar (#548)
+view-toolbar = Pasek narzędzi
+menu-show = Pokaż
+settings-tab-toolbar = Pasek narzędzi
+settings-toolbar-show = Pokaż pasek narzędzi
+settings-toolbar-items = Elementy paska narzędzi
+settings-toolbar-move-up = Przenieś w górę
+settings-toolbar-move-down = Przenieś w dół
+settings-toolbar-remove = Usuń
+settings-toolbar-add-command = Dodaj polecenie…
+settings-toolbar-add-separator = Dodaj separator
+settings-toolbar-reset = Przywróć domyślne
+settings-toolbar-hint = Polecenia są dodawane po zaznaczonym elemencie. Przeciągnij elementy, aby zmienić ich kolejność.
+settings-toolbar-separator = Separator
+settings-toolbar-empty = Pasek narzędzi nie ma elementów. Dodaj polecenie lub przywróć domyślne.
+settings-toolbar-moved = { $command }, pozycja { $position } z { $count }
+toolbar-customize = Dostosuj pasek narzędzi…
+toolbar-hide = Ukryj pasek narzędzi
+toolbar-remove-item = Usuń z paska narzędzi
+toolbar-more = Więcej poleceń paska narzędzi
+a11y-toolbar = Pasek narzędzi
+palette-add-to-toolbar = Wybierz polecenie do dodania do paska narzędzi
+palette-on-toolbar = Na pasku narzędzi

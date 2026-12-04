@@ -16,6 +16,7 @@ mod find;
 mod floating;
 mod focus;
 mod folderpanel;
+mod icons;
 mod imagecache;
 mod logview;
 mod mdparse;
@@ -28,6 +29,7 @@ mod sidebar;
 mod structured;
 mod theme;
 mod themes;
+mod toolbarview;
 mod view;
 mod wordlist;
 

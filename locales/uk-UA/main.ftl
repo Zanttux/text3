@@ -852,3 +852,27 @@ theme-error-size = { $file } більший за { $max } КБ
 theme-error-encoding = { $file } — не текст у UTF-8
 theme-error-read = Не вдалося прочитати { $file }: { $reason }
 theme-error-too-many = { $file } не прочитано: читаються лише перші { $max } файлів тем
+
+# Toolbar (#548)
+view-toolbar = Панель інструментів
+menu-show = Показати
+settings-tab-toolbar = Панель інструментів
+settings-toolbar-show = Показувати панель інструментів
+settings-toolbar-items = Елементи панелі інструментів
+settings-toolbar-move-up = Вгору
+settings-toolbar-move-down = Вниз
+settings-toolbar-remove = Вилучити
+settings-toolbar-add-command = Додати команду…
+settings-toolbar-add-separator = Додати роздільник
+settings-toolbar-reset = Відновити типові
+settings-toolbar-hint = Команди додаються після вибраного елемента. Перетягуйте елементи, щоб змінити порядок.
+settings-toolbar-separator = Роздільник
+settings-toolbar-empty = На панелі інструментів немає елементів. Додайте команду або відновіть типовий набір.
+settings-toolbar-moved = { $command }, позиція { $position } з { $count }
+toolbar-customize = Налаштувати панель інструментів…
+toolbar-hide = Сховати панель інструментів
+toolbar-remove-item = Вилучити з панелі інструментів
+toolbar-more = Інші команди панелі інструментів
+a11y-toolbar = Панель інструментів
+palette-add-to-toolbar = Виберіть команду для додавання на панель інструментів
+palette-on-toolbar = На панелі інструментів

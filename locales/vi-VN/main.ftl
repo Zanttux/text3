@@ -770,3 +770,27 @@ theme-error-size = { $file } lớn hơn { $max } KB
 theme-error-encoding = { $file } không phải văn bản UTF-8
 theme-error-read = Không thể đọc { $file }: { $reason }
 theme-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp chủ đề đầu tiên
+
+# Toolbar (#548)
+view-toolbar = Thanh công cụ
+menu-show = Hiện hoặc ẩn
+settings-tab-toolbar = Thanh công cụ
+settings-toolbar-show = Hiện thanh công cụ
+settings-toolbar-items = Mục trên thanh công cụ
+settings-toolbar-move-up = Chuyển lên
+settings-toolbar-move-down = Chuyển xuống
+settings-toolbar-remove = Xóa
+settings-toolbar-add-command = Thêm lệnh…
+settings-toolbar-add-separator = Thêm dấu phân cách
+settings-toolbar-reset = Khôi phục mặc định
+settings-toolbar-hint = Lệnh được thêm sau mục đã chọn. Kéo các mục để sắp xếp lại.
+settings-toolbar-separator = Dấu phân cách
+settings-toolbar-empty = Thanh công cụ không có mục nào. Hãy thêm một lệnh hoặc khôi phục mặc định.
+settings-toolbar-moved = { $command }, vị trí { $position } trên { $count }
+toolbar-customize = Tùy chỉnh thanh công cụ…
+toolbar-hide = Ẩn thanh công cụ
+toolbar-remove-item = Xóa khỏi thanh công cụ
+toolbar-more = Thêm lệnh của thanh công cụ
+a11y-toolbar = Thanh công cụ
+palette-add-to-toolbar = Chọn một lệnh để thêm vào thanh công cụ
+palette-on-toolbar = Trên thanh công cụ

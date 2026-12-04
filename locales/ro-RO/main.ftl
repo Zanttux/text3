@@ -824,3 +824,27 @@ theme-error-size = { $file } depășește { $max } KB
 theme-error-encoding = { $file } nu este text UTF-8
 theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
+
+# Toolbar (#548)
+view-toolbar = Bară de instrumente
+menu-show = Afișare
+settings-tab-toolbar = Bară de instrumente
+settings-toolbar-show = Afișează bara de instrumente
+settings-toolbar-items = Elementele barei de instrumente
+settings-toolbar-move-up = Mută în sus
+settings-toolbar-move-down = Mută în jos
+settings-toolbar-remove = Elimină
+settings-toolbar-add-command = Adaugă comandă…
+settings-toolbar-add-separator = Adaugă separator
+settings-toolbar-reset = Resetează la implicit
+settings-toolbar-hint = Comenzile se adaugă după elementul selectat. Trage elementele pentru a le reordona.
+settings-toolbar-separator = Separator
+settings-toolbar-empty = Bara de instrumente nu are elemente. Adaugă o comandă sau resetează la implicit.
+settings-toolbar-moved = { $command }, poziția { $position } din { $count }
+toolbar-customize = Personalizează bara de instrumente…
+toolbar-hide = Ascunde bara de instrumente
+toolbar-remove-item = Elimină din bara de instrumente
+toolbar-more = Mai multe comenzi din bara de instrumente
+a11y-toolbar = Bară de instrumente
+palette-add-to-toolbar = Alege o comandă de adăugat în bara de instrumente
+palette-on-toolbar = În bara de instrumente

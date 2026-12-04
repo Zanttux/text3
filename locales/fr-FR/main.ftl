@@ -823,3 +823,27 @@ theme-error-size = { $file } dépasse { $max } Ko
 theme-error-encoding = { $file } n’est pas du texte UTF-8
 theme-error-read = Impossible de lire { $file } : { $reason }
 theme-error-too-many = { $file } n’a pas été lu : seuls les { $max } premiers fichiers de thème sont lus
+
+# Toolbar (#548)
+view-toolbar = Barre d’outils
+menu-show = Afficher
+settings-tab-toolbar = Barre d’outils
+settings-toolbar-show = Afficher la barre d’outils
+settings-toolbar-items = Éléments de la barre d’outils
+settings-toolbar-move-up = Monter
+settings-toolbar-move-down = Descendre
+settings-toolbar-remove = Supprimer
+settings-toolbar-add-command = Ajouter une commande…
+settings-toolbar-add-separator = Ajouter un séparateur
+settings-toolbar-reset = Rétablir par défaut
+settings-toolbar-hint = Les commandes sont ajoutées après l’élément sélectionné. Faites glisser les éléments pour les réorganiser.
+settings-toolbar-separator = Séparateur
+settings-toolbar-empty = La barre d’outils ne contient aucun élément. Ajoutez une commande ou rétablissez la valeur par défaut.
+settings-toolbar-moved = { $command }, position { $position } sur { $count }
+toolbar-customize = Personnaliser la barre d’outils…
+toolbar-hide = Masquer la barre d’outils
+toolbar-remove-item = Retirer de la barre d’outils
+toolbar-more = Autres commandes de la barre d’outils
+a11y-toolbar = Barre d’outils
+palette-add-to-toolbar = Choisissez une commande à ajouter à la barre d’outils
+palette-on-toolbar = Dans la barre d’outils

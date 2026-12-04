@@ -770,3 +770,27 @@ theme-error-size = { $file } 大於 { $max } KB
 theme-error-encoding = { $file } 不是 UTF-8 文字
 theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
+
+# Toolbar (#548)
+view-toolbar = 工具列
+menu-show = 顯示
+settings-tab-toolbar = 工具列
+settings-toolbar-show = 顯示工具列
+settings-toolbar-items = 工具列項目
+settings-toolbar-move-up = 上移
+settings-toolbar-move-down = 下移
+settings-toolbar-remove = 移除
+settings-toolbar-add-command = 新增命令…
+settings-toolbar-add-separator = 新增分隔線
+settings-toolbar-reset = 還原為預設值
+settings-toolbar-hint = 命令會新增在所選項目之後。拖曳項目可調整順序。
+settings-toolbar-separator = 分隔線
+settings-toolbar-empty = 工具列沒有項目。請新增命令，或還原為預設值。
+settings-toolbar-moved = { $command }，第 { $position } 項，共 { $count } 項
+toolbar-customize = 自訂工具列…
+toolbar-hide = 隱藏工具列
+toolbar-remove-item = 從工具列移除
+toolbar-more = 更多工具列命令
+a11y-toolbar = 工具列
+palette-add-to-toolbar = 選擇要新增到工具列的命令
+palette-on-toolbar = 已在工具列上

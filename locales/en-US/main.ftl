@@ -811,3 +811,50 @@ theme-error-size = { $file } is larger than { $max } KB
 theme-error-encoding = { $file } is not UTF-8 text
 theme-error-read = { $file } could not be read: { $reason }
 theme-error-too-many = { $file } was not read: only the first { $max } theme files are read
+
+# Toolbar (#548): one row of command buttons above the tabs, hidden by
+# default, and its list in Settings › Toolbar.
+# View › Show menu check item that shows or hides the toolbar row above the tabs.
+view-toolbar = Toolbar
+# View menu submenu holding the window parts that can be shown or hidden: Toolbar, Folder Sidebar, Outline, Minimap. Must differ from the View menu's own name.
+menu-show = Show
+# Settings section name.
+settings-tab-toolbar = Toolbar
+# Settings › Toolbar check box.
+settings-toolbar-show = Show the toolbar
+# Heading above (and accessible name of) the list of commands shown on the toolbar, in order.
+settings-toolbar-items = Toolbar items
+# Button acting on the selected list item.
+settings-toolbar-move-up = Move Up
+# Button acting on the selected list item.
+settings-toolbar-move-down = Move Down
+# Button acting on the selected list item.
+settings-toolbar-remove = Remove
+# Opens the command palette to pick a command; ends in “…” because a choice follows.
+settings-toolbar-add-command = Add Command…
+# Adds a thin divider line after the selected item.
+settings-toolbar-add-separator = Add Separator
+# Puts the default toolbar items back.
+settings-toolbar-reset = Reset to Default
+# Shown under the list.
+settings-toolbar-hint = Commands are added after the selected item. Drag items to reorder them.
+# A list item standing for the thin divider line between toolbar buttons.
+settings-toolbar-separator = Separator
+# Shown in the list when it has no items.
+settings-toolbar-empty = The toolbar has no items. Add a command, or reset to the default.
+# Read out by screen readers after moving an item. $command is a command name, e.g. “Undo”; $position and $count are numbers.
+settings-toolbar-moved = { $command }, position { $position } of { $count }
+# Context menu of the toolbar: opens Settings › Toolbar.
+toolbar-customize = Customize Toolbar…
+# Context menu of the toolbar.
+toolbar-hide = Hide Toolbar
+# Context menu of a toolbar button.
+toolbar-remove-item = Remove from Toolbar
+# Accessible name and tooltip of the ⋯ button holding the commands that do not fit.
+toolbar-more = More toolbar commands
+# Accessible name of the toolbar row.
+a11y-toolbar = Toolbar
+# Placeholder text of the command palette when adding a command to the toolbar.
+palette-add-to-toolbar = Choose a command to add to the toolbar
+# Shown beside a command in that palette when it is already on the toolbar.
+palette-on-toolbar = On the toolbar

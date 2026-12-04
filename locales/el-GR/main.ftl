@@ -798,3 +798,27 @@ theme-error-size = το { $file } είναι μεγαλύτερο από { $max 
 theme-error-encoding = Το { $file } δεν είναι κείμενο UTF-8
 theme-error-read = Δεν ήταν δυνατή η ανάγνωση του { $file }: { $reason }
 theme-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία θεμάτων
+
+# Toolbar (#548)
+view-toolbar = Γραμμή εργαλείων
+menu-show = Εμφάνιση
+settings-tab-toolbar = Γραμμή εργαλείων
+settings-toolbar-show = Εμφάνιση της γραμμής εργαλείων
+settings-toolbar-items = Στοιχεία γραμμής εργαλείων
+settings-toolbar-move-up = Μετακίνηση πάνω
+settings-toolbar-move-down = Μετακίνηση κάτω
+settings-toolbar-remove = Αφαίρεση
+settings-toolbar-add-command = Προσθήκη εντολής…
+settings-toolbar-add-separator = Προσθήκη διαχωριστικού
+settings-toolbar-reset = Επαναφορά προεπιλογής
+settings-toolbar-hint = Οι εντολές προστίθενται μετά το επιλεγμένο στοιχείο. Σύρετε στοιχεία για αλλαγή σειράς.
+settings-toolbar-separator = Διαχωριστικό
+settings-toolbar-empty = Η γραμμή εργαλείων δεν έχει στοιχεία. Προσθέστε μια εντολή ή επαναφέρετε την προεπιλογή.
+settings-toolbar-moved = { $command }, θέση { $position } από { $count }
+toolbar-customize = Προσαρμογή γραμμής εργαλείων…
+toolbar-hide = Απόκρυψη γραμμής εργαλείων
+toolbar-remove-item = Αφαίρεση από τη γραμμή εργαλείων
+toolbar-more = Περισσότερες εντολές γραμμής εργαλείων
+a11y-toolbar = Γραμμή εργαλείων
+palette-add-to-toolbar = Επιλέξτε μια εντολή για προσθήκη στη γραμμή εργαλείων
+palette-on-toolbar = Στη γραμμή εργαλείων

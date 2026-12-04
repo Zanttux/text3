@@ -823,3 +823,27 @@ theme-error-size = { $file } é maior que { $max } KB
 theme-error-encoding = { $file } não é texto UTF-8
 theme-error-read = Não foi possível ler { $file }: { $reason }
 theme-error-too-many = { $file } não foi lido: só os primeiros { $max } arquivos de tema são lidos
+
+# Toolbar (#548)
+view-toolbar = Barra de ferramentas
+menu-show = Mostrar
+settings-tab-toolbar = Barra de ferramentas
+settings-toolbar-show = Mostrar a barra de ferramentas
+settings-toolbar-items = Itens da barra de ferramentas
+settings-toolbar-move-up = Mover para cima
+settings-toolbar-move-down = Mover para baixo
+settings-toolbar-remove = Remover
+settings-toolbar-add-command = Adicionar comando…
+settings-toolbar-add-separator = Adicionar separador
+settings-toolbar-reset = Restaurar padrão
+settings-toolbar-hint = Os comandos são adicionados após o item selecionado. Arraste os itens para reordená-los.
+settings-toolbar-separator = Separador
+settings-toolbar-empty = A barra de ferramentas não tem itens. Adicione um comando ou restaure o padrão.
+settings-toolbar-moved = { $command }, posição { $position } de { $count }
+toolbar-customize = Personalizar barra de ferramentas…
+toolbar-hide = Ocultar barra de ferramentas
+toolbar-remove-item = Remover da barra de ferramentas
+toolbar-more = Mais comandos da barra de ferramentas
+a11y-toolbar = Barra de ferramentas
+palette-add-to-toolbar = Escolha um comando para adicionar à barra de ferramentas
+palette-on-toolbar = Na barra de ferramentas

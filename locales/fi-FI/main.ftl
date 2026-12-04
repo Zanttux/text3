@@ -801,3 +801,27 @@ theme-error-size = { $file } on suurempi kuin { $max } kt
 theme-error-encoding = { $file } ei ole UTF-8-tekstiä
 theme-error-read = Tiedostoa { $file } ei voitu lukea: { $reason }
 theme-error-too-many = Tiedostoa { $file } ei luettu: vain { $max } ensimmäistä teematiedostoa luetaan
+
+# Toolbar (#548)
+view-toolbar = Työkalurivi
+menu-show = Näytä tai piilota
+settings-tab-toolbar = Työkalurivi
+settings-toolbar-show = Näytä työkalurivi
+settings-toolbar-items = Työkalurivin kohteet
+settings-toolbar-move-up = Siirrä ylös
+settings-toolbar-move-down = Siirrä alas
+settings-toolbar-remove = Poista
+settings-toolbar-add-command = Lisää komento…
+settings-toolbar-add-separator = Lisää erotin
+settings-toolbar-reset = Palauta oletus
+settings-toolbar-hint = Komennot lisätään valitun kohteen jälkeen. Järjestä kohteita vetämällä.
+settings-toolbar-separator = Erotin
+settings-toolbar-empty = Työkalurivillä ei ole kohteita. Lisää komento tai palauta oletus.
+settings-toolbar-moved = { $command }, sijainti { $position }/{ $count }
+toolbar-customize = Mukauta työkaluriviä…
+toolbar-hide = Piilota työkalurivi
+toolbar-remove-item = Poista työkaluriviltä
+toolbar-more = Lisää työkalurivin komentoja
+a11y-toolbar = Työkalurivi
+palette-add-to-toolbar = Valitse työkaluriville lisättävä komento
+palette-on-toolbar = Työkalurivillä
