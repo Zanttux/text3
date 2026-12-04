@@ -289,7 +289,9 @@ fn main() -> eframe::Result {
         system_font_fallback: false,
         // One frame queued instead of eframe's two: a key press reaches the
         // screen a frame sooner. An editor gives the GPU little to do, so
-        // throughput does not suffer (#290).
+        // throughput does not suffer (#290). macOS too: three drawables
+        // cost a drawable's memory and added latency under continuous
+        // input (#492, D44).
         wgpu_options: eframe::egui_wgpu::WgpuConfiguration {
             surface: eframe::egui_wgpu::SurfaceConfig {
                 present_mode: wgpu_present_mode(),

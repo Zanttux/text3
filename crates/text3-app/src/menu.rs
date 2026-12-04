@@ -65,6 +65,7 @@ pub enum MenuAction {
     IndentToSpaces,
     IndentToTabs,
     IndentSettings,
+    ChooseLanguage,
     CompareTabs,
     StructuredView,
     ReopenWithEncoding,
@@ -143,7 +144,7 @@ pub enum MenuAction {
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 133] = [
+    pub const ALL: [MenuAction; 134] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -202,6 +203,7 @@ impl MenuAction {
         Self::IndentToSpaces,
         Self::IndentToTabs,
         Self::IndentSettings,
+        Self::ChooseLanguage,
         Self::CompareTabs,
         Self::StructuredView,
         Self::ReopenWithEncoding,
@@ -340,6 +342,7 @@ impl MenuAction {
             Self::IndentToSpaces => "tools.indent-to-spaces",
             Self::IndentToTabs => "tools.indent-to-tabs",
             Self::IndentSettings => "tools.indent-settings",
+            Self::ChooseLanguage => "tools.choose-language",
             Self::CompareTabs => "tools.compare",
             Self::StructuredView => "view.structured",
             Self::ReopenWithEncoding => "file.reopen-encoding",
@@ -485,6 +488,7 @@ impl MenuAction {
             Self::IndentToSpaces => "tools-indent-to-spaces",
             Self::IndentToTabs => "tools-indent-to-tabs",
             Self::IndentSettings => "tools-indent-settings",
+            Self::ChooseLanguage => "tools-choose-language",
             Self::CompareTabs => "tools-compare",
             Self::StructuredView => "view-structured",
             Self::ReopenWithEncoding => "file-reopen-encoding",
@@ -696,6 +700,7 @@ impl MenuAction {
             | Self::IndentToSpaces
             | Self::IndentToTabs
             | Self::IndentSettings
+            | Self::ChooseLanguage
             | Self::CompareTabs
             | Self::StructuredView
             | Self::ReopenWithEncoding
@@ -931,6 +936,7 @@ const TOOLS_ITEMS: &[Item] = &[
     Sub("menu-case", CASE_ITEMS),
     Sub("menu-line-endings", LINE_ENDING_ITEMS),
     Sub("menu-indentation", INDENT_ITEMS),
+    A(MenuAction::ChooseLanguage),
     Sep,
     Sub("menu-compare", COMPARE_ITEMS),
     Sub("menu-macros", MACRO_ITEMS),
@@ -1524,6 +1530,7 @@ mod native {
             | MenuAction::IndentToSpaces
             | MenuAction::IndentToTabs
             | MenuAction::IndentSettings
+            | MenuAction::ChooseLanguage
             | MenuAction::CompareTabs
             | MenuAction::StructuredView
             | MenuAction::ReopenWithEncoding

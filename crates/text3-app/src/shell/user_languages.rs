@@ -38,9 +38,23 @@ pub(super) struct UserLanguages {
     report: Option<String>,
     /// The language menu was open last frame.
     pub menu_open: bool,
+    /// Counts the reads used, so a list built from the languages can tell
+    /// that it is out of date.
+    pub generation: u64,
+    /// The menu opened and its current language is not yet scrolled into
+    /// view (#481).
+    pub reveal: bool,
     /// Reads used (tests: nothing is read again when nothing changed).
     #[cfg(test)]
     applied: usize,
+}
+
+impl UserLanguages {
+    /// A read of the folder is running (tests).
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading.is_some()
+    }
 }
 
 impl Shell {
@@ -145,12 +159,15 @@ impl Shell {
         self.user_langs.files = loaded.files;
         self.user_langs.errors = loaded.errors;
         self.user_langs.stamp = loaded.stamp;
+        self.user_langs.generation += 1;
         #[cfg(test)]
         {
             self.user_langs.applied += 1;
         }
-        // Ask again for every tab: unchanged languages and texts come back
-        // from the worker at once.
+        // Every tab is highlighted again, as `highlight_again` does for
+        // one: each keeps its colours and folds until its new ones
+        // arrive, a hidden tab is asked when it is next shown, and an
+        // unchanged language and text come back from the worker at once.
         self.requested.clear();
         // Word completion's keywords follow the new rules (#494).
         self.words_languages_changed();
@@ -436,8 +453,9 @@ mod tests {
         assert!(refresh(&mut s));
         s.open(&code);
         let code_tab = s.ws.active().id;
+        let revision = s.editor().document().revision();
         s.requested
-            .insert(code_tab, s.editor().document().revision());
+            .insert(code_tab, crate::shell::SyntaxAsk { revision, seq: 1 });
         s.open(&def);
         // Rename the language and save.
         s.editor_mut().replace_range(7..13, "Delphi");
