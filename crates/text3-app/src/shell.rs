@@ -11603,21 +11603,29 @@ mod page_key_tests {
             let mut time = 0.0;
             let id = shell.ws.active().id;
             until_current(&mut shell, &ctx, &mut time);
-            // Frames at `width` until every block is measured, then until
-            // egui stops asking for one, which must be soon.
+            // Frames at `width` until egui stops asking for one, which
+            // must be soon once every block is measured.
             let idle = |shell: &mut Shell, time: &mut f64, width: f32, what: &str| {
                 // The first frame sees the new caret line or width.
                 preview_frame_sized(shell, &ctx, time, Vec::new(), width);
-                let mut frames = 0;
-                while !shell.md_layout[&(id, 0)].measured() {
-                    preview_frame_sized(shell, &ctx, time, Vec::new(), width);
-                    frames += 1;
-                    assert!(frames < 5000, "{what}: never measured");
+                // Frames that ask for another with every block measured,
+                // in a row. (Fonts installed by a test running beside this
+                // one measure every block again: that is not a loop.)
+                let mut busy = 0;
+                for frame in 0.. {
+                    assert!(frame < 10_000, "{what}: never idle");
+                    let measured = shell.md_layout[&(id, 0)].measured();
+                    let (_, again) = preview_frame_sized(shell, &ctx, time, Vec::new(), width);
+                    if !again {
+                        break;
+                    }
+                    busy = if measured { busy + 1 } else { 0 };
+                    assert!(
+                        busy < 10,
+                        "{what} at {ppp} px/pt: still repainting: {:?}",
+                        ctx.repaint_causes()
+                    );
                 }
-                let busy = (0..20)
-                    .take_while(|_| preview_frame_sized(shell, &ctx, time, Vec::new(), width).1)
-                    .count();
-                assert!(busy < 10, "{what} at {ppp} px/pt: still repainting");
             };
             for k in [250, 120, 299] {
                 shell.editor_mut().go_to(heading_line(&text, k), 0);
