@@ -294,8 +294,11 @@ const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 /// How long quitting waits for local history still being written (a save
 /// made just before quitting is copied on a background thread). Counted
 /// from the start of the exit, so it overlaps the hot exit; usually the
-/// copy is done long before and there is no wait at all.
-const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// copy is done long before and there is no wait at all. As long as hot
+/// exit's: a record is up to two synced copies of a 10 MB file, which a
+/// slow or busy disk can take seconds to write, and one cut off is the
+/// only copy of the version the save replaced (#596).
+const HISTORY_EXIT_WAIT: std::time::Duration = HOT_EXIT_WAIT;
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -1513,7 +1516,13 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+        self.exit_waiting(HISTORY_EXIT_WAIT);
+    }
+
+    /// [`Self::exiting`], waiting at most `history_wait` for local history;
+    /// returns whether every queued record reached disk.
+    fn exit_waiting(&mut self, history_wait: std::time::Duration) -> bool {
+        let history_deadline = std::time::Instant::now() + history_wait;
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
@@ -1531,11 +1540,13 @@ impl Shell {
             self.save_session();
         }
         self.ws.flush();
-        if !self.wait_for_history(history_deadline) {
+        let history_done = self.wait_for_history(history_deadline);
+        if !history_done {
             eprintln!("text3: local history was still being written at exit");
         }
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
+        history_done
     }
 
     /// Hold the recovery folder's owner lock until the app exits.
@@ -15595,9 +15606,12 @@ mod history_tests {
         shell.editor_mut().execute(Command::Insert("after ".into()));
         assert!(shell.save());
         // The earlier record ends while quitting; exit waits for the
-        // queued one behind it, whenever that is.
+        // queued one behind it, whenever that is. The bound is far off so
+        // a slow disk cannot end the wait first (#596); that it is bounded
+        // is `exit_wait_for_history_is_bounded`.
         std::thread::spawn(move || release.send(()));
-        shell.exiting();
+        let far = std::time::Duration::from_secs(120);
+        assert!(shell.exit_waiting(far), "exit saw the records written");
         assert_eq!(
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
@@ -15668,6 +15682,10 @@ mod history_tests {
         let start = std::time::Instant::now();
         let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
         assert!(!done, "still running");
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        // Quitting too: the stuck thread is left behind, the app ends.
+        let start = std::time::Instant::now();
+        assert!(!shell.exit_waiting(std::time::Duration::from_millis(50)));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
