@@ -25,6 +25,9 @@
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
+//! - Windows: [`use_program_icons`] gives the window the program's own
+//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   tells whether the executable has them.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -35,6 +38,24 @@ mod report_file;
 mod title_bar;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+#[cfg(any(test, all(windows, target_pointer_width = "64")))]
+mod window_icon;
+#[cfg(all(windows, target_pointer_width = "64"))]
+pub use window_icon::{program_icon_embedded, use_program_icons};
+
+/// Only 64-bit Windows executables carry the program icon that
+/// [`use_program_icons`] loads (#529); elsewhere the window library's icon
+/// stays.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn program_icon_embedded() -> bool {
+    false
+}
+
+/// See [`program_icon_embedded`]: nothing to do here.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn use_program_icons(_hwnd: isize) -> bool {
+    false
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]

@@ -30,6 +30,10 @@
 //! when dropped before the window is destroyed (at exit), puts back the
 //! procedure it saw, which drops our hook too; harmless at that point.
 //!
+//! The same window procedure keeps the window's icons at the sizes for
+//! its DPI when it moves to a monitor of another scale (#529,
+//! window_icon.rs).
+//!
 //! [`debug_title_bar`] (`TEXT3_DEBUG_TITLEBAR=1`) writes what the window
 //! and DWM report at each of those moments, and when the window is
 //! activated, to a text file: the facts to compare where the title bar
@@ -50,7 +54,8 @@ use windows_sys::Win32::UI::Controls::SetWindowTheme;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GWL_STYLE, GWLP_WNDPROC, GetClientRect, GetForegroundWindow,
     GetWindowLongPtrW, GetWindowRect, IsIconic, KillTimer, SetTimer, SetWindowLongPtrW,
-    WM_ACTIVATE, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER, WNDPROC, WS_VISIBLE,
+    WM_ACTIVATE, WM_DPICHANGED, WM_NCACTIVATE, WM_NCDESTROY, WM_SETTINGCHANGE, WM_TIMER, WNDPROC,
+    WS_VISIBLE,
 };
 
 /// `DWMWA_USE_IMMERSIVE_DARK_MODE` from Windows 10 20H1 (build 19041) on.
@@ -423,6 +428,13 @@ extern "system" fn window_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> 
                 },
             );
         }
+    } else if msg == WM_DPICHANGED {
+        // After winit has resized the window for the new scale; the new
+        // DPI is in the low word (x and y are the same).
+        crate::window_icon::dpi_changed(hwnd, (wp & 0xFFFF) as u32);
+    } else if msg == WM_NCDESTROY {
+        // The window is gone: its icons may be destroyed.
+        crate::window_icon::forget(hwnd);
     } else if msg == WM_ACTIVATE {
         debug::note(
             hwnd,

@@ -557,11 +557,15 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
 /// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
-/// which also saves decoding the PNG and a 2 MB Dock image.
+/// which also saves decoding the PNG and a 2 MB Dock image. On Windows
+/// the window takes the executable's own icon at the sizes for its DPI
+/// on the first frame, before it is shown (#529); a build without it
+/// (cross-built) keeps this one.
 fn app_icon() -> std::sync::Arc<eframe::egui::IconData> {
-    if cfg!(target_os = "macos")
+    if (cfg!(target_os = "macos")
         && std::env::current_exe()
-            .is_ok_and(|exe| text3_app::settings::app_bundle_of(&exe).is_some())
+            .is_ok_and(|exe| text3_app::settings::app_bundle_of(&exe).is_some()))
+        || text3_platform::program_icon_embedded()
     {
         return std::sync::Arc::new(eframe::egui::IconData::default());
     }
