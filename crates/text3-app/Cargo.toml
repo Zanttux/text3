@@ -65,6 +65,9 @@ eframe = { version = "0.37", default-features = false, features = ["glow"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 muda = { version = "0.22", default-features = false }
+# The window's content NSView, to pick out its Metal layer (#326); already
+# in the tree through eframe and winit, as on Windows below.
+raw-window-handle = "0.6"
 
 # wgpu with only the backend each platform draws with (#310): eframe's
 # `wgpu` feature compiled in every backend (Vulkan, Direct3D 12, Metal,

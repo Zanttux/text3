@@ -15,7 +15,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
 
 ## Requested by the owner (2026-11-26)
 - Done (2026-11-26, #78; default apps #164): shell integration — "Open with Text³" and the Explorer context menu from the Windows installer (optional task, per user, ProgID `Text3.Document`), Finder Open With and default app (Info.plist document types, Launch Services), Linux `.desktop` entry with MIME types. Reversible, no elevation by default.
-- Partly done (2026-11-30): paid Mac App Store and Microsoft Store builds as a support model; free builds and all features stay free (#79). Mac App Store: sandboxed `store` build, listing in 26 languages, price 4.99 € (D31), CI upload (docs/APP_STORE.md). Microsoft Store: unsigned MSIX for x64 and arm64 built in CI (`scripts/make-msix.py`, docs/RELEASE.md). Microsoft Store price 4.99 € (D40); Partner Center account created 2026-12-03. Left: product identity and the first Microsoft Store submission (Claude, with the owner's payout and tax profile).
+- Partly done (2026-11-30): paid Mac App Store and Microsoft Store builds as a support model; free builds and all features stay free (#79). Mac App Store: sandboxed `store` build, listing in 26 languages, price 4.99 € (D31), CI upload (docs/APP_STORE.md); 0.2.4 waiting for Apple review. Microsoft Store: MSIX for x64 and arm64 built in CI (`scripts/make-msix.py`, docs/RELEASE.md), price 4.99 € (D40); name reserved (Store ID 9PN9HLX007P7) and submission 1 sent to certification 2026-12-04 with a publish hold. Left: the owner's Publish now after certification and the W-8BEN treaty update.
 - (2026-11-27) Done: new-tab button: a "+" button right after the last tab in the tab strip opens a new untitled tab, as in other editors (#151). Same command as File › New Tab; localized tooltip and accessible name; reachable in the tab-strip focus order.
 - (2026-11-27) Gaps from the competitor feature map (PRODUCT.md, Notepad++, Sublime Text, Windows Notepad), by priority:
   - Done (2026-11-27): hot exit — quit without prompts, unsaved and untitled tabs come back on next launch (completes E06; opt-out in Settings › General). Instances sharing the recovery folder leave each other's live snapshots alone (owner files).
@@ -31,7 +31,13 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-11-30): more highlighted languages, 22 → 39 (Notepad++ ships about 90): Tree-sitter for Batch, CMake, Diff, INI, Makefile, R and Zig; a small lexer for SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C and Dockerfile, whose grammars would add 3–13 MB each.
   - Done (2026-11-29): Markdown formatting commands (Edit › Markdown: bold, italic, inline code, link, heading, lists, quote) in source view.
   - Later (M8, separate ADR): extensions API (E16) and optional local/BYOK writing tools.
-- (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority: extensions ADR and threat model (#464), word and keyword completion (#465), Git change marks (#466), user-defined syntax highlighting (#467), print (#468; macOS done in #535, Windows #536, Linux and Export as PDF #538).
+- (2026-12-03) Gaps from the top-5 competitor map (PRODUCT.md, adds VS Code and TextEdit; #357), by priority:
+  - Open: extensions ADR and threat model (#464).
+  - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
+  - Open: Git change marks (#466).
+  - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
+  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540), Windows print dialog (#536, PR #557), PDF export (#537), Linux (#538).
+- (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
 
 ## Cross-cutting gates
 M0: name clearance/competition review, brand approval, i18n spike, repository governance approval. M1 onward: localized UI keys and regression tests on every slice. M6: launch locale review, GitHub ruleset verification, security and release dry run. M7: owner-approved name, license, actual funding accounts and verified release artifacts.

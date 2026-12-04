@@ -101,44 +101,111 @@ fn worth_checking(word: &str) -> bool {
 /// link and image addresses, autolinks. Line by line from the start, so the
 /// result is right for any line; `upto` limits the scan to the first lines.
 pub fn markdown_skips(rope: &ropey::Rope, upto_line: usize) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
     let lines = rope.len_lines().min(upto_line.saturating_add(1));
-    let mut fence: Option<String> = None;
-    let mut front = false;
-    for l in 0..lines {
+    markdown_skips_in(rope, 0..lines, MdState::default(), usize::MAX)
+}
+
+/// Whitespace read before a fence (`` ``` `` or `~~~`) at most: a line of
+/// nothing but spaces is not read to its end (#502). CommonMark allows a
+/// fence at most 3 spaces of its own indent; the rest of this margin is
+/// for list items' indents, which this per-line pass does not track.
+const FENCE_INDENT: usize = 256;
+
+/// What the lines above a Markdown line leave open at its start: front
+/// matter or a fenced code block. Lines of either are not prose.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct MdState {
+    front: bool,
+    /// The fence's character (`` ` `` or `~`) while inside a fenced block.
+    fence: Option<char>,
+}
+
+impl MdState {
+    /// Steps over line `l`, whose chars (without its line break) are
+    /// `line`; whether the whole line is front matter or fenced code.
+    fn step(&mut self, l: usize, line: impl Iterator<Item = char> + Clone) -> bool {
+        let exact = |s: &str| {
+            let mut it = line.clone();
+            s.chars().all(|c| it.next() == Some(c)) && it.next().is_none()
+        };
+        let mut lead = line
+            .clone()
+            .take(FENCE_INDENT + 3)
+            .skip_while(|c| c.is_whitespace());
+        let lead: [Option<char>; 3] = [lead.next(), lead.next(), lead.next()];
+        let run = |c: char| lead == [Some(c); 3];
+        if l == 0 && exact("---") {
+            self.front = true;
+            return true;
+        }
+        if self.front {
+            if exact("---") || exact("...") {
+                self.front = false;
+            }
+            return true;
+        }
+        if let Some(f) = self.fence {
+            if run(f) {
+                self.fence = None;
+            }
+            return true;
+        }
+        for f in ['`', '~'] {
+            if run(f) {
+                self.fence = Some(f);
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The chars of rope line `l` without its line break.
+fn line_chars(rope: &ropey::Rope, l: usize) -> impl Iterator<Item = char> + Clone + '_ {
+    rope.line(l).chars().filter(|c| *c != '\n' && *c != '\r')
+}
+
+/// The state at the start of line `to`, from `state` at the start of line
+/// `from` (`from <= to`). Reads only the start of each line.
+pub fn markdown_state(rope: &ropey::Rope, from: usize, to: usize, mut state: MdState) -> MdState {
+    let to = to.min(rope.len_lines());
+    if from < to {
+        for (l, line) in (from..to).zip(rope.lines_at(from)) {
+            state.step(l, line.chars().filter(|c| *c != '\n' && *c != '\r'));
+        }
+    }
+    state
+}
+
+/// [`markdown_skips`] of `lines` only, given the state at the start of
+/// their first line ([`markdown_state`]). Of a line longer than
+/// `long_line` chars only the start is read (#502): it is skipped whole
+/// when it is front matter or code, else its inline parts are left to the
+/// caller, which reads such a line in blocks ([`inline_skips`] of each,
+/// with some of the line before it).
+pub fn markdown_skips_in(
+    rope: &ropey::Rope,
+    lines: Range<usize>,
+    mut state: MdState,
+    long_line: usize,
+) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    for l in lines.start..lines.end.min(rope.len_lines()) {
         let start = rope.line_to_char(l);
-        let line: String = rope
-            .line(l)
-            .chars()
-            .filter(|c| *c != '\n' && *c != '\r')
-            .collect();
+        if rope.line(l).len_chars() > long_line {
+            let end = text3_core::selection::line_content_end(rope, l);
+            if end - start > long_line {
+                let mut head = line_chars(rope, l);
+                let indented = head.clone().take(4).eq("    ".chars()) || head.next() == Some('\t');
+                if state.step(l, line_chars(rope, l)) || indented {
+                    out.push(start..end);
+                }
+                continue;
+            }
+        }
+        let line: String = line_chars(rope, l).collect();
         let len = line.chars().count();
-        let trimmed = line.trim_start();
-        if l == 0 && line == "---" {
-            front = true;
-            out.push(start..start + len);
-            continue;
-        }
-        if front {
-            out.push(start..start + len);
-            if line == "---" || line == "..." {
-                front = false;
-            }
-            continue;
-        }
-        if let Some(f) = &fence {
-            out.push(start..start + len);
-            if trimmed.starts_with(f.as_str()) {
-                fence = None;
-            }
-            continue;
-        }
-        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
-            fence = Some(trimmed[..3].to_owned());
-            out.push(start..start + len);
-            continue;
-        }
-        if line.starts_with("    ") || line.starts_with('\t') {
+        if state.step(l, line.chars()) || line.starts_with("    ") || line.starts_with('\t') {
             out.push(start..start + len);
             continue;
         }
@@ -150,7 +217,10 @@ pub fn markdown_skips(rope: &ropey::Rope, upto_line: usize) -> Vec<Range<usize>>
 }
 
 /// Inline code, HTML tags and link addresses in one line (char ranges).
-fn inline_skips(line: &str) -> Vec<Range<usize>> {
+/// Also used on a block of a line too long to read whole (#502), with a
+/// few hundred chars before the block, so a part open at its start is
+/// known.
+pub fn inline_skips(line: &str) -> Vec<Range<usize>> {
     let c: Vec<char> = line.chars().collect();
     let mut out = Vec::new();
     let mut i = 0;
@@ -556,6 +626,105 @@ mod tests {
         assert!(!skipped(&skips, &at("Prose")));
         assert!(!skipped(&skips, &at("lnik")), "link text is prose");
         assert!(!skipped(&skips, &at("end")));
+    }
+
+    /// Any line's parts from the state at its start are those read from
+    /// the document's start (#519): front matter, both fences (each
+    /// closed only by its own kind, also indented), CR LF and a lone CR.
+    #[test]
+    fn markdown_parts_from_any_line() {
+        let text = "---\r\ntitle: x\r\n...\r\nProse `a`\n~~~\n```\ncdoe\n  ~~~\nText <b>\r\n   ```js\ncdoe\n```\n    indented\n---\nEnd [l](u)\rlast";
+        let rope = ropey::Rope::from_str(text);
+        let n = rope.len_lines();
+        let full = markdown_skips(&rope, usize::MAX);
+        for from in 0..n {
+            for to in from..=n {
+                let state = markdown_state(&rope, 0, from, MdState::default());
+                let part = markdown_skips_in(&rope, from..to, state, usize::MAX);
+                let (a, b) = (rope.line_to_char(from), rope.line_to_char(to));
+                let want: Vec<_> = full
+                    .iter()
+                    .filter(|r| r.start >= a && r.start < b.max(a + 1) && from < to)
+                    .cloned()
+                    .collect();
+                assert_eq!(part, want, "lines {from}..{to}");
+            }
+        }
+        // Split states: from the start, or through any line in between.
+        for mid in 0..n {
+            let via = markdown_state(
+                &rope,
+                mid,
+                n,
+                markdown_state(&rope, 0, mid, MdState::default()),
+            );
+            assert_eq!(via, markdown_state(&rope, 0, n, MdState::default()));
+        }
+    }
+
+    /// A line of nothing but spaces is read only at its start (#502): it
+    /// was walked to its end looking for a fence. Indented fences still
+    /// open.
+    #[test]
+    fn a_line_of_spaces_is_read_only_at_its_start() {
+        let read = std::cell::Cell::new(0usize);
+        let spaces = std::iter::repeat_n(' ', 10_000_000).inspect(|_| read.set(read.get() + 1));
+        let mut state = MdState::default();
+        assert!(!state.step(1, spaces));
+        assert!(read.get() < 1000, "{} chars read", read.get());
+        let fence = |indent: usize| {
+            let line = format!("{}```", " ".repeat(indent));
+            let mut state = MdState::default();
+            state.step(1, line.chars());
+            state.fence
+        };
+        assert_eq!(fence(0), Some('`'));
+        assert_eq!(fence(12), Some('`'));
+        assert_eq!(fence(FENCE_INDENT), Some('`'));
+        assert_eq!(fence(FENCE_INDENT + 1), None);
+    }
+
+    /// A line longer than `long_line` is read only at its start (#502):
+    /// skipped whole as code (fenced or indented) or front matter, else
+    /// its inline parts are left to the blocks it is read in; shorter
+    /// lines as before.
+    #[test]
+    fn long_lines_leave_inline_parts_to_their_blocks() {
+        let long = "word `cdoe` [l](http://x) ".repeat(200);
+        let text = format!(
+            "Short `a`\n{long}\n```\n{long}\n```\n    {long}\n\t{long}\r\n{long}\r\nend <b>\n"
+        );
+        let rope = ropey::Rope::from_str(&text);
+        let line_len = long.chars().count();
+        let skips = markdown_skips_in(&rope, 0..rope.len_lines(), MdState::default(), 4096);
+        let full = markdown_skips(&rope, usize::MAX);
+        let on_line = |s: &[Range<usize>], l: usize| -> Vec<Range<usize>> {
+            let (a, b) = (rope.line_to_char(l), rope.line_to_char(l + 1));
+            s.iter()
+                .filter(|r| r.start >= a && r.start < b)
+                .cloned()
+                .collect()
+        };
+        let whole = |l: usize| {
+            let a = rope.line_to_char(l);
+            let n = text3_core::selection::line_content_end(&rope, l) - a;
+            std::iter::once(a..a + n).collect::<Vec<_>>()
+        };
+        for l in [0, 2, 4, 8] {
+            assert_eq!(on_line(&skips, l), on_line(&full, l), "line {l}");
+        }
+        assert!(on_line(&skips, 1).is_empty());
+        assert!(on_line(&full, 1).len() > 100);
+        assert!(on_line(&skips, 7).is_empty(), "CR LF");
+        assert_eq!(on_line(&skips, 3), whole(3), "fenced");
+        assert_eq!(on_line(&skips, 5), whole(5), "indented");
+        assert_eq!(on_line(&skips, 6), whole(6), "tab");
+        assert_eq!(whole(5)[0].len(), line_len + 4);
+        // The same state after the long lines either way.
+        assert_eq!(
+            markdown_state(&rope, 0, rope.len_lines(), MdState::default()),
+            MdState::default()
+        );
     }
 
     #[test]

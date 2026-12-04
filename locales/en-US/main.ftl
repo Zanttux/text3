@@ -385,6 +385,13 @@ spell-no-suggestions = No suggestions
 spell-add = Add to Dictionary
 spell-ignore = Ignore in This Document
 spell-no-errors = No spelling errors.
+# Shown when Next or Previous Spelling Error has searched for its time limit
+# (in a very long document or line) without finding a misspelled word yet.
+# { $shortcut } is that command's keyboard shortcut (for example F7 or ⌘;),
+# { $command } its menu name when it has no shortcut. Pressing it again
+# continues the search from where it stopped.
+spell-search-paused = Still looking for spelling errors. Press { $shortcut } again to continue.
+spell-search-paused-no-shortcut = Still looking for spelling errors. Choose { $command } again to continue.
 spell-misspelled = Misspelled: { $word }. Suggestions: { $suggestions }.
 spell-misspelled-no-suggestions = Misspelled: { $word }. No suggestions.
 spell-needs-dictionary = Spell check needs a Hunspell dictionary. Install one for your language (for example hunspell-en-us).

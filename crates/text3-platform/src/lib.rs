@@ -22,15 +22,22 @@
 //!   window is shown; [`debug_title_bar`] reports its state to a file.
 //! - Windows and macOS: [`work_areas`] lists the monitors' work areas, to
 //!   keep the window on a connected screen (#342, #421).
+//! - macOS: [`trim_drawables_when_idle`] frees the window's spare Metal
+//!   drawable while another app is active or the window is hidden (#326).
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
+//! - Windows: [`use_program_icons`] gives the window the program's own
+//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+#[cfg(target_os = "macos")]
+mod drawables;
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
@@ -40,6 +47,25 @@ mod title_bar;
 pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+#[cfg(any(test, all(windows, target_pointer_width = "64")))]
+mod window_icon;
+#[cfg(all(windows, target_pointer_width = "64"))]
+pub use window_icon::{program_icon_embedded, use_program_icons};
+
+/// The program icon is loaded only on 64-bit Windows (#529): the code
+/// needs the title bar's window procedure, which is 64-bit only. 32-bit
+/// Windows builds (not shipped; their executables embed the icon too) and
+/// other platforms keep the window library's icon.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn program_icon_embedded() -> bool {
+    false
+}
+
+/// See [`program_icon_embedded`]: nothing to do here.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn use_program_icons(_hwnd: isize) -> bool {
+    false
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
@@ -414,6 +440,30 @@ pub fn high_contrast_is_light() -> Option<bool> {
     }
     #[cfg(not(windows))]
     None
+}
+
+/// macOS: call on every frame the window draws. Once no further call has
+/// come for `idle` and another app is active (or the window is minimized or
+/// covered), the drawable that waits in the window's Metal layer for the
+/// next frame is freed; the one on screen stays, so nothing visible changes
+/// (#326). The window's next frame (when it is shown or focused again)
+/// makes a new one. Saves width × height × 4 bytes of the window's content
+/// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
+/// 2× display. `setup` is called once, on the first frame, and gives the
+/// window's content NSView as an address (only compared with the windows'
+/// views, never used; 0 when unknown, then every window of the app counts)
+/// and the function that asks the app for one more frame. That frame is
+/// asked for once, a second after the window is back in use, so the window
+/// server lets go of the drawable that was on screen before. Does nothing
+/// off the main thread or on other systems.
+pub fn trim_drawables_when_idle(
+    idle: std::time::Duration,
+    setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
+) {
+    #[cfg(target_os = "macos")]
+    drawables::frame_drawn(idle, setup);
+    #[cfg(not(target_os = "macos"))]
+    let _ = (idle, setup);
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock
