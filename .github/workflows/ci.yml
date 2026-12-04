@@ -162,9 +162,9 @@ jobs:
       # (#490).
       - name: bench script tests
         run: python3 -m unittest discover -s scripts/bench -p 'test_*.py'
-      # The change fragment format and collation (#487).
-      - name: change fragment tests
-        run: python3 -m unittest discover -s scripts -p 'test_collate_changes.py'
+      # Script tests: change fragments (#487), packaging (#513).
+      - name: script tests
+        run: python3 -m unittest discover -s scripts -p 'test_*.py'
       # The installer's icon settings and the .ico they name (#313).
       - name: Windows icon check
         run: python3 scripts/check-windows-icon.py

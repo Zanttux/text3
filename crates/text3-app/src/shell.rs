@@ -1847,6 +1847,18 @@ impl Shell {
             {
                 self.debug_title_bar(ctx, frame, path);
             }
+            if self.title_bar_dark.is_none()
+                && !text3_platform::use_program_icons(hwnd)
+                && text3_platform::program_icon_embedded()
+            {
+                // Once, before the window is shown; the title bar's
+                // window procedure keeps them for its DPI (#529). eframe
+                // was given no icon because the executable has one: if it
+                // could not be loaded, the window gets the PNG instead of
+                // none.
+                eprintln!("text3: window icon not loaded; using the built-in one");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(crate::png_icon())));
+            }
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);
         }
@@ -8772,7 +8784,7 @@ impl eframe::App for Shell {
         self.exiting();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
@@ -8780,6 +8792,20 @@ impl eframe::App for Shell {
             std::process::exit(0);
         }
         self.pace_frame(&ctx);
+        // The Metal drawable that waits for the next frame is freed a
+        // second after the last frame while another app is active or the
+        // window is hidden (#326). Only this window's: its content view
+        // (an address, only compared) picks it out.
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let view = match frame.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+                _ => 0,
+            };
+            let ctx = ctx.clone();
+            (view, Box::new(move || ctx.request_repaint()))
+        });
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
             self.bench_frame_start(&ctx);
@@ -9141,7 +9167,10 @@ impl eframe::App for Shell {
         // From the first frame on: the title bar has the drawn theme before
         // the window is shown (egui does not set it on Windows, #365).
         #[cfg(windows)]
-        self.keep_title_bar(&ctx, _frame);
+        self.keep_title_bar(&ctx, frame);
+        // The frame (its window handle) is only needed on Windows and macOS.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = frame;
         // Last of all drawing: the keyboard focus ring (#438).
         theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);
