@@ -11,7 +11,8 @@ Mappings from `/proc/<pid>/smaps` 8 s after start (5 runs per case,
 medians, spread under 1 MiB). Heap owners from `valgrind --tool=massif`
 (`vgdb detailed_snapshot` at idle, threshold 0.01 %), each allocation
 given to the first known component on its stack. Windows: Windows 11
-ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`), release
+ARM64 VM, Direct3D 12 WARP (no GPU driver; `TEXT3_RENDERER=wgpu`;
+before the VM had OpenGL, 2026-12-02), release
 build, working set from `QueryWorkingSet` mapped to loaded modules,
 10 s after start. Savings: a throwaway build with the font atlas limited
 to 2048 px wide (`max_texture_side` in `raw_input_hook`) and the spell

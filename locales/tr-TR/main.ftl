@@ -771,3 +771,18 @@ sidebar-failed = Bu klasör okunamadı: { $reason }
 sidebar-open = Aç
 sidebar-open-other-pane = Diğer Bölmede Aç
 goto-anything-no-folder = Dosyalarını listelemek için dosyayı kaydedin veya bir klasör açın.
+
+language-open-folder = Dil Tanımları Klasörünü Aç
+language-folder-failed = Dil tanımları klasörü açılamadı: { $reason }
+language-loaded = “{ $name }” dili yüklendi.
+language-error-line = { $file }, satır { $line }: { $reason }
+language-error-format = anahtar = değer bekleniyordu
+language-error-key = bilinmeyen anahtar “{ $key }”
+language-error-value = “{ $key }” izin verilmeyen bir değere sahip
+language-error-limit = “{ $key }” { $max } öğeden fazlasını içeriyor
+language-error-name = { $file }: ad eksik veya başka bir dil tarafından kullanılıyor
+language-error-size = { $file } { $max } KB sınırını aşıyor
+language-error-read = { $file } okunamadı: { $reason }
+language-error-encoding = { $file } UTF-8 metni değil
+language-error-too-many = { $file } okunmadı: yalnızca ilk { $max } dil dosyası okunur
+language-error-skipped = { $error }. Bu dosya yüklenmedi; diğer diller çalışmaya devam ediyor. Düzeltip yeniden kaydedin.

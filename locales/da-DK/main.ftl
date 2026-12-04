@@ -771,3 +771,18 @@ sidebar-failed = Mappen kunne ikke læses: { $reason }
 sidebar-open = Åbn
 sidebar-open-other-pane = Åbn i den anden rude
 goto-anything-no-folder = Gem filen eller åbn en mappe for at vise dens filer.
+
+language-open-folder = Åbn mappen med sprogdefinitioner
+language-folder-failed = Mappen med sprogdefinitioner kunne ikke åbnes: { $reason }
+language-loaded = Sproget “{ $name }” er indlæst.
+language-error-line = { $file }, linje { $line }: { $reason }
+language-error-format = forventede nøgle = værdi
+language-error-key = ukendt nøgle “{ $key }”
+language-error-value = “{ $key }” har en værdi, der ikke er tilladt
+language-error-limit = “{ $key }” har mere end { $max } elementer
+language-error-name = { $file }: navnet mangler eller bruges allerede af et andet sprog
+language-error-size = { $file } er større end { $max } KB
+language-error-read = { $file } kunne ikke læses: { $reason }
+language-error-encoding = { $file } er ikke UTF-8-tekst
+language-error-too-many = { $file } blev ikke læst: kun de første { $max } sprogfiler læses
+language-error-skipped = { $error }. Filen blev ikke indlæst; andre sprog virker stadig. Ret den, og gem igen.

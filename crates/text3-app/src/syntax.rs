@@ -23,7 +23,7 @@ use std::thread;
 use std::time::Duration;
 
 use text3_core::Revision;
-use text3_language::{HighlightError, Highlighter, Lang, Span, Style, Syntax};
+use text3_language::{HighlightError, Highlighter, Language, Span, Style, Syntax};
 
 use crate::workspace::TabId;
 
@@ -46,7 +46,7 @@ pub struct CharSpan {
 struct Request {
     tab: TabId,
     revision: Revision,
-    lang: Lang,
+    lang: Language,
     /// Converted to a string on the worker thread.
     rope: ropey::Rope,
 }
@@ -98,7 +98,13 @@ impl SyntaxWorker {
     }
 
     /// Queue a snapshot for highlighting; cancels work in progress.
-    pub fn submit(&self, tab: TabId, revision: Revision, lang: Lang, rope: ropey::Rope) {
+    pub fn submit(
+        &self,
+        tab: TabId,
+        revision: Revision,
+        lang: impl Into<Language>,
+        rope: ropey::Rope,
+    ) {
         if rope.len_bytes() > MAX_BYTES {
             return;
         }
@@ -106,7 +112,7 @@ impl SyntaxWorker {
         let _ = self.tx.send(Msg::Highlight(Request {
             tab,
             revision,
-            lang,
+            lang: lang.into(),
             rope,
         }));
     }
@@ -195,7 +201,7 @@ fn run(jobs: Receiver<Msg>, out: Sender<Highlighted>, cancel: Arc<AtomicUsize>) 
         };
         cancel.store(0, Ordering::Relaxed);
         let prev = kept.get(&req.tab).map(|k| &k.syntax);
-        match highlighter.analyze(req.lang, req.rope.to_string(), prev, Some(&cancel)) {
+        match highlighter.analyze(req.lang.clone(), req.rope.to_string(), prev, Some(&cancel)) {
             Ok(syntax) => {
                 // Tree-sitter counts lines by `\n` only; skip syntax folds
                 // when the document also breaks lines elsewhere (lone
@@ -254,7 +260,7 @@ fn settle(
     let Some(k) = kept.get_mut(&tab) else {
         return true;
     };
-    let lang = k.syntax.lang();
+    let lang = k.syntax.lang().clone();
     match highlighter.analyze(lang, k.syntax.text().to_owned(), None, Some(cancel)) {
         Ok(fresh) => {
             if fresh.spans() != k.syntax.spans() || fresh.folds() != k.syntax.folds() {
@@ -312,6 +318,7 @@ fn to_char_spans(text: &str, spans: &[Span]) -> Vec<CharSpan> {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+    use text3_language::Lang;
 
     fn wait(worker: &SyntaxWorker) -> Highlighted {
         let t = Instant::now();
@@ -439,6 +446,7 @@ mod tests {
 mod bench {
     use super::*;
     use std::time::{Duration, Instant};
+    use text3_language::Lang;
 
     /// About `bytes` of varied Rust source.
     pub(crate) fn rust_source(bytes: usize) -> String {

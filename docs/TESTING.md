@@ -19,6 +19,17 @@ On Linux: `sudo mount -t tmpfs -o size=4m tmpfs /mnt/text3-full` and `chown` it 
 
 Proposed performance budgets (not measurements): cold start p95 <= 500 ms, warm <= 250 ms, idle RSS <= 100 MiB, typing p95 <= 16 ms on documented reference machine; 100 MB file opens <= 2s where feasible; 10 GB read-only log mode bounded memory (P1). Record OS, CPU, RAM, disk, build, dataset, 20+ runs, cold/warm method, median/p95 and peak RSS. Do not claim targets met without evidence. Start-up and memory are measured with `scripts/measure-startup.py` (release build, scratch profile via TEXT3_CONFIG_DIR/TEXT3_RECOVERY_DIR, 20 runs per case; `--baseline <old binary>` alternates launches of two builds so both see the same machine load — use it for before/after, since absolute times move by tens of ms with background load). The app reports its own start-up marks when TEXT3_MEASURE_STARTUP=<file> is set (TEXT3_MEASURE_EXIT=1 exits after the first full frame; crates/text3-app/src/startprobe.rs); time before `main` comes from the launcher, peak RSS from `/usr/bin/time -l`, idle RSS from `ps` after 5 s. "Cold-ish" on macOS = a fresh copy of the binary and an empty profile; the OS file cache cannot be dropped without root, so true cold start is not measured. Large-file workloads (open, log viewer index and filter, find, typing and scrolling latency, peak memory) are measured with `scripts/bench/workloads.py` (TEXT3_BENCH=<scenario> with TEXT3_BENCH_FILE and TEXT3_BENCH_OUT makes the release build run one scripted workload through its own UI code after the first frame and exit; crates/text3-app/src/benchprobe.rs); `--quick --check bench/budgets.json` is the CI version. Compare Notepad++ on same Windows hardware and tasks; no cross-platform apples-to-oranges comparisons.
 
+### Large-file budgets in CI (#397)
+
+`workloads.py --check` fails a job when a workload's median is over its limit in `bench/budgets.json`. Two rules keep that check about the code and not the runner, without raising a limit:
+
+- **One uncounted warm-up launch.** The first launch of a freshly built binary in a job is a cold start: on GitHub's macOS runners (3-vCPU "Apple M1 (Virtual)") open-10mb run 1 was about 1 s slower in 148 of 236 jobs of 2026-12-01 to 2026-12-03, and runs 2 and 3 never were (Windows the same, #350). The warm-up (`--warmup`, default 1) launches open-10mb once (or the lightest chosen workload when open-10mb is not chosen); it is printed (`warm-up 1:`) and kept under `warmup` in the JSON, but not counted. A crashed warm-up fails the job. The cold first-launch cost itself is not a CI limit: `scripts/measure-startup.py` measures it (`empty-cold`, a fresh copy of the binary per run), and the CI warm-up times stay in the JSON artifacts.
+- **Confirm a median near or over a limit.** The same macOS runners sometimes add one ~1 s stall to a single phase of a run (find bar, log index or filter, open): find_bar_ms in 5.3 % of runs, find_ms 3.7 %, log-200mb indexed_ms 2.4 %, at random run indexes (#397). With 3 runs the median fails when two of them stall. So a workload whose time median is above 85 % of a limit runs `--confirm` (default 4) more times, and the median of all 7 runs decides, either way (`confirm 1:` lines; `confirmed` in the JSON). Failing on stalls then takes four stalled runs out of seven, and a median of 3 just under a limit can still fail on 7. Only time medians are confirmed: peak memory, a limit on a p95 (`metric@p95`, more runs only raise it), a run that does not reach the editor (#311), a missing metric and a crashed run fail at once, and a workload failing for one of these is not measured again.
+
+Detection of a real slowdown, simulated from the M1 runs since #393 (each metric's warm runs scaled so their median sits at k times the limit, 20,000 draws; scaling also scales the stalls): at k = 1.0 the new rule fails 42–56 % of jobs against 48–57 % with a plain median of 3 (find_ms 44.4 vs 49.4 %, find_bar_ms 47.4 vs 50.8 %, indexed_ms 43.5 vs 49.6 %, filter_ms 46.6 vs 50.4 %, open-10mb shown_ms 46.2 vs 50.4 %); at k = 1.1 it is at or above the median of 3 for every limited time metric (find_ms 69.2 vs 67.6 %, find_bar_ms 78.8 vs 71.8 %, indexed_ms 64.6 vs 63.8 %, filter_ms 76.7 vs 72.2 %, open-10mb shown_ms 74.2 vs 71.1 %, open-100mb 82.5 vs 75.9 %, typing and scrolling 62.4–85.2 vs 61.8–78.6 %); at 1.25 and 1.5 it is higher for all (86.7–99.0 % and 97.5–100 %).
+
+Evidence (#397): the logs of all 255 macOS workloads jobs of 2026-12-01 to 2026-12-03 (236 on M1 runners, 19 on 5-vCPU "Apple M2 Pro (Virtual)" ones; every attempt read by job ID). 10 failed (3.9 %), all from stalls or the cold first launch, none from a code change. Re-sampling the recorded warm runs, the job failure rate is 3.1 % with the old rule (close to the recorded 3.9 %), 1.6 % with the warm-up alone and 0.02 % with warm-up and confirmation; when each job is re-sampled only from its own runs (as if a slow runner stayed slow, which over-states the old rate at 12.1 %), 7.1 %. Each of the 10 recorded failures replayed with 4 confirmation runs drawn from the recorded runs fails again in at most 2 % of draws. Cost: one launch per job (about 2 s), plus 4 launches of a workload in about 2.6 % of healthy jobs (15 % in the per-job model). Unit tests: `python3 -m unittest discover -s scripts/bench -p 'test_*.py'`.
+
 Release gate: all P0 acceptance tests, no known data-loss/security blockers, signed artifacts where available, dependency inventory, manual smoke on supported OS, recovery drill, accessibility report, human approval. CI should run fmt/clippy/test on Windows/macOS/Linux; platform packaging smoke tests and reproducible build documentation. Never mark skipped tests as passed.
 
 ## Virtual machines (#206)
@@ -71,6 +82,22 @@ ssh -p 2222 -i $K text3@127.0.0.1 'mkdir -p text3 && tar xzf src.tgz -C text3 &&
 - Memory is slow in this VM (touching 400 MB takes about 280 ms), which
   dominates opening large files; compare Windows VM numbers with each
   other, not with the Mac.
+- Renderers: since 2026-12-02 (#341, #353) the VM has OpenGL through
+  Microsoft's OpenCL/OpenGL Compatibility Pack (GLOn12, Store package
+  `Microsoft.D3DMappingLayers`, 1.2608.3.0), so Text³'s default glow
+  renderer starts there. It is OpenGL mapped onto Direct3D 12, still on
+  the WARP software adapter: the VM has no GPU driver either way. Before
+  that the VM had only OpenGL 1.1, glow failed and Text³ restarted into
+  wgpu on Direct3D 12 WARP (#268). `scripts/bench/workloads.py` sets
+  `TEXT3_RENDERER=wgpu` on Windows unless it is set, so its VM results
+  are wgpu/WARP before and after; `scripts/bench/editors.py` uses Text³'s
+  default, which is glow since 2026-12-02. State the renderer with every
+  VM result (workloads.py prints it as `renderer:`). The pack stays
+  installed: it is the default path of a PC with an OpenGL driver, and
+  `TEXT3_RENDERER=wgpu` gives the old path. To remove it:
+  `Get-AppxPackage Microsoft.D3DMappingLayers | Remove-AppxPackage`.
+  In the VM glow paints 11.7–13.0 ms slower per frame than wgpu and peaks
+  higher in memory (docs/BENCHMARKS.md, 2026-12-03, #353).
 
 ### Microsoft Store package hand check (#407, 2026-12-03)
 
