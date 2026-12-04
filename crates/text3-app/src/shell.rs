@@ -15887,20 +15887,25 @@ mod split_syntax_tests {
         let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
         let ctx = egui::Context::default();
         assert!(!shell.highlighted(left));
-        let until_idle = |shell: &mut Shell| {
+        // The worker wakes the window when a result is in (#512), so
+        // run frames until the tab is highlighted rather than until the
+        // window stops asking for frames.
+        let until_highlighted = |shell: &mut Shell| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while syntax_frame(shell, &ctx) {
+            loop {
+                syntax_frame(shell, &ctx);
+                if shell.highlighted(left) {
+                    break;
+                }
                 assert!(std::time::Instant::now() < deadline, "never highlighted");
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         };
-        until_idle(&mut shell);
-        assert!(shell.highlighted(left));
+        until_highlighted(&mut shell);
         assert!(!shell.highlighted(right));
         shell.editor_mut().execute(Command::Insert("x".into()));
         assert!(!shell.highlighted(left));
-        until_idle(&mut shell);
-        assert!(shell.highlighted(left));
+        until_highlighted(&mut shell);
     }
 
     /// Panes hidden by distraction-free mode or a log viewer or
