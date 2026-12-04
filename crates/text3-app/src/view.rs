@@ -199,6 +199,8 @@ struct Window {
     base: usize,
     /// The visible lines in `start..end` (their rows in the estimate).
     est: usize,
+    /// All rows: the estimate's, with the window's in place of its own.
+    count: usize,
     map: text3_core::wrap::RowMap,
 }
 
@@ -242,6 +244,7 @@ impl Window {
         let map = text3_core::wrap::RowMap::build_lines(rope, &folds, cols, start..end);
         let base = folds.rows(start);
         let est = folds.rows(end) - base;
+        let count = folds.rows(lines) - est + map.len();
         Some(Self {
             rev,
             cols,
@@ -251,12 +254,9 @@ impl Window {
             end,
             base,
             est,
+            count,
             map,
         })
-    }
-
-    fn count(&self) -> usize {
-        self.folds.rows(self.lines) - self.est + self.map.len()
     }
 
     /// The line of an estimated row (one per visible line).
@@ -278,7 +278,7 @@ impl Rows {
         match self {
             Rows::Folds(f, lines) => f.rows(*lines),
             Rows::Wrap(m) => m.len(),
-            Rows::Partial(w) => w.count(),
+            Rows::Partial(w) => w.count,
         }
     }
 
@@ -306,7 +306,7 @@ impl Rows {
             },
             Rows::Wrap(m) => wrapped(m, row.min(m.len().saturating_sub(1))),
             Rows::Partial(w) => {
-                let row = row.min(w.count().saturating_sub(1));
+                let row = row.min(w.count.saturating_sub(1));
                 if row < w.base {
                     w.line_of(row)
                 } else if row - w.base < w.map.len() {
@@ -1560,17 +1560,29 @@ impl EditorView {
                         let rope = editor.document().rope();
                         let sels = editor.selections();
                         let primary = sels.primary();
-                        // No rows there yet (a large file still being
-                        // wrapped, far from the view): by line, below.
+                        // No rows at the primary caret yet (a large file
+                        // still being wrapped, far from the view): the
+                        // editor's line Home/End below (smart Home).
                         if rows.row_edge(rope, primary.head, to_end).is_some() {
                             let mut list: Vec<_> =
                                 sels.iter().copied().filter(|s| *s != primary).collect();
                             list.push(primary);
+                            // Other carets without rows yet: their line's
+                            // start or end.
+                            let line_edge = |head: usize| {
+                                let line = rope.char_to_line(head);
+                                if to_end {
+                                    line_content_end(rope, line)
+                                } else {
+                                    rope.line_to_char(line)
+                                }
+                            };
                             let pairs: Vec<(usize, usize)> = list
                                 .iter()
                                 .map(|s| {
-                                    let head =
-                                        rows.row_edge(rope, s.head, to_end).unwrap_or(s.head);
+                                    let head = rows
+                                        .row_edge(rope, s.head, to_end)
+                                        .unwrap_or_else(|| line_edge(s.head));
                                     (if m.shift { s.anchor } else { head }, head)
                                 })
                                 .collect();
@@ -3476,6 +3488,44 @@ mod tests {
             p.view.scroll_top() > top,
             "rows above the view now count in full"
         );
+        // And then the window rests: no frame asked for.
+        let out = p.settle();
+        let delay = out.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        assert_eq!(delay, std::time::Duration::MAX, "still repainting");
+    }
+
+    #[test]
+    fn home_and_end_with_carets_in_and_out_of_the_window_while_wrapping() {
+        // #547 review: the primary caret in the wrapped window goes to its
+        // display row's edge, a caret far outside it to its line's.
+        let mut p = Probe::held(&large_wrapped_text());
+        p.settle();
+        let rope = p.editor.document().rope().clone();
+        let far = rope.line_to_char(8000) + 100;
+        let near = rope.line_to_char(3) + 120;
+        p.editor
+            .execute(Command::SetSelections(vec![(far, far), (near, near)]));
+        p.settle();
+        assert_eq!(p.head(), near, "primary");
+        let heads =
+            |p: &Probe| -> Vec<usize> { p.editor.selections().iter().map(|s| s.head).collect() };
+        p.key(Key::End, NONE);
+        let end = heads(&p);
+        assert!(end.contains(&line_content_end(&rope, 8000)), "{end:?}");
+        let row_end = *end.iter().find(|&&h| h < far).unwrap();
+        assert!(
+            row_end > near && row_end < line_content_end(&rope, 3),
+            "display row end: {row_end}"
+        );
+        p.key(Key::Home, NONE);
+        let home = heads(&p);
+        assert!(home.contains(&rope.line_to_char(8000)), "{home:?}");
+        let row_start = *home.iter().find(|&&h| h < far).unwrap();
+        assert!(
+            row_start > rope.line_to_char(3) && row_start <= near,
+            "display row start: {row_start}"
+        );
+        assert!(wrapped_rows(&p).is_none(), "still held");
     }
 
     #[test]

@@ -285,17 +285,18 @@ impl RowMap {
         // The line's chars so far, and an upper bound of their width
         // (exact but for controls, which count one column and take none).
         let (mut chars, mut width) = (0usize, 0usize);
-        // The last chunk ended with "\r": a "\n" starting the next one
-        // belongs to that line break.
-        let mut after_cr = false;
+        // Ropey never splits a "\r\n" pair between two chunks (its
+        // chunks keep CRLF whole), so a "\r" is read with what follows it
+        // in the same chunk.
+        let mut last: Option<u8> = None;
         for chunk in rope.chunks() {
             let bytes = chunk.as_bytes();
+            debug_assert!(
+                !(last == Some(b'\r') && bytes.first() == Some(&b'\n')),
+                "Ropey split a CRLF pair between chunks"
+            );
+            last = bytes.last().copied();
             let mut i = 0;
-            if after_cr && bytes.first() == Some(&b'\n') {
-                i = 1;
-                at.start += 1;
-            }
-            after_cr = false;
             while i < bytes.len() {
                 if let Some(w) = bytes.get(i..i + 8)
                     && plain8(u64::from_le_bytes(w.try_into().unwrap_or_default()))
@@ -310,16 +311,14 @@ impl RowMap {
                     i += 1;
                     match c {
                         b'\n' | 0x0B | 0x0C => {}
-                        b'\r' => match bytes.get(i) {
-                            Some(b'\n') => {
+                        b'\r' => {
+                            if bytes.get(i) == Some(&b'\n') {
                                 i += 1;
                                 at.end(&mut b, chars, width, 2);
                                 (chars, width) = (0, 0);
                                 continue;
                             }
-                            Some(_) => {}
-                            None => after_cr = true,
-                        },
+                        }
                         b'\t' => {
                             chars += 1;
                             width += 4;
@@ -529,7 +528,8 @@ impl RowMap {
 
     /// The char index where the display row containing `head` starts or
     /// (with `to_end`) ends. A wrapped row ends before its wrap point
-    /// (usually the space it broke after).
+    /// (usually the space it broke after). `head`'s line must be one of
+    /// the map's [`RowMap::lines`].
     pub fn row_edge(&self, rope: &Rope, head: usize, to_end: bool) -> usize {
         let line = rope.char_to_line(head.min(rope.len_chars()));
         let start = rope.line_to_char(line);
@@ -545,8 +545,14 @@ impl RowMap {
 
     /// The row showing column `col` (chars from the line start) of `line`.
     /// A position at a row boundary belongs to the later row, except at
-    /// the end of the line.
+    /// the end of the line. `line` must be one of the map's
+    /// [`RowMap::lines`].
     pub fn row_of(&self, line: usize, col: usize) -> usize {
+        debug_assert!(
+            self.lines().contains(&line),
+            "line {line} outside the map's lines {:?}",
+            self.lines()
+        );
         let Some(f) = self
             .first
             .get(line.wrapping_sub(self.line0))
@@ -867,7 +873,7 @@ mod tests {
         let mut rnd = rng(0x9e37_79b9_7f4a_7c15);
         for round in 0..300 {
             // Long texts span many chunks; ropes grown by inserts cut
-            // them in other places (a "\r" may end one).
+            // them in other places.
             let n = [3, 40, 400, 3000][round % 4];
             let text = random_text(&mut rnd, n);
             let rope = if round % 3 == 0 {
