@@ -39,6 +39,8 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 mod drawables;
+mod free_memory;
+pub use free_memory::release_free_memory;
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;

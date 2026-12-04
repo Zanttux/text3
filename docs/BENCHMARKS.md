@@ -1193,6 +1193,40 @@ unchanged within the noise.
 Files whose lines mostly wrap (long paragraphs at a narrow width) are
 not faster: their time is `wrap_line` itself.
 
+## Settling only what can differ, later in large files (2026-12-04, #577)
+The syntax worker analysed every incremental result again from scratch
+300 ms after the last edit, to replace results that Tree-sitter's
+incremental parse got differently (broken code, some grammars). Now a
+result with no syntax error in any layer and no Markdown, Markdown
+inline or JavaScript layer (the grammars whose incremental trees the
+stress test finds unlike fresh ones, #594) counts as settled; the release
+stress test asserts that every result with an error or with trees unlike
+a fresh parse is flagged. Results that still need settling wait 2 s a
+MiB (300 ms to 10 s). Freed analyses (1 MiB of text or more) are given
+back to the system when idle: `malloc_trim` on Linux (glibc); macOS's
+footprint already drops on free.
+
+Headless, release, Apple M5, base = #586 (a8c641b), runs alternating.
+CPU used during a typing pause after five keystrokes
+(`bench_settle_cpu`, two runs each, load 14–38):
+
+| Document | 1 s pause | 3 s pause | 6 s pause |
+|---|---|---|---|
+| Markdown 2 MiB | 740–810 → 0 ms | 1000–1020 → 0 ms | 1000–1220 → 1030–1050 ms |
+| Markdown 256 KiB | 140–210 → 150–180 ms | 140–200 → 130–150 ms | 130–200 → 170–180 ms |
+| Rust 1 MiB | 120–200 → 0 ms | 110–190 → 0–10 ms | 160–170 → 0 ms |
+
+Typing (`bench_one_char_edit`, median of 6 runs' edit medians, load
+10–31): Markdown 2 MiB 76.7 → 73.6 ms, 512 KiB 23.9 → 17.0 ms, Rust
+1 MiB 16.3 → 13.5 ms; the keystroke after a 1.2 s pause in 2 MiB of
+Markdown about 1070 → 62 ms (median of 6), as no settle is in its way.
+Heap 2.5 s after typing 20 characters into 2 MiB of Markdown
+(`outline_memory`): 321.7–341.7 → 218.3–218.6 MiB (the base was
+settling); RSS on macOS 509–511 → 524–528 MiB (freed pages stay in RSS
+there but not in the footprint). Linux RSS not measured here (the
+Ubuntu VM was stopped); the platform test asserts that `malloc_trim`
+gives back over 100 MB of 200 MB freed in 96-byte blocks.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
