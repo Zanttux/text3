@@ -95,7 +95,8 @@ Method: `scripts/bench/compare-linux.py --runs 10 --settle 5` (since removed) in
 test VM (docs/TESTING.md "Virtual machines"): Ubuntu 24.04 ARM64, kernel
 6.8, 4 vCPU, 8 GB, UTM on an Apple M5, under Xvfb (1280×900, software
 rendering, no GPU) with openbox. Text³ 0.2.2 release build of main after
-batch 3 (#267). Every app is started the same way with a 2000-line text
+batch 3 (#267), drawing with wgpu, Linux's default before #290 (adapter
+not recorded). Every app is started the same way with a 2000-line text
 file, a fresh scratch HOME/XDG profile and its own D-Bus session; one
 discarded warm-up launch, rounds alternate the order. Window = spawn to
 the first viewable window naming the file (X server polled every 1 ms).
@@ -133,7 +134,8 @@ had the default-apps offer showing (settings written without the header).
 
 Method: `scripts/bench/compare-windows.ps1 -Runs 10 -Settle 5` (since removed) in the
 Windows test VM: Windows 11 Pro ARM64, 4 vCPU, UTM on an Apple M5, no GPU
-driver (OpenGL 1.1, Direct3D through the WARP software adapter), run as an
+driver (OpenGL 1.1 until GLOn12 came on 2026-12-02, docs/TESTING.md;
+Direct3D through the WARP software adapter), run as an
 interactive scheduled task in the desktop session. Text³ 0.2.2, release
 build of main 0b29acf for aarch64-pc-windows-gnullvm; Notepad++ 8.9.9.1
 portable ARM64 (SHA-256 checked against the release's checksum file),
@@ -209,6 +211,72 @@ scroll results of CI's ubuntu-latest and windows-11-arm jobs (main,
 `inserted` / `lines_moved` 0, i.e. they measured idle frames; macOS and
 windows-latest moved and typed. The driver now marks its frames
 focused.
+
+## Page Down frame: reading the rows' lines (2026-12-03, #311)
+Second slice of #311. Where the Page Down frame went on main 11264d8
+(`sample` of `pagedown_profile_loop`, `--profile profiling`, Apple M5,
+headless as above): egui's text layout and shaping of the new page's rows
+and line numbers about half of the frame, Text³'s own rope lookups about
+a fifth (every drawn row asked the rope for its line's start four times
+and its content end twice; in a 10 MB rope each lookup counts line breaks
+from the start of a chunk), the first of the two passes (the one egui
+discards, #290) a third. The change asks once per row (`LineWalker`,
+text3-core: a row's line comes with its start, content end and text; the
+next line starts where the previous ended, so it needs no start lookup),
+and the fold check uses that start instead of looking it up. It never
+reads a line to its end, so a very long line, drawn clipped to the
+columns in view, stays as cheap as before.
+
+`cargo test -p text3-app --release --bin text3 pagedown_frame_times
+long_line_frame_times -- --ignored --nocapture`, the same bench binary
+built from main 11264d8 and from this branch, five runs alternating,
+per-frame p50 / p95, median run; load average 5.1 at the start, 4.6 at
+the end. *First pass* runs from the start of `ui` to the start of egui's
+second pass, so it includes egui's switch between passes. The long-line
+files are a single line of the same log text with spaces for line
+breaks (plus a short last line), unwrapped, named .log (no spell check,
+see below):
+
+| Frame | main | branch |
+|---|---|---|
+| Page Down, `ui` (both passes) | 0.415 / 0.464 ms | 0.362 / 0.406 ms (−13 %) |
+| … first pass incl. pass switch | 0.149 / 0.169 ms | 0.123 / 0.140 ms |
+| Page Down, tessellation | 0.030 / 0.032 ms | 0.030 / 0.034 ms |
+| Page Down, `ui` + tessellation | 0.445 / 0.496 ms | 0.392 / 0.439 ms (−12 %) |
+| Pointer move, `ui` | 0.070 / 0.075 ms | 0.044 / 0.046 ms (−37 %) |
+| Typing a character, `ui` | 0.638 / 0.677 ms | 0.605 / 0.639 ms (−5 %) |
+| 10 MB single line, pointer move | 0.034 / 0.035 ms | 0.031 / 0.033 ms |
+| 10 MB single line, Page Down | 0.060 / 0.069 ms | 0.058 / 0.064 ms |
+| 100 MB single line, pointer move | 0.032 / 0.032 ms | 0.030 / 0.032 ms |
+| 100 MB single line, Page Down | 0.059 / 0.066 ms | 0.057 / 0.068 ms |
+
+Found on the way, not changed here: the same 10 MB line in a .txt file
+(spell checked) costs 163 ms per frame on main, 1.6 s at 100 MB: the
+spell check reads the whole line and splits it into words again on
+every frame, and never keeps the result, because its 4 ms budget per
+frame runs out before the last word.
+
+The window itself (`scripts/bench/workloads.py --binary`, release
+builds of main and of this change's first version, which read the
+lines with ropey's line iterator; M5, wgpu Metal): two rounds of 5 runs alternating
+main/branch/branch/main (load 12.6 falling to 3.2), then 10 single runs
+interleaved per workload (load 2.8–3.3). The per-frame `ui` time of
+these runs moves between 0.4 and 2.3 ms from run to run on the same
+binary (the display's pacing and the CPU's clock), more than the
+difference above, so they show no regression rather than the gain:
+interleaved medians main → branch, `ui` p50 / p95: pagedown-10mb 1.77 /
+2.50 → 1.71 / 2.35 ms, scroll-10mb 1.71 / 3.35 → 1.67 / 2.77 ms,
+type-10mb 2.01 / 2.92 → 1.72 / 2.72 ms. Opening (10 runs each): 10 MB
+shown 68.9 → 66.7 ms, 100 MB 190.3 → 187.4 ms; peak memory unchanged
+(open 100 MB 225 MiB).
+
+What is left in the frame is egui's: about 80 % of the second pass is
+laying out the new rows and line numbers (HarfRust shaping, glyph
+lists), the rest of the window is drawn twice (the discarded pass). The
+whole frame is about 0.4 ms of the 17–20 ms from key to screen measured
+on this machine (#311 comments: event delivery about 3.4 ms, presenting
+to the screen about 11.5 ms), so the frame alone cannot bring Page Down
+under VS Code's 7.4 ms.
 
 ## Markdown preview frame, headless (2026-12-03, #387)
 What a frame with a Markdown tab in Split costs, on the generated
@@ -312,6 +380,28 @@ MiB; panel closed, main 387.2–387.8 / 523.0–531.5 MiB, branch 387.1 /
 no blocks are kept. (A first version that kept the blocks for it was
 40 to 50 MiB higher with the panel open.)
 
+## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
+Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
+out-of-view text nodes without an egui widget each (one container
+widget per range). Five alternating runs, Apple M5, release, load
+average 3.4 to 5.7 (other agents' builds), median p50 (p95):
+
+| Frame | Heading per section, main → branch | Few headings | Accessibility off |
+|---|---|---|---|
+| Pointer move | 3.21 → 1.65 ms | 0.65 → 0.37 ms | 0.25 → 0.19 ms |
+| Wheel scroll | 3.25 → 1.77 ms | 0.52 → 0.39 ms | 0.25 → 0.19 ms |
+| Resize | 4.81 → 3.12 ms | 1.98 → 1.89 ms | 1.62 → 1.61 ms |
+| Typing a character | 5.85 (8.56) → 3.24 (5.88) ms | 1.68 (3.41) → 1.36 (3.12) ms | 1.03 (2.42) → 1.05 (2.29) ms |
+| Frame that shows the edit | 6.18 → 4.59 ms | 3.20 → 3.02 ms | 2.57 → 2.52 ms |
+
+Where typing frames lost time (profiled with `sample`): the same
+`text_nodes` work as on pointer frames (about 18 500 nodes, ids and
+count unchanged by typing) ran 1.5 times slower, with spikes, while the
+threads each edit wakes (Markdown worker, syntax, counts) ran beside it;
+three synthetic parse threads during pointer frames did the same. Over
+half of that work was an egui widget per node. Accessibility-off rows
+are noise (single runs overlap).
+
 ## Word completion while typing (2026-12-03, #465)
 main = 1d189dd with the workload driver's `TEXT3_BENCH_TEXT` patched in
 (not committed there), branch = word completion after the code review
@@ -355,6 +445,177 @@ empty window warm 130.5 → 127.9 ms, cold 464.7 → 476.3 ms (noise), 4 KB
 Rust 149.3 → 150.4 ms, idle memory 106.9 → 106.0 MiB RSS, peak
 footprint 57.7 → 57.8 MiB. No thread, index or per-frame lookup exists
 until a code tab is typed in or Complete Word is used.
+
+## macOS key to screen in the window (2026-12-03/04, #492, D44)
+Where the time between an input and the screen goes after Text³'s own
+frame (about 0.4 ms headless, #311), and two ways to cut it: a third
+Metal drawable, or holding egui's frame after the input. Apple M5, macOS
+27.2.1, release builds, wgpu Metal, `AutoNoVsync`. Load average 2.7–12
+(other agents building); reported per run in the raw data.
+
+**Method** (no synthetic system input, no screen capture): a traced build
+of main b147e47 (`docs/performance/present-latency-492.patch`, not
+shipped) logs each drawable's `presentedTime` (when it reached the
+display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+`scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
+the input through the window's own code, one input every 300 ms (keys
+pressed by a person, display idle in between), every 33 ms (key repeat)
+or every frame (the scroll and type workloads). *Input to screen*: from
+the frame start that takes the input to the first drawable presented at
+or after it that reached the screen; the first 5 inputs are skipped. It
+leaves out the system's event delivery (about 3.4 ms in #311), so it is
+lower than the editor comparison. One binary; the variant was switched
+per run with environment variables and the variants alternated run by
+run; the window was placed on each display (`TEXT3X_POS`):
+- *main*: one queued frame (two drawables); egui's frame after an input
+  frame is held to 8.33 ms after it (`shell/pacing.rs`, #300).
+- *3 drawables*: `TEXT3X_LATENCY=2` (`desired_maximum_frame_latency` 2).
+- *hold*: two drawables; the frame after an input frame waits until
+  17 ms after it started (`TEXT3X_FOLLOW_MS=17`). Rounds 2–3.
+- *hold, display* (shipped): the same, but the wait is one refresh of the
+  display the window is on (`TEXT3X_HOLD=display`; `hold_for` in
+  shell/pacing.rs): 16.666 ms on the 60 Hz display (the same as *hold*
+  there), 8.333 ms on ProMotion (the same as main there). Round 4.
+
+**What happens on main:** after every input egui draws one more frame
+(any input asks for an immediate repaint). Presented 8–10 ms after the
+input's frame, it replaced that frame before the window server had shown
+it: on the 60 Hz display the input's own frame never reached the screen
+for 28–37 of 45 inputs per run in round 1 and 17–23 in round 2, and the
+change showed a refresh or more later. With two drawables `nextDrawable` also waited for the window
+server, up to 20 ms (with three, at most 4 ms in these runs).
+
+Median input to screen per run, ms (p95: median over runs):
+
+| Display, input | main | 3 drawables | hold (shipped) |
+|---|---|---|---|
+| LG 4K, 60 Hz, keys 300 ms apart, round 2 (5 runs each) | 42.7, 41.6, 39.7, 42.8, 41.8 (p95 66.0) | 34.6, 39.5, 37.8, 38.2, 41.6 (p95 49.3) | 30.4, 40.0, 27.5, 41.5, 33.2 (p95 49.3) |
+| … input frame not shown, of 45 | 17–23 | 16–21 | 1–2 |
+| LG 4K, 60 Hz, keys 33 ms apart (5 each) | 7.8, 49.4, 49.4, 9.3, 46.4 (p95 49.4) | 65.5, 41.6, 65.7, 65.6, 41.7 (p95 65.7) | 65.6, 41.6, 45.5, 47.1, 49.9 (p95 55.1) |
+| LG 4K, 60 Hz, scrolling, input every frame (5 each) | 65.5, 12.8, 11.8, 65.6, 65.6 | 65.5, 65.7, 65.7, 65.5, 65.6 | 12.6, 65.7, 65.7, 65.6, 65.6 |
+| LG 4K, 60 Hz, typing, input every frame (5 each) | 13.5, 65.7, 65.7, 65.6, 65.6 | 65.5, 65.6, 65.7, 65.5, 65.6 | 65.6, 12.5, 12.1, 65.6, 65.5 |
+| Built-in ProMotion, keys 300 ms apart (3 each, round 3) | 3.8, 3.3, 3.4 (p95 6.2) | — | 3.4, 3.4, 3.5 (p95 5.5) |
+| Built-in ProMotion, keys 33 ms apart (3 each) | 3.6, 3.4, 3.7 (p95 17.2) | — | 3.1, 3.2, 3.1 (p95 13.2) |
+| Built-in ProMotion, typing every frame (3 each) | 13.7, 13.2, 13.1 (p95 30.9) | — | 14.9, 12.8, 13.2 (p95 32.0) |
+
+The ProMotion rows of round 3 used the fixed 17 ms hold; the shipped
+rule keeps main's 8.333 ms there (round 4 below).
+
+Round 1 (the day before, main against 3 drawables only, 5 runs each,
+keys 300 ms apart): LG 60.1, 62.8, 58.3, 60.2, 58.0 against 43.5, 43.1,
+42.5, 39.5, 25.6 ms; built-in 3.8, 3.7, 4.8, 3.6, 3.8 against 3.2, 3.1,
+3.1, 3.2, 3.1 ms. The LG's level moved between the days (main 60 → 42 ms
+median) with nothing changed in Text³; compare within a round only.
+
+Reading:
+- With input every frame the LG run is in one of two states for the
+  whole run, about 12–13 ms or about 65 ms (four refreshes), for every
+  variant; with three drawables it never reached the fast state (0 of 10
+  runs, main 3 of 10, hold 3 of 10). At keys 33 ms apart three drawables
+  were also slower (median 65.5 against 46.4 ms). Three drawables keep
+  more frames queued under continuous input.
+- Holding the frame after an input frame gets the spaced-key gain (and
+  more) without the third drawable's memory, and leaves continuous input
+  and the built-in display as they were or slightly better.
+- Scrolling workload frame-to-frame time p50 16.6–16.7 ms in every
+  variant (60 Hz).
+
+**Events closer together than a refresh** (round 4, scroll workload
+with one Down-key step every 8 or 12 ms, like trackpad scrolling or a
+drag; 5 runs each, alternating, load 3.3–4.7; input frames per second
+and the median of the per-run input-to-screen medians):
+
+| Display, events every | main | hold, display (shipped) |
+|---|---|---|
+| LG 60 Hz, 8 ms | 81.2 input frames/s; 14.1 ms (p95 39.1) | 59.5 input frames/s; 15.3 ms (p95 37.1) |
+| LG 60 Hz, 12 ms | 55.6 /s; 14.2 ms (p95 36.4) | 54.7 /s; 19.1 ms (p95 65.5) |
+| ProMotion, 8 ms | 94.6 /s; 10.5 ms (p95 30.6) | 93.0 /s; 7.8 ms (p95 32.4) |
+| ProMotion, 12 ms | 53.4 /s; 7.1 ms (p95 19.4) | 54.9 /s; 7.6 ms (p95 24.5) |
+
+Per-run medians on the LG are again in two states (about 11–15 or
+59–65 ms) for both: 8 ms main 63.4, 58.7, 14.1, 13.3, 13.4, hold 64.9,
+15.3, 12.0, 64.9, 10.9; 12 ms main 64.9, 65.3, 13.9, 14.2, 12.8, hold
+64.8, 19.1, 65.4, 13.3, 11.2. On ProMotion the shipped rule is main's
+8.333 ms, so the two rows differ only by noise. The cost on a 60 Hz
+display: with events every 8 ms the window draws about 60 input frames a
+second instead of 81 (the display shows 60); each frame then takes the
+events that arrived meanwhile. With events every 12 ms, about +5 ms is
+expected for events landing inside the hold (median 14.2 → 19.1 ms, p95
+36.4 → 65.5 ms); runs are bimodal.
+
+**Rejected: three drawables.** Besides the continuous-input result, the
+third drawable is made once a frame needs it (the first key or pointer
+move): footprint while pressing keys in a 960 × 680 pt window at 2×,
+148 → 157–158 MB (IOSurface 20 → 30 MB, 2 runs each), ≈ +10 MB; about
+56 MiB on a 5K-backed display at full screen, more on larger displays.
+
+**Cost of the hold** (60 Hz display): a key or event that arrives while
+the held frame waits is drawn after the wait and after the held frame's
+own work (about 1 ms here): up to about 17.7 ms after the previous input
+frame started, against about 9.3 ms on main. Keys 33 ms apart: median
+46.4 → 47.1 ms, p95 49.4 → 55.1 ms (round 2). Events 8 and 12 ms apart:
+the table above. Memory and drawables unchanged. Not on Windows (not
+measured there); ProMotion and unknown rates keep main's 8.333 ms.
+
+Checks against main 74de87d, real builds without tracing (the fixed
+16.7 ms hold build; these workloads put input in every frame, where
+neither hold applies):
+- `workloads.py --quick --runs 3`, two rounds (main, branch, branch,
+  main; load 4.4 in the first, 25–28 in the second): every median within
+  the rounds' spread, peak memory within 1 %. Page Down again, three
+  alternating rounds (load 9): shown 68.5 / 67.3 ms, `ui` p95 0.86 /
+  0.82 ms, frame-to-frame p50 4.3 / 4.2 ms, main / branch medians.
+  Workloads put input in every frame, where the hold does not apply.
+- Idle CPU, empty window, 30 s from 5 s after start: 0.00 s on both;
+  footprint 52 / 43 MB (varies run to run, 43–53 MB on 2026-12-03 on
+  both builds). Raw per-run data:
+`bench/results/2026-12-04-present-latency-macos.json`.
+
+Not measured: the editor comparison (`scripts/bench/editors.py`, system
+key events and screen read-back) needs the owner's go-ahead for GUI
+automation.
+
+## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
+Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
+OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
+so Text³'s default glow renderer starts there instead of falling back to
+wgpu. What that changes in the VM's numbers.
+
+Method: Windows 11 Pro 26H2 ARM64 VM (build 26300; 4 virtual cores,
+8 GB; UTM on an Apple M5, 24 GB, macOS 27.2.1; no GPU driver; Defender
+on). Release build of main `11264d8` for aarch64-pc-windows-gnullvm.
+`scripts/bench/workloads.py --quick --runs 3` as an interactive
+scheduled task, `TEXT3_RENDERER=wgpu` and `=glow` alternating, 3 rounds
+each (9 runs per renderer, medians). wgpu drew with "wgpu Dx12 Microsoft
+Basic Render Driver (Cpu)" (WARP); glow loaded `opengl32.dll`,
+`OpenGLOn12.dll`, `d3d12.dll` and `d3d10warp.dll`, i.e. OpenGL mapped
+onto Direct3D 12 on the same WARP software adapter. The Mac's 1-minute
+load average was 3–11 during the rounds (other builds on the host).
+Raw data: bench/results/2026-12-03-renderers-windows-vm.json.
+
+| Workload | wgpu (WARP) | glow (GLOn12 on WARP) |
+|---|---|---|
+| open-10mb shown | 53.6 ms | 44.5 ms |
+| open-100mb shown | 270 ms | 232 ms |
+| open-100mb peak memory | 187 MiB | 199 MiB |
+| log-200mb indexed / filter | 191 / 268 ms | 174 / 261 ms |
+| find-50mb find bar / find | 56 / 31 ms | 146 / 54 ms |
+| type-50mb `ui` p95 | 8.3 ms | 8.9 ms |
+| type-50mb frame p50 / p95 | 7.7 / 9.5 ms | 19.4 / 39.8 ms |
+| type-50mb peak memory | 170 MiB | 283 MiB |
+| scroll-50mb frame p50 / p95 | 6.5 / 8.4 ms | 19.5 / 39.0 ms |
+| pagedown-10mb frame p50 / p95 | 6.8 / 9.0 ms | 19.8 / 36.9 ms |
+| pagedown-10mb peak memory | 93 MiB | 106 MiB |
+
+Reading: Text³'s own work per frame (`ui` p95) is within 2 ms with both;
+painting through GLOn12 costs 11.7–13.0 ms more per frame at the
+median (p95 about four times wgpu's), and frames that wait on a search
+or the find bar show it. Peak memory is higher with glow, most of all while typing into
+50 MB (+113 MiB). This is the mapping layer on a software adapter, not
+OpenGL on a PC's graphics driver, so it says nothing about a PC with a
+GPU (#327). Before 2026-12-02 every Text³ result in this VM was wgpu on
+WARP; to compare with them, run with `TEXT3_RENDERER=wgpu` (workloads.py
+does on Windows unless the variable is set).
 
 ## Earlier informal observations
 Single runs, not baselines:

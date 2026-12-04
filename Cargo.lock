@@ -3779,6 +3779,7 @@ version = "0.2.4"
 dependencies = [
  "fluent-bundle",
  "fluent-syntax",
+ "miniz_oxide 0.9.1",
  "unic-langid",
 ]
 

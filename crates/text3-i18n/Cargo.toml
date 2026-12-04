@@ -11,6 +11,12 @@ publish.workspace = true
 [dependencies]
 fluent-bundle.workspace = true
 unic-langid.workspace = true
+# The locales are stored deflated (build.rs, #310). Already in the build
+# (png and flate2 for egui's PNG decoding), so no new crate.
+miniz_oxide.workspace = true
+
+[build-dependencies]
+miniz_oxide.workspace = true
 
 [lints]
 workspace = true
