@@ -23,10 +23,11 @@ use objc2::{
     AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly, define_class, msg_send, sel,
 };
 use objc2_app_kit::{
-    NSAttributedStringNSStringDrawing, NSBackingStoreType, NSButton, NSColor,
-    NSControlStateValueOn, NSFont, NSFontAttributeName, NSForegroundColorAttributeName,
-    NSLayoutAttribute, NSPrintInfo, NSPrintJobSavingURL, NSPrintOperation,
-    NSPrintPanelAccessorizing, NSPrintPanelAccessorySummaryItemDescriptionKey,
+    NSAffineTransformNSAppKitAdditions, NSAttributedStringNSStringDrawing, NSBackingStoreType,
+    NSButton, NSColor, NSControlStateValueOn, NSFont, NSFontAttributeName,
+    NSForegroundColorAttributeName, NSGraphicsContext, NSLayoutAttribute, NSPrintAllPages,
+    NSPrintCopies, NSPrintFirstPage, NSPrintInfo, NSPrintJobSavingURL, NSPrintLastPage,
+    NSPrintOperation, NSPrintPanelAccessorizing, NSPrintPanelAccessorySummaryItemDescriptionKey,
     NSPrintPanelAccessorySummaryItemNameKey, NSPrintPanelAccessorySummaryKey, NSPrintPanelOptions,
     NSPrintSaveJob, NSPrintSpoolJob, NSRectFill, NSStackView, NSUserInterfaceLayoutOrientation,
     NSView, NSViewController, NSWindow, NSWindowStyleMask,
@@ -34,9 +35,9 @@ use objc2_app_kit::{
 use objc2_core_foundation::{CFArray, CFData, CFRetained, CFString};
 use objc2_core_text::{CTFont, CTFontDescriptor, CTFontOrientation, CTFontUIFontType};
 use objc2_foundation::{
-    NSArray, NSAttributedString, NSAttributedStringKey, NSCalendar, NSCalendarUnit, NSCopying,
-    NSDate, NSDictionary, NSEdgeInsets, NSInteger, NSNumber, NSPoint, NSRange, NSRect, NSRunLoop,
-    NSSet, NSSize, NSString, NSURL,
+    NSAffineTransform, NSArray, NSAttributedString, NSAttributedStringKey, NSCalendar,
+    NSCalendarUnit, NSCopying, NSDate, NSDictionary, NSEdgeInsets, NSInteger, NSNumber, NSPoint,
+    NSRange, NSRect, NSRunLoop, NSSet, NSSize, NSString, NSURL,
 };
 
 use super::{
@@ -213,9 +214,20 @@ fn margins(info: &NSPrintInfo) -> (f64, f64, f64, f64) {
     )
 }
 
-/// The page's text area in the view's units (scaled by the print info's
-/// scaling factor), and the grid of columns and rows on it.
-fn grid(info: &NSPrintInfo, m: Metrics, header_footer: bool) -> (NSSize, usize, usize) {
+/// A page: its text area in paper units (points inside the margins), the
+/// print info's scale, and the grid of columns and rows that fits the
+/// area at that scale. AppKit does not scale a view that paginates
+/// itself, so the view lays out on `page / scale` and draws each page
+/// under a scale transform.
+#[derive(Clone, Copy, Debug)]
+struct Grid {
+    page: NSSize,
+    scale: f64,
+    cols: usize,
+    rows: usize,
+}
+
+fn grid(info: &NSPrintInfo, m: Metrics, header_footer: bool) -> Grid {
     let paper = info.paperSize();
     let scale = info.scalingFactor();
     let scale = if scale.is_finite() && scale > 0.01 {
@@ -223,12 +235,19 @@ fn grid(info: &NSPrintInfo, m: Metrics, header_footer: bool) -> (NSSize, usize, 
     } else {
         1.0
     };
-    let w = ((paper.width - info.leftMargin() - info.rightMargin()) / scale).max(72.0);
-    let h = ((paper.height - info.topMargin() - info.bottomMargin()) / scale).max(72.0);
-    let cols = (w / m.advance).floor().max(1.0) as usize;
+    let w = (paper.width - info.leftMargin() - info.rightMargin()).max(72.0);
+    let h = (paper.height - info.topMargin() - info.bottomMargin()).max(72.0);
+    let cols = (w / scale / m.advance).floor().max(1.0) as usize;
     let decor = if header_footer { DECOR_ROWS } else { 0 };
-    let rows = ((h / m.line).floor() as usize).saturating_sub(decor).max(1);
-    (NSSize::new(w, h), cols, rows)
+    let rows = ((h / scale / m.line).floor() as usize)
+        .saturating_sub(decor)
+        .max(1);
+    Grid {
+        page: NSSize::new(w, h),
+        scale,
+        cols,
+        rows,
+    }
 }
 
 pub(super) fn lay_out_for_default_paper(
@@ -241,7 +260,8 @@ pub(super) fn lay_out_for_default_paper(
     let info: Retained<NSPrintInfo> = NSPrintInfo::sharedPrintInfo().copy();
     apply_margins(&info);
     info.setScalingFactor(1.0);
-    let (_, cols, rows) = grid(&info, m, options.header_footer);
+    let g = grid(&info, m, options.header_footer);
+    let (cols, rows) = (g.cols, g.rows);
     let key = (cols, rows, options.line_numbers, false);
     let pages = source.layout(cols, rows, options, false).max(1);
     Prelaid { key, pages }
@@ -262,7 +282,9 @@ struct State {
     font: Desc,
     size: f64,
     m: Metrics,
+    /// The page's text area in paper units, and the scale it is drawn at.
     page: NSSize,
+    scale: f64,
     pages: usize,
     laid_out: Option<LayoutKey>,
 }
@@ -359,14 +381,15 @@ impl PrintView {
         let options = *lock(&self.ivars().options);
         let (size, pages) = {
             let mut s = lock(&self.ivars().state);
-            let (size, cols, rows) = grid(&info, s.m, options.header_footer);
-            let key = (cols, rows, options.line_numbers, info.isSelectionOnly());
+            let g = grid(&info, s.m, options.header_footer);
+            let key = (g.cols, g.rows, options.line_numbers, info.isSelectionOnly());
             if s.laid_out != Some(key) {
-                s.pages = s.source.layout(cols, rows, options, key.3).max(1);
+                s.pages = s.source.layout(g.cols, g.rows, options, key.3).max(1);
                 s.laid_out = Some(key);
             }
-            s.page = size;
-            (size, s.pages)
+            s.page = g.page;
+            s.scale = g.scale;
+            (g.page, s.pages)
         };
         self.setFrameSize(NSSize::new(size.width, size.height * pages as f64));
         pages
@@ -383,36 +406,35 @@ impl PrintView {
         // White paper whatever the editor's theme is.
         NSColor::whiteColor().setFill();
         NSRectFill(NSRect::new(NSPoint::new(0.0, top), s.page));
+        // The page's own coordinates: origin at its top-left corner, in
+        // the units the layout used (paper points divided by the scale).
+        NSGraphicsContext::saveGraphicsState_class();
+        let t = NSAffineTransform::transform();
+        t.translateXBy_yBy(0.0, top);
+        t.scaleBy(s.scale);
+        t.concat();
+        let (w, h) = (s.page.width / s.scale, s.page.height / s.scale);
         let ct = ct_font(&s.font, s.size);
         let font = ns_font(&ct);
         let m = s.m;
         let mut first_row = 0;
         if options.header_footer {
             let d = s.source.decor(page, s.pages);
-            draw(font, &d.left, DECOR_RGB, NSPoint::new(0.0, top + m.pad));
+            draw(font, &d.left, DECOR_RGB, NSPoint::new(0.0, m.pad));
             let rw = attributed(&d.right, font, DECOR_RGB).size().width;
-            draw(
-                font,
-                &d.right,
-                DECOR_RGB,
-                NSPoint::new(s.page.width - rw, top + m.pad),
-            );
+            draw(font, &d.right, DECOR_RGB, NSPoint::new(w - rw, m.pad));
             let fw = attributed(&d.footer, font, DECOR_RGB).size().width;
-            let y = top + s.page.height - m.line + m.pad;
-            draw(
-                font,
-                &d.footer,
-                DECOR_RGB,
-                NSPoint::new((s.page.width - fw) / 2.0, y),
-            );
+            let y = h - m.line + m.pad;
+            draw(font, &d.footer, DECOR_RGB, NSPoint::new((w - fw) / 2.0, y));
             first_row = DECOR_ROWS / 2;
         }
         for (i, row) in s.source.rows(page, options).iter().enumerate() {
-            let y = top + (i + first_row) as f64 * m.line + m.pad;
+            let y = (i + first_row) as f64 * m.line + m.pad;
             for Run { col, text, rgb } in row {
                 draw(font, text, *rgb, NSPoint::new(*col as f64 * m.advance, y));
             }
         }
+        NSGraphicsContext::restoreGraphicsState_class();
     }
 }
 
@@ -645,7 +667,14 @@ define_class!(
                 #[allow(unsafe_code)]
                 unsafe {
                     info.setJobDisposition(NSPrintSpoolJob);
-                    info.dictionary().removeObjectForKey(NSPrintJobSavingURL);
+                    let d = info.dictionary();
+                    d.removeObjectForKey(NSPrintJobSavingURL);
+                    // All pages, one copy: the range and copies belong to
+                    // this job too.
+                    d.removeObjectForKey(NSPrintFirstPage);
+                    d.removeObjectForKey(NSPrintLastPage);
+                    d.insert(NSPrintAllPages, NSNumber::new_bool(true).as_ref() as &AnyObject);
+                    d.insert(NSPrintCopies, NSNumber::new_isize(1).as_ref() as &AnyObject);
                 }
                 info.setSelectionOnly(false);
                 NSPrintInfo::setSharedPrintInfo(info);
@@ -677,6 +706,7 @@ pub(super) fn print(
         size: job.font.size,
         m,
         page: NSSize::new(1.0, 1.0),
+        scale: 1.0,
         pages: job.prelaid.map_or(1, |p| p.pages),
         laid_out: job.prelaid.map(|p| p.key),
     }));
@@ -831,4 +861,58 @@ pub(super) fn local_date() -> Option<String> {
     let units = NSCalendarUnit::Year | NSCalendarUnit::Month | NSCalendarUnit::Day;
     let c = cal.components_fromDate(units, &NSDate::now());
     Some(format!("{:04}-{:02}-{:02}", c.year(), c.month(), c.day()))
+}
+
+/// PDFKit's view of a PDF's text (tests of the print path).
+pub(super) fn pdf_text_box(path: &std::path::Path) -> Option<super::PdfTextBox> {
+    let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
+        "/System/Library/Frameworks/PDFKit.framework",
+    ))?;
+    // SAFETY: loads a system framework's code into the process.
+    #[allow(unsafe_code)]
+    if !unsafe { kit.load() } {
+        return None;
+    }
+    let cls = AnyClass::get(c"PDFDocument")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: PDFDocument's documented initialiser and PDFPage's accessors,
+    // called with the argument and return types they declare; the objects
+    // stay retained while used.
+    #[allow(unsafe_code)]
+    unsafe {
+        let doc: Option<Retained<AnyObject>> = msg_send![msg_send![cls, alloc], initWithURL: &*url];
+        let doc = doc?;
+        let pages: usize = msg_send![&*doc, pageCount];
+        let (mut width, mut right, mut inside) = (0.0f64, 0.0f64, true);
+        let mut heights = Vec::new();
+        for i in 0..pages {
+            let page: Option<Retained<AnyObject>> = msg_send![&*doc, pageAtIndex: i];
+            let page = page?;
+            // kPDFDisplayBoxMediaBox = 0.
+            let media: NSRect = msg_send![&*page, boundsForBox: 0isize];
+            width = media.size.width;
+            let n: usize = msg_send![&*page, numberOfCharacters];
+            for k in 0..n {
+                let r: NSRect = msg_send![&*page, characterBoundsAtIndex: k as isize];
+                if r.size.width <= 0.0 || r.size.height <= 0.0 {
+                    continue;
+                }
+                let (x0, y0) = (r.origin.x - media.origin.x, r.origin.y - media.origin.y);
+                let (x1, y1) = (x0 + r.size.width, y0 + r.size.height);
+                inside &= x0 >= -0.5
+                    && y0 >= -0.5
+                    && x1 <= media.size.width + 0.5
+                    && y1 <= media.size.height + 0.5;
+                right = right.max(x1);
+                heights.push(r.size.height);
+            }
+        }
+        heights.sort_by(f64::total_cmp);
+        Some(super::PdfTextBox {
+            width,
+            right,
+            glyph_height: heights.get(heights.len() / 2).copied().unwrap_or(0.0),
+            inside,
+        })
+    }
 }

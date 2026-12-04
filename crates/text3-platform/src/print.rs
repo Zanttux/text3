@@ -219,6 +219,34 @@ pub fn wait(timeout: std::time::Duration) -> bool {
     }
 }
 
+/// Where text lies in a PDF file, read back with the system's PDF reader
+/// (tests of the print path, #540).
+#[doc(hidden)]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PdfTextBox {
+    /// Page width in points.
+    pub width: f64,
+    /// The furthest right any character reaches, on any page.
+    pub right: f64,
+    /// Median height of a character's box.
+    pub glyph_height: f64,
+    /// Every character lies within its page.
+    pub inside: bool,
+}
+
+/// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
+/// PDF reader (other platforms) or the file is not a PDF.
+#[doc(hidden)]
+pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_text_box(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
 /// Today's date in the local time zone as ISO 8601 (2026-12-04), for the
 /// page header. `None` where the platform's calendar is not reached.
 pub fn local_date() -> Option<String> {

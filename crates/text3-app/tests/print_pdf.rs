@@ -76,7 +76,7 @@ fn main() {
         assert!(outcome.printed);
         assert_eq!(outcome.options, options);
         assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
-        pages
+        (pages, path)
     };
     let all = PrintOptions::default();
     let bare = PrintOptions {
@@ -87,21 +87,48 @@ fn main() {
     // Menlo 10 pt, 0.5 in margins (AppKit sets the paper's own margins when
     // the paper is set; Text³ keeps at least 0.5 in): A4 86 columns (82 of
     // text next to the line numbers) × 60 rows, Letter 89 × 56 (#540).
-    let a4 = print(false, 1.0, false, all);
-    let letter = print(true, 1.0, false, all);
-    let without = print(false, 1.0, false, bare);
+    let (a4, a4_pdf) = print(false, 1.0, false, all);
+    let (letter, _) = print(true, 1.0, false, all);
+    let (without, _) = print(false, 1.0, false, bare);
     assert_eq!((a4, letter, without), (10, 10, 9));
-    // Scale: the page holds twice (or half) the text in each direction.
-    let half = print(false, 0.5, false, all);
-    let double = print(false, 2.0, false, all);
+    // Scale: at 50 % a page holds twice the text in each direction, at
+    // 200 % half; the glyphs are half or twice as tall, and the text stays
+    // inside every page and reaches across it (#540: AppKit does not scale
+    // a view that paginates itself).
+    let (half, half_pdf) = print(false, 0.5, false, all);
+    let (double, double_pdf) = print(false, 2.0, false, all);
     assert!(
         half < a4 && double > a4,
         "50 %: {half}, 100 %: {a4}, 200 %: {double}"
     );
+    let text_box =
+        |p: &std::path::Path| text3_platform::print::pdf_text_box(p).expect("PDFKit reads the PDF");
+    let normal = text_box(&a4_pdf);
+    for (name, pdf, ratio) in [
+        ("100 %", &a4_pdf, 1.0),
+        ("50 %", &half_pdf, 0.5),
+        ("200 %", &double_pdf, 2.0),
+    ] {
+        let b = text_box(pdf);
+        assert!(b.inside, "{name}: text outside the page: {b:?}");
+        assert!(
+            b.right > 0.8 * b.width,
+            "{name}: text does not reach across the page: {b:?}"
+        );
+        let r = b.glyph_height / normal.glyph_height;
+        assert!(
+            (r - ratio).abs() < 0.15 * ratio,
+            "{name}: glyphs {r:.2}× as tall: {b:?}"
+        );
+        println!(
+            "print_pdf: {name}: text to x {:.0} of {:.0}, glyphs {:.1} pt",
+            b.right, b.width, b.glyph_height
+        );
+    }
     // The dialog's path, twice: the job runs on the operation's thread,
     // the end comes back to the main thread and frees the guard (#540).
-    let first = print(false, 1.0, true, all);
-    let second = print(false, 1.0, true, all);
+    let (first, _) = print(false, 1.0, true, all);
+    let (second, _) = print(false, 1.0, true, all);
     assert_eq!((first, second), (a4, a4));
     println!(
         "print_pdf: A4 {a4}, Letter {letter}, without decor {without}, 50 % {half}, 200 % {double}, sheet {first} and {second} pages: ok"
