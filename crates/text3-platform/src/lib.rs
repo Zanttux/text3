@@ -27,6 +27,11 @@
 //! - Windows: [`place_window`] puts the window back at its saved place
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
+//! - Windows: [`use_program_icons`] gives the window the program's own
+//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   tells whether the executable has them.
+//! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
+//!   for the workload bench only (#524).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -35,10 +40,31 @@ use std::sync::Mutex;
 mod drawables;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
+pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, repaint_caption};
+#[cfg(any(test, all(windows, target_pointer_width = "64")))]
+mod window_icon;
+#[cfg(all(windows, target_pointer_width = "64"))]
+pub use window_icon::{program_icon_embedded, use_program_icons};
+
+/// The program icon is loaded only on 64-bit Windows (#529): the code
+/// needs the title bar's window procedure, which is 64-bit only. 32-bit
+/// Windows builds (not shipped; their executables embed the icon too) and
+/// other platforms keep the window library's icon.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn program_icon_embedded() -> bool {
+    false
+}
+
+/// See [`program_icon_embedded`]: nothing to do here.
+#[cfg(not(all(windows, target_pointer_width = "64")))]
+pub fn use_program_icons(_hwnd: isize) -> bool {
+    false
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
