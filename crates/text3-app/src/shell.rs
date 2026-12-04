@@ -735,8 +735,19 @@ impl Shell {
     /// it (empty: none). In the store build the chosen folder's access is
     /// kept for later starts (#229).
     fn choose_folder(&mut self, at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
-        self.before_native_dialog();
-        let dir = (self.folder_access.choose)(at, message)?;
+        let dir = match self.folder_access.choose {
+            Some(choose) => self.native_dialog(|_| choose(at, message)),
+            None => self.native_dialog(|mut d| {
+                if let Some(at) = at.filter(|_| !message.is_empty()) {
+                    d = d.set_directory(at);
+                }
+                if !message.is_empty() {
+                    // The panel's message on macOS (NSOpenPanel setMessage).
+                    d = d.set_title(message);
+                }
+                d.pick_folder()
+            }),
+        }?;
         if let Some(cfg) = &self.settings_dir {
             text3_app::bookmarks::remember(cfg, &dir);
         }
@@ -1210,12 +1221,20 @@ impl Shell {
     }
 
     fn save_as(&mut self) -> bool {
-        self.before_native_dialog();
-        let mut dialog = rfd::FileDialog::new().set_file_name(self.display_name());
-        if let Some(dir) = self.editor().file().and_then(|f| f.path.parent()) {
-            dialog = dialog.set_directory(dir);
-        }
-        match dialog.save_file() {
+        let name = self.display_name();
+        let dir = self
+            .editor()
+            .file()
+            .and_then(|f| f.path.parent().map(Path::to_path_buf));
+        let chosen = self.native_dialog(|d| {
+            let d = d.set_file_name(name);
+            match dir {
+                Some(dir) => d.set_directory(dir),
+                None => d,
+            }
+            .save_file()
+        });
+        match chosen {
             Some(path) => self.save_as_path(&path),
             None => false,
         }
@@ -1511,15 +1530,25 @@ impl Shell {
         }
     }
 
-    /// Call just before a blocking native dialog (Open, Save As, a file
-    /// or folder picker): its modal loop draws no frames, so checkpoints
+    /// Show a native file dialog: `show` gets a new one and runs it. The
+    /// only place a file dialog is made (a test checks), so every one is
+    /// preceded by [`Self::before_native_dialog`].
+    fn native_dialog<T>(&mut self, show: impl FnOnce(rfd::FileDialog) -> T) -> T {
+        self.before_native_dialog();
+        show(rfd::FileDialog::new())
+    }
+
+    /// Call just before a blocking native dialog (a file or folder panel,
+    /// the print dialog): its modal loop draws no frames, so checkpoints
     /// stop for as long as it is open (#606). Unsaved changes not yet
     /// written are queued now, without waiting, and the session is
     /// recorded, so a crash, sign-out or restart meanwhile loses nothing.
-    /// Within a quit attempt the session recorded at its start stays.
-    fn before_native_dialog(&mut self) {
+    /// The session is left alone within a quit attempt (the one recorded
+    /// at its start stays) and while other instances run (the session
+    /// file is shared; each records it when it quits).
+    pub(super) fn before_native_dialog(&mut self) {
         self.ws.checkpoint_now();
-        if !self.quit_recorded {
+        if !self.quit_recorded && self.ws.other_instances() == 0 {
             self.save_session();
         }
     }
@@ -1673,8 +1702,7 @@ impl Shell {
     }
 
     fn open_dialog(&mut self) {
-        self.before_native_dialog();
-        let Some(paths) = rfd::FileDialog::new().pick_files() else {
+        let Some(paths) = self.native_dialog(|d| d.pick_files()) else {
             return;
         };
         for p in paths {
@@ -2844,19 +2872,15 @@ impl Shell {
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
         }
-        if import_npp {
-            self.before_native_dialog();
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("XML", &["xml"])
-                .pick_file()
-            {
-                self.shortcut_import = Some(import_npp_shortcuts(
-                    &path,
-                    &mut self.settings.keymap,
-                    &self.l10n,
-                ));
-                self.shortcut_moved.clear();
-            }
+        if import_npp
+            && let Some(path) = self.native_dialog(|d| d.add_filter("XML", &["xml"]).pick_file())
+        {
+            self.shortcut_import = Some(import_npp_shortcuts(
+                &path,
+                &mut self.settings.keymap,
+                &self.l10n,
+            ));
+            self.shortcut_moved.clear();
             ctx.request_repaint();
         }
         if scan_fonts {
@@ -7108,8 +7132,7 @@ impl Shell {
                 return;
             }
             MenuAction::OpenLog => {
-                self.before_native_dialog();
-                if let Some(p) = rfd::FileDialog::new().pick_file() {
+                if let Some(p) = self.native_dialog(|d| d.pick_file()) {
                     self.open_log(&p, ctx);
                 }
                 return;
@@ -7490,8 +7513,7 @@ impl Shell {
                 return;
             }
             MenuAction::CompareFile => {
-                self.before_native_dialog();
-                let Some(path) = rfd::FileDialog::new().pick_file() else {
+                let Some(path) = self.native_dialog(|d| d.pick_file()) else {
                     return;
                 };
                 let name = path
@@ -9342,29 +9364,21 @@ fn json_reason_id(message: &str) -> String {
 struct FolderAccess {
     /// The store build may not read this folder yet.
     denied: fn(&Path) -> bool,
-    /// The open panel for a folder: start folder, message.
-    choose: fn(Option<&Path>, &str) -> Option<std::path::PathBuf>,
+    /// A stand-in for the open panel for a folder (start folder,
+    /// message); `None`: the system's panel.
+    choose: Option<ChooseFolder>,
 }
+
+/// A folder panel: start folder, message; the folder chosen.
+type ChooseFolder = fn(Option<&Path>, &str) -> Option<std::path::PathBuf>;
 
 impl Default for FolderAccess {
     fn default() -> Self {
         Self {
             denied: text3_app::bookmarks::needs_grant,
-            choose: pick_folder,
+            choose: None,
         }
     }
-}
-
-fn pick_folder(at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
-    let mut d = rfd::FileDialog::new();
-    if let Some(at) = at.filter(|_| !message.is_empty()) {
-        d = d.set_directory(at);
-    }
-    if !message.is_empty() {
-        // The panel's message on macOS (NSOpenPanel setMessage).
-        d = d.set_title(message);
-    }
-    d.pick_folder()
 }
 
 /// A folder's own name, as messages show it.
@@ -16343,7 +16357,7 @@ mod native_dialog_tests {
         );
         shell.folder_access = FolderAccess {
             denied: |_| false,
-            choose: panel,
+            choose: Some(panel),
         };
         SESSION.with(|s| *s.borrow_mut() = Some(session_file.clone()));
 
@@ -16370,5 +16384,26 @@ mod native_dialog_tests {
         shell.choose_folder(None, "");
         assert_eq!(SEEN.with(|s| s.borrow_mut().take()), None);
         assert!(!session_file.exists());
+    }
+
+    /// Every native file dialog is made in `Shell::native_dialog`, so none
+    /// opens without the checkpoint first (#606).
+    #[test]
+    fn file_dialogs_are_made_only_in_native_dialog() {
+        let src = include_str!("shell.rs");
+        let start = src.find("    fn native_dialog<T>(").expect("the helper");
+        let end = start + src[start..].find("\n    }\n").expect("its end");
+        let needle = ["rfd", "::"].concat();
+        let outside: Vec<usize> = src
+            .match_indices(&needle)
+            .map(|(i, _)| i)
+            .filter(|i| !(start..end).contains(i))
+            .map(|i| src[..i].lines().count())
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "file dialog made outside native_dialog: lines {outside:?}"
+        );
+        assert_eq!(src[start..end].matches(&needle).count(), 2);
     }
 }
