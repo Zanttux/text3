@@ -170,6 +170,10 @@ tools-indent-width-8 = Tab Width: 8
 tools-indent-to-spaces = Convert Indentation to Spaces
 tools-indent-to-tabs = Convert Indentation to Tabs
 tools-indent-settings = Indentation Settings…
+# “Syntax language” is the programming or markup language used for highlighting
+# and comments in one tab (Python, Markdown, Plain Text). It is not the
+# interface language (Settings › Language) and not the spelling language.
+tools-choose-language = Choose Syntax Language…
 tools-json-valid = JSON is valid
 tools-done = Done. Undo reverts it.
 tools-no-change = Nothing to change
@@ -652,7 +656,7 @@ settings-font-count = { $count ->
 settings-font-loading = Looking for installed fonts…
 settings-font-missing = The font { $font } was not found; using the built-in font.
 language-auto = Detect automatically
-language-choose = Choose the language of this tab
+language-choose = Choose the syntax language of this tab
 tools-xml-format = Format XML
 tools-save-macro = Save Macro…
 tools-play-saved-macro = Play Saved Macro…
@@ -792,3 +796,18 @@ language-error-read = { $file } could not be read: { $reason }
 language-error-encoding = { $file } is not UTF-8 text
 language-error-too-many = { $file } was not read: only the first { $max } language files are read
 language-error-skipped = { $error }. This file was not loaded; other languages still work. Fix it and save again.
+
+language-pick-hint = Type to filter syntax languages
+
+# Errors in the user’s .theme files, shown under Open Themes Folder in
+# Settings › Appearance. { $key } is a word copied from the file (for example
+# accent) and #RRGGBB is the color format: keep both exactly as they are.
+theme-error-line = { $file }, line { $line }: { $reason }
+theme-error-format = expected key = value
+theme-error-key = unknown key “{ $key }”
+theme-error-color = “{ $key }” is not a #RRGGBB color
+theme-error-name = { $file }: the name is missing
+theme-error-size = { $file } is larger than { $max } KB
+theme-error-encoding = { $file } is not UTF-8 text
+theme-error-read = { $file } could not be read: { $reason }
+theme-error-too-many = { $file } was not read: only the first { $max } theme files are read

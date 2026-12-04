@@ -38,9 +38,23 @@ pub(super) struct UserLanguages {
     report: Option<String>,
     /// The language menu was open last frame.
     pub menu_open: bool,
+    /// Counts the reads used, so a list built from the languages can tell
+    /// that it is out of date.
+    pub generation: u64,
+    /// The menu opened and its current language is not yet scrolled into
+    /// view (#481).
+    pub reveal: bool,
     /// Reads used (tests: nothing is read again when nothing changed).
     #[cfg(test)]
     applied: usize,
+}
+
+impl UserLanguages {
+    /// A read of the folder is running (tests).
+    #[cfg(test)]
+    pub(super) fn is_loading(&self) -> bool {
+        self.loading.is_some()
+    }
 }
 
 impl Shell {
@@ -145,6 +159,7 @@ impl Shell {
         self.user_langs.files = loaded.files;
         self.user_langs.errors = loaded.errors;
         self.user_langs.stamp = loaded.stamp;
+        self.user_langs.generation += 1;
         #[cfg(test)]
         {
             self.user_langs.applied += 1;
@@ -154,6 +169,8 @@ impl Shell {
         // arrive, a hidden tab is asked when it is next shown, and an
         // unchanged language and text come back from the worker at once.
         self.requested.clear();
+        // Word completion's keywords follow the new rules (#494).
+        self.words_languages_changed();
         self.ctx.request_repaint();
     }
 
