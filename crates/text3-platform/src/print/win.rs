@@ -1408,8 +1408,18 @@ fn to_pdf(
     if !has_pdf_printer() {
         return Err(PrintError::NoPdfPrinter);
     }
-    // A folder that cannot be written fails here, with its reason.
-    std::fs::File::create(&path).map_err(|e| PrintError::Io(e.kind()))?;
+    // A folder that cannot be written fails here, with its reason. An
+    // existing (hidden, #613) partial file is emptied in place: Windows
+    // refuses to re-create a hidden file.
+    let opened = if path.exists() {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&path)
+    } else {
+        std::fs::File::create(&path)
+    };
+    opened.map_err(|e| PrintError::Io(e.kind()))?;
     let text = text_of(&mut job)?;
     let doc = Arc::new(Doc::new(job, text, 96.0, done));
     *lock(&doc.selection) = selection_only;
@@ -1683,6 +1693,20 @@ pub(super) fn replace_file(
     let wide =
         |p: &std::path::Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
     let (from, to) = (wide(partial), wide(target));
+    // The new file on disk before it replaces anything, and no longer
+    // hidden (partial files are hidden while they are written, #613).
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(partial)?
+        .sync_all()?;
+    {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+        // SAFETY: a NUL-terminated path.
+        #[allow(unsafe_code)]
+        unsafe {
+            SetFileAttributesW(from.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+        }
+    }
     let move_in = || {
         // SAFETY: two NUL-terminated paths.
         #[allow(unsafe_code)]
@@ -1836,7 +1860,7 @@ fn has_pdf_printer() -> bool {
 fn file_stream(path: &std::path::Path) -> windows::core::Result<IStream> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL;
-    use windows_sys::Win32::System::Com::{STGM_CREATE, STGM_SHARE_DENY_WRITE, STGM_WRITE};
+    use windows_sys::Win32::System::Com::{STGM_SHARE_DENY_WRITE, STGM_WRITE};
     use windows_sys::Win32::UI::Shell::SHCreateStreamOnFileEx;
     let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let mut raw = std::ptr::null_mut();
@@ -1846,9 +1870,11 @@ fn file_stream(path: &std::path::Path) -> windows::core::Result<IStream> {
     unsafe {
         windows::core::HRESULT(SHCreateStreamOnFileEx(
             wide.as_ptr(),
-            STGM_CREATE | STGM_WRITE | STGM_SHARE_DENY_WRITE,
+            // Opened, not re-created (a hidden partial file cannot be,
+            // #613): `to_pdf` has made or emptied it.
+            STGM_WRITE | STGM_SHARE_DENY_WRITE,
             FILE_ATTRIBUTE_NORMAL,
-            1,
+            0,
             std::ptr::null_mut(),
             &mut raw,
         ))
