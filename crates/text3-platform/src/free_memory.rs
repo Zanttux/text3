@@ -29,24 +29,26 @@ pub fn release_free_memory() {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux", target_env = "gnu"))]
 mod tests {
-    /// Resident memory in KiB (Linux: /proc/self/statm).
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    /// Resident memory in KiB (/proc/self/statm).
     fn rss_kib() -> u64 {
         let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
         let pages: u64 = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
         pages * 4
     }
 
+    /// Allocates 200 MB, so not in the default run (CI's runners share
+    /// memory between jobs): `cargo test -p text3-platform -- --ignored
+    /// releasing_after_a_large_free` on Linux.
     #[test]
+    #[ignore = "allocates 200 MB; run with --ignored on Linux"]
     fn releasing_after_a_large_free() {
         // About 200 MB in syntax-tree-sized blocks, then a few kept ones
         // spread through the heap (which `free` alone would not return).
         let mut v: Vec<Option<Box<[u8; 96]>>> = (0..2_000_000)
             .map(|i| Some(Box::new([(i % 251) as u8; 96])))
             .collect();
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
         let full = rss_kib();
         for (i, b) in v.iter_mut().enumerate() {
             if i % 10_000 != 0 {
@@ -54,11 +56,8 @@ mod tests {
             }
         }
         super::release_free_memory();
-        #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        {
-            let after = rss_kib();
-            assert!(after + 100 * 1024 < full, "RSS {full} KiB → {after} KiB");
-        }
+        let after = rss_kib();
+        assert!(after + 100 * 1024 < full, "RSS {full} KiB → {after} KiB");
         assert_eq!(v.iter().flatten().count(), 200);
     }
 }

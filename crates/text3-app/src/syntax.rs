@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use text3_core::Revision;
 use text3_language::{HighlightError, Highlighter, Language, Span, Style, Syntax};
@@ -72,11 +72,17 @@ fn settle_delay(len: usize) -> Duration {
     scaled.clamp(SETTLE_AFTER, Duration::from_secs(10))
 }
 
-/// Once this much text's analyses were freed (replaced, dropped,
-/// settled), the worker asks the allocator to give the memory back when
-/// it is next idle (`text3_platform::release_free_memory`, glibc: RSS
-/// otherwise stays at its peak, #577).
+/// Once this much text's analyses were freed (a tab closed, an analysis
+/// evicted, trees dropped for settling, a failed analysis; not one
+/// replaced by its update, which shares most of its trees), the worker
+/// asks the allocator to give the memory back when it is next idle
+/// (`text3_platform::release_free_memory`, glibc: RSS otherwise stays at
+/// its peak, #577).
 const RELEASE_FROM: usize = 1 << 20;
+
+/// At most one such release in this long: `malloc_trim` walks the whole
+/// heap (#577 review).
+const RELEASE_EVERY: Duration = Duration::from_secs(30);
 
 /// A highlight in chars. 12 bytes: a 2 MiB Markdown file has about
 /// 300 000 of them, kept per tab (#570). Highlighted text is at most
@@ -353,6 +359,8 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
     let mut clock = 0u64;
     // Text of the analyses freed since memory was last given back.
     let mut freed = 0usize;
+    // When memory was last given back.
+    let mut released: Option<Instant> = None;
     // Bytes of analyses the message freed.
     let take = |msg: Msg,
                 pending: &mut HashMap<TabId, Request>,
@@ -393,11 +401,20 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                 .filter(|(_, k)| !k.settled)
                 .max_by_key(|(_, k)| k.used)
                 .map(|(&tab, k)| (tab, k.syntax.text().len()));
-            let wait = match unsettled {
-                Some((_, len)) => Some(settle_delay(len)),
-                None if freed >= RELEASE_FROM => Some(SETTLE_AFTER),
-                None => None,
+            let settle_in = unsettled.map(|(_, len)| settle_delay(len));
+            // Giving memory back waits for a pause too, and for
+            // `RELEASE_EVERY` after the last time.
+            let release_in = (freed >= RELEASE_FROM).then(|| {
+                released.map_or(SETTLE_AFTER, |t| {
+                    RELEASE_EVERY.saturating_sub(t.elapsed()).max(SETTLE_AFTER)
+                })
+            });
+            let wait = match (settle_in, release_in) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
             };
+            // The timeout counts from the latest message: every request,
+            // and every keystroke with it, starts the pause over.
             let got = match wait {
                 Some(d) => jobs.recv_timeout(d),
                 None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
@@ -405,7 +422,7 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             match got {
                 Ok(m) => freed += take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
-                    if let Some((tab, _)) = unsettled {
+                    if let Some((tab, _)) = unsettled.filter(|_| settle_in == wait) {
                         cancel.store(0, Ordering::Release);
                         let Some((sent, f)) = settle(
                             &mut highlighter,
@@ -424,8 +441,10 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                         freed += f;
                         freed += evict_marking(&mut kept, budget, &shown, &mut evicted);
                     }
-                    if freed >= RELEASE_FROM && pending.is_empty() {
+                    let due = released.is_none_or(|t| t.elapsed() >= RELEASE_EVERY);
+                    if freed >= RELEASE_FROM && due {
                         text3_platform::release_free_memory();
+                        released = Some(Instant::now());
                         freed = 0;
                     }
                 }
@@ -484,7 +503,9 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                 clock += 1;
                 // Settled unless a fresh analysis could differ (#577).
                 let settled = !syntax.may_differ_from_fresh();
-                let old = kept.insert(
+                // The replaced analysis shares most of its trees with this
+                // one: not counted as freed.
+                kept.insert(
                     req.tab,
                     Kept {
                         revision: req.revision,
@@ -495,7 +516,6 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                         used: clock,
                     },
                 );
-                freed += old.map_or(0, |k| k.syntax.text().len());
                 evicted.remove(&req.tab);
                 freed += evict_marking(&mut kept, budget, &shown, &mut evicted);
             }

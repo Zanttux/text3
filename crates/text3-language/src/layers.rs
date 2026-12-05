@@ -286,6 +286,10 @@ pub(crate) struct Layer {
     /// Whether the tree has a syntax error, as of its last parse (kept
     /// when the tree is dropped).
     error: bool,
+    /// Whether the tree was updated from an older one (an incremental
+    /// parse) since the layer was last parsed from scratch; such a tree
+    /// can differ from a fresh parse (#594).
+    incremental: bool,
 }
 
 #[derive(Clone)]
@@ -699,6 +703,7 @@ impl Ctx<'_> {
             grammar,
             ranges,
             error: tree.root_node().has_error(),
+            incremental: false,
             tree: Some(tree),
             anchor,
             injections: Vec::new(),
@@ -825,6 +830,7 @@ impl Ctx<'_> {
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
         layer.error = tree.root_node().has_error();
+        layer.incremental = old.is_some();
         layer.tree = Some(tree);
         layer.ranges = ranges;
         let region = region.unwrap_or(edited.start..edited.start);
@@ -1213,16 +1219,28 @@ pub(crate) fn highlight(
     Ok(merge(&streams, region))
 }
 
+/// Grammars whose incremental results the stress test has found with
+/// other colours or folds than a fresh analysis (PowerShell, R, Diff and
+/// Tsx, causes not yet known; JavaScript's comment quirk can move the end
+/// of a fold, #594): their results are always settled (#577 review).
+pub(crate) fn untrusted(grammar: Grammar) -> bool {
+    matches!(
+        grammar,
+        Grammar::Lang(Lang::PowerShell | Lang::R | Lang::Diff | Lang::Tsx | Lang::JavaScript)
+    )
+}
+
 /// Whether an incremental update of `layer` (and what is injected into
 /// it) can have other colours or folds than a fresh analysis: a layer has
 /// a syntax error (Tree-sitter's changed ranges can miss changes inside
-/// error nodes), or a Markdown inline layer kept its tree, which
-/// Tree-sitter can update with emphasis a fresh parse does not find
-/// (#594). Otherwise the stress test finds the colours and folds equal to
-/// fresh ones (#577).
+/// error nodes), an [`untrusted`] grammar, or is a Markdown inline layer
+/// updated from an older tree since its last fresh parse, which can find
+/// emphasis a fresh parse does not (#594). Otherwise the stress test finds
+/// the colours and folds equal to fresh ones (#577).
 pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
     layer.error
-        || (layer.grammar == Grammar::MdInline && layer.tree.is_some())
+        || untrusted(layer.grammar)
+        || (layer.grammar == Grammar::MdInline && layer.incremental)
         || layer
             .injections
             .iter()
@@ -1471,6 +1489,16 @@ impl Layer {
             out.extend(i.layer.injected_trees());
         }
         out
+    }
+
+    /// Whether a layer has an [`untrusted`] grammar.
+    pub(crate) fn has_untrusted(&self) -> bool {
+        untrusted(self.grammar)
+            || self.injections.iter().any(|i| i.layer.has_untrusted())
+            || self
+                .combined
+                .iter()
+                .any(|c| c.layer.as_ref().is_some_and(|l| l.has_untrusted()))
     }
 
     /// The number of layers and of those without a tree.

@@ -117,12 +117,13 @@ impl Syntax {
 
     /// Whether analysing the text again from scratch could give other
     /// spans or folds: an incremental result in which a layer has a syntax
-    /// error, or a Markdown inline layer kept its tree (Tree-sitter's
-    /// emphasis quirk, #594; small inline layers are parsed from scratch,
-    /// #576). Every other incremental result has the colours and folds of
-    /// a fresh analysis (`stress_incremental_equals_fresh` checks this;
-    /// JavaScript's comment quirk changes neither), so there is nothing to
-    /// settle (#577).
+    /// error, a grammar the stress test has caught with other colours or
+    /// folds (PowerShell, R, Diff, Tsx, JavaScript), or is a Markdown inline
+    /// layer updated from an older tree (Tree-sitter's emphasis quirk, #594;
+    /// small inline layers are parsed from scratch, #576). Every other
+    /// incremental result has the colours and folds of a fresh analysis
+    /// (`stress_incremental_equals_fresh` checks this for every
+    /// Tree-sitter grammar), so there is nothing to settle (#577).
     pub fn may_differ_from_fresh(&self) -> bool {
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
     }
@@ -494,6 +495,19 @@ mod tests {
         }
     }
 
+    /// [`sample`], with every other seed a Markdown text without inline
+    /// HTML, so that its paragraphs keep no trees (#576) and its results
+    /// count as equal to fresh ones (#577).
+    fn sample_seeded(lang: Lang, seed: u64) -> String {
+        if lang == Lang::Markdown && seed % 2 == 1 {
+            let unit = "# Title {i}\n\nSome *text*, **strong**, `code` and a [link](x{i}).\n\n```rust\nfn f() {}\n```\n\n- item *{i}*\n- two\n\n> quote {i}\n\n";
+            return (0..30)
+                .map(|i| unit.replace("{i}", &i.to_string()))
+                .collect();
+        }
+        sample(lang)
+    }
+
     fn sample(lang: Lang) -> String {
         let unit = match lang {
             Lang::Rust => {
@@ -541,6 +555,44 @@ mod tests {
             Lang::Markdown => {
                 "# Title {i}\n\nSome *text* and `code` with <br> html.\n\n```rust\nfn f() {}\n```\n\n- item\n\n<div>\n<i>x</i>\n</div>\n\n```html\n<script>let x = 1;</script>\n```\n\n"
             }
+            Lang::Cpp => {
+                "#include <vector>\n// c\ntemplate <typename T>\nclass A{i} : public B {\npublic:\n    int f(const std::string& s) const { return s.size() + {i}; }\n};\n\n"
+            }
+            Lang::CSharp => {
+                "// c\nnamespace N{i} {\n    public class A : B {\n        private int x = {i};\n        public string F(string s) => $\"v{s}\";\n    }\n}\n\n"
+            }
+            Lang::Java => {
+                "// c\npublic class A{i} extends B {\n    private int x = {i};\n    @Override\n    public String f(String s) { return \"v\" + s; }\n}\n\n"
+            }
+            Lang::Ruby => {
+                "# c\nclass A{i} < B\n  def f(x = 1)\n    return \"v#{x}\" if x > 2\n    [1, 2].map { |i| i * 2 }\n  end\nend\n\n"
+            }
+            Lang::Xml => {
+                "<item id=\"{i}\">\n  <!-- c -->\n  <name>t &amp; u</name>\n  <![CDATA[x < y]]>\n</item>\n"
+            }
+            Lang::PowerShell => {
+                "# c\nfunction Get-A{i} {\n    param([string]$x = 'v')\n    if ($x -eq \"q{i}\") { Write-Output \"hi $x\" }\n    return @(1, 2)\n}\n\n"
+            }
+            Lang::Makefile => {
+                "# c\ntarget{i}: dep.c\n\t$(CC) -o $@ $< # build\n\nVAR{i} := value $(OTHER)\n\n"
+            }
+            Lang::Ini => "; c\n[section{i}]\nkey = value\nother=1\n\n",
+            Lang::Diff => "@@ -1,3 +1,3 @@ fn x{i}\n context\n-old {i}\n+new {i}\n",
+            Lang::Batch => {
+                "REM c\nset X{i}=1\nif \"%X{i}%\"==\"1\" (\n  echo hi {i}\n)\n:label{i}\n\n"
+            }
+            Lang::R => {
+                "# c\nf{i} <- function(x = 1) {\n  if (x > 2) return(paste0(\"v\", x))\n  c(1, 2, 3)\n}\n\n"
+            }
+            Lang::Zig => {
+                "// c\nfn f{i}(x: u32) u32 {\n    if (x > 1) return x * 2;\n    return {i};\n}\n\n"
+            }
+            Lang::CMake => {
+                "# c\nset(VAR{i} \"value\")\nif(VAR{i})\n  message(STATUS \"hi ${VAR{i}}\")\nendif()\n\n"
+            }
+            Lang::Tsx => {
+                "// c\nexport function A{i}(p: Props) {\n  return <div className=\"x\">{p.name}</div>;\n}\n\n"
+            }
             _ => "x{i}\n",
         };
         let mut s = String::new();
@@ -550,11 +602,20 @@ mod tests {
         if lang == Lang::Json {
             s.push_str("{\n");
         }
+        if lang == Lang::Xml {
+            s.push_str("<?xml version=\"1.0\"?>\n<root>\n");
+        }
+        if lang == Lang::Diff {
+            s.push_str("--- a/f\n+++ b/f\n");
+        }
         for i in 0..30 {
             s.push_str(&unit.replace("{i}", &i.to_string()));
         }
         if lang == Lang::Json {
             s.push_str("  \"end\": 0\n}\n");
+        }
+        if lang == Lang::Xml {
+            s.push_str("</root>\n");
         }
         s
     }
@@ -668,7 +729,21 @@ mod tests {
         }
     }
 
-    const LANGS: [Lang; 15] = [
+    /// Whether every layer that differs has an untrusted grammar
+    /// (`layers::untrusted`).
+    fn untrusted_only(
+        inc: &[(Grammar, Vec<Range<usize>>, String)],
+        fresh: &[(Grammar, Vec<Range<usize>>, String)],
+    ) -> bool {
+        inc.len() == fresh.len()
+            && inc
+                .iter()
+                .zip(fresh)
+                .all(|(a, b)| a == b || (a.0 == b.0 && layers::untrusted(a.0)))
+    }
+
+    /// Every grammar parsed with Tree-sitter (#577 review).
+    const LANGS: [Lang; 29] = [
         Lang::Rust,
         Lang::Json,
         Lang::Python,
@@ -680,12 +755,33 @@ mod tests {
         Lang::Bash,
         Lang::Lua,
         Lang::TypeScript,
+        Lang::Cpp,
+        Lang::CSharp,
+        Lang::Java,
+        Lang::Ruby,
+        Lang::Xml,
+        Lang::PowerShell,
+        Lang::Makefile,
+        Lang::Ini,
+        Lang::Diff,
+        Lang::Batch,
+        Lang::R,
+        Lang::Zig,
+        Lang::CMake,
+        Lang::Tsx,
         // With injections.
         Lang::Html,
         Lang::JavaScript,
         Lang::Php,
         Lang::Markdown,
     ];
+
+    #[test]
+    fn the_stress_test_covers_every_tree_sitter_grammar() {
+        for lang in Lang::ALL.into_iter().filter(|l| l.lexer().is_none()) {
+            assert!(LANGS.contains(&lang), "{lang:?}");
+        }
+    }
 
     /// Full highlights of the layers `syn` has.
     fn full_highlight(syn: &Syntax) -> Vec<Span> {
@@ -861,6 +957,9 @@ mod tests {
         partial: usize,
         /// Trees unlike a fresh parse, all from a known [`Quirk`].
         diverged: usize,
+        /// Results of an untrusted grammar (`layers::untrusted`) with
+        /// other colours or folds than a fresh analysis.
+        untrusted: usize,
         checked: usize,
     }
 
@@ -886,7 +985,7 @@ mod tests {
             let mut counts = Counts::default();
             for seed in 0..seeds {
                 let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((n as u64 + 1) * 0x1000_0001 + seed));
-                let mut text = sample(lang);
+                let mut text = sample_seeded(lang, seed);
                 let mut good = text.clone();
                 let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
                 for step in 0..steps {
@@ -906,13 +1005,34 @@ mod tests {
                     }
                     if !errors {
                         let full = full_highlight(&syn);
-                        assert!(
-                            syn.spans() == full.as_slice(),
-                            "{at}: spans differ from a full highlight of the layers\n{}",
-                            first_difference(syn.spans(), &full, &text)
-                        );
+                        if syn.spans() != full.as_slice()
+                            && syn.top.as_ref().unwrap().has_untrusted()
+                        {
+                            // An untrusted grammar: always settled.
+                            assert!(
+                                syn.may_differ_from_fresh(),
+                                "{at}: an untrusted grammar's result counts as equal to fresh"
+                            );
+                            counts.untrusted += 1;
+                        } else {
+                            assert!(
+                                syn.spans() == full.as_slice(),
+                                "{at}: spans differ from a full highlight of the layers\n{}",
+                                first_difference(syn.spans(), &full, &text)
+                            );
+                        }
                     }
                     let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                    // Settling skips results it trusts (#577): they must
+                    // have the colours and folds of a fresh analysis.
+                    if !syn.may_differ_from_fresh() {
+                        assert!(
+                            syn.spans() == new.spans(),
+                            "{at}: a trusted result's colours differ from fresh\n{}",
+                            first_difference(syn.spans(), new.spans(), &text)
+                        );
+                        assert_eq!(syn.folds(), new.folds(), "{at}: a trusted result's folds");
+                    }
                     if errors {
                         // Best effort until settled: Tree-sitter's changed
                         // ranges can miss changes inside error nodes.
@@ -928,12 +1048,24 @@ mod tests {
                             "{at}: fresh spans differ from tree_sitter_highlight\n{}",
                             first_difference(new.spans(), &reference, &text)
                         );
-                        assert!(
-                            syn.spans() == new.spans(),
-                            "{at}: spans differ from fresh\n{}",
-                            first_difference(syn.spans(), new.spans(), &text)
-                        );
-                        assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                        let untrusted = syn.top.as_ref().unwrap().has_untrusted();
+                        if untrusted && (syn.spans() != new.spans() || syn.folds() != new.folds()) {
+                            // Same trees, other colours: the cause is not
+                            // known yet, so such results are always
+                            // settled (#577 review).
+                            assert!(
+                                syn.may_differ_from_fresh(),
+                                "{at}: an untrusted grammar's result counts as equal to fresh"
+                            );
+                            counts.untrusted += 1;
+                        } else {
+                            assert!(
+                                syn.spans() == new.spans(),
+                                "{at}: spans differ from fresh\n{}",
+                                first_difference(syn.spans(), new.spans(), &text)
+                            );
+                            assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                        }
                         counts.checked += 1;
                         if syn.rehighlighted().len() < text.len() {
                             counts.partial += 1;
@@ -942,6 +1074,14 @@ mod tests {
                         let inc = syn.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         let fresh = new.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         match known_quirk(&inc, &fresh) {
+                            // Grammars not yet understood: always settled.
+                            None if untrusted_only(&inc, &fresh) => {
+                                assert!(
+                                    syn.may_differ_from_fresh(),
+                                    "{at}: an untrusted grammar's result counts as equal to fresh"
+                                );
+                                counts.untrusted += 1;
+                            }
                             None => panic!(
                                 "{at}: the incremental tree is unlike a fresh parse in a new \
                                  way (#594). Minimise the edit; fix the edit or range \
@@ -950,13 +1090,16 @@ mod tests {
                                 layer_difference(&inc, &fresh),
                                 excerpt(&text, edited)
                             ),
+                            // The comment can move the end of a fold (#577
+                            // review): JavaScript is untrusted, so settled.
                             Some(Quirk::JsCommentPlacement) => {
                                 assert!(
-                                    syn.spans() == new.spans(),
-                                    "{at}: spans differ from fresh\n{}",
-                                    first_difference(syn.spans(), new.spans(), &text)
+                                    syn.may_differ_from_fresh(),
+                                    "{at}: a JavaScript quirk in a result that counts as equal to fresh"
                                 );
-                                assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                                if syn.spans() != new.spans() || syn.folds() != new.folds() {
+                                    counts.untrusted += 1;
+                                }
                             }
                             // Settling skips results it trusts (#577):
                             // this one's colours can differ, so it must
@@ -982,9 +1125,9 @@ mod tests {
     }
 
     /// Which incremental results the syntax worker settles (#577): those
-    /// with a syntax error in a layer, or a Markdown inline layer that kept
-    /// its tree (#594's emphasis quirk); other clean updates equal a fresh
-    /// analysis, or differ only where colours do not (#594).
+    /// with a syntax error in a layer, an untrusted grammar, or a Markdown
+    /// inline layer updated from an older tree (#594's emphasis quirk);
+    /// other clean updates have the colours and folds of a fresh analysis.
     #[test]
     fn results_that_may_differ_from_fresh() {
         let mut h = Highlighter::new();
@@ -1014,10 +1157,17 @@ mod tests {
             long.may_differ_from_fresh(),
             "a 5 KiB paragraph keeps its tree"
         );
-        // HTML with a script: JavaScript's quirk leaves the colours alone.
+        // HTML with a script: JavaScript is untrusted (its comment quirk
+        // can move the end of a fold); HTML alone is trusted.
         let html = "<p>Hi</p>\n<script>let a = 1;</script>\n".repeat(10);
         let html = update(&mut h, Lang::Html, &html, "Hi", "Ho");
-        assert!(!html.may_differ_from_fresh(), "JavaScript inside HTML");
+        assert!(html.may_differ_from_fresh(), "JavaScript inside HTML");
+        let plain = "<p>Hi</p>\n<b>x</b>\n".repeat(10);
+        let plain = update(&mut h, Lang::Html, &plain, "Hi", "Ho");
+        assert!(!plain.may_differ_from_fresh(), "HTML without scripts");
+        let ps = "function F { Write-Output 'a' }\n".repeat(10);
+        let ps = update(&mut h, Lang::PowerShell, &ps, "'a'", "'b'");
+        assert!(ps.may_differ_from_fresh(), "PowerShell is untrusted");
         let css = "a { color: red; }\n".repeat(20);
         let css = update(&mut h, Lang::Css, &css, "red", "blue");
         assert!(!css.may_differ_from_fresh(), "clean CSS edit");
@@ -1263,8 +1413,8 @@ mod tests {
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks)",
-                c.checked, c.partial, c.diverged
+                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks), {} other colours (untrusted grammar)",
+                c.checked, c.partial, c.diverged, c.untrusted
             );
         }
     }
