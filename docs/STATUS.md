@@ -1,35 +1,53 @@
 # Status
 
-Updated 2026-12-03. Version 0.2.4 (pre-alpha, M2 done; tagged v0.2.4). `nightly`
+Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
-M0 complete except trademark search. M1 and M2 done; now:
-store releases, Windows verification and the public launch.
+M0 complete except trademark search. M1 and M2 done. M3–M5 features
+built, exit gates not all met (IME, screen readers, Linux runtime). Now
+in M6 (packaging, docs, beta): store releases, printing, Windows
+verification and the public launch.
 
 ## Summary for the owner
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
   https://github.com/Zanttux/text3/wiki.
-- 242 pull requests merged, each with CI on Linux, Windows and macOS;
-  independent code review on every PR since 2026-11-28 (G8); 783
-  automated tests pass on macOS (fewer apply on Linux and Windows).
+- 302 pull requests merged, each with CI on Linux, Windows and macOS;
+  independent code review on every PR since 2026-11-28 (G8). Main CI
+  2026-12-04: 1044 automated tests pass on macOS, 1042 on Linux, 1032
+  on Windows.
+- Merged since 0.2.4 (61 PRs), user-visible: user-defined syntax
+  languages from `.language` files (#480, keywords in completion #500);
+  word and keyword completion (#476, typed case #517); Tools › Choose
+  Syntax Language… (#499); jumps land at once without scroll animation
+  (#521); Markdown preview lays out only what is in view, jumps and the
+  first parse without full layouts, edits parsed off the UI thread, the
+  end stays at the end through resizes (#434, #518, #452, #545); faster Page Down frame (#491); spell check reads only the
+  drawn parts of very long lines (#498, #542); macOS shows the frame of
+  an input instead of replacing it (#496, D44); window size, place and
+  maximized state remembered (#432); one keyboard focus ring (#444);
+  smaller downloads (LZMA dmg, xz Linux packages, #488). CI stability:
+  uncounted warm-up runs (#475), two flaky tests fixed (#507).
+- In progress: printing (#468): ADR 0005 and D46 (#534), macOS print
+  panel (#540), Windows print dialog (#536, no PR yet); idle memory, D45 (#530).
 - Owner-tested on Windows 11 (AMD Radeon 660M) with 0.2.3/0.2.4: title
   bar buttons in every theme (#341), Local History, Markdown split view,
   minimap drag (#402), installer icon in Explorer (#405).
-- Mac App Store: 0.2.3 upload rejected (ITMS-90334, embedded bundle id);
-  fixed in 0.2.4 (#400) and uploaded again; waiting for Apple.
-- Microsoft Store (#79): price 4.99 € (D40); owner created the Partner
-  Center account 2026-12-03. Next: name reservation and first submission
-  (Claude, in the owner's browser) after the owner fills in the payout
-  and tax profile. Listing texts #406, screenshots #408, package hand
-  check done, all items passed (#407, results #414). Later updates by API (#417).
+- Mac App Store: 0.2.4 with the store bundle id fix (#400) uploaded;
+  waiting for Apple.
+- Microsoft Store (#79): Text³ reserved (Store ID 9PN9HLX007P7);
+  submission 1 (0.2.4 x64 and ARM64, 26 listing languages, 4.99 €, D40)
+  sent to certification 2026-12-04 with a publish hold. Later updates by
+  API (#417).
 - Windows signing: SignPath Foundation declined (2026-12-03: project too
   new, too little visibility); reapply after the launch (#174, #366).
   Once listed, Microsoft Store builds are signed by Microsoft.
+- New owner requests (2026-12-04), each waiting for a G1 design: toolbar
+  (#548), status bar refresh (#549), tab strip arrows (#550).
 - Not verified by a person yet: Linux at runtime, screen readers, IME.
-- Waiting on the owner: Microsoft Store payout and tax profile; launch
-  posts (#366).
+- Waiting on the owner: Publish now in Partner Center once certification
+  passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
@@ -1183,7 +1201,7 @@ store releases, Windows verification and the public launch.
 | E02 | Partial | Tabs, close/reopen, keyboard switching, dirty markers, per-tab recovery, drag reorder, pin (kept in front, saved in session), tab context menu. Split editor: up to four panes (Split Right / Split Down; the first split sets the direction, a split the other way nests one level inside the focused column or row), Close Pane, Focus Next/Previous Pane; focus follows interaction, the same file may be shown in several panes (shared caret). Draggable dividers (min 120 pt where it fits, double-click resets that level to even, sizes renormalised on add/close); the split layout (direction, nesting, file per pane, focus, sizes) is saved in the session and restored, dropping panes whose file did not reopen. Move Tab Left/Right (Ctrl+Shift+Page Up/Down, Window menu; pinned and unpinned tabs stay in their groups). Each pane shows its tab's Markdown preview/structured view as the single area does. Not yet: deeper nesting |
 | E07 | Partial | Highlighting for 39 languages: 29 with Tree-sitter, 10 large-grammar languages (SQL, Kotlin, Swift, Dart, Scala, Haskell, Elixir, Perl, Objective-C, Dockerfile) with a small table-driven lexer (keywords, strings, comments, numbers; bracket or do/end folds; no symbols) (PHP with the HTML around it, Lua, PowerShell and Markdown source with headings, inline code and fenced code in its language added; SQL and Swift grammars would add about 13 MB and 4 MB, hence the lexer), background worker with cancellation and incremental updates (the tree is re-parsed where an edit touched it; embedded languages — HTML scripts and styles, Markdown inline text and fences, the HTML around PHP, JavaScript tagged templates — are kept as layer trees, injections are looked for again only where the enclosing tree changed and a layer is re-parsed only when an edit reaches it; only the changed lines are re-highlighted, merged over the layers like `tree_sitter_highlight`; a fresh analysis settles the result after a 300 ms pause and the incremental state is kept when they agree; 500 KB Markdown 15 ms, HTML 3 ms, PHP 6 ms per keystroke), line numbers, syntax-aware folding from the Tree-sitter tree (indentation folding as fallback), keyboard navigation, light/dark/system/high-contrast themes, zoom. Not yet: incremental folds (collected from the whole tree, about 4 ms for 500 KB Markdown), combined injections (the HTML of a PHP file) re-parsed as one layer on each edit, symbols and injected languages for the lexed languages |
 | E11 | Done for v1 scope | Menus with standard shortcuts (logical keys on macOS), command palette with fuzzy search, configurable shortcuts with conflict handling, Notepad++ preset, import of a Notepad++ shortcuts.xml (31 menu commands and 9 Scintilla commands mapped; macros, run and plugin commands skipped). Import parsing tested with sample files; Windows file dialog not hand-checked |
-| E06 | Partial | Hot exit (2026-11-27, Settings › General "Remember unsaved changes on exit", default on): quit writes every unsaved tab to the recovery folder synchronously (per-tab atomic write, fsynced, 10 s limit per tab), records untitled tabs, carets, pins and split in the session, and restores them unsaved at the next start; a file changed on disk since opens the external-change dialog (snapshots now record the base length/FNV-1a hash/mtime), a missing file keeps its tab and Save recreates it; tabs over the snapshot cap (4 GiB − 1 MiB) or with an unwritable recovery folder fall back to the prompt. `on_exit` covers logout/shutdown/Dock quit without prompts. Hot exit restores its tabs even with session restore off (then clean files are not reopened). Two instances: each holds an owner file in the recovery folder (refreshed every 5 s on a thread, removed on exit; stale after 30 s) and snapshots record their owner, so a starting instance leaves a running one's snapshots alone; a restored snapshot is copied under a new id and the original removed only if unchanged since it was read (simultaneous starts after a crash may both restore it: a duplicate tab, never a loss). The last instance to quit writes the session; other instances' kept tabs still return, after it. A quit attempt that ends without quitting (cancelled Save As, conflict) carries no state into the next one; tabs are skipped only if kept at their current revision, and `on_exit` writes any unkept edits as a backstop. Known limits: Scroll position is not stored; the caret is scrolled into view. SIGTERM is not handled (periodic checkpoints apply). Hand check on macOS 2026-11-27: synthetic input and screen capture blocked in this session, so Cmd+Q was not driven; seeded hot-exit snapshots + session were kept on launch and the externally changed file was untouched; behaviour otherwise covered by headless tests. Unsaved-changes prompts; crash recovery per tab (kill -9 → relaunch restores text); session restore of open files and active tab. Disk-full and permission-denied saves verified on macOS (file unchanged, text kept, plain error; see ACCEPTANCE). Session restore can be turned off in Settings. Automated disk-full drill (`crates/text3-app/tests/disk_full.rs`, gated by `TEXT3_FULL_DIR`) passes locally on macOS (2 MB HFS+ image, 2026-11-26) and runs in CI on a 4 MiB tmpfs (Linux), 2 MiB HFS+ image (macOS) and 8 MiB NTFS VHD via diskpart (Windows); it passed on all three in CI on PR #141. It found and fixed: a failed in-place save of a hard-linked file left the file truncated (now restored in place, backup removed) and a half-written `macros.N.bak` |
+| E06 | Partial | Hot exit (2026-11-27, Settings › General "Remember unsaved changes on exit", default on): quit writes every unsaved tab to the recovery folder synchronously (per-tab atomic write, fsynced; since #603 every tab is sent to its writer first and all are waited for against one 10 s deadline), records untitled tabs, carets, pins and split in the session, and restores them unsaved at the next start; a file changed on disk since opens the external-change dialog (snapshots now record the base length/FNV-1a hash/mtime), a missing file keeps its tab and Save recreates it; tabs over the snapshot cap (4 GiB − 1 MiB) or with an unwritable recovery folder fall back to the prompt. `on_exit` covers Dock quit and macOS logout/shutdown without prompts. Windows log-off, restart and shutdown never reached `on_exit` (winit 0.30 leaves `WM_ENDSESSION` to the default procedure); since #603 the main window's procedure runs the same exit work (hot exit, session, flush, local-history wait) inside `WM_ENDSESSION`, every wait within 4 s in all, local history's 2 s floor included (a normal quit: hot exit within 10 s, local history within 10 s from the start of the exit and at least 2 s after the rest, #596), with the shutdown screen showing "Keeping unsaved changes for the next start" meanwhile; skipped (checkpoints apply) if the session ends while a native file dialog is open. When an installer closes Text³ through the Restart Manager (`ENDSESSION_CLOSEAPP`, the process is not ended): with hot exit on, the same work, then the window closes without asking (a tab hot exit could not keep is asked about first) and the owner file is removed only on the real exit; with hot exit off, the usual quit prompts. Since #604 an in-app quit waits for these writes with the window drawing (status line after 300 ms, tabs read-only, a second Quit skips only a pending local-history copy), and quits from outside hide the window before waiting (Windows, macOS; Linux: #616). Hot exit restores its tabs even with session restore off (then clean files are not reopened). Two instances: each holds an owner file in the recovery folder (refreshed every 5 s on a thread, removed on exit; stale after 30 s) and snapshots record their owner, so a starting instance leaves a running one's snapshots alone; a restored snapshot is copied under a new id and the original removed only if unchanged since it was read (simultaneous starts after a crash may both restore it: a duplicate tab, never a loss). The last instance to quit writes the session; other instances' kept tabs still return, after it. A quit attempt that ends without quitting (cancelled Save As, conflict) carries no state into the next one; tabs are skipped only if kept at their current revision, and `on_exit` writes any unkept edits as a backstop. Known limits: Scroll position is not stored; the caret is scrolled into view. SIGTERM is not handled, so a Linux log-off or shutdown that ends Text³ by signal keeps only the periodic checkpoints (every 2 s). Hand check on macOS 2026-11-27: synthetic input and screen capture blocked in this session, so Cmd+Q was not driven; seeded hot-exit snapshots + session were kept on launch and the externally changed file was untouched; behaviour otherwise covered by headless tests. Unsaved-changes prompts; crash recovery per tab (kill -9 → relaunch restores text); session restore of open files and active tab. Disk-full and permission-denied saves verified on macOS (file unchanged, text kept, plain error; see ACCEPTANCE). Session restore can be turned off in Settings. Automated disk-full drill (`crates/text3-app/tests/disk_full.rs`, gated by `TEXT3_FULL_DIR`) passes locally on macOS (2 MB HFS+ image, 2026-11-26) and runs in CI on a 4 MiB tmpfs (Linux), 2 MiB HFS+ image (macOS) and 8 MiB NTFS VHD via diskpart (Windows); it passed on all three in CI on PR #141. It found and fixed: a failed in-place save of a hard-linked file left the file truncated (now restored in place, backup removed) and a half-written `macros.N.bak` |
 | Others | Not started | |
 
 Keyboard layouts (checked 2026-11-26, Finnish layout, macOS): native
