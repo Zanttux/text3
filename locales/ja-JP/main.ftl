@@ -77,6 +77,10 @@ window-prev-tab = 前のタブ
 tab-close = タブを閉じる
 tab-missing-on-disk = ディスク上に見つかりません
 tab-read-only = 読み取り専用
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = タブを左へスクロール
+tabs-scroll-right = タブを右へスクロール
 edit-find = 検索…
 edit-find-next = 次を検索
 edit-find-prev = 前を検索
@@ -115,6 +119,9 @@ settings-theme = テーマ
 settings-theme-system = システムに合わせる
 settings-theme-system-detail = システムのライト、ダーク、ハイコントラストの設定に従います。
 settings-theme-open-folder = テーマフォルダを開く
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = タブをスクロールする矢印を表示
+settings-tab-scroll-arrows-detail = すべてのタブが収まらないとき、タブの左側に矢印が表示されます。
 settings-theme-folder-failed = テーマフォルダを開けませんでした: { $reason }
 settings-theme-light = ライト
 settings-theme-dark = ダーク
