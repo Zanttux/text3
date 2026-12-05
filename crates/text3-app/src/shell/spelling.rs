@@ -87,6 +87,8 @@ pub(super) struct SpellState {
     /// caret last moved without an edit; while they differ the user is
     /// typing, and the word at the caret is not underlined yet.
     nav: HashMap<TabId, (Revision, usize, Revision)>,
+    /// The right-click menu's suggestions for its word; cleared when the
+    /// engine or language changes (#560).
     suggest: Option<(String, Vec<String>)>,
     /// Where the last Next/Previous Spelling Error stopped, out of time.
     next_resume: Option<NextResume>,
@@ -393,9 +395,7 @@ impl Shell {
                 };
                 if let Some((l, result)) = got {
                     self.spell.loading = None;
-                    self.spell.next_resume = None;
-                    self.spell.cache.clear();
-                    self.spell.lines.clear();
+                    self.spell_engine_changed();
                     match result {
                         Ok(e) => {
                             self.spell.engine = Some((l, e));
@@ -421,9 +421,7 @@ impl Shell {
             // API): made here, used on this (the main) thread.
             match spell::engine_for(&lang) {
                 Ok(e) => {
-                    self.spell.next_resume = None;
-                    self.spell.cache.clear();
-                    self.spell.lines.clear();
+                    self.spell_engine_changed();
                     self.spell.engine = Some((lang, e));
                     return true;
                 }
@@ -453,6 +451,17 @@ impl Shell {
         } else {
             false
         }
+    }
+
+    /// Forget what the engine of before answered: words checked, the
+    /// lines' misspellings and the menu's suggestions (#560). Called
+    /// wherever the engine or its language changes.
+    fn spell_engine_changed(&mut self) {
+        // Answers of an engine set before are not this one's.
+        self.spell.cache.clear();
+        self.spell.lines.clear();
+        self.spell.suggest = None;
+        self.spell.next_resume = None;
     }
 
     fn personal(&mut self) -> &mut Personal {
@@ -1213,10 +1222,7 @@ impl Shell {
     /// Use `engine` for `lang` (tests).
     pub(super) fn set_spell_engine(&mut self, lang: &str, engine: Box<dyn Engine + Send>) {
         self.settings.spelling_language = Some(lang.to_owned());
-        self.spell.lines.clear();
-        // Answers of an engine set before are not this one's.
-        self.spell.cache.clear();
-        self.spell.next_resume = None;
+        self.spell_engine_changed();
         self.spell.engine = Some((lang.to_owned(), engine));
     }
 
@@ -2143,6 +2149,39 @@ mod tests {
             .collect()
     }
 
+    /// The menu's suggestions come from the language in use: after a
+    /// change of language, the same word gets the new engine's (#560).
+    #[test]
+    fn suggestions_follow_a_language_change() {
+        let mut w = Window::new("en-US", vec!["the", "ten"]);
+        let shown = |w: &mut Window, labels: &[&str]| {
+            let frames = w.right_click();
+            let b = bounds(&frames[1], labels);
+            w.frame(vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+            w.frame(Vec::new());
+            b.iter().map(Option::is_some).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(&mut w, &["the", "ten", "die"]), [true, true, false]);
+        w.shell
+            .set_spell_engine("de_DE", Box::new(Suggests(vec!["die"])));
+        assert_eq!(shown(&mut w, &["the", "ten", "die"]), [false, false, true]);
+        // An engine loaded in the background (Hunspell) for another
+        // language: its suggestions, not the cached ones.
+        w.shell.settings.spelling_language = Some("fi_FI".into());
+        let (tx, rx) = std::sync::mpsc::channel();
+        w.shell.spell.loading = Some(("fi_FI".into(), rx));
+        let engine: Box<dyn Engine + Send> = Box::new(Suggests(vec!["tee"]));
+        tx.send(("fi_FI".into(), Ok(engine))).unwrap();
+        assert_eq!(shown(&mut w, &["die", "tee"]), [false, true]);
+        assert!(w.shell.spell.loading.is_none());
+    }
+
     /// The spelling part of the right-click menu is in the menu when it is
     /// measured: every item is as high as Paste (one line) and ends where
     /// Paste ends (the menu is as wide as its widest item) on each frame
@@ -2195,6 +2234,80 @@ mod tests {
             assert!(open.iter().all(|p| *p <= 2), "{locale}: opening {open:?}");
             assert_eq!(close, [1, 1], "{locale}: closing ran extra passes");
             assert!(!egui::Popup::is_any_open(&w.ctx), "{locale}: still open");
+        }
+    }
+
+    /// The owner's case (#558): a misspelling with five short suggestions.
+    /// In every UI language and at 100 % and 150 % scale, the menu is as
+    /// wide as its widest label, no label is split onto a second row
+    /// (laid out again at the width it is shown, each is one row), and the
+    /// widest label stays within the menu text cap, so the menu never has
+    /// to wrap one. In 0.2.4 the menu took the suggestions' width and
+    /// split "Add to Dictionary" inside its words.
+    #[test]
+    fn every_language_fits_the_spelling_menu_on_one_row_per_item() {
+        let suggestions = vec!["pup", "wipe", "wagyu", "gnu", "wept"];
+        let keys = [
+            "spell-add",
+            "spell-ignore",
+            "edit-cut",
+            "edit-copy",
+            "edit-paste",
+            "edit-select-all",
+        ];
+        for locale in text3_i18n::tags() {
+            for scale in [1.0, 1.5] {
+                let mut w = Window::new(locale, suggestions.clone());
+                w.ctx.set_pixels_per_point(scale);
+                w.frame(Vec::new());
+                let mut labels: Vec<String> = keys.iter().map(|k| w.shell.t(k, &[])).collect();
+                labels.extend(suggestions.iter().map(|s| s.to_string()));
+                let names: Vec<&str> = labels.iter().map(String::as_str).collect();
+                let [_, update] = w.right_click();
+                let shown = bounds(&update, &names);
+                let mut style = (*w.ctx.global_style()).clone();
+                egui::containers::menu::menu_style(&mut style);
+                let pad = style.spacing.button_padding.x;
+                let font = egui::TextStyle::Button.resolve(&style);
+                let natural = |label: &str| {
+                    w.ctx.fonts_mut(|f| {
+                        f.layout_no_wrap(label.to_owned(), font.clone(), egui::Color32::WHITE)
+                            .size()
+                            .x
+                    }) + 2.0 * pad
+                };
+                // Shown only when there is nothing to suggest.
+                let none = w.shell.t("spell-no-suggestions", &[]);
+                assert!(
+                    natural(&none) <= crate::view::MENU_TEXT_MAX_WIDTH,
+                    "{locale}: {none:?} past the menu text cap"
+                );
+                let paste = shown[4].expect("no Paste");
+                for (label, rect) in labels.iter().zip(&shown) {
+                    let at = format!("{locale} at {scale}x, {label:?}");
+                    let rect = rect.unwrap_or_else(|| panic!("{at}: not in the menu"));
+                    let width = rect.width() as f32;
+                    let needs = natural(label);
+                    assert!(width + 0.5 >= needs, "{at}: {width} wide, needs {needs}");
+                    assert!(
+                        needs <= crate::view::MENU_TEXT_MAX_WIDTH,
+                        "{at}: needs {needs}, past the menu text cap"
+                    );
+                    let rows = w.ctx.fonts_mut(|f| {
+                        f.layout(
+                            label.clone(),
+                            font.clone(),
+                            egui::Color32::WHITE,
+                            width - 2.0 * pad,
+                        )
+                        .rows
+                        .len()
+                    });
+                    assert_eq!(rows, 1, "{at}: split into {rows} rows at {width}");
+                    // Bold (the suggestions) or not, one line high.
+                    assert_eq!(rect.height(), paste.height(), "{at}: wraps");
+                }
+            }
         }
     }
 
