@@ -124,9 +124,12 @@ def hdiutil_mounts(images):
     return devices
 
 
-def hdiutil_cleanup(images=(), outputs=()):
-    """After a failed hdiutil call: log `hdiutil info`, flush writes,
-    force-detach `images` (only ours) and remove partial `outputs`."""
+def hdiutil_cleanup(images=(), outputs=(), with_diskutil=False):
+    """After a failed hdiutil (or `diskutil image`) call: log `hdiutil
+    info`, flush writes, force-detach `images` (only ours; with
+    `diskutil eject force` where diskutil makes the DMG, #515) and remove
+    partial `outputs`. `hdiutil info` lists images either tool attached,
+    and prints no deprecation warning."""
     print("hdiutil info after the failure:", file=sys.stderr, flush=True)
     info = run_quietly(["hdiutil", "info"], capture=True)
     if info is not None:
@@ -134,7 +137,10 @@ def hdiutil_cleanup(images=(), outputs=()):
         print(text, file=sys.stderr, flush=True)
     subprocess.run(["sync"], check=False)
     for device in hdiutil_mounts(images) if images else []:
-        run_quietly(["hdiutil", "detach", device, "-force"])
+        if with_diskutil:
+            run_quietly(["diskutil", "eject", "force", device])
+        else:
+            run_quietly(["hdiutil", "detach", device, "-force"])
     for path in outputs:
         if os.path.exists(path):
             os.remove(path)
@@ -149,11 +155,6 @@ def hdiutil(*args, images=(), outputs=(), capture=False):
     )
 
 
-# Disks this script attached with `diskutil image attach` and has not
-# ejected yet (/dev/diskN), for the cleanup after a failure.
-ATTACHED = []
-
-
 def use_diskutil():
     """Whether to make the DMG with `diskutil image` (#515): on macOS 27
     hdiutil prints deprecation warnings and points to it. Systems without
@@ -166,56 +167,12 @@ def use_diskutil():
     return out is not None and out.returncode == 0 and b"ULMO" in out.stdout
 
 
-def diskutil_cleanup(outputs=()):
-    """After a failed `diskutil image` call: flush writes, eject what this
-    script attached and remove partial `outputs`."""
-    subprocess.run(["sync"], check=False)
-    for device in list(ATTACHED):
-        run_quietly(["diskutil", "eject", device])
-        if not os.path.exists(device):
-            ATTACHED.remove(device)
-    for path in outputs:
-        if os.path.exists(path):
-            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
-
-
-def diskutil(*args, outputs=(), capture=False):
-    """`diskutil args` with the same retries as hdiutil."""
+def diskutil(*args, images=(), outputs=(), capture=False):
+    """`diskutil args` with the same retries and cleanup as hdiutil's."""
     return run_retrying(
-        "diskutil", *args, capture=capture, cleanup=lambda: diskutil_cleanup(outputs),
+        "diskutil", *args, capture=capture,
+        cleanup=lambda: hdiutil_cleanup(images, outputs, with_diskutil=True),
     )
-
-
-def attached_disk(plist_bytes):
-    """The whole disk (/dev/diskN) in `diskutil image attach --plist`
-    output, or None. Ejecting it also ejects the APFS container disk macOS
-    adds after it."""
-    try:
-        info = plistlib.loads(plist_bytes)
-    except Exception:
-        return None
-    for entity in info.get("system-entities", []):
-        m = re.fullmatch(r"(?:/dev/)?(disk\d+)", entity.get("dev-entry", ""))
-        if m:
-            return "/dev/" + m.group(1)
-    return None
-
-
-def diskutil_attach(image):
-    """Attach `image` read-write where Finder sees it; returns its disk."""
-    out = diskutil("image", "attach", "--plist", image, capture=True)
-    device = attached_disk(out.encode())
-    if device is None:
-        raise RuntimeError(f"no disk in the attach output of {image}")
-    ATTACHED.append(device)
-    return device
-
-
-def diskutil_eject(device):
-    """Eject `device`, trying again as hdiutil's detach does."""
-    diskutil("eject", device, capture=True)
-    if device in ATTACHED:
-        ATTACHED.remove(device)
 
 
 def version():
@@ -379,9 +336,10 @@ def notarize(path):
         raise SystemExit(f"notarization of {path} failed: {result.get('status')}")
 
 
-def detach_image(image):
+def detach_image(image, with_diskutil=False):
     """Detach `image`, looking its disk up again right before every try:
-    once it is gone, macOS can give the same /dev/diskN to another disk."""
+    once it is gone, macOS can give the same /dev/diskN to another disk.
+    With `with_diskutil`, `diskutil eject` detaches (#515)."""
     for wait in (0,) + RETRY_DELAYS:
         if wait:
             if not hdiutil_mounts([image]):
@@ -390,10 +348,13 @@ def detach_image(image):
         devices = hdiutil_mounts([image])
         if not devices:
             return
-        run_quietly(["hdiutil", "detach", devices[0], "-quiet"])
+        if with_diskutil:
+            run_quietly(["diskutil", "eject", devices[0]], capture=True)
+        else:
+            run_quietly(["hdiutil", "detach", devices[0], "-quiet"])
     if hdiutil_mounts([image]):
         print(f"{image} is still attached; forcing the detach", file=sys.stderr, flush=True)
-        hdiutil_cleanup(images=(image,))
+        hdiutil_cleanup(images=(image,), with_diskutil=with_diskutil)
 
 
 def dmg_layout(rw, with_diskutil=False):
@@ -402,7 +363,7 @@ def dmg_layout(rw, with_diskutil=False):
     layout, which still works."""
     # Captured to keep the mount listing out of the log.
     if with_diskutil:
-        device = diskutil_attach(rw)
+        diskutil("image", "attach", rw, images=(rw,), capture=True)
     else:
         hdiutil(
             "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
@@ -418,10 +379,7 @@ def dmg_layout(rw, with_diskutil=False):
         return False
     finally:
         subprocess.run(["sync"], check=False)
-        if with_diskutil:
-            diskutil_eject(device)
-        else:
-            detach_image(rw)
+        detach_image(rw, with_diskutil)
 
 
 def macos_dmg(stage_app, dist, name, notices):
@@ -453,11 +411,12 @@ def macos_dmg(stage_app, dist, name, notices):
     # (macOS 27 and later, #515) makes an APFS volume, hdiutil HFS+; both
     # open on macOS 11, which Text³ needs.
     with_diskutil = use_diskutil()
+    print(f"DMG made with {'diskutil image' if with_diskutil else 'hdiutil'}", flush=True)
     if with_diskutil:
         # Output captured (the progress on standard error stays).
         diskutil(
             "image", "create", "from", "--format", "RAW", "--volumeName", VOLUME, tmp, rw,
-            outputs=(rw,), capture=True,
+            images=(rw,), outputs=(rw,), capture=True,
         )
     else:
         hdiutil(
@@ -470,7 +429,8 @@ def macos_dmg(stage_app, dist, name, notices):
     # (UDZO); Text³ needs macOS 11 (#310).
     if with_diskutil:
         diskutil(
-            "image", "create", "from", "--format", "ULMO", rw, dmg, outputs=(dmg,), capture=True
+            "image", "create", "from", "--format", "ULMO", rw, dmg,
+            images=(rw, dmg), outputs=(dmg,), capture=True,
         )
     else:
         hdiutil(
