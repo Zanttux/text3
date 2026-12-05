@@ -25,7 +25,7 @@ windows-sys = { version = "0.59", default-features = false, features = ["Win32_S
 # Printing (docs/adr/0005-printing.md, #536): the modern print dialog
 # (WinRT PrintManager and its option details), Direct2D/DirectWrite pages
 # and the XPS print control; only more features of the same crate.
-windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Foundation", "Graphics_Printing", "Graphics_Printing_OptionDetails", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing", "Win32_System_WinRT", "Win32_System_WinRT_Printing"] }
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Foundation", "Graphics_Printing", "Graphics_Printing_OptionDetails", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing", "Win32_System_WinRT", "Win32_System_WinRT_Printing", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 # The windows crate's own async and vector types (IAsyncOperation,
 # Vector2), which it does not re-export, and the core crate that its
 # `#[implement]` macro names; all already in the tree through it.
@@ -39,11 +39,11 @@ windows-numerics = { version = "0.3", default-features = false }
 # NSArray::iter; list it here so `cargo test -p text3-platform` builds
 # without features unified in from other workspace members (#483).
 objc2 = "0.6"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle", "NSFileManager", "NSPathUtilities"] }
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
 # and eframe, only more of their features.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel"] }
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray", "CFString", "CFCGTypes"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontManager", "CTFontDescriptor", "objc2-core-graphics"] }
 

@@ -86,6 +86,10 @@ window-prev-tab = Previous Tab
 tab-close = Close tab
 tab-missing-on-disk = Not found on disk
 tab-read-only = Read-only
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Scroll tabs left
+tabs-scroll-right = Scroll tabs right
 edit-find = Find…
 edit-find-next = Find Next
 edit-find-prev = Find Previous
@@ -126,6 +130,9 @@ settings-theme = Theme
 settings-theme-system = Match system
 settings-theme-system-detail = Follows your system’s light, dark and high-contrast settings.
 settings-theme-open-folder = Open Themes Folder
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Show arrows to scroll the tabs
+settings-tab-scroll-arrows-detail = The arrows appear at the left of the tabs when not all tabs fit.
 settings-theme-folder-failed = The themes folder could not be opened: { $reason }
 settings-theme-light = Light
 settings-theme-dark = Dark
@@ -834,6 +841,8 @@ theme-error-too-many = { $file } was not read: only the first { $max } theme fil
 # Printing (#468).
 # File menu item and command palette entry. Opens the system print dialog, so it ends in “…”.
 file-print = Print…
+# File menu item and command palette entry. Opens a save dialog that writes the document as a PDF file, so it ends in “…”.
+file-export-pdf = Export as PDF…
 # Check box in the print dialog: print a line number before each line.
 print-line-numbers = Line numbers
 # Check box in the print dialog: print code in the colors of the syntax highlighting (always on white paper). Off prints black text.
@@ -854,6 +863,32 @@ print-preparing = Preparing { $name } for printing…
 print-failed = { $name } was not printed. Your text is unchanged.
 # Status bar after Quit while a printed job is still being sent to the printer. $name is a file name. Quit again quits at once (unsaved text is kept as on any quit).
 print-quit-waiting = Text³ quits when { $name } has gone to the printer. Quit again to quit now.
+# Status bar after Quit while an Export as PDF is still being written. $pdf is the PDF's file name. Quit again quits at once and the PDF is not saved.
+print-quit-waiting-export = Text³ quits when { $pdf } has been saved. Quit again to quit now without it.
+# Title of the save dialog opened by Export as PDF… (Title Case, no “…”).
+pdf-export-title = Export as PDF
+# Default button of that save dialog. A verb.
+pdf-export-button = Export
+# Check box in the Export as PDF dialog, shown when text is selected: export only the selected lines (they keep their line numbers).
+pdf-export-selection = Selection only
+# Status bar on Windows while a PDF is being written (no “…”, G1). $pdf is the PDF's file name. Esc is the key that stops it; keep the key's name as it is.
+pdf-exporting = Exporting { $pdf }. Press Esc to stop.
+# Status bar after Export as PDF. $pdf is the new PDF's file name only.
+pdf-exported = Exported { $pdf }
+# Status bar error. $pdf is a file name, $reason one of the pdf-reason-… messages below. Says what is kept and what to do next.
+pdf-export-failed = { $pdf } was not saved: { $reason }. Your text is unchanged. Choose another place and try again.
+# Reason in pdf-export-failed, lowercase, no full stop: the folder cannot be written to.
+pdf-reason-denied = you may not save in that folder
+# Reason in pdf-export-failed, lowercase, no full stop.
+pdf-reason-full = the disk is full
+# Reason in pdf-export-failed, lowercase, no full stop: Windows writes PDFs through its built-in “Microsoft Print to PDF” printer, an optional Windows feature. Keep the printer's name in English, as Windows shows it.
+pdf-reason-no-printer = the “Microsoft Print to PDF” printer is turned off in Windows Features or not installed
+# Reason in pdf-export-failed, lowercase, no full stop.
+pdf-reason-other = the system could not write the PDF
+# Reason in pdf-export-failed, lowercase, no full stop: the chosen PDF name is a document open in a tab.
+pdf-reason-open = that file is open in Text³
+# Status bar error on Windows: another program holds the PDF, so the new one was saved beside it. $pdf and $kept are file names.
+pdf-export-in-use = { $pdf } is in use by another app, so it was not replaced. The new PDF is { $kept }.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.
