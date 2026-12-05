@@ -216,7 +216,7 @@ impl Shell {
 
     /// File › Print…: snapshot the active tab and prepare the job.
     pub(super) fn start_print(&mut self, ctx: &egui::Context) {
-        if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
+        if !crate::menu::prints() || self.printing() || self.ws.active().viewer {
             return;
         }
         // The print dialog can be modal on this thread (Windows' fallback),
@@ -229,7 +229,7 @@ impl Shell {
     /// options, then the same job as Print, written into a partial file,
     /// which replaces the chosen one once complete.
     pub(super) fn start_export(&mut self, ctx: &egui::Context) {
-        if !crate::menu::EXPORTS || self.printing() || self.ws.active().viewer {
+        if !crate::menu::exports() || self.printing() || self.ws.active().viewer {
             return;
         }
         let ed = &self.ws.active().editor;
@@ -583,7 +583,8 @@ impl Shell {
             Ok(()) => {
                 self.print.running = Some(rx);
                 self.print.name = name;
-                if cfg!(windows) {
+                // macOS shows its own progress panel.
+                if !cfg!(target_os = "macos") {
                     let msg = self.t("pdf-exporting", &[("pdf", plan.pdf().into())]);
                     self.status = Some((msg, false));
                 }

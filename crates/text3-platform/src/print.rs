@@ -6,14 +6,22 @@
 //! as a sheet on the editor window and Text³'s three options in its
 //! accessory view. Windows: the modern print dialog (PrintManager) with
 //! the three options as custom toggle options and Direct2D pages, else the
-//! classic dialog and GDI. Linux follows in a later slice ([`available`]
-//! is false there). Nothing here runs or loads before the user prints.
+//! classic dialog and GDI. Linux: GtkPrintOperation (GTK 3), loaded with
+//! `dlopen` at the first print, on a thread of its own (#538); where GTK 3
+//! is not installed, [`available`] is false. Nothing here runs or loads
+//! before the user prints.
 
 use std::path::PathBuf;
 
-/// Whether this platform can print yet.
-pub const fn available() -> bool {
-    cfg!(any(target_os = "macos", windows))
+/// Whether this platform can print: always on macOS and Windows; on
+/// Linux when GTK 3 is installed (looked up once, without loading it).
+pub fn available() -> bool {
+    #[cfg(any(target_os = "macos", windows))]
+    return true;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::installed();
+    #[cfg(not(any(unix, windows)))]
+    false
 }
 
 /// Text³'s print options: the check boxes in the print dialog.
@@ -202,7 +210,9 @@ pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
     return macos::save_dialog(d);
     #[cfg(windows)]
     return win::save_dialog(d);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::save_dialog(d);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = d;
         None
@@ -315,7 +325,9 @@ pub fn print(
     return macos::print(job, to, done);
     #[cfg(windows)]
     return win::print(job, to, done);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::print(job, to, done);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (job, to, done);
         Err(PrintError::Unavailable)
@@ -344,7 +356,9 @@ pub fn retry_classic(
 pub fn making() -> bool {
     #[cfg(windows)]
     return win::MAKING.load(std::sync::atomic::Ordering::Acquire);
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::MAKING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     busy()
 }
 
@@ -447,18 +461,21 @@ pub fn local_date() -> Option<String> {
     return macos::local_date();
     #[cfg(windows)]
     return win::local_date();
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::local_date();
+    #[cfg(not(any(unix, windows)))]
     None
 }
 
 /// Rows above and below the text when the header and footer are on: the
 /// header and a blank row, a blank row and the footer.
-#[cfg(any(target_os = "macos", windows))]
 const DECOR_ROWS: usize = 4;
 
 /// Grey for the header and footer: the Light theme's muted text colour.
 pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 
+#[cfg(all(unix, not(target_os = "macos")))]
+mod gtk;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]

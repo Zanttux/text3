@@ -465,7 +465,201 @@ fn main() {
     big_export_probe();
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+/// Linux (#538): GtkPrintOperation's export, under a display (Xvfb in
+/// CI); skipped where GTK 3 is not installed or cannot start.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn main() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
+    use text3_platform::print::{
+        Destination, Job, Labels, Outcome, PrintError, PrintFont, PrintOptions,
+    };
+
+    if !text3_platform::print::available() {
+        println!("print_pdf: GTK 3 is not installed; skipped");
+        return;
+    }
+    let mut text = String::new();
+    for i in 0..300 {
+        text.push_str(&format!("\tline {i}: {}\n", "word ".repeat(i % 40)));
+    }
+    text.push_str("// 日本語のコメント、中文注释，한국어 주석\n");
+    let snap = Snapshot {
+        rope: ropey::Rope::from_str(&text),
+        name: "sample.rs".into(),
+        date: text3_platform::print::local_date().expect("a date"),
+        page_label: format!("Page {PAGE_MARK} of {PAGES_MARK}"),
+        tab: 4,
+        selections: Vec::new(),
+        colors: vec![(1..5, [0x1d, 0x4e, 0x9e])],
+        ink: Ink {
+            text: [0x1f, 0x1f, 0x1c],
+            number: [0x5a, 0x5a, 0x55],
+        },
+    };
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut n = 0;
+    // Pages laid out and pages in the PDF; `None` when GTK cannot start
+    // (no display).
+    let mut print = |to: Destination, options: PrintOptions| -> Option<(Outcome, Vec<u8>)> {
+        n += 1;
+        let path = match &to {
+            Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
+            Destination::Dialog => unreachable!(),
+        };
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: font.clone(),
+            options,
+            has_selection: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let (tx, rx) = channel();
+        let done = Box::new(move |o| {
+            let _ = tx.send(o);
+        });
+        match text3_platform::print::print(job, to, done) {
+            Ok(()) => {}
+            Err(PrintError::Unavailable) => return None,
+            Err(e) => panic!("printing did not start: {e:?}"),
+        }
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the job ended");
+        assert!(!text3_platform::print::busy(), "the guard is released");
+        let pdf = std::fs::read(&path).expect("a PDF");
+        let _ = n;
+        Some((outcome, pdf))
+    };
+    // Cairo keeps page objects in compressed object streams: the pages
+    // are counted by poppler's pdfinfo (poppler-utils), where installed.
+    let pages_in = |pdf: &[u8]| -> Option<usize> {
+        let path = dir.path().join("count.pdf");
+        std::fs::write(&path, pdf).ok()?;
+        let out = std::process::Command::new("pdfinfo")
+            .arg(&path)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("Pages:"))
+            .and_then(|n| n.trim().parse().ok())
+    };
+    let file = |name: &str, letter: bool| Destination::File {
+        path: dir.path().join(name),
+        letter,
+        scale: 1.0,
+        sheet: false,
+    };
+    let all = PrintOptions::default();
+    let bare = PrintOptions {
+        line_numbers: false,
+        syntax_colors: false,
+        header_footer: false,
+    };
+    let Some((a4, a4_pdf)) = print(file("a4.pdf", false), all) else {
+        println!("print_pdf: GTK could not start (no display); skipped");
+        return;
+    };
+    assert!(a4.printed(), "{a4:?}");
+    assert!(a4_pdf.starts_with(b"%PDF"), "not a PDF");
+    let (letter, letter_pdf) = print(file("letter.pdf", true), all).expect("printed");
+    let (without, without_pdf) = print(file("bare.pdf", false), bare).expect("printed");
+    // The paper chosen: A4 is 595 pt wide, US Letter 612.
+    let width = |pdf: &[u8]| -> Option<f64> {
+        let path = dir.path().join("size.pdf");
+        std::fs::write(&path, pdf).ok()?;
+        let out = std::process::Command::new("pdfinfo")
+            .arg(&path)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("Page size:"))
+            .and_then(|v| v.split_whitespace().next()?.parse().ok())
+    };
+    if let (Some(a), Some(l)) = (width(&a4_pdf), width(&letter_pdf)) {
+        assert!(
+            (a - 595.3).abs() < 1.0 && (l - 612.0).abs() < 1.0,
+            "{a} {l}"
+        );
+    }
+    if let (Some(a), Some(l), Some(w)) = (
+        pages_in(&a4_pdf),
+        pages_in(&letter_pdf),
+        pages_in(&without_pdf),
+    ) {
+        assert_eq!((a4.pages, letter.pages, without.pages), (a, l, w));
+    }
+    assert!(
+        without.pages < a4.pages,
+        "no header, footer or numbers: fewer pages"
+    );
+    println!(
+        "print_pdf: A4 {}, Letter {}, without decor {} pages: ok",
+        a4.pages, letter.pages, without.pages
+    );
+    // Export as PDF: the text comes back out (poppler's pdftotext, where
+    // installed), the line after the CJK comment's wrap included.
+    let export = dir.path().join("export.pdf");
+    let to = Destination::Export {
+        path: export.clone(),
+        selection_only: false,
+    };
+    let (outcome, pdf) = print(to, all).expect("exported");
+    assert!(outcome.printed());
+    if let Some(p) = pages_in(&pdf) {
+        assert_eq!(outcome.pages, p);
+    }
+    if let Ok(out) = std::process::Command::new("pdftotext")
+        .arg(&export)
+        .arg("-")
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("line 299:"), "the last line is in the PDF");
+        assert!(text.contains("sample.rs"), "the header names the file");
+        // The Title is the document's name (Cairo 1.16 and later).
+        let info = std::process::Command::new("pdfinfo").arg(&export).output();
+        if let Ok(info) = info {
+            let info = String::from_utf8_lossy(&info.stdout);
+            assert!(
+                info.lines()
+                    .any(|l| l.starts_with("Title:") && l.ends_with("sample.rs")),
+                "{info}"
+            );
+        }
+        // Each wide character is placed at its column on its own, so the
+        // extracted text may have spaces between them.
+        let packed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+        assert!(
+            packed.contains("日本語"),
+            "CJK from a fallback font: {text}"
+        );
+        println!(
+            "print_pdf: export {} pages, text checked: ok",
+            outcome.pages
+        );
+    } else {
+        println!(
+            "print_pdf: export {} pages (no pdftotext): ok",
+            outcome.pages
+        );
+    }
+}
+
+#[cfg(not(any(unix, windows)))]
 fn main() {
     assert!(!text3_platform::print::available());
     println!("print_pdf: this platform cannot print yet; skipped");

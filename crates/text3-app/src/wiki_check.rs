@@ -232,11 +232,12 @@ fn wiki_shortcut_tables_match_the_keymap() {
         } else {
             cells[COLUMN].clone()
         };
-        // Print… exists only where Text³ prints (#468; Linux follows): there
-        // it has no shortcut, and the row says so.
-        if a == MenuAction::Print && !PRINTS {
-            assert_eq!(cell, "—", "Print… on a platform that cannot print");
-            assert_eq!(a.shortcut(&keymap), None);
+        // Print… exists only where Text³ prints (#468): on Linux without
+        // GTK 3 (#538) it is not shown and Go to Anything keeps Ctrl+P, as
+        // the page says above its table.
+        if !prints() && matches!(a, MenuAction::Print | MenuAction::GotoAnything) {
+            let want = (a == MenuAction::GotoAnything).then(|| "Ctrl+P".to_owned());
+            assert_eq!(a.shortcut(&keymap).map(|s| written(&s)), want);
             listed.push(a);
             continue;
         }

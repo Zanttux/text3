@@ -4,14 +4,18 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 
-/// Whether File › Print… exists on this platform (docs/adr/0005-printing.md;
-/// macOS and Windows; Linux follows in a later slice). Where it does, Mod+P prints
-/// and Go to Anything is Mod+T.
-pub const PRINTS: bool = text3_platform::print::available();
+/// Whether File › Print… exists here (docs/adr/0005-printing.md): macOS,
+/// Windows, and Linux with GTK 3 installed (#538). Where it does, Mod+P
+/// prints and Go to Anything is Mod+T.
+pub fn prints() -> bool {
+    text3_platform::print::available()
+}
 
 /// Whether File › Export as PDF… exists (#537): where Text³ prints, except
 /// the Mac App Store build until the export is checked in its sandbox.
-pub const EXPORTS: bool = PRINTS && !text3_app::STORE;
+pub fn exports() -> bool {
+    prints() && !text3_app::STORE
+}
 
 /// Everything a menu item can do. Both menu implementations emit these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -633,9 +637,9 @@ impl MenuAction {
             Self::GoToHeading => (cmd_shift, Key::O),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
             // exists (D46; macOS and Windows so far).
-            Self::Print if PRINTS => (cmd, Key::P),
+            Self::Print if prints() => (cmd, Key::P),
             Self::Print => return None,
-            Self::GotoAnything if PRINTS => (cmd, Key::T),
+            Self::GotoAnything if prints() => (cmd, Key::T),
             Self::GotoAnything => (cmd, Key::P),
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
@@ -1142,9 +1146,9 @@ fn has_checks(items: &[Item]) -> bool {
 /// printing exists (macOS and Windows so far).
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
-    if PRINTS {
+    if prints() {
         file.push(Sep);
-        if EXPORTS {
+        if exports() {
             file.push(A(MenuAction::ExportPdf));
         }
         file.push(A(MenuAction::Print));
@@ -1993,7 +1997,7 @@ mod tests {
                 preset,
                 ..Keymap::default()
             };
-            let (print, goto) = if PRINTS {
+            let (print, goto) = if prints() {
                 (chord("Mod+P"), chord("Mod+T"))
             } else {
                 (None, chord("Mod+P"))
@@ -2019,20 +2023,20 @@ mod tests {
         // The native macOS File menu is built from the same items.
         let native = file_items();
         for (a, exists) in [
-            (MenuAction::Print, PRINTS),
-            (MenuAction::ExportPdf, EXPORTS),
+            (MenuAction::Print, prints()),
+            (MenuAction::ExportPdf, exports()),
         ] {
             assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), exists);
         }
         let (_, file) = top_level().into_iter().next().unwrap();
         let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
-        if !PRINTS {
+        if !prints() {
             assert_eq!(at, None);
             return;
         }
         let at = at.expect("File › Print…");
         // G1 (#468, #537): … Show in … · sep · Export as PDF… · Print… · sep.
-        let first = if EXPORTS {
+        let first = if exports() {
             assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
             at - 1
         } else {

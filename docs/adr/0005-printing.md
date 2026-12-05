@@ -162,7 +162,27 @@ window with egui; nothing in egui or winit prints. The spike compared:
   fallback through the XDG Print portal with a PDF that Text³ writes
   would reverse owner decision 1, so it needs an owner decision, not
   only G1.
-- **Not run yet.** Risks for slice 4:
+- **Slice 4 as built (#538, 2026-12-06):** GTK 3 only (`libgtk-3.so.0`;
+  it draws with Cairo and brings up no GL); a system with only GTK 4 has
+  no Print… yet. The library is opened with `dlopen` from `libc`, already
+  a dependency of text3-platform, instead of `libloading` (no new direct
+  crate); `dlsym` on GTK's handle also finds GLib, GObject, Pango and Cairo.
+  `available()` is a run-time check on Linux: whether `libgtk-3.so.0` is
+  in the loader's usual folders (a few `stat` calls, nothing loaded), so
+  Ctrl+P prints and Go to Anything moves to Ctrl+T only where GTK 3 is
+  installed. A `text3-gtk` thread, started at the first print, runs one
+  task at a time (the dialog through `gtk_print_operation_run`, which
+  runs GTK's loop while it is open; an export; the save dialog, a
+  `GtkFileChooserDialog` with the options as choices). Between tasks no
+  GLib loop runs: no GTK window exists then. The Xlib error handler is
+  put back after `gtk_init`; `GTK_MODULES` is not cleared (changing the
+  environment from a thread is unsafe), so such modules can load at the
+  first print. Exported PDFs get the document name as Title through
+  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Measured on the Ubuntu
+  24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
+  first print dialog (+36 MB, GTK 3 stays loaded). The deb recommends
+  `libgtk-3-0`.
+- Risks noted before slice 4:
   - GTK and GLib stay loaded after the first print (a library cannot be
     unloaded safely once GLib has started its threads). Measure idle
     memory after one print with GTK 4 and with GTK 3, and consider GTK 3
