@@ -93,6 +93,11 @@ language. Click an item to change it: for example click the line
 endings to convert them, or the language to choose how the file is
 highlighted.
 
+The column (Col) counts characters as you see them: an emoji such as
+❤️ or 👨‍👩‍👧, or a letter with an accent, is one column, the same as one
+press of an arrow key. **Go to Line** with a column (`12:5`) counts the
+same way.
+
 ## Save
 
 - **File › Save** (Ctrl+S), **File › Save As…** and

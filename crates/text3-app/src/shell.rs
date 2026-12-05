@@ -138,6 +138,9 @@ type MdModel = (
 
 /// Markdown outline (level, title, line) for a tab at a revision.
 type HeadingCache = ((TabId, Revision), Vec<(u8, String, usize)>);
+/// A caret's place for the status bar: tab, text revision, caret, line
+/// and column ([`Shell::caret_line_column`]).
+type CaretPosition = (TabId, Revision, usize, usize, usize);
 
 /// A replace-all waiting for confirmation.
 struct ReplacePreview {
@@ -601,6 +604,12 @@ pub struct Shell {
     /// `.editorconfig` indentation per tab and the indentation guessed
     /// from its text (#563), keyed by the file they were read for.
     tab_indent: HashMap<TabId, TabIndent>,
+    /// The status bar's caret position (tab, text revision, caret, line,
+    /// column): counting the grapheme clusters before a caret deep in a
+    /// long line is not free, so it is done when the caret or text moves,
+    /// and a caret move along the same line counts only what it passed
+    /// (#624).
+    position: std::cell::Cell<Option<CaretPosition>>,
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
@@ -856,6 +865,38 @@ impl Shell {
     /// Columns a tab character takes: the status-bar choice, else
     /// `.editorconfig`, else the settings. A width guessed from the file's
     /// spaces does not change how its tabs are drawn.
+    /// The active tab's caret line and column, columns counted as the
+    /// caret steps (grapheme clusters, #624); see [`Shell::position`].
+    fn caret_line_column(&self) -> (usize, usize) {
+        let tab = self.ws.active();
+        let doc = tab.editor.document();
+        let (rope, rev) = (doc.rope(), doc.revision());
+        let head = tab.editor.selections().primary().head.min(rope.len_chars());
+        if let Some((id, r, h, line, col)) = self.position.get()
+            && id == tab.id
+            && r == rev
+        {
+            if h == head {
+                return (line, col);
+            }
+            // Along the same line, nearby: count only the clusters passed.
+            let (a, b) = (h.min(head), h.max(head));
+            if b - a <= 4096 && rope.char_to_line(head) == line && rope.char_to_line(h) == line {
+                let passed = text3_core::wrap::clusters_in(rope.slice(a..b));
+                let col = if head > h {
+                    col + passed
+                } else {
+                    col.saturating_sub(passed)
+                };
+                self.position.set(Some((id, rev, head, line, col)));
+                return (line, col);
+            }
+        }
+        let (line, col) = text3_core::wrap::line_column(rope, head);
+        self.position.set(Some((tab.id, rev, head, line, col)));
+        (line, col)
+    }
+
     fn tab_width_of(&self, id: TabId) -> usize {
         let config = self.tab_indent.get(&id).map(|(_, c, _)| c.size);
         self.indent_override
@@ -1122,6 +1163,7 @@ impl Shell {
             outline_follow: false,
             recent: Default::default(),
             tab_indent: HashMap::new(),
+            position: std::cell::Cell::new(None),
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
@@ -3251,13 +3293,16 @@ impl Shell {
                 let text: String = self.editor().document().rope().slice(range.clone()).into();
                 let at = range.start + text[..e.offset.min(text.len())].chars().count();
                 self.editor_mut().select(at..at);
+                // Where the caret now is, columns as the status bar counts
+                // them (#624).
+                let (line, column) = self.caret_line_column();
                 let id = self.ws.active().id;
                 self.active_view(id).reveal();
                 let msg = self.t(
                     "tools-json-error",
                     &[
-                        ("line", (e.line as i64).into()),
-                        ("column", (e.column as i64).into()),
+                        ("line", ((line + 1) as i64).into()),
+                        ("column", ((column + 1) as i64).into()),
                         ("reason", self.t(&json_reason_id(e.message), &[]).into()),
                     ],
                 );
@@ -4150,7 +4195,12 @@ impl Shell {
         {
             log.jump = Some(line);
         } else if let Some((line, col)) = target {
-            self.editor_mut().go_to(line, col);
+            if self.palette.mode == Mode::GoToLine {
+                // The column as the status bar counts it (#624).
+                self.go_to_line_column(line, col);
+            } else {
+                self.editor_mut().go_to(line, col);
+            }
             let id = self.ws.active().id;
             self.active_view(id).reveal();
         }
@@ -7703,17 +7753,20 @@ impl Shell {
                         self.status = Some((msg, false));
                     }
                     Err(e) => {
-                        // Put the caret on the problem.
+                        // Put the caret on the problem (the parser counts
+                        // chars; the message counts columns as the status
+                        // bar does, #624).
                         self.editor_mut()
                             .go_to(e.line.saturating_sub(1), e.column.saturating_sub(1));
+                        let (line, column) = self.caret_line_column();
                         let id = self.ws.active().id;
                         self.active_view(id).reveal();
                         let msg = self.t(
                             "tools-tree-error",
                             &[
                                 ("format", format.into()),
-                                ("line", (e.line as i64).into()),
-                                ("column", (e.column as i64).into()),
+                                ("line", ((line + 1) as i64).into()),
+                                ("column", ((column + 1) as i64).into()),
                                 ("reason", e.message.into()),
                             ],
                         );
@@ -7747,6 +7800,7 @@ impl Shell {
                             column += range.start - rope.line_to_char(first);
                         }
                         self.editor_mut().go_to(line, column);
+                        let (line, column) = self.caret_line_column();
                         let id = self.ws.active().id;
                         self.active_view(id).reveal();
                         let format = self.t("format-xml", &[]);
@@ -8824,8 +8878,7 @@ impl Shell {
                 }
                 // Columns are characters as the caret steps over them: an
                 // emoji sequence is one (#624).
-                let (line, col) =
-                    text3_core::wrap::line_column(editor.document().rope(), sels.primary().head);
+                let (line, col) = self.caret_line_column();
                 let pos = self.t(
                     "status-position",
                     &[
@@ -10331,6 +10384,103 @@ mod count_tests {
         // Go to Line 1, column 5 (1-based): just after the family.
         h.shell.go_to_line_column(0, 4);
         assert_eq!(h.shell.editor().selections().primary().head, 9);
+    }
+
+    /// The Go to Line dialog takes the column as the status bar counts
+    /// it, and a line past the end keeps its column on the last line
+    /// (#624).
+    #[test]
+    fn go_to_line_dialog_counts_columns_as_the_status_bar() {
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        let text = "x\na\u{2764}\u{fe0f}b👨\u{200d}👩\u{200d}👧c\nlast line";
+        h.shell.editor_mut().replace_range(0..0, text);
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let line2 = h.shell.editor().document().rope().line_to_char(1);
+        let line3 = h.shell.editor().document().rope().line_to_char(2);
+        for (query, head) in [
+            // Column 4 on line 2: after a, ❤️ and b (four chars).
+            ("2:4", line2 + 4),
+            // Column 5: after the family (five chars more).
+            ("2:5", line2 + 9),
+            ("99:5", line3 + 4),
+        ] {
+            h.shell.dispatch(MenuAction::GoToLine, &ctx);
+            h.shell.palette.set_query(query);
+            // A frame of the dialog itself, Enter pressed.
+            let input = egui::RawInput {
+                events: vec![enter.clone()],
+                ..Default::default()
+            };
+            let shell = &mut h.shell;
+            let mut out = ctx.run_ui(input, |ui| shell.goto_palette(&ui.ctx().clone()));
+            out.textures_delta.clear();
+            assert_eq!(
+                h.shell.editor().selections().primary().head,
+                head,
+                "{query}"
+            );
+        }
+    }
+
+    /// The status bar's column follows caret moves along a long line by
+    /// counting only what the caret passed, and agrees with a full count
+    /// (#624).
+    #[test]
+    fn status_column_follows_caret_moves() {
+        let mut h = Harness::new(Settings::default());
+        let line = "ab\u{2764}\u{fe0f}cd e\u{301} ".repeat(500);
+        h.shell.editor_mut().replace_range(0..0, &line);
+        let rope = h.shell.editor().document().rope().clone();
+        let mut at = 0;
+        for step in [7usize, 3, 900, 1, 40] {
+            at = text3_core::grapheme::next_boundary(&rope, (at + step).min(rope.len_chars()));
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at)
+            );
+        }
+        for step in [5usize, 300, 2] {
+            at = text3_core::grapheme::prev_boundary(&rope, at.saturating_sub(step) + 1);
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at)
+            );
+        }
+    }
+
+    /// Validating JSON names the column as the status bar counts it and
+    /// puts the caret there (#624).
+    #[test]
+    fn parser_errors_name_columns_as_the_status_bar() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad.json");
+        std::fs::write(&path, "{\"\u{2764}\u{fe0f}\u{2764}\u{fe0f}\": 1,, }\n").unwrap();
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        h.shell.dispatch(MenuAction::JsonValidate, &ctx);
+        let (msg, error) = h.shell.status.clone().expect("a message");
+        assert!(error);
+        let (line, col) = h.shell.caret_line_column();
+        assert_eq!(line, 0);
+        assert!(
+            msg.contains(&format!("{}", col + 1)),
+            "{msg} (column {})",
+            col + 1
+        );
+        // The parser's char column is two more than the clusters before.
+        let head = h.shell.editor().selections().primary().head;
+        let (_, chars) = text3_core::selection::line_col(h.shell.editor().document().rope(), head);
+        assert_eq!(chars, col + 2, "{msg}");
     }
 
     #[test]

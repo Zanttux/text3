@@ -49,7 +49,10 @@ impl Shell {
     /// Put the caret on 0-based `line` at column `col` as the status bar
     /// counts columns (characters as the caret steps over them, #624).
     pub(super) fn go_to_line_column(&mut self, line: usize, col: usize) {
-        let col = text3_core::wrap::char_column(self.editor().document().rope(), line, col);
+        // Past the end: the last line, at that column there.
+        let rope = self.editor().document().rope();
+        let line = line.min(rope.len_lines().saturating_sub(1));
+        let col = text3_core::wrap::char_column(rope, line, col);
         self.editor_mut().go_to(line, col);
     }
 

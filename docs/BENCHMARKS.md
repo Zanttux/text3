@@ -662,10 +662,19 @@ App benches (2–3 runs each):
 | `pagedown_frame_times` Page Down / typing `ui` p50 | 0.359–0.363 / 0.62–0.63 ms | 0.358–0.370 / 0.60–0.68 ms |
 | `open_wrapped_ready_times` 100 MB, ready (runs 1–4; bimodal on both) | 131.5–166.0 ms | 131.1–167.4 ms |
 
-`RowMap::build` of one 10 MB line at 120 columns, same machine, the two
-builds alternating (3 runs, medians of 9): ASCII words 15.8–18.5 →
-8.3–9.2 ms, no whitespace 16.2–17.9 → 8.1–9.0 ms, Finnish (ä, ö between
-ASCII) 29.2–31.7 → 22.4–23.3 ms, Japanese 26.9–28.7 → 28.1–29.4 ms.
+`RowMap::build` (`wrap::tests::build_time_probe`, committed and
+ignored; the two builds alternating, 3 runs, medians of 9; test-only
+counters removed from both): one 10 MB line at 120 columns, ASCII words
+16.8–18.7 → 8.6–8.8 ms, no whitespace 14.4–16.0 → 7.9–8.1 ms, Finnish
+(ä, ö between ASCII) 28.5–28.8 → 21.7–23.3 ms, Japanese 28.0–29.2 →
+23.5–24.3 ms; 40 MB of lines up to 80 columns at 100 columns, Cyrillic
+63.5–63.6 → 66.2–67.0 ms (+4–5 %), Greek 64.1–64.5 → 63.8–65.7 ms,
+Japanese 131.5–134.5 → 132.5–136.3 ms. (A review round found the first
+version's one-row check counting every non-ASCII char as 2 columns, so
+short Cyrillic and Greek lines all went through the wrap: 40 MB 61–76 →
+194–226 ms; now each char counts its own width, at least 1.) The app
+benches above were measured before that fix, which touches only
+non-ASCII text.
 
 How: runs of ASCII go byte by byte with the row's state in locals;
 chars of the common scripts that never join their neighbours (`simple`)

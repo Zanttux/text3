@@ -55,7 +55,7 @@ impl Unit {
                 space: u == 0xA0,
             }
         } else if matches!(u,
-            0x4E00..=0x9FFF | 0x3041..=0x3096 | 0x30A1..=0x30FA
+            0x4E00..=0x9FFF | 0x3041..=0x3096 | 0x309B..=0x309F | 0x30A1..=0x30FF
             | 0xAC00..=0xD7A3 | 0xFF01..=0xFF60 | 0x3000..=0x3029)
         {
             // Han, kana, Hangul syllables, fullwidth forms, CJK
@@ -87,10 +87,12 @@ impl Unit {
 }
 
 /// A char that never joins a grapheme cluster with its neighbours when
-/// they are such chars too: ASCII and the letters, punctuation
-/// and syllables of the common scripts (Latin, Greek, Cyrillic, CJK,
-/// kana, Hangul syllables, fullwidth forms), leaving out every combining
-/// mark, joiner, selector, regional indicator and jamo among them.
+/// they are such chars too: ASCII (a line holds no CR to join an LF) and
+/// the letters, punctuation and syllables of the common scripts (Latin
+/// with its extended and additional blocks, Greek with Greek Extended,
+/// Cyrillic, CJK, kana, Hangul syllables, fullwidth forms), leaving out
+/// every combining mark, joiner, selector, regional indicator and jamo
+/// among them (`simple_chars_never_join` checks this).
 fn simple(c: char) -> bool {
     let u = c as u32;
     if u < 0x300 {
@@ -98,12 +100,17 @@ fn simple(c: char) -> bool {
         // spacing modifiers.
         return u != 0xAD;
     }
+    if u < 0x530 {
+        // Greek and Cyrillic, without the combining marks before and
+        // among them.
+        return u >= 0x370 && !(0x483..=0x489).contains(&u);
+    }
     matches!(u,
         0x4E00..=0x9FFF | 0xAC00..=0xD7A3
-        | 0x370..=0x482 | 0x48A..=0x52F
+        | 0x1E00..=0x1FFF
         | 0x2010..=0x2027 | 0x2030..=0x205E
         | 0x3000..=0x3029 | 0x3030..=0x303F
-        | 0x3041..=0x3096 | 0x30A1..=0x30FA
+        | 0x3041..=0x3096 | 0x309B..=0x309F | 0x30A1..=0x30FF
         | 0xFF01..=0xFF60)
 }
 
@@ -734,8 +741,10 @@ impl RowMap {
         };
         // The line's chars so far, and an upper bound of their width:
         // ASCII as it is drawn (controls count one column and take none),
-        // any other char 2, as no cluster takes more than 2 columns a
-        // char (an emoji sequence: 2 in all, #624).
+        // any other char its own width but at least 1. A cluster of
+        // several chars takes at most that: only a zero-width selector or
+        // keycap mark adds a column to the char before it (`❤️`: 1 + 1),
+        // and an emoji sequence is 2 in all (#624).
         let (mut chars, mut width) = (0usize, 0usize);
         // Ropey never splits a "\r\n" pair between two chunks (its
         // chunks keep CRLF whole), so a "\r" is read with what follows it
@@ -794,7 +803,7 @@ impl RowMap {
                         (chars, width) = (0, 0);
                     } else {
                         chars += 1;
-                        width += 2;
+                        width += ch.width().unwrap_or(0).max(1);
                     }
                 }
             }
@@ -1204,6 +1213,42 @@ mod tests {
         assert_eq!(wrap("日本語テキスト", 6), vec!["日本語", "テキス", "ト"]);
     }
 
+    /// Rows from the whole line's grapheme clusters, as `wrap_from`
+    /// should make them.
+    fn reference_rows(line: &str, cols: usize) -> Vec<String> {
+        let cols = cols.max(1);
+        let mut rows = Vec::new();
+        let (mut row, mut col) = (String::new(), 0usize);
+        let mut brk: Option<(usize, usize)> = None; // (bytes, col)
+        for g in line.graphemes(true) {
+            let u = Unit::of_str(g);
+            if u.space {
+                row.push_str(g);
+                col += u.width;
+                brk = Some((row.len(), col));
+                continue;
+            }
+            if col + u.width > cols && !row.is_empty() {
+                match brk.filter(|(b, _)| *b > 0) {
+                    Some((b, bcol)) => {
+                        let rest = row.split_off(b);
+                        rows.push(std::mem::replace(&mut row, rest));
+                        col -= bcol;
+                    }
+                    None => {
+                        rows.push(std::mem::take(&mut row));
+                        col = 0;
+                    }
+                }
+                brk = None;
+            }
+            row.push_str(g);
+            col += u.width;
+        }
+        rows.push(row);
+        rows
+    }
+
     /// Emoji sequences take two columns as a whole and rows never split
     /// a grapheme cluster (#624).
     #[test]
@@ -1259,6 +1304,200 @@ mod tests {
         assert_eq!(char_column(&rope, 9, 2), 0);
     }
 
+    /// `RowMap::build` times for #624 (run with `cargo test -p text3-core
+    /// --release --locked build_time_probe -- --ignored --nocapture`):
+    /// one line of 10 MB (ASCII words, no whitespace, Finnish, Japanese)
+    /// at 120 columns, and 40 MB of lines up to 80 columns (Cyrillic,
+    /// Greek, Japanese) at 100 columns; medians of 9.
+    #[test]
+    #[ignore = "measurement"]
+    fn build_time_probe() {
+        let mut words = String::new();
+        let mut n = 0usize;
+        while words.len() < 10 << 20 {
+            let mut k = n + 26 * 26;
+            while k > 0 {
+                words.push(char::from(b'a' + (k % 26) as u8));
+                k /= 26;
+            }
+            words.push(' ');
+            n += 1;
+        }
+        let long = [
+            ("10 MB line, ASCII words", words),
+            (
+                "10 MB line, no whitespace",
+                "0123456789abcdef".repeat(650_000),
+            ),
+            (
+                "10 MB line, Finnish",
+                "Hyvää päivää, tämä on pitkä suomenkielinen rivi jossa on ääkkösiä. "
+                    .repeat(150_000),
+            ),
+            (
+                "10 MB line, Japanese",
+                "日本語のテキストです。これは長い行で、折り返しのテストに使います。"
+                    .repeat(110_000),
+            ),
+        ];
+        let lines = |sentence: &str| {
+            let mut text = String::new();
+            let mut line = String::new();
+            while text.len() < 40 << 20 {
+                for w in sentence.split(' ') {
+                    if line.chars().count() + w.chars().count() >= 80 {
+                        text.push_str(line.trim_end());
+                        text.push('\n');
+                        line.clear();
+                    }
+                    line.push_str(w);
+                    line.push(' ');
+                }
+            }
+            text
+        };
+        let short = [
+            (
+                "40 MB of lines, Cyrillic",
+                lines(
+                    "Съешь же ещё этих мягких французских булок, да выпей чаю. Широкая электрификация южных губерний даст мощный толчок подъёму сельского хозяйства.",
+                ),
+            ),
+            (
+                "40 MB of lines, Greek",
+                lines(
+                    "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία. Τάχιστη αλώπηξ βαφής ψημένη γη, δρασκελίζει υπέρ νωθρού κυνός.",
+                ),
+            ),
+            (
+                "40 MB of lines, Japanese",
+                lines(
+                    "いろはにほへと ちりぬるを わかよたれそ つねならむ うゐのおくやま けふこえて あさきゆめみし ゑひもせす 日本語の 文章 です",
+                ),
+            ),
+        ];
+        for (name, text, cols) in long
+            .into_iter()
+            .map(|(n, t)| (n, t, 120))
+            .chain(short.into_iter().map(|(n, t)| (n, t, 100)))
+        {
+            let rope = Rope::from_str(&text);
+            let mut times = Vec::new();
+            for _ in 0..9 {
+                let t = std::time::Instant::now();
+                let m = RowMap::build(&rope, &FoldMap::default(), cols);
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+                assert!(m.len() > 1);
+            }
+            times.sort_by(f64::total_cmp);
+            eprintln!("BUILD {name}: {:.1} ms", times[4]);
+        }
+    }
+
+    /// A `simple` char never joins a neighbour that is simple too: so
+    /// such runs need no segmentation (#624).
+    #[test]
+    fn simple_chars_never_join() {
+        let simples: Vec<char> = ('\0'..='\u{FFFF}')
+            .filter(|&c| simple(c) && c != '\r')
+            .collect();
+        let probes = [
+            'a', ' ', '\t', 'ä', 'Ж', 'Ω', 'ἀ', 'ạ', '日', 'カ', 'ー', 'ゝ', '가', '，', '、', '—',
+            '\u{a0}', '\u{3000}',
+        ];
+        let mut s = String::new();
+        for &c in &simples {
+            for &n in probes.iter().chain([c].iter()) {
+                for (x, y) in [(c, n), (n, c)] {
+                    s.clear();
+                    s.push(x);
+                    s.push(y);
+                    assert_eq!(s.graphemes(true).count(), 2, "{x:?} {y:?}");
+                }
+            }
+        }
+    }
+
+    /// `RowMap::build` wraps a long line spread over many rope chunks as
+    /// the whole line's clusters say (chunk edges inside runs that join).
+    #[test]
+    fn long_lines_across_chunks_follow_the_clusters() {
+        let pieces = [
+            "a",
+            "word ",
+            " ",
+            "日本",
+            "e\u{301}",
+            "\u{2764}\u{fe0f}",
+            "👍🏽",
+            "🇫",
+            "🇮",
+            "👨\u{200d}👩\u{200d}👧",
+            "\u{1100}\u{1161}",
+            "\u{11a8}",
+            "Ж ",
+            "\u{915}\u{903}",
+            "\u{fe0f}",
+            "ä",
+        ];
+        let mut rnd = rng(0x0624_c4a7);
+        for round in 0..12 {
+            let mut line = String::new();
+            while line.len() < 6000 {
+                line.push_str(pieces[rnd(pieces.len())]);
+            }
+            let rope = Rope::from_str(&format!("{line}\nend"));
+            assert!(rope.chunks().count() > 3);
+            let cols = [3, 8, 40, 100][round % 4];
+            let map = RowMap::build(&rope, &FoldMap::default(), cols);
+            let rows: Vec<String> = (0..map.len())
+                .filter_map(|r| map.row(r))
+                .filter(|r| r.line == 0)
+                .map(|r| rope.slice(r.start..r.end).to_string())
+                .collect();
+            assert_eq!(rows, reference_rows(&line, cols), "round {round}");
+        }
+    }
+
+    /// `RowMap::build`'s one-row check never counts a cluster narrower
+    /// than it is: each char its own width but at least one column.
+    #[test]
+    fn one_row_bound_covers_every_cluster() {
+        let samples = [
+            "\u{2764}\u{fe0f}",
+            "\u{2764}\u{fe0e}",
+            "👍🏽",
+            "👨\u{200d}👩\u{200d}👧",
+            "👨\u{200d}🦰",
+            "1\u{fe0f}\u{20e3}",
+            "#\u{20e3}",
+            "🇫🇮",
+            "e\u{301}",
+            "\u{1100}\u{1161}\u{11a8}",
+            "\u{915}\u{903}",
+            "\u{600}1",
+            "日\u{200d}本",
+            "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}",
+            "\u{a9}\u{fe0f}",
+            "a\u{fe0f}",
+        ];
+        for s in samples {
+            for g in s.graphemes(true) {
+                let bound: usize = g
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii() {
+                            width(c)
+                        } else {
+                            c.width().unwrap_or(0).max(1)
+                        }
+                    })
+                    .sum();
+                assert!(Unit::of_str(g).width <= bound, "{g:?}");
+            }
+        }
+    }
+
     /// The Latin and CJK shortcuts measure as the tables do.
     #[test]
     fn simple_latin_measures_as_the_tables() {
@@ -1272,39 +1511,6 @@ mod tests {
     /// of sequences, accents, wide chars and ASCII, at many widths.
     #[test]
     fn rows_follow_the_whole_lines_clusters() {
-        fn reference(line: &str, cols: usize) -> Vec<String> {
-            let cols = cols.max(1);
-            let mut rows = Vec::new();
-            let (mut row, mut col) = (String::new(), 0usize);
-            let mut brk: Option<(usize, usize)> = None; // (bytes, col)
-            for g in line.graphemes(true) {
-                let u = Unit::of_str(g);
-                if u.space {
-                    row.push_str(g);
-                    col += u.width;
-                    brk = Some((row.len(), col));
-                    continue;
-                }
-                if col + u.width > cols && !row.is_empty() {
-                    match brk.filter(|(b, _)| *b > 0) {
-                        Some((b, bcol)) => {
-                            let rest = row.split_off(b);
-                            rows.push(std::mem::replace(&mut row, rest));
-                            col -= bcol;
-                        }
-                        None => {
-                            rows.push(std::mem::take(&mut row));
-                            col = 0;
-                        }
-                    }
-                    brk = None;
-                }
-                row.push_str(g);
-                col += u.width;
-            }
-            rows.push(row);
-            rows
-        }
         let pieces = [
             "a",
             "bb ",
@@ -1326,6 +1532,20 @@ mod tests {
             "\u{301}",
             "x\u{200d}y",
             "ä ö ",
+            // Hangul jamo (L, V, T), a Prepend char, a spacing mark, a
+            // joiner between Han, Greek Extended, kana marks.
+            "\u{1100}",
+            "\u{1161}",
+            "\u{11a8}",
+            "\u{1100}\u{1161}\u{11a8}",
+            "\u{600}1",
+            "\u{915}\u{903}",
+            "\u{903}",
+            "日\u{200d}本",
+            "ἀ",
+            "ゝ",
+            "ー",
+            "Ж",
         ];
         let mut rnd = rng(0x0624_0624);
         for round in 0..300 {
@@ -1338,7 +1558,7 @@ mod tests {
                 .into_iter()
                 .map(|r| line.chars().skip(r.start).take(r.end - r.start).collect())
                 .collect();
-            assert_eq!(got, reference(&line, cols), "{line:?} at {cols}");
+            assert_eq!(got, reference_rows(&line, cols), "{line:?} at {cols}");
         }
         // Thousands of marks on one letter come in pieces, quickly.
         let marks = format!("a{}b c", "\u{301}".repeat(3000));
