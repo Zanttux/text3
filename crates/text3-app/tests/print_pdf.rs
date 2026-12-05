@@ -477,7 +477,10 @@ fn main() {
         Destination, Job, Labels, Outcome, PrintError, PrintFont, PrintOptions,
     };
 
+    // CI sets TEXT3_REQUIRE_GTK=1: there a missing GTK or display fails.
+    let required = std::env::var_os("TEXT3_REQUIRE_GTK").is_some_and(|v| v == "1");
     if !text3_platform::print::available() {
+        assert!(!required, "GTK 3 is required (TEXT3_REQUIRE_GTK=1)");
         println!("print_pdf: GTK 3 is not installed; skipped");
         return;
     }
@@ -569,6 +572,7 @@ fn main() {
         header_footer: false,
     };
     let Some((a4, a4_pdf)) = print(file("a4.pdf", false), all) else {
+        assert!(!required, "GTK could not start (TEXT3_REQUIRE_GTK=1)");
         println!("print_pdf: GTK could not start (no display); skipped");
         return;
     };
@@ -642,11 +646,18 @@ fn main() {
         }
         // Each wide character is placed at its column on its own, so the
         // extracted text may have spaces between them.
-        let packed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
-        assert!(
-            packed.contains("日本語"),
-            "CJK from a fallback font: {text}"
-        );
+        // Only where a Japanese font is installed (fontconfig).
+        let cjk_font = std::process::Command::new("fc-list")
+            .arg(":lang=ja")
+            .output()
+            .is_ok_and(|o| !o.stdout.is_empty());
+        if cjk_font {
+            let packed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            assert!(
+                packed.contains("日本語"),
+                "CJK from a fallback font: {text}"
+            );
+        }
         println!(
             "print_pdf: export {} pages, text checked: ok",
             outcome.pages
@@ -657,6 +668,61 @@ fn main() {
             outcome.pages
         );
     }
+
+    // A long export: making() is true while its pages are made, and
+    // cancel() stops it (Esc in the app).
+    let mut long = String::new();
+    for i in 0..60_000 {
+        long.push_str(&format!("line {i}: {}\n", "word ".repeat(i % 30)));
+    }
+    let job = Job {
+        source: Box::new(Source::new(Snapshot {
+            rope: ropey::Rope::from_str(&long),
+            ..snap.clone()
+        })),
+        font: font.clone(),
+        options: all,
+        has_selection: false,
+        labels: Labels {
+            job: "long.txt".into(),
+            ..Labels::default()
+        },
+        prelaid: None,
+        window: None,
+    };
+    let (tx, rx) = channel();
+    let to = Destination::Export {
+        path: dir.path().join("long.pdf"),
+        selection_only: false,
+    };
+    text3_platform::print::print(
+        job,
+        to,
+        Box::new(move |o| {
+            let _ = tx.send(o);
+        }),
+    )
+    .expect("the export starts");
+    let start = std::time::Instant::now();
+    while !text3_platform::print::making() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "never making pages"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    text3_platform::print::cancel();
+    let outcome = rx
+        .recv_timeout(Duration::from_secs(120))
+        .expect("the cancelled export ended");
+    assert_eq!(
+        outcome.end,
+        text3_platform::print::End::Cancelled,
+        "{outcome:?}"
+    );
+    assert!(!text3_platform::print::making(), "flag cleared");
+    assert!(!text3_platform::print::busy(), "guard released");
+    println!("print_pdf: making() during an export, cancel(): ok");
 }
 
 #[cfg(not(any(unix, windows)))]

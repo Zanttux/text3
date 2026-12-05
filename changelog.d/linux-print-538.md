@@ -15,4 +15,20 @@
     - The binary does not link GTK (`ldd`).
     - Release binary +65,536 bytes (45,474,024 → 45,539,560).
     - `measure-startup.py --baseline`, 10 alternating runs: empty window warm 56.2 → 57.3 ms and cold 49.2 → 49.5 ms (medians), idle RSS 119.2 → 119.3 MiB. 4 KB Rust 130.9 → 135.6 ms and 1 MB text 96.3 → 100.7 ms; the 1 MB text p95 fell from 131.6 to 110.4 ms, so these medians are within the runs' spread.
-  - **Not done:** GTK 4-only systems; a real printer; Wayland; the dialog is not transient for the Text³ window.
+  - **Review fixes (#635):**
+    - The GTK thread runs GTK's main loop, and work reaches it with `g_idle_add`.
+    - The thread uses the user's locale (`uselocale`), so the dialogs are translated and the default paper follows the locale. Cancel is Text³'s word.
+    - Export's save dialog no longer blocks the editor: its choice is polled.
+    - `making()` runs from `begin-print` to the end of the job. `cancel()` (Esc) stops an export.
+    - On X11 the dialogs are transient for the Text³ window. Wayland is #637.
+    - `g_set_prgname("text3")`.
+    - CI runs `print_pdf` under Xvfb with `TEXT3_REQUIRE_GTK=1`.
+    - Smaller fixes:
+      - only a GTK of this architecture counts;
+      - the X error handler is swapped through a no-op handler;
+      - GTK callbacks catch panics;
+      - the target is not created before GTK runs;
+      - the save dialog has a PDF filter;
+      - dlerror and GError messages are logged.
+  - **G2 decision (PM, #635):** +36 MB resident after the first print is accepted; nothing is loaded before it.
+  - **Not done:** GTK 4-only systems; a real printer; Wayland parenting (#637).

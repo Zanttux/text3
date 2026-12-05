@@ -14,7 +14,7 @@ use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
 use text3_platform::print::{
     Destination, End, Job, Labels, Outcome, Prelaid, PrintError, PrintFont, PrintOptions,
-    SaveDialog,
+    SaveChoice, SaveDialog,
 };
 
 use super::Shell;
@@ -152,16 +152,24 @@ pub(super) struct PrintState {
     /// Quit was chosen while a job's pages were being made: quit when it
     /// ends, or at once on a second Quit.
     quit_after: bool,
-    /// The editor window's native handle (Windows), for the dialog.
+    /// Export as PDF's save dialog is open on the GTK thread (Linux); its
+    /// choice arrives here.
+    choosing: Option<Receiver<Option<SaveChoice>>>,
+    /// The editor window's native handle (Windows: HWND; Linux X11: the
+    /// window id), for the dialogs.
     pub(super) window: Option<isize>,
 }
 
-/// The editor window's Win32 handle, for the print dialog.
-#[cfg(windows)]
+/// The editor window's native handle for the print dialogs: the Win32
+/// HWND, or on Linux the X11 window id (the GTK dialogs are made
+/// transient for it; Wayland has none to give, #637).
+#[cfg(not(target_os = "macos"))]
 pub(super) fn native_window(frame: &eframe::Frame) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match frame.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        RawWindowHandle::Xlib(h) => Some(h.window as isize),
+        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
         _ => None,
     }
 }
@@ -209,9 +217,12 @@ fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
 }
 
 impl Shell {
-    /// Whether a print job is being prepared or its dialog is open.
+    /// Whether a print job is being prepared or its dialog is open (also
+    /// Export as PDF's save dialog on Linux, which does not block).
     pub(super) fn printing(&self) -> bool {
-        self.print.preparing.is_some() || self.print.running.is_some()
+        self.print.preparing.is_some()
+            || self.print.running.is_some()
+            || self.print.choosing.is_some()
     }
 
     /// File › Print…: snapshot the active tab and prepare the job.
@@ -241,6 +252,7 @@ impl Shell {
         let dialog = SaveDialog {
             title: self.t("pdf-export-title", &[]),
             button: self.t("pdf-export-button", &[]),
+            cancel: self.t("button-cancel", &[]),
             file_name: pdf_name(&self.display_name()),
             folder,
             labels: [
@@ -254,11 +266,31 @@ impl Shell {
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
             window: self.print.window,
         };
-        // The save dialog is modal on this thread: checkpoints first (#606).
+        // The save dialog is modal on this thread on macOS and Windows:
+        // checkpoints first (#606). On Linux it runs on the GTK thread and
+        // its choice arrives in a later frame (#538).
         self.before_native_dialog();
-        let Some(choice) = text3_platform::print::save_dialog(&dialog) else {
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let shown = text3_platform::print::save_dialog_then(
+            &dialog,
+            Box::new(move |choice| {
+                let _ = tx.send(choice);
+                wake.request_repaint();
+            }),
+        );
+        if !shown {
             return;
-        };
+        }
+        match rx.try_recv() {
+            Ok(Some(choice)) => self.export_chosen(choice, ctx),
+            Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            Err(std::sync::mpsc::TryRecvError::Empty) => self.print.choosing = Some(rx),
+        }
+    }
+
+    /// The save dialog's choice: check the target, then prepare the job.
+    fn export_chosen(&mut self, choice: SaveChoice, ctx: &egui::Context) {
         if choice.options != self.settings.print {
             self.settings.print = choice.options;
             self.save_settings();
@@ -370,6 +402,19 @@ impl Shell {
     /// open the dialog when the job is ready, and keep the options the
     /// user left in it.
     pub(super) fn poll_print(&mut self, ctx: &egui::Context) {
+        if let Some(rx) = &self.print.choosing {
+            match rx.try_recv() {
+                Ok(choice) => {
+                    self.print.choosing = None;
+                    if let Some(choice) = choice {
+                        self.export_chosen(choice, ctx);
+                    }
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.print.choosing = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(p) = &mut self.print.preparing {
             match p.rx.try_recv() {
                 Ok(job) => {
@@ -652,11 +697,11 @@ impl Shell {
         self.status = Some((msg, true));
     }
 
-    /// Esc stops a running export on Windows (macOS has its progress
-    /// panel), only when nothing else wants Esc: a dialog, menu, palette,
+    /// Esc stops a running export on Windows and Linux (macOS has its
+    /// progress panel), only when nothing else wants Esc: a dialog, menu, palette,
     /// floating window, the find bar or a text field come first.
     pub(super) fn export_escape(&mut self, ctx: &egui::Context) {
-        if !cfg!(windows)
+        if cfg!(target_os = "macos")
             || self.print.exporting.is_none()
             || !ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {

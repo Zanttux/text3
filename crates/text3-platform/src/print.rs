@@ -134,8 +134,9 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle (Win32 `HWND`) for the dialog;
-    /// the Windows dialog needs it, macOS finds its window itself.
+    /// The editor window's native handle for the dialog: Win32 `HWND`
+    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
+    /// made transient for it); macOS finds its window itself.
     pub window: Option<isize>,
 }
 
@@ -178,9 +179,11 @@ pub enum Destination {
 /// Text³'s options in it.
 #[derive(Debug, Clone, Default)]
 pub struct SaveDialog {
-    /// Title ("Export as PDF") and default button ("Export").
+    /// Title ("Export as PDF"), default button ("Export") and Cancel (the
+    /// GTK dialog takes Text³'s word for it; other systems have their own).
     pub title: String,
     pub button: String,
+    pub cancel: String,
     /// Suggested file name (with `.pdf`) and folder.
     pub file_name: String,
     pub folder: Option<PathBuf>,
@@ -189,7 +192,7 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows).
+    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
     pub window: Option<isize>,
 }
 
@@ -210,12 +213,25 @@ pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
     return macos::save_dialog(d);
     #[cfg(windows)]
     return win::save_dialog(d);
-    #[cfg(all(unix, not(target_os = "macos")))]
-    return gtk::save_dialog(d);
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = d;
         None
+    }
+}
+
+/// Shows the Export as PDF save dialog and hands the choice to `done`:
+/// at once on macOS and Windows (their dialogs are modal on the UI
+/// thread, see [`save_dialog`]); on Linux from the GTK thread, while the
+/// editor window keeps drawing. False when no dialog could be shown
+/// (`done` is not called).
+pub fn save_dialog_then(d: &SaveDialog, done: Box<dyn FnOnce(Option<SaveChoice>) + Send>) -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::save_dialog_then(d, done);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        done(save_dialog(d));
+        true
     }
 }
 
@@ -255,11 +271,13 @@ pub fn replace_file(
     }
 }
 
-/// Stops a running export (Windows; macOS has its progress panel's Stop).
-/// Its `done` then reports [`End::Cancelled`].
+/// Stops a running export (Windows, Linux; macOS has its progress
+/// panel's Stop). Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
     #[cfg(windows)]
     win::CANCEL.store(true, std::sync::atomic::Ordering::Release);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    gtk::CANCEL.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// How a print job ended, and the options as the user left them in the
