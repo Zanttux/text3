@@ -879,9 +879,19 @@ impl Shell {
             if h == head {
                 return (line, col);
             }
-            // Along the same line, nearby: count only the clusters passed.
+            // Along the same line, nearby, from one cluster edge to another:
+            // count only the clusters passed. (A caret Find or a parser
+            // error put inside a cluster is counted in full. Deeper than
+            // 256 Ki chars into a line that is not all ASCII, this count
+            // and a full one may differ: see `wrap::line_column`.)
             let (a, b) = (h.min(head), h.max(head));
-            if b - a <= 4096 && rope.char_to_line(head) == line && rope.char_to_line(h) == line {
+            if b - a <= 4096
+                && h <= rope.len_chars()
+                && rope.char_to_line(head) == line
+                && rope.char_to_line(h) == line
+                && text3_core::grapheme::is_boundary(rope, h)
+                && text3_core::grapheme::is_boundary(rope, head)
+            {
                 let passed = text3_core::wrap::clusters_in(rope.slice(a..b));
                 let col = if head > h {
                     col + passed
@@ -10453,6 +10463,39 @@ mod count_tests {
             assert_eq!(
                 h.shell.caret_line_column(),
                 text3_core::wrap::line_column(&rope, at)
+            );
+        }
+    }
+
+    /// A caret placed inside a cluster (Find selects raw chars) and then
+    /// moved: the column is counted in full, not from the odd place.
+    #[test]
+    fn status_column_after_a_caret_inside_a_cluster() {
+        let mut h = Harness::new(Settings::default());
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "e\u{301}x e\u{301}y");
+        let rope = h.shell.editor().document().rope().clone();
+        // Find "e": the match ends inside "é".
+        h.shell.editor_mut().select(0..1);
+        assert_eq!(
+            h.shell.caret_line_column(),
+            text3_core::wrap::line_column(&rope, 1)
+        );
+        h.shell
+            .editor_mut()
+            .execute(text3_app::Command::Right { extend: false });
+        let head = h.shell.editor().selections().primary().head;
+        assert_eq!(
+            h.shell.caret_line_column(),
+            text3_core::wrap::line_column(&rope, head)
+        );
+        for at in [5usize, 6, 7, 2] {
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at),
+                "at {at}"
             );
         }
     }
