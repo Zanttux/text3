@@ -91,6 +91,19 @@ fn main() -> eframe::Result {
     };
 
     let settings_dir = Settings::default_dir();
+    // Where a Windows OpenGL fallback is remembered (see below).
+    let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
+    let chosen_renderer = renderer(renderer_file.as_deref());
+    // Windows: the OpenGL driver loads on a helper thread while this one
+    // reads the settings, opens the files and creates the window (#554);
+    // a no-op elsewhere.
+    if warm_gl(
+        cli.is_some(),
+        !matches!(chosen_renderer, eframe::Renderer::Wgpu),
+        text3_app::migrate::var("GL_WARM").as_deref(),
+    ) {
+        text3_platform::warm_opengl(text3_app::startprobe::mark);
+    }
     let settings = settings_dir
         .as_deref()
         .map(Settings::load)
@@ -270,8 +283,6 @@ fn main() -> eframe::Result {
     text3_platform::prepare_open_documents();
     text3_app::startprobe::mark("files");
 
-    // Where a Windows OpenGL fallback is remembered (see below).
-    let renderer_file = settings_dir.as_ref().map(|d| d.join("renderer"));
     let mut viewport = eframe::egui::ViewportBuilder::default()
         .with_title("Text³")
         .with_app_id("text3")
@@ -291,7 +302,7 @@ fn main() -> eframe::Result {
         }
     }
     let options = eframe::NativeOptions {
-        renderer: renderer(renderer_file.as_deref()),
+        renderer: chosen_renderer,
         viewport,
         // Installed below with the interface language (#185).
         system_font_fallback: false,
@@ -309,6 +320,7 @@ fn main() -> eframe::Result {
         },
         ..Default::default()
     };
+    text3_app::startprobe::mark("options");
     let result = eframe::run_native(
         "Text³",
         options,
@@ -459,6 +471,13 @@ fn gl_failed(e: &eframe::Error) -> bool {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
     gl_failed && forced.is_none()
+}
+
+/// Load the OpenGL driver ahead (Windows, #554): only when the editor
+/// starts and draws with OpenGL, and not with `TEXT3_GL_WARM=0` (to
+/// compare start-up times with and without it; only exactly `0`).
+fn warm_gl(starts_editor: bool, glow: bool, switch: Option<&str>) -> bool {
+    starts_editor && glow && switch != Some("0")
 }
 
 /// `--default-apps[=groups]`: prints the outcome, returns the exit code.
@@ -669,12 +688,24 @@ fn remembered(version: &str) -> String {
 
 #[cfg(test)]
 mod renderer_tests {
-    use super::{glow_fallback, remembered};
+    use super::{glow_fallback, remembered, warm_gl};
 
     #[test]
     fn a_remembered_fallback_belongs_to_one_version() {
         assert_eq!(remembered("0.2.2"), "wgpu 0.2.2\n");
         assert_ne!(remembered("0.2.2"), remembered("0.2.3"));
+    }
+
+    #[test]
+    fn opengl_driver_loads_ahead_only_for_an_opengl_editor() {
+        assert!(warm_gl(true, true, None));
+        assert!(warm_gl(true, true, Some("1")));
+        // TEXT3_GL_WARM=0 compares start-up without it.
+        assert!(!warm_gl(true, true, Some("0")));
+        // wgpu (remembered fallback, TEXT3_RENDERER=wgpu) has no use for it.
+        assert!(!warm_gl(true, false, None));
+        // --help, --register and the other commands start no window.
+        assert!(!warm_gl(false, true, None));
     }
 
     #[test]
