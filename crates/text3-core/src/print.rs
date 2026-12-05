@@ -210,7 +210,8 @@ impl Grapheme for Unit {
 /// one character at a time; only runs around other characters are
 /// segmented, about 1 KiB at most at once (a long line is never held
 /// whole), the last cluster of a chunk waiting for the next one as it
-/// may go on there.
+/// may go on there. A cluster longer than that comes in pieces of about
+/// 1 KiB, so time stays linear.
 struct Clusters<I> {
     chars: I,
     next: Option<char>,
@@ -267,6 +268,13 @@ impl<I: Iterator<Item = char>> Iterator for Clusters<I> {
                     _ => Unit::Seq(g.to_owned()),
                 });
                 done += g.len();
+            }
+            if done == 0 && !ends {
+                // One cluster of a kilobyte and more (a pile of combining
+                // marks): pass it on in pieces rather than segment it
+                // again with every character, which takes quadratic time.
+                let piece = std::mem::take(&mut self.buf);
+                self.queue.push_back(Unit::Seq(piece));
             }
             self.buf.drain(..done);
             if let Some(u) = self.queue.pop_front() {
@@ -540,6 +548,19 @@ pub fn cells<S: Copy + PartialEq>(
     out
 }
 
+/// Columns each character of a cell's `text` (from [`cells`]) moves the
+/// pen on, for drawing code that places characters one by one: a
+/// cluster's width on its first character, 0 on the rest, by the rule
+/// [`cells`] lays them out with (an emoji sequence 2, an accent 0).
+pub fn char_advances(text: &str) -> Vec<usize> {
+    let mut out = Vec::with_capacity(text.len());
+    for g in Clusters::new(text.chars()) {
+        out.push(g.width(0, 1));
+        out.extend(std::iter::repeat_n(0, g.chars() - 1));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -758,6 +779,23 @@ mod tests {
         );
     }
 
+    /// Per-character advances add up to the cell's columns (#623).
+    #[test]
+    fn char_advances_follow_the_clusters() {
+        assert_eq!(char_advances("ab"), [1, 1]);
+        assert_eq!(char_advances("e\u{301}x"), [1, 0, 1]);
+        assert_eq!(char_advances("\u{2764}\u{fe0f}"), [2, 0]);
+        assert_eq!(char_advances("👍🏽"), [2, 0]);
+        assert_eq!(char_advances("👨\u{200d}👩\u{200d}👧"), [2, 0, 0, 0, 0]);
+        assert_eq!(char_advances("日"), [2]);
+        let text = "a\u{2764}\u{fe0f}b👍🏽c👨\u{200d}👩\u{200d}👧d e\u{301}";
+        let c = cells(text.chars(), 0, 0, 4, |_| ());
+        for (a, b) in c.iter().zip(c.iter().skip(1)) {
+            let advance: usize = char_advances(&a.text).iter().sum();
+            assert_eq!(a.col + advance, b.col, "{:?}", a.text);
+        }
+    }
+
     proptest::proptest! {
         /// An ASCII line wraps the same by characters (the fast way
         /// `paginate` takes) as by clusters.
@@ -772,7 +810,8 @@ mod tests {
         }
     }
 
-    /// A cluster longer than the chunks the text is read in stays whole.
+    /// A cluster longer than the chunks the text is read in stays in one
+    /// row and one cell.
     #[test]
     fn a_very_long_cluster_stays_one() {
         let long = format!("a{}b", "\u{301}".repeat(3000));
@@ -783,6 +822,23 @@ mod tests {
         let c = cells(long.chars(), 0, 0, 4, |_| ());
         assert_eq!(c.len(), 1);
         assert_eq!(c[0].text, long);
+    }
+
+    /// A megabyte-long cluster takes linear time, not quadratic (#623
+    /// review: 48,000 marks took 6 s).
+    #[test]
+    fn a_megabyte_cluster_wraps_at_once() {
+        let long = format!("a{}b", "\u{301}".repeat(500_000));
+        let start = std::time::Instant::now();
+        assert_eq!(
+            wrap_rows(long.chars(), 1, 4, usize::MAX),
+            vec![0..500_001, 500_001..500_002]
+        );
+        assert_eq!(cells(long.chars(), 0, 0, 4, |_| ()).len(), 1);
+        let rope = Rope::from_str(&long);
+        assert_eq!(paginate(&rope, Extent::All, 80, 60, 4, true).pages(), 1);
+        let took = start.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
     }
 
     #[test]
