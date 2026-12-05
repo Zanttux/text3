@@ -81,6 +81,10 @@ window-prev-tab = Fila anterioară
 tab-close = Închide fila
 tab-missing-on-disk = Nu a fost găsit pe disc
 tab-read-only = Doar citire
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Derulează filele la stânga
+tabs-scroll-right = Derulează filele la dreapta
 edit-find = Caută…
 edit-find-next = Caută următorul
 edit-find-prev = Caută anteriorul
@@ -123,6 +127,9 @@ settings-theme = Temă
 settings-theme-system = Ca sistemul
 settings-theme-system-detail = Urmează setările de sistem pentru luminos, întunecat și contrast ridicat.
 settings-theme-open-folder = Deschide dosarul de teme
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Afișează săgeți pentru derularea filelor
+settings-tab-scroll-arrows-detail = Săgețile apar în stânga filelor când nu încap toate filele.
 settings-theme-folder-failed = Dosarul de teme nu a putut fi deschis: { $reason }
 settings-theme-light = Luminos
 settings-theme-dark = Întunecat

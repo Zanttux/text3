@@ -83,6 +83,10 @@ window-prev-tab = Poprzednia karta
 tab-close = Zamknij kartę
 tab-missing-on-disk = Nie znaleziono na dysku
 tab-read-only = Tylko do odczytu
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Przewiń karty w lewo
+tabs-scroll-right = Przewiń karty w prawo
 edit-find = Znajdź…
 edit-find-next = Znajdź następny
 edit-find-prev = Znajdź poprzedni
@@ -127,6 +131,9 @@ settings-theme = Motyw
 settings-theme-system = Zgodnie z systemem
 settings-theme-system-detail = Zgodnie z ustawieniami systemu: jasny, ciemny i wysoki kontrast.
 settings-theme-open-folder = Otwórz folder motywów
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Pokaż strzałki do przewijania kart
+settings-tab-scroll-arrows-detail = Strzałki pojawiają się po lewej stronie kart, gdy nie wszystkie karty się mieszczą.
 settings-theme-folder-failed = Nie można otworzyć folderu motywów: { $reason }
 settings-theme-light = Jasny
 settings-theme-dark = Ciemny

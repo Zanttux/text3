@@ -86,6 +86,10 @@ window-prev-tab = Previous Tab
 tab-close = Close tab
 tab-missing-on-disk = Not found on disk
 tab-read-only = Read-only
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Scroll tabs left
+tabs-scroll-right = Scroll tabs right
 edit-find = Find…
 edit-find-next = Find Next
 edit-find-prev = Find Previous
@@ -126,6 +130,9 @@ settings-theme = Theme
 settings-theme-system = Match system
 settings-theme-system-detail = Follows your system’s light, dark and high-contrast settings.
 settings-theme-open-folder = Open Themes Folder
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Show arrows to scroll the tabs
+settings-tab-scroll-arrows-detail = The arrows appear at the left of the tabs when not all tabs fit.
 settings-theme-folder-failed = The themes folder could not be opened: { $reason }
 settings-theme-light = Light
 settings-theme-dark = Dark

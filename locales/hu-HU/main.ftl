@@ -79,6 +79,10 @@ window-prev-tab = Előző lap
 tab-close = Lap bezárása
 tab-missing-on-disk = Nem található a lemezen
 tab-read-only = Csak olvasható
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Lapok görgetése balra
+tabs-scroll-right = Lapok görgetése jobbra
 edit-find = Keresés…
 edit-find-next = Következő keresése
 edit-find-prev = Előző keresése
@@ -119,6 +123,9 @@ settings-theme = Téma
 settings-theme-system = Rendszerbeállítás szerint
 settings-theme-system-detail = A rendszer világos, sötét és nagy kontrasztú beállítását követi.
 settings-theme-open-folder = Témák mappájának megnyitása
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Nyilak megjelenítése a lapok görgetéséhez
+settings-tab-scroll-arrows-detail = A nyilak a lapoktól balra jelennek meg, ha nem fér el minden lap.
 settings-theme-folder-failed = A témák mappája nem nyitható meg: { $reason }
 settings-theme-light = Világos
 settings-theme-dark = Sötét

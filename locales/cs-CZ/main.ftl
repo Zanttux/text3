@@ -83,6 +83,10 @@ window-prev-tab = Předchozí karta
 tab-close = Zavřít kartu
 tab-missing-on-disk = Na disku nenalezeno
 tab-read-only = Jen pro čtení
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Posunout karty doleva
+tabs-scroll-right = Posunout karty doprava
 edit-find = Najít…
 edit-find-next = Najít další
 edit-find-prev = Najít předchozí
@@ -127,6 +131,9 @@ settings-theme = Motiv
 settings-theme-system = Podle systému
 settings-theme-system-detail = Řídí se systémovým nastavením světlého, tmavého a vysokého kontrastu.
 settings-theme-open-folder = Otevřít složku motivů
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Zobrazit šipky pro posouvání karet
+settings-tab-scroll-arrows-detail = Šipky se zobrazí vlevo od karet, když se nevejdou všechny karty.
 settings-theme-folder-failed = Složku motivů nelze otevřít: { $reason }
 settings-theme-light = Světlý
 settings-theme-dark = Tmavý

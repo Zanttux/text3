@@ -79,6 +79,10 @@ window-prev-tab = Vorig tabblad
 tab-close = Sluit tabblad
 tab-missing-on-disk = Niet gevonden op de schijf
 tab-read-only = Alleen-lezen
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Tabbladen naar links scrollen
+tabs-scroll-right = Tabbladen naar rechts scrollen
 edit-find = Zoek…
 edit-find-next = Zoek volgende
 edit-find-prev = Zoek vorige
@@ -119,6 +123,9 @@ settings-theme = Thema
 settings-theme-system = Volg systeem
 settings-theme-system-detail = Volgt de systeeminstellingen voor licht, donker en hoog contrast.
 settings-theme-open-folder = Themamap openen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Pijlen tonen om door de tabbladen te scrollen
+settings-tab-scroll-arrows-detail = De pijlen verschijnen links van de tabbladen als niet alle tabbladen passen.
 settings-theme-folder-failed = De themamap kon niet worden geopend: { $reason }
 settings-theme-light = Licht
 settings-theme-dark = Donker

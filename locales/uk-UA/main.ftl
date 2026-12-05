@@ -83,6 +83,10 @@ window-prev-tab = Попередня вкладка
 tab-close = Закрити вкладку
 tab-missing-on-disk = Не знайдено на диску
 tab-read-only = Лише читання
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Прокрутити вкладки ліворуч
+tabs-scroll-right = Прокрутити вкладки праворуч
 edit-find = Знайти…
 edit-find-next = Знайти наступне
 edit-find-prev = Знайти попереднє
@@ -127,6 +131,9 @@ settings-theme = Тема
 settings-theme-system = Як у системі
 settings-theme-system-detail = Відповідає системним налаштуванням світлої, темної теми та високої контрастності.
 settings-theme-open-folder = Відкрити теку тем
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Показувати стрілки для прокручування вкладок
+settings-tab-scroll-arrows-detail = Стрілки з’являються ліворуч від вкладок, коли не всі вкладки вміщуються.
 settings-theme-folder-failed = Не вдалося відкрити теку тем: { $reason }
 settings-theme-light = Світле
 settings-theme-dark = Темне

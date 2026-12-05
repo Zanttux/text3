@@ -81,6 +81,10 @@ window-prev-tab = Separador anterior
 tab-close = Fechar separador
 tab-missing-on-disk = Não encontrado no disco
 tab-read-only = Só de leitura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Deslocar separadores para a esquerda
+tabs-scroll-right = Deslocar separadores para a direita
 edit-find = Procurar…
 edit-find-next = Procurar seguinte
 edit-find-prev = Procurar anterior
@@ -123,6 +127,9 @@ settings-theme = Tema
 settings-theme-system = Igual ao sistema
 settings-theme-system-detail = Segue as definições claro, escuro e alto contraste do sistema.
 settings-theme-open-folder = Abrir pasta de temas
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostrar setas para deslocar os separadores
+settings-tab-scroll-arrows-detail = As setas aparecem à esquerda dos separadores quando nem todos os separadores cabem.
 settings-theme-folder-failed = Não foi possível abrir a pasta de temas: { $reason }
 settings-theme-light = Claro
 settings-theme-dark = Escuro

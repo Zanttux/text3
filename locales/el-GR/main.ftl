@@ -79,6 +79,10 @@ window-prev-tab = Προηγούμενη καρτέλα
 tab-close = Κλείσιμο καρτέλας
 tab-missing-on-disk = Δεν βρέθηκε στον δίσκο
 tab-read-only = Μόνο για ανάγνωση
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Κύλιση καρτελών αριστερά
+tabs-scroll-right = Κύλιση καρτελών δεξιά
 edit-find = Εύρεση…
 edit-find-next = Εύρεση επόμενου
 edit-find-prev = Εύρεση προηγούμενου
@@ -119,6 +123,9 @@ settings-theme = Θέμα
 settings-theme-system = Όπως το σύστημα
 settings-theme-system-detail = Ακολουθεί τις ρυθμίσεις φωτεινού, σκοτεινού και υψηλής αντίθεσης του συστήματος.
 settings-theme-open-folder = Άνοιγμα φακέλου θεμάτων
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Εμφάνιση βελών για κύλιση των καρτελών
+settings-tab-scroll-arrows-detail = Τα βέλη εμφανίζονται αριστερά από τις καρτέλες όταν δεν χωρούν όλες οι καρτέλες.
 settings-theme-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου θεμάτων: { $reason }
 settings-theme-light = Φωτεινό
 settings-theme-dark = Σκούρο

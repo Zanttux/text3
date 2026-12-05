@@ -79,6 +79,10 @@ window-prev-tab = Vorheriger Tab
 tab-close = Tab schließen
 tab-missing-on-disk = Auf dem Datenträger nicht gefunden
 tab-read-only = Schreibgeschützt
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Tabs nach links blättern
+tabs-scroll-right = Tabs nach rechts blättern
 edit-find = Suchen…
 edit-find-next = Weitersuchen
 edit-find-prev = Rückwärts suchen
@@ -119,6 +123,9 @@ settings-theme = Design
 settings-theme-system = Wie System
 settings-theme-system-detail = Folgt den Systemeinstellungen für hell, dunkel und hohen Kontrast.
 settings-theme-open-folder = Designordner öffnen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Pfeile zum Blättern der Tabs anzeigen
+settings-tab-scroll-arrows-detail = Die Pfeile erscheinen links von den Tabs, wenn nicht alle Tabs Platz haben.
 settings-theme-folder-failed = Der Designordner konnte nicht geöffnet werden: { $reason }
 settings-theme-light = Hell
 settings-theme-dark = Dunkel
