@@ -480,7 +480,10 @@ fn main() {
     text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} ok\n");
     parity.rope = ropey::Rope::from_str(&text);
     parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
-    let fonts: [(&str, Option<(Vec<u8>, u32)>, Option<String>); 3] = [
+    // A font case: its name, embedded font bytes with a face index, or a
+    // system family.
+    type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
+    let fonts: [FontCase; 3] = [
         ("Hack", hack, None),
         ("Consolas", None, Some("Consolas".into())),
         ("Cascadia Mono", None, Some("Cascadia Mono".into())),
