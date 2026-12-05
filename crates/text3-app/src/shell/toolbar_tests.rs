@@ -179,20 +179,20 @@ fn view_toolbar_shows_the_default_set() {
     let b = bar.bounds().unwrap();
     // 30 px: the row (24 px targets) with the bar's margins.
     assert_eq!(b.y1 - b.y0, 24.0, "{b:?}");
-    assert_eq!(
-        buttons(&u),
-        [
-            "New Tab",
-            "Open",
-            "Save",
-            "Undo",
-            "Redo",
-            "Find",
-            "Replace",
-            "Word Wrap",
-            "Markdown Source and Preview"
-        ]
-    );
+    // Print where this build prints (macOS, Windows; #468).
+    let mut expected = vec!["New Tab", "Open", "Save"];
+    if crate::menu::PRINTS {
+        expected.push("Print");
+    }
+    expected.extend([
+        "Undo",
+        "Redo",
+        "Find",
+        "Replace",
+        "Word Wrap",
+        "Markdown Source and Preview",
+    ]);
+    assert_eq!(buttons(&u), expected);
     // Above the tabs.
     let tab_top = u
         .nodes
@@ -330,7 +330,7 @@ fn keyboard_reaches_and_moves_in_the_toolbar() {
     h.frame(Vec::new());
     assert_eq!(h.shell.focus.order()[0], Region::Toolbar);
     let stops = h.shell.focus.last.toolbar.clone();
-    assert_eq!(stops.len(), 9);
+    assert_eq!(stops.len(), 9 + usize::from(crate::menu::PRINTS));
     // F6 from the editor: the status bar, then round to the toolbar.
     let mut reached = false;
     for _ in 0..h.shell.focus.order().len() {
@@ -532,7 +532,7 @@ fn settings_list_edits_and_persists() {
     let reset = node(&u, Role::Button, "Reset to Default").unwrap().clone();
     let u = h.click(center(&reset), egui::PointerButton::Primary);
     assert_eq!(h.shell.settings.toolbar_items, None);
-    assert_eq!(names(&u).len(), 12);
+    assert_eq!(names(&u).len(), super::toolbar_defaults().len());
     assert!(
         node(&u, Role::Button, "Reset to Default")
             .unwrap()
@@ -652,7 +652,12 @@ fn menu_shortcuts_on_list_keys_go_to_the_focused_list() {
     out.textures_delta.clear();
     let u = h.frame(Vec::new());
     assert_eq!(h.shell.editor().document().rope().to_string(), text);
-    assert_eq!(&names(&u)[3..5], ["Undo", "Separator"], "the item moved up");
+    let k = 3 + usize::from(crate::menu::PRINTS);
+    assert_eq!(
+        &names(&u)[k..k + 2],
+        ["Undo", "Separator"],
+        "the item moved up"
+    );
 }
 
 /// The page scrolls freely while the list has the focus: the selection
@@ -751,4 +756,30 @@ fn u_window_top(u: &TreeUpdate) -> f64 {
         .filter_map(|(_, n)| n.bounds())
         .map(|b| b.y0)
         .fold(f64::MAX, f64::min)
+}
+
+/// While Text³ waits to quit (#615) the buttons are disabled and do
+/// nothing; the context menu changes nothing either.
+#[test]
+fn waiting_to_quit_gates_the_toolbar() {
+    let mut h = H::shown();
+    h.shell.quit_wait = Some(super::quit_wait::QuitWait {
+        since: std::time::Instant::now(),
+        hot_exit: None,
+        history: Some(std::time::Instant::now() + std::time::Duration::from_secs(600)),
+        shown: None,
+    });
+    h.frame(Vec::new());
+    let u = h.frame(Vec::new());
+    let wrap = node(&u, Role::Button, "Word Wrap").unwrap().clone();
+    assert!(wrap.is_disabled());
+    assert!(h.shell.settings.word_wrap);
+    let u = h.click(center(&wrap), egui::PointerButton::Primary);
+    assert!(h.shell.settings.word_wrap, "not run");
+    let wrap = node(&u, Role::Button, "Word Wrap").unwrap().clone();
+    let u = h.click(center(&wrap), egui::PointerButton::Secondary);
+    if let Some(hide) = node(&u, Role::Button, "Hide Toolbar").cloned() {
+        h.click(center(&hide), egui::PointerButton::Primary);
+    }
+    assert!(h.shell.settings.toolbar_visible, "not hidden");
 }

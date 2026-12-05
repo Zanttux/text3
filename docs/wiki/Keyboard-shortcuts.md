@@ -15,7 +15,9 @@ below.
 
 ### File
 
-On macOS, Settings… and Quit Text³ are in the Text³ menu.
+On macOS, Settings… and Quit Text³ are in the Text³ menu. File › Print… is on
+macOS and Windows so far; Linux gets it, and Ctrl+P for it, in a later
+version. Until then Go to Anything stays on Ctrl+P on Linux.
 
 | Command | Windows and Linux | macOS |
 |---|---|---|
@@ -27,6 +29,7 @@ On macOS, Settings… and Quit Text³ are in the Text³ menu.
 | Save All | `Ctrl+Alt+S` | `Cmd+Option+S` |
 | Close Tab | `Ctrl+W` | `Cmd+W` |
 | Reopen Closed Tab | `Ctrl+Shift+T` | `Cmd+Shift+T` |
+| Print… | `Ctrl+P` (Windows) | `Cmd+P` |
 | Settings… | `Ctrl+,` | `Cmd+,` |
 | Quit Text³ | `Ctrl+Q` | `Cmd+Q` |
 
@@ -45,7 +48,7 @@ On macOS, Settings… and Quit Text³ are in the Text³ menu.
 | Find Previous | `Ctrl+Shift+G` | `Cmd+Shift+G` |
 | Replace… | `Ctrl+H` | `Cmd+Option+F` |
 | Find in Folder… | `Ctrl+Shift+F` | `Cmd+Shift+F` |
-| Go to Anything… | `Ctrl+P` | `Cmd+P` |
+| Go to Anything… | `Ctrl+T` (Windows), `Ctrl+P` (Linux) | `Cmd+T` |
 | Go to Line… | `Ctrl+L` | `Cmd+L` |
 | Go to Heading… | `Ctrl+Shift+O` | `Cmd+Shift+O` |
 | Toggle Bookmark | `Ctrl+F2` | `Cmd+F2` |

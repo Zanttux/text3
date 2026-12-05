@@ -4,6 +4,11 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 
+/// Whether File › Print… exists on this platform (docs/adr/0005-printing.md;
+/// macOS and Windows; Linux follows in a later slice). Where it does, Mod+P prints
+/// and Go to Anything is Mod+T.
+pub const PRINTS: bool = text3_platform::print::available();
+
 /// Everything a menu item can do. Both menu implementations emit these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MenuAction {
@@ -142,10 +147,11 @@ pub enum MenuAction {
     CopyPath,
     Reveal,
     Toolbar,
+    Print,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 135] = [
+    pub const ALL: [MenuAction; 136] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -281,6 +287,7 @@ impl MenuAction {
         Self::CopyPath,
         Self::Reveal,
         Self::Toolbar,
+        Self::Print,
     ];
 
     /// Stable identifier used for native menu item ids.
@@ -420,6 +427,7 @@ impl MenuAction {
             Self::CloseOthers => "file.close-others",
             Self::CloseAll => "file.close-all",
             Self::CopyPath => "file.copy-path",
+            Self::Print => "file.print",
             Self::Reveal => "file.reveal",
             Self::Toolbar => "view.toolbar",
         }
@@ -433,7 +441,7 @@ impl MenuAction {
     /// Whether this build has the command: store builds have no update
     /// check. The palette, the toolbar and its default set ask here.
     pub fn available(self) -> bool {
-        !(text3_app::STORE && self == Self::CheckUpdates)
+        !(text3_app::STORE && self == Self::CheckUpdates) && (PRINTS || self != Self::Print)
     }
 
     /// Localization message ID for the item label.
@@ -572,6 +580,7 @@ impl MenuAction {
             Self::CloseOthers => "tab-close-others",
             Self::CloseAll => "tab-close-all",
             Self::CopyPath => "file-copy-path",
+            Self::Print => "file-print",
             Self::Reveal => REVEAL_LABEL,
             Self::Toolbar => "view-toolbar",
         }
@@ -624,6 +633,11 @@ impl MenuAction {
             Self::GoToLine => (cmd, Key::L),
             Self::SplitEditor => (cmd, Key::Backslash),
             Self::GoToHeading => (cmd_shift, Key::O),
+            // Mod+P prints and Go to Anything moves to Mod+T where Print
+            // exists (D46; macOS and Windows so far).
+            Self::Print if PRINTS => (cmd, Key::P),
+            Self::Print => return None,
+            Self::GotoAnything if PRINTS => (cmd, Key::T),
             Self::GotoAnything => (cmd, Key::P),
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
@@ -1137,10 +1151,22 @@ fn has_checks(items: &[Item]) -> bool {
         .any(|i| matches!(i, A(a) if a.check().is_some()))
 }
 
+/// The File menu's own items (without Settings, updates and Quit, which
+/// macOS keeps in the app menu). Print… ends them in a group of its own
+/// (G1 on #468; Export as PDF… joins it before Print…), only where
+/// printing exists (macOS and Windows so far).
+fn file_items() -> Vec<Item> {
+    let mut file = FILE_ITEMS.to_vec();
+    if PRINTS {
+        file.extend([Sep, A(MenuAction::Print)]);
+    }
+    file
+}
+
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
-    let mut file: Vec<Item> = FILE_ITEMS.to_vec();
+    let mut file = file_items();
     file.extend([Sep, A(MenuAction::Settings)]);
     if !text3_app::STORE {
         file.push(A(MenuAction::CheckUpdates));
@@ -1367,7 +1393,8 @@ mod native {
     pub struct NativeMenu {
         _menu: Menu,
         items: Vec<Entry>,
-        rx: Receiver<MenuAction>,
+        /// Chosen commands, and whether by their keyboard shortcut.
+        rx: Receiver<(MenuAction, bool)>,
     }
 
     /// Shortcuts as logical keys (the character a key produces), as macOS
@@ -1464,7 +1491,8 @@ mod native {
             MenuAction::GoToLine => (cmd, ch("l")),
             MenuAction::SplitEditor => (cmd, ch("\\")),
             MenuAction::GoToHeading => (cmd_shift, ch("o")),
-            MenuAction::GotoAnything => (cmd, ch("p")),
+            MenuAction::Print => (cmd, ch("p")),
+            MenuAction::GotoAnything => (cmd, ch("t")),
             MenuAction::SelectNextOccurrence => (cmd, ch("d")),
             MenuAction::SkipOccurrence => (cmd_shift, ch("d")),
             MenuAction::ToggleComment => (cmd, ch("/")),
@@ -1681,7 +1709,7 @@ mod native {
                     continue;
                 }
                 let list: Vec<Item> = if title == "menu-file" {
-                    super::FILE_ITEMS.to_vec()
+                    super::file_items()
                 } else {
                     list
                 };
@@ -1705,7 +1733,7 @@ mod native {
             let (tx, rx) = channel();
             MenuEvent::set_event_handler(Some(std::sync::Arc::new(move |e: MenuEvent| {
                 if let Some(a) = MenuAction::from_id(e.id().as_ref()) {
-                    let _ = tx.send(a);
+                    let _ = tx.send((a, text3_platform::menu_chosen_by_key()));
                     wake();
                 }
             })));
@@ -1730,12 +1758,14 @@ mod native {
             }
         }
 
-        pub fn poll(&self) -> Vec<MenuAction> {
-            let chosen: Vec<MenuAction> = self.rx.try_iter().collect();
+        /// Commands chosen since the last call, each with whether its
+        /// keyboard shortcut chose it.
+        pub fn poll(&self) -> Vec<(MenuAction, bool)> {
+            let chosen: Vec<(MenuAction, bool)> = self.rx.try_iter().collect();
             // macOS flips a check item's mark itself when it is chosen;
             // forget what it shows so the next update sets the real state.
             for e in &self.items {
-                if chosen.contains(&e.action) {
+                if chosen.iter().any(|(a, _)| *a == e.action) {
                     e.shown.replace(None);
                 }
             }
@@ -1942,13 +1972,15 @@ mod tests {
         // Menus are at most two levels: top level and one submenu (#188).
         assert!(depth <= 1, "submenu inside a submenu");
         let entries = items.iter().filter(|i| !matches!(i, Item::Sep)).count();
-        // Top level at most 20 (File with Settings, Updates and Quit),
-        // submenus at most 10; Edit at most 17 (#471): the next addition
-        // goes back to design review.
+        // Top level at most 20, submenus at most 10; Edit at most 17
+        // (#471); File at most 22 with Export as PDF… and Print… (#468;
+        // with Settings, Updates and Quit). The next addition to File
+        // regroups it; any other goes back to design review.
         let max = match (depth, menu) {
             (0, "menu-edit") => 17,
             // Regrouped for the toolbar (#548): UX rule 3's 15.
             (0, "menu-view") => 15,
+            (0, "menu-file") => 22,
             (0, _) => 20,
             _ => 10,
         };
@@ -1960,6 +1992,59 @@ mod tests {
                 Item::Sep => {}
             }
         }
+    }
+
+    /// #468 (D46): where Text³ prints, Mod+P prints and Go to Anything is
+    /// Mod+T in both presets; elsewhere Mod+P stays Go to Anything. No two
+    /// commands share a chord either way.
+    #[test]
+    fn print_and_goto_anything_keys() {
+        let chord = |s: &str| chord_to_egui(&Chord::parse(s).unwrap());
+        for preset in [Preset::Default, Preset::NotepadPlusPlus] {
+            let k = Keymap {
+                preset,
+                ..Keymap::default()
+            };
+            let (print, goto) = if PRINTS {
+                (chord("Mod+P"), chord("Mod+T"))
+            } else {
+                (None, chord("Mod+P"))
+            };
+            assert_eq!(MenuAction::Print.shortcut(&k), print, "{preset:?}");
+            assert_eq!(MenuAction::GotoAnything.shortcut(&k), goto, "{preset:?}");
+            let mut seen: Vec<(KeyboardShortcut, MenuAction)> = Vec::new();
+            for a in MenuAction::ALL {
+                if let Some(s) = a.shortcut(&k) {
+                    if let Some((_, b)) = seen.iter().find(|(t, _)| *t == s) {
+                        panic!("{preset:?}: {a:?} and {b:?} share {s:?}");
+                    }
+                    seen.push((s, a));
+                }
+            }
+        }
+    }
+
+    /// G1 (#468): Print… ends File's own items in a group of its own,
+    /// before Settings; only where Text³ prints.
+    #[test]
+    fn print_ends_the_file_menu_where_it_exists() {
+        // The native macOS File menu is built from the same items.
+        let native = file_items();
+        assert_eq!(
+            native.iter().any(|i| matches!(i, A(MenuAction::Print))),
+            PRINTS
+        );
+        let (_, file) = top_level().into_iter().next().unwrap();
+        let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
+        if !PRINTS {
+            assert_eq!(at, None);
+            return;
+        }
+        let at = at.expect("File › Print…");
+        assert!(matches!(file[at - 1], Sep));
+        assert!(matches!(file[at - 2], A(MenuAction::Reveal)));
+        assert!(matches!(file[at + 1], Sep));
+        assert!(matches!(file[at + 2], A(MenuAction::Settings)));
     }
 
     #[test]

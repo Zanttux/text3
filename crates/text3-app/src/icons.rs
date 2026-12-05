@@ -295,13 +295,9 @@ pub fn of(action: MenuAction) -> Option<&'static [Seg]> {
         A::CompareTabs => COMPARE,
         A::RecordMacro => RECORD_MACRO,
         A::Settings => SETTINGS,
-        _ => return print_icon(action),
+        A::Print => PRINT,
+        _ => return None,
     })
-}
-
-/// Print (#468) has its icon once the build has the command.
-fn print_icon(action: MenuAction) -> Option<&'static [Seg]> {
-    (action.command_id() == "file.print").then_some(PRINT)
 }
 
 /// The stroke width of icons: 1.5 px, 2 px in high contrast.
@@ -390,7 +386,6 @@ mod tests {
             .filter_map(|a| of(*a).map(|i| (format!("{a:?}"), i)))
             .collect();
         icons.push(("More".into(), MORE));
-        icons.push(("Print".into(), PRINT));
         assert!(icons.len() >= 28, "{} icons", icons.len());
         for (name, icon) in icons {
             assert!(!icon.is_empty(), "{name}");
@@ -410,7 +405,7 @@ mod tests {
     /// Every command of the default toolbar has an icon.
     #[test]
     fn the_default_set_has_icons() {
-        for id in text3_app::toolbar::default_items(false) {
+        for id in text3_app::toolbar::default_items(true) {
             if id == text3_app::toolbar::SEPARATOR {
                 continue;
             }

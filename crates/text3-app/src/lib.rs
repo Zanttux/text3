@@ -25,6 +25,7 @@ pub mod macros;
 pub mod migrate;
 pub mod npp_shortcuts;
 pub mod panes;
+pub mod print;
 pub mod recent;
 pub mod recovery;
 pub mod replacefiles;
