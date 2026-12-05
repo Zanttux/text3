@@ -79,6 +79,10 @@ window-prev-tab = Scheda precedente
 tab-close = Chiudi scheda
 tab-missing-on-disk = Non trovato sul disco
 tab-read-only = Sola lettura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Scorri le schede a sinistra
+tabs-scroll-right = Scorri le schede a destra
 edit-find = Trova…
 edit-find-next = Trova successivo
 edit-find-prev = Trova precedente
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Come il sistema
 settings-theme-system-detail = Segue le impostazioni chiaro, scuro e contrasto elevato del sistema.
 settings-theme-open-folder = Apri cartella temi
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostra frecce per scorrere le schede
+settings-tab-scroll-arrows-detail = Le frecce compaiono a sinistra delle schede quando non ci stanno tutte.
 settings-theme-folder-failed = Impossibile aprire la cartella dei temi: { $reason }
 settings-theme-light = Chiaro
 settings-theme-dark = Scuro

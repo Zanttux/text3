@@ -119,6 +119,8 @@ mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
+#[cfg(test)]
+mod test_render;
 mod theme_errors;
 mod user_languages;
 mod user_themes;
@@ -516,6 +518,98 @@ enum Dialog {
     ConfirmPurge,
 }
 
+/// The tab scroll arrows (#550) as last laid out: they come before the
+/// tabs in the strip, but whether the tabs overflow and where the strip
+/// is scrolled are known only after the tabs are laid out.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct TabScroll {
+    /// Shown: the setting is on and the tabs do not fit.
+    arrows: bool,
+    /// Scrolled to the start (‹ disabled) and to the end (› disabled).
+    at_start: bool,
+    at_end: bool,
+    /// The strip's height.
+    height: f32,
+}
+
+/// Each tab scroll arrow's width: a 24 px target, as tall as the strip.
+const TAB_ARROW_W: f32 = 24.0;
+/// Holding a tab scroll arrow repeats after this delay, then at this
+/// interval (seconds).
+const TAB_ARROW_DELAY: f64 = 0.4;
+const TAB_ARROW_REPEAT: f64 = 0.15;
+
+/// Where one press of a tab scroll arrow scrolls the strip (#550): ‹
+/// brings the tab before the first fully visible one to the strip's
+/// start, › brings the first tab cut off on the right fully into view
+/// (a tab wider than the view: its start). `tabs` are the tabs' and
+/// `view` the visible part's horizontal extents, on screen; `offset` is
+/// the strip's scroll offset and `max` its largest. Returns the new
+/// offset.
+fn tab_scroll_step(
+    tabs: &[egui::Rangef],
+    view: egui::Rangef,
+    offset: f32,
+    max: f32,
+    right: bool,
+) -> f32 {
+    const EPS: f32 = 0.5;
+    let delta = if right {
+        tabs.iter()
+            .find(|t| t.max > view.max + EPS)
+            .map_or(max - offset, |t| {
+                let to_start = t.min - view.min;
+                if t.span() > view.span() && to_start > EPS {
+                    to_start
+                } else {
+                    t.max - view.max
+                }
+            })
+    } else {
+        let first = tabs.iter().position(|t| t.min >= view.min - EPS);
+        let target = match first {
+            Some(i) => i.checked_sub(1),
+            None => tabs.iter().rposition(|t| t.min < view.min - EPS),
+        };
+        target.map_or(-offset, |i| tabs[i].min - view.min)
+    };
+    (offset + delta).clamp(0.0, max.max(0.0))
+}
+
+/// The hover (or, `pressed`, press) background of a frameless tab-strip
+/// button: a `border` fill, 60 % on hover; in high contrast a 1 px
+/// outline in the text colour, as a fill there lowers the glyph's
+/// contrast (#550 G1 finding 1). The same rule as the shared chrome
+/// hover helper proposed in #549; to be unified with it.
+fn paint_strip_hover(painter: &egui::Painter, rect: egui::Rect, p: &theme::Palette, pressed: bool) {
+    if p.high_contrast {
+        painter.rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(1.0, p.text),
+            egui::StrokeKind::Inside,
+        );
+    } else {
+        let fill = if pressed {
+            p.border
+        } else {
+            p.border.gamma_multiply(0.6)
+        };
+        painter.rect_filled(rect, 0.0, fill);
+    }
+}
+
+/// A 16 px chevron pointing left or right, centred on `c`.
+fn paint_chevron(painter: &egui::Painter, c: egui::Pos2, right: bool, stroke: egui::Stroke) {
+    let s = if right { 1.0 } else { -1.0 };
+    let pts = vec![
+        c + egui::vec2(-2.5 * s, -5.0),
+        c + egui::vec2(2.5 * s, 0.0),
+        c + egui::vec2(-2.5 * s, 5.0),
+    ];
+    painter.add(egui::Shape::line(pts, stroke));
+}
+
 pub struct Shell {
     ws: Workspace,
     views: HashMap<TabId, EditorView>,
@@ -738,6 +832,13 @@ pub struct Shell {
     /// The tab the strip last scrolled into view (a new or switched-to
     /// tab past the edge of an overflowing strip is brought into view).
     tab_in_view: Option<TabId>,
+    /// The tab scroll arrows' state as last laid out (#550).
+    tab_scroll: TabScroll,
+    /// A tab scroll arrow held down: its direction (true: right) and when
+    /// it scrolls again.
+    tab_arrow_hold: Option<(bool, f64)>,
+    /// Where a tab scroll arrow scrolls the strip to, from the next pass.
+    tab_scroll_to: Option<f32>,
     /// Keyboard focus between regions (F6, Tab at region edges).
     focus: crate::focus::FocusCycle,
     #[cfg(target_os = "macos")]
@@ -1184,6 +1285,9 @@ impl Shell {
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
+            tab_scroll: TabScroll::default(),
+            tab_arrow_hold: None,
+            tab_scroll_to: None,
             focus: Default::default(),
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -2834,6 +2938,15 @@ impl Shell {
                                                 }
                                             });
                                             ui.end_row();
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.tab_scroll_arrows,
+                                                l("settings-tab-scroll-arrows"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-tab-scroll-arrows-detail");
+                                            setting_detail(ui, &r, &detail);
                                             let name = l("settings-font");
                                             ui.label(&name);
                                             let default_name = l("settings-font-default");
@@ -8157,254 +8270,419 @@ impl Shell {
         // The "+" button follows the last tab; when the tabs overflow, the
         // scrolling part stops short of it so it stays at the strip's end.
         const NEW_TAB_W: f32 = 28.0;
+        // Tab scroll arrows (#550): drawn from the last pass's layout, only
+        // with the setting on and the tabs overflowing.
+        let arrows_on = self.settings.tab_scroll_arrows;
+        let drawn = self.tab_scroll;
+        let arrows = arrows_on && drawn.arrows;
+        let arrow_names = arrows.then(|| {
+            [
+                self.t("tabs-scroll-left", &[]),
+                self.t("tabs-scroll-right", &[]),
+            ]
+        });
+        let prev_hold = self.tab_arrow_hold;
+        let mut held: Option<bool> = None;
+        let mut step: Option<bool> = None;
+        let scroll_to = self.tab_scroll_to.take();
         let outer = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let scroll = egui::ScrollArea::horizontal()
-                .max_width((ui.available_width() - NEW_TAB_W).max(0.0))
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
-                            n.set_role(egui::accesskit::Role::TabList);
-                            n.set_label(strip_l.as_str());
+            // The scrolling part's width without the arrows.
+            let fit_w = (ui.available_width() - NEW_TAB_W).max(0.0);
+            if let Some(names) = &arrow_names {
+                // Not keyboard stops (G1 #550): the tabs are reached with
+                // the strip's arrow keys and Ctrl+Tab, and the focused tab
+                // scrolls into view. Named buttons for screen readers and
+                // voice control; Sense::CLICK without FOCUSABLE.
+                let h = drawn.height;
+                for (right, name) in [(false, &names[0]), (true, &names[1])] {
+                    let enabled = if right {
+                        !drawn.at_end
+                    } else {
+                        !drawn.at_start
+                    };
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(TAB_ARROW_W, h), egui::Sense::hover());
+                    let id = egui::Id::unique(("text3-tab-scroll", right));
+                    let sense = if enabled {
+                        egui::Sense::CLICK
+                    } else {
+                        egui::Sense::hover()
+                    };
+                    let r = ui.interact(rect, id, sense);
+                    let r = r.on_hover_text(name.as_str());
+                    // Role, name, bounds, Click and the disabled state.
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, enabled, name.as_str())
+                    });
+                    // Pressed here and still held over it; egui's own
+                    // pressed state ends when a press outlasts a click.
+                    let down = enabled
+                        && r.contains_pointer()
+                        && ui.input(|i| {
+                            i.pointer.primary_down()
+                                && i.pointer.press_origin().is_some_and(|o| rect.contains(o))
                         });
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let active = self.ws.active_index();
-                        for (i, tab) in self.ws.tabs().iter().enumerate() {
-                            let is_active = i == active;
-                            let dirty = tab.editor.document().is_dirty();
-                            let name = self.tab_title(tab);
-                            let missing = tab.editor.is_missing();
-                            let is_log = self.logs.contains_key(&tab.id);
-                            let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
-                                let (l, r) = self.compare_names(c);
-                                self.t(
-                                    "a11y-tab-compare",
-                                    &[("left", l.into()), ("right", r.into())],
-                                )
-                            } else if is_log {
-                                self.t("a11y-tab-log", &[("name", name.as_str().into())])
-                            } else if dirty {
-                                self.t("a11y-tab-unsaved", &[("name", name.as_str().into())])
-                            } else {
-                                name.clone()
-                            };
-                            if missing {
-                                ax_name = format!("{ax_name}, {missing_l}");
-                            }
-                            let frame = egui::Frame::NONE
-                                .fill(if is_active { p.canvas } else { p.surface })
-                                // A 24×24 close target (WCAG 2.5.8) in the
-                                // same tab height (#195).
-                                .inner_margin(egui::Margin {
-                                    left: 12,
-                                    right: 2,
-                                    top: 3,
-                                    bottom: 3,
-                                });
-                            // Where the close button is: the tab-wide click/drag
-                            // area below is registered later and wins egui's hit
-                            // test, so clicks on × are matched by position.
-                            let mut close_rect: Option<egui::Rect> = None;
-                            let mut close_id = None;
-                            let r = frame.show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    let color = if is_active { p.text } else { p.muted };
-                                    if is_log {
-                                        // Read-only: a padlock (a pin marks
-                                        // pinned tabs).
-                                        let (r, painter) = ui.allocate_painter(
-                                            egui::vec2(12.0, 16.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let c = r.rect.center() + egui::vec2(0.0, 2.0);
-                                        let body =
-                                            egui::Rect::from_center_size(c, egui::vec2(9.0, 7.0));
-                                        painter.rect_filled(body, 1.5, p.muted);
-                                        let stroke = egui::Stroke::new(1.5, p.muted);
-                                        let top = body.top();
-                                        let arch = [
-                                            egui::pos2(c.x - 2.5, top),
-                                            egui::pos2(c.x - 2.5, top - 3.0),
-                                            egui::pos2(c.x - 1.0, top - 4.5),
-                                            egui::pos2(c.x + 1.0, top - 4.5),
-                                            egui::pos2(c.x + 2.5, top - 3.0),
-                                            egui::pos2(c.x + 2.5, top),
-                                        ];
-                                        painter.add(egui::Shape::line(arch.to_vec(), stroke));
-                                        r.on_hover_text(read_only_l.as_str());
-                                    }
-                                    // Clicks go to the whole tab (below). A file
-                                    // that is gone is struck through.
-                                    let mut text = egui::RichText::new(&name).color(color);
-                                    if missing {
-                                        text = text.strikethrough();
-                                    }
-                                    let label = ui.add(egui::Label::new(text).selectable(false));
-                                    if missing {
-                                        label.on_hover_text(missing_l.as_str());
-                                    }
-                                    if tab.pinned && !dirty {
-                                        // Pinned tabs show a pin, not a close
-                                        // button (closing stays in the menus).
-                                        let (r, painter) = ui.allocate_painter(
-                                            egui::vec2(24.0, 24.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let c = r.rect.center();
-                                        let stroke = egui::Stroke::new(1.5, p.muted);
-                                        painter.circle_filled(
-                                            c - egui::vec2(0.0, 3.0),
-                                            3.0,
-                                            p.muted,
-                                        );
-                                        painter.line_segment([c, c + egui::vec2(0.0, 6.0)], stroke);
-                                        return;
-                                    }
-                                    // Unsaved marker doubles as the close button,
-                                    // as in most native editors.
-                                    let glyph = if dirty { "●" } else { "×" };
-                                    let btn = ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(glyph).color(p.muted),
-                                            )
-                                            .frame(false)
-                                            .min_size(egui::vec2(24.0, 24.0)),
-                                        )
-                                        .on_hover_text(close_tab_l.as_str());
-                                    if btn.hovered() {
-                                        ui.painter().rect_filled(
-                                            btn.rect.shrink(2.0),
-                                            4.0,
-                                            p.border.gamma_multiply(0.6),
-                                        );
-                                        ui.painter().text(
-                                            btn.rect.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            glyph,
-                                            egui::TextStyle::Button.resolve(ui.style()),
-                                            p.text,
-                                        );
-                                    }
-                                    ui.ctx().accesskit_node_builder(btn.id, |n| {
-                                        n.set_label(close_tab_l.as_str());
-                                    });
-                                    theme::focus_ring_at(ui.ctx(), btn.id, theme::RingAt::Inside);
-                                    close_rect = Some(btn.rect);
-                                    close_id = Some(btn.id);
-                                    if btn.clicked() {
-                                        close = Some(tab.id);
-                                    }
-                                });
+                    if down {
+                        held = Some(right);
+                    }
+                    // A click from the keyboard or a screen reader (a
+                    // pointer press already scrolled).
+                    if enabled && r.clicked() && prev_hold.is_none() && held.is_none() {
+                        step = Some(right);
+                    }
+                    if ui.is_rect_visible(rect) {
+                        let painter = ui.painter();
+                        if enabled && (down || r.hovered()) {
+                            paint_strip_hover(painter, rect, p, down);
+                        }
+                        let color = if !enabled {
+                            p.muted.gamma_multiply(0.4)
+                        } else if r.hovered() {
+                            p.text
+                        } else {
+                            p.muted
+                        };
+                        let width = if p.high_contrast { 2.0 } else { 1.5 };
+                        paint_chevron(
+                            painter,
+                            rect.center(),
+                            right,
+                            egui::Stroke::new(width, color),
+                        );
+                        painter.hline(
+                            rect.x_range(),
+                            rect.bottom() - 0.5,
+                            egui::Stroke::new(1.0, p.border),
+                        );
+                    }
+                }
+                // A divider between the arrows and the tabs.
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, h), egui::Sense::hover());
+                ui.painter().vline(
+                    rect.center().x,
+                    rect.y_range(),
+                    egui::Stroke::new(1.0, p.border),
+                );
+            }
+            let arrows_w = if arrows { 2.0 * TAB_ARROW_W + 1.0 } else { 0.0 };
+            // An id of its own: ids inside (the close buttons') never
+            // depend on what comes before, so the arrows coming or going
+            // keep the keyboard focus.
+            let strip = egui::UiBuilder::new().scope_id(egui::Id::unique("text3-tab-strip"));
+            let scroll = ui
+                .scope_builder(strip, |ui| {
+                    let mut area = egui::ScrollArea::horizontal()
+                        .max_width((fit_w - arrows_w).max(0.0))
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                        );
+                    // An arrow's step, applied before the tabs are laid out.
+                    if let Some(x) = scroll_to {
+                        area = area.horizontal_scroll_offset(x);
+                    }
+                    area.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
+                                n.set_role(egui::accesskit::Role::TabList);
+                                n.set_label(strip_l.as_str());
                             });
-                            let rect = r.response.rect;
-                            let painter = ui.painter();
-                            painter.vline(
-                                rect.right(),
-                                rect.y_range(),
-                                egui::Stroke::new(1.0, p.border),
-                            );
-                            if is_active {
-                                let top = egui::Rect::from_min_size(
-                                    rect.min,
-                                    egui::vec2(rect.width(), 2.0),
-                                );
-                                painter.rect_filled(top, 0.0, p.accent);
-                            } else {
-                                painter.hline(
-                                    rect.x_range(),
-                                    rect.bottom() - 0.5,
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let active = self.ws.active_index();
+                            for (i, tab) in self.ws.tabs().iter().enumerate() {
+                                let is_active = i == active;
+                                let dirty = tab.editor.document().is_dirty();
+                                let name = self.tab_title(tab);
+                                let missing = tab.editor.is_missing();
+                                let is_log = self.logs.contains_key(&tab.id);
+                                let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
+                                    let (l, r) = self.compare_names(c);
+                                    self.t(
+                                        "a11y-tab-compare",
+                                        &[("left", l.into()), ("right", r.into())],
+                                    )
+                                } else if is_log {
+                                    self.t("a11y-tab-log", &[("name", name.as_str().into())])
+                                } else if dirty {
+                                    self.t("a11y-tab-unsaved", &[("name", name.as_str().into())])
+                                } else {
+                                    name.clone()
+                                };
+                                if missing {
+                                    ax_name = format!("{ax_name}, {missing_l}");
+                                }
+                                let frame = egui::Frame::NONE
+                                    .fill(if is_active { p.canvas } else { p.surface })
+                                    // A 24×24 close target (WCAG 2.5.8) in the
+                                    // same tab height (#195).
+                                    .inner_margin(egui::Margin {
+                                        left: 12,
+                                        right: 2,
+                                        top: 3,
+                                        bottom: 3,
+                                    });
+                                // Where the close button is: the tab-wide click/drag
+                                // area below is registered later and wins egui's hit
+                                // test, so clicks on × are matched by position.
+                                let mut close_rect: Option<egui::Rect> = None;
+                                let mut close_id = None;
+                                let r = frame.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let color = if is_active { p.text } else { p.muted };
+                                        if is_log {
+                                            // Read-only: a padlock (a pin marks
+                                            // pinned tabs).
+                                            let (r, painter) = ui.allocate_painter(
+                                                egui::vec2(12.0, 16.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            let c = r.rect.center() + egui::vec2(0.0, 2.0);
+                                            let body = egui::Rect::from_center_size(
+                                                c,
+                                                egui::vec2(9.0, 7.0),
+                                            );
+                                            painter.rect_filled(body, 1.5, p.muted);
+                                            let stroke = egui::Stroke::new(1.5, p.muted);
+                                            let top = body.top();
+                                            let arch = [
+                                                egui::pos2(c.x - 2.5, top),
+                                                egui::pos2(c.x - 2.5, top - 3.0),
+                                                egui::pos2(c.x - 1.0, top - 4.5),
+                                                egui::pos2(c.x + 1.0, top - 4.5),
+                                                egui::pos2(c.x + 2.5, top - 3.0),
+                                                egui::pos2(c.x + 2.5, top),
+                                            ];
+                                            painter.add(egui::Shape::line(arch.to_vec(), stroke));
+                                            r.on_hover_text(read_only_l.as_str());
+                                        }
+                                        // Clicks go to the whole tab (below). A file
+                                        // that is gone is struck through.
+                                        let mut text = egui::RichText::new(&name).color(color);
+                                        if missing {
+                                            text = text.strikethrough();
+                                        }
+                                        let label =
+                                            ui.add(egui::Label::new(text).selectable(false));
+                                        if missing {
+                                            label.on_hover_text(missing_l.as_str());
+                                        }
+                                        if tab.pinned && !dirty {
+                                            // Pinned tabs show a pin, not a close
+                                            // button (closing stays in the menus).
+                                            let (r, painter) = ui.allocate_painter(
+                                                egui::vec2(24.0, 24.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            let c = r.rect.center();
+                                            let stroke = egui::Stroke::new(1.5, p.muted);
+                                            painter.circle_filled(
+                                                c - egui::vec2(0.0, 3.0),
+                                                3.0,
+                                                p.muted,
+                                            );
+                                            painter.line_segment(
+                                                [c, c + egui::vec2(0.0, 6.0)],
+                                                stroke,
+                                            );
+                                            return;
+                                        }
+                                        // Unsaved marker doubles as the close button,
+                                        // as in most native editors.
+                                        let glyph = if dirty { "●" } else { "×" };
+                                        let btn = ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(glyph).color(p.muted),
+                                                )
+                                                .frame(false)
+                                                .min_size(egui::vec2(24.0, 24.0)),
+                                            )
+                                            .on_hover_text(close_tab_l.as_str());
+                                        if btn.hovered() {
+                                            ui.painter().rect_filled(
+                                                btn.rect.shrink(2.0),
+                                                4.0,
+                                                p.border.gamma_multiply(0.6),
+                                            );
+                                            ui.painter().text(
+                                                btn.rect.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                glyph,
+                                                egui::TextStyle::Button.resolve(ui.style()),
+                                                p.text,
+                                            );
+                                        }
+                                        ui.ctx().accesskit_node_builder(btn.id, |n| {
+                                            n.set_label(close_tab_l.as_str());
+                                        });
+                                        theme::focus_ring_at(
+                                            ui.ctx(),
+                                            btn.id,
+                                            theme::RingAt::Inside,
+                                        );
+                                        close_rect = Some(btn.rect);
+                                        close_id = Some(btn.id);
+                                        if btn.clicked() {
+                                            close = Some(tab.id);
+                                        }
+                                    });
+                                });
+                                let rect = r.response.rect;
+                                let painter = ui.painter();
+                                painter.vline(
+                                    rect.right(),
+                                    rect.y_range(),
                                     egui::Stroke::new(1.0, p.border),
                                 );
-                            }
-                            rects.push(rect);
-                            if is_active && in_view != Some(tab.id) {
-                                ui.scroll_to_rect(rect, None);
-                                in_view = Some(tab.id);
-                            }
-                            // A widget of its own over the tab: the frame's id is
-                            // re-registered without focus every frame, which
-                            // would drop keyboard focus.
-                            let r = ui.interact(
-                                rect,
-                                egui::Id::unique(("text3-tab", tab.id)),
-                                egui::Sense::click_and_drag(),
-                            );
-                            ui.ctx().accesskit_node_builder(r.id, |n| {
-                                n.set_role(egui::accesskit::Role::Tab);
-                                n.set_label(ax_name.as_str());
-                                n.set_selected(is_active);
-                                n.add_action(egui::accesskit::Action::Click);
-                            });
-                            theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
-                            tab_stops.push((r.id, close_id));
-                            if is_active {
-                                active_stop = Some(r.id);
-                            }
-                            if r.clicked() {
-                                let on_close = close_rect.is_some_and(|c| {
-                                    r.interact_pointer_pos().is_some_and(|p| c.contains(p))
+                                if is_active {
+                                    let top = egui::Rect::from_min_size(
+                                        rect.min,
+                                        egui::vec2(rect.width(), 2.0),
+                                    );
+                                    painter.rect_filled(top, 0.0, p.accent);
+                                } else {
+                                    painter.hline(
+                                        rect.x_range(),
+                                        rect.bottom() - 0.5,
+                                        egui::Stroke::new(1.0, p.border),
+                                    );
+                                }
+                                rects.push(rect);
+                                if is_active && in_view != Some(tab.id) {
+                                    ui.scroll_to_rect(rect, None);
+                                    in_view = Some(tab.id);
+                                }
+                                // A widget of its own over the tab: the frame's id is
+                                // re-registered without focus every frame, which
+                                // would drop keyboard focus.
+                                let r = ui.interact(
+                                    rect,
+                                    egui::Id::unique(("text3-tab", tab.id)),
+                                    egui::Sense::click_and_drag(),
+                                );
+                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                    n.set_role(egui::accesskit::Role::Tab);
+                                    n.set_label(ax_name.as_str());
+                                    n.set_selected(is_active);
+                                    n.add_action(egui::accesskit::Action::Click);
                                 });
-                                if on_close {
-                                    close = Some(tab.id);
-                                } else {
-                                    activate = Some(i);
+                                theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
+                                tab_stops.push((r.id, close_id));
+                                if is_active {
+                                    active_stop = Some(r.id);
                                 }
-                            }
-                            if r.middle_clicked() {
-                                close = Some(tab.id);
-                            }
-                            if r.dragged() {
-                                dragging = Some(i);
-                            }
-                            if r.drag_stopped() {
-                                dropped = Some(i);
-                            }
-                            r.context_menu(|ui| {
-                                let (label, on) = if tab.pinned {
-                                    (&unpin_l, false)
-                                } else {
-                                    (&pin_l, true)
-                                };
-                                // Viewer tabs are not pinned (#187).
-                                if ui
-                                    .add_enabled(!tab.viewer, egui::Button::new(label))
-                                    .clicked()
-                                {
-                                    pin = Some((i, on));
-                                    ui.close();
-                                }
-                                if ui.button(&close_l).clicked() {
-                                    close = Some(tab.id);
-                                    ui.close();
-                                }
-                                if ui.button(&close_others_l).clicked() {
-                                    tab_cmd = Some((tab.id, MenuAction::CloseOthers));
-                                    ui.close();
-                                }
-                                if ui.button(&close_all_l).clicked() {
-                                    tab_cmd = Some((tab.id, MenuAction::CloseAll));
-                                    ui.close();
-                                }
-                                if tab.editor.file().is_some() || is_log {
-                                    ui.separator();
-                                    if ui.button(&copy_path_l).clicked() {
-                                        tab_cmd = Some((tab.id, MenuAction::CopyPath));
-                                        ui.close();
-                                    }
-                                    if ui.button(&reveal_l).clicked() {
-                                        tab_cmd = Some((tab.id, MenuAction::Reveal));
-                                        ui.close();
+                                if r.clicked() {
+                                    let on_close = close_rect.is_some_and(|c| {
+                                        r.interact_pointer_pos().is_some_and(|p| c.contains(p))
+                                    });
+                                    if on_close {
+                                        close = Some(tab.id);
+                                    } else {
+                                        activate = Some(i);
                                     }
                                 }
-                            });
-                        }
-                    });
-                });
+                                if r.middle_clicked() {
+                                    close = Some(tab.id);
+                                }
+                                if r.dragged() {
+                                    dragging = Some(i);
+                                }
+                                if r.drag_stopped() {
+                                    dropped = Some(i);
+                                }
+                                r.context_menu(|ui| {
+                                    let (label, on) = if tab.pinned {
+                                        (&unpin_l, false)
+                                    } else {
+                                        (&pin_l, true)
+                                    };
+                                    // Viewer tabs are not pinned (#187).
+                                    if ui
+                                        .add_enabled(!tab.viewer, egui::Button::new(label))
+                                        .clicked()
+                                    {
+                                        pin = Some((i, on));
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_l).clicked() {
+                                        close = Some(tab.id);
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_others_l).clicked() {
+                                        tab_cmd = Some((tab.id, MenuAction::CloseOthers));
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_all_l).clicked() {
+                                        tab_cmd = Some((tab.id, MenuAction::CloseAll));
+                                        ui.close();
+                                    }
+                                    if tab.editor.file().is_some() || is_log {
+                                        ui.separator();
+                                        if ui.button(&copy_path_l).clicked() {
+                                            tab_cmd = Some((tab.id, MenuAction::CopyPath));
+                                            ui.close();
+                                        }
+                                        if ui.button(&reveal_l).clicked() {
+                                            tab_cmd = Some((tab.id, MenuAction::Reveal));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    })
+                })
+                .inner;
             let h = scroll.content_size.y.max(ui.spacing().interact_size.y);
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(NEW_TAB_W, h), egui::Sense::click());
+            if arrows_on {
+                // Hold to repeat, from the press on.
+                let now = ui.input(|i| i.time);
+                self.tab_arrow_hold = held.map(|right| match prev_hold {
+                    Some((d, next)) if d == right => {
+                        if now < next {
+                            return (d, next);
+                        }
+                        step = Some(right);
+                        (d, (next + TAB_ARROW_REPEAT).max(now))
+                    }
+                    _ => {
+                        step = Some(right);
+                        (right, now + TAB_ARROW_DELAY)
+                    }
+                });
+                if let Some((_, next)) = self.tab_arrow_hold {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs_f64(
+                            (next - now).max(0.0),
+                        ));
+                }
+                let offset = scroll.state.clamped_offset().x;
+                let view = scroll.inner_rect.x_range();
+                let max = (scroll.content_size.x - view.span()).max(0.0);
+                if let Some(right) = step {
+                    let tabs: Vec<egui::Rangef> = rects.iter().map(|r| r.x_range()).collect();
+                    self.tab_scroll_to = Some(tab_scroll_step(&tabs, view, offset, max, right));
+                    ui.ctx().request_repaint();
+                }
+                self.tab_scroll = TabScroll {
+                    arrows: scroll.content_size.x > fit_w + 0.5,
+                    at_start: offset <= 0.5,
+                    at_end: offset >= max - 0.5,
+                    height: h,
+                };
+            } else {
+                self.tab_scroll = TabScroll::default();
+                self.tab_arrow_hold = None;
+            }
+            // An explicit id: the arrows before it would change an
+            // automatic one, and with it the keyboard focus.
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(NEW_TAB_W, h), egui::Sense::hover());
+            let r = ui.interact(
+                rect,
+                egui::Id::unique("text3-new-tab"),
+                egui::Sense::click(),
+            );
             let r = r.on_hover_ui(|ui| {
                 ui.set_max_width(ui.spacing().tooltip_width);
                 let tip = match &new_tab_key {
@@ -8467,6 +8745,21 @@ impl Shell {
             }
         }
         self.tab_in_view = in_view;
+        let now = self.tab_scroll;
+        if arrows_on && arrows != now.arrows {
+            // The arrows appear or go: lay out again at once rather than
+            // show a pass with the strip at the wrong width, and keep the
+            // active tab in the new view.
+            self.tab_in_view = None;
+            ctx.request_discard("tab scroll arrows");
+            if !ctx.will_discard() {
+                ctx.request_repaint();
+            }
+        } else if arrows && now != drawn {
+            // An arrow's enabled state (or the height) changed, as after a
+            // wheel scroll: the next frame shows it; no extra pass.
+            ctx.request_repaint();
+        }
         self.focus.now.tabs = crate::focus::tab_strip_stops(tab_stops, Some(new_tab_id));
         self.focus.now.active_tab = active_stop;
         // Drag to reorder: the drop position is the gap nearest the pointer.
@@ -10063,10 +10356,17 @@ mod tab_strip_tests {
         ctx: egui::Context,
         time: f64,
         width: f32,
+        /// Textures kept for pictures ([`shoot`]); dropped otherwise.
+        textures: Option<test_render::Textures>,
     }
 
     impl Harness {
         fn new(width: f32) -> Self {
+            Self::with(width, false)
+        }
+
+        /// `pictures`: keep egui's textures, for [`shoot`].
+        fn with(width: f32, pictures: bool) -> Self {
             let shell = Shell::new(
                 Workspace::new(None),
                 Localizer::new(&["en-US"]).unwrap(),
@@ -10087,12 +10387,14 @@ mod tab_strip_tests {
                 ctx,
                 time: 0.0,
                 width,
+                textures: pictures.then(test_render::Textures::default),
             };
             h.frame(Vec::new());
             h
         }
 
-        fn frame(&mut self, events: Vec<egui::Event>) {
+        /// One frame; the AccessKit update when AccessKit is on.
+        fn frame(&mut self, events: Vec<egui::Event>) -> Option<egui::accesskit::TreeUpdate> {
             self.time += 0.05;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -10109,7 +10411,11 @@ mod tab_strip_tests {
                 egui::Panel::top("tabs").show(ui, |ui| shell.tab_bar(ui, &ctx));
                 shell.focus.end_frame(&ctx);
             });
-            out.textures_delta.clear();
+            match &mut self.textures {
+                Some(t) => t.apply(&mut out.textures_delta),
+                None => out.textures_delta.clear(),
+            }
+            out.platform_output.accesskit_update
         }
 
         fn button(&self, pos: egui::Pos2, pressed: bool) -> egui::Event {
@@ -10196,6 +10502,504 @@ mod tab_strip_tests {
         let plus = h.plus();
         assert!(tab.right() <= plus.left() + 0.5, "{tab:?} {plus:?}");
         assert!(tab.left() >= 0.0, "{tab:?}");
+    }
+
+    /// The step rule alone (#550), with 100 px tabs and a 250 px view.
+    #[test]
+    fn tab_scroll_step_moves_by_one_tab() {
+        let tabs_at = |offset: f32| -> Vec<egui::Rangef> {
+            (0..6)
+                .map(|i| {
+                    let x = i as f32 * 100.0 - offset;
+                    egui::Rangef::new(x, x + 100.0)
+                })
+                .collect()
+        };
+        let view = egui::Rangef::new(0.0, 250.0);
+        let max = 600.0 - 250.0;
+        // ›: tab 2 (200–300) is cut; its end comes to the view's end.
+        assert_eq!(tab_scroll_step(&tabs_at(0.0), view, 0.0, max, true), 50.0);
+        assert_eq!(
+            tab_scroll_step(&tabs_at(50.0), view, 50.0, max, true),
+            150.0
+        );
+        // At the end it stays.
+        assert_eq!(tab_scroll_step(&tabs_at(max), view, max, max, true), max);
+        // ‹: the first fully visible tab at 150 is tab 2; tab 1 to the start.
+        assert_eq!(
+            tab_scroll_step(&tabs_at(150.0), view, 150.0, max, false),
+            100.0
+        );
+        // Tab 0 partly hidden: it comes to the start.
+        assert_eq!(tab_scroll_step(&tabs_at(50.0), view, 50.0, max, false), 0.0);
+        assert_eq!(tab_scroll_step(&tabs_at(0.0), view, 0.0, max, false), 0.0);
+        // A tab wider than the view: › shows its start first, then its end.
+        let wide = [
+            egui::Rangef::new(0.0, 100.0),
+            egui::Rangef::new(100.0, 500.0),
+        ];
+        assert_eq!(tab_scroll_step(&wide, view, 0.0, 250.0, true), 100.0);
+        let wide = [
+            egui::Rangef::new(-100.0, 0.0),
+            egui::Rangef::new(0.0, 400.0),
+        ];
+        assert_eq!(tab_scroll_step(&wide, view, 100.0, 250.0, true), 250.0);
+    }
+
+    /// The step rule with tabs of mixed widths (80, 150, 60, 200, 90 and
+    /// 120 px) in a 250 px view (#550 review), including ‹ with a tab
+    /// partly hidden on the left.
+    #[test]
+    fn tab_scroll_step_with_mixed_widths() {
+        let widths = [80.0, 150.0, 60.0, 200.0, 90.0, 120.0];
+        let tabs_at = |offset: f32| -> Vec<egui::Rangef> {
+            let mut x = -offset;
+            widths
+                .iter()
+                .map(|w| {
+                    let t = egui::Rangef::new(x, x + w);
+                    x += w;
+                    t
+                })
+                .collect()
+        };
+        let view = egui::Rangef::new(0.0, 250.0);
+        let max = 700.0 - 250.0;
+        let step =
+            |offset: f32, right: bool| tab_scroll_step(&tabs_at(offset), view, offset, max, right);
+        // ›: each cut-off tab in turn ends at the view's end.
+        assert_eq!(step(0.0, true), 40.0, "the 60 px tab");
+        assert_eq!(step(40.0, true), 240.0, "the 200 px tab");
+        assert_eq!(step(240.0, true), 330.0, "the 90 px tab");
+        assert_eq!(step(330.0, true), max, "the last tab");
+        assert_eq!(step(max, true), max, "at the end");
+        // ‹ at 240: the 60 px tab is at −10…50, partly hidden; the first
+        // fully visible is the 200 px tab, so the 60 px tab comes to the
+        // start.
+        assert_eq!(step(240.0, false), 230.0);
+        // Then the 150 px tab, then the first.
+        assert_eq!(step(230.0, false), 80.0);
+        assert_eq!(step(80.0, false), 0.0);
+        // A partly hidden first tab comes fully into view.
+        assert_eq!(step(30.0, false), 0.0);
+    }
+
+    /// A strip with the tab scroll arrows' setting `on` and `tabs` tabs,
+    /// the first active (scrolled to the start), with AccessKit.
+    fn arrows(width: f32, tabs: usize, on: bool) -> Harness {
+        arrows_with(width, tabs, on, false)
+    }
+
+    /// [`arrows`], keeping textures for pictures when `pictures`.
+    fn arrows_with(width: f32, tabs: usize, on: bool, pictures: bool) -> Harness {
+        let mut h = Harness::with(width, pictures);
+        h.ctx.enable_accesskit();
+        h.shell.settings.tab_scroll_arrows = on;
+        for _ in 1..tabs {
+            h.shell.ws.new_tab();
+        }
+        h.shell.ws.activate(0);
+        for _ in 0..4 {
+            h.frame(Vec::new());
+        }
+        h
+    }
+
+    /// What a frame shows of the strip: the arrows' AccessKit nodes by
+    /// name (id, node) and the tabs' horizontal extents.
+    struct Strip {
+        left: Option<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+        right: Option<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+        tabs: Vec<egui::Rangef>,
+    }
+
+    impl Harness {
+        fn strip(&mut self) -> Strip {
+            let update = self.frame(Vec::new()).expect("AccessKit is on");
+            let (left_l, right_l) = (
+                self.shell.t("tabs-scroll-left", &[]),
+                self.shell.t("tabs-scroll-right", &[]),
+            );
+            let find = |label: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(id, n)| (*id, n.clone()))
+            };
+            // Each tab's stop is followed by its close button's.
+            let stops = &self.shell.focus.last.tabs;
+            let tabs: Vec<egui::Rangef> = stops[..stops.len() - 1]
+                .iter()
+                .step_by(2)
+                .map(|id| self.ctx.read_response(*id).unwrap().rect.x_range())
+                .collect();
+            Strip {
+                left: find(&left_l),
+                right: find(&right_l),
+                tabs,
+            }
+        }
+
+        fn bounds(node: &egui::accesskit::Node) -> egui::Rect {
+            let b = node.bounds().expect("laid out");
+            egui::Rect::from_min_max(
+                egui::pos2(b.x0 as f32, b.y0 as f32),
+                egui::pos2(b.x1 as f32, b.y1 as f32),
+            )
+        }
+
+        /// The strip's visible part for tabs: after the arrows, before +.
+        fn view(&mut self) -> egui::Rangef {
+            let s = self.strip();
+            let start = s
+                .right
+                .as_ref()
+                .map_or(0.0, |(_, n)| Self::bounds(n).right() + 1.0);
+            egui::Rangef::new(start, self.plus().left())
+        }
+    }
+
+    /// The arrows show only with the setting on and the tabs overflowing,
+    /// and reserve no space otherwise (#550).
+    #[test]
+    fn tab_scroll_arrows_show_only_when_on_and_overflowing() {
+        let mut off = arrows(400.0, 30, false);
+        let s = off.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "setting off");
+        // The strip's start (the panel's margin).
+        let start = s.tabs[0].min;
+        let mut fits = arrows(800.0, 2, true);
+        let s = fits.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "everything fits");
+        assert_eq!(s.tabs[0].min, start, "no space reserved");
+        let mut over = arrows(400.0, 30, true);
+        let s = over.strip();
+        let (_, left) = s.left.expect("‹ by its name");
+        let (_, right) = s.right.expect("› by its name");
+        assert_eq!(left.role(), egui::accesskit::Role::Button);
+        assert_eq!(right.role(), egui::accesskit::Role::Button);
+        let (l, r) = (Harness::bounds(&left), Harness::bounds(&right));
+        assert_eq!(l.left(), start, "at the strip's left end");
+        assert_eq!((l.width(), r.width()), (24.0, 24.0));
+        assert_eq!(l.height(), over.plus().height(), "the strip's height");
+        assert!(r.left() >= l.right() - 0.5);
+        assert!(
+            s.tabs[0].min >= r.right() + 0.5,
+            "the tabs follow the arrows"
+        );
+        // The + stays at the strip's end.
+        let plus = over.plus();
+        assert!(plus.right() <= 400.5 && plus.left() > 300.0, "{plus:?}");
+        // Closing tabs until they fit hides the arrows again.
+        while over.shell.ws.len() > 2 {
+            over.shell.ws.close(over.shell.ws.len() - 1);
+        }
+        // Rectangles read back are a pass behind.
+        over.frame(Vec::new());
+        let s = over.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "fits again");
+        assert_eq!(s.tabs[0].min, start);
+    }
+
+    /// Each arrow is disabled at its end; neither is a keyboard stop, and
+    /// the strip's focus cycle is unchanged (#550).
+    #[test]
+    fn tab_scroll_arrows_disabled_at_their_ends_and_not_tab_stops() {
+        let mut h = arrows(400.0, 30, true);
+        let s = h.strip();
+        let (_, left) = s.left.unwrap();
+        let (_, right) = s.right.unwrap();
+        assert!(left.is_disabled(), "‹ at the start");
+        assert!(!right.is_disabled());
+        assert!(right.supports_action(egui::accesskit::Action::Click));
+        assert!(!right.supports_action(egui::accesskit::Action::Focus));
+        // Each tab and its close button, then +: nothing for the arrows.
+        assert_eq!(h.shell.focus.last.tabs.len(), 2 * 30 + 1);
+        h.shell.ws.activate(29);
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        let s = h.strip();
+        assert!(!s.left.unwrap().1.is_disabled());
+        assert!(s.right.unwrap().1.is_disabled(), "› at the end");
+    }
+
+    /// One click scrolls by one tab and never switches tabs (#550): ›
+    /// brings the first cut-off tab fully into view, ‹ brings the tab
+    /// before the first fully visible one to the start.
+    #[test]
+    fn tab_scroll_arrows_scroll_by_one_tab() {
+        let mut h = arrows(400.0, 30, true);
+        let view = h.view();
+        let before = h.strip().tabs;
+        let cut = before
+            .iter()
+            .position(|t| t.max > view.max + 0.5)
+            .expect("a tab cut off");
+        let (_, right) = h.strip().right.unwrap();
+        h.click(Harness::bounds(&right).center());
+        assert_eq!(h.shell.ws.active_index(), 0, "the active tab stays");
+        let after = h.strip().tabs;
+        assert!(
+            (after[cut].max - view.max).abs() < 0.5,
+            "tab {cut} ends at the view's end: {:?} {view:?}",
+            after[cut]
+        );
+        let shift = before[cut].max - after[cut].max;
+        assert!(shift > 0.0 && shift < before[cut].span() + 1.0, "{shift}");
+        // ‹: the tab before the first fully visible one, at the start.
+        let first = after.iter().position(|t| t.min >= view.min - 0.5).unwrap();
+        assert!(first > 0);
+        let (_, left) = h.strip().left.unwrap();
+        assert!(!left.is_disabled());
+        h.click(Harness::bounds(&left).center());
+        let back = h.strip().tabs;
+        assert!(
+            (back[first - 1].min - view.min).abs() < 0.5,
+            "{:?} {view:?}",
+            back[first - 1]
+        );
+        assert_eq!(h.shell.ws.active_index(), 0);
+        // From a screen reader or voice control: Click by its name.
+        let (id, _) = h.strip().right.unwrap();
+        let before = h.strip().tabs;
+        h.frame(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: id,
+                data: None,
+            },
+        )]);
+        h.frame(Vec::new());
+        h.frame(Vec::new());
+        let after = h.strip().tabs;
+        assert!(after[0].min < before[0].min - 1.0, "scrolled right");
+        assert_eq!(h.shell.ws.active_index(), 0);
+    }
+
+    /// A new tab that makes the strip overflow, and with it brings in the
+    /// arrows, is still scrolled fully into view (#550).
+    #[test]
+    fn new_tab_stays_in_view_when_the_arrows_appear() {
+        let mut h = arrows(400.0, 1, true);
+        for _ in 0..30 {
+            let plus = h.plus();
+            h.click(plus.center());
+            let view = h.view();
+            let s = h.strip();
+            let active = s.tabs[h.shell.ws.active_index()];
+            // Within a pixel: egui rounds the scroll target (as without
+            // the arrows).
+            assert!(
+                active.min >= view.min - 1.0 && active.max <= view.max + 1.0,
+                "tab {}: {active:?} in {view:?}",
+                h.shell.ws.len()
+            );
+        }
+        assert!(h.strip().right.is_some(), "the arrows are shown");
+    }
+
+    /// A focused close button keeps the keyboard focus when the arrows
+    /// appear or go before it (#550 review): ids in the strip do not
+    /// depend on what comes before the scrolling part.
+    #[test]
+    fn focus_stays_on_a_close_button_when_the_arrows_toggle() {
+        let mut h = arrows(400.0, 9, true);
+        // Tab 0's close button, focused; the arrows are shown.
+        let close = h.shell.focus.last.tabs[1];
+        h.ctx.memory_mut(|m| m.request_focus(close));
+        h.frame(Vec::new());
+        assert!(h.strip().right.is_some(), "overflowing");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close));
+        // Wider: everything fits and the arrows go.
+        h.width = 1600.0;
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        assert!(h.strip().right.is_none(), "fits");
+        assert_eq!(h.shell.focus.last.tabs[1], close, "the same id");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close), "focus kept");
+        // Narrower again: the arrows come back.
+        h.width = 400.0;
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        assert!(h.strip().right.is_some(), "overflowing again");
+        assert_eq!(h.shell.focus.last.tabs[1], close, "the same id");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close), "focus kept");
+    }
+
+    /// Holding an arrow repeats (after 0.4 s, every 0.15 s) until its end,
+    /// where it is disabled (#550).
+    #[test]
+    fn holding_a_tab_scroll_arrow_repeats_to_the_end() {
+        let mut h = arrows(400.0, 30, true);
+        let view = h.view();
+        let (_, right) = h.strip().right.unwrap();
+        let at = Harness::bounds(&right).center();
+        let hidden = |tabs: &[egui::Rangef]| tabs.iter().filter(|t| t.min < view.min - 0.5).count();
+        h.frame(vec![egui::Event::PointerMoved(at)]);
+        h.frame(vec![h.button(at, true)]);
+        // 0.3 s held: only the press has scrolled.
+        for _ in 0..5 {
+            h.frame(Vec::new());
+        }
+        let one = hidden(&h.strip().tabs);
+        assert!((1..=2).contains(&one), "{one}");
+        // 1 s more: about six repeats.
+        for _ in 0..20 {
+            h.frame(Vec::new());
+        }
+        let more = hidden(&h.strip().tabs);
+        assert!(more >= one + 4, "{one} → {more}");
+        // Held long enough, it reaches the end and is disabled.
+        for _ in 0..200 {
+            h.frame(Vec::new());
+        }
+        let s = h.strip();
+        assert!(s.right.unwrap().1.is_disabled(), "at the end");
+        let last = *s.tabs.last().unwrap();
+        assert!((last.max - view.max).abs() < 0.5, "{last:?} {view:?}");
+        h.frame(vec![h.button(at, false)]);
+        h.frame(Vec::new());
+        assert_eq!(h.shell.ws.active_index(), 0);
+    }
+
+    /// Headless pictures of the tab scroll arrows for the G1 review
+    /// (#550): the strip drawn by egui's tessellator and a small software
+    /// rasterizer, in each built-in theme, at the start (› hovered) and
+    /// scrolled (‹ hovered), at 100 % and 200 %, with the setting off for
+    /// reference. Not a check; run alone, as the theme is global:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// tab_scroll_arrow_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn tab_scroll_arrow_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let themes: [(&str, &'static theme::Palette); 4] = [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("hc-dark", &theme::HIGH_CONTRAST),
+            ("hc-light", &theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (name, palette) in themes {
+            for ppp in [1.0, 2.0] {
+                if ppp == 2.0 && name != "light" && name != "hc-dark" {
+                    continue;
+                }
+                for on in [true, false] {
+                    if !on && (ppp != 1.0 || name != "light") {
+                        continue;
+                    }
+                    let mut h = arrows_with(520.0, 30, on, true);
+                    theme::set_override(&h.ctx, Some(palette));
+                    h.ctx.set_pixels_per_point(ppp);
+                    for _ in 0..4 {
+                        h.frame(Vec::new());
+                    }
+                    let tag = format!("{name}-{}x", ppp as u32);
+                    if !on {
+                        shoot(&mut h, None, &dir.join(format!("{tag}-setting-off.png")));
+                        continue;
+                    }
+                    let s = h.strip();
+                    let right = Harness::bounds(&s.right.unwrap().1).center();
+                    shoot(&mut h, Some(right), &dir.join(format!("{tag}-start.png")));
+                    for _ in 0..3 {
+                        h.click(right);
+                    }
+                    let left = Harness::bounds(&h.strip().left.unwrap().1).center();
+                    shoot(&mut h, Some(left), &dir.join(format!("{tag}-scrolled.png")));
+                }
+            }
+        }
+        let mut fits = arrows_with(520.0, 2, true, true);
+        theme::set_override(&fits.ctx, Some(&theme::LIGHT));
+        shoot(&mut fits, None, &dir.join("light-1x-fits.png"));
+        theme::set_override(&fits.ctx, None);
+        // Settings › Appearance with the check box and its wrapped detail
+        // line, in two long languages.
+        for locale in ["de-DE", "fi-FI"] {
+            let ctx = egui::Context::default();
+            let mut textures = test_render::Textures::default();
+            theme::install(&ctx);
+            theme::set_override(&ctx, Some(&theme::LIGHT));
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&[locale]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings {
+                    tab_scroll_arrows: true,
+                    ..Settings::default()
+                },
+                None,
+            );
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Appearance;
+            shell.font_families = Some(text3_app::fonts::FontList {
+                recommended: vec!["Menlo".into()],
+                others: Vec::new(),
+            });
+            let size = egui::vec2(900.0, 640.0);
+            let mut last = None;
+            for i in 0..5 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(i as f64 * 0.05),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                textures.apply(&mut out.textures_delta);
+                last = Some(out);
+            }
+            let path = dir.join(format!("settings-appearance-{locale}.png"));
+            let bg = theme::LIGHT.canvas;
+            test_render::save(&ctx, last.unwrap(), size, bg, &textures, &path);
+            theme::set_override(&ctx, None);
+        }
+    }
+
+    /// One frame of `h` with the pointer at `hover`, as the window draws
+    /// the strip, rasterized to `path` (see [`test_render`]).
+    fn shoot(h: &mut Harness, hover: Option<egui::Pos2>, path: &std::path::Path) {
+        let at = hover.unwrap_or(egui::pos2(-10.0, -10.0));
+        let size = egui::vec2(h.width, 46.0);
+        // Hover settles over a few frames.
+        let mut last = None;
+        for _ in 0..4 {
+            h.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(h.time),
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let shell = &mut h.shell;
+            let mut out = h.ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                let fill = theme::palette(&ctx).surface;
+                egui::Panel::top("tabs")
+                    .frame(egui::Frame::NONE.fill(fill))
+                    .show(ui, |ui| shell.tab_bar(ui, &ctx));
+                shell.focus.end_frame(&ctx);
+            });
+            h.textures.as_mut().unwrap().apply(&mut out.textures_delta);
+            last = Some(out);
+        }
+        let bg = theme::palette(&h.ctx).surface;
+        let textures = h.textures.as_ref().unwrap();
+        test_render::save(&h.ctx, last.unwrap(), size, bg, textures, path);
     }
 
     #[test]
@@ -13512,6 +14316,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-check-updates-detail"),
             (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
+            (SettingsTab::Appearance, "settings-tab-scroll-arrows-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {
             let mut wrapped = false;
@@ -13875,7 +14680,8 @@ mod settings_tests {
         }
     }
 
-    /// Settings › Appearance (#362): Theme, Font and Font size are found by
+    /// Settings › Appearance (#362): Theme, the tab scroll arrows' check
+    /// box (#550), Font and Font size are found by
     /// their names in that focus order after the section tabs, Match
     /// system's explanation is the Theme picker's description, and Dark
     /// is chosen with Down and Return; browsing alone changes nothing.
@@ -13925,6 +14731,7 @@ mod settings_tests {
         let names = [
             theme_l.clone(),
             shell.t("settings-theme-open-folder", &[]),
+            shell.t("settings-tab-scroll-arrows", &[]),
             shell.t("settings-font", &[]),
             shell.t("settings-font-size", &[]),
         ];
@@ -13933,13 +14740,18 @@ mod settings_tests {
             .map(|n| find(&update, n).unwrap_or_else(|| panic!("{n} by its name")))
             .collect();
         assert_eq!(ids[0].1.role(), egui::accesskit::Role::ComboBox);
-        assert_eq!(ids[2].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(ids[2].1.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(
+            ids[2].1.description(),
+            Some(shell.t("settings-tab-scroll-arrows-detail", &[]).as_str())
+        );
+        assert_eq!(ids[3].1.role(), egui::accesskit::Role::ComboBox);
         assert_eq!(
             ids[0].1.description(),
             Some(shell.t("settings-theme-system-detail", &[]).as_str())
         );
         // Tab order: the selected section tab, Theme, Open Themes Folder,
-        // Font, Font size.
+        // Show arrows to scroll the tabs, Font, Font size.
         shell.settings_focus = true;
         run(&mut shell, Vec::new());
         for (n, (id, _)) in names.iter().zip(&ids) {

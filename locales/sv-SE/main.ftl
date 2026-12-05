@@ -79,6 +79,10 @@ window-prev-tab = Föregående flik
 tab-close = Stäng flik
 tab-missing-on-disk = Hittades inte på disken
 tab-read-only = Skrivskyddad
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Rulla flikar åt vänster
+tabs-scroll-right = Rulla flikar åt höger
 edit-find = Sök…
 edit-find-next = Sök nästa
 edit-find-prev = Sök föregående
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Följ systemet
 settings-theme-system-detail = Följer systemets inställningar för ljust, mörkt och hög kontrast.
 settings-theme-open-folder = Öppna temamappen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Visa pilar för att rulla flikarna
+settings-tab-scroll-arrows-detail = Pilarna visas till vänster om flikarna när alla flikar inte får plats.
 settings-theme-folder-failed = Temamappen kunde inte öppnas: { $reason }
 settings-theme-light = Ljust
 settings-theme-dark = Mörkt
