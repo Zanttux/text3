@@ -1599,6 +1599,57 @@ differences. The wider re-highlight costs nothing measurable
 13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
 runs alternate between 5.49 and 5.77 on both).
 
+## Large Markdown in chunks without trees (2026-12-06, #575)
+Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
+32 KiB) that start where a block starts at the top level, and keeps no
+syntax trees; an edit parses the chunks it reaches again (design in
+`crates/text3-language/src/chunked.rs`). Base = the #634 branch
+(6d6dcb7, with #586 and #621), branch = it with this change; release,
+Apple M5, both builds side by side and run in turns.
+
+Memory, `source_memory` (one tab, source only, idle; heap identical in
+every run, RSS three and two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md | 214.7 → 25.8 | 380.6–381.1 → 63.5–64.8 |
+| 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
+
+Typing (`syntax::bench::bench_one_char_edit`, median of 30 edits per
+run, six runs each in turns, load 3–18; median of the runs, ms): Markdown
+2 MiB 69.1 → 7.3 (p95 of the runs' medians 100 → 8), 512 KiB 14.6 →
+4.8; first analysis unchanged (about 1000 and 280 ms). In the language
+crate (`chunked::tests::bench_markdown_chunks`, whole document with
+trees against chunks, three runs, edit median ms): 128 KiB 3.0 → 3.8
+(not chunked in the app: below 256 KiB), 256 KiB 6.0 → 3.9, 512 KiB
+13.6 → 4.0, 2 MiB 65 → 5.3; first analysis equal. Pasting 1.1 MiB into
+1 MiB (`bench_paste_half_markdown`, three runs, median): 657–870 →
+536–583 ms. Settling after a pause (`bench_settle_cpu`): 0 ms at 2 MiB
+on both (chunked results equal a fresh analysis, nothing to settle).
+
+The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
+about 8–11 ms, slower than the whole document with trees at 256 KiB
+(6 ms); 8 KiB is faster than it from 256 KiB up. A block larger than
+32 KiB (a long list or table without a top-level block start, or a
+fence left open while typing) keeps the trees, as smaller Markdown
+does, until the next analysis from scratch (usually the worker
+settling the inline layers after the pause); a document like that costs
+what it did before, plus up to one wasted pass over the chunks found
+before the large block.
+
+Colours and folds equal a fresh analysis of the whole document: the
+release stress test runs every third Markdown seed in 48-byte chunks
+(every other one of those with a 160-byte limit, so it switches to trees
+and back) and checks every result against the whole document (920
+chunked results, all equal; `stress_incremental_equals_fresh`). Heading
+sections, which reach over chunks, are folded from the heading list
+(`markdown_sections_from_headings_equal_the_section_nodes`).
+
+Left for #575: a document that falls back to trees returns to chunks
+only at its next analysis from scratch; front matter left open keeps
+the whole document one chunk (so it keeps its trees).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
