@@ -13,8 +13,9 @@ Without arguments (every CI run, any platform):
   - every Square44x44Logo.targetsize-N.png of the MSIX has its
     _altform-unplated and _altform-lightunplated copies, all N x N px;
   - that .ico holds every size Windows 11 asks for at 100 to 200 %
-    scale (16, 20, 24, 30, 32, 36, 40, 48, 64 and 256 px; without an exact
-    size Windows scales a larger image down, #321), and every size below
+    scale and at 175 %, and the taskbar's at 250 and 300 % (16, 20, 24,
+    28, 30, 32, 36, 40, 42, 48, 60, 64, 72 and 256 px; without an exact
+    size Windows stretches the nearest image, #321, #598), and every size below
     256 px is a classic bitmap (DIB): Windows showed no icon for the
     installer with PNG-compressed small sizes (#313), and each image is
     as large as its directory entry says.
@@ -41,7 +42,7 @@ ISS = os.path.join(ROOT, "packaging", "windows", "text3.iss")
 RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
 # Mirrors ICO_SIZES and MSIX_TARGET_SIZES in scripts/make-icons.py (128 px
 # is in the .ico too but Windows never asks for it).
-SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 256)
+SIZES = (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 256)
 MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 MSIX_ASSETS = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
 PNG = b"\x89PNG\r\n\x1a\n"
