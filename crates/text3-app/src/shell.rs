@@ -409,10 +409,12 @@ const MIN_PANE_PX: f32 = 120.0;
 /// Largest Markdown document that opens with the preview beside the
 /// source (#364); larger files open as the source, and the preview is a
 /// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
-/// out only the blocks in view (#387), but it parses the whole document
-/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
-/// Mac.
-const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
+/// out only the blocks in view (#387), so frames do not limit this; what
+/// does is the preview's memory (about 21 MiB more than the source alone
+/// at 256 KiB, about 60 MiB per MiB) and how soon an edit shows, the
+/// whole document parsed again on a worker (about 6 ms at 256 KiB, 22 ms
+/// at 1 MiB on an M-class Mac). Raised from 64 KiB in #436.
+const DEFAULT_SPLIT_MAX_BYTES: usize = 256 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
 const MIN_MD_COLUMN: f32 = 320.0;
@@ -989,7 +991,19 @@ impl Shell {
     /// it (empty: none). In the store build the chosen folder's access is
     /// kept for later starts (#229).
     fn choose_folder(&mut self, at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
-        let dir = (self.folder_access.choose)(at, message)?;
+        let dir = match self.folder_access.choose {
+            Some(choose) => self.native_dialog(|_| choose(at, message)),
+            None => self.native_dialog(|mut d| {
+                if let Some(at) = at.filter(|_| !message.is_empty()) {
+                    d = d.set_directory(at);
+                }
+                if !message.is_empty() {
+                    // The panel's message on macOS (NSOpenPanel setMessage).
+                    d = d.set_title(message);
+                }
+                d.pick_folder()
+            }),
+        }?;
         if let Some(cfg) = &self.settings_dir {
             text3_app::bookmarks::remember(cfg, &dir);
         }
@@ -1469,11 +1483,20 @@ impl Shell {
     }
 
     fn save_as(&mut self) -> bool {
-        let mut dialog = rfd::FileDialog::new().set_file_name(self.display_name());
-        if let Some(dir) = self.editor().file().and_then(|f| f.path.parent()) {
-            dialog = dialog.set_directory(dir);
-        }
-        match dialog.save_file() {
+        let name = self.display_name();
+        let dir = self
+            .editor()
+            .file()
+            .and_then(|f| f.path.parent().map(Path::to_path_buf));
+        let chosen = self.native_dialog(|d| {
+            let d = d.set_file_name(name);
+            match dir {
+                Some(dir) => d.set_directory(dir),
+                None => d,
+            }
+            .save_file()
+        });
+        match chosen {
             Some(path) => self.save_as_path(&path),
             None => false,
         }
@@ -1820,6 +1843,29 @@ impl Shell {
         }
     }
 
+    /// Show a native file dialog: `show` gets a new one and runs it. The
+    /// only place a file dialog is made (a test checks), so every one is
+    /// preceded by [`Self::before_native_dialog`].
+    fn native_dialog<T>(&mut self, show: impl FnOnce(rfd::FileDialog) -> T) -> T {
+        self.before_native_dialog();
+        show(rfd::FileDialog::new())
+    }
+
+    /// Call just before a blocking native dialog (a file or folder panel,
+    /// the print dialog): its modal loop draws no frames, so checkpoints
+    /// stop for as long as it is open (#606). Unsaved changes not yet
+    /// written are queued now, without waiting, and the session is
+    /// recorded, so a crash, sign-out or restart meanwhile loses nothing.
+    /// The session is left alone within a quit attempt (the one recorded
+    /// at its start stays) and while other instances run (the session
+    /// file is shared; each records it when it quits).
+    pub(super) fn before_native_dialog(&mut self) {
+        self.ws.checkpoint_now();
+        if !self.quit_recorded && self.ws.other_instances() == 0 {
+            self.save_session();
+        }
+    }
+
     /// Write the session file, with the tabs hot exit kept and the window.
     fn save_session(&self) {
         let Some(f) = &self.session_file else { return };
@@ -2039,7 +2085,7 @@ impl Shell {
     }
 
     fn open_dialog(&mut self) {
-        let Some(paths) = rfd::FileDialog::new().pick_files() else {
+        let Some(paths) = self.native_dialog(|d| d.pick_files()) else {
             return;
         };
         for p in paths {
@@ -2435,6 +2481,7 @@ impl Shell {
         let scanning = self.font_rx.is_some();
         let mut scan_fonts = false;
         let mut open_default_apps = false;
+        let mut import_npp = false;
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
@@ -2990,20 +3037,14 @@ impl Shell {
                                         ui.horizontal_wrapped(row);
                                     }
                                     ui.horizontal_wrapped(|ui| {
+                                        // The file dialog opens after
+                                        // this window is drawn (#606).
                                         if ui
                                             .button(l("settings-shortcut-import-npp"))
                                             .on_hover_text(l("settings-shortcut-import-npp-hint"))
                                             .clicked()
-                                            && let Some(path) = rfd::FileDialog::new()
-                                                .add_filter("XML", &["xml"])
-                                                .pick_file()
                                         {
-                                            *import_note = Some(import_npp_shortcuts(
-                                                &path,
-                                                &mut s.keymap,
-                                                l10n,
-                                            ));
-                                            moved.clear();
+                                            import_npp = true;
                                         }
                                         if let Some((text, error)) = import_note.as_ref() {
                                             let p = theme::palette(ui.ctx());
@@ -3047,6 +3088,9 @@ impl Shell {
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
                                             .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                                            .filter(|a| {
+                                                menu::EXPORTS || *a != MenuAction::ExportPdf
+                                            })
                                             .map(|a| {
                                                 let label = l(a.label_id())
                                                     .trim_end_matches('…')
@@ -3222,6 +3266,17 @@ impl Shell {
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
+        }
+        if import_npp
+            && let Some(path) = self.native_dialog(|d| d.add_filter("XML", &["xml"]).pick_file())
+        {
+            self.shortcut_import = Some(import_npp_shortcuts(
+                &path,
+                &mut self.settings.keymap,
+                &self.l10n,
+            ));
+            self.shortcut_moved.clear();
+            ctx.request_repaint();
         }
         if scan_fonts {
             self.font_job(|| FontMsg::Families(text3_app::fonts::monospace_families()));
@@ -7331,7 +7386,10 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
-                MenuAction::Print => menu::PRINTS && !self.printing(),
+                MenuAction::Print => menu::PRINTS && !self.printing() && !self.ws.active().viewer,
+                MenuAction::ExportPdf => {
+                    menu::EXPORTS && !self.printing() && !self.ws.active().viewer
+                }
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -7510,7 +7568,7 @@ impl Shell {
                 return;
             }
             MenuAction::OpenLog => {
-                if let Some(p) = rfd::FileDialog::new().pick_file() {
+                if let Some(p) = self.native_dialog(|d| d.pick_file()) {
                     self.open_log(&p, ctx);
                 }
                 return;
@@ -7726,6 +7784,10 @@ impl Shell {
                 self.reveal(id);
                 return;
             }
+            MenuAction::ExportPdf => {
+                self.start_export(ctx);
+                return;
+            }
             MenuAction::Print => {
                 self.start_print(ctx);
                 if self.print_keyed {
@@ -7895,7 +7957,7 @@ impl Shell {
                 return;
             }
             MenuAction::CompareFile => {
-                let Some(path) = rfd::FileDialog::new().pick_file() else {
+                let Some(path) = self.native_dialog(|d| d.pick_file()) else {
                     return;
                 };
                 let name = path
@@ -9616,6 +9678,7 @@ impl eframe::App for Shell {
             });
         }
 
+        self.export_escape(&ctx);
         self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
@@ -9803,6 +9866,7 @@ impl eframe::App for Shell {
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
                 .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -9957,29 +10021,21 @@ fn json_reason_id(message: &str) -> String {
 struct FolderAccess {
     /// The store build may not read this folder yet.
     denied: fn(&Path) -> bool,
-    /// The open panel for a folder: start folder, message.
-    choose: fn(Option<&Path>, &str) -> Option<std::path::PathBuf>,
+    /// A stand-in for the open panel for a folder (start folder,
+    /// message); `None`: the system's panel.
+    choose: Option<ChooseFolder>,
 }
+
+/// A folder panel: start folder, message; the folder chosen.
+type ChooseFolder = fn(Option<&Path>, &str) -> Option<std::path::PathBuf>;
 
 impl Default for FolderAccess {
     fn default() -> Self {
         Self {
             denied: text3_app::bookmarks::needs_grant,
-            choose: pick_folder,
+            choose: None,
         }
     }
-}
-
-fn pick_folder(at: Option<&Path>, message: &str) -> Option<std::path::PathBuf> {
-    let mut d = rfd::FileDialog::new();
-    if let Some(at) = at.filter(|_| !message.is_empty()) {
-        d = d.set_directory(at);
-    }
-    if !message.is_empty() {
-        // The panel's message on macOS (NSOpenPanel setMessage).
-        d = d.set_title(message);
-    }
-    d.pick_folder()
 }
 
 /// A folder's own name, as messages show it.
@@ -10218,6 +10274,9 @@ mod tests {
     fn large_markdown_opens_as_source() {
         // Never a "too large to preview" pane on open.
         const { assert!(DEFAULT_SPLIT_MAX_BYTES <= MAX_PREVIEW_BYTES) };
+        // Documents near the limit normally parse edits on the worker
+        // (#435, #436).
+        const { assert!(DEFAULT_SPLIT_MAX_BYTES > crate::mdparse::BACKGROUND_FROM) };
         assert_eq!(md_mode(None, true, Some(1200.0)), MdMode::Source);
         assert_eq!(md_mode(None, true, None), MdMode::Source);
     }
@@ -15422,6 +15481,7 @@ mod settings_tests {
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
                             .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                            .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
@@ -16388,6 +16448,72 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+
+    /// A 200 KiB Markdown file, above the old 64 KiB limit, opens with the
+    /// preview beside it; one of 300 KiB opens as the source (#436).
+    #[test]
+    fn markdown_up_to_256_kib_opens_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for (kib, split) in [(200, true), (300, false)] {
+            let path = dir.path().join(format!("{kib}.md"));
+            std::fs::write(&path, "word ".repeat(kib * 1024 / 5)).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            let want = if split {
+                PaneContent::EditorAndPreview
+            } else {
+                PaneContent::Editor
+            };
+            assert_eq!(s.pane_mode(id, Some(1200.0)), want, "{kib} KiB");
+        }
+    }
+
+    /// Files in the new default range (#436) open in Split and their edits
+    /// are parsed on the worker: the frame of an edit still shows the last
+    /// model, a later one the edit.
+    #[test]
+    fn split_markdown_up_to_the_limit_parses_edits_in_the_background() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for kib in [100, 200, 250] {
+            let path = dir.path().join(format!("{kib}.md"));
+            let section = "## Section\n\nSome *text* and a [link](https://example.org).\n\n";
+            let text = section.repeat(kib * 1024 / section.len());
+            assert!(text.len() <= DEFAULT_SPLIT_MAX_BYTES);
+            std::fs::write(&path, &text).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+            let current = |s: &Shell| {
+                let rev = s.ws.active().editor.document().revision();
+                s.md_cache.get(&id).is_some_and(|m| m.0 == rev)
+            };
+            let until_current = |s: &mut Shell| {
+                let start = std::time::Instant::now();
+                while !current(s) {
+                    assert!(start.elapsed().as_secs() < 20, "{kib} KiB: no model");
+                    draw_pane(s, &ctx, 1200.0);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                draw_pane(s, &ctx, 1200.0);
+            };
+            until_current(&mut s);
+            s.editor_mut().replace_range(0..0, "# Edited\n\n");
+            draw_pane(&mut s, &ctx, 1200.0);
+            assert!(!current(&s), "{kib} KiB: parsed on the UI thread");
+            until_current(&mut s);
+            assert!(
+                matches!(
+                    &s.md_cache[&id].1[0].kind,
+                    text3_markdown::BlockKind::Heading { level: 1, .. }
+                ),
+                "{kib} KiB: the edit is not in the model"
+            );
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        }
     }
 
     /// Markdown opens with source and preview side by side (#364); other
@@ -17774,5 +17900,110 @@ mod save_as_language_tests {
         assert!(shell.requested.contains_key(&id));
         assert!(shell.spans.contains_key(&id));
         assert!(shell.words.sent(id));
+    }
+}
+
+#[cfg(test)]
+mod native_dialog_tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::path::PathBuf;
+    use text3_app::session::Session;
+    use text3_io::recovery::RecoveryStore;
+
+    thread_local! {
+        /// The session file the stand-in folder panel looks at, and the
+        /// files the session named when the panel opened.
+        static SESSION: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
+        static SEEN: RefCell<Option<Vec<Option<PathBuf>>>> = const { RefCell::new(None) };
+    }
+
+    fn panel(_: Option<&Path>, _: &str) -> Option<PathBuf> {
+        let named = SESSION
+            .with(|s| s.borrow().clone())
+            .and_then(|f| Session::load(&f))
+            .map(|s| s.tabs.into_iter().map(|t| t.path).collect());
+        SEEN.with(|s| *s.borrow_mut() = named);
+        None // cancelled
+    }
+
+    /// A native dialog's modal loop draws no frames, so checkpoints would
+    /// wait until it closes (#606). Just before it opens, an untitled tab
+    /// typed in a moment ago is queued for the recovery folder without
+    /// waiting for the interval, a clean file tab is not, and the session
+    /// is on disk; within a quit attempt its session is left as recorded.
+    #[test]
+    fn unsaved_text_is_checkpointed_before_a_native_dialog_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("recovery")).unwrap();
+        let session_file = dir.path().join("session");
+        let file = dir.path().join("clean.txt");
+        std::fs::write(&file, "as is\r\n").unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.active_mut()
+            .editor
+            .execute(text3_app::Command::Insert("typed just now".into()));
+        ws.open(&file).unwrap();
+        let mut shell = Shell::new(
+            ws,
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            Some(session_file.clone()),
+            Settings::default(),
+            None,
+        );
+        shell.folder_access = FolderAccess {
+            denied: |_| false,
+            choose: Some(panel),
+        };
+        SESSION.with(|s| *s.borrow_mut() = Some(session_file.clone()));
+
+        assert!(shell.choose_folder(None, "").is_none());
+        assert_eq!(
+            SEEN.with(|s| s.borrow_mut().take()),
+            Some(vec![Some(file.clone())]),
+            "the session was on disk when the panel opened"
+        );
+        shell.ws.flush();
+        let texts: Vec<String> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .map(|e| e.snapshot.text)
+            .collect();
+        assert_eq!(texts, ["typed just now"], "only the unsaved tab");
+        assert_eq!(std::fs::read(&file).unwrap(), b"as is\r\n");
+
+        // During a quit attempt the session recorded at its start stays.
+        std::fs::remove_file(&session_file).unwrap();
+        shell.quit_recorded = true;
+        shell.choose_folder(None, "");
+        assert_eq!(SEEN.with(|s| s.borrow_mut().take()), None);
+        assert!(!session_file.exists());
+    }
+
+    /// Every native file dialog is made in `Shell::native_dialog`, so none
+    /// opens without the checkpoint first (#606).
+    #[test]
+    fn file_dialogs_are_made_only_in_native_dialog() {
+        // A Windows checkout may have CRLF line endings.
+        let src = include_str!("shell.rs").replace("\r\n", "\n");
+        let src = src.as_str();
+        let start = src.find("    fn native_dialog<T>(").expect("the helper");
+        let end = start + src[start..].find("\n    }\n").expect("its end");
+        let needle = ["rfd", "::"].concat();
+        let outside: Vec<usize> = src
+            .match_indices(&needle)
+            .map(|(i, _)| i)
+            .filter(|i| !(start..end).contains(i))
+            .map(|i| src[..i].lines().count())
+            .collect();
+        assert!(
+            outside.is_empty(),
+            "file dialog made outside native_dialog: lines {outside:?}"
+        );
+        assert_eq!(src[start..end].matches(&needle).count(), 2);
     }
 }
