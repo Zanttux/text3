@@ -98,7 +98,22 @@ enum SettingsTab {
     General,
     Editor,
     Appearance,
+    /// The toolbar's items (#548).
+    Toolbar,
     Shortcuts,
+}
+
+/// The toolbar's shown items and the setting they were worked out from.
+type ToolbarSlots = (Option<Vec<String>>, Vec<(usize, crate::toolbarview::Slot)>);
+
+/// Whether the toolbar shows command `id`: one of this build's.
+fn toolbar_knows(id: &str) -> bool {
+    MenuAction::from_id(id).is_some_and(MenuAction::available)
+}
+
+/// The default toolbar of this build: with Print where it prints.
+fn toolbar_defaults() -> Vec<String> {
+    text3_app::toolbar::default_items(toolbar_knows("file.print"))
 }
 
 /// Upper bound for Play Macro Multiple Times.
@@ -122,6 +137,8 @@ mod syntax_tests;
 #[cfg(test)]
 mod test_render;
 mod theme_errors;
+#[cfg(test)]
+mod toolbar_tests;
 mod user_languages;
 mod user_themes;
 mod words;
@@ -576,29 +593,6 @@ fn tab_scroll_step(
     (offset + delta).clamp(0.0, max.max(0.0))
 }
 
-/// The hover (or, `pressed`, press) background of a frameless tab-strip
-/// button: a `border` fill, 60 % on hover; in high contrast a 1 px
-/// outline in the text colour, as a fill there lowers the glyph's
-/// contrast (#550 G1 finding 1). The same rule as the shared chrome
-/// hover helper proposed in #549; to be unified with it.
-fn paint_strip_hover(painter: &egui::Painter, rect: egui::Rect, p: &theme::Palette, pressed: bool) {
-    if p.high_contrast {
-        painter.rect_stroke(
-            rect,
-            0.0,
-            egui::Stroke::new(1.0, p.text),
-            egui::StrokeKind::Inside,
-        );
-    } else {
-        let fill = if pressed {
-            p.border
-        } else {
-            p.border.gamma_multiply(0.6)
-        };
-        painter.rect_filled(rect, 0.0, fill);
-    }
-}
-
 /// A 16 px chevron pointing left or right, centred on `c`.
 fn paint_chevron(painter: &egui::Painter, c: egui::Pos2, right: bool, stroke: egui::Stroke) {
     let s = if right { 1.0 } else { -1.0 };
@@ -678,6 +672,17 @@ pub struct Shell {
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
     /// Section shown in Settings.
     settings_tab: SettingsTab,
+    /// The toolbar row's state (#548).
+    toolbar: crate::toolbarview::Bar,
+    /// Settings › Toolbar's list.
+    toolbar_page: crate::toolbarview::Page,
+    /// The toolbar's shown items, worked out from the setting they were
+    /// made from only while the toolbar is shown (#548): nothing about
+    /// the toolbar runs while it is hidden.
+    toolbar_slots: Option<ToolbarSlots>,
+    /// While a press or click on the toolbar is handled, egui's rule for
+    /// giving up the focus, to put back at the end of the frame (#548).
+    toolbar_surrender: Option<egui::SurrenderFocusOn>,
     /// Give the selected section tab keyboard focus (Settings opened).
     settings_focus: bool,
     /// Filter text of the shortcut list in Settings.
@@ -1216,6 +1221,10 @@ impl Shell {
             user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
+            toolbar: Default::default(),
+            toolbar_page: Default::default(),
+            toolbar_slots: None,
+            toolbar_surrender: None,
             settings_focus: false,
             shortcut_filter: String::new(),
             font_families: None,
@@ -1661,6 +1670,7 @@ impl Shell {
             | A::CommandPalette
             | A::GotoAnything
             | A::FindInFolder
+            | A::Toolbar
             | A::FolderSidebar
             | A::OpenFolder
             | A::CheckUpdates
@@ -2485,11 +2495,14 @@ impl Shell {
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
+        let toolbar_page = &mut self.toolbar_page;
+        let mut add_to_toolbar = false;
         let close_l = l("window-close");
-        const SECTIONS: [(SettingsTab, &str); 4] = [
+        const SECTIONS: [(SettingsTab, &str); 5] = [
             (SettingsTab::General, "settings-tab-general"),
             (SettingsTab::Editor, "settings-tab-editor"),
             (SettingsTab::Appearance, "settings-tab-appearance"),
+            (SettingsTab::Toolbar, "settings-tab-toolbar"),
             (SettingsTab::Shortcuts, "settings-shortcuts"),
         ];
         let list_w = settings_list_width(ctx, SECTIONS.iter().map(|(_, id)| l(id)));
@@ -3006,6 +3019,53 @@ impl Shell {
                                         });
                                 });
                             }
+                            SettingsTab::Toolbar => {
+                                settings_page(ui, "settings-toolbar", |ui| {
+                                    use crate::toolbarview::{PageEvent, PageStrings, plain_label};
+                                    let defaults = toolbar_defaults();
+                                    let moved_l = |command: &str, position: usize, count: usize| {
+                                        tr(
+                                            l10n,
+                                            "settings-toolbar-moved",
+                                            &[
+                                                ("command", command.to_owned().into()),
+                                                ("position", (position as i64).into()),
+                                                ("count", (count as i64).into()),
+                                            ],
+                                        )
+                                    };
+                                    let strings = PageStrings {
+                                        show: l("settings-toolbar-show"),
+                                        items: l("settings-toolbar-items"),
+                                        move_up: l("settings-toolbar-move-up"),
+                                        move_down: l("settings-toolbar-move-down"),
+                                        remove: l("settings-toolbar-remove"),
+                                        add_command: l("settings-toolbar-add-command"),
+                                        add_separator: l("settings-toolbar-add-separator"),
+                                        reset: l("settings-toolbar-reset"),
+                                        hint: l("settings-toolbar-hint"),
+                                        separator: l("settings-toolbar-separator"),
+                                        empty: l("settings-toolbar-empty"),
+                                        moved: &moved_l,
+                                    };
+                                    let describe = |id: &str| match MenuAction::from_id(id) {
+                                        Some(a) => (plain_label(&l(a.label_id())), Some(a)),
+                                        None => (id.to_owned(), None),
+                                    };
+                                    let event = toolbar_page.show(
+                                        ui,
+                                        &mut s.toolbar_visible,
+                                        &mut s.toolbar_items,
+                                        &defaults,
+                                        &toolbar_knows,
+                                        &describe,
+                                        &strings,
+                                    );
+                                    if event == Some(PageEvent::AddCommand) {
+                                        add_to_toolbar = true;
+                                    }
+                                });
+                            }
                             SettingsTab::Shortcuts => {
                                 use text3_app::keymap::Preset;
                                 // The fields above the list keep the list's
@@ -3263,6 +3323,9 @@ impl Shell {
         );
         if open_default_apps {
             self.open_default_apps();
+        }
+        if add_to_toolbar {
+            self.palette.open(crate::palette::Mode::AddToToolbar);
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
@@ -4258,6 +4321,10 @@ impl Shell {
             }
             Mode::Language => {
                 self.language_palette(ctx);
+                None
+            }
+            Mode::AddToToolbar => {
+                self.toolbar_add_palette(ctx);
                 None
             }
             Mode::Commands => None,
@@ -6329,6 +6396,8 @@ impl Shell {
                 FocusEntry::Last => d.status.last().copied(),
                 FocusEntry::First | FocusEntry::Main => d.status.first().copied(),
             },
+            // One Tab stop, the button last moved to (#548).
+            Region::Toolbar => d.toolbar_current.or_else(|| d.toolbar.first().copied()),
             Region::Pane(n) => {
                 let Some(pane) = d.panes.get(n).copied() else {
                     return;
@@ -6396,7 +6465,25 @@ impl Shell {
             return;
         }
         let focused = ctx.memory(|m| m.focused());
-        if let (Some(forward), Some(f)) = (tab, focused) {
+        // The toolbar is one Tab stop (#548): Tab leaves it.
+        if let (Some(forward), Some(f)) = (tab, focused)
+            && self.focus.last.toolbar.contains(&f)
+        {
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)
+            });
+            let order = self.focus.order();
+            if let Some(next) = crate::focus::step(&order, Some(Region::Toolbar), forward) {
+                let entry = if forward {
+                    FocusEntry::First
+                } else {
+                    FocusEntry::Last
+                };
+                self.go_region(next, entry);
+            }
+        } else if let (Some(forward), Some(f)) = (tab, focused) {
             let d = &self.focus.last;
             let found = [(Region::Tabs, &d.tabs), (Region::Status, &d.status)]
                 .into_iter()
@@ -6433,7 +6520,7 @@ impl Shell {
         let d = &self.focus.last;
         if let Some(f) = self.focus.prev_focus
             && escape
-            && (d.status.contains(&f) || d.tabs.contains(&f))
+            && (d.status.contains(&f) || d.tabs.contains(&f) || d.toolbar.contains(&f))
         {
             if self.focus.popup_was_open {
                 // Escape closed the button's menu: stay on the button.
@@ -7247,6 +7334,175 @@ impl Shell {
         self.requested.remove(&id);
     }
 
+    /// The toolbar row (#548), when shown: above the sidebar and the tabs,
+    /// under the menu bar (the title bar on macOS). Hidden, it costs one
+    /// check: its items are worked out only while it is shown.
+    fn toolbar_row(&mut self, ui: &mut egui::Ui) {
+        use crate::toolbarview::{Event, Slot, Strings};
+        if !self.settings.toolbar_visible {
+            return;
+        }
+        let fresh = self
+            .toolbar_slots
+            .as_ref()
+            .is_some_and(|(from, _)| *from == self.settings.toolbar_items);
+        if !fresh {
+            let list = self
+                .settings
+                .toolbar_items
+                .clone()
+                .unwrap_or_else(toolbar_defaults);
+            let slots = text3_app::toolbar::bar(&list, toolbar_knows)
+                .into_iter()
+                .map(|i| {
+                    let slot = match MenuAction::from_id(&list[i]) {
+                        Some(a) => Slot::Command(a),
+                        None => Slot::Separator,
+                    };
+                    (i, slot)
+                })
+                .collect();
+            self.toolbar_slots = Some((self.settings.toolbar_items.clone(), slots));
+        }
+        let slots = self
+            .toolbar_slots
+            .as_ref()
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
+        // Hidden while it has nothing to show.
+        if slots.is_empty() {
+            return;
+        }
+        let strings = Strings {
+            name: self.t("a11y-toolbar", &[]),
+            more: self.t("toolbar-more", &[]),
+            customize: self.t("toolbar-customize", &[]),
+            hide: self.t("toolbar-hide", &[]),
+            remove: self.t("toolbar-remove-item", &[]),
+        };
+        // A press or click on the row leaves the keyboard focus where it
+        // is (the editor, typically), so typing goes on after a click and
+        // a command sees the focus a menu would: nothing gives it up this
+        // frame. Judged by the row's place in the last frame.
+        let last = self
+            .focus
+            .last
+            .rects
+            .iter()
+            .find(|(r, _)| *r == Region::Toolbar);
+        let ours = last.is_some_and(|(_, rect)| {
+            ui.input(|i| {
+                let inside = |p: Option<egui::Pos2>| p.is_some_and(|p| rect.contains(p));
+                (i.pointer.any_pressed() && inside(i.pointer.press_origin()))
+                    || (i.pointer.any_released() && inside(i.pointer.latest_pos()))
+            })
+        });
+        if ours && self.toolbar_surrender.is_none() {
+            let rule = ui.ctx().options(|o| o.input_options.surrender_focus_on);
+            self.toolbar_surrender = Some(rule);
+            ui.ctx().options_mut(|o| {
+                o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never
+            });
+        }
+        let mut bar = std::mem::take(&mut self.toolbar);
+        let (mut event, mut drawn) = (None, Default::default());
+        let r = egui::Panel::top("toolbar")
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let label = |id: &str| self.t(id, &[]);
+                let state = |a| self.item_state(a);
+                (event, drawn) =
+                    bar.show(ui, &slots, &strings, &label, &state, &self.settings.keymap);
+            });
+        self.toolbar = bar;
+        let drawn: crate::toolbarview::Drawn = drawn;
+        let rect = r.response.rect;
+        self.focus.now.layout.toolbar = true;
+        self.focus.now.toolbar = drawn.stops;
+        self.focus.now.toolbar_current = drawn.current;
+        self.focus.now.rects.push((Region::Toolbar, rect));
+        let ctx = ui.ctx().clone();
+        // Waiting to quit (#615): commands are gated in `dispatch` (and
+        // shown disabled); the toolbar's own changes wait too.
+        if self.quit_wait.is_some() && !matches!(event, Some(Event::Run(_))) {
+            event = None;
+        }
+        match event {
+            // From More (⋯) the focus went to the menu: back to the
+            // document unless the command moved it (as from the palette).
+            Some(Event::Run(action)) => {
+                self.dispatch(action, &ctx);
+                self.refocus = true;
+            }
+            Some(Event::Customize) => {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Toolbar;
+                self.settings_focus = true;
+            }
+            Some(Event::Hide) => {
+                self.settings.toolbar_visible = false;
+                self.save_settings();
+                self.refocus = true;
+            }
+            Some(Event::Remove(i)) => {
+                let list = self
+                    .settings
+                    .toolbar_items
+                    .get_or_insert_with(toolbar_defaults);
+                if i < list.len() {
+                    list.remove(i);
+                }
+                self.save_settings();
+                self.refocus = true;
+            }
+            None => {}
+        }
+    }
+
+    /// Add to toolbar (#548): every command in the palette; the chosen
+    /// one goes after the selected row of Settings › Toolbar, or its row
+    /// is selected when it is already there.
+    fn toolbar_add_palette(&mut self, ctx: &egui::Context) {
+        let items = self
+            .settings
+            .toolbar_items
+            .clone()
+            .unwrap_or_else(toolbar_defaults);
+        let on = self.t("palette-on-toolbar", &[]);
+        let entries: Vec<Entry> = MenuAction::ALL
+            .into_iter()
+            .filter(|a| a.available())
+            .map(|a| Entry {
+                action: a,
+                label: crate::toolbarview::plain_label(&self.t(a.label_id(), &[])),
+                shortcut: if text3_app::toolbar::contains(&items, a.command_id()) {
+                    on.clone()
+                } else {
+                    a.shortcut(&self.settings.keymap)
+                        .map(|s| ctx.format_shortcut(&s))
+                        .unwrap_or_default()
+                },
+                enabled: true,
+            })
+            .collect();
+        let hint = self.t("palette-add-to-toolbar", &[]);
+        self.palette.notes = true;
+        let chosen = self.palette.show(ctx, &entries, &hint);
+        self.palette.notes = false;
+        if let Some(a) = chosen {
+            let defaults = toolbar_defaults();
+            self.toolbar_page.add(
+                &mut self.settings.toolbar_items,
+                &defaults,
+                &toolbar_knows,
+                a.command_id(),
+            );
+            self.save_settings();
+        } else if !self.palette.open {
+            self.toolbar_page.focus_list = true;
+        }
+    }
+
     /// Whether tab `id` shows the finished highlighting of its current
     /// text: the result of the latest request, made at this revision, is
     /// in. The workload driver waits for it (#600); nothing else reads it.
@@ -7275,6 +7531,7 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
@@ -7413,6 +7670,25 @@ impl Shell {
             view.end_column_mode();
         }
         if self.dialog.is_some() {
+            return;
+        }
+        // Settings › Toolbar's list has the focus: its keys are its own,
+        // also when a native menu's key equivalent brings them here (macOS
+        // Option+Up would move a line in the document). Handed to the list.
+        if ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id())
+            && let Some(s) = action
+                .shortcut(&self.settings.keymap)
+                .filter(|s| crate::toolbarview::is_list_key(s.logical_key))
+        {
+            ctx.input_mut(|i| {
+                i.events.push(egui::Event::Key {
+                    key: s.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: s.modifiers,
+                })
+            });
             return;
         }
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
@@ -8106,6 +8382,11 @@ impl Shell {
                 self.save_settings();
                 return;
             }
+            MenuAction::Toolbar => {
+                self.settings.toolbar_visible = !self.settings.toolbar_visible;
+                self.save_settings();
+                return;
+            }
             MenuAction::WordWrap => {
                 self.settings.word_wrap = !self.settings.word_wrap;
                 self.save_settings();
@@ -8334,7 +8615,7 @@ impl Shell {
                     if ui.is_rect_visible(rect) {
                         let painter = ui.painter();
                         if enabled && (down || r.hovered()) {
-                            paint_strip_hover(painter, rect, p, down);
+                            crate::barwidgets::paint_hover(painter, rect, 0.0, p, down);
                         }
                         let color = if !enabled {
                             p.muted.gamma_multiply(0.4)
@@ -8500,10 +8781,12 @@ impl Shell {
                                             )
                                             .on_hover_text(close_tab_l.as_str());
                                         if btn.hovered() {
-                                            ui.painter().rect_filled(
+                                            crate::barwidgets::paint_hover(
+                                                ui.painter(),
                                                 btn.rect.shrink(2.0),
                                                 4.0,
-                                                p.border.gamma_multiply(0.6),
+                                                p,
+                                                false,
                                             );
                                             ui.painter().text(
                                                 btn.rect.center(),
@@ -8700,11 +8983,11 @@ impl Shell {
             });
             if ui.is_rect_visible(rect) {
                 let painter = ui.painter();
-                if r.is_pointer_button_down_on() {
-                    painter.rect_filled(rect, 0.0, p.border);
-                } else if r.hovered() {
-                    // Visible on the neutral surface (#191).
-                    painter.rect_filled(rect, 0.0, p.border.gamma_multiply(0.6));
+                if r.hovered() || r.is_pointer_button_down_on() {
+                    // Visible on the neutral surface (#191); an outline in
+                    // high contrast (#549).
+                    let pressed = r.is_pointer_button_down_on();
+                    crate::barwidgets::paint_hover(painter, rect, 0.0, p, pressed);
                 }
                 painter.hline(
                     rect.x_range(),
@@ -8837,6 +9120,24 @@ impl Shell {
         (label, spoken)
     }
 
+    /// The counts in their wider form (the selection's of the document's,
+    /// with the document's numbers), for the room the bar keeps for them.
+    fn count_widest_label(&self, v: &text3_app::counts::View) -> String {
+        let num = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| self.l10n.number(n));
+        let doc = v.doc.map(|s| s.counts);
+        let chars = num(doc.map(|c| c.chars));
+        let words = num(doc.map(|c| c.words));
+        self.t(
+            "count-status-selection",
+            &[
+                ("chars", chars.clone().into()),
+                ("total-chars", chars.into()),
+                ("words", words.clone().into()),
+                ("total-words", words.into()),
+            ],
+        )
+    }
+
     /// The counts summary: characters with and without spaces, words,
     /// lines and bytes, for the selection and the document.
     fn count_summary(&self, ui: &mut egui::Ui, v: &text3_app::counts::View, enc: TextEncoding) {
@@ -8897,7 +9198,30 @@ impl Shell {
         }
     }
 
+    /// The status bar (#549): one 24 px row of flat segments on the
+    /// surface, a border line above it, 4 px side margins.
+    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let p = theme::palette(ui.ctx());
+        // The size includes the border line above (the frame's outer
+        // margin).
+        egui::Panel::bottom("status")
+            .exact_size(crate::barwidgets::STATUS_HEIGHT + 1.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .inner_margin(egui::Margin::symmetric(4, 0)),
+            )
+            .show(ui, |ui| self.status_bar(ui))
+            .response
+    }
+
+    /// The status bar's segments (#549), left to right: [macro recording]
+    /// Ln/Col, selections, counts, the message and the update notice;
+    /// at the right indentation, encoding, line endings and language. In
+    /// a narrow window the message elides, then the counts, the
+    /// selections and the indentation hide ([`barwidgets::fit_status`]).
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::barwidgets::{self as bw, Segment};
         if self.ws.active().viewer {
             self.viewer_status_bar(ui);
             return;
@@ -8919,7 +9243,11 @@ impl Shell {
         };
         let goto_tip = self.t("status-position-choose", &[]);
         let plain_l = self.t("language-plain", &[]);
-        let tip = self.t("language-choose", &[]);
+        let lang_tip = self.t("language-choose", &[]);
+        let enc_tip = self.t("status-encoding-choose", &[]);
+        let indent_tip = self.t("status-indent-choose", &[]);
+        let le_tip = self.t("status-line-ending-choose", &[]);
+        let count_tip = self.t("count-choose", &[]);
         // The menu's first shown frame: scroll to the current choice.
         let reveal_lang = !self.user_langs.menu_open || self.user_langs.reveal;
         let mut revealed = false;
@@ -8946,213 +9274,322 @@ impl Shell {
         });
         let mut counts_open = false;
         let editor = self.editor();
-        // Keyboard stops, created right to left (absent ones `None`).
+        // The texts, left to right.
+        let recording = editor
+            .is_recording()
+            .then(|| self.t("macro-recording", &[]));
+        let sels = editor.selections();
+        let (line, col) =
+            text3_core::selection::line_col(editor.document().rope(), sels.primary().head);
+        let pos = self.t(
+            "status-position",
+            &[
+                ("line", (line as i64 + 1).into()),
+                ("column", (col as i64 + 1).into()),
+            ],
+        );
+        let selections = (sels.len() > 1).then(|| {
+            self.t(
+                "status-selections",
+                &[("count", (sels.len() as i64).into())],
+            )
+        });
+        let counts = count_view.as_ref().map(|v| self.count_label(v));
+        let notice = self.update_notice_text();
+        let indent = if indent_tabs {
+            self.t("status-indent-tabs", &[])
+        } else {
+            self.t(
+                "status-indent-spaces",
+                &[("count", (indent_width as i64).into())],
+            )
+        };
+        let encoding = editor.encoding().name().to_owned();
+        let current_le = editor.line_ending();
+        let le = self.t(
+            match current_le {
+                LineEnding::CrLf => "line-ending-crlf",
+                LineEnding::Cr => "line-ending-cr",
+                LineEnding::Mixed => "line-ending-mixed",
+                LineEnding::Lf | LineEnding::None => "line-ending-lf",
+            },
+            &[],
+        );
+        let lang = match (self.language(id, editor), data_label) {
+            (Some(l), _) => l.name().to_owned(),
+            (None, Some(d)) => d.to_owned(),
+            (None, None) => plain_l.clone(),
+        };
+        // Their widths, and what fits.
+        let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
+        let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
+        // Macro recording: "● Recording macro", or only the "●" for
+        // lack of room.
+        let recording = recording.map(|name| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::default();
+            job.append("●", 0.0, egui::TextFormat::simple(font.clone(), p.error));
+            let dot = bw::status_text(ui, job.clone(), None);
+            job.append(&name, 4.0, egui::TextFormat::simple(font, p.text));
+            (bw::status_text(ui, job, None), dot, name)
+        });
+        let pos_g = text(&pos);
+        let selections = selections.map(|s| (text(&s), s));
+        // The counts' room at the wider of their two forms, so the bar
+        // does not change as a selection starts and ends.
+        let counts_w = count_view.as_ref().map_or(0.0, |v| {
+            width(&text(&self.count_label(v).0)).max(width(&text(&self.count_widest_label(v))))
+        });
+        let counts = counts.map(|(label, spoken)| (text(&label), spoken));
+        let message = self.status.clone();
+        let message_w = message.as_ref().map_or(0.0, |(m, _)| width(&text(m)));
+        let notice_w = notice.as_ref().map_or(0.0, |n| width(&text(n)));
+        let [indent_g, enc_g, le_g, lang_g] = [&indent, &encoding, &le, &lang].map(|t| text(t));
+        let fit = bw::fit_status(
+            ui.available_width(),
+            bw::StatusWidths {
+                fixed: width(&pos_g),
+                recording: recording.as_ref().map_or(0.0, |(g, _, _)| width(g)),
+                recording_dot: recording.as_ref().map_or(0.0, |(_, d, _)| width(d)),
+                message: message_w,
+                counts: counts.as_ref().map_or(0.0, |_| counts_w),
+                selections: selections.as_ref().map_or(0.0, |(g, _)| width(g)),
+                notice: notice_w,
+                indent: width(&indent_g),
+                encoding: width(&enc_g),
+                line_ending: width(&le_g),
+                language: width(&lang_g),
+            },
+        );
+        // Encoding, line endings and language, elided as a last resort.
+        let fitted = |g: std::sync::Arc<egui::Galley>, t: &str, w: f32| {
+            if w.is_finite() {
+                bw::status_text(ui, bw::status_job(ui, t), Some(w))
+            } else {
+                g
+            }
+        };
+        let enc_g = fitted(enc_g, &encoding, fit.encoding);
+        let le_g = fitted(le_g, &le, fit.line_ending);
+        let lang_g = fitted(lang_g, &lang, fit.language);
+        let right = width(&enc_g)
+            + width(&le_g)
+            + width(&lang_g)
+            + if fit.indent { width(&indent_g) } else { 0.0 };
+        // Keyboard stops, left to right (absent ones `None`).
         let mut stops: Vec<Option<egui::Id>> = Vec::new();
-        let mut notice_stop = None;
         let mut open_notice = false;
-        ui.horizontal(|ui| {
-            if editor.is_recording() {
-                ui.colored_label(p.error, "●");
-                ui.colored_label(p.text, self.t("macro-recording", &[]));
-            }
-            if let Some((msg, is_error)) = &self.status {
-                let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
-                // Spoken when it appears or changes (saved, refused, ...).
-                crate::structured::announce(ui, r.id);
-            }
-            notice_stop = self.update_notice_button(ui, &mut open_notice);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let muted = |t: String| egui::RichText::new(t).color(p.muted);
-                // Encoding: reopen or save with another one.
-                let r = ui
-                    .menu_button(muted(editor.encoding().name().to_owned()), |ui| {
-                        for (a, enabled) in [
-                            (MenuAction::ReopenWithEncoding, can_reopen),
-                            (MenuAction::SaveWithEncoding, true),
-                        ] {
-                            if ui
-                                .add_enabled(enabled, egui::Button::new(self.t(a.label_id(), &[])))
-                                .clicked()
-                            {
-                                action = Some(a);
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-encoding-choose", &[]));
-                stops.push(Some(r.id));
-                let label = if indent_tabs {
-                    self.t("status-indent-tabs", &[])
+        bw::status_row(ui, |ui| {
+            // A stop only when wholly in the bar (#549): never a clipped
+            // one in a window narrower than the bar's minimum.
+            let row = ui.max_rect();
+            let stop = |r: &egui::Response| (r.rect.right() <= row.right() + 0.5).then_some(r.id);
+            if let Some((g, dot, name)) = recording {
+                // Collapsed: still named in full, and in the tooltip.
+                let (g, tip) = if fit.recording_label {
+                    (g, None)
                 } else {
-                    self.t(
-                        "status-indent-spaces",
-                        &[("count", (indent_width as i64).into())],
-                    )
+                    (dot, Some(name.as_str()))
                 };
-                // Indentation of this tab; the same items as Tools ›
-                // Indentation.
-                let r = ui
-                    .menu_button(muted(label), |ui| {
-                        for item in menu::INDENT_ITEMS {
-                            match item {
-                                menu::Item::A(a) => {
-                                    let st = self.item_state(*a);
-                                    let text = self.t(st.label_id, &[]);
-                                    let clicked = if a.check().is_some() {
-                                        ui.selectable_label(st.checked, text).clicked()
-                                    } else {
-                                        ui.add_enabled(st.enabled, egui::Button::new(text))
-                                            .clicked()
-                                    };
-                                    if clicked {
-                                        action = Some(*a);
-                                        ui.close();
-                                    }
-                                }
-                                menu::Item::Sep => {
-                                    ui.separator();
-                                }
-                                menu::Item::Sub(..) => {}
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-indent-choose", &[]));
-                let indent_stop = Some(r.id);
-                stops.push(indent_stop);
-                let current_le = editor.line_ending();
-                let le = match current_le {
-                    LineEnding::CrLf => "line-ending-crlf",
-                    LineEnding::Cr => "line-ending-cr",
-                    LineEnding::Mixed => "line-ending-mixed",
-                    LineEnding::Lf | LineEnding::None => "line-ending-lf",
-                };
-                // Line endings: convert the document.
-                let r = ui
-                    .menu_button(muted(self.t(le, &[])), |ui| {
-                        for (a, label, on) in [
-                            (
-                                MenuAction::ToLf,
-                                "line-ending-lf",
-                                matches!(current_le, LineEnding::Lf | LineEnding::None),
-                            ),
-                            (
-                                MenuAction::ToCrLf,
-                                "line-ending-crlf",
-                                current_le == LineEnding::CrLf,
-                            ),
-                        ] {
-                            if ui.selectable_label(on, self.t(label, &[])).clicked() {
-                                action = Some(a);
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-line-ending-choose", &[]));
-                stops.push(Some(r.id));
-                let lang = match (self.language(id, editor), data_label) {
-                    (Some(l), _) => l.name().to_owned(),
-                    (None, Some(d)) => d.to_owned(),
-                    (None, None) => plain_l.clone(),
-                };
-                // Click the language to choose another one for this tab.
-                let r = ui
-                    .menu_button(muted(lang), |ui| {
-                        lang_menu_open = true;
-                        // The palette's Choose Syntax Language… list has
-                        // the same rows (#479): Detect automatically and
-                        // Plain Text, then bundled and user languages in
-                        // one list by name (#467).
-                        let rows = self.language_rows();
-                        let current = self.language_row(id, &rows);
-                        let (fixed, langs) = rows.split_at(2);
-                        for (i, (label, c)) in fixed.iter().enumerate() {
-                            if ui.selectable_label(i == current, label).clicked() {
-                                choice = Some(c.clone());
-                                ui.close();
-                            }
-                        }
-                        ui.separator();
-                        let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
-                        // The current choice in view as the menu opens
-                        // (#481); not in the invisible sizing pass of its
-                        // first frame, whose scrolling is not kept.
-                        if reveal_lang && !ui.is_sizing_pass() {
-                            revealed = true;
-                            if let Some(row) = current.checked_sub(2) {
-                                let s = ui.spacing();
-                                let text = ui.text_style_height(&egui::TextStyle::Button);
-                                let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
-                                    + s.item_spacing.y;
-                                let offset =
-                                    crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
-                                list = list.vertical_scroll_offset(offset);
-                            }
-                        }
-                        list.show(ui, |ui| {
-                            for (i, (label, c)) in langs.iter().enumerate() {
-                                let on = i + 2 == current;
-                                let r = ui.selectable_label(on, label);
-                                if r.clicked() {
-                                    choice = Some(c.clone());
+                bw::status_segment(ui, "recording", g, p.text, Segment::Static, &name, tip);
+            }
+            // Click for Go to Line.
+            let r = bw::status_segment(
+                ui,
+                "position",
+                pos_g,
+                p.muted,
+                Segment::Button,
+                &pos,
+                Some(&goto_tip),
+            );
+            if r.clicked() {
+                action = Some(MenuAction::GoToLine);
+            }
+            stops.push(stop(&r));
+            if let Some((g, name)) = selections.filter(|_| fit.selections) {
+                bw::status_segment(ui, "selections", g, p.muted, Segment::Static, &name, None);
+            }
+            // Characters and words: click for the full summary.
+            let mut count_stop = None;
+            if let (Some(v), Some((g, spoken))) = (&count_view, counts.filter(|_| fit.counts)) {
+                let r = bw::status_segment(
+                    ui,
+                    "counts",
+                    g,
+                    p.muted,
+                    Segment::Menu,
+                    &spoken,
+                    Some(&count_tip),
+                );
+                bw::status_menu(ui, &r, |ui| {
+                    counts_open = true;
+                    self.count_summary(ui, v, editor.encoding());
+                });
+                count_stop = stop(&r);
+            }
+            stops.push(count_stop);
+            if let Some((msg, is_error)) = &message {
+                let color = if *is_error { p.error } else { p.muted };
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
+            }
+            let notice_stop = notice.and_then(|text| {
+                let r = self.notice_segment(ui, &text, fit.notice);
+                open_notice = r.clicked();
+                fit.notice.and(stop(&r))
+            });
+            stops.push(notice_stop);
+            ui.add_space((ui.available_width() - right).max(0.0));
+            // Indentation of this tab; the same items as Tools ›
+            // Indentation.
+            let mut indent_stop = None;
+            if fit.indent {
+                let r = bw::status_segment(
+                    ui,
+                    "indentation",
+                    indent_g,
+                    p.muted,
+                    Segment::Menu,
+                    &indent,
+                    Some(&indent_tip),
+                );
+                bw::status_menu(ui, &r, |ui| {
+                    for item in menu::INDENT_ITEMS {
+                        match item {
+                            menu::Item::A(a) => {
+                                let st = self.item_state(*a);
+                                let text = self.t(st.label_id, &[]);
+                                let clicked = if a.check().is_some() {
+                                    ui.selectable_label(st.checked, text).clicked()
+                                } else {
+                                    ui.add_enabled(st.enabled, egui::Button::new(text))
+                                        .clicked()
+                                };
+                                if clicked {
+                                    action = Some(*a);
                                     ui.close();
                                 }
                             }
-                        });
-                        self.language_menu_footer(ui, &mut action);
-                    })
-                    .response
-                    .on_hover_text(&tip);
-                stops.push(Some(r.id));
-                // Characters and words: click for the full summary.
-                let mut count_stop = None;
-                if let Some(v) = &count_view {
-                    let (label, spoken) = self.count_label(v);
-                    let r = ui
-                        .menu_button(muted(label), |ui| {
-                            counts_open = true;
-                            self.count_summary(ui, v, editor.encoding());
-                        })
-                        .response
-                        .on_hover_text(self.t("count-choose", &[]));
-                    ui.ctx()
-                        .accesskit_node_builder(r.id, |n| n.set_label(spoken));
-                    count_stop = Some(r.id);
+                            menu::Item::Sep => {
+                                ui.separator();
+                            }
+                            menu::Item::Sub(..) => {}
+                        }
+                    }
+                });
+                indent_stop = stop(&r);
+            }
+            stops.push(indent_stop);
+            // Encoding: reopen or save with another one.
+            let r = bw::status_segment(
+                ui,
+                "encoding",
+                enc_g,
+                p.muted,
+                Segment::Menu,
+                &encoding,
+                Some(&enc_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                for (a, enabled) in [
+                    (MenuAction::ReopenWithEncoding, can_reopen),
+                    (MenuAction::SaveWithEncoding, true),
+                ] {
+                    if ui
+                        .add_enabled(enabled, egui::Button::new(self.t(a.label_id(), &[])))
+                        .clicked()
+                    {
+                        action = Some(a);
+                        ui.close();
+                    }
                 }
-                stops.push(count_stop);
-                let sels = editor.selections();
-                if sels.len() > 1 {
-                    let n = sels.len() as i64;
-                    ui.colored_label(p.muted, self.t("status-selections", &[("count", n.into())]));
-                }
-                let (line, col) =
-                    text3_core::selection::line_col(editor.document().rope(), sels.primary().head);
-                let pos = self.t(
-                    "status-position",
-                    &[
-                        ("line", (line as i64 + 1).into()),
-                        ("column", (col as i64 + 1).into()),
-                    ],
-                );
-                // Click for Go to Line.
-                let r = ui
-                    .add(egui::Button::new(muted(pos.clone())))
-                    .on_hover_text(&goto_tip);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &pos));
-                if r.clicked() {
-                    action = Some(MenuAction::GoToLine);
-                }
-                stops.push(Some(r.id));
             });
+            stops.push(stop(&r));
+            // Line endings: convert the document.
+            let r = bw::status_segment(
+                ui,
+                "line-endings",
+                le_g,
+                p.muted,
+                Segment::Menu,
+                &le,
+                Some(&le_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                for (a, label, on) in [
+                    (
+                        MenuAction::ToLf,
+                        "line-ending-lf",
+                        matches!(current_le, LineEnding::Lf | LineEnding::None),
+                    ),
+                    (
+                        MenuAction::ToCrLf,
+                        "line-ending-crlf",
+                        current_le == LineEnding::CrLf,
+                    ),
+                ] {
+                    if ui.selectable_label(on, self.t(label, &[])).clicked() {
+                        action = Some(a);
+                        ui.close();
+                    }
+                }
+            });
+            stops.push(stop(&r));
+            // Click the language to choose another one for this tab.
+            let r = bw::status_segment(
+                ui,
+                "language",
+                lang_g,
+                p.muted,
+                Segment::Menu,
+                &lang,
+                Some(&lang_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                lang_menu_open = true;
+                // The palette's Choose Syntax Language… list has the
+                // same rows (#479): Detect automatically and Plain Text,
+                // then bundled and user languages in one list by name
+                // (#467).
+                let rows = self.language_rows();
+                let current = self.language_row(id, &rows);
+                let (fixed, langs) = rows.split_at(2);
+                for (i, (label, c)) in fixed.iter().enumerate() {
+                    if ui.selectable_label(i == current, label).clicked() {
+                        choice = Some(c.clone());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
+                // The current choice in view as the menu opens (#481);
+                // not in the invisible sizing pass of its first frame,
+                // whose scrolling is not kept.
+                if reveal_lang && !ui.is_sizing_pass() {
+                    revealed = true;
+                    if let Some(row) = current.checked_sub(2) {
+                        let s = ui.spacing();
+                        let text = ui.text_style_height(&egui::TextStyle::Button);
+                        let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
+                            + s.item_spacing.y;
+                        let offset = crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
+                        list = list.vertical_scroll_offset(offset);
+                    }
+                }
+                list.show(ui, |ui| {
+                    for (i, (label, c)) in langs.iter().enumerate() {
+                        let on = i + 2 == current;
+                        let r = ui.selectable_label(on, label);
+                        if r.clicked() {
+                            choice = Some(c.clone());
+                            ui.close();
+                        }
+                    }
+                });
+                self.language_menu_footer(ui, &mut action);
+            });
+            stops.push(stop(&r));
         });
-        // The update notice is the leftmost stop.
-        stops.push(notice_stop);
-        // Status-bar items fill the bar's row: their rings go inside.
-        for id in stops.iter().flatten() {
-            theme::focus_ring_at(ui.ctx(), *id, theme::RingAt::Inside);
-        }
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
         // The language menu opened: pick up edited `.language` files.
@@ -9173,15 +9610,18 @@ impl Shell {
         }
     }
 
-    /// The status bar of a viewer tab (#187): the log's encoding and line
-    /// count, or the comparison's number of changes.
+    /// The status bar of a viewer tab (#187): the message and the update
+    /// notice, and at the right the log's line count and encoding, or the
+    /// comparison's number of changes, in the same segments (#549).
     fn viewer_status_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
+        // Left to right.
         let items: Vec<String> = if let Some(log) = self.logs.get(&id) {
             vec![
-                self.log_encoding_label(log),
                 self.t("log-lines", &[("count", (log.line_count() as i64).into())]),
+                self.log_encoding_label(log),
             ]
         } else if let Some(c) = self.compares.get(&id) {
             vec![self.t(
@@ -9191,19 +9631,38 @@ impl Shell {
         } else {
             Vec::new()
         };
+        let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
+        let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
+        let items: Vec<_> = items.into_iter().map(|t| (text(&t), t)).collect();
+        let notice = self.update_notice_text();
+        let message = self.status.clone();
+        let right: f32 = items.iter().map(|(g, _)| width(g)).sum();
+        let fit = bw::fit_status(
+            ui.available_width(),
+            bw::StatusWidths {
+                fixed: right,
+                message: message.as_ref().map_or(0.0, |(m, _)| width(&text(m))),
+                notice: notice.as_ref().map_or(0.0, |n| width(&text(n))),
+                ..Default::default()
+            },
+        );
         let mut open_notice = false;
         let mut notice_stop = None;
-        ui.horizontal(|ui| {
-            if let Some((msg, is_error)) = &self.status {
-                let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
-                crate::structured::announce(ui, r.id);
+        bw::status_row(ui, |ui| {
+            if let Some((msg, is_error)) = &message {
+                let color = if *is_error { p.error } else { p.muted };
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
             }
-            notice_stop = self.update_notice_button(ui, &mut open_notice);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for item in &items {
-                    ui.colored_label(p.muted, item);
-                }
-            });
+            if let Some(text) = notice {
+                let r = self.notice_segment(ui, &text, fit.notice);
+                open_notice = r.clicked();
+                notice_stop = fit.notice.map(|_| r.id);
+            }
+            ui.add_space((ui.available_width() - right).max(0.0));
+            for (i, (g, item)) in items.into_iter().enumerate() {
+                let key = format!("viewer-{i}");
+                bw::status_segment(ui, &key, g, p.muted, Segment::Static, &item, None);
+            }
         });
         self.focus.now.status = notice_stop.into_iter().collect();
         if open_notice {
@@ -9211,12 +9670,9 @@ impl Shell {
         }
     }
 
-    /// The update notice in the status bar (#295): a button that opens the
-    /// Update dialog, announced politely when it appears. Returns its
-    /// keyboard stop.
-    fn update_notice_button(&self, ui: &mut egui::Ui, clicked: &mut bool) -> Option<egui::Id> {
-        let found = self.update_notice.as_ref()?;
-        let text = match found {
+    /// The update notice's text (#295), if an automatic check found one.
+    fn update_notice_text(&self) -> Option<String> {
+        Some(match self.update_notice.as_ref()? {
             FoundUpdate::Release(version, _) => self.t(
                 "update-status-available",
                 &[("version", version.clone().into())],
@@ -9224,15 +9680,28 @@ impl Shell {
             FoundUpdate::Nightly(date, _) => {
                 self.t("update-status-nightly", &[("date", date.clone().into())])
             }
-        };
+        })
+    }
+
+    /// The update notice in the status bar (#295, #549): a flat segment
+    /// in the accent (the text colour where a theme's accent is below
+    /// 4.5:1 on the bar) that opens the Update dialog, announced politely
+    /// when it appears; elided (or, `fit` `None`, hidden) for lack of
+    /// room.
+    fn notice_segment(
+        &self,
+        ui: &mut egui::Ui,
+        text: &str,
+        fit: crate::barwidgets::Shown,
+    ) -> egui::Response {
+        use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
-        let r = ui.add(egui::Button::new(egui::RichText::new(&text).color(p.text)));
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
-        crate::structured::announce(ui, r.id);
-        if r.clicked() {
-            *clicked = true;
-        }
-        Some(r.id)
+        let color = if crate::dialogbuttons::contrast(p.accent, p.surface) >= 4.5 {
+            p.accent
+        } else {
+            p.text
+        };
+        bw::status_elastic(ui, "notice", text, color, Segment::Button, fit)
     }
 
     /// Clicking the notice: the Update dialog, and the notice is gone.
@@ -9589,12 +10058,17 @@ impl eframe::App for Shell {
         // here; editing shortcuts arrive as key events in the view.
         if !self.has_native_menu() && self.dialog.is_none() && self.recording.is_none() {
             let text_field = self.text_field_focused(&ctx);
+            // Settings › Toolbar's list moves items with Alt+Up/Down (#548).
+            let toolbar_list = ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id());
             for a in MenuAction::ALL {
                 // Clipboard shortcuts arrive as clipboard events; editing
                 // commands belong to the focused text field if it is not
                 // the editor.
                 let skip = matches!(a, MenuAction::Cut | MenuAction::Copy | MenuAction::Paste)
-                    || (text_field && a.edits_text());
+                    || (text_field && a.edits_text())
+                    || (toolbar_list
+                        && a.shortcut(&self.settings.keymap)
+                            .is_some_and(|s| crate::toolbarview::is_list_key(s.logical_key)));
                 if skip {
                     continue;
                 }
@@ -9683,6 +10157,7 @@ impl eframe::App for Shell {
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
         if !focus_mode {
+            self.toolbar_row(ui);
             self.sidebar_panel(ui);
             egui::Panel::top("tabs")
                 .frame(egui::Frame::NONE.fill(p.surface))
@@ -9726,8 +10201,8 @@ impl eframe::App for Shell {
         if focus_mode {
             self.status_chip(&ctx);
         } else {
-            let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-            self.focus.now.rects.push((Region::Status, r.response.rect));
+            let r = self.status_panel(ui);
+            self.focus.now.rects.push((Region::Status, r.rect));
         }
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
@@ -9828,6 +10303,9 @@ impl eframe::App for Shell {
                 });
             });
         self.take_focus_go();
+        if let Some(rule) = self.toolbar_surrender.take() {
+            ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
+        }
 
         self.poll_update();
         self.poll_purge();
@@ -9864,9 +10342,7 @@ impl eframe::App for Shell {
             let entries: Vec<Entry> = MenuAction::ALL
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
-                .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
-                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
-                .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
+                .filter(|a| a.available())
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -11027,13 +11503,20 @@ mod count_tests {
         shell: Shell,
         ctx: egui::Context,
         time: f64,
+        width: f32,
+        /// The status bar's rectangle in the last frame.
+        panel: egui::Rect,
     }
 
     impl Harness {
         fn new(settings: Settings) -> Self {
+            Self::with_locale(settings, "en-US")
+        }
+
+        fn with_locale(settings: Settings, locale: &str) -> Self {
             let shell = Shell::new(
                 Workspace::new(None),
-                Localizer::new(&["en-US"]).unwrap(),
+                Localizer::new(&[locale]).unwrap(),
                 Vec::new(),
                 0,
                 None,
@@ -11046,6 +11529,8 @@ mod count_tests {
                 shell,
                 ctx,
                 time: 0.0,
+                width: 1000.0,
+                panel: egui::Rect::NOTHING,
             }
         }
 
@@ -11055,16 +11540,17 @@ mod count_tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1000.0, 300.0),
+                    egui::vec2(self.width, 300.0),
                 )),
                 time: Some(self.time),
                 events,
                 ..Default::default()
             };
             let shell = &mut self.shell;
+            let panel = &mut self.panel;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                egui::Panel::bottom("status").show(ui, |ui| shell.status_bar(ui));
+                *panel = shell.status_panel(ui).rect;
                 shell.focus.end_frame(&ctx);
             });
             out.textures_delta.clear();
@@ -11197,7 +11683,7 @@ mod count_tests {
     }
 
     /// An automatic check that finds a newer build shows a status-bar
-    /// notice, not a dialog (#295): the first keyboard stop, a button
+    /// notice, not a dialog (#295): the last stop on the left, a button
     /// announced politely, naming the nightly's date; clicking it opens
     /// the Update dialog and removes it.
     #[test]
@@ -11206,7 +11692,8 @@ mod count_tests {
         h.shell.update_found(nightly_found(), false);
         assert!(h.shell.dialog.is_none(), "no dialog at start-up");
         h.frame(Vec::new());
-        let id = h.shell.focus.last.status[0];
+        // After Ln/Col and the count, before the right-hand group (#549).
+        let id = h.shell.focus.last.status[2];
         let node = h.frame(Vec::new()).and_then(|u| {
             u.nodes
                 .into_iter()
@@ -11278,6 +11765,441 @@ mod count_tests {
         assert_eq!(h.shell.check_channel(), UpdateChannel::Nightly);
         h.shell.settings.update_channel = UpdateChannel::Stable;
         assert_eq!(h.shell.check_channel(), UpdateChannel::Stable);
+    }
+
+    /// The status bar's nodes in the AccessKit tree, left to right:
+    /// (name, description, x, width, height).
+    fn segments(h: &mut Harness) -> Vec<(String, Option<String>, f64, f64, f64)> {
+        let update = h.frame(Vec::new()).expect("an AccessKit update");
+        let mut out: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                matches!(
+                    n.role(),
+                    egui::accesskit::Role::Button | egui::accesskit::Role::Label
+                )
+            })
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                // egui names a label by its value.
+                Some((
+                    n.label().or(n.value())?.to_owned(),
+                    n.description().map(str::to_owned),
+                    b.x0,
+                    b.x1 - b.x0,
+                    b.y1 - b.y0,
+                ))
+            })
+            .collect();
+        out.sort_by(|a, b| a.2.total_cmp(&b.2));
+        out
+    }
+
+    /// #549: one row of flat 24 px segments, left to right: Ln/Col,
+    /// selections, counts, the message and the update notice; then
+    /// indentation, encoding, line endings and language, each menu named
+    /// by its text with its tooltip as the description. Tab walks them
+    /// in that order.
+    #[test]
+    fn status_bar_segments_follow_the_visual_order() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.update_found(nightly_found(), false);
+        h.shell.editor_mut().replace_range(0..0, "one two\nthree");
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        h.shell.status = Some(("Saved notes.txt".into(), false));
+        h.settle();
+        let all = segments(&mut h);
+        // 24 px of segments under a 1 px border line.
+        let pos = h.ctx.read_response(h.shell.focus.last.status[0]);
+        let pos = pos.unwrap().rect;
+        assert_eq!(h.panel.y_range(), egui::Rangef::new(275.0, 300.0));
+        assert_eq!(pos.y_range(), egui::Rangef::new(276.0, 300.0));
+        let names: Vec<String> = all.iter().map(|s| s.0.clone()).collect();
+        let t = |id: &str| h.shell.t(id, &[]);
+        let tab = h.shell.ws.active().id;
+        let indent = match h.shell.indent_of(tab) {
+            (true, _) => t("status-indent-tabs"),
+            (false, n) => h
+                .shell
+                .t("status-indent-spaces", &[("count", (n as i64).into())]),
+        };
+        assert_eq!(
+            names,
+            [
+                "Ln 1, Col 4".to_owned(),
+                "2 selections".into(),
+                "Characters: 12 · Words: 3".into(),
+                "Saved notes.txt".into(),
+                "A newer nightly build is available (2026-12-01)".into(),
+                indent.clone(),
+                "UTF-8".into(),
+                "LF".into(),
+                t("language-plain"),
+            ]
+        );
+        for (name, desc, _, _, height) in &all {
+            assert_eq!(*height, 24.0, "{name} fills the bar");
+            let tip = match name.as_str() {
+                "UTF-8" => Some(t("status-encoding-choose")),
+                "LF" => Some(t("status-line-ending-choose")),
+                "Ln 1, Col 4" => Some(t("status-position-choose")),
+                n if n == indent => Some(t("status-indent-choose")),
+                n if n == t("language-plain") => Some(t("language-choose")),
+                n if n.starts_with("Characters") => Some(t("count-choose")),
+                _ => None,
+            };
+            assert_eq!(desc, &tip, "{name}");
+        }
+        // No gaps: each segment ends where the next begins, on the left.
+        for pair in all[..5].windows(2) {
+            assert_eq!(
+                pair[0].2 + pair[0].3,
+                pair[1].2,
+                "{} | {}",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+        // The right-hand group ends 4 px from the window's edge.
+        let last = all.last().unwrap();
+        assert_eq!(last.2 + last.3, f64::from(h.width) - 4.0);
+        // Tab: Ln/Col, count, notice, indentation, encoding, line endings,
+        // language.
+        let stops = h.shell.focus.last.status.clone();
+        let x = |id: egui::Id| h.ctx.read_response(id).unwrap().rect.left();
+        assert_eq!(stops.len(), 7);
+        assert!(stops.windows(2).all(|w| x(w[0]) < x(w[1])), "left to right");
+    }
+
+    /// #549: the menus say whether they are open.
+    #[test]
+    fn status_bar_menus_expose_expanded() {
+        let mut h = Harness::new(Settings::default());
+        h.frame(Vec::new());
+        // Ln/Col, count, indentation, encoding.
+        let enc = h.shell.focus.last.status[3];
+        let node = |h: &mut Harness| {
+            h.frame(Vec::new()).and_then(|u| {
+                u.nodes
+                    .into_iter()
+                    .find(|(n, _)| *n == enc.accesskit_id())
+                    .map(|(_, n)| n)
+            })
+        };
+        let n = node(&mut h).expect("the encoding segment");
+        assert_eq!(n.label(), Some("UTF-8"));
+        assert_eq!(n.has_popup(), Some(egui::accesskit::HasPopup::Menu));
+        assert_eq!(n.is_expanded(), Some(false));
+        click(&mut h, enc);
+        assert_eq!(node(&mut h).unwrap().is_expanded(), Some(true));
+    }
+
+    /// #549: in a narrow window the message elides first (its whole text
+    /// stays its name), then hides; then the counts, the
+    /// selections and the indentation give way. Position, encoding, line
+    /// endings and language stay, on one row.
+    #[test]
+    fn narrow_status_bar_gives_way_in_order() {
+        let mut h = Harness::with_locale(Settings::default(), "fi");
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "yksi kaksi\nkolme");
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        let msg = "Tallennettu muistiinpanot-joulukuu-2026.txt".to_owned();
+        h.shell.status = Some((msg.clone(), false));
+        h.settle();
+        let wide = segments(&mut h);
+        let full = wide.iter().find(|s| s.0 == msg).unwrap().3;
+        let has = |s: &[(String, Option<String>, f64, f64, f64)], name: &str| {
+            s.iter().any(|x| x.0 == name && x.3 > 0.0)
+        };
+        // Narrow it until the message is elided: same (whole) name,
+        // narrower, the name again in the tooltip but not as a
+        // description.
+        let mut width = h.width;
+        let elided = loop {
+            width -= 10.0;
+            h.width = width;
+            let s = segments(&mut h);
+            let m = s.iter().find(|x| x.0 == msg).cloned().unwrap();
+            if m.3 < full {
+                break (s, m);
+            }
+        };
+        assert_eq!(elided.1.1, None);
+        assert_eq!(elided.0.len(), wide.len(), "only the message gave way");
+        // Order of giving way, width by width.
+        let mut gone: Vec<String> = Vec::new();
+        let before: Vec<String> = wide.iter().map(|s| s.0.clone()).collect();
+        while width > 150.0 {
+            width -= 10.0;
+            h.width = width;
+            let s = segments(&mut h);
+            for name in &before {
+                if !has(&s, name) && !gone.contains(name) {
+                    gone.push(name.clone());
+                }
+            }
+            // Never a second row.
+            assert!(s.iter().all(|x| x.4 == 24.0));
+        }
+        // Left to right: Ln/Col, selections, counts, message, then
+        // indentation, encoding, line endings, language.
+        assert_eq!(before.len(), 8, "{before:?}");
+        assert_eq!(
+            gone,
+            [
+                msg.clone(),
+                before[2].clone(),
+                before[1].clone(),
+                before[4].clone()
+            ],
+            "position, encoding, line endings and language stay"
+        );
+        // The message is still read out while hidden.
+        let update = h.frame(Vec::new()).unwrap();
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, n)| n.value() == Some(msg.as_str()))
+        );
+    }
+
+    /// The status bar fits the window (#549 review): its last segment ends
+    /// 4 px from the right edge, and every keyboard stop lies wholly in
+    /// the bar. Returns the stops' names.
+    fn assert_fits(h: &mut Harness, what: &str) -> Vec<String> {
+        let all = segments(h);
+        let right = all
+            .iter()
+            .filter(|s| s.3 > 0.0)
+            .map(|s| s.2 + s.3)
+            .fold(0.0, f64::max);
+        let edge = f64::from(h.width) - 4.0;
+        assert!(
+            right <= edge + 0.01,
+            "{what}: ends at {right} > {edge}: {all:?}"
+        );
+        let names: Vec<String> = h
+            .shell
+            .focus
+            .last
+            .status
+            .iter()
+            .map(|id| {
+                let rect = h.ctx.read_response(*id).unwrap().rect;
+                assert!(
+                    h.panel.contains_rect(rect) && rect.width() > 0.0,
+                    "{what}: stop {rect:?} outside {:?}",
+                    h.panel
+                );
+                let x = f64::from(rect.left());
+                all.iter()
+                    .find(|s| s.2 == x)
+                    .map_or_else(String::new, |s| s.0.clone())
+            })
+            .collect();
+        names
+    }
+
+    /// #549 review: with a nightly's notice, long labels, macro recording
+    /// and narrow windows nothing is pushed off the bar: the notice elides
+    /// or hides after the message and the optional items, recording
+    /// collapses to its "●", then the language and encoding elide. Encoding, line endings and language stay stops.
+    #[test]
+    fn long_labels_and_the_notice_stay_in_the_bar() {
+        for locale in ["fi-FI", "de-DE", "fr-FR"] {
+            for width in [360.0, 420.0, 500.0] {
+                let mut h = Harness::with_locale(Settings::default(), locale);
+                h.width = width;
+                h.shell.update_found(nightly_found(), false);
+                h.shell.editor_mut().replace_range(0..0, "yksi kaksi");
+                h.shell.status = Some(("Tallennettu muistiinpanot.txt".into(), false));
+                h.settle();
+                let stops = assert_fits(&mut h, &format!("{locale} at {width}"));
+                assert!(stops.len() >= 4, "{locale} at {width}: {stops:?}");
+                let enc = stops[stops.len() - 3].clone();
+                assert!(enc.starts_with("UTF-8"), "{locale} at {width}: {stops:?}");
+            }
+        }
+        // Recording a macro, on a five-digit line: the label collapses to
+        // its "●" (still named in full) before any label elides.
+        for (locale, width) in [
+            ("en-US", 360.0),
+            ("fi-FI", 360.0),
+            ("el-GR", 360.0),
+            ("ru-RU", 420.0),
+        ] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = width;
+            h.shell.update_found(nightly_found(), false);
+            let text = "x\n".repeat(12_344);
+            h.shell.editor_mut().replace_range(0..0, &text);
+            h.shell
+                .editor_mut()
+                .execute(text3_app::Command::PlaceCaret {
+                    at: text.len(),
+                    extend: false,
+                });
+            h.shell.editor_mut().start_recording();
+            h.settle();
+            let what = format!("recording, {locale} at {width}");
+            let stops = assert_fits(&mut h, &what);
+            assert!(stops[0].contains("12"), "{what}: {stops:?}");
+            assert!(stops.len() >= 4, "{what}: {stops:?}");
+            let recording = h.shell.t("macro-recording", &[]);
+            let shown = segments(&mut h);
+            let node = shown.iter().find(|s| s.0 == recording);
+            assert!(node.is_some_and(|s| s.3 > 0.0), "{what}: {shown:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vanha.txt");
+        std::fs::write(&path, b"caf\xe9\r\nna\xefve\nfin\r\n").unwrap();
+        for locale in ["pl-PL", "fi-FI"] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = 360.0;
+            h.shell.update_found(nightly_found(), false);
+            let legacy = text3_io::TextEncoding::Legacy(encoding_rs::WINDOWS_1252);
+            h.shell.ws.open_as(&path, legacy).unwrap();
+            assert_eq!(h.shell.editor().line_ending(), LineEnding::Mixed);
+            h.settle();
+            let stops = assert_fits(&mut h, locale);
+            // Encoding, line endings and language: still stops, named in
+            // full.
+            let n = stops.len();
+            assert!(n >= 4, "{locale}: {stops:?}");
+            let ids = h.shell.focus.last.status.clone();
+            let names: Vec<String> = h
+                .frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .filter(|(id, _)| ids[n - 3..].iter().any(|s| s.accesskit_id() == *id))
+                .filter_map(|(_, node)| node.label().map(str::to_owned))
+                .collect();
+            let mixed = h.shell.t("line-ending-mixed", &[]);
+            assert!(
+                names.contains(&"windows-1252".to_owned()),
+                "{locale}: {names:?}"
+            );
+            assert!(names.contains(&mixed), "{locale}: {names:?}");
+        }
+    }
+
+    /// #549 review: segments keep their ids as others appear, so the
+    /// message (a live region) is not read out again when a second
+    /// cursor shows the selections count, and an open menu stays open.
+    #[test]
+    fn status_segment_ids_are_stable() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.editor_mut().replace_range(0..0, "one two\nthree");
+        h.shell.status = Some(("Saved notes.txt".into(), false));
+        h.settle();
+        let id_of = |h: &mut Harness, name: &str| {
+            h.frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .find(|(_, n)| n.label().or(n.value()) == Some(name))
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let message = id_of(&mut h, "Saved notes.txt");
+        let enc = *h.shell.focus.last.status.iter().rev().nth(2).unwrap();
+        click(&mut h, enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        h.settle();
+        assert_eq!(id_of(&mut h, "Saved notes.txt"), message);
+        assert!(segments(&mut h).iter().any(|s| s.0 == "2 selections"));
+        assert_eq!(*h.shell.focus.last.status.iter().rev().nth(2).unwrap(), enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+    }
+
+    /// #549 review: the "…" of an elided status text has a glyph with the
+    /// fonts a Chinese interface installs (the system UI and CJK fonts,
+    /// egui's own fonts after them), so it never shows as a box.
+    #[test]
+    fn the_ellipsis_has_a_glyph_in_chinese() {
+        let ctx = egui::Context::default();
+        let fonts = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk: text3_app::fonts::cjk_face("zh-CN"),
+        };
+        apply_editor_font(&ctx, None, &fonts);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+        assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '…')));
+        let wrap = egui::text::TextWrapping::truncate_at_width(48.0);
+        assert_eq!(wrap.overflow_character, Some('…'));
+    }
+
+    /// #549 review: a log tab's status bar: the message and the notice at
+    /// the left, the line count and the encoding at the right; the notice
+    /// is its only keyboard stop; a long message elides, with its whole
+    /// text as its name and tooltip and no separate description.
+    #[test]
+    fn viewer_status_bar_uses_the_same_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        h.shell.open_log(&path, &ctx);
+        assert!(h.shell.active_log().is_some());
+        h.shell.update_found(nightly_found(), false);
+        let msg = "Reading the whole of a very long log file name takes a while.log".to_owned();
+        h.shell.status = Some((msg.clone(), false));
+        let mut names = Vec::new();
+        for _ in 0..200 {
+            names = segments(&mut h)
+                .into_iter()
+                .map(|s| s.0)
+                .collect::<Vec<_>>();
+            if names.iter().any(|n| n.contains("lines")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let lines = names.iter().find(|n| n.contains("lines")).cloned().unwrap();
+        assert_eq!(
+            names,
+            [
+                msg.clone(),
+                "A newer nightly build is available (2026-12-01)".to_owned(),
+                lines,
+                "UTF-8".into(),
+            ]
+        );
+        let stops = h.shell.focus.last.status.clone();
+        assert_eq!(stops.len(), 1, "the notice only");
+        let notice = h.ctx.read_response(stops[0]).unwrap().rect;
+        let all = segments(&mut h);
+        assert_eq!(f64::from(notice.left()), all[1].2);
+        // Narrow: the message elides first.
+        let full = all[0].3;
+        h.width = 560.0;
+        let all = segments(&mut h);
+        let m = all.iter().find(|s| s.0 == msg).unwrap();
+        assert!(m.3 > 0.0 && m.3 < full, "{} < {full}", m.3);
+        assert_eq!(m.1, None, "the tooltip says no more than the name");
+        assert_eq!(all.len(), 4);
+        assert_fits(&mut h, "log at 560");
     }
 
     #[test]
@@ -11393,9 +12315,10 @@ mod count_tests {
     /// The status bar's indentation label after one frame.
     fn indent_label(h: &mut Harness) -> String {
         let update = h.frame(Vec::new()).unwrap();
-        // Right to left: encoding, then indentation.
+        // Left to right (#549): indentation, encoding, line endings,
+        // language at the end.
         let stops = &h.shell.focus.last.status;
-        let id = stops[stops.len() - 2];
+        let id = stops[stops.len() - 4];
         update
             .nodes
             .into_iter()
@@ -14527,7 +15450,7 @@ mod settings_tests {
                     (label, b)
                 })
                 .collect();
-            assert_eq!(tabs.len(), 4, "{locale}: four sections");
+            assert_eq!(tabs.len(), 5, "{locale}: five sections");
             for (label, b) in &tabs {
                 assert!(
                     (b.x0 - tabs[0].1.x0).abs() < 0.5,
@@ -14827,6 +15750,7 @@ mod settings_tests {
             SettingsTab::General,
             SettingsTab::Editor,
             SettingsTab::Appearance,
+            SettingsTab::Toolbar,
         ];
         // Settings opened on the first page, then each next page shown.
         let visit = |locale: &str, pages: &[SettingsTab]| {
@@ -15126,6 +16050,7 @@ mod settings_tests {
                     SettingsTab::General,
                     SettingsTab::Editor,
                     SettingsTab::Appearance,
+                    SettingsTab::Toolbar,
                     SettingsTab::Shortcuts,
                 ] {
                     let ctx = egui::Context::default();
