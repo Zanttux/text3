@@ -4,7 +4,7 @@
 //! `scripts/measure-startup.py`'s `1mb.md`.
 //!
 //! `cargo test -p text3-app --release --bin text3 preview_frame_times --
-//! --ignored --nocapture` prints per-frame times at 64 KiB, 256 KiB, 1 MiB
+//! --ignored --nocapture` prints per-frame times at 64 KiB, 128 KiB, 256 KiB, 1 MiB
 //! and 2 MiB (docs/BENCHMARKS.md). `TEXT3_PREVIEW_HEADINGS=few` uses a
 //! document with a heading every 100 sections instead of every section.
 
@@ -290,6 +290,7 @@ fn preview_frame_times() {
     const N: usize = 60;
     let sizes = [
         ("64 KiB", 64 << 10),
+        ("128 KiB", 128 << 10),
         ("256 KiB", 256 << 10),
         ("1 MiB", 1 << 20),
         ("2 MiB", (2 << 20) - 4096),

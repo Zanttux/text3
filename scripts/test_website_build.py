@@ -1,0 +1,98 @@
+#!/usr/bin/env python3
+"""Tests of the release-tag choice in website/build.py (#587):
+python3 -m unittest discover -s scripts -p 'test_*.py'. No network: the
+fetch and git helpers are replaced."""
+
+import importlib.util
+import os
+import subprocess
+import unittest
+from unittest import mock
+
+_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "website", "build.py")
+_SPEC = importlib.util.spec_from_file_location("website_build", _PATH)
+build = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(build)
+
+
+class TagRules(unittest.TestCase):
+    def test_numeric_order_newest_first(self):
+        self.assertEqual(
+            build.newest_first(["v0.9.0", "v0.10.0", "v0.2.4", "v1.0.0", "v0.10.0"]),
+            ["v1.0.0", "v0.10.0", "v0.9.0", "v0.2.4"],
+        )
+
+    def test_other_tags_ignored(self):
+        for tag in ["nightly", "v1.0.0-rc1", "v1.0.0^{}", "v1.0", "1.0.0", "v1.0.0.1", "V1.0.0", ""]:
+            with self.subTest(tag=tag):
+                self.assertIsNone(build.release_key(tag))
+        self.assertEqual(build.newest_first(["nightly", "v9.0.0-rc1", "v0.2.4^{}", "v0.2.3"]), ["v0.2.3"])
+
+    def test_newline_and_non_ascii_digits_rejected(self):
+        for tag in ["v0.2.4\n", "\nv0.2.4", "v0.2.4 ", "v０.2.4", "v0.٢.4", "v0.2.4³"]:
+            with self.subTest(tag=tag):
+                self.assertIsNone(build.release_key(tag))
+
+    def test_refs_output_parsed(self):
+        out = "abc\trefs/tags/v0.2.3\ndef\trefs/tags/v0.2.4\nfff\trefs/tags/nightly\n"
+        self.assertEqual(build.tags_from_refs(out), ["v0.2.3", "v0.2.4", "nightly"])
+        self.assertEqual(build.tags_from_refs("v0.1.0\nv0.2.0\n"), ["v0.1.0", "v0.2.0"])
+
+
+class ApiChoice(unittest.TestCase):
+    def test_drafts_and_empty_releases_skipped(self):
+        releases = [
+            {"tag_name": "nightly", "draft": False, "prerelease": True, "assets": [{}]},
+            {"tag_name": "v0.3.0", "draft": True, "prerelease": True, "assets": [{}]},
+            {"tag_name": "v0.2.5", "draft": False, "prerelease": True, "assets": []},
+            {"tag_name": "v0.2.4", "draft": False, "prerelease": True, "assets": [{}]},
+            {"tag_name": "v0.2.3", "draft": False, "prerelease": False, "assets": [{}]},
+        ]
+        self.assertEqual(build.newest_first(build.tags_from_api(releases)), ["v0.2.4", "v0.2.3"])
+
+
+class Fallbacks(unittest.TestCase):
+    def test_api_first(self):
+        api = b'[{"tag_name": "v0.2.4", "draft": false, "assets": [{}]}]'
+        with mock.patch.object(build, "fetch", return_value=api):
+            self.assertEqual(build.latest_release([]), ("v0.2.4", "api"))
+
+    def test_remote_skips_tags_without_a_release(self):
+        refs = "a\trefs/tags/v0.2.1\nb\trefs/tags/v0.2.4\nc\trefs/tags/v0.2.5\n"
+        errors = []
+        with mock.patch.object(build, "fetch", side_effect=OSError("offline api")), \
+                mock.patch.object(build, "git", return_value=refs), \
+                mock.patch.object(build, "has_files", side_effect=lambda t: t != "v0.2.5"):
+            self.assertEqual(build.latest_release(errors), ("v0.2.4", "remote"))
+        self.assertEqual(errors[0][0], "api")
+
+    def test_every_failure_reported_then_exit(self):
+        failed = subprocess.CalledProcessError(128, ["git"], stderr="fatal: no network\n")
+        with mock.patch.dict(os.environ, {"TEXT3_RELEASE_TAG": ""}), \
+                mock.patch.object(build, "fetch", side_effect=OSError("offline")), \
+                mock.patch.object(build, "git", side_effect=failed), \
+                mock.patch("sys.stderr") as err, self.assertRaises(SystemExit):
+            build.resolve_release()
+        printed = "".join(c.args[0] for c in err.write.call_args_list)
+        for source in ("api:", "remote:", "local:"):
+            self.assertIn(source, printed)
+        self.assertIn("fatal: no network", printed)
+
+    def test_env_override_checked(self):
+        with mock.patch.dict(os.environ, {"TEXT3_RELEASE_TAG": "v0.2.3"}):
+            self.assertEqual(build.resolve_release(), ("v0.2.3", "env"))
+        with mock.patch.dict(os.environ, {"TEXT3_RELEASE_TAG": "v0.2.3\n"}), self.assertRaises(SystemExit):
+            build.resolve_release()
+
+
+class Page(unittest.TestCase):
+    def test_release_linked_before_nightly(self):
+        html = build.page(build.T["en"], "v1.2.3")
+        self.assertIn('href="https://github.com/Zanttux/text3/releases/tag/v1.2.3">Download Text³ 1.2.3<', html)
+        self.assertLess(html.index("/releases/tag/v1.2.3", html.index('id="download"')),
+                        html.index("/releases/tag/nightly", html.index('id="download"')))
+        self.assertNotIn("{version}", html)
+
+
+if __name__ == "__main__":
+    unittest.main()

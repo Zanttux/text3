@@ -192,6 +192,9 @@ pub struct Settings {
     pub project_folder: Option<PathBuf>,
     /// The folder sidebar is shown.
     pub sidebar_open: bool,
+    /// ‹ › at the left of the tab strip scroll it by one tab while the
+    /// tabs overflow (#550; off by default).
+    pub tab_scroll_arrows: bool,
     /// Spell check language as the engine names it ("en_US", "fi");
     /// `None` matches the interface language.
     pub spelling_language: Option<String>,
@@ -229,6 +232,7 @@ impl Default for Settings {
             updates_asked: false,
             project_folder: None,
             sidebar_open: false,
+            tab_scroll_arrows: false,
             spelling_language: None,
             print: text3_platform::print::PrintOptions::default(),
             // Only where Mod+P prints: a fresh install on a platform that
@@ -311,6 +315,9 @@ impl Settings {
         }
         if self.sidebar_open {
             out.push_str("sidebar_open=true\n");
+        }
+        if self.tab_scroll_arrows {
+            out.push_str("tab_scroll_arrows=true\n");
         }
         if let Some(l) = &self.spelling_language {
             out.push_str(&format!("spelling_language={l}\n"));
@@ -399,6 +406,7 @@ impl Settings {
                     s.project_folder = Some(PathBuf::from(v))
                 }
                 "sidebar_open" => s.sidebar_open = v.parse().unwrap_or(false),
+                "tab_scroll_arrows" => s.tab_scroll_arrows = v.parse().unwrap_or(false),
                 "print_line_numbers" => s.print.line_numbers = v.parse().unwrap_or(true),
                 "print_syntax_colors" => s.print.syntax_colors = v.parse().unwrap_or(true),
                 "print_header_footer" => s.print.header_footer = v.parse().unwrap_or(true),
@@ -595,6 +603,7 @@ mod tests {
             updates_asked: true,
             project_folder: Some(PathBuf::from("/home/me/project")),
             sidebar_open: true,
+            tab_scroll_arrows: true,
             spelling_language: Some("en_GB".into()),
             print: text3_platform::print::PrintOptions {
                 line_numbers: false,
@@ -649,6 +658,28 @@ mod tests {
             ..Settings::default()
         };
         assert!(!Settings::decode(&off.encode()).unwrap().suggest_words);
+    }
+
+    /// Tab scroll arrows (#550): off by default and for settings written
+    /// before the setting existed, not written while off; on is kept.
+    #[test]
+    fn tab_scroll_arrows_default_off_and_persist_on() {
+        assert!(!Settings::default().tab_scroll_arrows);
+        assert!(!Settings::default().encode().contains("tab_scroll_arrows"));
+        assert!(
+            !Settings::decode("text3-settings 1\n")
+                .unwrap()
+                .tab_scroll_arrows
+        );
+        let on = Settings {
+            tab_scroll_arrows: true,
+            ..Settings::default()
+        };
+        assert!(on.encode().contains("tab_scroll_arrows=true\n"));
+        assert!(Settings::decode(&on.encode()).unwrap().tab_scroll_arrows);
+        let dir = tempfile::tempdir().unwrap();
+        on.save(dir.path()).unwrap();
+        assert!(Settings::load(dir.path()).tab_scroll_arrows);
     }
 
     /// Earlier versions' check box becomes the Stable channel (#295); the

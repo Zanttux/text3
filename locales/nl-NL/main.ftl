@@ -79,6 +79,10 @@ window-prev-tab = Vorig tabblad
 tab-close = Sluit tabblad
 tab-missing-on-disk = Niet gevonden op de schijf
 tab-read-only = Alleen-lezen
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Tabbladen naar links scrollen
+tabs-scroll-right = Tabbladen naar rechts scrollen
 edit-find = Zoek…
 edit-find-next = Zoek volgende
 edit-find-prev = Zoek vorige
@@ -119,6 +123,9 @@ settings-theme = Thema
 settings-theme-system = Volg systeem
 settings-theme-system-detail = Volgt de systeeminstellingen voor licht, donker en hoog contrast.
 settings-theme-open-folder = Themamap openen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Pijlen tonen om door de tabbladen te scrollen
+settings-tab-scroll-arrows-detail = De pijlen verschijnen links van de tabbladen als niet alle tabbladen passen.
 settings-theme-folder-failed = De themamap kon niet worden geopend: { $reason }
 settings-theme-light = Licht
 settings-theme-dark = Donker
@@ -806,6 +813,7 @@ theme-error-read = { $file } kan niet worden gelezen: { $reason }
 theme-error-too-many = { $file } is niet gelezen: alleen de eerste { $max } themabestanden worden gelezen
 
 file-print = Afdrukken…
+file-export-pdf = Exporteren als PDF…
 print-line-numbers = Regelnummers
 print-syntax-colors = Syntaxiskleuren
 print-header-footer = Kop- en voettekst
@@ -816,5 +824,18 @@ print-page-of = Pagina { $page } van { $pages }
 print-preparing = { $name } wordt voorbereid voor afdrukken…
 print-failed = { $name } is niet afgedrukt. Je tekst is niet gewijzigd.
 print-quit-waiting = Text³ sluit af zodra { $name } naar de printer is gestuurd. Sluit nogmaals af om nu te stoppen.
+print-quit-waiting-export = Text³ sluit af zodra { $pdf } is opgeslagen. Sluit nogmaals af om nu zonder te stoppen.
+pdf-export-title = Exporteren als PDF
+pdf-export-button = Exporteren
+pdf-export-selection = Alleen selectie
+pdf-exporting = { $pdf } wordt geëxporteerd. Druk op Esc om te stoppen.
+pdf-exported = { $pdf } geëxporteerd
+pdf-export-failed = { $pdf } is niet opgeslagen: { $reason }. Je tekst is ongewijzigd. Kies een andere plek en probeer het opnieuw.
+pdf-reason-denied = je mag niet opslaan in die map
+pdf-reason-full = de schijf is vol
+pdf-reason-no-printer = de printer ‘Microsoft Print to PDF’ is uitgeschakeld in Windows-onderdelen of niet geïnstalleerd
+pdf-reason-other = het systeem kon de PDF niet schrijven
+pdf-reason-open = dat bestand is geopend in Text³
+pdf-export-in-use = { $pdf } wordt door een andere app gebruikt en is daarom niet vervangen. De nieuwe PDF is { $kept }.
 goto-anything-moved = Deze sneltoets drukt nu af. Ga naar alles is { $shortcut }.
 macos-local-network-usage = Hiermee vindt het afdrukvenster printers op je lokale netwerk. Text³ gebruikt dit nergens anders voor.

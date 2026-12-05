@@ -81,6 +81,10 @@ window-prev-tab = Fila anterioară
 tab-close = Închide fila
 tab-missing-on-disk = Nu a fost găsit pe disc
 tab-read-only = Doar citire
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Derulează filele la stânga
+tabs-scroll-right = Derulează filele la dreapta
 edit-find = Caută…
 edit-find-next = Caută următorul
 edit-find-prev = Caută anteriorul
@@ -123,6 +127,9 @@ settings-theme = Temă
 settings-theme-system = Ca sistemul
 settings-theme-system-detail = Urmează setările de sistem pentru luminos, întunecat și contrast ridicat.
 settings-theme-open-folder = Deschide dosarul de teme
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Afișează săgeți pentru derularea filelor
+settings-tab-scroll-arrows-detail = Săgețile apar în stânga filelor când nu încap toate filele.
 settings-theme-folder-failed = Dosarul de teme nu a putut fi deschis: { $reason }
 settings-theme-light = Luminos
 settings-theme-dark = Întunecat
@@ -832,6 +839,7 @@ theme-error-read = { $file } nu a putut fi citit: { $reason }
 theme-error-too-many = { $file } nu a fost citit: se citesc doar primele { $max } fișiere de temă
 
 file-print = Tipărește…
+file-export-pdf = Exportă ca PDF…
 print-line-numbers = Numere de linie
 print-syntax-colors = Culori de sintaxă
 print-header-footer = Antet și subsol
@@ -842,5 +850,18 @@ print-page-of = Pagina { $page } din { $pages }
 print-preparing = Se pregătește { $name } pentru tipărire…
 print-failed = { $name } nu a fost tipărit. Textul tău nu s-a schimbat.
 print-quit-waiting = Text³ se închide după ce { $name } a fost trimis la imprimantă. Ieșiți din nou pentru a închide acum.
+print-quit-waiting-export = Text³ se închide după ce { $pdf } a fost salvat. Ieșiți din nou pentru a închide acum fără el.
+pdf-export-title = Exportă ca PDF
+pdf-export-button = Exportă
+pdf-export-selection = Doar selecția
+pdf-exporting = Se exportă { $pdf }. Apăsați Esc pentru a opri.
+pdf-exported = { $pdf } a fost exportat
+pdf-export-failed = { $pdf } nu a fost salvat: { $reason }. Textul este neschimbat. Alegeți alt loc și încercați din nou.
+pdf-reason-denied = nu puteți salva în acel dosar
+pdf-reason-full = discul este plin
+pdf-reason-no-printer = imprimanta „Microsoft Print to PDF” este dezactivată în Caracteristici Windows sau nu este instalată
+pdf-reason-other = sistemul nu a putut scrie PDF-ul
+pdf-reason-open = acel fișier este deschis în Text³
+pdf-export-in-use = { $pdf } este folosit de altă aplicație, așa că nu a fost înlocuit. Noul PDF este { $kept }.
 goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
 macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.
