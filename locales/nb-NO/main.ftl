@@ -839,3 +839,27 @@ pdf-reason-open = den filen er åpen i Text³
 pdf-export-in-use = { $pdf } brukes av en annen app, så den ble ikke erstattet. Den nye PDF-en er { $kept }.
 goto-anything-moved = Denne snarveien skriver nå ut. Gå til hva som helst er { $shortcut }.
 macos-local-network-usage = Lar utskriftsdialogen finne skrivere på det lokale nettverket ditt. Text³ bruker dette til ingenting annet.
+
+# Toolbar (#548)
+view-toolbar = Verktøylinje
+menu-show = Vis eller skjul
+settings-tab-toolbar = Verktøylinje
+settings-toolbar-show = Vis verktøylinjen
+settings-toolbar-items = Elementer i verktøylinjen
+settings-toolbar-move-up = Flytt opp
+settings-toolbar-move-down = Flytt ned
+settings-toolbar-remove = Fjern
+settings-toolbar-add-command = Legg til kommando…
+settings-toolbar-add-separator = Legg til skillelinje
+settings-toolbar-reset = Tilbakestill til standard
+settings-toolbar-hint = Kommandoer legges til etter det valgte elementet. Dra elementer for å endre rekkefølgen.
+settings-toolbar-separator = Skillelinje
+settings-toolbar-empty = Verktøylinjen har ingen elementer. Legg til en kommando, eller tilbakestill til standard.
+settings-toolbar-moved = { $command }, posisjon { $position } av { $count }
+toolbar-customize = Tilpass verktøylinjen…
+toolbar-hide = Skjul verktøylinjen
+toolbar-remove-item = Fjern fra verktøylinjen
+toolbar-more = Flere kommandoer i verktøylinjen
+a11y-toolbar = Verktøylinje
+palette-add-to-toolbar = Velg en kommando å legge til i verktøylinjen
+palette-on-toolbar = I verktøylinjen

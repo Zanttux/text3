@@ -1,4 +1,4 @@
-//! Keyboard focus between the window's regions: the tab strip, the find
+//! Keyboard focus between the window's regions: the toolbar, the tab strip, the find
 //! bar, the outline, each pane, the folder search panel and the status
 //! bar. F6 / Shift+F6 move from region to region; Tab past the last item
 //! of a region (Shift+Tab before the first) moves to the next (previous)
@@ -18,7 +18,9 @@ const RECENT_SECS: f64 = 0.5;
 /// A part of the window that keyboard focus moves between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Region {
-    /// The folder sidebar, at the far left (first in the cycle).
+    /// The toolbar above everything (#548): first in the cycle.
+    Toolbar,
+    /// The folder sidebar, at the far left.
     Sidebar,
     Tabs,
     Find,
@@ -32,6 +34,7 @@ pub enum Region {
 /// Which optional regions are shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Layout {
+    pub toolbar: bool,
     pub sidebar: bool,
     pub find: bool,
     pub outline: bool,
@@ -40,10 +43,14 @@ pub struct Layout {
     pub folder: bool,
 }
 
-/// The cycle order: tab strip, find bar, outline, panes in pane order,
-/// folder search, status bar. Hidden regions are left out.
+/// The cycle order: toolbar, sidebar, tab strip, find bar, outline,
+/// panes in pane order, folder search, status bar. Hidden regions are
+/// left out.
 pub fn order(l: Layout) -> Vec<Region> {
     let mut out = Vec::new();
+    if l.toolbar {
+        out.push(Region::Toolbar);
+    }
     if l.sidebar {
         out.push(Region::Sidebar);
     }
@@ -179,6 +186,10 @@ pub struct Drawn {
     pub active_tab: Option<egui::Id>,
     /// Status bar buttons, left to right.
     pub status: Vec<egui::Id>,
+    /// Toolbar buttons, left to right; one of them is its Tab stop.
+    pub toolbar: Vec<egui::Id>,
+    /// The toolbar's Tab stop (roving focus).
+    pub toolbar_current: Option<egui::Id>,
     pub panes: Vec<PaneStop>,
     /// Rectangles of the regions without listed stops.
     pub rects: Vec<(Region, egui::Rect)>,
@@ -303,6 +314,9 @@ impl FocusCycle {
         if d.status.contains(&id) {
             return Some(Region::Status);
         }
+        if d.toolbar.contains(&id) {
+            return Some(Region::Toolbar);
+        }
         if let Some(n) = d.panes.iter().position(|p| p.entry == Some(id)) {
             return Some(Region::Pane(n));
         }
@@ -347,6 +361,7 @@ mod tests {
 
     fn all() -> Layout {
         Layout {
+            toolbar: false,
             sidebar: false,
             find: true,
             outline: true,
@@ -384,11 +399,27 @@ mod tests {
                 Status
             ]
         );
+        // The toolbar (#548) is above everything: first of all.
+        let with_toolbar = Layout {
+            toolbar: true,
+            sidebar: true,
+            panes: 1,
+            ..Layout::default()
+        };
+        assert_eq!(
+            order(with_toolbar),
+            [Toolbar, Sidebar, Tabs, Pane(0), Status]
+        );
+        assert_eq!(
+            step(&order(with_toolbar), Some(Status), true),
+            Some(Toolbar)
+        );
     }
 
     #[test]
     fn hidden_regions_and_panes_are_skipped() {
         let l = Layout {
+            toolbar: false,
             sidebar: false,
             find: false,
             outline: true,
