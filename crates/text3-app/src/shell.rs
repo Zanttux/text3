@@ -16390,7 +16390,9 @@ mod native_dialog_tests {
     /// opens without the checkpoint first (#606).
     #[test]
     fn file_dialogs_are_made_only_in_native_dialog() {
-        let src = include_str!("shell.rs");
+        // A Windows checkout may have CRLF line endings.
+        let src = include_str!("shell.rs").replace("\r\n", "\n");
+        let src = src.as_str();
         let start = src.find("    fn native_dialog<T>(").expect("the helper");
         let end = start + src[start..].find("\n    }\n").expect("its end");
         let needle = ["rfd", "::"].concat();
