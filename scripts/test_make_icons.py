@@ -37,7 +37,7 @@ class SmallMarks(unittest.TestCase):
         for p in small:
             self.assertIn(f'fill="{mi.INK}"', p)
 
-    def test_16_to_24_px_leave_out_only_the_small_marks(self):
+    def test_16_to_28_px_leave_out_only_the_small_marks(self):
         small = {re.search(r'd="([^"]*)"', p).group(1) for p in PATHS if mi.is_detail(p)}
         for n in (16, 20, 24, 28):
             drawn = shapes(mi.app_icon(MASCOT, n))
