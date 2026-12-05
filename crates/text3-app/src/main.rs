@@ -97,13 +97,15 @@ fn main() -> eframe::Result {
         .unwrap_or_default();
     text3_app::startprobe::mark("settings");
 
-    // Language: TEXT3_LOCALE (or its earlier name), then the user's choice,
-    // then the system.
-    let requested: Vec<String> = text3_app::migrate::var("LOCALE")
-        .into_iter()
-        .chain(settings.locale.clone())
-        .chain(sys_locale::get_locales())
-        .collect();
+    // Language: macOS `-AppleLanguages` on the command line, then
+    // TEXT3_LOCALE (or its earlier name), then the user's choice, then the
+    // system. The first two last for this run only (#611).
+    let requested = text3_app::cli::requested_languages(
+        cli,
+        text3_app::migrate::var("LOCALE"),
+        settings.locale.clone(),
+        sys_locale::get_locales(),
+    );
     let refs: Vec<&str> = requested.iter().map(String::as_str).collect();
     let l10n = match Localizer::new(&refs) {
         Ok(l) => l,
@@ -365,7 +367,8 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            Ok(Box::new(shell))
+            // On Windows also reachable at the end of the session (#603).
+            Ok(shell::end_session::app(shell))
         }),
     );
     #[cfg(not(target_os = "macos"))]
