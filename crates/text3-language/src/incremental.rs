@@ -740,17 +740,32 @@ mod tests {
         }
     }
 
-    /// Whether every layer that differs has an unexplained grammar
-    /// (`layers::unexplained`, #626).
-    fn unexplained_only(
-        inc: &[(Grammar, Vec<Range<usize>>, String)],
-        fresh: &[(Grammar, Vec<Range<usize>>, String)],
-    ) -> bool {
-        inc.len() == fresh.len()
-            && inc
-                .iter()
-                .zip(fresh)
-                .all(|(a, b)| a == b || (a.0 == b.0 && layers::unexplained(a.0)))
+    /// The node extent quirk explaining why layers with the same named
+    /// nodes (`ranged_dump`: every node's kind and byte range) differ, or
+    /// `None`: in PowerShell and Diff, Tree-sitter's incremental parse can
+    /// give a node other bounds than a fresh parse, a space more or less
+    /// (#626); every node's kind and order stay the same.
+    fn extent_quirk(inc: &[layers::RangedLayer], fresh: &[layers::RangedLayer]) -> Option<Quirk> {
+        if inc.len() != fresh.len() {
+            return None;
+        }
+        let mut quirk = None;
+        for (a, b) in inc.iter().zip(fresh) {
+            if a == b {
+                continue;
+            }
+            let kinds =
+                |l: &[(String, usize, usize)]| l.iter().map(|n| n.0.clone()).collect::<Vec<_>>();
+            if a.0 != b.0
+                || !matches!(a.0, Grammar::Lang(Lang::PowerShell | Lang::Diff))
+                || a.1.len() != b.1.len()
+                || kinds(&a.1) != kinds(&b.1)
+            {
+                return None;
+            }
+            quirk = Some(Quirk::NodeExtent);
+        }
+        quirk
     }
 
     /// Every grammar parsed with Tree-sitter (#577 review).
@@ -831,6 +846,13 @@ mod tests {
         /// the same. Found by #577's wider stress run; Tree-sitter alone
         /// does the same (`testdata/js_html_comment_chain.txt`).
         JsHtmlComment,
+        /// PowerShell and Diff: a node's bounds differ by whitespace from a
+        /// fresh parse (an operator taking the space before it, a hunk
+        /// header leaving out the space after it), the same node kinds in
+        /// the same order (#626). Tree-sitter alone does the same
+        /// (`testdata/powershell_extent.txt`, `testdata/diff_extent.txt`).
+        /// The colour of that whitespace differs.
+        NodeExtent,
         /// Markdown inline: emphasis a fresh parse finds is lost after an
         /// edit after it (the inline scanner's delimiter state); the rest
         /// of the tree is the same. One inline layer at a time.
@@ -908,7 +930,7 @@ mod tests {
                 return None;
             }
             let this = match a.0 {
-                Grammar::Lang(Lang::JavaScript)
+                Grammar::Lang(Lang::JavaScript | Lang::Tsx)
                     if count_nodes(&a.2, "comment") == count_nodes(&b.2, "comment")
                         && sexp_without(&a.2, &["comment"], &[])
                             == sexp_without(&b.2, &["comment"], &[]) =>
@@ -986,9 +1008,7 @@ mod tests {
         diverged: usize,
         /// Known-quirk results whose colours or folds differ too.
         quirk_colours: usize,
-        /// Results of an unexplained grammar (`layers::unexplained`, #626)
-        /// with other colours, folds or trees than a fresh analysis.
-        unexplained: usize,
+
         checked: usize,
     }
 
@@ -1034,22 +1054,11 @@ mod tests {
                     }
                     if !errors {
                         let full = full_highlight(&syn);
-                        if syn.spans() != full.as_slice()
-                            && syn.top.as_ref().unwrap().has_unexplained()
-                        {
-                            // An unexplained grammar (#626): always settled.
-                            assert!(
-                                syn.may_differ_from_fresh(),
-                                "{at}: an unexplained grammar's result counts as equal to fresh"
-                            );
-                            counts.unexplained += 1;
-                        } else {
-                            assert!(
-                                syn.spans() == full.as_slice(),
-                                "{at}: spans differ from a full highlight of the layers\n{}",
-                                first_difference(syn.spans(), &full, &text)
-                            );
-                        }
+                        assert!(
+                            syn.spans() == full.as_slice(),
+                            "{at}: spans differ from a full highlight of the layers\n{}",
+                            first_difference(syn.spans(), &full, &text)
+                        );
                     }
                     let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
                     // Settling skips results it trusts (#577): they must
@@ -1077,17 +1086,25 @@ mod tests {
                             "{at}: fresh spans differ from tree_sitter_highlight\n{}",
                             first_difference(new.spans(), &reference, &text)
                         );
-                        let unexplained = syn.top.as_ref().unwrap().has_unexplained();
-                        if unexplained && (syn.spans() != new.spans() || syn.folds() != new.folds())
-                        {
-                            // Same trees, other colours: the cause is not
-                            // known yet, so such results are always
-                            // settled (#577 review).
+                        if syn.spans() != new.spans() || syn.folds() != new.folds() {
+                            // Same named nodes, other colours: only a
+                            // known quirk may do that.
+                            let src = text.as_bytes();
+                            let quirk = extent_quirk(
+                                &syn.top.as_ref().unwrap().ranged_dump(src),
+                                &new.top.as_ref().unwrap().ranged_dump(src),
+                            );
+                            assert!(
+                                quirk.is_some(),
+                                "{at}: spans differ from fresh\n{}",
+                                first_difference(syn.spans(), new.spans(), &text)
+                            );
                             assert!(
                                 syn.may_differ_from_fresh(),
-                                "{at}: an unexplained grammar's result counts as equal to fresh"
+                                "{at}: a node extent quirk in a result that counts as equal to fresh"
                             );
-                            counts.unexplained += 1;
+                            counts.diverged += 1;
+                            counts.quirk_colours += 1;
                         } else {
                             assert!(
                                 syn.spans() == new.spans(),
@@ -1104,15 +1121,6 @@ mod tests {
                         let inc = syn.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         let fresh = new.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         match known_quirk(&inc, &fresh) {
-                            // Grammars not yet understood (#626): always
-                            // settled.
-                            None if unexplained_only(&inc, &fresh) => {
-                                assert!(
-                                    syn.may_differ_from_fresh(),
-                                    "{at}: an unexplained grammar's result counts as equal to fresh"
-                                );
-                                counts.unexplained += 1;
-                            }
                             None => panic!(
                                 "{at}: the incremental tree is unlike a fresh parse in a new \
                                  way (#594). Minimise the edit; fix the edit or range \
@@ -1123,7 +1131,11 @@ mod tests {
                             ),
                             // The comment can move the end of a fold (#577
                             // review): JavaScript is untrusted, so settled.
-                            Some(Quirk::JsCommentPlacement | Quirk::JsHtmlComment) => {
+                            Some(
+                                Quirk::JsCommentPlacement
+                                | Quirk::JsHtmlComment
+                                | Quirk::NodeExtent,
+                            ) => {
                                 assert!(
                                     syn.may_differ_from_fresh(),
                                     "{at}: a JavaScript quirk in a result that counts as equal to fresh"
@@ -1451,8 +1463,8 @@ mod tests {
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds), {} unlike a fresh analysis (unexplained grammar, #626)",
-                c.checked, c.partial, c.diverged, c.quirk_colours, c.unexplained
+                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
+                c.checked, c.partial, c.diverged, c.quirk_colours
             );
         }
     }
@@ -1608,6 +1620,96 @@ mod tests {
         assert_eq!(known_quirk(&inc, &new), Some(Quirk::JsHtmlComment));
         // JavaScript results are always settled.
         assert!(syn.may_differ_from_fresh());
+    }
+
+    /// The quirks behind #626, each reproduced with Tree-sitter alone from
+    /// recorded versions (the release stress test's): updating from the
+    /// first version's fresh tree gives other node bounds (PowerShell,
+    /// Diff) or another comment placement (Tsx) than a fresh parse of the
+    /// last, and our analysis gives Tree-sitter's tree.
+    #[test]
+    fn issue_626_quirks_come_from_tree_sitter_itself() {
+        let cases = [
+            (
+                Lang::PowerShell,
+                include_str!("testdata/powershell_extent.txt"),
+                Quirk::NodeExtent,
+            ),
+            (
+                Lang::Diff,
+                include_str!("testdata/diff_extent.txt"),
+                Quirk::NodeExtent,
+            ),
+            (
+                Lang::Tsx,
+                include_str!("testdata/tsx_comment_chain.txt"),
+                Quirk::JsCommentPlacement,
+            ),
+        ];
+        for (lang, all, quirk) in cases {
+            let texts: Vec<&str> = all.split("\n~~~~ next version ~~~~\n").collect();
+            let (language, _) = lang.grammar().unwrap();
+            let mut p = Parser::new();
+            p.set_language(&language).unwrap();
+            let mut tree = p.parse(texts[0], None).unwrap();
+            let mut h = Highlighter::new();
+            let mut syn = h.analyze(lang, texts[0].into(), None, None).unwrap();
+            for w in texts.windows(2) {
+                tree.edit(&input_edit(w[0], w[1], diff(w[0], w[1]).unwrap()));
+                tree = p.parse(w[1], Some(&tree)).unwrap();
+                syn = h.analyze(lang, w[1].into(), Some(&syn), None).unwrap();
+            }
+            let last = texts[texts.len() - 1];
+            p.reset();
+            let ts_fresh = p.parse(last, None).unwrap();
+            let ranged = |t: &tree_sitter::Tree| {
+                let mut out = Vec::new();
+                layers::ranged_nodes(t.root_node(), &mut out);
+                out
+            };
+            assert_ne!(
+                ranged(&tree),
+                ranged(&ts_fresh),
+                "{lang:?}: fixed upstream? drop the quirk"
+            );
+            let fresh = h.analyze(lang, last.into(), None, None).unwrap();
+            let src = last.as_bytes();
+            let ours = syn.top.as_ref().unwrap().ranged_dump(src);
+            assert_eq!(ours[0].1, ranged(&tree), "{lang:?}: ours is Tree-sitter's");
+            let named = (
+                syn.top.as_ref().unwrap().fingerprint(src),
+                fresh.top.as_ref().unwrap().fingerprint(src),
+            );
+            let found = known_quirk(&named.0, &named.1)
+                .or_else(|| extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src)));
+            assert_eq!(found, Some(quirk), "{lang:?}");
+            // Colours or folds differ: such results are always settled.
+            assert!(
+                syn.spans() != fresh.spans() || syn.folds() != fresh.folds(),
+                "{lang:?}"
+            );
+            assert!(syn.may_differ_from_fresh(), "{lang:?}");
+        }
+    }
+
+    /// An edit that changes a pattern's match from a node before the
+    /// changed range: in R, `f <- function(…)` colours `f` as a function;
+    /// typing into `function` (the right-hand side on the next line, the
+    /// changed range reaching over several statements) must take that
+    /// colour away (#626).
+    #[test]
+    fn a_change_reaching_over_statements_rehighlights_their_start() {
+        let a = "x <- 1\nf25 <- \n    function(x = 1) {\n  x\n}\ny <- 2\n";
+        let b = a.replacen("function", "funcztion", 1);
+        let mut h = Highlighter::new();
+        let prev = h.analyze(Lang::R, a.into(), None, None).unwrap();
+        let syn = h.analyze(Lang::R, b.clone(), Some(&prev), None).unwrap();
+        let fresh = h.analyze(Lang::R, b.clone(), None, None).unwrap();
+        assert!(
+            syn.spans() == fresh.spans(),
+            "{}",
+            first_difference(syn.spans(), fresh.spans(), &b)
+        );
     }
 
     /// Only a difference of that kind is a known quirk.
