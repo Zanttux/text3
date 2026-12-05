@@ -647,6 +647,35 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Wrap by grapheme cluster (2026-12-06, #624)
+The editor's wrap now measures grapheme clusters (an emoji sequence is
+two columns as a whole). Against the #553 branch (wrap-typing-553,
+a9065dd) it is built on, release, Apple M5, alternating runs, load
+average 4–15.
+
+App benches (2–3 runs each):
+
+| Bench | base | branch |
+|---|---|---|
+| 10 MB wrapped Markdown line, typing `ui` p50 (start / after Page Downs / after End / line end) | 1.01–1.06 / 1.02–1.15 / 1.02–1.13 / 0.96–1.07 ms | 1.02–1.08 / 1.04–1.19 / 1.03–1.19 / 0.96–1.06 ms |
+| Same, the keystroke that wraps the rest of the line again (max) | 23.3–24.5 ms | 11.9–12.8 ms |
+| `pagedown_frame_times` Page Down / typing `ui` p50 | 0.359–0.363 / 0.62–0.63 ms | 0.358–0.370 / 0.60–0.68 ms |
+| `open_wrapped_ready_times` 100 MB, ready (runs 1–4; bimodal on both) | 131.5–166.0 ms | 131.1–167.4 ms |
+
+`RowMap::build` of one 10 MB line at 120 columns, same machine, the two
+builds alternating (3 runs, medians of 9): ASCII words 15.8–18.5 →
+8.3–9.2 ms, no whitespace 16.2–17.9 → 8.1–9.0 ms, Finnish (ä, ö between
+ASCII) 29.2–31.7 → 22.4–23.3 ms, Japanese 26.9–28.7 → 28.1–29.4 ms.
+
+How: runs of ASCII go byte by byte with the row's state in locals;
+chars of the common scripts that never join their neighbours (`simple`)
+one at a time, Latin and CJK widths without the table lookup; only
+other runs (emoji sequences, combining marks, flags, jamo) go through
+`unicode-segmentation`, about 1 KiB at a time; the row break, which
+calls back into the #553 resync check, is out of the hot loop. A first
+version that handed every char through a cluster iterator was 30 % slower
+on ASCII and 2.5× on Finnish.
+
 ## Typing in a huge wrapped line (2026-12-05, #553)
 `shell::frame_bench::long_markdown_line_frame_times` (one Markdown line
 of 10 MB, wrapped and not; 50 typed characters at the start, after 10

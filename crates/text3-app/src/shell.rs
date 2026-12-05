@@ -8822,8 +8822,10 @@ impl Shell {
                     let n = sels.len() as i64;
                     ui.colored_label(p.muted, self.t("status-selections", &[("count", n.into())]));
                 }
+                // Columns are characters as the caret steps over them: an
+                // emoji sequence is one (#624).
                 let (line, col) =
-                    text3_core::selection::line_col(editor.document().rope(), sels.primary().head);
+                    text3_core::wrap::line_column(editor.document().rope(), sels.primary().head);
                 let pos = self.t(
                     "status-position",
                     &[
@@ -10288,6 +10290,47 @@ mod count_tests {
         h.shell.editor_mut().select(0..5);
         let label = h.settle();
         assert_eq!(label, "Characters: 5 of 30 · Words: 1 of 6");
+    }
+
+    /// Col counts characters as the caret steps over them: an emoji
+    /// sequence or a letter with an accent is one (#624); Go to Line with
+    /// a column lands on the same place.
+    #[test]
+    fn status_column_counts_emoji_sequences_as_one() {
+        let mut h = Harness::new(Settings::default());
+        let line = "a\u{2764}\u{fe0f}b👨\u{200d}👩\u{200d}👧e\u{301}c";
+        h.shell.editor_mut().replace_range(0..0, line);
+        h.settle();
+        let id = h.shell.focus.last.status[0];
+        let label = |h: &mut Harness| {
+            h.frame(Vec::new())
+                .and_then(|u| {
+                    u.nodes
+                        .into_iter()
+                        .find(|(n, _)| *n == id.accesskit_id())
+                        .and_then(|(_, node)| node.label().map(str::to_owned))
+                })
+                .unwrap_or_default()
+        };
+        let expect = |h: &Harness, col: i64| {
+            h.shell.t(
+                "status-position",
+                &[("line", 1.into()), ("column", col.into())],
+            )
+        };
+        // a, ❤️, b, the family, é, c: the end is column 7.
+        let end = line.chars().count();
+        h.shell.editor_mut().select(end..end);
+        assert!(
+            label(&mut h).starts_with(&expect(&h, 7)),
+            "{}",
+            label(&mut h)
+        );
+        h.shell.editor_mut().select(3..3);
+        assert!(label(&mut h).starts_with(&expect(&h, 3)), "after b");
+        // Go to Line 1, column 5 (1-based): just after the family.
+        h.shell.go_to_line_column(0, 4);
+        assert_eq!(h.shell.editor().selections().primary().head, 9);
     }
 
     #[test]
