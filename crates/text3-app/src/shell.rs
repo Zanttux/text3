@@ -106,6 +106,7 @@ const MACRO_TIMES_MAX: usize = 10_000;
 
 mod bench;
 mod default_apps;
+pub(crate) mod end_session;
 #[cfg(test)]
 mod frame_bench;
 mod goto_anything;
@@ -113,6 +114,8 @@ mod language_pick;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
+mod print;
+mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
@@ -189,6 +192,14 @@ enum EncodingPick {
         error: Option<String>,
     },
 }
+
+/// A tab's file, its `.editorconfig` indentation and the indentation
+/// guessed from its text (#563).
+type TabIndent = (
+    Option<std::path::PathBuf>,
+    text3_app::editorconfig::Indent,
+    Option<text3_core::indent::IndentGuess>,
+);
 
 /// Encodings offered: Unicode first, then legacy ones.
 fn encoding_choices(reopen: bool) -> Vec<TextEncoding> {
@@ -290,14 +301,104 @@ enum PaneContent {
 
 /// The content of a pane: the structured view when it is on for a data
 /// file, else the Markdown mode (`md` is `None` for other files).
-/// How long hot exit waits for one tab's text to reach disk before asking
-/// about that tab instead.
+/// How long hot exit waits for the unsaved tabs' texts to reach disk (all
+/// written side by side) before asking about the tabs not confirmed.
 const HOT_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// What the end of a Windows session does (#603).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SessionEnd {
+    /// The session ends and the process with it: keep everything and let
+    /// other instances restore it.
+    Exit,
+    /// An installer asks Text³ to close (`ENDSESSION_CLOSEAPP`) with hot
+    /// exit on: keep everything, then close the window without asking.
+    KeepThenClose,
+    /// The same with hot exit off: close as the user would, asking about
+    /// unsaved tabs.
+    Close,
+}
+
+fn session_end(close_app: bool, hot_exit: bool) -> SessionEnd {
+    match (close_app, hot_exit) {
+        (false, _) => SessionEnd::Exit,
+        (true, true) => SessionEnd::KeepThenClose,
+        (true, false) => SessionEnd::Close,
+    }
+}
+
 /// How long quitting waits for local history still being written (a save
 /// made just before quitting is copied on a background thread). Counted
 /// from the start of the exit, so it overlaps the hot exit; usually the
-/// copy is done long before and there is no wait at all.
-const HISTORY_EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+/// copy is done long before and there is no wait at all. As long as hot
+/// exit's: a record is up to two synced copies of a 10 MB file, which a
+/// slow or busy disk can take seconds to write, and one cut off is the
+/// only copy of the version the save replaced (#596).
+const HISTORY_EXIT_WAIT: std::time::Duration = HOT_EXIT_WAIT;
+const _: () = assert!(HISTORY_EXIT_WAIT.as_secs() >= 10);
+/// The least time local history still gets after a slow hot exit, which
+/// may have used up `HISTORY_EXIT_WAIT` itself.
+const HISTORY_EXIT_MIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// The longest the end of a Windows session (log-off, shutdown, restart)
+/// waits for all of that together (#603). Windows offers to end an app
+/// that keeps the session from ending after about 5 s.
+const END_SESSION_WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+
+/// When quitting stops waiting for local history: `HISTORY_EXIT_WAIT`
+/// after the exit began at `start`, but at least `HISTORY_EXIT_MIN` after
+/// `now`, when the rest of the exit is done.
+fn history_exit_deadline(
+    start: std::time::Instant,
+    now: std::time::Instant,
+    wait: std::time::Duration,
+) -> std::time::Instant {
+    (start + wait).max(now + HISTORY_EXIT_MIN.min(wait))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: starting a local-history thread fails on this thread.
+    static NO_HISTORY_THREADS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `job` on a new local-history thread; if no thread can be started,
+/// run it here instead, so a record is never dropped. Returns the thread.
+fn history_thread(
+    name: &str,
+    job: impl FnOnce() + Send + 'static,
+) -> Option<std::thread::JoinHandle<()>> {
+    use std::sync::{Arc, Mutex, PoisonError};
+    // Shared, so the job is still here if the thread is not started.
+    let slot = Arc::new(Mutex::new(Some(job)));
+    let theirs = slot.clone();
+    fn run<F: FnOnce()>(slot: &Mutex<Option<F>>) {
+        let job = slot.lock().unwrap_or_else(PoisonError::into_inner).take();
+        if let Some(job) = job {
+            job();
+        }
+    }
+    #[cfg(test)]
+    let spawned = if NO_HISTORY_THREADS.with(std::cell::Cell::get) {
+        drop(theirs);
+        Err(std::io::Error::other("no threads in this test"))
+    } else {
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || run(&theirs))
+    };
+    #[cfg(not(test))]
+    let spawned = std::thread::Builder::new()
+        .name(name.into())
+        .spawn(move || run(&theirs));
+    match spawned {
+        Ok(thread) => Some(thread),
+        Err(e) => {
+            eprintln!("text3: local history written on the main thread: {e}");
+            run(&slot);
+            None
+        }
+    }
+}
 
 /// Width of the strip around a pane divider that can be dragged.
 const DIVIDER_HIT: f32 = 6.0;
@@ -519,15 +620,23 @@ pub struct Shell {
     folder: crate::folderpanel::FolderPanel,
     /// Folder access in the sandboxed store build (#229).
     folder_access: FolderAccess,
-    syntax: SyntaxWorker,
+    /// Background highlighting, started when a tab first needs it; it
+    /// wakes the window with each result (#512).
+    syntax: Option<SyntaxWorker>,
     /// Word completion's indexes (#465).
     words: words::WordState,
+    /// File › Print… in progress (#468).
+    print: print::PrintState,
+    /// This frame's Print came from its keyboard shortcut (for the
+    /// one-time "Go to Anything moved" notice).
+    print_keyed: bool,
     /// Latest highlight result, with its request's sequence number, and
     /// the request made last, per tab.
     spans: HashMap<TabId, (u64, Vec<CharSpan>)>,
     requested: HashMap<TabId, SyntaxAsk>,
-    /// Character and word counts (status bar), counted in the background.
-    counts: text3_app::counts::Counter,
+    /// Character and word counts (status bar), counted in the background;
+    /// started when the status bar first shows them.
+    counts: Option<text3_app::counts::Counter>,
     /// The counts summary was open last frame (counts large files too).
     counts_open: bool,
     session_file: Option<std::path::PathBuf>,
@@ -583,8 +692,9 @@ pub struct Shell {
     /// Scroll the outline to the current heading on the next frame.
     outline_follow: bool,
     recent: text3_app::recent::Recent,
-    /// `.editorconfig` indentation per tab, keyed by the file it was read for.
-    tab_indent: HashMap<TabId, (Option<std::path::PathBuf>, text3_app::editorconfig::Indent)>,
+    /// `.editorconfig` indentation per tab and the indentation guessed
+    /// from its text (#563), keyed by the file they were read for.
+    tab_indent: HashMap<TabId, TabIndent>,
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
@@ -697,6 +807,20 @@ pub struct Shell {
     themes: user_themes::UserThemes,
     /// Set once the session was recorded for the current quit attempt.
     quit_recorded: bool,
+    /// A quit that keeps drawing while writes finish (#604).
+    quit_wait: Option<quit_wait::QuitWait>,
+    /// The quit already waited for local history, or was told not to:
+    /// `on_exit` does not wait for it again.
+    quit_history_done: bool,
+    /// The file whose local-history copy was queued last (the quit's
+    /// status message names it).
+    history_name: Option<String>,
+    /// The main window's native handle (HWND, or the content NSView's
+    /// address), to hide it before an exit that waits (#604).
+    native_window: Option<usize>,
+    /// Files dropped or opened from the system while a quit waits
+    /// (#604), opened once it no longer does.
+    deferred_opens: Vec<std::path::PathBuf>,
     /// Tabs whose unsaved text hot exit kept for the next start during the
     /// current quit attempt, at that revision: they are not asked about
     /// unless edited since.
@@ -771,20 +895,31 @@ impl Shell {
         false
     }
 
-    /// Indentation text and width for a tab: `.editorconfig` where it
-    /// configures them, otherwise the editor settings.
+    /// Indentation text and tab width for a tab, working out (once per
+    /// file) what `.editorconfig` configures and the indentation the file
+    /// already uses (#563). The text follows [`Self::indent_of`]; tab
+    /// characters are drawn [`Self::tab_width_of`] wide.
     fn tab_indent(&mut self, id: TabId) -> (String, usize) {
-        let path = self
-            .ws
-            .position(id)
-            .and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
-        let fresh = self.tab_indent.get(&id).is_some_and(|(p, _)| *p == path);
+        let pos = self.ws.position(id);
+        let path = pos.and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
+        let fresh = self.tab_indent.get(&id).is_some_and(|(p, ..)| *p == path);
         if !fresh {
-            let indent = path
+            let makefile = path
+                .as_deref()
+                .and_then(Path::file_name)
+                .is_some_and(|n| text3_core::indent::needs_tabs(&n.to_string_lossy()));
+            let guess = if makefile {
+                Some(text3_core::indent::IndentGuess::Tabs)
+            } else {
+                pos.and_then(|i| {
+                    text3_core::indent::guess(self.ws.tabs()[i].editor.document().rope())
+                })
+            };
+            let config = path
                 .as_deref()
                 .map(text3_app::editorconfig::indent_for)
                 .unwrap_or_default();
-            self.tab_indent.insert(id, (path, indent));
+            self.tab_indent.insert(id, (path, config, guess));
         }
         let (tabs, width) = self.indent_of(id);
         let text = if tabs {
@@ -792,22 +927,24 @@ impl Shell {
         } else {
             " ".repeat(width)
         };
-        (text, width)
+        (text, self.tab_width_of(id))
     }
 
-    /// Whether a tab indents with tabs, and its indentation width: the
-    /// status-bar choice, else `.editorconfig` (as last read by
-    /// [`Self::tab_indent`]), else the settings.
+    /// What a tab's Tab key inserts: tabs or not, and the indentation
+    /// width. The status-bar choice, else `.editorconfig`, else the file's
+    /// own indentation (as last read by [`Self::tab_indent`]), else the
+    /// settings.
     fn indent_of(&self, id: TabId) -> (bool, usize) {
-        let mut indent = self
+        let (config, guess) = self
             .tab_indent
             .get(&id)
-            .map(|(_, i)| *i)
-            .unwrap_or_default();
-        if let Some(o) = self.indent_override.get(&id) {
-            indent.tabs = o.tabs.or(indent.tabs);
-            indent.size = o.size.or(indent.size);
+            .map_or((Default::default(), None), |(_, c, g)| (*c, *g));
+        let o = self.indent_override.get(&id).copied().unwrap_or_default();
+        let indent = text3_app::editorconfig::Indent {
+            tabs: o.tabs.or(config.tabs),
+            size: o.size.or(config.size),
         }
+        .or_guess(guess);
         (
             indent.tabs.unwrap_or(!self.settings.insert_spaces),
             indent
@@ -815,6 +952,28 @@ impl Shell {
                 .unwrap_or(usize::from(self.settings.tab_width))
                 .clamp(1, 16),
         )
+    }
+
+    /// Columns a tab character takes: the status-bar choice, else
+    /// `.editorconfig`, else the settings. A width guessed from the file's
+    /// spaces does not change how its tabs are drawn.
+    fn tab_width_of(&self, id: TabId) -> usize {
+        let config = self.tab_indent.get(&id).map(|(_, c, _)| c.size);
+        self.indent_override
+            .get(&id)
+            .and_then(|o| o.size)
+            .or(config.flatten())
+            .unwrap_or(usize::from(self.settings.tab_width))
+            .clamp(1, 16)
+    }
+
+    /// Reopen `path` with `encoding`, replacing its tab in place (Revert,
+    /// Reopen with Encoding); its indentation is guessed again.
+    fn reopen_as(&mut self, path: &Path, encoding: TextEncoding) -> Result<usize, LoadError> {
+        let i = self.ws.open_as(path, encoding)?;
+        let id = self.ws.tabs()[i].id;
+        self.tab_indent.remove(&id);
+        Ok(i)
     }
 
     /// Remember a file in Open Recent.
@@ -901,17 +1060,14 @@ impl Shell {
         // background (rare: only when its marker was found).
         if let Some(store) = store.clone().filter(|s| s.purge_pending()) {
             let previous = self.history_job.take();
-            self.history_job = std::thread::Builder::new()
-                .name("text3-history".into())
-                .spawn(move || {
-                    if let Some(previous) = previous {
-                        let _ = previous.join();
-                    }
-                    if let Err(e) = store.resume_purge() {
-                        eprintln!("text3: earlier local history clear not finished: {e}");
-                    }
-                })
-                .ok();
+            self.history_job = history_thread("text3-history", move || {
+                if let Some(previous) = previous {
+                    let _ = previous.join();
+                }
+                if let Err(e) = store.resume_purge() {
+                    eprintln!("text3: earlier local history clear not finished: {e}");
+                }
+            });
         }
         self.history = store;
     }
@@ -1016,11 +1172,13 @@ impl Shell {
                 f
             },
             folder_access: FolderAccess::default(),
-            syntax: SyntaxWorker::start(),
+            syntax: None,
             words: words::WordState::default(),
+            print: print::PrintState::default(),
+            print_keyed: false,
             spans: HashMap::new(),
             requested: HashMap::new(),
-            counts: text3_app::counts::Counter::start(),
+            counts: None,
             counts_open: false,
             session_file,
             settings,
@@ -1105,6 +1263,11 @@ impl Shell {
             seen_system: (true, None),
             themes: Default::default(),
             quit_recorded: false,
+            quit_wait: None,
+            quit_history_done: false,
+            history_name: None,
+            native_window: None,
+            deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
@@ -1175,6 +1338,7 @@ impl Shell {
                 self.find.open = false;
                 self.focus_active();
             }
+            FindEvent::Replace | FindEvent::ReplaceAll if self.quit_wait.is_some() => {}
             FindEvent::Replace => {
                 self.find.refresh(id, &self.ws.active().editor, &self.ctx);
                 let with = self.find.replacement.clone();
@@ -1387,6 +1551,10 @@ impl Shell {
 
     /// Close a tab, asking first if it has unsaved changes.
     fn request_close_tab(&mut self, id: TabId, ctx: &egui::Context) {
+        // Not while a quit waits for what it keeps (#604).
+        if self.quit_wait.is_some() {
+            return;
+        }
         let Some(i) = self.ws.position(id) else {
             return;
         };
@@ -1401,6 +1569,9 @@ impl Shell {
     /// Close every tab except `keep` (or all), leaving pinned tabs and tabs
     /// with unsaved changes open; the status bar says how many stayed.
     fn close_many(&mut self, keep: Option<TabId>, ctx: &egui::Context) {
+        if self.quit_wait.is_some() {
+            return;
+        }
         let ids: Vec<(TabId, bool)> = self
             .ws
             .tabs()
@@ -1543,37 +1714,85 @@ impl Shell {
     /// without asking; any that cannot be kept (and all of them with hot
     /// exit off) are asked about in turn.
     fn request_quit(&mut self, ctx: &egui::Context) {
-        // Keep unsaved tabs on every step of the flow (a tab already on
-        // disk at its revision is not written again). The session is
-        // recorded once per attempt, before the flow starts closing tabs;
-        // an attempt that ends without quitting is reset in `ui`.
-        if self.settings.hot_exit {
-            self.keep_unsaved();
+        // A print job still running goes first; quitting goes on after it.
+        if self.quit_waits_for_print() {
+            return;
         }
+        // Quit again while the quit waits for writes (#604).
+        if self.quit_wait.is_some() {
+            self.quit_again(ctx);
+            return;
+        }
+        // Keep unsaved tabs on every step of the flow (a tab already on
+        // disk at its revision is not written again). The writes are sent
+        // and the window keeps drawing while they finish (#604). The
+        // session is recorded once per attempt, before the flow starts
+        // closing tabs; an attempt that ends without quitting is reset in
+        // `ui`.
+        if self.settings.hot_exit {
+            let deadline = std::time::Instant::now() + HOT_EXIT_WAIT;
+            let pending = self
+                .ws
+                .hot_exit_start(text3_io::recovery::MAX_TEXT, deadline);
+            if pending.is_waiting() {
+                self.wait_to_quit(Some(pending), None);
+                return;
+            }
+            self.kept_unsaved(pending.result());
+        }
+        self.quit_after_hot_exit(ctx);
+    }
+
+    /// A quit attempt that neither closed the window nor left a dialog
+    /// open or a wait running is over: the next one starts afresh, and
+    /// waits for local history again.
+    fn end_unfinished_quit(&mut self) {
+        if self.quit_recorded
+            && !self.allow_close
+            && self.dialog.is_none()
+            && self.quit_wait.is_none()
+        {
+            self.quit_recorded = false;
+            self.hot_exited.clear();
+            self.quit_history_done = false;
+        }
+    }
+
+    /// The quit once hot exit has its result: ask about a tab it could not
+    /// keep, wait for local history still being written, or close.
+    fn quit_after_hot_exit(&mut self, ctx: &egui::Context) {
         if !std::mem::replace(&mut self.quit_recorded, true) {
             self.save_session();
         }
         let ask = self.ws.first_unkept(&self.hot_exited);
         match ask {
             Some(i) => {
+                self.stop_waiting_to_quit();
                 self.ws.activate(i);
                 self.dialog = Some(Dialog::Unsaved(Then::Quit));
             }
             None => {
-                self.ws.flush();
-                self.allow_close = true;
-                ctx.send_viewport_cmd(ViewportCommand::Close);
+                // Pending checkpoints are flushed by `on_exit` (after the
+                // window is hidden).
+                if !self.quit_history_done && self.history_running() {
+                    let start = self
+                        .quit_wait
+                        .as_ref()
+                        .map_or_else(std::time::Instant::now, |w| w.since);
+                    let deadline =
+                        history_exit_deadline(start, std::time::Instant::now(), HISTORY_EXIT_WAIT);
+                    self.wait_to_quit(None, Some(deadline));
+                    return;
+                }
+                self.finish_quit(ctx);
             }
         }
     }
 
-    /// Hot exit: write every unsaved tab to the recovery folder now. Tabs
-    /// that could not be written are left to the quit prompts, and the
-    /// status bar says why.
-    fn keep_unsaved(&mut self) {
-        let result = self
-            .ws
-            .hot_exit(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT);
+    /// Hot exit's result: the tabs kept for the next start. Tabs that
+    /// could not be written are left to the quit prompts, and the status
+    /// bar says why.
+    fn kept_unsaved(&mut self, result: text3_app::workspace::HotExit) {
         self.hot_exited = result.kept;
         let name_of = |id: TabId| {
             self.ws
@@ -1617,12 +1836,73 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        let history_deadline = std::time::Instant::now() + HISTORY_EXIT_WAIT;
+        // Nothing frozen stays on screen while this waits (#604).
+        text3_platform::hide_window(self.native_window.unwrap_or(0));
+        let history_wait = if self.quit_history_done {
+            std::time::Duration::ZERO
+        } else {
+            HISTORY_EXIT_WAIT
+        };
+        self.exit_by(history_wait, None);
+        // Other instances may restore what is left once this one is gone.
+        drop(self.owner.take());
+    }
+
+    /// The Windows session is ending (#603). `close_app` is the Restart
+    /// Manager's request (`ENDSESSION_CLOSEAPP`, an installer replacing
+    /// Text³), after which the process goes on running; otherwise the
+    /// session is logging off, restarting or shutting down and Windows
+    /// ends the process once this returns, without `on_exit`. `block` is
+    /// given the reason Windows shows while this waits.
+    pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        let plan = session_end(close_app, self.settings.hot_exit);
+        if plan != SessionEnd::Close {
+            block(&self.tr("end-session-saving"));
+            let until = std::time::Instant::now() + END_SESSION_WAIT;
+            self.exit_by(END_SESSION_WAIT, Some(until));
+        }
+        match plan {
+            SessionEnd::Exit => drop(self.owner.take()),
+            // Kept; the owner file goes when the process does (`on_exit`),
+            // so no other instance takes this one's texts meanwhile. A tab
+            // hot exit could not keep (a write error, too large, no
+            // recovery folder, out of time) is asked about as on any quit.
+            SessionEnd::KeepThenClose => {
+                if self.ws.first_unkept(&self.hot_exited).is_none() {
+                    self.allow_close = true;
+                }
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+            // The usual quit, which asks about unsaved tabs.
+            SessionEnd::Close => {
+                self.ctx.send_viewport_cmd(ViewportCommand::Close);
+                self.ctx.request_repaint();
+            }
+        }
+    }
+
+    /// [`Self::exiting`] without letting go of the recovery folder: every
+    /// unsaved tab written, the session, pending checkpoints and local
+    /// history (waited for as [`history_exit_deadline`] says for
+    /// `history_wait`). With `until`, no wait goes past it, not even the
+    /// least time local history gets. Whether every history record reached
+    /// disk.
+    fn exit_by(
+        &mut self,
+        history_wait: std::time::Duration,
+        until: Option<std::time::Instant>,
+    ) -> bool {
+        let start = std::time::Instant::now();
+        let mut hot_exit_deadline = start + HOT_EXIT_WAIT;
+        if let Some(until) = until {
+            hot_exit_deadline = hot_exit_deadline.min(until);
+        }
         // Also after a finished quit flow, as a backstop: tabs already on
         // disk at their revision are not written again.
         let result = self
             .ws
-            .hot_exit(text3_io::recovery::MAX_TEXT, HOT_EXIT_WAIT);
+            .hot_exit_by(text3_io::recovery::MAX_TEXT, hot_exit_deadline);
         for (id, e) in &result.failed {
             eprintln!("text3: unsaved tab {id} could not be kept: {e:?}");
         }
@@ -1634,12 +1914,17 @@ impl Shell {
             };
             self.save_session();
         }
-        self.ws.flush();
-        if !self.wait_for_history(history_deadline) {
+        self.ws.flush_by(until);
+        let mut history_deadline =
+            history_exit_deadline(start, std::time::Instant::now(), history_wait);
+        if let Some(until) = until {
+            history_deadline = history_deadline.min(until);
+        }
+        let history_done = self.wait_for_history(history_deadline);
+        if !history_done {
             eprintln!("text3: local history was still being written at exit");
         }
-        // Other instances may restore what is left once this one is gone.
-        drop(self.owner.take());
+        history_done
     }
 
     /// Hold the recovery folder's owner lock until the app exits.
@@ -1701,9 +1986,13 @@ impl Shell {
                     self.pane_views.retain(|(_, t), _| *t != id);
                     self.spans.remove(&id);
                     self.requested.remove(&id);
-                    self.syntax.forget(id);
+                    if let Some(w) = &self.syntax {
+                        w.forget(id);
+                    }
                     self.words.forget(id);
-                    self.counts.forget(id);
+                    if let Some(c) = &mut self.counts {
+                        c.forget(id);
+                    }
                     self.spell_forget(id);
                     if let Some(model) = self.md_cache.remove(&id)
                         && let Some(parser) = &self.md_parser
@@ -1950,6 +2239,18 @@ impl Shell {
                 )
             {
                 self.debug_title_bar(ctx, frame, path);
+            }
+            if self.title_bar_dark.is_none()
+                && !text3_platform::use_program_icons(hwnd)
+                && text3_platform::program_icon_embedded()
+            {
+                // Once, before the window is shown; the title bar's
+                // window procedure keeps them for its DPI (#529). eframe
+                // was given no icon because the executable has one: if it
+                // could not be loaded, the window gets the PNG instead of
+                // none.
+                eprintln!("text3: window icon not loaded; using the built-in one");
+                ctx.send_viewport_cmd(egui::ViewportCommand::Icon(Some(crate::png_icon())));
             }
             text3_platform::keep_title_bar_theme(hwnd, want.0, want.1);
             self.title_bar_dark = Some(want);
@@ -2745,6 +3046,7 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
+                                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                                             .map(|a| {
                                                 let label = l(a.label_id())
                                                     .trim_end_matches('…')
@@ -3047,7 +3349,7 @@ impl Shell {
             text3_io::guess_head(&bytes[..64 * 1024])
         };
         if let Some(enc) = suggested.filter(|e| text3_io::is_confident(*e))
-            && self.ws.open_as(path, enc).is_ok()
+            && self.reopen_as(path, enc).is_ok()
         {
             let msg = self.t("encoding-detected", &[("encoding", enc.name().into())]);
             self.status = Some((msg, false));
@@ -3266,7 +3568,7 @@ impl Shell {
                 ..
             } => {
                 let enc = choices.get(selected).copied().unwrap_or(TextEncoding::Utf8);
-                match self.ws.open_as(&path, enc) {
+                match self.reopen_as(&path, enc) {
                     Ok(_) => self.focus_active(),
                     Err(LoadError::Decode { source, .. }) => {
                         let msg = self.t(
@@ -3452,24 +3754,23 @@ impl Shell {
         // Taken now: if history is cleared before the copy runs, it is
         // dropped instead of landing after the clear.
         let generation = store.generation();
+        self.history_name = Some(self.display_name());
         let previous = self.history_job.take();
-        self.history_job = std::thread::Builder::new()
-            .name("text3-history".into())
-            .spawn(move || {
-                if let Some(previous) = previous {
-                    let _ = previous.join();
-                }
-                if let Err(e) = store.record_save(
-                    generation,
-                    &path,
-                    saved.before.as_deref(),
-                    saved.after.as_deref(),
-                    text3_io::history::Retention::default(),
-                ) {
-                    eprintln!("text3: local history not recorded: {e}");
-                }
-            })
-            .ok();
+        // Without a thread it is written here, after the earlier ones.
+        self.history_job = history_thread("text3-history", move || {
+            if let Some(previous) = previous {
+                let _ = previous.join();
+            }
+            if let Err(e) = store.record_save(
+                generation,
+                &path,
+                saved.before.as_deref(),
+                saved.after.as_deref(),
+                text3_io::history::Retention::default(),
+            ) {
+                eprintln!("text3: local history not recorded: {e}");
+            }
+        });
     }
 
     /// Wait until `deadline` for the local-history threads (queued
@@ -4454,6 +4755,10 @@ impl Shell {
     /// Replace the folder search matches in the files of its results: in
     /// the tab for open files (undoable, not saved), on disk otherwise.
     fn replace_in_files(&mut self, ctx: &egui::Context) {
+        // It writes files: not while a quit waits (#604).
+        if self.quit_wait.is_some() {
+            return;
+        }
         // The matcher of the shown results, not the query as edited since.
         let Some(matcher) = self.folder.hits_matcher() else {
             return;
@@ -4528,7 +4833,7 @@ impl Shell {
             return;
         };
         let enc = self.editor().encoding();
-        match self.ws.open_as(&path, enc) {
+        match self.reopen_as(&path, enc) {
             Ok(_) => {
                 let msg = self.t("revert-done", &[("name", self.display_name().into())]);
                 self.status = Some((msg, false));
@@ -6768,8 +7073,15 @@ impl Shell {
 
     /// Ask for highlighting of the tab in every shown pane (the active tab
     /// without a split) if its text changed, and collect finished results.
+    /// The worker wakes the window with each result, so no frames are
+    /// asked for while a tab waits (#512).
     fn update_syntax(&mut self, ctx: &egui::Context) {
-        for h in self.syntax.poll() {
+        let done = self
+            .syntax
+            .as_mut()
+            .map(SyntaxWorker::poll)
+            .unwrap_or_default();
+        for h in done {
             self.take_highlight(h);
         }
         // The active tab and, while the split is shown, the other panes'
@@ -6791,34 +7103,55 @@ impl Shell {
                 count += 1;
             }
         }
-        let mut waiting = false;
         for &id in &shown[..count] {
-            waiting |= self.request_syntax(id);
+            self.request_syntax(ctx, id);
         }
-        // Results arrive from another thread; check back shortly while a
-        // shown tab is waiting for fresh spans.
-        if waiting {
-            ctx.request_repaint_after(std::time::Duration::from_millis(16));
+        // Their analyses stay with the worker whatever their size (#570);
+        // after the requests, which start the worker if needed.
+        if let Some(worker) = &mut self.syntax {
+            worker.set_shown(&shown[..count]);
         }
     }
 
     /// Ask for highlighting of tab `id` if its text changed since the last
-    /// request. Whether it is waiting for spans of its current text: never
-    /// without a language or above [`MAX_BYTES`], which stay plain.
-    fn request_syntax(&mut self, id: TabId) -> bool {
+    /// request, starting the worker (woken frames come from `ctx`) if
+    /// needed. Whether it is waiting for spans of its current text: never
+    /// without a language, above [`MAX_BYTES`] or once the worker has
+    /// stopped, which stay plain.
+    fn request_syntax(&mut self, ctx: &egui::Context, id: TabId) -> bool {
         let Some(i) = self.ws.position(id) else {
             return false;
         };
         let tab = &self.ws.tabs()[i];
         let rev = tab.editor.document().revision();
         let too_big = tab.editor.document().rope().len_bytes() > MAX_BYTES;
-        let lang = if too_big {
+        let stopped = self.syntax.as_ref().is_some_and(SyntaxWorker::stopped);
+        let lang = if too_big || stopped {
             None
         } else {
             self.language(id, &tab.editor)
         };
-        let Some(lang) = lang else {
-            // Without a syntax tree, folding goes by indentation.
+        let asked = self.requested.get(&id).copied();
+        let latest = match (lang, asked) {
+            (None, _) => None,
+            (Some(_), Some(a)) if a.revision == rev => Some(a.seq),
+            (Some(lang), _) => {
+                let rope = self.ws.tabs()[i].editor.document().rope().clone();
+                let worker = self.syntax.get_or_insert_with(|| {
+                    let ctx = ctx.clone();
+                    SyntaxWorker::start(move || ctx.request_repaint())
+                });
+                // `None`: the worker has stopped (above `MAX_BYTES`
+                // is not asked for).
+                let seq = worker.submit(id, rev, lang, rope);
+                if let Some(seq) = seq {
+                    self.requested.insert(id, SyntaxAsk { revision: rev, seq });
+                }
+                seq
+            }
+        };
+        let Some(latest) = latest else {
+            // Plain: without a syntax tree, folding goes by indentation.
             if let Some(t) = self.ws.tab_mut(i) {
                 t.editor.clear_syntax_folds();
             }
@@ -6828,22 +7161,8 @@ impl Shell {
             self.requested.remove(&id);
             return false;
         };
-        let asked = self.requested.get(&id).copied();
-        let latest = match asked {
-            Some(a) if a.revision == rev => a.seq,
-            _ => {
-                let rope = self.ws.tabs()[i].editor.document().rope().clone();
-                // Only text above `MAX_BYTES` is refused, and that stays
-                // plain above.
-                let Some(seq) = self.syntax.submit(id, rev, lang, rope) else {
-                    return false;
-                };
-                self.requested.insert(id, SyntaxAsk { revision: rev, seq });
-                seq
-            }
-        };
-        // Waiting until the latest request's result is in: until then,
-        // the frames keep coming (and the spans shown are older ones).
+        // Waiting until the latest request's result is in (the spans
+        // shown meanwhile are older ones); the worker wakes the window.
         !self.spans.get(&id).is_some_and(|(s, _)| *s == latest)
     }
 
@@ -6867,10 +7186,23 @@ impl Shell {
     /// same: its language, or the language's rules, changed. The old spans
     /// and syntax folds stay until the new ones arrive (no plain frame, no
     /// folds jumping open); results already queued for the old language
-    /// are dropped, and the frames keep coming until the new result is
-    /// in.
+    /// are dropped, and the worker wakes the window when the new result
+    /// is in.
     pub(super) fn highlight_again(&mut self, id: TabId) {
         self.requested.remove(&id);
+    }
+
+    /// Whether tab `id` shows the finished highlighting of its current
+    /// text: the result of the latest request, made at this revision, is
+    /// in. The workload driver waits for it (#600); nothing else reads it.
+    pub(super) fn highlighted(&self, id: TabId) -> bool {
+        let Some(tab) = self.ws.position(id).map(|i| &self.ws.tabs()[i]) else {
+            return false;
+        };
+        let rev = tab.editor.document().revision();
+        self.requested.get(&id).is_some_and(|a| {
+            a.revision == rev && self.spans.get(&id).is_some_and(|(s, _)| *s == a.seq)
+        })
     }
 
     /// What the menus show for `action` this frame (#188).
@@ -6929,6 +7261,9 @@ impl Shell {
     }
 
     fn enabled(&self, action: MenuAction) -> bool {
+        if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
+            return false;
+        }
         let doc = self.editor().document();
         if self.ws.active().viewer && !self.viewer_allows(action) {
             return false;
@@ -6996,6 +7331,7 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
+                MenuAction::Print => menu::PRINTS && !self.printing(),
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -7019,6 +7355,9 @@ impl Shell {
             view.end_column_mode();
         }
         if self.dialog.is_some() {
+            return;
+        }
+        if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
             return;
         }
         if self.ws.active().viewer {
@@ -7060,7 +7399,9 @@ impl Shell {
             }
         }
         let editor_cmd = |cmd| Some(cmd);
-        let (tab_indent, tab_width) = self.tab_indent(self.ws.active().id);
+        let (tab_indent, _) = self.tab_indent(self.ws.active().id);
+        // Outdent removes one level as Tab inserts it.
+        let (_, indent_width) = self.indent_of(self.ws.active().id);
         let cmd = match action {
             MenuAction::New => {
                 self.ws.new_tab();
@@ -7331,6 +7672,10 @@ impl Shell {
                     ))
                 });
                 let changed = matches!(result, Ok(true));
+                if changed {
+                    // Guess the indentation again from the converted text.
+                    self.tab_indent.remove(&self.ws.active().id);
+                }
                 let msg = self.t(
                     if changed {
                         "tools-done"
@@ -7379,6 +7724,13 @@ impl Shell {
             MenuAction::Reveal => {
                 let id = self.ws.active().id;
                 self.reveal(id);
+                return;
+            }
+            MenuAction::Print => {
+                self.start_print(ctx);
+                if self.print_keyed {
+                    self.goto_moved_notice();
+                }
                 return;
             }
             MenuAction::OpenRecent => {
@@ -7717,7 +8069,7 @@ impl Shell {
             MenuAction::SelectAll => editor_cmd(Command::SelectAll),
             MenuAction::DuplicateLine => editor_cmd(Command::DuplicateLine),
             MenuAction::IndentLines => editor_cmd(Command::IndentLines(tab_indent)),
-            MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(tab_width)),
+            MenuAction::OutdentLines => editor_cmd(Command::OutdentLines(indent_width)),
             MenuAction::MdBold
             | MenuAction::MdItalic
             | MenuAction::MdCode
@@ -8492,6 +8844,8 @@ impl Shell {
         let id = self.ws.active().id;
         let mut choice: Option<language_pick::LangChoice> = None;
         let mut action: Option<MenuAction> = None;
+        // Worked out here too, so the first frame shows the file's own.
+        self.tab_indent(id);
         let (indent_tabs, indent_width) = self.indent_of(id);
         let data_label = match self.lang_override.get(&id) {
             None => match Self::data_kind(self.editor()) {
@@ -8509,12 +8863,17 @@ impl Shell {
         let mut revealed = false;
         let mut lang_menu_open = false;
         let can_reopen = self.enabled(MenuAction::ReopenWithEncoding);
-        // Character and word count; not for the log viewer.
+        // Character and word count; not for the log viewer. A finished
+        // count wakes the window (#512).
         let count_view = (self.settings.show_counts && !self.ws.active().viewer).then(|| {
             let tab = self.ws.active();
             let ed = &tab.editor;
             let doc = ed.document();
-            self.counts.view(
+            let counts = self.counts.get_or_insert_with(|| {
+                let ctx = ui.ctx().clone();
+                text3_app::counts::Counter::start(move || ctx.request_repaint())
+            });
+            counts.view(
                 tab.id,
                 doc.rope(),
                 doc.revision(),
@@ -8523,10 +8882,6 @@ impl Shell {
                 self.counts_open,
             )
         });
-        if count_view.as_ref().is_some_and(|v| v.pending) {
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(16));
-        }
         let mut counts_open = false;
         let editor = self.editor();
         // Keyboard stops, created right to left (absent ones `None`).
@@ -9027,6 +9382,7 @@ impl Shell {
                 // texts hot exit wrote stay as ordinary checkpoints).
                 self.quit_recorded = false;
                 self.hot_exited.clear();
+                self.quit_history_done = false;
             }
             self.focus_active();
             match after {
@@ -9065,14 +9421,37 @@ impl eframe::App for Shell {
         self.exiting();
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// Before every `ui`, and alone while the window is minimized or
+    /// hidden: a waiting quit goes on either way (#604).
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.poll_quit_wait(ctx);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.ctx = ctx.clone();
+        if self.native_window.is_none() {
+            self.native_window = Some(native_window(frame));
+        }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
             std::process::exit(0);
         }
         self.pace_frame(&ctx);
+        // The Metal drawable that waits for the next frame is freed a
+        // second after the last frame while another app is active or the
+        // window is hidden (#326). Only this window's: its content view
+        // (an address, only compared) picks it out.
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            let view = match frame.window_handle().map(|h| h.as_raw()) {
+                Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+                _ => 0,
+            };
+            let ctx = ctx.clone();
+            (view, Box::new(move || ctx.request_repaint()))
+        });
         // TEXT3_BENCH: the next step of the measured workload.
         if self.bench.is_some() {
             self.bench_frame_start(&ctx);
@@ -9090,18 +9469,24 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
+        #[cfg(windows)]
+        if self.print.window.is_none() {
+            self.print.window = print::native_window(frame);
+        }
+        if self.printing() {
+            self.poll_print(&ctx);
+        }
         self.focus_frame_start(&ctx);
         // Files dropped onto the window open in tabs.
         // Files opened from the system (Finder on macOS) are handled the same way.
-        let mut dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
+        let dropped: Vec<std::path::PathBuf> = ctx.input(|i| {
             i.raw
                 .dropped_files
                 .iter()
                 .map(|f| f.path().to_path_buf())
                 .collect()
         });
-        dropped.extend(text3_platform::take_opened_files());
-        for p in dropped {
+        for p in self.files_to_open(dropped) {
             if p.is_file() {
                 self.open(&p);
             }
@@ -9110,10 +9495,7 @@ impl eframe::App for Shell {
         // A quit attempt that neither closed the window nor left a dialog
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
-        if self.quit_recorded && !self.allow_close && self.dialog.is_none() {
-            self.quit_recorded = false;
-            self.hot_exited.clear();
-        }
+        self.end_unfinished_quit();
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if self.dialog.is_none() {
@@ -9130,9 +9512,16 @@ impl eframe::App for Shell {
                 actions.push(MenuAction::ZoomIn);
             }
         }
+        // Which of them came from a keyboard shortcut.
+        let mut keyed = Vec::new();
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
-            actions.extend(m.poll());
+            for (a, key) in m.poll() {
+                actions.push(a);
+                if key {
+                    keyed.push(a);
+                }
+            }
         }
         // Without a native menu, file, tab and quit shortcuts are handled
         // here; editing shortcuts arrive as key events in the view.
@@ -9190,6 +9579,7 @@ impl eframe::App for Shell {
                     })
                 {
                     actions.push(a);
+                    keyed.push(a);
                 }
             }
         }
@@ -9207,9 +9597,11 @@ impl eframe::App for Shell {
                 }
             });
         }
+        self.print_keyed = keyed.contains(&MenuAction::Print);
         for a in actions {
             self.dispatch(a, &ctx);
         }
+        self.print_keyed = false;
         #[cfg(target_os = "macos")]
         if let Some(m) = &self.native_menu {
             m.update(&|a| self.item_state(a), &|id: &str| self.t(id, &[]));
@@ -9410,6 +9802,7 @@ impl eframe::App for Shell {
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
                 .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
+                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -9434,7 +9827,10 @@ impl eframe::App for Shell {
         // From the first frame on: the title bar has the drawn theme before
         // the window is shown (egui does not set it on Windows, #365).
         #[cfg(windows)]
-        self.keep_title_bar(&ctx, _frame);
+        self.keep_title_bar(&ctx, frame);
+        // The frame (its window handle) is only needed on Windows and macOS.
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let _ = frame;
         // Last of all drawing: the keyboard focus ring (#438).
         theme::paint_focus_ring(&ctx);
         self.focus.end_frame(&ctx);
@@ -9481,6 +9877,24 @@ impl eframe::App for Shell {
         if self.bench.is_some() {
             self.bench_input(raw_input);
         }
+    }
+}
+
+/// The main window's native handle for [`text3_platform::hide_window`]:
+/// the HWND on Windows, the content NSView's address on macOS, else 0.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn native_window(_frame: &eframe::Frame) -> usize {
+    0
+}
+
+/// The main window's native handle (see above).
+#[cfg(any(windows, target_os = "macos"))]
+fn native_window(frame: &eframe::Frame) -> usize {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match frame.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as usize,
+        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
+        _ => 0,
     }
 }
 
@@ -10826,6 +11240,118 @@ mod count_tests {
         h.shell.dispatch(MenuAction::IndentDefault, &ctx);
         assert_eq!(h.shell.indent_of(tab), default);
         assert!(h.shell.item_state(MenuAction::IndentDefault).checked);
+    }
+
+    /// A file's own indentation shows in the status bar and is what Tab
+    /// inserts, over the settings (#563); the file is saved byte for byte.
+    #[test]
+    fn indentation_follows_the_file() {
+        let dir = tempfile::tempdir().unwrap();
+        // A long continuation list and conditionals indented with spaces,
+        // one recipe line: the lines alone would say spaces.
+        let make_list = format!(
+            "SRCS = main.c \\\n{}       last.c\n\nifdef DEBUG\n  CFLAGS += -g\n  LDFLAGS += -g\nelse\n  CFLAGS += -O2\nendif\n\nall:\n\tcc $(SRCS)\n",
+            "       util.c \\\n".repeat(20)
+        );
+        assert!(matches!(
+            text3_core::indent::guess(&ropey::Rope::from_str(&make_list)),
+            Some(text3_core::indent::IndentGuess::Spaces(_))
+        ));
+        let samples: [(&str, &[u8], (bool, usize)); 6] = [
+            ("main.rs", b"fn main() {\r\n    let x = 1;\r\n    if x > 0 {\r\n        go();\r\n    }\r\n}\r\n", (false, 4)),
+            ("app.py", b"def f(x):\n    if x:\n        return 1\n    return 2\n", (false, 4)),
+            ("ci.yml", b"jobs:\n  build:\n    steps:\n      - run: make\n", (false, 2)),
+            ("Makefile", b"all: app\n\napp: main.o\n\t$(CC) -o $@ $^\n", (true, 3)),
+            // Makefiles: always tabs.
+            ("rules.mk", make_list.as_bytes(), (true, 3)),
+            ("main.go", b"package main\n\nfunc main() {\n\tfor {\n\t\tbreak\n\t}\n}\n", (true, 3)),
+        ];
+        // Settings say spaces, 3 wide: what differs comes from the file.
+        let mut h = Harness::new(Settings {
+            insert_spaces: true,
+            tab_width: 3,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        for (name, bytes, want) in samples {
+            let path = dir.path().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            h.shell.open(&path);
+            let tab = h.shell.ws.active().id;
+            // The status bar's first frame shows the file's indentation.
+            assert_eq!(indent_label(&mut h), expected_label(&h, want), "{name}");
+            assert_eq!(h.shell.indent_of(tab), want, "{name}");
+            // Tab characters keep the settings' width.
+            assert_eq!(h.shell.tab_width_of(tab), 3, "{name}");
+            // Indent the first line as Tab does, save: every byte the user
+            // did not change is kept.
+            h.shell.dispatch(MenuAction::IndentLines, &ctx);
+            let level = if want.0 {
+                "\t".to_owned()
+            } else {
+                " ".repeat(want.1)
+            };
+            h.shell.dispatch(MenuAction::Save, &ctx);
+            assert_eq!(
+                std::fs::read(&path).unwrap(),
+                [level.as_bytes(), bytes].concat(),
+                "{name}"
+            );
+        }
+        // No indentation in the file: the settings.
+        let flat = dir.path().join("notes.txt");
+        std::fs::write(&flat, "one\ntwo\n").unwrap();
+        h.shell.open(&flat);
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 3)));
+        // `.editorconfig` comes before the file's indentation.
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        std::fs::write(
+            sub.join(".editorconfig"),
+            "root = true\n[*]\nindent_style = tab\n",
+        )
+        .unwrap();
+        let rs = sub.join("lib.rs");
+        std::fs::write(&rs, "fn f() {\n    g();\n}\n").unwrap();
+        h.shell.open(&rs);
+        assert_eq!(indent_label(&mut h), expected_label(&h, (true, 3)));
+        // Converting the indentation guesses again.
+        let py = dir.path().join("conv.py");
+        std::fs::write(&py, "if x:\n    y()\n").unwrap();
+        h.shell.open(&py);
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 4)));
+        h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
+        assert_eq!(indent_label(&mut h), expected_label(&h, (true, 3)));
+        // So does Revert, which reads the file again in place.
+        h.shell.dispatch(MenuAction::Save, &ctx);
+        assert!(!h.shell.editor().document().is_dirty());
+        std::fs::write(&py, "if x:\n  y()\n").unwrap();
+        h.shell.dispatch(MenuAction::Revert, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n  y()\n");
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
+    }
+
+    /// The status bar's indentation label after one frame.
+    fn indent_label(h: &mut Harness) -> String {
+        let update = h.frame(Vec::new()).unwrap();
+        // Right to left: encoding, then indentation.
+        let stops = &h.shell.focus.last.status;
+        let id = stops[stops.len() - 2];
+        update
+            .nodes
+            .into_iter()
+            .find(|(n, _)| *n == id.accesskit_id())
+            .and_then(|(_, node)| node.label().map(str::to_owned))
+            .unwrap_or_default()
+    }
+
+    fn expected_label(h: &Harness, (tabs, width): (bool, usize)) -> String {
+        if tabs {
+            h.shell.t("status-indent-tabs", &[])
+        } else {
+            h.shell
+                .t("status-indent-spaces", &[("count", (width as i64).into())])
+        }
     }
 }
 
@@ -12320,6 +12846,141 @@ mod page_key_tests {
             at(above) < at(here) && at(here) < at(below),
             "out of document order"
         );
+    }
+
+    /// An edit that changes the height of a block above the view, with
+    /// the caret on the same line (so the caret sync does not move the
+    /// preview), leaves what the view shows where it was: the new model's
+    /// blocks are matched to the old ones and the first block in view is
+    /// kept in place while the edited block is measured (#387).
+    #[test]
+    fn edit_above_the_view_keeps_the_view_in_place() {
+        let text = uneven_markdown();
+        for measured in [true, false] {
+            let mut shell = shell_with(&text);
+            // The caret in the first section's paragraph.
+            shell.editor_mut().go_to(2, 0);
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let mut time = 0.0;
+            let id = shell.ws.active().id;
+            until_current(&mut shell, &ctx, &mut time);
+            let wheel = vec![
+                Event::PointerMoved(egui::pos2(400.0, 200.0)),
+                Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Point,
+                    delta: egui::vec2(0.0, -6000.0),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: Modifiers::NONE,
+                    source: egui::MouseWheelSource::Wheel,
+                },
+            ];
+            preview_frame(&mut shell, &ctx, &mut time, wheel);
+            // Frames until the wheel's smooth scroll has ended.
+            let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            let mut last = content_top(&ctx, id);
+            for _ in 0..20 {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+                let now = content_top(&ctx, id);
+                if now == last {
+                    break;
+                }
+                last = now;
+            }
+            while measured && !shell.md_layout[&(id, 0)].measured() {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            }
+            assert_eq!(shell.md_layout[&(id, 0)].measured(), measured);
+            // The last heading drawn, and where.
+            let k = (0..300)
+                .rev()
+                .find(|&k| heading_y(&update, k).is_some())
+                .expect("a heading in view");
+            assert!(k > 5, "not scrolled: heading {k}");
+            let y = heading_y(&update, k).unwrap();
+            let before = shell.md_layout[&(id, 0)].height(1);
+
+            // Words typed into the first paragraph: it wraps to more lines.
+            let at = shell.editor().document().rope().line_to_char(2);
+            shell
+                .editor_mut()
+                .replace_range(at..at, &"more ".repeat(400));
+            update = until_current(&mut shell, &ctx, &mut time);
+            assert_eq!(heading_y(&update, k), Some(y), "moved by the new model");
+            for _ in 0..400 {
+                if shell.md_layout[&(id, 0)].measured() {
+                    break;
+                }
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+                assert_eq!(heading_y(&update, k), Some(y), "moved while measuring");
+            }
+            for _ in 0..5 {
+                update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            }
+            assert_eq!(heading_y(&update, k), Some(y), "moved once measured");
+            let after = shell.md_layout[&(id, 0)].height(1);
+            if measured {
+                assert!(
+                    after.unwrap() > before.unwrap() + 20.0,
+                    "{after:?} after {before:?}"
+                );
+            }
+        }
+    }
+
+    /// Typing at the end of a paragraph that straddles the top of the view
+    /// (its first lines above it) leaves the text below it where it was:
+    /// the paragraph grows upwards (#387). On main the next heading moved
+    /// down by the paragraph's growth.
+    #[test]
+    fn edit_in_a_paragraph_across_the_top_keeps_the_view_in_place() {
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        // Section 2's paragraph (about a hundred words, no code block after
+        // it): the caret sync puts it at the top of the view.
+        let para = heading_line(&text, 2) + 2;
+        shell.editor_mut().go_to(para, 0);
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut time = 0.0;
+        let id = shell.ws.active().id;
+        until_current(&mut shell, &ctx, &mut time);
+        while !shell.md_layout[&(id, 0)].measured() {
+            preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let synced = content_top(&ctx, id);
+        // Down by 60 pt: the paragraph's first lines are above the view.
+        let wheel = vec![
+            Event::PointerMoved(egui::pos2(400.0, 200.0)),
+            Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -60.0),
+                phase: egui::TouchPhase::Move,
+                modifiers: Modifiers::NONE,
+                source: egui::MouseWheelSource::Wheel,
+            },
+        ];
+        preview_frame(&mut shell, &ctx, &mut time, wheel);
+        let mut update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        for _ in 0..20 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+        }
+        let down = synced - content_top(&ctx, id);
+        assert!((59.0..=61.0).contains(&down), "scrolled {down} pt");
+        assert!(heading_y(&update, 2).is_none(), "heading 2 still in view");
+        let y = heading_y(&update, 3).expect("heading 3 in view");
+
+        // Typed at the end of the paragraph, on the caret's line.
+        let end = shell.editor().document().rope().line_to_char(para + 1) - 1;
+        shell
+            .editor_mut()
+            .replace_range(end..end, &" more".repeat(150));
+        update = until_current(&mut shell, &ctx, &mut time);
+        assert_eq!(heading_y(&update, 3), Some(y), "moved by the new model");
+        for _ in 0..10 {
+            update = preview_frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert_eq!(heading_y(&update, 3), Some(y), "moved once measured");
+        }
     }
 
     /// The caret sync (as after an outline jump) and heading links put
@@ -14760,6 +15421,7 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
+                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
@@ -16395,9 +17057,12 @@ mod history_tests {
         shell.editor_mut().execute(Command::Insert("after ".into()));
         assert!(shell.save());
         // The earlier record ends while quitting; exit waits for the
-        // queued one behind it, whenever that is.
+        // queued one behind it, whenever that is. The bound is far off so
+        // a slow disk cannot end the wait first (#596); that it is bounded
+        // is `exit_wait_for_history_is_bounded`.
         std::thread::spawn(move || release.send(()));
-        shell.exiting();
+        let far = std::time::Duration::from_secs(120);
+        assert!(shell.exit_by(far, None), "exit saw the records written");
         assert_eq!(
             contents(&store, &path),
             [b"after before\n".to_vec(), b"before\n".to_vec()]
@@ -16468,6 +17133,74 @@ mod history_tests {
         let start = std::time::Instant::now();
         let done = shell.wait_for_history(start + std::time::Duration::from_millis(50));
         assert!(!done, "still running");
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        // Quitting too: the stuck thread is left behind, the app ends.
+        let start = std::time::Instant::now();
+        assert!(!shell.exit_by(std::time::Duration::from_millis(50), None));
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+    }
+
+    /// History gets the whole exit wait counted from the start of the
+    /// exit, and at least 2 s more after a slow hot exit (#596).
+    #[test]
+    fn exit_deadline_keeps_a_minimum_after_hot_exit() {
+        let start = std::time::Instant::now();
+        let s = std::time::Duration::from_secs;
+        let wait = HISTORY_EXIT_WAIT;
+        assert_eq!(history_exit_deadline(start, start, wait), start + wait);
+        assert_eq!(
+            history_exit_deadline(start, start + s(1), wait),
+            start + wait,
+            "a quick hot exit: the deadline is unchanged"
+        );
+        assert_eq!(
+            history_exit_deadline(start, start + s(30), wait),
+            start + s(32),
+            "hot exit took longer than the whole wait"
+        );
+        let short = std::time::Duration::from_millis(50);
+        assert_eq!(
+            history_exit_deadline(start, start + s(1), short),
+            start + s(1) + short,
+            "a shorter wait is not lengthened"
+        );
+    }
+
+    /// Without a thread the record is written on the calling thread,
+    /// after the earlier record it queues behind (#596).
+    #[test]
+    fn record_without_a_thread_is_written_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("notes.txt");
+        std::fs::write(&path, "before\n").unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        shell.open(&path);
+        let release = block_history(&mut shell);
+        std::thread::spawn(move || release.send(()));
+        NO_HISTORY_THREADS.with(|f| f.set(true));
+        shell.editor_mut().execute(Command::Insert("after ".into()));
+        let saved = shell.save();
+        NO_HISTORY_THREADS.with(|f| f.set(false));
+        assert!(saved);
+        assert!(shell.history_job.is_none(), "earlier record joined");
+        assert_eq!(
+            contents(&store, &path),
+            [b"after before\n".to_vec(), b"before\n".to_vec()]
+        );
+    }
+
+    /// The end of a Windows session waits no longer than its bound for a
+    /// stuck history thread either (#603).
+    #[test]
+    fn end_session_wait_is_bounded() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = HistoryStore::open(dir.path().join("History")).unwrap();
+        let mut shell = shell_with(&store);
+        let _release = block_history(&mut shell);
+        let start = std::time::Instant::now();
+        let until = start + std::time::Duration::from_millis(50);
+        assert!(!shell.exit_by(END_SESSION_WAIT, Some(until)));
         assert!(start.elapsed() < std::time::Duration::from_secs(1));
     }
 
@@ -16576,8 +17309,12 @@ mod split_syntax_tests {
             shell.ws.activate(i);
             let pane = (focus == right) as usize;
             shell.split.as_mut().unwrap().set_focus(pane);
+            // Frames until the left pane's colours are in (the worker
+            // wakes the window for them) and no frame asks for another.
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-            while syntax_frame(&mut shell, &ctx) {
+            while syntax_frame(&mut shell, &ctx)
+                | !shell.spans.get(&left).is_some_and(|(_, s)| !s.is_empty())
+            {
                 assert!(
                     std::time::Instant::now() < deadline,
                     "still asking for frames"
@@ -16589,6 +17326,36 @@ mod split_syntax_tests {
             assert!(!shell.spans.contains_key(&right));
             assert!(!shell.requested.contains_key(&right));
         }
+    }
+
+    /// The workload driver's readiness signal (#600): set once the
+    /// current text's highlighting is in, cleared by an edit until the
+    /// edited text's is; a tab too large to highlight never has it.
+    #[test]
+    fn highlighted_follows_the_latest_result() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut shell, [left, right]) = split_shell(dir.path(), MAX_BYTES + 1);
+        let ctx = egui::Context::default();
+        assert!(!shell.highlighted(left));
+        // The worker wakes the window when a result is in (#512), so
+        // run frames until the tab is highlighted rather than until the
+        // window stops asking for frames.
+        let until_highlighted = |shell: &mut Shell| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            loop {
+                syntax_frame(shell, &ctx);
+                if shell.highlighted(left) {
+                    break;
+                }
+                assert!(std::time::Instant::now() < deadline, "never highlighted");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        until_highlighted(&mut shell);
+        assert!(!shell.highlighted(right));
+        shell.editor_mut().execute(Command::Insert("x".into()));
+        assert!(!shell.highlighted(left));
+        until_highlighted(&mut shell);
     }
 
     /// Panes hidden by distraction-free mode or a log viewer or
@@ -16915,7 +17682,7 @@ mod save_as_language_tests {
                 shell.update_syntax(ui.ctx())
             });
             out.textures_delta.clear();
-            !shell.request_syntax(id)
+            !shell.request_syntax(ctx, id)
         });
         shell
             .spans

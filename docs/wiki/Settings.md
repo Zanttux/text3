@@ -47,9 +47,12 @@ The paths are **Settings › Editor › Tab width**,
 and **Settings › Editor › Spelling language**.
 
 Tab width and spaces are the defaults for new and unconfigured files. A
-single file can use other indentation from **Tools › Indentation** or
-the status bar. If a folder has an `.editorconfig` file, its
-`indent_style`, `indent_size` and `tab_width` apply to the files in it.
+file that is already indented keeps its own indentation: Text³ looks at
+its first 1,000 lines and uses tabs or spaces (and the number of spaces)
+like most of its indented lines do. If a folder has an `.editorconfig`
+file, its `indent_style`, `indent_size` and `tab_width` apply to the
+files in it before that. A single file can use other indentation from
+**Tools › Indentation** or the status bar, which comes first.
 
 ## Appearance
 
