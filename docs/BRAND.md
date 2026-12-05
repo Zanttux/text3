@@ -42,9 +42,11 @@ it.
 Icons: the app icon (Windows, Linux, web) puts the mascot on a white
 rounded plate with a #D4D4D4 rim that fills the tile, so it stays bold on
 dark desktops and taskbars (#321). Sizes are hinted rather than scaled:
-16, 20 and 24 px show the face only, 30 to 40 px the head with ear tufts,
-48 px and larger the bust (head, paw and document top) cut by the plate's
-lower edge. The Windows .ico carries every size Windows 11 asks for at
+16 to 24 px show the face without the small ink marks (three of them on
+the forehead), 30 to 40 px the head and 48 px the bust; 30 to 48 px draw
+the ink lines half a pixel heavier; 64 px and larger show the bust as
+drawn (the bust is the head, paw and document top, cut by the plate's
+lower edge). The Windows .ico carries every size Windows 11 asks for at
 100 to 200 % scale, and the Store package's logo every size up to 300 %,
 so none is scaled down from a larger image. The macOS icon puts the whole mascot on a white rounded plate on
 Apple's icon grid (824/1024).
