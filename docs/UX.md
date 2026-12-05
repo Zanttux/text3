@@ -10,8 +10,25 @@ against these before it is built.
    `muted` for secondary); monospace only for code, data and shortcuts. No
    colour, spacing or margin literals in feature code.
 2. **Reuse components.** ToolBar, QuickPick, Modal with `dialog_buttons`,
-   `setting_row`, status-bar menu items. A new pattern needs a reason and
-   an update to this file. ToolBar (`barwidgets::toolbar`, #193): field
+   `setting_row`, status-bar segments. A new pattern needs a reason and
+   an update to this file. Status bar (#549, `barwidgets::status_segment`):
+   flat text segments, 8 px padding, no frames or dividers, `muted` text;
+   a clickable one turns `text` on a hover fill, the press and open-menu
+   fill is `border`, and in high contrast both are a 1 px `text` outline
+   (`barwidgets::hover_shape`, also the + and × buttons). Left: macro
+   recording, Ln/Col, selections, counts, the message, the update notice
+   (accent text); right: indentation, encoding, line endings, language.
+   Tab order is left to right; segments keep their ids as others come
+   and go. In a narrow window the message elides, then hides; then the
+   counts, the selections and the indentation hide; then the update
+   notice elides and hides; then "● Recording macro" collapses to its
+   "●" (named in full, full text in its tooltip); last the language and
+   encoding elide.
+   Ln/Col, encoding, line endings and language never hide, and a
+   segment cut off by the window edge is not a Tab stop. An elided
+   message or notice keeps its whole text as its accessible name (and
+   in its tooltip), with no separate description: the transient message
+   is complete only for screen readers and on hover. ToolBar (`barwidgets::toolbar`, #193): field
    (`field_width`), glyph toggles, status (elided), spacer, actions, ×
    (`close_button`, 24 px, named "Close …"); 30 px rows, a border line
    under the last. Transient bars (Find) close on Esc; panels (folder
@@ -84,8 +101,10 @@ against these before it is built.
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.
 9. **Density and targets.** Click targets in the chrome are at least
-   24×24 px at 100 %; tab bar, tool bars and status bar share one row
-   height; side panels hidden by default; the editor keeps the most space.
+   24×24 px at 100 %; tab bar and tool bars share one 30 px row height;
+   side panels hidden by default; the editor keeps the most space. One
+   exception, decided by the owner (#549): the status bar is one 24 px
+   row, as in Sublime Text, so its targets are exactly the 24 px minimum.
 10. **Platform and verification.** macOS: native menu bar, Settings… on
     Cmd+,. Windows and Linux: in-window menus. Follow the system's
     light, dark and high-contrast settings. Jumps (Find, Go to line,
