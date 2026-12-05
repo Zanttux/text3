@@ -889,6 +889,7 @@ impl Shell {
         let i = self.ws.open_as(path, encoding)?;
         let id = self.ws.tabs()[i].id;
         self.tab_indent.remove(&id);
+        self.indent_converts.remove(&id);
         Ok(i)
     }
 

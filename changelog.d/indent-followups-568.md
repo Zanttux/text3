@@ -1,6 +1,7 @@
 ### Fixed
 - Automake `Makefile.am` and configure `Makefile.in` files are indented with tabs, like other Makefiles.
 - Convert Indentation to Spaces keeps a tab where it is drawn instead of shrinking it to the indentation width.
+- Convert Indentation to Tabs now also regroups lines that already start with tabs when the indentation width and the width tabs are drawn at differ: with 2-space indentation and tabs drawn 8 wide, a line starting with one tab gets 4 tabs, one per indentation level.
 - View › Fold measures tabs at the width they are drawn, like the fold markers beside the lines.
 - Undo or Redo of Convert Indentation updates the indentation shown in the status bar and used by the Tab key.
 
