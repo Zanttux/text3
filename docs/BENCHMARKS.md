@@ -1193,27 +1193,46 @@ unchanged within the noise.
 Files whose lines mostly wrap (long paragraphs at a narrow width) are
 not faster: their time is `wrap_line` itself.
 
-## Settling only what can differ, later in large files (2026-12-04, #577)
+## Settling only what can differ, later in large files (2026-12-05, #577)
 The syntax worker analysed every incremental result again from scratch
 300 ms after the last edit, to replace results that Tree-sitter's
 incremental parse got differently. Now a result counts as settled unless
-a layer has a syntax error or a Markdown inline layer kept its tree:
-small inline layers are parsed from scratch (#576), so Tree-sitter's
-emphasis quirk (#594) cannot arise there, and JavaScript's comment quirk
-changes neither colours nor folds; the release stress test asserts that
-every result with an error or the emphasis quirk is flagged. The check
-walks every layer: 0.12 ms at 2 MiB of Markdown (`bench_may_differ`).
-Results that still need settling wait 2 s a MiB (300 ms to 10 s). Freed
-analyses (1 MiB of text or more) are given back to the system when idle:
-`malloc_trim` on Linux (glibc); macOS's footprint already drops on free.
+a layer has a syntax error, an untrusted grammar, or is a Markdown inline
+layer updated from an older tree since its last fresh parse (#594's
+emphasis quirk; small inline layers are parsed from scratch, #576). The
+check walks every layer: 0.12 ms at 2 MiB of Markdown
+(`bench_may_differ`).
 
-Headless, release, Apple M5, base = #586 (891294b), runs alternating.
-CPU used during a typing pause after five keystrokes
-(`bench_settle_cpu`, two runs each, load 10–17):
+Which grammars are trusted comes from the release stress test, which now
+covers all 29 Tree-sitter grammars and asserts that every result counted
+as settled has the colours and folds of a fresh analysis (20 seeds × 300
+random edits each). Results with other colours or folds:
+
+| Grammar | Checked | Other colours or folds |
+|---|---|---|
+| PowerShell | 2780 | 24 (same trees) |
+| R | 2262 | 4 (same trees, or the highlight region unlike a full one) |
+| Diff | 4441 | 6 |
+| Tsx | 1307 | 2 (and 2 trees unlike a fresh parse, not a known quirk) |
+| JavaScript | 1696 | 38 (its comment quirk can move the end of a fold) |
+| Markdown | 4154 | 0 (6 emphasis quirks, all flagged) |
+| the other 23 | 900–4290 each | 0 |
+
+Those five grammars are untrusted: their results are always settled, as
+before. Results that still need settling wait 2 s a MiB (300 ms to 10 s).
+After real frees of 1 MiB or more of text's analyses (a tab closed, an
+analysis evicted, trees dropped for settling, a failed analysis; not an
+incremental replacement, which shares most trees) the worker gives
+memory back when idle, at most once per 30 s: `malloc_trim` on Linux
+(glibc); macOS's footprint already drops on free.
+
+Headless, release, base = #586 (bd15b0c), runs alternating. CPU used
+during a typing pause after five keystrokes (`bench_settle_cpu`, Apple
+M5, two runs each):
 
 | Document | 1 s pause | 3 s pause | 6 s pause |
 |---|---|---|---|
-| Markdown 2 MiB | 790–800 → 0 ms | 1010–1100 → 0 ms | 1010–1050 → 0 ms |
+| Markdown 2 MiB | 790–800 → 0–10 ms | 1010–1100 → 0 ms | 1010–1050 → 0 ms |
 | Markdown 256 KiB | 170 → 0 ms | 150–170 → 0 ms | 140–170 → 0 ms |
 | Rust 1 MiB | 130–170 → 0 ms | 120 → 0 ms | 120–150 → 0 ms |
 
@@ -1222,13 +1241,23 @@ the noise of the machine; the two quietest rounds, base → branch:
 Markdown 2 MiB 72.2 / 73.2 → 73.6 / 71.2 ms, 512 KiB 15.2 / 16.1 → 16.1 /
 16.7 ms, Rust 1 MiB 12.5 / 13.4 → 13.1 / 12.5 ms, JSON 3.05 → 3.05 ms.
 The keystroke after a 1.2 s pause in 2 MiB of Markdown: 332–2496 →
-62–138 ms (6 runs), no settle in its way. Heap after typing 20
-characters into 2 MiB of Markdown (`outline_memory`): 211.0 → 218.6 MiB
-(the incremental analysis kept instead of a fresh one); RSS on macOS
-510–512 → 510–525 MiB, the same 12 s later (freed pages stay in RSS
-there, not in the footprint). Linux RSS not measured here (the Ubuntu
-VM was stopped); the platform test asserts that `malloc_trim` gives back
-over 100 MB of 200 MB freed in 96-byte blocks.
+62–138 ms (6 runs), no settle in its way.
+
+Ubuntu 24.04 VM (aarch64, UTM), RSS, two runs each (identical):
+
+| Case | Base | Branch |
+|---|---|---|
+| One 2 MiB Markdown tab | 381.4 MiB | 381.4 MiB |
+| Three 2 MiB Markdown tabs (two evicted), at once | 621.7 MiB | 619.5 MiB |
+| The same, 35 s later | 621 MiB | 453 MiB |
+| After typing 20 characters into 2 MiB of Markdown | 507.4 MiB | 494.3 MiB |
+| The same, 12 s later | 507.4 MiB | 494.3 MiB |
+
+The three-tab case gives memory back once the second eviction's trim is
+due (30 s after the first); typing frees no whole analyses, so nothing is
+trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
+unchanged by design (freed pages stay in RSS there, not in the
+footprint).
 
 ## Earlier informal observations
 Single runs, not baselines:
