@@ -3,12 +3,12 @@
 //! again when the language menu opens and a file changed or when a
 //! `.language` file there is saved, and the errors shown in the language
 //! menu's footer and, after a save, in the status bar. The folder is only
-//! ever read on a `text3-languages` thread; the result is used on a later
-//! frame.
+//! ever read on a `text3-languages` thread; the result is used on the
+//! frame its wake asks for, with no polling meanwhile (#512).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::thread::JoinHandle;
+use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use eframe::egui;
 use text3_app::languages::{self, FileError, Loaded, Stamp};
@@ -29,8 +29,10 @@ pub(super) struct UserLanguages {
     files: Vec<String>,
     pub errors: Vec<FileError>,
     stamp: Stamp,
-    /// The read in progress: `None` from it when nothing changed.
-    loading: Option<JoinHandle<Option<Loaded>>>,
+    /// The read in progress: it sends `None` when nothing changed, and
+    /// wakes the window after sending. A closed channel without a result
+    /// (the thread failed) ends the read too.
+    loading: Option<Receiver<Option<Loaded>>>,
     /// Read again once the current read is done (a file was saved
     /// meanwhile).
     again: bool,
@@ -87,6 +89,7 @@ impl Shell {
         }
         let known = (!always).then(|| self.user_langs.stamp.clone());
         let ctx = self.ctx.clone();
+        let (tx, rx) = channel();
         let spawned = std::thread::Builder::new()
             .name("text3-languages".into())
             .spawn(move || {
@@ -94,25 +97,27 @@ impl Shell {
                     Some(k) if languages::stamp(&dir) == k => None,
                     _ => Some(languages::load(&dir)),
                 };
+                // Sent before the wake, so the woken frame finds it.
+                let _ = tx.send(result);
                 ctx.request_repaint();
-                result
             });
-        self.user_langs.loading = spawned.ok();
+        self.user_langs.loading = spawned.ok().map(|_| rx);
     }
 
-    /// Use a finished read; while one runs, look again shortly (the
-    /// thread's repaint can come before it has quite ended).
+    /// Use a finished read. While one runs nothing is asked for: the
+    /// thread wakes the window when its result is sent.
     pub(super) fn poll_user_languages(&mut self) {
-        let Some(handle) = &self.user_langs.loading else {
+        let Some(rx) = &self.user_langs.loading else {
             return;
         };
-        if !handle.is_finished() {
-            self.ctx
-                .request_repaint_after(std::time::Duration::from_millis(16));
-            return;
-        }
-        let result = self.user_langs.loading.take().and_then(|h| h.join().ok());
-        if let Some(loaded) = result.flatten() {
+        let result = match rx.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return,
+            // The thread ended without a result.
+            Err(TryRecvError::Disconnected) => None,
+        };
+        self.user_langs.loading = None;
+        if let Some(loaded) = result {
             self.apply_user_languages(loaded);
         }
         if std::mem::take(&mut self.user_langs.again) {
@@ -392,6 +397,61 @@ mod tests {
         assert!(s.user_langs.loading.is_none(), "no thread without a folder");
         assert!(!refresh(&mut s));
         assert!(!cfg.path().join(languages::FOLDER).exists());
+    }
+
+    /// Runs only the languages step in a frame; whether the frame asked
+    /// for another.
+    fn poll_frame(s: &mut Shell, ctx: &egui::Context) -> bool {
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| s.poll_user_languages());
+        out.textures_delta.clear();
+        out.viewport_output
+            .values()
+            .any(|v| v.repaint_delay != std::time::Duration::MAX)
+    }
+
+    /// A folder read wakes the window once, when its result is sent; a
+    /// frame while it runs asks for no other (no 16 ms polling, #512),
+    /// and a read whose thread ends without a result is over too.
+    #[test]
+    fn a_folder_read_wakes_the_window_once_without_polling() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let cfg = tempfile::tempdir().unwrap();
+        std::fs::write(langs(cfg.path()).join("pascal.language"), PASCAL).unwrap();
+        let mut s = shell(cfg.path());
+        let ctx = egui::Context::default();
+        // egui's first frames ask for more on their own.
+        while poll_frame(&mut s, &ctx) {}
+        let woken = Arc::new(AtomicUsize::new(0));
+        let w = woken.clone();
+        ctx.set_request_repaint_callback(move |_| {
+            w.fetch_add(1, Ordering::SeqCst);
+        });
+        s.start_user_languages(&ctx);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while woken.load(Ordering::SeqCst) == 0 {
+            assert!(std::time::Instant::now() < deadline, "no wake");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert_eq!(woken.load(Ordering::SeqCst), 1, "one read, one wake");
+        // The woken frame uses the result.
+        poll_frame(&mut s, &ctx);
+        assert!(!s.user_langs.is_loading());
+        assert_eq!(s.user_langs.list.len(), 1);
+        while poll_frame(&mut s, &ctx) {}
+
+        // A read still running: frames ask for nothing.
+        let (tx, rx) = channel::<Option<Loaded>>();
+        s.user_langs.loading = Some(rx);
+        assert!(
+            !poll_frame(&mut s, &ctx),
+            "no frame asked for while reading"
+        );
+        assert!(s.user_langs.is_loading());
+        // Its thread ends without a result: the read is over.
+        drop(tx);
+        assert!(!poll_frame(&mut s, &ctx));
+        assert!(!s.user_langs.is_loading());
     }
 
     #[test]

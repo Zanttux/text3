@@ -28,7 +28,7 @@ Windows power users, developers switching platforms, sysadmins, technical writer
 P0 means stable v1 scope, not first prototype. P1 follows stable unless human reprioritizes. All features remain free. Default UI has tabs, editor, menu, status bar; no permanent AI/sidebar clutter. Settings include restore behavior, privacy, font, tab width, encoding, theme, keymap. No destructive operation without preview/confirmation where appropriate.
 
 ## Competitor feature map (2026-12)
-Checked 2026-12-03 (#357; replaces the top-3 map of 2026-11-27, #152). Text³ status is **Yes**, **Partly** or **No**, checked against CHANGELOG.md (0.2.4 and merged changes), docs/ROADMAP.md and `locales/en-US/main.ftl`. Speed and memory figures are from docs/PERFORMANCE.md and, for the owner's Windows PC, #306, with the machine named; nothing here is a measured claim unless a number and machine are given. Review-site pages (G2, Capterra) and some news sites block automated reading and were seen only through search summaries; that is marked "via search summary". Web pages were read as data.
+Checked 2026-12-03 (#357; replaces the top-3 map of 2026-11-27, #152). Text³ status is **Yes**, **Partly** or **No**, checked against CHANGELOG.md (0.2.4 and merged changes), docs/ROADMAP.md and `locales/en-US/main.ftl`. Speed and memory figures are from docs/PERFORMANCE.md (the owner's Windows PC since 2026-12-04, earlier #306) and, for the Windows 11 ARM64 VM, bench/results/2026-11-30-editors-windows-vm.json, with the machine named; nothing here is a measured claim unless a number and machine are given. Review-site pages (G2, Capterra) and some news sites block automated reading and were seen only through search summaries; that is marked "via search summary". Web pages were read as data.
 
 **Choice of the five.** Popularity evidence for a text editor on Windows, macOS and Linux:
 
@@ -45,7 +45,7 @@ All five appear in the README scoreboard and docs/PERFORMANCE.md. VS Code was le
 ### Notepad++
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Lightweight, fast, free and open source [S7][S8] | Partly — free and open source. Owner's Windows 11 x64 PC with a graphics card (2026-11-30, #306): start 661 ms, 4th of 5, against 337 ms; working set at start 92 MiB against 58 MiB; 100 MB ready 876 ms against 606 ms. Windows 11 ARM64 VM without a GPU driver (2026-11-30): window 294 ms against 258 ms, 100 MB file ready 924 ms against 442 ms, typing 55 ms against 45 ms; working set with the 100 MB file 208 MiB against 264 MiB |
+| 1 | Lightweight, fast, free and open source [S7][S8] | Partly — free and open source. Owner's Windows 11 x64 PC with a graphics card (2026-12-04, nightly 5e02d73): start 321 ms, 2nd of 5, against 351 ms; working set at start 88.5 MiB against 58.3 MiB; 100 MB ready 877 ms against 626 ms; typing into 10 MB 16 ms against 182 ms. Windows 11 ARM64 VM without a GPU driver (2026-11-30, bench/results/2026-11-30-editors-windows-vm.json): window 294 ms against 258 ms, 100 MB file ready 924 ms against 442 ms, typing 55 ms against 45 ms; working set with the 100 MB file 208 MiB against 264 MiB |
 | 2 | Highlighting and folding for about 90 languages, plus user-defined languages (405 in the community collection) [S7][S12] | Partly — 39 languages with folding; no user-defined languages (#467) |
 | 3 | Regex find/replace, Find in Files, bookmarks [S7] | Yes — regex, whole word, case, preview before Replace All, Find in Folder, Replace in Files, line bookmarks with Notepad++'s keys |
 | 4 | Unsaved tabs survive a restart without prompting [S9] | Yes — hot exit, on by default, untitled tabs included |
@@ -59,10 +59,10 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 ### Sublime Text
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-11-30, #306): start 661 ms against 191 ms (Sublime Text first of 5). Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
+| 1 | Instant start-up, low resource use [S13][S14] | Partly — owner's Windows 11 x64 PC (2026-12-04, nightly 5e02d73): start 321 ms against 190 ms (Text³ 2nd of 5); typing into 10 MB 16.1 ms against 15.1 ms. Ubuntu 24.04 ARM64 VM without a GPU (2026-11-30): window 127 ms against 245 ms; typing 10 ms against 7.1 ms (Text³ paints in software there) |
 | 2 | Large files [S13][S14] | Yes — same VM: 100 MB ready 520 ms against 2,566 ms, 286 MiB against 360 MiB; log viewer for files of any size |
 | 3 | Multiple selections, Ctrl+D [S15] | Yes |
-| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+P with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
+| 4 | Goto Anything (Ctrl+P: fuzzy file, @symbol, :line) and command palette [S15] | Yes — Cmd/Ctrl+T where Cmd/Ctrl+P prints (macOS, Windows; Ctrl+P on Linux until it prints) with `:line`, `file:line`, `@symbol`, `#text`; no preview on highlight, no `.gitignore` |
 | 5 | Packages (Package Control 25.6 M installs; Emmet, LSP) [S16] | No (#464) |
 | 6 | Hot exit [S15] | Yes |
 | 7 | Folder sidebar (SideBarEnhancements 3.0 M installs) [S16] | Yes — View › Folder Sidebar |
@@ -71,7 +71,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 ### Windows Notepad
 | # | Liked feature (evidence) | Text³ |
 |---|---|---|
-| 1 | Always there, opens instantly, plain text [S18][S19] | Partly — not preinstalled. Owner's Windows 11 x64 PC (2026-11-30, #306): Text³ started 4th of the 5 editors measured, Notepad among them (661 ms). Windows 11 ARM64 VM (2026-11-30): window 294 ms against 374 ms, 100 MB ready 924 ms against 18.8 s; typing 55 ms against 33 ms |
+| 1 | Always there, opens instantly, plain text [S18][S19] | Partly — not preinstalled. Owner's Windows 11 x64 PC (2026-12-04, nightly 5e02d73): start 321 ms against 355 ms, 100 MB ready 877 ms against 19.2 s; typing 15.7 ms against 49.1 ms. Windows 11 ARM64 VM (2026-11-30, bench/results/2026-11-30-editors-windows-vm.json): window 294 ms against 374 ms, 100 MB ready 924 ms against 18.8 s; typing 55 ms against 33 ms |
 | 2 | Tabs [S20] | Yes |
 | 3 | Unsaved text kept across restarts [S20][S21] | Yes — hot exit |
 | 4 | Dark theme following the system [S21] | Yes — plus light and dark high contrast |
@@ -102,7 +102,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 5 | Spelling and grammar as you type, autocorrect, word completion [S26][S30] | Partly — spell check (macOS spell checker); no grammar, autocorrect or completion (#465) |
 | 6 | Autosave and Versions [S29] | Partly — hot exit keeps unsaved text, Local History keeps saved versions; no automatic save to the file |
 | 7 | HTML editing and preview [S26] | Partly — HTML highlighting; preview for Markdown only |
-| 8 | Printing with headers and footers [S26] | No (#468) |
+| 8 | Printing with headers and footers [S26] | Partly — macOS and Windows: File › Print… (Cmd/Ctrl+P) with header, footer, line numbers and syntax colours in the system print dialog (#535, #536); Linux next (#538) |
 
 ### Gaps
 Ranked by how many of the five have the feature, how strong the evidence is that users value it, and fit with Text³'s mission:
@@ -111,7 +111,7 @@ Ranked by how many of the five have the feature, how strong the evidence is that
 2. **Completion while typing** — words, keywords, later brackets; Notepad++, Sublime Text, VS Code, TextEdit: #465 (`ready`).
 3. **Git change marks and Compare with Committed Version** — VS Code, Sublime Text. Needs a safe way to read a repository first: #466.
 4. **User-defined syntax highlighting** — Notepad++'s 90 languages and 405 user definitions against Text³'s 39, without growing the binary (#333): #467 (`ready`).
-5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468.
+5. **Print** — Notepad, Notepad++, TextEdit; widely documented, rarely praised, so last: #468. macOS prints since #535 and Windows since #536 (docs/adr/0005-printing.md); Export as PDF and Linux (#538) follow.
 
 Not ranked: remote editing over SSH (VS Code; a network feature, against offline by default unless the owner asks), autocorrect and grammar, Goto Anything preview, Windows start-up on a real PC (#373). Out of scope by design: rich text and Word documents, terminal, debugger, built-in AI. Since the 2026-11 map Text³ gained hot exit, Goto Anything, character and word count, spell check (macOS and Windows spell checkers, Hunspell dictionaries on Linux), folder sidebar, Column Editor, bookmarks, minimap and Markdown formatting commands (docs/ROADMAP.md). Out of the box it has what none of the five has built in: editable JSON, XML and YAML trees and Mermaid diagrams in the Markdown preview; of the five, only VS Code also has a built-in comparison. Unchanged files save byte for byte; for speed and memory, see the per-machine numbers above.
 
