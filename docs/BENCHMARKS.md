@@ -659,6 +659,7 @@ branch, release, Apple M5, 2 alternating runs, load average 7–18; typing
 | At the start | 33.5 / 29.8 (43.9) | 1.12 / 1.13 (22.0) |
 | After Page Downs | 33.8 / 30.9 (42.2) | 1.15 / 1.18 (27.0) |
 | After End | 33.8 / 29.4 (41.8) | 1.17 / 1.13 (3.2) |
+| At the line's true end (second round of runs) | 28.8 / 25.5 (31.0) | 1.02 / 0.98 (1.3) |
 
 `sample` of main's typing frames: `Builder::wrapped` (wrapping the whole
 edited line again in `RowMap::update`) and ropey's `Chars::next_impl`
@@ -667,8 +668,10 @@ start before the edit to the first row after it that starts where an
 old row did, and moves the rest. The max is one keystroke in 50 where
 the bench's generated words (3–5 letters, nearly periodic) do not
 realign, so the line is wrapped to its end; that path is now faster too
-(chars a chunk at a time, ASCII width fast path): a 10 MB line's full
-wrap 23–28 → 17–19 ms.
+(`chars_of`: `str::chars` over the rope's chunks instead of ropey's
+per-char iterator): a 10 MB line's full wrap 23–28 → 16–18 ms. Edits at
+the line's first and last char take the fast path as well (it is tried
+before the ±1-char widening that would take in the neighbouring line).
 
 Unchanged: unwrapped typing (0.72–0.90 ms p50 both), `pagedown_frame_times`
 typing 0.62–0.70 → 0.61–0.65 ms p50, `open_wrapped_ready_times` 100 MB

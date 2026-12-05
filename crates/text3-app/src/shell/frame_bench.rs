@@ -740,9 +740,9 @@ fn markdown_line(bytes: usize) -> String {
 
 /// #502: one Markdown line of 10 MB, unwrapped and wrapped: 50 typed
 /// characters at its start, 10 Page Downs, 50 more typed characters, End
-/// and 50 typed at the line's end (run with `--release --ignored
-/// --nocapture`). Before #502, every edit made the spell check's Markdown
-/// pass copy the whole line twice.
+/// and 50 typed there, and 50 typed at the line's true end (#553; run
+/// with `--release --ignored --nocapture`). Before #502, every edit made
+/// the spell check's Markdown pass copy the whole line twice.
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
 fn long_markdown_line_frame_times() {
@@ -779,6 +779,12 @@ fn long_markdown_line_frame_times() {
         let t = h.key(Key::End);
         h.until_idle(t, std::time::Duration::from_secs(10));
         typing(&mut h, "after End");
+        // The line's true end (End goes to the end of a display row when
+        // wrapped), just before its line break (#553).
+        h.shell.editor_mut().go_to(0, 1 << 40);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        typing(&mut h, "at the line's end");
     }
 }
 

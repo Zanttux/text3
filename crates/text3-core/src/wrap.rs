@@ -17,9 +17,6 @@ use crate::selection::line_content_end;
 fn width(c: char) -> usize {
     match c {
         '\t' => 4,
-        // Most text: printable ASCII is one column, controls none.
-        ' '..='~' => 1,
-        '\0'..='\u{7f}' => 0,
         c => c.width().unwrap_or(0),
     }
 }
@@ -34,7 +31,7 @@ fn chars_of(text: RopeSlice<'_>) -> impl Iterator<Item = char> + '_ {
 /// Always at least one range; an empty line gives `[0..0]`.
 pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<usize>> {
     let mut rows = Vec::new();
-    let last = wrap_from(chars, 0, cols, |r, _| {
+    let last = wrap_from(chars, 0, cols, |r| {
         rows.push(r);
         true
     });
@@ -45,13 +42,13 @@ pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<us
 /// The rows [`wrap_line`] makes from char `from` of a line on, given the
 /// line's chars from there (`chars`): `from` must be a row start where
 /// the wrap is fresh ([`fresh_at`]), or 0. `emit` gets every row but the
-/// last, and whether it broke after whitespace; when it returns false the
-/// wrap stops there (`None`). Otherwise the last row comes back.
+/// last; when it returns false the wrap stops there (`None`). Otherwise
+/// the last row comes back.
 fn wrap_from(
     chars: impl Iterator<Item = char>,
     from: usize,
     cols: usize,
-    mut emit: impl FnMut(Range<usize>, bool) -> bool,
+    mut emit: impl FnMut(Range<usize>) -> bool,
 ) -> Option<Range<usize>> {
     let cols = cols.max(1);
     let (mut start, mut col, mut i) = (from, 0usize, from);
@@ -70,14 +67,14 @@ fn wrap_from(
         if col + w > cols && i > start {
             match brk.filter(|(b, _)| *b > start) {
                 Some((b, bcol)) => {
-                    if !emit(start..b, true) {
+                    if !emit(start..b) {
                         return None;
                     }
                     start = b;
                     col -= bcol;
                 }
                 None => {
-                    if !emit(start..i, false) {
+                    if !emit(start..i) {
                         return None;
                     }
                     start = i;
@@ -474,6 +471,18 @@ impl RowMap {
         {
             return false;
         }
+        // An edit inside one long line, the folds and line count as they
+        // were: only the rows around it (#553). Before the widening below,
+        // which would take in the next or previous line at the line's ends.
+        if old_lines == new_lines && old_folds == new_folds {
+            let line = old.char_to_line(lo);
+            if old.char_to_line(old_hi) == line
+                && !new_folds.is_hidden(line)
+                && self.update_in_line(old, new, new_folds, cols, line, (lo, old_hi, new_hi))
+            {
+                return true;
+            }
+        }
         // One char more on each side: a line break next to the edit may
         // join with it ("\r" + "\n").
         let before = lo.saturating_sub(1);
@@ -537,7 +546,8 @@ impl RowMap {
         if outside(old_folds, old_end, shift) != outside(new_folds, new_end, 0) {
             return false;
         }
-        // An edit inside one long line: only the rows around it (#553).
+        // An edit inside one long line whose folds changed: only the rows
+        // around it (#553).
         if a == old_end
             && a == new_end
             && !new_folds.is_hidden(a)
@@ -633,7 +643,7 @@ impl RowMap {
         let from = rows[s].start as usize;
         let mut made: Vec<Packed> = Vec::new();
         let mut resync: Option<usize> = None;
-        let last = wrap_from(chars_of(new_text.slice(from..)), from, cols, |r, _| {
+        let last = wrap_from(chars_of(new_text.slice(from..)), from, cols, |r| {
             made.push(Packed {
                 line: line as u32,
                 start: r.start as u32,
@@ -926,9 +936,10 @@ mod tests {
             text.push_str("tail\n  folded a\n  folded b\n");
             let mut rope = Rope::from_str(&text);
             let lines = rope.len_lines();
-            // With folds, the lines after the long line are hidden.
+            // With folds, the long line is a fold's header: the lines right
+            // after it are hidden (and must follow its rows).
             let folds = if round % 2 == 1 {
-                folds_at(&rope, &[rope.line_to_char(lines - 4)])
+                folds_at(&rope, &[rope.line_to_char(1)])
             } else {
                 FoldMap::default()
             };
@@ -953,7 +964,7 @@ mod tests {
                 new.insert(s, &ins);
                 let n = ins.chars().count();
                 let new_folds = if new.len_lines() == lines && round % 2 == 1 {
-                    folds_at(&new, &[new.line_to_char(lines - 4)])
+                    folds_at(&new, &[new.line_to_char(1)])
                 } else {
                     FoldMap::default()
                 };
@@ -1015,6 +1026,57 @@ mod tests {
                 assert!(read < 1000, "{read} chars wrapped for {ins:?} at {at}");
                 assert_eq!(map, RowMap::build(&new, &none, 80), "{ins:?} at {at}");
                 map = RowMap::build(&rope, &none, 80);
+            }
+        }
+    }
+
+    /// Edits at the first and last char of a long line between other
+    /// lines (LF and CRLF) wrap only the rows around them; one that takes
+    /// the line break joins lines and still ends in a full wrap's rows.
+    #[test]
+    fn edits_at_a_long_lines_ends_wrap_a_few_rows() {
+        let mut rnd = rng(0x0553_00ed);
+        let mut long = String::new();
+        while long.len() < 1 << 20 {
+            for _ in 0..1 + rnd(12) {
+                long.push(char::from(b'a' + rnd(26) as u8));
+            }
+            long.push(' ');
+        }
+        let none = FoldMap::default();
+        for brk in ["\n", "\r\n"] {
+            let text = format!("short{brk}{long}{brk}after{brk}");
+            let rope = Rope::from_str(&text);
+            let start = rope.line_to_char(1);
+            let end = start + long.chars().count();
+            // (range replaced, text, wraps only a few rows)
+            let edits: [(Range<usize>, &str, bool); 7] = [
+                (start..start, "x", true),
+                (start..start + 1, "", true),
+                (start..start + 1, "Q", true),
+                (end..end, "x", true),
+                (end - 1..end, "", true),
+                (end - 1..end, " word", true),
+                // Delete at the end takes the line break: lines join.
+                (end..end + brk.len(), "", false),
+            ];
+            for (range, ins, few) in edits {
+                let mut map = RowMap::build(&rope, &none, 80);
+                let mut new = rope.clone();
+                new.remove(range.clone());
+                new.insert(range.start, ins);
+                WRAPPED.with(|w| w.set(0));
+                assert!(map.update(&rope, &none, &new, &none, 80, &[(range.clone(), ins.len())]));
+                let read = WRAPPED.with(|w| w.get());
+                assert!(
+                    !few || read < 1000,
+                    "{read} chars wrapped for {range:?} {ins:?}"
+                );
+                assert_eq!(
+                    map,
+                    RowMap::build(&new, &none, 80),
+                    "{brk:?} {range:?} {ins:?}"
+                );
             }
         }
     }
