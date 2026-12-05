@@ -1640,7 +1640,7 @@ mod tests {
     #[test]
     fn cancellation_stops_work() {
         let flag = AtomicUsize::new(0);
-        flag.store(1, Ordering::Relaxed);
+        flag.store(1, Ordering::Release);
         let src = "fn f() {}\n".repeat(10_000);
         let r = Highlighter::new().highlight(Lang::Rust, src.as_bytes(), Some(&flag));
         assert_eq!(r, Err(HighlightError::Cancelled));

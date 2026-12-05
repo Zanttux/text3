@@ -41,6 +41,23 @@ pub(super) fn markdown(size: usize, few_headings: bool) -> String {
     text
 }
 
+/// Generated Rust of `size` bytes.
+fn rust(size: usize) -> String {
+    let mut text = String::from("//! Benchmark source.\nuse std::collections::HashMap;\n\n");
+    let mut n = 0;
+    while text.len() < size {
+        text.push_str(&format!(
+            "/// Item {n}.\n#[derive(Debug, Clone)]\npub struct Item{n} {{\n    name: String,\n    \
+             count: u32,\n}}\n\nimpl Item{n} {{\n    pub fn new(name: &str) -> Self {{\n        \
+             let mut m: HashMap<&str, u32> = HashMap::new();\n        m.insert(\"k{n}\", {n});\n        \
+             Self {{ name: format!(\"{{name}}-{n}\"), count: m.len() as u32 }}\n    }}\n}}\n\n"
+        ));
+        n += 1;
+    }
+    text.truncate(size);
+    text
+}
+
 struct Harness {
     shell: Shell,
     ctx: egui::Context,
@@ -74,14 +91,29 @@ impl Harness {
 
     /// The same with `settings`.
     fn with_settings(bytes: usize, settings: Settings) -> Self {
-        let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
-        Self::with_text(markdown(bytes, few), settings)
+        Self::with_settings_ext(bytes, settings, "md")
     }
 
-    /// The same with `text` as the document.
+    /// The same, the file named `bench.<ext>`.
+    fn with_settings_ext(bytes: usize, settings: Settings, ext: &str) -> Self {
+        let few = std::env::var("TEXT3_PREVIEW_HEADINGS").as_deref() == Ok("few");
+        let text = if ext == "rs" {
+            rust(bytes)
+        } else {
+            markdown(bytes, few)
+        };
+        Self::with_text_ext(text, settings, ext)
+    }
+
+    /// A Markdown file of `text`.
     fn with_text(text: String, settings: Settings) -> Self {
+        Self::with_text_ext(text, settings, "md")
+    }
+
+    /// The file `bench.<ext>` of `text`.
+    fn with_text_ext(text: String, settings: Settings, ext: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("bench.md");
+        let path = dir.path().join(format!("bench.{ext}"));
         let last_heading = text
             .lines()
             .enumerate()
@@ -504,6 +536,44 @@ fn rss_kib() -> u64 {
     String::from_utf8_lossy(&out.stdout).trim().parse().unwrap()
 }
 
+/// Bytes in use in this process's malloc zones in KiB (macOS `heap`):
+/// unlike RSS and the physical footprint, the same whether or not the
+/// system compressed or swapped pages out under memory pressure, and
+/// without freed pages malloc has not returned yet (#570). `None`
+/// elsewhere.
+fn heap_kib() -> Option<u64> {
+    let out = std::process::Command::new("/usr/bin/heap")
+        .arg(std::process::id().to_string())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    // "All zones: 3332725 nodes (352012704 bytes)"
+    let line = text
+        .lines()
+        .rfind(|l| l.starts_with("All zones:") && l.ends_with("bytes)"))?;
+    let bytes = line.rsplit('(').next()?.split_whitespace().next()?;
+    Some(bytes.parse::<u64>().ok()? / 1024)
+}
+
+/// Idle frames until the active tab's highlighting is in, then 2.5 s more
+/// for the worker's check against a fresh analysis after edits (about
+/// 1 s at 2 MiB of Markdown).
+fn idle(h: &mut Harness) {
+    let id = h.shell.ws.active().id;
+    for _ in 0..600 {
+        h.settle();
+        let ctx = h.ctx.clone();
+        if !h.shell.request_syntax(&ctx, id) {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    for _ in 0..50 {
+        h.settle();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
 /// Resident memory with a 2 MiB Markdown tab as source only and the
 /// outline panel open (`TEXT3_OUTLINE_BENCH=0` without the panel), after
 /// opening and after typing (#435). One case per process: run with
@@ -516,15 +586,9 @@ fn outline_memory() {
     let id = h.shell.ws.active().id;
     h.shell.md_modes.insert(id, MdMode::Source);
     h.shell.outline_open = outline;
-    let idle = |h: &mut Harness| {
-        for _ in 0..20 {
-            h.settle();
-            std::thread::sleep(std::time::Duration::from_millis(50));
-        }
-        h.settle();
-    };
     idle(&mut h);
     let opened = rss_kib();
+    let opened_heap = heap_kib().unwrap_or_default();
     for i in 0..20 {
         let c = char::from(b'a' + (i % 26) as u8);
         h.frame(vec![Event::Text(c.to_string())]);
@@ -533,11 +597,44 @@ fn outline_memory() {
     }
     idle(&mut h);
     let typed = rss_kib();
+    let typed_heap = heap_kib().unwrap_or_default();
     println!(
-        "outline {}: RSS after opening {:.1} MiB, after typing 20 characters {:.1} MiB",
+        "outline {}: RSS after opening {:.1} MiB, after typing 20 characters {:.1} MiB (heap {:.1} → {:.1} MiB)",
         if outline { "open" } else { "closed" },
         opened as f64 / 1024.0,
-        typed as f64 / 1024.0
+        typed as f64 / 1024.0,
+        opened_heap as f64 / 1024.0,
+        typed_heap as f64 / 1024.0
+    );
+}
+
+/// Resident memory with a Markdown tab of `TEXT3_SPLIT_BENCH` KiB
+/// (default 2044) in Split, or as source only with
+/// `TEXT3_SPLIT_MODE=source`, once idle with every block measured: what
+/// raising the split-view default (#436) costs. One case per process: run
+/// with `--release --ignored --nocapture --exact shell::preview_bench::split_memory`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn split_memory() {
+    let kib: usize = std::env::var("TEXT3_SPLIT_BENCH")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2044);
+    let source = std::env::var("TEXT3_SPLIT_MODE").as_deref() == Ok("source");
+    let mut h = Harness::new(kib << 10);
+    if source {
+        let id = h.shell.ws.active().id;
+        h.shell.md_modes.insert(id, MdMode::Source);
+    }
+    for _ in 0..20 {
+        h.settle();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    h.settle();
+    println!(
+        "{kib} KiB {}: RSS {:.1} MiB",
+        if source { "source" } else { "split" },
+        rss_kib() as f64 / 1024.0
     );
 }
 
@@ -657,5 +754,69 @@ fn jump_profile_loop() {
         for i in 0..30 {
             over_source(&mut h, i);
         }
+    }
+}
+
+/// Resident memory with one tab of `TEXT3_MEM_KIB` KiB (default 2044) as
+/// source only, once idle (#570): `TEXT3_MEM_EXT=txt` opens the same text
+/// as plain text (`rs`: generated Rust), `TEXT3_MEM_TABS=<n>` opens it
+/// in `n` tabs, `TEXT3_MEM_OFF` turns features off (a comma list of
+/// `wrap`, `counts`, `spell`, `suggest`; `minimap` turns the minimap on).
+/// `TEXT3_MEM_HOLD=<s>` keeps the process alive that long afterwards for a
+/// heap profiler (`heap <pid>`, `vmmap --summary <pid>`). One case per
+/// process: run with `--release --ignored --nocapture --exact
+/// shell::preview_bench::source_memory`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn source_memory() {
+    let kib: usize = std::env::var("TEXT3_MEM_KIB")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2044);
+    let ext = std::env::var("TEXT3_MEM_EXT").unwrap_or_else(|_| "md".into());
+    let off = std::env::var("TEXT3_MEM_OFF").unwrap_or_default();
+    let has = |k: &str| off.split(',').any(|x| x == k);
+    let settings = Settings {
+        word_wrap: !has("wrap"),
+        show_counts: !has("counts"),
+        suggest_words: !has("suggest"),
+        minimap: has("minimap"),
+        ..Settings::default()
+    };
+    let tabs: usize = std::env::var("TEXT3_MEM_TABS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(1);
+    let before = rss_kib();
+    let mut h = Harness::with_settings_ext(kib << 10, settings, &ext);
+    // More tabs of the same text, each highlighted before the next opens;
+    // the last one opened is active.
+    for t in 1..tabs {
+        let id = h.shell.ws.active().id;
+        h.shell.md_modes.insert(id, MdMode::Source);
+        idle(&mut h);
+        let first = h._dir.path().join(format!("bench.{ext}"));
+        let path = h._dir.path().join(format!("bench{t}.{ext}"));
+        std::fs::copy(&first, &path).unwrap();
+        h.shell.open(&path);
+    }
+    let id = h.shell.ws.active().id;
+    h.shell.md_modes.insert(id, MdMode::Source);
+    if has("spell") {
+        h.shell.spell.on.insert(id, false);
+    }
+    idle(&mut h);
+    println!(
+        "{kib} KiB .{ext} x{tabs} source off=[{off}]: RSS before {:.1} MiB, idle {:.1} MiB, heap {:.1} MiB",
+        before as f64 / 1024.0,
+        rss_kib() as f64 / 1024.0,
+        heap_kib().unwrap_or_default() as f64 / 1024.0
+    );
+    if let Some(s) = std::env::var("TEXT3_MEM_HOLD")
+        .ok()
+        .and_then(|s| s.parse::<u64>().ok())
+    {
+        println!("pid {}", std::process::id());
+        std::thread::sleep(std::time::Duration::from_secs(s));
     }
 }
