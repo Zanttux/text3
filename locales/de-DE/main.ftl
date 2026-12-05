@@ -79,6 +79,10 @@ window-prev-tab = Vorheriger Tab
 tab-close = Tab schließen
 tab-missing-on-disk = Auf dem Datenträger nicht gefunden
 tab-read-only = Schreibgeschützt
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Tabs nach links blättern
+tabs-scroll-right = Tabs nach rechts blättern
 edit-find = Suchen…
 edit-find-next = Weitersuchen
 edit-find-prev = Rückwärts suchen
@@ -119,6 +123,9 @@ settings-theme = Design
 settings-theme-system = Wie System
 settings-theme-system-detail = Folgt den Systemeinstellungen für hell, dunkel und hohen Kontrast.
 settings-theme-open-folder = Designordner öffnen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Pfeile zum Blättern der Tabs anzeigen
+settings-tab-scroll-arrows-detail = Die Pfeile erscheinen links von den Tabs, wenn nicht alle Tabs Platz haben.
 settings-theme-folder-failed = Der Designordner konnte nicht geöffnet werden: { $reason }
 settings-theme-light = Hell
 settings-theme-dark = Dunkel
@@ -806,6 +813,7 @@ theme-error-read = { $file } konnte nicht gelesen werden: { $reason }
 theme-error-too-many = { $file } wurde nicht gelesen: Nur die ersten { $max } Designdateien werden gelesen
 
 file-print = Drucken…
+file-export-pdf = Als PDF exportieren…
 print-line-numbers = Zeilennummern
 print-syntax-colors = Syntaxfarben
 print-header-footer = Kopf- und Fußzeile
@@ -816,5 +824,18 @@ print-page-of = Seite { $page } von { $pages }
 print-preparing = { $name } wird für den Druck vorbereitet…
 print-failed = { $name } wurde nicht gedruckt. Ihr Text ist unverändert.
 print-quit-waiting = Text³ wird beendet, sobald { $name } an den Drucker gesendet ist. Erneut beenden, um sofort zu beenden.
+print-quit-waiting-export = Text³ wird beendet, sobald { $pdf } gespeichert ist. Erneut beenden, um sofort ohne es zu beenden.
+pdf-export-title = Als PDF exportieren
+pdf-export-button = Exportieren
+pdf-export-selection = Nur Auswahl
+pdf-exporting = { $pdf } wird exportiert. Mit Esc abbrechen.
+pdf-exported = { $pdf } exportiert
+pdf-export-failed = { $pdf } wurde nicht gespeichert: { $reason }. Ihr Text ist unverändert. Wählen Sie einen anderen Ort und versuchen Sie es erneut.
+pdf-reason-denied = Sie dürfen in diesem Ordner nicht speichern
+pdf-reason-full = der Datenträger ist voll
+pdf-reason-no-printer = der Drucker „Microsoft Print to PDF“ ist in den Windows-Features deaktiviert oder nicht installiert
+pdf-reason-other = das System konnte das PDF nicht schreiben
+pdf-reason-open = diese Datei ist in Text³ geöffnet
+pdf-export-in-use = { $pdf } wird von einer anderen App verwendet und wurde daher nicht ersetzt. Das neue PDF ist { $kept }.
 goto-anything-moved = Dieses Tastenkürzel druckt jetzt. Gehe zu beliebigem Ziel ist { $shortcut }.
 macos-local-network-usage = Damit findet der Druckdialog Drucker in Ihrem lokalen Netzwerk. Text³ nutzt dies für nichts anderes.

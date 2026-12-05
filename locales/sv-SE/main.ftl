@@ -79,6 +79,10 @@ window-prev-tab = Föregående flik
 tab-close = Stäng flik
 tab-missing-on-disk = Hittades inte på disken
 tab-read-only = Skrivskyddad
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Rulla flikar åt vänster
+tabs-scroll-right = Rulla flikar åt höger
 edit-find = Sök…
 edit-find-next = Sök nästa
 edit-find-prev = Sök föregående
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Följ systemet
 settings-theme-system-detail = Följer systemets inställningar för ljust, mörkt och hög kontrast.
 settings-theme-open-folder = Öppna temamappen
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Visa pilar för att rulla flikarna
+settings-tab-scroll-arrows-detail = Pilarna visas till vänster om flikarna när alla flikar inte får plats.
 settings-theme-folder-failed = Temamappen kunde inte öppnas: { $reason }
 settings-theme-light = Ljust
 settings-theme-dark = Mörkt
@@ -806,6 +813,7 @@ theme-error-read = { $file } kunde inte läsas: { $reason }
 theme-error-too-many = { $file } lästes inte: bara de första { $max } temafilerna läses
 
 file-print = Skriv ut…
+file-export-pdf = Exportera som PDF…
 print-line-numbers = Radnummer
 print-syntax-colors = Syntaxfärger
 print-header-footer = Sidhuvud och sidfot
@@ -816,5 +824,18 @@ print-page-of = Sida { $page } av { $pages }
 print-preparing = Förbereder { $name } för utskrift…
 print-failed = { $name } skrevs inte ut. Din text är oförändrad.
 print-quit-waiting = Text³ avslutas när { $name } har skickats till skrivaren. Avsluta igen för att avsluta nu.
+print-quit-waiting-export = Text³ avslutas när { $pdf } har sparats. Avsluta igen för att avsluta nu utan den.
+pdf-export-title = Exportera som PDF
+pdf-export-button = Exportera
+pdf-export-selection = Endast markering
+pdf-exporting = Exporterar { $pdf }. Tryck på Esc för att stoppa.
+pdf-exported = { $pdf } har exporterats
+pdf-export-failed = { $pdf } sparades inte: { $reason }. Din text är oförändrad. Välj en annan plats och försök igen.
+pdf-reason-denied = du får inte spara i den mappen
+pdf-reason-full = disken är full
+pdf-reason-no-printer = skrivaren ”Microsoft Print to PDF” är avstängd i Windows-funktioner eller inte installerad
+pdf-reason-other = systemet kunde inte skriva PDF-filen
+pdf-reason-open = den filen är öppen i Text³
+pdf-export-in-use = { $pdf } används av en annan app och ersattes därför inte. Den nya PDF-filen är { $kept }.
 goto-anything-moved = Det här kortkommandot skriver nu ut. Gå till vad som helst är { $shortcut }.
 macos-local-network-usage = Låter utskriftsdialogen hitta skrivare i ditt lokala nätverk. Text³ använder det inte till något annat.

@@ -83,6 +83,10 @@ window-prev-tab = Предыдущая вкладка
 tab-close = Закрыть вкладку
 tab-missing-on-disk = Не найден на диске
 tab-read-only = Только чтение
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Прокрутить вкладки влево
+tabs-scroll-right = Прокрутить вкладки вправо
 edit-find = Найти…
 edit-find-next = Найти далее
 edit-find-prev = Найти ранее
@@ -127,6 +131,9 @@ settings-theme = Тема
 settings-theme-system = Как в системе
 settings-theme-system-detail = Следует системным настройкам светлой, тёмной темы и высокой контрастности.
 settings-theme-open-folder = Открыть папку тем
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Показывать стрелки для прокрутки вкладок
+settings-tab-scroll-arrows-detail = Стрелки появляются слева от вкладок, когда не все вкладки помещаются.
 settings-theme-folder-failed = Не удалось открыть папку тем: { $reason }
 settings-theme-light = Светлое
 settings-theme-dark = Тёмное
@@ -860,6 +867,7 @@ theme-error-read = Не удалось прочитать { $file }: { $reason }
 theme-error-too-many = { $file } не прочитан: читаются только первые { $max } файлов тем
 
 file-print = Печать…
+file-export-pdf = Экспорт в PDF…
 print-line-numbers = Номера строк
 print-syntax-colors = Цвета синтаксиса
 print-header-footer = Колонтитулы
@@ -870,5 +878,18 @@ print-page-of = Страница { $page } из { $pages }
 print-preparing = Подготовка { $name } к печати…
 print-failed = { $name } не напечатан. Ваш текст не изменился.
 print-quit-waiting = Text³ закроется, когда { $name } будет отправлен на принтер. Выйдите ещё раз, чтобы закрыть сейчас.
+print-quit-waiting-export = Text³ закроется, когда { $pdf } будет сохранён. Выйдите ещё раз, чтобы закрыть сейчас без него.
+pdf-export-title = Экспорт в PDF
+pdf-export-button = Экспортировать
+pdf-export-selection = Только выделенное
+pdf-exporting = Экспорт { $pdf }. Нажмите Esc, чтобы остановить.
+pdf-exported = { $pdf } экспортирован
+pdf-export-failed = { $pdf } не сохранён: { $reason }. Ваш текст не изменён. Выберите другое место и попробуйте снова.
+pdf-reason-denied = в эту папку нельзя сохранять
+pdf-reason-full = диск заполнен
+pdf-reason-no-printer = принтер «Microsoft Print to PDF» отключён в компонентах Windows или не установлен
+pdf-reason-other = системе не удалось записать PDF
+pdf-reason-open = этот файл открыт в Text³
+pdf-export-in-use = { $pdf } используется другим приложением, поэтому он не заменён. Новый PDF — { $kept }.
 goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.
 macos-local-network-usage = Позволяет окну печати находить принтеры в вашей локальной сети. Text³ больше ни для чего это не использует.

@@ -733,7 +733,7 @@ mod tests {
         OFFER.with(|o| *o.borrow_mut() = offer.map(std::path::Path::to_path_buf));
         h.shell.folder_access = super::super::FolderAccess {
             denied: |p| !GRANTED.with(|g| g.borrow().iter().any(|d| p.starts_with(d))),
-            choose: |at, message| {
+            choose: Some(|at, message| {
                 ASKED.with(|a| {
                     a.borrow_mut()
                         .push((at.map(std::path::Path::to_path_buf), message.to_owned()))
@@ -741,7 +741,7 @@ mod tests {
                 let dir = OFFER.with(|o| o.borrow().clone())?;
                 GRANTED.with(|g| g.borrow_mut().push(dir.clone()));
                 Some(dir)
-            },
+            }),
         };
     }
 

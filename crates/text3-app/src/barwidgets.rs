@@ -313,9 +313,9 @@ pub fn status_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     .inner
 }
 
-/// The id of the status-bar segment `salt` in `ui`.
-pub fn status_id(ui: &Ui, salt: &str) -> egui::Id {
-    ui.scope_id().with(("text3-status-segment", salt))
+/// The id of the status-bar segment `key` in `ui`.
+pub fn status_id(ui: &Ui, key: &str) -> egui::Id {
+    ui.scope_id().with(("text3-status-segment", key))
 }
 
 /// One status-bar segment (#549): `galley` in `color` with 8 px padding
@@ -323,12 +323,12 @@ pub fn status_id(ui: &Ui, salt: &str) -> egui::Id {
 /// the text colour on a hover fill ([`hover_shape`]) and rings inside
 /// when focused. `name` is its accessible name (the full text of an
 /// elided message), `tip` its tooltip and (when it says more than the
-/// name) its description. `salt` keeps its id the same whichever
+/// name) its description. `key` keeps its id the same whichever
 /// segments come before it, so live regions are not read out again and
 /// open menus stay open as others appear and go.
 pub fn status_segment(
     ui: &mut Ui,
-    salt: &str,
+    key: &str,
     galley: std::sync::Arc<egui::Galley>,
     color: egui::Color32,
     kind: Segment,
@@ -342,7 +342,7 @@ pub fn status_segment(
     };
     let (_, space) = ui.allocate_space(size);
     let rect = egui::Align2::LEFT_CENTER.align_size_within_rect(size, space);
-    let mut r = ui.interact(rect, status_id(ui, salt), sense);
+    let mut r = ui.interact(rect, status_id(ui, key), sense);
     let clickable = kind != Segment::Static;
     // The menu's state as of the last frame (opened by this click below).
     let open = kind == Segment::Menu
@@ -410,7 +410,7 @@ pub fn status_menu<R>(ui: &Ui, r: &Response, content: impl FnOnce(&mut Ui) -> R)
 /// id. Announced when it appears or changes.
 pub fn status_elastic(
     ui: &mut Ui,
-    salt: &str,
+    key: &str,
     text: &str,
     color: egui::Color32,
     kind: Segment,
@@ -420,11 +420,11 @@ pub fn status_elastic(
         Some(w) => {
             let elided = w.is_finite();
             let g = status_text(ui, status_job(ui, text), elided.then_some(w));
-            status_segment(ui, salt, g, color, kind, text, elided.then_some(text))
+            status_segment(ui, key, g, color, kind, text, elided.then_some(text))
         }
         None => {
             let (_, space) = ui.allocate_space(egui::vec2(0.0, STATUS_HEIGHT));
-            let r = ui.interact(space, status_id(ui, salt), egui::Sense::hover());
+            let r = ui.interact(space, status_id(ui, key), egui::Sense::hover());
             // Not shown, so not a button: read out as text.
             r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
             r

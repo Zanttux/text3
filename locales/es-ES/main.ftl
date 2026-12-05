@@ -79,6 +79,10 @@ window-prev-tab = Pestaña anterior
 tab-close = Cerrar pestaña
 tab-missing-on-disk = No se encuentra en el disco
 tab-read-only = Solo lectura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Desplazar pestañas a la izquierda
+tabs-scroll-right = Desplazar pestañas a la derecha
 edit-find = Buscar…
 edit-find-next = Buscar siguiente
 edit-find-prev = Buscar anterior
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Según el sistema
 settings-theme-system-detail = Sigue los ajustes claro, oscuro y de alto contraste del sistema.
 settings-theme-open-folder = Abrir carpeta de temas
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostrar flechas para desplazar las pestañas
+settings-tab-scroll-arrows-detail = Las flechas aparecen a la izquierda de las pestañas cuando no caben todas.
 settings-theme-folder-failed = No se pudo abrir la carpeta de temas: { $reason }
 settings-theme-light = Claro
 settings-theme-dark = Oscuro
@@ -807,6 +814,7 @@ theme-error-read = No se pudo leer { $file }: { $reason }
 theme-error-too-many = { $file } no se leyó: solo se leen los primeros { $max } archivos de tema
 
 file-print = Imprimir…
+file-export-pdf = Exportar como PDF…
 print-line-numbers = Números de línea
 print-syntax-colors = Colores de sintaxis
 print-header-footer = Encabezado y pie de página
@@ -817,5 +825,18 @@ print-page-of = Página { $page } de { $pages }
 print-preparing = Preparando { $name } para imprimir…
 print-failed = { $name } no se imprimió. Tu texto no ha cambiado.
 print-quit-waiting = Text³ se cerrará cuando { $name } se haya enviado a la impresora. Vuelva a salir para cerrar ahora.
+print-quit-waiting-export = Text³ se cerrará cuando se haya guardado { $pdf }. Vuelva a salir para cerrar ahora sin él.
+pdf-export-title = Exportar como PDF
+pdf-export-button = Exportar
+pdf-export-selection = Solo la selección
+pdf-exporting = Exportando { $pdf }. Pulse Esc para detener.
+pdf-exported = Se ha exportado { $pdf }
+pdf-export-failed = { $pdf } no se ha guardado: { $reason }. El texto no ha cambiado. Elija otro lugar e inténtelo de nuevo.
+pdf-reason-denied = no puede guardar en esa carpeta
+pdf-reason-full = el disco está lleno
+pdf-reason-no-printer = la impresora «Microsoft Print to PDF» está desactivada en Características de Windows o no está instalada
+pdf-reason-other = el sistema no pudo escribir el PDF
+pdf-reason-open = ese archivo está abierto en Text³
+pdf-export-in-use = { $pdf } lo está usando otra aplicación, así que no se ha reemplazado. El nuevo PDF es { $kept }.
 goto-anything-moved = Este atajo ahora imprime. Ir a cualquier cosa es { $shortcut }.
 macos-local-network-usage = Permite que el diálogo de impresión encuentre impresoras en tu red local. Text³ no lo usa para nada más.

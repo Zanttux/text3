@@ -77,6 +77,10 @@ window-prev-tab = 이전 탭
 tab-close = 탭 닫기
 tab-missing-on-disk = 디스크에서 찾을 수 없음
 tab-read-only = 읽기 전용
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = 탭을 왼쪽으로 스크롤
+tabs-scroll-right = 탭을 오른쪽으로 스크롤
 edit-find = 찾기…
 edit-find-next = 다음 찾기
 edit-find-prev = 이전 찾기
@@ -115,6 +119,9 @@ settings-theme = 테마
 settings-theme-system = 시스템 설정 따르기
 settings-theme-system-detail = 시스템의 밝게, 어둡게, 고대비 설정을 따릅니다.
 settings-theme-open-folder = 테마 폴더 열기
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = 탭을 스크롤하는 화살표 표시
+settings-tab-scroll-arrows-detail = 모든 탭이 들어가지 않으면 탭 왼쪽에 화살표가 나타납니다.
 settings-theme-folder-failed = 테마 폴더를 열 수 없습니다: { $reason }
 settings-theme-light = 라이트
 settings-theme-dark = 다크
@@ -778,6 +785,7 @@ theme-error-read = { $file }을(를) 읽을 수 없습니다: { $reason }
 theme-error-too-many = { $file }을(를) 읽지 않았습니다: 처음 { $max }개의 테마 파일만 읽습니다
 
 file-print = 프린트…
+file-export-pdf = PDF로 내보내기…
 print-line-numbers = 줄 번호
 print-syntax-colors = 구문 색상
 print-header-footer = 머리글 및 바닥글
@@ -788,5 +796,18 @@ print-page-of = { $page }/{ $pages } 페이지
 print-preparing = { $name } 프린트 준비 중…
 print-failed = { $name }을(를) 프린트하지 못했습니다. 텍스트는 변경되지 않았습니다.
 print-quit-waiting = { $name }이(가) 프린터로 전송되면 Text³이 종료됩니다. 지금 종료하려면 다시 종료하세요.
+print-quit-waiting-export = { $pdf }이(가) 저장되면 Text³이 종료됩니다. 저장하지 않고 지금 종료하려면 다시 종료하세요.
+pdf-export-title = PDF로 내보내기
+pdf-export-button = 내보내기
+pdf-export-selection = 선택 영역만
+pdf-exporting = { $pdf } 내보내는 중. 중지하려면 Esc를 누르세요.
+pdf-exported = { $pdf }을(를) 내보냈습니다
+pdf-export-failed = { $pdf }이(가) 저장되지 않았습니다: { $reason }. 텍스트는 변경되지 않았습니다. 다른 위치를 선택하고 다시 시도하세요.
+pdf-reason-denied = 해당 폴더에 저장할 수 없습니다
+pdf-reason-full = 디스크가 가득 찼습니다
+pdf-reason-no-printer = “Microsoft Print to PDF” 프린터가 Windows 기능에서 꺼져 있거나 설치되어 있지 않습니다
+pdf-reason-other = 시스템이 PDF를 쓸 수 없습니다
+pdf-reason-open = 그 파일은 Text³에서 열려 있습니다
+pdf-export-in-use = { $pdf }을(를) 다른 앱이 사용 중이어서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.
 goto-anything-moved = 이 단축키는 이제 프린트합니다. 어디로든 이동은 { $shortcut }입니다.
 macos-local-network-usage = 프린트 대화상자가 로컬 네트워크의 프린터를 찾을 수 있게 합니다. Text³는 다른 용도로 사용하지 않습니다.
