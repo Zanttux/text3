@@ -745,7 +745,17 @@ mod tests {
     /// `None`: in PowerShell and Diff, Tree-sitter's incremental parse can
     /// give a node other bounds than a fresh parse, a space more or less
     /// (#626); every node's kind and order stay the same.
-    fn extent_quirk(inc: &[layers::RangedLayer], fresh: &[layers::RangedLayer]) -> Option<Quirk> {
+    fn extent_quirk(
+        inc: &[layers::RangedLayer],
+        fresh: &[layers::RangedLayer],
+        src: &[u8],
+    ) -> Option<Quirk> {
+        // The bytes between two bounds of the same node are whitespace.
+        let blank = |x: usize, y: usize| {
+            let (lo, hi) = (x.min(y), x.max(y));
+            src.get(lo..hi)
+                .is_some_and(|b| b.iter().all(u8::is_ascii_whitespace))
+        };
         if inc.len() != fresh.len() {
             return None;
         }
@@ -760,6 +770,11 @@ mod tests {
                 || !matches!(a.0, Grammar::Lang(Lang::PowerShell | Lang::Diff))
                 || a.1.len() != b.1.len()
                 || kinds(&a.1) != kinds(&b.1)
+                || !a
+                    .1
+                    .iter()
+                    .zip(&b.1)
+                    .all(|(m, n)| blank(m.1, n.1) && blank(m.2, n.2))
             {
                 return None;
             }
@@ -1093,6 +1108,7 @@ mod tests {
                             let quirk = extent_quirk(
                                 &syn.top.as_ref().unwrap().ranged_dump(src),
                                 &new.top.as_ref().unwrap().ranged_dump(src),
+                                src,
                             );
                             assert!(
                                 quirk.is_some(),
@@ -1680,8 +1696,9 @@ mod tests {
                 syn.top.as_ref().unwrap().fingerprint(src),
                 fresh.top.as_ref().unwrap().fingerprint(src),
             );
-            let found = known_quirk(&named.0, &named.1)
-                .or_else(|| extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src)));
+            let found = known_quirk(&named.0, &named.1).or_else(|| {
+                extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src), src)
+            });
             assert_eq!(found, Some(quirk), "{lang:?}");
             // Colours or folds differ: such results are always settled.
             assert!(
@@ -1760,6 +1777,29 @@ mod tests {
         let d = js("(program (expression_statement (identifier) (comment) (comment)))");
         assert_eq!(known_quirk(&a, &d), None, "a comment more");
         assert_eq!(known_quirk(&a, &md("(inline)")), None, "other grammar");
+        // Node bounds: only whitespace between the two bounds of a node.
+        let ps = |op: (usize, usize)| {
+            vec![(
+                Grammar::Lang(Lang::PowerShell),
+                vec![("program".to_owned(), 0, 9), ("op".to_owned(), op.0, op.1)],
+            )]
+        };
+        let src = b"$x -eq 1;";
+        assert_eq!(
+            extent_quirk(&ps((2, 6)), &ps((3, 6)), src),
+            Some(Quirk::NodeExtent),
+            "the space before `-eq`"
+        );
+        assert_eq!(
+            extent_quirk(&ps((3, 6)), &ps((4, 6)), src),
+            None,
+            "a bound moved over `-`, not a space"
+        );
+        assert_eq!(
+            extent_quirk(&ps((3, 6)), &ps((3, 8)), src),
+            None,
+            "the end moved over ` 1`"
+        );
     }
 
     /// At most 2,000 bytes of `s`, for a failure message.
