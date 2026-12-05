@@ -100,34 +100,6 @@ pub fn fit(widths: &[f32], avail: f32) -> usize {
     n
 }
 
-/// The hover (or, `pressed`, the press and open-menu) background of a
-/// frameless chrome target: a `border` fill, 60 % on hover; in high
-/// contrast a 1 px outline in the text colour instead, as any fill there
-/// puts the text below 4.5:1. The same as #549's shared helper; one of
-/// the two goes when both are in.
-pub fn hover_shape(
-    rect: egui::Rect,
-    radius: f32,
-    p: &crate::theme::Palette,
-    pressed: bool,
-) -> egui::Shape {
-    if p.high_contrast {
-        egui::Shape::rect_stroke(
-            rect,
-            radius,
-            egui::Stroke::new(1.0, p.text),
-            egui::StrokeKind::Inside,
-        )
-    } else {
-        let fill = if pressed {
-            p.border
-        } else {
-            p.border.gamma_multiply(0.6)
-        };
-        egui::Shape::rect_filled(rect, radius, fill)
-    }
-}
-
 /// A command's label without the "…" of a command that asks for more.
 pub fn plain_label(label: &str) -> String {
     label.trim_end_matches('…').to_owned()
@@ -326,7 +298,7 @@ impl Bar {
                 n.set_expanded(open);
             });
             let mut chosen = None;
-            menu_popup(ui, &r, |ui| {
+            crate::barwidgets::status_menu(ui, &r, |ui| {
                 ui.set_min_width(200.0);
                 menu::draw_items(ui, &overflow, label, state, keymap, &mut chosen);
             });
@@ -411,7 +383,12 @@ impl Bar {
                 painter.rect_filled(rect, 4.0, p.selection());
             }
             if enabled && (r.hovered() || r.is_pointer_button_down_on()) {
-                painter.add(hover_shape(rect, 4.0, p, r.is_pointer_button_down_on()));
+                painter.add(crate::barwidgets::hover_shape(
+                    rect,
+                    4.0,
+                    p,
+                    r.is_pointer_button_down_on(),
+                ));
             }
         }
         r.widget_info(|| match checked {
@@ -438,22 +415,6 @@ fn icon_color(p: &theme::Palette, r: &Response, enabled: bool, on: bool) -> egui
     } else {
         p.muted
     }
-}
-
-/// A menu opened and closed by clicking `r`, styled and closed as egui's
-/// `menu_button` menus are.
-fn menu_popup<R>(ui: &Ui, r: &Response, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
-    use egui::containers::menu::MenuConfig;
-    let config = MenuConfig::find(ui);
-    egui::Popup::menu(r)
-        .close_behavior(config.close_behavior)
-        .style(config.style.clone())
-        .info(
-            egui::UiStackInfo::new(egui::UiKind::Menu)
-                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
-        )
-        .show(content)
-        .map(|i| i.inner)
 }
 
 // ---------------------------------------------------------------------
@@ -796,7 +757,7 @@ impl Page {
                 if selected {
                     painter.rect_filled(rect, 3.0, p.selection());
                 } else if r.hovered() && self.drag.is_none() {
-                    painter.add(hover_shape(rect, 3.0, p, false));
+                    painter.add(crate::barwidgets::hover_shape(rect, 3.0, p, false));
                 }
                 // The drag grip: three short lines.
                 let cy = rect.center().y;
