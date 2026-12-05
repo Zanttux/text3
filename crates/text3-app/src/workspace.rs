@@ -506,6 +506,22 @@ impl Workspace {
         (soonest, error)
     }
 
+    /// Queue a checkpoint now for every tab with unsaved changes not yet
+    /// queued at its revision, without waiting for the writes: before a
+    /// native dialog stops the frames (and [`Self::tick`]) for as long as
+    /// it is open (#606). Returns how many were queued.
+    pub fn checkpoint_now(&mut self) -> usize {
+        let mut queued = 0;
+        for tab in &mut self.tabs {
+            if let Some(r) = &mut tab.recovery
+                && r.checkpoint_now(&tab.editor)
+            {
+                queued += 1;
+            }
+        }
+        queued
+    }
+
     /// Write every tab with unsaved changes to the recovery store now and
     /// wait for the writes (hot exit), giving up after `limit` in all.
     /// Texts over `max_len` bytes are not written. Nothing is closed or
@@ -1068,6 +1084,45 @@ mod tests {
             assert!(ws.tabs()[0].editor.document().is_dirty());
             assert_eq!(opened_view(&ws), want_view, "store {store_build}");
         }
+    }
+
+    /// Before a native dialog (#606): every tab with unsaved changes not
+    /// yet written at its revision is queued at once, without waiting for
+    /// the interval; clean tabs and tabs already queued are not.
+    #[test]
+    fn checkpoint_now_queues_only_unwritten_dirty_tabs() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = RecoveryStore::open(dir.path().join("r")).unwrap();
+        let clean = dir.path().join("clean.txt");
+        fs::write(&clean, "as is\r\n").unwrap();
+        let mut ws = Workspace::new(Some(store.clone()));
+        ws.active_mut()
+            .editor
+            .execute(Command::Insert("typed just now".into()));
+        ws.open(&clean).unwrap();
+        assert_eq!(ws.checkpoint_now(), 1, "the untitled tab, not the file");
+        assert_eq!(ws.checkpoint_now(), 0, "already queued at this revision");
+        ws.flush();
+        let list: Vec<_> = store.list().unwrap().into_iter().flatten().collect();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].snapshot.text, "typed just now");
+        ws.activate(0);
+        ws.active_mut().editor.execute(Command::Insert("!".into()));
+        assert_eq!(ws.checkpoint_now(), 1, "edited again: queued again");
+        ws.activate(1);
+        ws.active_mut().editor.execute(Command::Insert("x".into()));
+        assert_eq!(ws.checkpoint_now(), 1, "the file tab once edited");
+        ws.flush();
+        let mut texts: Vec<_> = store
+            .list()
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .map(|e| e.snapshot.text)
+            .collect();
+        texts.sort();
+        assert_eq!(texts, ["typed just now!", "xas is\r\n"]);
+        assert_eq!(fs::read(&clean).unwrap(), b"as is\r\n", "file untouched");
     }
 
     #[test]
