@@ -124,6 +124,17 @@ impl Syntax {
     /// incremental result has the colours and folds of a fresh analysis
     /// (`stress_incremental_equals_fresh` checks this for every
     /// Tree-sitter grammar), so there is nothing to settle (#577).
+    /// After a fresh analysis of the same text found the same spans and
+    /// folds: this result counts as fresh for [`Self::may_differ_from_fresh`]
+    /// from now on (its Markdown inline layers are no longer marked as
+    /// updated from older trees), so the next edit does not need settling
+    /// for them again.
+    pub fn confirm_settled(&mut self) {
+        if let Some(top) = &mut self.top {
+            layers::clear_incremental(top);
+        }
+    }
+
     pub fn may_differ_from_fresh(&self) -> bool {
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
     }
@@ -729,9 +740,9 @@ mod tests {
         }
     }
 
-    /// Whether every layer that differs has an untrusted grammar
-    /// (`layers::untrusted`).
-    fn untrusted_only(
+    /// Whether every layer that differs has an unexplained grammar
+    /// (`layers::unexplained`, #626).
+    fn unexplained_only(
         inc: &[(Grammar, Vec<Range<usize>>, String)],
         fresh: &[(Grammar, Vec<Range<usize>>, String)],
     ) -> bool {
@@ -739,7 +750,7 @@ mod tests {
             && inc
                 .iter()
                 .zip(fresh)
-                .all(|(a, b)| a == b || (a.0 == b.0 && layers::untrusted(a.0)))
+                .all(|(a, b)| a == b || (a.0 == b.0 && layers::unexplained(a.0)))
     }
 
     /// Every grammar parsed with Tree-sitter (#577 review).
@@ -809,9 +820,17 @@ mod tests {
         /// semicolon, anywhere in the file, belongs to the declaration in
         /// a fresh parse and to the enclosing block after an edit before
         /// it (automatic semicolon insertion in the external scanner).
-        /// The same comments, under another parent; highlights and folds
-        /// are the same.
+        /// The same comments, under another parent. Colours or folds can
+        /// differ too (the end of a fold; 38 of 1696 release stress
+        /// results, #577 review), so JavaScript results are always
+        /// settled.
         JsCommentPlacement,
+        /// JavaScript: after a chain of edits, a `<!--` line is kept as an
+        /// `html_comment` where a fresh parse finds an `ERROR` (the external
+        /// scanner's state at the reused token); the rest of the tree is
+        /// the same. Found by #577's wider stress run; Tree-sitter alone
+        /// does the same (`testdata/js_html_comment_chain.txt`).
+        JsHtmlComment,
         /// Markdown inline: emphasis a fresh parse finds is lost after an
         /// edit after it (the inline scanner's delimiter state); the rest
         /// of the tree is the same. One inline layer at a time.
@@ -896,6 +915,14 @@ mod tests {
                 {
                     Quirk::JsCommentPlacement
                 }
+                Grammar::Lang(Lang::JavaScript)
+                    if count_nodes(&a.2, "html_comment") > count_nodes(&b.2, "html_comment")
+                        && count_nodes(&b.2, "ERROR") > count_nodes(&a.2, "ERROR")
+                        && sexp_without(&a.2, &["html_comment", "ERROR"], &[])
+                            == sexp_without(&b.2, &["html_comment", "ERROR"], &[]) =>
+                {
+                    Quirk::JsHtmlComment
+                }
                 Grammar::MdInline => {
                     let unwrap = ["emphasis", "strong_emphasis"];
                     let drop = ["emphasis_delimiter"];
@@ -957,9 +984,11 @@ mod tests {
         partial: usize,
         /// Trees unlike a fresh parse, all from a known [`Quirk`].
         diverged: usize,
-        /// Results of an untrusted grammar (`layers::untrusted`) with
-        /// other colours or folds than a fresh analysis.
-        untrusted: usize,
+        /// Known-quirk results whose colours or folds differ too.
+        quirk_colours: usize,
+        /// Results of an unexplained grammar (`layers::unexplained`, #626)
+        /// with other colours, folds or trees than a fresh analysis.
+        unexplained: usize,
         checked: usize,
     }
 
@@ -1006,14 +1035,14 @@ mod tests {
                     if !errors {
                         let full = full_highlight(&syn);
                         if syn.spans() != full.as_slice()
-                            && syn.top.as_ref().unwrap().has_untrusted()
+                            && syn.top.as_ref().unwrap().has_unexplained()
                         {
-                            // An untrusted grammar: always settled.
+                            // An unexplained grammar (#626): always settled.
                             assert!(
                                 syn.may_differ_from_fresh(),
-                                "{at}: an untrusted grammar's result counts as equal to fresh"
+                                "{at}: an unexplained grammar's result counts as equal to fresh"
                             );
-                            counts.untrusted += 1;
+                            counts.unexplained += 1;
                         } else {
                             assert!(
                                 syn.spans() == full.as_slice(),
@@ -1048,16 +1077,17 @@ mod tests {
                             "{at}: fresh spans differ from tree_sitter_highlight\n{}",
                             first_difference(new.spans(), &reference, &text)
                         );
-                        let untrusted = syn.top.as_ref().unwrap().has_untrusted();
-                        if untrusted && (syn.spans() != new.spans() || syn.folds() != new.folds()) {
+                        let unexplained = syn.top.as_ref().unwrap().has_unexplained();
+                        if unexplained && (syn.spans() != new.spans() || syn.folds() != new.folds())
+                        {
                             // Same trees, other colours: the cause is not
                             // known yet, so such results are always
                             // settled (#577 review).
                             assert!(
                                 syn.may_differ_from_fresh(),
-                                "{at}: an untrusted grammar's result counts as equal to fresh"
+                                "{at}: an unexplained grammar's result counts as equal to fresh"
                             );
-                            counts.untrusted += 1;
+                            counts.unexplained += 1;
                         } else {
                             assert!(
                                 syn.spans() == new.spans(),
@@ -1074,13 +1104,14 @@ mod tests {
                         let inc = syn.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         let fresh = new.top.as_ref().unwrap().fingerprint(text.as_bytes());
                         match known_quirk(&inc, &fresh) {
-                            // Grammars not yet understood: always settled.
-                            None if untrusted_only(&inc, &fresh) => {
+                            // Grammars not yet understood (#626): always
+                            // settled.
+                            None if unexplained_only(&inc, &fresh) => {
                                 assert!(
                                     syn.may_differ_from_fresh(),
-                                    "{at}: an untrusted grammar's result counts as equal to fresh"
+                                    "{at}: an unexplained grammar's result counts as equal to fresh"
                                 );
-                                counts.untrusted += 1;
+                                counts.unexplained += 1;
                             }
                             None => panic!(
                                 "{at}: the incremental tree is unlike a fresh parse in a new \
@@ -1092,24 +1123,27 @@ mod tests {
                             ),
                             // The comment can move the end of a fold (#577
                             // review): JavaScript is untrusted, so settled.
-                            Some(Quirk::JsCommentPlacement) => {
+                            Some(Quirk::JsCommentPlacement | Quirk::JsHtmlComment) => {
                                 assert!(
                                     syn.may_differ_from_fresh(),
                                     "{at}: a JavaScript quirk in a result that counts as equal to fresh"
                                 );
+                                counts.diverged += 1;
                                 if syn.spans() != new.spans() || syn.folds() != new.folds() {
-                                    counts.untrusted += 1;
+                                    counts.quirk_colours += 1;
                                 }
                             }
                             // Settling skips results it trusts (#577):
                             // this one's colours can differ, so it must
                             // not be trusted.
-                            Some(Quirk::MdEmphasis) => assert!(
-                                syn.may_differ_from_fresh(),
-                                "{at}: an emphasis quirk in a result that counts as equal to fresh"
-                            ),
+                            Some(Quirk::MdEmphasis) => {
+                                assert!(
+                                    syn.may_differ_from_fresh(),
+                                    "{at}: an emphasis quirk in a result that counts as equal to fresh"
+                                );
+                                counts.diverged += 1;
+                            }
                         }
-                        counts.diverged += 1;
                         if rng.below(2) == 0 {
                             syn = new;
                         }
@@ -1152,11 +1186,15 @@ mod tests {
         let small = update(&mut h, Lang::Markdown, &md, "Some", "More");
         assert!(!small.may_differ_from_fresh(), "Markdown, small paragraphs");
         let long = format!("# Title\n\n{}\n", "Some *text* here. ".repeat(300));
-        let long = update(&mut h, Lang::Markdown, &long, "Some", "More");
+        let mut long = update(&mut h, Lang::Markdown, &long, "Some", "More");
         assert!(
             long.may_differ_from_fresh(),
             "a 5 KiB paragraph keeps its tree"
         );
+        // Once settling found it equal to a fresh analysis, it is not
+        // flagged again until an edit updates the paragraph again.
+        long.confirm_settled();
+        assert!(!long.may_differ_from_fresh(), "confirmed by settling");
         // HTML with a script: JavaScript is untrusted (its comment quirk
         // can move the end of a fold); HTML alone is trusted.
         let html = "<p>Hi</p>\n<script>let a = 1;</script>\n".repeat(10);
@@ -1413,8 +1451,8 @@ mod tests {
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks), {} other colours (untrusted grammar)",
-                c.checked, c.partial, c.diverged, c.untrusted
+                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds), {} unlike a fresh analysis (unexplained grammar, #626)",
+                c.checked, c.partial, c.diverged, c.quirk_colours, c.unexplained
             );
         }
     }
@@ -1528,6 +1566,48 @@ mod tests {
                 assert_eq!(syn.folds(), fresh.folds(), "{quirk:?}");
             }
         }
+    }
+
+    /// The `html_comment` quirk needs a chain of edits; its reproduction
+    /// is the recorded chain (#577 review): Tree-sitter alone, updating
+    /// from the first version's fresh tree, keeps the `<!--` line as an
+    /// `html_comment` where a fresh parse of the last one finds an
+    /// `ERROR`, and our analysis does the same.
+    #[test]
+    fn js_html_comment_comes_from_tree_sitter_itself() {
+        let all = include_str!("testdata/js_html_comment_chain.txt");
+        let texts: Vec<&str> = all.split("\n~~~~ next version ~~~~\n").collect();
+        assert_eq!(texts.len(), 3);
+        let js: tree_sitter::Language = tree_sitter_javascript::LANGUAGE.into();
+        let mut p = Parser::new();
+        p.set_language(&js).unwrap();
+        let mut tree = p.parse(texts[0], None).unwrap();
+        let mut h = Highlighter::new();
+        let mut syn = h
+            .analyze(Lang::JavaScript, texts[0].into(), None, None)
+            .unwrap();
+        for w in texts.windows(2) {
+            tree.edit(&input_edit(w[0], w[1], diff(w[0], w[1]).unwrap()));
+            tree = p.parse(w[1], Some(&tree)).unwrap();
+            syn = h
+                .analyze(Lang::JavaScript, w[1].into(), Some(&syn), None)
+                .unwrap();
+        }
+        let last = texts[2];
+        p.reset();
+        let ts_fresh = p.parse(last, None).unwrap().root_node().to_sexp();
+        let ts_inc = tree.root_node().to_sexp();
+        assert_ne!(ts_inc, ts_fresh, "fixed upstream? drop the quirk");
+        let fresh = h
+            .analyze(Lang::JavaScript, last.into(), None, None)
+            .unwrap();
+        let inc = syn.top.as_ref().unwrap().fingerprint(last.as_bytes());
+        let new = fresh.top.as_ref().unwrap().fingerprint(last.as_bytes());
+        assert_eq!(inc[0].2, ts_inc, "ours is Tree-sitter's");
+        assert_eq!(new[0].2, ts_fresh);
+        assert_eq!(known_quirk(&inc, &new), Some(Quirk::JsHtmlComment));
+        // JavaScript results are always settled.
+        assert!(syn.may_differ_from_fresh());
     }
 
     /// Only a difference of that kind is a known quirk.

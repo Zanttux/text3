@@ -643,9 +643,12 @@ fn settle(
                 k.syntax = fresh;
             } else if large {
                 k.syntax = fresh;
+            } else {
+                // Same result: below `frees_from`, the incremental state is
+                // kept for its faster updates, and counts as fresh from now
+                // on (no settling again for layers it confirmed, #577).
+                k.syntax.confirm_settled();
             }
-            // Same result: below `frees_from`, the incremental state is
-            // kept for its faster updates.
             k.settled = true;
             // One of the two analyses was freed.
             Some((sent, len))

@@ -1213,13 +1213,16 @@ random edits each). Results with other colours or folds:
 | PowerShell | 2780 | 24 (same trees) |
 | R | 2262 | 4 (same trees, or the highlight region unlike a full one) |
 | Diff | 4441 | 6 |
-| Tsx | 1307 | 2 (and 2 trees unlike a fresh parse, not a known quirk) |
-| JavaScript | 1696 | 38 (its comment quirk can move the end of a fold) |
+| Tsx | 1307 | 2 (and 2 trees unlike a fresh parse, cause not yet known) |
+| JavaScript | 1696 | 38, all from known Tree-sitter quirks: its comment quirk can move the end of a fold, and a new one (a `<!--` line kept as a comment where a fresh parse finds an error, after a chain of edits; reproduced with Tree-sitter alone) |
 | Markdown | 4154 | 0 (6 emphasis quirks, all flagged) |
 | the other 23 | 900–4290 each | 0 |
 
 Those five grammars are untrusted: their results are always settled, as
-before. Results that still need settling wait 2 s a MiB (300 ms to 10 s).
+before. PowerShell, R, Diff and Tsx are tracked in #626, and the stress
+test tolerates their differences. JavaScript is not tolerated: the test
+still fails on any JavaScript difference that is not one of its known
+quirks. Results that still need settling wait 2 s a MiB (300 ms to 10 s).
 After real frees of 1 MiB or more of text's analyses (a tab closed, an
 analysis evicted, trees dropped for settling, a failed analysis; not an
 incremental replacement, which shares most trees) the worker gives
