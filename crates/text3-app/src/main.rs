@@ -35,7 +35,7 @@ use std::path::PathBuf;
 
 use text3_app::session::Session;
 use text3_app::settings::Settings;
-use text3_app::workspace::Workspace;
+use text3_app::workspace::{Preload, Workspace};
 use text3_i18n::Localizer;
 use text3_io::recovery::RecoveryStore;
 
@@ -74,6 +74,11 @@ fn main() -> eframe::Result {
         paths.push(r.clone());
         paths.push(l.clone());
     }
+    // The files load on a thread of their own while settings, recovery,
+    // the window and its renderer are made; the app takes them when it is
+    // built (#312). Not in the store build: its file access comes back
+    // with the bookmarks below, so they load when the app is built.
+    let preload = Preload::start(paths.clone(), text3_app::STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
@@ -92,13 +97,15 @@ fn main() -> eframe::Result {
         .unwrap_or_default();
     text3_app::startprobe::mark("settings");
 
-    // Language: TEXT3_LOCALE (or its earlier name), then the user's choice,
-    // then the system.
-    let requested: Vec<String> = text3_app::migrate::var("LOCALE")
-        .into_iter()
-        .chain(settings.locale.clone())
-        .chain(sys_locale::get_locales())
-        .collect();
+    // Language: macOS `-AppleLanguages` on the command line, then
+    // TEXT3_LOCALE (or its earlier name), then the user's choice, then the
+    // system. The first two last for this run only (#611).
+    let requested = text3_app::cli::requested_languages(
+        cli,
+        text3_app::migrate::var("LOCALE"),
+        settings.locale.clone(),
+        sys_locale::get_locales(),
+    );
     let refs: Vec<&str> = requested.iter().map(String::as_str).collect();
     let l10n = match Localizer::new(&refs) {
         Ok(l) => l,
@@ -226,7 +233,8 @@ fn main() -> eframe::Result {
         .and_then(|s| s.list().ok())
         .map(|l| l.into_iter().filter_map(Result::ok).collect())
         .unwrap_or_default();
-    let (mut workspace, load_errors, restored) = Workspace::startup(store, snapshots, &paths);
+    // The files named are added below, once the window exists.
+    let (mut workspace, mut load_errors, restored) = Workspace::startup(store, snapshots, &[]);
     if !paths.is_empty() || !large.is_empty() {
         text3_app::startprobe::expect_text();
     }
@@ -312,6 +320,7 @@ fn main() -> eframe::Result {
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
             theme::install(&cc.egui_ctx);
+            load_errors.extend(workspace.open_preloaded(preload));
             // Missing glyphs (CJK in a document, other scripts) come from the
             // system's fonts, picked for the interface language: Japanese
             // forms for a Japanese interface, not the system locale's.
@@ -358,7 +367,8 @@ fn main() -> eframe::Result {
             shell.auto_update_check(&cc.egui_ctx);
             shell.offer_default_apps();
             text3_app::startprobe::mark("app");
-            Ok(Box::new(shell))
+            // On Windows also reachable at the end of the session (#603).
+            Ok(shell::end_session::app(shell))
         }),
     );
     #[cfg(not(target_os = "macos"))]

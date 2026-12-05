@@ -30,6 +30,16 @@ To start Text³ once in another language, set the environment variable
 `TEXT3_LOCALE`, for example `TEXT3_LOCALE=de-DE text3` in a Linux or
 macOS terminal. It takes precedence over the setting.
 
+On macOS you can also use the system's own way of testing a language,
+which Xcode uses too:
+`open -n /Applications/Text³.app --args -AppleLanguages "(fi)"`. It
+takes precedence over `TEXT3_LOCALE` and the setting for that run and
+changes neither. Other Cocoa options of this form (`-AppleLocale fi_FI`,
+`-NSDocumentRevisionsDebugMode YES`) are left to macOS. The language
+applies when Text³ starts its window: `--help` and messages about an
+unknown option use the usual order (`TEXT3_LOCALE`, the setting, the
+system).
+
 ## Syntax highlighting
 
 Text³ highlights these 39 languages:

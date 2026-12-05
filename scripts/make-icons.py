@@ -24,8 +24,9 @@ Outputs:
 
 The app icon sits on a white rounded plate so it stays bold on dark
 desktops, taskbars and panels (#321). Small sizes are hinted, not just
-scaled: 16, 20 and 24 px show the face only, 30 to 40 px the head with
-ear tufts, 48 px and up the bust (docs/BRAND.md).
+scaled: 16, 20 and 24 px show the face only, without the small ink
+marks, 30 to 40 px the head with ear tufts, 48 px and up the bust; 30 to
+48 px draw the ink lines half a pixel heavier (docs/BRAND.md).
 
 Usage: python3 scripts/make-icons.py
 """
@@ -53,6 +54,18 @@ FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 to 24 px
 BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
 # Largest app icon drawn as a small icon: plate edge to edge, no bust.
 SMALL = 40
+# Ink colour of the mascot master. At 16 to 24 px the ink marks whose
+# bounding box is under DETAIL x DETAIL master units (about 2 px or less)
+# are left out: they came out as grey specks (three forehead stripes in
+# the face crop, five body spots mostly outside it). DETAIL_MARKS is how many the master has; a retrace that
+# changes it stops the script, so the rule can never drop the eyes (#321).
+INK = "#221E13"
+DETAIL = 50
+DETAIL_MARKS = 8
+# At 30 to 48 px each ink path gets a stroke of its own colour this many
+# output pixels wide, so tufts, ear edges and outlines show as solid dark
+# pixels rather than grey anti-aliasing (#321).
+INK_WEIGHT = 0.5
 # Sizes in text3.ico: each size Windows 11 asks for at 100 to 200 % scale
 # (title bar, taskbar, Start, desktop). Without an exact size Windows
 # scales the next larger one down, e.g. the 48 px bust on a 150 % taskbar
@@ -69,6 +82,40 @@ def master(name):
     vb = tuple(float(v) for v in re.search(r'viewBox="([^"]+)"', svg).group(1).split())
     body = svg[svg.index("<path"):svg.rindex("</svg>")]
     return vb, body
+
+
+def is_detail(path):
+    """True for an ink path smaller than DETAIL x DETAIL master units (the
+    box of its points, control points included)."""
+    if f'fill="{INK}"' not in path:
+        return False
+    d = re.search(r'\bd="([^"]*)"', path).group(1)
+    if re.search(r"[^MCLZ0-9.\-\s,eE]", d):
+        sys.exit(f"make-icons: unexpected path commands in the mascot master: {d[:40]}")
+    nums = [float(v) for v in re.findall(r"-?\d*\.?\d+(?:[eE]-?\d+)?", d)]
+    xs, ys = nums[0::2], nums[1::2]
+    return max(xs) - min(xs) < DETAIL and max(ys) - min(ys) < DETAIL
+
+
+def without_detail(art):
+    """The art without its small ink marks (16 to 24 px)."""
+    vb, body = art
+    paths = re.findall(r"<path [^>]*/>", body)
+    small = [p for p in paths if is_detail(p)]
+    if len(small) != DETAIL_MARKS:
+        sys.exit(f"make-icons: the mascot has {len(small)} ink marks under {DETAIL} units, "
+                 f"expected {DETAIL_MARKS}; check what the 16 to 24 px icons leave out")
+    for p in small:
+        body = body.replace(p, "", 1)
+    return vb, body
+
+
+def heavier_ink(art, width):
+    """The art with each ink path stroked in its own colour, `width` master
+    units wide (30 to 48 px)."""
+    vb, body = art
+    return vb, body.replace(f'fill="{INK}"', f'fill="{INK}" stroke="{INK}" '
+                            f'stroke-width="{width}" stroke-linejoin="round"')
 
 
 def nested(art, x, y, w, h, view=None):
@@ -98,7 +145,9 @@ def app_icon(mascot, n):
     plate (#D4D4D4 rim) that fills the tile, so it stays bold on dark
     desktops and panels without recolouring the art (#321). Up to 24 px
     show the face, up to SMALL (40) px the head; 48 px and up the bust
-    (head, paw and document top), cut by the plate's lower edge."""
+    (head, paw and document top), cut by the plate's lower edge. Up to 24
+    px leave out the small ink marks; 30 to 48 px draw the ink INK_WEIGHT
+    px heavier."""
     k = n / 256
     inset = 0 if n <= SMALL else max(1.0, 6 * k)
     s = n - 2 * inset
@@ -109,7 +158,12 @@ def app_icon(mascot, n):
     view = FACE if n <= 24 else HEAD if n <= SMALL else BUST
     # The bust is pushed down by one padding so its cut lies under the plate edge.
     top = inset + pad * (1 if n <= SMALL else 2)
-    art = nested(mascot, inset + pad, top, s - 2 * pad, s - 2 * pad, view)
+    drawn = s - 2 * pad
+    if n <= 24:
+        mascot = without_detail(mascot)
+    elif n <= 48:
+        mascot = heavier_ink(mascot, view[2] / drawn * INK_WEIGHT)
+    art = nested(mascot, inset + pad, top, drawn, drawn, view)
     return doc(n, n, f'<rect {shape} fill="{WHITE}"/><g clip-path="url(#plate)">{art}</g>'
                f'<rect {shape} fill="none" stroke="{BORDER}" stroke-width="{rim}"/>',
                f'<clipPath id="plate"><rect {shape}/></clipPath>')
