@@ -103,7 +103,8 @@ verification and the public launch.
   key table equals `COLOUR_KEYS`, and that every `ini` snippet parses.
   Not checked: which section a setting sits in (moves between sections
   pass as long as the label exists), and prose outside bold paths and
-  the shortcut tables. The PM copies the pages to text3.wiki.git.
+  the shortcut tables. `.github/workflows/wiki.yml` publishes them to
+  text3.wiki.git after each merge that changes docs/wiki (#399).
 - #367 Local History keeps the opened version (2026-12-02):
   `text3_io::save_replacing` returns `Written { before, after }`, the
   bytes the save replaced (already read for the conflict check) and

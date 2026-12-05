@@ -1,0 +1,87 @@
+name: Wiki
+
+# Publishes docs/wiki to the GitHub wiki (https://github.com/Zanttux/text3/wiki)
+# after a merge to main (#399). scripts/wiki-publish.py copies the pages
+# byte for byte into a clone of text3.wiki.git and lists every page it
+# adds, updates or removes; it writes nothing if a page shows the previous
+# product name (D32). Run it by hand (Actions › Wiki › Run workflow) for a
+# dry run: it shows the changes and checks that the push would be accepted
+# (git push --dry-run) without changing the wiki; untick the box to
+# publish without a docs/wiki change (for example after changing this
+# workflow or the script, which do not trigger a publish themselves).
+on:
+  push:
+    branches: [main]
+    paths:
+      - docs/wiki/**
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Show the changes without publishing
+        type: boolean
+        default: true
+
+permissions: {}
+
+# Dry runs queue apart, so one never replaces a waiting publish.
+concurrency:
+  group: wiki-${{ (github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)) && 'dry-run' || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # The wiki is a separate git repository; GITHUB_TOKEN pushes to it
+      # with contents: write. Only this job has it, and only the clone and
+      # push steps see the token.
+      contents: write
+    env:
+      # Only main publishes; a run on another branch is always a dry run.
+      DRY_RUN: ${{ github.ref != 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && inputs.dry_run) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Clone the wiki
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$basic"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" \
+            clone --quiet --depth 1 "https://github.com/$REPO.wiki.git" "$RUNNER_TEMP/wiki"
+      # Lists every page it adds, updates and removes.
+      - name: Copy docs/wiki into the clone
+        run: python3 scripts/wiki-publish.py "$RUNNER_TEMP/wiki"
+      - name: Commit
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          cd "$RUNNER_TEMP/wiki"
+          git add --all
+          if git diff --cached --quiet; then
+            echo "The wiki already matches docs/wiki."
+          else
+            git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit --quiet -m "Publish wiki from docs/wiki at ${SHA:0:7}"
+          fi
+      # A dry run still asks the server, so it shows whether the push
+      # would be accepted.
+      - name: Push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP/wiki"
+          basic=$(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)
+          echo "::add-mask::$basic"
+          push=(git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $basic" push origin HEAD)
+          if [ "$DRY_RUN" = "true" ]; then
+            "${push[@]}" --dry-run
+            echo "Dry run: the wiki was not changed."
+          else
+            "${push[@]}"
+          fi
