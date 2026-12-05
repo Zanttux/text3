@@ -803,6 +803,7 @@ pdf-export-selection = Chỉ vùng chọn
 pdf-exporting = Đang xuất { $pdf }. Nhấn Esc để dừng.
 pdf-exported = Đã xuất { $pdf }
 pdf-export-failed = Không lưu được { $pdf }: { $reason }. Văn bản của bạn không thay đổi. Hãy chọn nơi khác rồi thử lại.
+pdf-export-tab-closed = { $pdf } chưa được xuất: thẻ của nó đã bị đóng.
 pdf-reason-denied = bạn không được lưu vào thư mục đó
 pdf-reason-full = ổ đĩa đã đầy
 pdf-reason-no-printer = máy in “Microsoft Print to PDF” bị tắt trong Tính năng Windows hoặc chưa được cài

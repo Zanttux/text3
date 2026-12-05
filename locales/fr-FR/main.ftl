@@ -856,6 +856,7 @@ pdf-export-selection = Sélection uniquement
 pdf-exporting = Export de { $pdf }. Appuyez sur Échap pour arrêter.
 pdf-exported = { $pdf } exporté
 pdf-export-failed = { $pdf } n’a pas été enregistré : { $reason }. Votre texte est inchangé. Choisissez un autre emplacement et réessayez.
+pdf-export-tab-closed = { $pdf } n’a pas été exporté : son onglet a été fermé.
 pdf-reason-denied = vous ne pouvez pas enregistrer dans ce dossier
 pdf-reason-full = le disque est plein
 pdf-reason-no-printer = l’imprimante « Microsoft Print to PDF » est désactivée dans les fonctionnalités de Windows ou n’est pas installée

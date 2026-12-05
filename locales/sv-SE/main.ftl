@@ -831,6 +831,7 @@ pdf-export-selection = Endast markering
 pdf-exporting = Exporterar { $pdf }. Tryck på Esc för att stoppa.
 pdf-exported = { $pdf } har exporterats
 pdf-export-failed = { $pdf } sparades inte: { $reason }. Din text är oförändrad. Välj en annan plats och försök igen.
+pdf-export-tab-closed = { $pdf } exporterades inte: fliken stängdes.
 pdf-reason-denied = du får inte spara i den mappen
 pdf-reason-full = disken är full
 pdf-reason-no-printer = skrivaren ”Microsoft Print to PDF” är avstängd i Windows-funktioner eller inte installerad

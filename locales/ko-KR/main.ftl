@@ -803,6 +803,7 @@ pdf-export-selection = 선택 영역만
 pdf-exporting = { $pdf } 내보내는 중. 중지하려면 Esc를 누르세요.
 pdf-exported = { $pdf }을(를) 내보냈습니다
 pdf-export-failed = { $pdf }이(가) 저장되지 않았습니다: { $reason }. 텍스트는 변경되지 않았습니다. 다른 위치를 선택하고 다시 시도하세요.
+pdf-export-tab-closed = { $pdf }을(를) 내보내지 않았습니다: 탭이 닫혔습니다.
 pdf-reason-denied = 해당 폴더에 저장할 수 없습니다
 pdf-reason-full = 디스크가 가득 찼습니다
 pdf-reason-no-printer = “Microsoft Print to PDF” 프린터가 Windows 기능에서 꺼져 있거나 설치되어 있지 않습니다

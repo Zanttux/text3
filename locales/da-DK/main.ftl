@@ -831,6 +831,7 @@ pdf-export-selection = Kun markering
 pdf-exporting = Eksporterer { $pdf }. Tryk på Esc for at stoppe.
 pdf-exported = { $pdf } er eksporteret
 pdf-export-failed = { $pdf } blev ikke gemt: { $reason }. Din tekst er uændret. Vælg et andet sted, og prøv igen.
+pdf-export-tab-closed = { $pdf } blev ikke eksporteret: fanen blev lukket.
 pdf-reason-denied = du må ikke gemme i den mappe
 pdf-reason-full = disken er fuld
 pdf-reason-no-printer = printeren “Microsoft Print to PDF” er slået fra i Windows-funktioner eller ikke installeret

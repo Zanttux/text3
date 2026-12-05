@@ -30,5 +30,10 @@
       - the target is not created before GTK runs;
       - the save dialog has a PDF filter;
       - dlerror and GError messages are logged.
+  - **Re-review fixes:**
+    - Export as PDF exports the tab and the text taken when its save dialog opened. If that tab was closed meanwhile, it is not exported and the status bar says so (`pdf-export-tab-closed`, 26 locales).
+    - A panic in a GTK handler makes the job Failed.
+    - A job thread that ended without an outcome counts as Failed, so Print is not left disabled.
+    - Only regular files count as GTK's library.
   - **G2 decision (PM, #635):** +36 MB resident after the first print is accepted; nothing is loaded before it.
   - **Not done:** GTK 4-only systems; a real printer; Wayland parenting (#637).

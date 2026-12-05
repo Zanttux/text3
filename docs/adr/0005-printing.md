@@ -180,8 +180,9 @@ window with egui; nothing in egui or winit prints. The spike compared:
   editor keeps drawing while it is open. The thread takes the user's
   locale for itself (`uselocale` with LC_CTYPE, LC_MESSAGES, LC_PAPER and
   LC_MEASUREMENT), so GTK's dialogs are translated and the default paper
-  follows the locale, without changing the process's locale; the program
-  name is `text3`. On X11 both dialogs are transient for the Text³ window
+  follows the locale, without changing the process's locale (threads GTK
+  and GLib start themselves, such as print backends' workers, keep the
+  process's C locale); the program name is `text3`. On X11 both dialogs are transient for the Text³ window
   (`gdk_x11_window_foreign_new_for_display` with the window's XID);
   Wayland parenting is #637. The Xlib error handler is put back after
   `gtk_init` (read by swapping in a no-op handler for a moment).

@@ -244,6 +244,10 @@ fn library_dirs() -> Vec<std::path::PathBuf> {
 fn same_arch(path: &std::path::Path) -> bool {
     use std::io::Read;
     let mut head = [0u8; 20];
+    // Only a regular file (a FIFO or device there would block or mislead).
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let Ok(mut f) = std::fs::File::open(path) else {
         return false;
     };
@@ -499,6 +503,8 @@ struct Op {
     parent: Option<c_ulong>,
     /// The dialog's realize handler is connected.
     parented: bool,
+    /// A handler panicked: the job failed, whatever GTK reports.
+    failed: bool,
 }
 
 /// Draws and measures with a Pango layout of `ctx` in Text³'s font.
@@ -590,7 +596,9 @@ fn transient_for(api: &Api, window: Ptr, xid: c_ulong) {
     };
     // SAFETY: GDK calls on the GTK thread; the display is checked to be
     // an X11 one before an X11 call; the foreign window wraps Text³'s
-    // XID (GDK keeps its own reference while the dialog points at it).
+    // XID. GDK 3 does not reference the transient parent, so the foreign
+    // window is deliberately never released: one small object per dialog
+    // shown, kept for the process's life.
     #[allow(unsafe_code)]
     unsafe {
         let display = (api.gdk_display_get_default)();
@@ -690,7 +698,13 @@ extern "C" fn create_custom_widget(_operation: Ptr, data: Ptr) -> Ptr {
             b
         }
     }))
-    .unwrap_or(std::ptr::null_mut())
+    .unwrap_or_else(|_| {
+        // SAFETY: see `op`; the panicked closure holds no borrow of it.
+        #[allow(unsafe_code)]
+        let op = unsafe { op(data) };
+        op.failed = true;
+        std::ptr::null_mut()
+    })
 }
 
 extern "C" fn custom_widget_apply(_operation: Ptr, _widget: Ptr, data: Ptr) {
@@ -739,10 +753,12 @@ extern "C" fn begin_print(operation: Ptr, ctx: Ptr, data: Ptr) {
         begin(op, operation, ctx);
     }));
     if ok.is_err() {
-        // SAFETY: see `op`; only its API table is read.
+        // SAFETY: see `op`; the handler that panicked holds no borrow of
+        // it any more.
         #[allow(unsafe_code)]
-        let api = unsafe { op(data) }.api;
-        cancel_operation(api, operation);
+        let op = unsafe { op(data) };
+        op.failed = true;
+        cancel_operation(op.api, operation);
     }
 }
 
@@ -812,10 +828,12 @@ extern "C" fn draw_page(operation: Ptr, ctx: Ptr, page: c_int, data: Ptr) {
         draw(op, ctx, page);
     }));
     if ok.is_err() {
-        // SAFETY: see `op`; only its API table is read.
+        // SAFETY: see `op`; the handler that panicked holds no borrow of
+        // it any more.
         #[allow(unsafe_code)]
-        let api = unsafe { op(data) }.api;
-        cancel_operation(api, operation);
+        let op = unsafe { op(data) };
+        op.failed = true;
+        cancel_operation(op.api, operation);
     }
 }
 
@@ -962,6 +980,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
         laid_out: None,
         parent,
         parented: false,
+        failed: false,
         job,
     });
     op.font = font_description(api, &op.job);
@@ -1054,6 +1073,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
     }
     let cancelled = CANCEL.load(Ordering::Acquire);
     let end = match result {
+        _ if op.failed => End::Failed,
         _ if cancelled => End::Cancelled,
         RESULT_APPLY => End::Printed,
         RESULT_CANCEL => End::Cancelled,
