@@ -83,6 +83,10 @@ window-prev-tab = Předchozí karta
 tab-close = Zavřít kartu
 tab-missing-on-disk = Na disku nenalezeno
 tab-read-only = Jen pro čtení
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Posunout karty doleva
+tabs-scroll-right = Posunout karty doprava
 edit-find = Najít…
 edit-find-next = Najít další
 edit-find-prev = Najít předchozí
@@ -127,6 +131,9 @@ settings-theme = Motiv
 settings-theme-system = Podle systému
 settings-theme-system-detail = Řídí se systémovým nastavením světlého, tmavého a vysokého kontrastu.
 settings-theme-open-folder = Otevřít složku motivů
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Zobrazit šipky pro posouvání karet
+settings-tab-scroll-arrows-detail = Šipky se zobrazí vlevo od karet, když se nevejdou všechny karty.
 settings-theme-folder-failed = Složku motivů nelze otevřít: { $reason }
 settings-theme-light = Světlý
 settings-theme-dark = Tmavý
@@ -860,6 +867,7 @@ theme-error-read = { $file } nelze přečíst: { $reason }
 theme-error-too-many = { $file } nebyl načten: čte se jen prvních { $max } souborů motivů
 
 file-print = Tisk…
+file-export-pdf = Exportovat do PDF…
 print-line-numbers = Čísla řádků
 print-syntax-colors = Barvy syntaxe
 print-header-footer = Záhlaví a zápatí
@@ -870,6 +878,19 @@ print-page-of = Strana { $page } z { $pages }
 print-preparing = Příprava { $name } k tisku…
 print-failed = { $name } nebyl vytištěn. Váš text se nezměnil.
 print-quit-waiting = Text³ se ukončí, až bude { $name } odeslán na tiskárnu. Opětovným ukončením skončíte hned.
+print-quit-waiting-export = Text³ se ukončí, až bude { $pdf } uložen. Opětovným ukončením skončíte hned bez něj.
+pdf-export-title = Exportovat do PDF
+pdf-export-button = Exportovat
+pdf-export-selection = Pouze výběr
+pdf-exporting = Exportuje se { $pdf }. Stisknutím Esc export zastavíte.
+pdf-exported = Exportováno: { $pdf }
+pdf-export-failed = { $pdf } nebyl uložen: { $reason }. Váš text se nezměnil. Vyberte jiné místo a zkuste to znovu.
+pdf-reason-denied = do této složky nemůžete ukládat
+pdf-reason-full = disk je plný
+pdf-reason-no-printer = tiskárna „Microsoft Print to PDF“ je vypnutá ve Funkcích systému Windows nebo není nainstalována
+pdf-reason-other = systém nemohl PDF zapsat
+pdf-reason-open = tento soubor je otevřený v Text³
+pdf-export-in-use = { $pdf } používá jiná aplikace, proto nebyl nahrazen. Nové PDF je { $kept }.
 goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.
 macos-local-network-usage = Umožňuje dialogu tisku najít tiskárny ve vaší místní síti. Text³ to k ničemu jinému nepoužívá.
 

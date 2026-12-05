@@ -77,6 +77,10 @@ window-prev-tab = Tab Sebelumnya
 tab-close = Tutup tab
 tab-missing-on-disk = Tidak ditemukan di disk
 tab-read-only = Hanya baca
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Gulir tab ke kiri
+tabs-scroll-right = Gulir tab ke kanan
 edit-find = Cari…
 edit-find-next = Cari Berikutnya
 edit-find-prev = Cari Sebelumnya
@@ -115,6 +119,9 @@ settings-theme = Tema
 settings-theme-system = Ikuti sistem
 settings-theme-system-detail = Mengikuti pengaturan terang, gelap, dan kontras tinggi sistem.
 settings-theme-open-folder = Buka Folder Tema
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Tampilkan panah untuk menggulir tab
+settings-tab-scroll-arrows-detail = Panah muncul di sebelah kiri tab jika tidak semua tab muat.
 settings-theme-folder-failed = Folder tema tidak dapat dibuka: { $reason }
 settings-theme-light = Terang
 settings-theme-dark = Gelap
@@ -778,6 +785,7 @@ theme-error-read = { $file } tidak dapat dibaca: { $reason }
 theme-error-too-many = { $file } tidak dibaca: hanya { $max } file tema pertama yang dibaca
 
 file-print = Cetak…
+file-export-pdf = Ekspor sebagai PDF…
 print-line-numbers = Nomor baris
 print-syntax-colors = Warna sintaksis
 print-header-footer = Header dan footer
@@ -788,6 +796,19 @@ print-page-of = Halaman { $page } dari { $pages }
 print-preparing = Menyiapkan { $name } untuk dicetak…
 print-failed = { $name } tidak dicetak. Teks Anda tidak berubah.
 print-quit-waiting = Text³ akan keluar setelah { $name } dikirim ke printer. Keluar lagi untuk keluar sekarang.
+print-quit-waiting-export = Text³ akan keluar setelah { $pdf } disimpan. Keluar lagi untuk keluar sekarang tanpanya.
+pdf-export-title = Ekspor sebagai PDF
+pdf-export-button = Ekspor
+pdf-export-selection = Hanya pilihan
+pdf-exporting = Mengekspor { $pdf }. Tekan Esc untuk berhenti.
+pdf-exported = { $pdf } diekspor
+pdf-export-failed = { $pdf } tidak disimpan: { $reason }. Teks Anda tidak berubah. Pilih tempat lain lalu coba lagi.
+pdf-reason-denied = Anda tidak boleh menyimpan di folder itu
+pdf-reason-full = disk penuh
+pdf-reason-no-printer = printer “Microsoft Print to PDF” dinonaktifkan di Fitur Windows atau tidak terpasang
+pdf-reason-other = sistem tidak dapat menulis PDF
+pdf-reason-open = file itu terbuka di Text³
+pdf-export-in-use = { $pdf } sedang dipakai aplikasi lain, jadi tidak diganti. PDF baru adalah { $kept }.
 goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
 macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.
 

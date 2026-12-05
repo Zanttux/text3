@@ -79,6 +79,10 @@ window-prev-tab = Scheda precedente
 tab-close = Chiudi scheda
 tab-missing-on-disk = Non trovato sul disco
 tab-read-only = Sola lettura
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Scorri le schede a sinistra
+tabs-scroll-right = Scorri le schede a destra
 edit-find = Trova…
 edit-find-next = Trova successivo
 edit-find-prev = Trova precedente
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Come il sistema
 settings-theme-system-detail = Segue le impostazioni chiaro, scuro e contrasto elevato del sistema.
 settings-theme-open-folder = Apri cartella temi
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Mostra frecce per scorrere le schede
+settings-tab-scroll-arrows-detail = Le frecce compaiono a sinistra delle schede quando non ci stanno tutte.
 settings-theme-folder-failed = Impossibile aprire la cartella dei temi: { $reason }
 settings-theme-light = Chiaro
 settings-theme-dark = Scuro
@@ -807,6 +814,7 @@ theme-error-read = Impossibile leggere { $file }: { $reason }
 theme-error-too-many = { $file } non è stato letto: vengono letti solo i primi { $max } file di tema
 
 file-print = Stampa…
+file-export-pdf = Esporta come PDF…
 print-line-numbers = Numeri di riga
 print-syntax-colors = Colori della sintassi
 print-header-footer = Intestazione e piè di pagina
@@ -817,6 +825,19 @@ print-page-of = Pagina { $page } di { $pages }
 print-preparing = Preparazione di { $name } per la stampa…
 print-failed = { $name } non è stato stampato. Il testo non è cambiato.
 print-quit-waiting = Text³ si chiuderà quando { $name } sarà stato inviato alla stampante. Esci di nuovo per chiudere subito.
+print-quit-waiting-export = Text³ si chiuderà quando { $pdf } sarà stato salvato. Esci di nuovo per chiudere subito senza.
+pdf-export-title = Esporta come PDF
+pdf-export-button = Esporta
+pdf-export-selection = Solo selezione
+pdf-exporting = Esportazione di { $pdf }. Premi Esc per interrompere.
+pdf-exported = { $pdf } esportato
+pdf-export-failed = { $pdf } non è stato salvato: { $reason }. Il testo non è cambiato. Scegli un altro percorso e riprova.
+pdf-reason-denied = non puoi salvare in quella cartella
+pdf-reason-full = il disco è pieno
+pdf-reason-no-printer = la stampante «Microsoft Print to PDF» è disattivata nelle Funzionalità di Windows o non è installata
+pdf-reason-other = il sistema non è riuscito a scrivere il PDF
+pdf-reason-open = quel file è aperto in Text³
+pdf-export-in-use = { $pdf } è in uso da un’altra app, quindi non è stato sostituito. Il nuovo PDF è { $kept }.
 goto-anything-moved = Questa scorciatoia ora stampa. Vai a qualsiasi cosa è { $shortcut }.
 macos-local-network-usage = Consente alla finestra di stampa di trovare le stampanti nella rete locale. Text³ non lo usa per nient’altro.
 

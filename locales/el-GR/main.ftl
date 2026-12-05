@@ -79,6 +79,10 @@ window-prev-tab = Προηγούμενη καρτέλα
 tab-close = Κλείσιμο καρτέλας
 tab-missing-on-disk = Δεν βρέθηκε στον δίσκο
 tab-read-only = Μόνο για ανάγνωση
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Κύλιση καρτελών αριστερά
+tabs-scroll-right = Κύλιση καρτελών δεξιά
 edit-find = Εύρεση…
 edit-find-next = Εύρεση επόμενου
 edit-find-prev = Εύρεση προηγούμενου
@@ -119,6 +123,9 @@ settings-theme = Θέμα
 settings-theme-system = Όπως το σύστημα
 settings-theme-system-detail = Ακολουθεί τις ρυθμίσεις φωτεινού, σκοτεινού και υψηλής αντίθεσης του συστήματος.
 settings-theme-open-folder = Άνοιγμα φακέλου θεμάτων
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Εμφάνιση βελών για κύλιση των καρτελών
+settings-tab-scroll-arrows-detail = Τα βέλη εμφανίζονται αριστερά από τις καρτέλες όταν δεν χωρούν όλες οι καρτέλες.
 settings-theme-folder-failed = Δεν ήταν δυνατό το άνοιγμα του φακέλου θεμάτων: { $reason }
 settings-theme-light = Φωτεινό
 settings-theme-dark = Σκούρο
@@ -806,6 +813,7 @@ theme-error-read = Δεν ήταν δυνατή η ανάγνωση του { $fi
 theme-error-too-many = Το { $file } δεν διαβάστηκε: διαβάζονται μόνο τα πρώτα { $max } αρχεία θεμάτων
 
 file-print = Εκτύπωση…
+file-export-pdf = Εξαγωγή ως PDF…
 print-line-numbers = Αριθμοί γραμμών
 print-syntax-colors = Χρώματα σύνταξης
 print-header-footer = Κεφαλίδα και υποσέλιδο
@@ -816,6 +824,19 @@ print-page-of = Σελίδα { $page } από { $pages }
 print-preparing = Προετοιμασία του { $name } για εκτύπωση…
 print-failed = Το { $name } δεν εκτυπώθηκε. Το κείμενό σας δεν άλλαξε.
 print-quit-waiting = Το Text³ θα κλείσει μόλις το { $name } σταλεί στον εκτυπωτή. Επιλέξτε ξανά Έξοδο για άμεσο κλείσιμο.
+print-quit-waiting-export = Το Text³ θα κλείσει μόλις αποθηκευτεί το { $pdf }. Επιλέξτε ξανά Έξοδο για άμεσο κλείσιμο χωρίς αυτό.
+pdf-export-title = Εξαγωγή ως PDF
+pdf-export-button = Εξαγωγή
+pdf-export-selection = Μόνο η επιλογή
+pdf-exporting = Εξαγωγή του { $pdf }. Πατήστε Esc για διακοπή.
+pdf-exported = Έγινε εξαγωγή του { $pdf }
+pdf-export-failed = Το { $pdf } δεν αποθηκεύτηκε: { $reason }. Το κείμενό σας δεν άλλαξε. Επιλέξτε άλλη θέση και δοκιμάστε ξανά.
+pdf-reason-denied = δεν επιτρέπεται η αποθήκευση σε αυτόν τον φάκελο
+pdf-reason-full = ο δίσκος είναι πλήρης
+pdf-reason-no-printer = ο εκτυπωτής «Microsoft Print to PDF» είναι απενεργοποιημένος στις Δυνατότητες των Windows ή δεν είναι εγκατεστημένος
+pdf-reason-other = το σύστημα δεν μπόρεσε να γράψει το PDF
+pdf-reason-open = αυτό το αρχείο είναι ανοιχτό στο Text³
+pdf-export-in-use = Το { $pdf } χρησιμοποιείται από άλλη εφαρμογή, οπότε δεν αντικαταστάθηκε. Το νέο PDF είναι το { $kept }.
 goto-anything-moved = Αυτή η συντόμευση πλέον εκτυπώνει. Η Μετάβαση οπουδήποτε είναι { $shortcut }.
 macos-local-network-usage = Επιτρέπει στο παράθυρο εκτύπωσης να βρίσκει εκτυπωτές στο τοπικό σας δίκτυο. Το Text³ δεν το χρησιμοποιεί για τίποτε άλλο.
 

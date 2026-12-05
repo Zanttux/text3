@@ -77,6 +77,10 @@ window-prev-tab = Thẻ trước
 tab-close = Đóng thẻ
 tab-missing-on-disk = Không tìm thấy trên đĩa
 tab-read-only = Chỉ đọc
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Cuộn thẻ sang trái
+tabs-scroll-right = Cuộn thẻ sang phải
 edit-find = Tìm…
 edit-find-next = Tìm tiếp
 edit-find-prev = Tìm trước
@@ -115,6 +119,9 @@ settings-theme = Chủ đề
 settings-theme-system = Theo hệ thống
 settings-theme-system-detail = Theo cài đặt sáng, tối và độ tương phản cao của hệ thống.
 settings-theme-open-folder = Mở thư mục chủ đề
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Hiện mũi tên để cuộn các thẻ
+settings-tab-scroll-arrows-detail = Mũi tên xuất hiện bên trái các thẻ khi không đủ chỗ cho tất cả các thẻ.
 settings-theme-folder-failed = Không thể mở thư mục chủ đề: { $reason }
 settings-theme-light = Sáng
 settings-theme-dark = Tối
@@ -778,6 +785,7 @@ theme-error-read = Không thể đọc { $file }: { $reason }
 theme-error-too-many = Chưa đọc { $file }: chỉ đọc { $max } tệp chủ đề đầu tiên
 
 file-print = In…
+file-export-pdf = Xuất dưới dạng PDF…
 print-line-numbers = Số dòng
 print-syntax-colors = Màu cú pháp
 print-header-footer = Đầu trang và chân trang
@@ -788,6 +796,19 @@ print-page-of = Trang { $page }/{ $pages }
 print-preparing = Đang chuẩn bị in { $name }…
 print-failed = Chưa in được { $name }. Văn bản của bạn không thay đổi.
 print-quit-waiting = Text³ sẽ thoát khi { $name } đã được gửi tới máy in. Thoát lần nữa để thoát ngay.
+print-quit-waiting-export = Text³ sẽ thoát khi { $pdf } đã được lưu. Thoát lần nữa để thoát ngay mà không lưu.
+pdf-export-title = Xuất dưới dạng PDF
+pdf-export-button = Xuất
+pdf-export-selection = Chỉ vùng chọn
+pdf-exporting = Đang xuất { $pdf }. Nhấn Esc để dừng.
+pdf-exported = Đã xuất { $pdf }
+pdf-export-failed = Không lưu được { $pdf }: { $reason }. Văn bản của bạn không thay đổi. Hãy chọn nơi khác rồi thử lại.
+pdf-reason-denied = bạn không được lưu vào thư mục đó
+pdf-reason-full = ổ đĩa đã đầy
+pdf-reason-no-printer = máy in “Microsoft Print to PDF” bị tắt trong Tính năng Windows hoặc chưa được cài
+pdf-reason-other = hệ thống không ghi được tệp PDF
+pdf-reason-open = tệp đó đang mở trong Text³
+pdf-export-in-use = { $pdf } đang được ứng dụng khác dùng nên không bị thay thế. PDF mới là { $kept }.
 goto-anything-moved = Phím tắt này giờ dùng để in. Đi tới bất cứ đâu là { $shortcut }.
 macos-local-network-usage = Cho phép hộp thoại in tìm máy in trong mạng cục bộ của bạn. Text³ không dùng việc này cho mục đích nào khác.
 

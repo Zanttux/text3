@@ -77,6 +77,10 @@ window-prev-tab = 上一個標籤頁
 tab-close = 關閉標籤頁
 tab-missing-on-disk = 磁碟上找不到
 tab-read-only = 唯讀
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = 向左捲動標籤頁
+tabs-scroll-right = 向右捲動標籤頁
 edit-find = 尋找…
 edit-find-next = 尋找下一個
 edit-find-prev = 尋找上一個
@@ -115,6 +119,9 @@ settings-theme = 主題
 settings-theme-system = 跟隨系統
 settings-theme-system-detail = 跟隨系統的淺色、深色與高對比設定。
 settings-theme-open-folder = 開啟主題資料夾
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = 顯示捲動標籤頁的箭頭
+settings-tab-scroll-arrows-detail = 標籤頁放不下時，箭頭會顯示在標籤頁左側。
 settings-theme-folder-failed = 無法開啟主題資料夾：{ $reason }
 settings-theme-light = 淺色
 settings-theme-dark = 深色
@@ -778,6 +785,7 @@ theme-error-read = 無法讀取 { $file }：{ $reason }
 theme-error-too-many = 未讀取 { $file }：只讀取前 { $max } 個佈景主題檔案
 
 file-print = 列印…
+file-export-pdf = 匯出為 PDF…
 print-line-numbers = 行號
 print-syntax-colors = 語法顏色
 print-header-footer = 頁首和頁尾
@@ -788,6 +796,19 @@ print-page-of = 第 { $page } 頁，共 { $pages } 頁
 print-preparing = 正在準備列印 { $name }…
 print-failed = 未列印 { $name }。你的文字未變更。
 print-quit-waiting = { $name } 送到印表機後 Text³ 將結束。再次結束可立即結束。
+print-quit-waiting-export = { $pdf } 儲存後 Text³ 將結束。再次結束可立即結束而不儲存。
+pdf-export-title = 匯出為 PDF
+pdf-export-button = 匯出
+pdf-export-selection = 僅選取範圍
+pdf-exporting = 正在匯出 { $pdf }。按 Esc 停止。
+pdf-exported = 已匯出 { $pdf }
+pdf-export-failed = 未儲存 { $pdf }：{ $reason }。你的文字未變更。請選擇其他位置後再試一次。
+pdf-reason-denied = 無法儲存到該資料夾
+pdf-reason-full = 磁碟已滿
+pdf-reason-no-printer = 「Microsoft Print to PDF」印表機已在 Windows 功能中關閉或未安裝
+pdf-reason-other = 系統無法寫入 PDF
+pdf-reason-open = 該檔案已在 Text³ 中開啟
+pdf-export-in-use = { $pdf } 正由其他應用程式使用，因此未取代。新的 PDF 為 { $kept }。
 goto-anything-moved = 此快捷鍵現在用於列印。移至任何位置為 { $shortcut }。
 macos-local-network-usage = 讓列印對話框找到你區域網路上的印表機。Text³ 不會將其用於任何其他用途。
 

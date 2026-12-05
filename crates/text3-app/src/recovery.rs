@@ -176,11 +176,29 @@ impl Recovery {
         if now < due {
             return Some(due - now);
         }
+        self.queue(editor);
+        None
+    }
+
+    /// Queue a checkpoint of unsaved changes now, without waiting for the
+    /// interval or for the write: before a native dialog, whose modal
+    /// loop stops [`Self::tick`] for as long as it is open (#606).
+    /// Returns whether one was queued (not when clean or already queued
+    /// at this revision).
+    pub fn checkpoint_now(&mut self, editor: &Editor) -> bool {
+        let doc = editor.document();
+        if !doc.is_dirty() || self.written == Some(doc.revision()) {
+            return false;
+        }
+        self.queue(editor);
+        true
+    }
+
+    fn queue(&mut self, editor: &Editor) {
         let snapshot = PendingSnapshot::of(editor);
         let _ = self.jobs.send(Job::Write(self.id.clone(), snapshot));
-        self.written = Some(doc.revision());
+        self.written = Some(editor.document().revision());
         self.due = None;
-        None
     }
 
     /// Drop the snapshot (changes were discarded) and start a fresh one for

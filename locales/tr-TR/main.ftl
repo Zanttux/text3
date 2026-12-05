@@ -79,6 +79,10 @@ window-prev-tab = Önceki Sekme
 tab-close = Sekmeyi kapat
 tab-missing-on-disk = Diskte bulunamadı
 tab-read-only = Salt okunur
+# Tooltip and accessible name of the arrow buttons at the left of the tab row.
+# They scroll the row; they do not switch to another tab.
+tabs-scroll-left = Sekmeleri sola kaydır
+tabs-scroll-right = Sekmeleri sağa kaydır
 edit-find = Bul…
 edit-find-next = Sonrakini Bul
 edit-find-prev = Öncekini Bul
@@ -119,6 +123,9 @@ settings-theme = Tema
 settings-theme-system = Sistemle aynı
 settings-theme-system-detail = Sistemin açık, koyu ve yüksek karşıtlık ayarlarını izler.
 settings-theme-open-folder = Tema Klasörünü Aç
+# Settings › Appearance check box. The arrows scroll the row of open-file tabs sideways.
+settings-tab-scroll-arrows = Sekmeleri kaydırmak için okları göster
+settings-tab-scroll-arrows-detail = Tüm sekmeler sığmadığında oklar sekmelerin solunda görünür.
 settings-theme-folder-failed = Tema klasörü açılamadı: { $reason }
 settings-theme-light = Açık
 settings-theme-dark = Koyu
@@ -806,6 +813,7 @@ theme-error-read = { $file } okunamadı: { $reason }
 theme-error-too-many = { $file } okunmadı: yalnızca ilk { $max } tema dosyası okunur
 
 file-print = Yazdır…
+file-export-pdf = PDF olarak dışa aktar…
 print-line-numbers = Satır numaraları
 print-syntax-colors = Sözdizimi renkleri
 print-header-footer = Üst bilgi ve alt bilgi
@@ -816,6 +824,19 @@ print-page-of = Sayfa { $page }/{ $pages }
 print-preparing = { $name } yazdırmaya hazırlanıyor…
 print-failed = { $name } yazdırılmadı. Metniniz değişmedi.
 print-quit-waiting = Text³, { $name } yazıcıya gönderildiğinde kapanacak. Hemen kapatmak için yeniden çıkın.
+print-quit-waiting-export = Text³, { $pdf } kaydedildiğinde kapanacak. Onsuz hemen kapatmak için yeniden çıkın.
+pdf-export-title = PDF olarak dışa aktar
+pdf-export-button = Dışa aktar
+pdf-export-selection = Yalnızca seçim
+pdf-exporting = { $pdf } dışa aktarılıyor. Durdurmak için Esc tuşuna basın.
+pdf-exported = { $pdf } dışa aktarıldı
+pdf-export-failed = { $pdf } kaydedilmedi: { $reason }. Metniniz değişmedi. Başka bir yer seçip yeniden deneyin.
+pdf-reason-denied = bu klasöre kaydedemezsiniz
+pdf-reason-full = disk dolu
+pdf-reason-no-printer = “Microsoft Print to PDF” yazıcısı Windows Özellikleri’nde kapalı ya da yüklü değil
+pdf-reason-other = sistem PDF dosyasını yazamadı
+pdf-reason-open = bu dosya Text³’te açık
+pdf-export-in-use = { $pdf } başka bir uygulama tarafından kullanıldığı için değiştirilmedi. Yeni PDF { $kept }.
 goto-anything-moved = Bu kısayol artık yazdırıyor. Herhangi Bir Yere Git: { $shortcut }.
 macos-local-network-usage = Yazdırma penceresinin yerel ağınızdaki yazıcıları bulmasını sağlar. Text³ bunu başka hiçbir şey için kullanmaz.
 
