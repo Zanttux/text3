@@ -220,6 +220,111 @@ class HdiutilRetryTest(unittest.TestCase):
         self.assertEqual(package.hdiutil_mounts([self.dmg]), [])
 
 
+# A fake `diskutil` (#515): logs each call; `image attach` prints a plist
+# naming /dev/disk12, failing FAKE_FAILS times first; `image create from`
+# writes the destination; `eject` succeeds.
+FAKE_DISKUTIL = r'''
+import os, plistlib, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as f:
+    f.write("diskutil " + " ".join(args) + "\n")
+if args[:3] == ["image", "create", "from"] and "--help" in args:
+    print("formats: ULFO ULMO UDZO")
+    sys.exit(0)
+if args[:2] == ["image", "attach"]:
+    state = os.environ["FAKE_LOG"] + ".count"
+    n = int(open(state).read()) if os.path.exists(state) else 0
+    open(state, "w").write(str(n + 1))
+    if n < int(os.environ.get("FAKE_FAILS", "0")):
+        sys.stderr.write("Resource temporarily unavailable\n")
+        sys.exit(1)
+    sys.stdout.buffer.write(plistlib.dumps({"system-entities": [
+        {"dev-entry": "disk12", "content-hint": "GUID_partition_scheme"},
+        {"dev-entry": "disk12s1"}, {"dev-entry": "disk13"},
+        {"dev-entry": "disk13s1", "mount-point": "/Volumes/Text3"}]}))
+    sys.exit(0)
+if args[:3] == ["image", "create", "from"]:
+    open(args[-1], "w").write("image")
+'''
+
+
+@unittest.skipIf(os.name == "nt", "the fake commands are POSIX scripts")
+class DiskutilTest(unittest.TestCase):
+    """The DMG made with `diskutil image` where it exists (#515)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        d = self.tmp.name
+        bin_dir = os.path.join(d, "bin")
+        os.mkdir(bin_dir)
+        for name, body in (("diskutil", FAKE_DISKUTIL), ("sync", FAKE_SYNC)):
+            path = os.path.join(bin_dir, name)
+            with open(path, "w") as f:
+                f.write("#!" + sys.executable + "\n" + body)
+            os.chmod(path, 0o755)
+        self.log = os.path.join(d, "calls.log")
+        self.sleeps = []
+        patches = [
+            mock.patch.dict(os.environ, {
+                "PATH": bin_dir + os.pathsep + os.environ.get("PATH", ""),
+                "FAKE_LOG": self.log,
+            }),
+            mock.patch.object(package, "pause", self.sleeps.append),
+            mock.patch.object(package, "ATTACHED", []),
+            mock.patch.object(sys, "stderr", open(os.devnull, "w")),
+        ]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(sys.stderr.close)
+
+    def calls(self):
+        with open(self.log) as f:
+            return f.read().splitlines()
+
+    def test_found_where_it_exists_and_chosen_by_the_variable(self):
+        os.environ.pop("TEXT3_DMG_TOOL", None)
+        self.assertTrue(package.use_diskutil())
+        os.environ["TEXT3_DMG_TOOL"] = "hdiutil"
+        self.assertFalse(package.use_diskutil())
+        os.environ["TEXT3_DMG_TOOL"] = "diskutil"
+        self.assertTrue(package.use_diskutil())
+
+    def test_older_macos_keeps_hdiutil(self):
+        os.environ.pop("TEXT3_DMG_TOOL", None)
+        failed = subprocess.CompletedProcess([], 1, stdout=b"", stderr=b"Unknown verb")
+        with mock.patch.object(package, "run_quietly", return_value=failed):
+            self.assertFalse(package.use_diskutil())
+        with mock.patch.object(package, "run_quietly", return_value=None):
+            self.assertFalse(package.use_diskutil())
+
+    def test_attach_retries_and_eject_names_the_whole_disk(self):
+        os.environ["FAKE_FAILS"] = "1"
+        device = package.diskutil_attach("/x/rw.dmg")
+        self.assertEqual(device, "/dev/disk12")
+        self.assertEqual(self.sleeps, [5])
+        self.assertEqual(package.ATTACHED, ["/dev/disk12"])
+        package.diskutil_eject(device)
+        self.assertEqual(package.ATTACHED, [])
+        self.assertEqual(self.calls()[-1], "diskutil eject /dev/disk12")
+
+    def test_failed_create_leaves_no_partial_output(self):
+        out = os.path.join(self.tmp.name, "out.dmg")
+        with open(out, "w") as f:
+            f.write("partial")
+        package.diskutil_cleanup(outputs=(out,))
+        self.assertFalse(os.path.exists(out))
+        self.assertEqual(self.calls(), ["sync"])
+
+    def test_attached_disk_parse(self):
+        self.assertIsNone(package.attached_disk(b"not a plist"))
+        self.assertIsNone(package.attached_disk(plistlib.dumps({})))
+        data = plistlib.dumps({"system-entities": [{"dev-entry": "/dev/disk4s1"},
+                                                   {"dev-entry": "/dev/disk4"}]})
+        self.assertEqual(package.attached_disk(data), "/dev/disk4")
+
+
 class MountsParseTest(unittest.TestCase):
     def test_bad_plist_means_no_mounts(self):
         done = subprocess.CompletedProcess([], 0, stdout=b"not a plist")

@@ -1,0 +1,6 @@
+## Status
+- #515: `scripts/package.py` makes the macOS DMG with `diskutil image` where it exists. On macOS 27, `hdiutil create` and `hdiutil convert` print deprecation warnings that point to it. The steps are the same as before: a read-write image of the folder (`RAW`, i.e. UDRW), the Finder window layout, then `ULMO` (LZMA).
+  - Attaching uses `diskutil image attach --plist`, which gives the whole disk. Detaching uses `diskutil eject`, with the same retries and cleanup as hdiutil (#514).
+  - Systems without `diskutil image`, such as GitHub's current macOS runners, keep hdiutil. `TEXT3_DMG_TOOL=hdiutil` or `=diskutil` forces a choice.
+  - Local check on macOS 27.2.1 (Apple M5, `TEXT3_DMG_LAYOUT=0`, ad-hoc signed): no deprecation warnings. The DMG is ULMO with an APFS volume, as hdiutil's is on this system, and 8,616,448 bytes against 8,611,595 with hdiutil. It mounts read-only with Text³.app, Applications and .background, and `codesign --verify --deep --strict` passes on the app inside.
+  - Not checked locally: the Developer ID signature, notarization and `spctl` (no signing identity here; the Package workflow's macOS signed job checks them on a main push), and the Finder layout step (it drives Finder, which this session does not).

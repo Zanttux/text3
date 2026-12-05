@@ -149,6 +149,75 @@ def hdiutil(*args, images=(), outputs=(), capture=False):
     )
 
 
+# Disks this script attached with `diskutil image attach` and has not
+# ejected yet (/dev/diskN), for the cleanup after a failure.
+ATTACHED = []
+
+
+def use_diskutil():
+    """Whether to make the DMG with `diskutil image` (#515): on macOS 27
+    hdiutil prints deprecation warnings and points to it. Systems without
+    it (older GitHub runners) keep hdiutil; TEXT3_DMG_TOOL=hdiutil or
+    =diskutil chooses."""
+    choice = os.environ.get("TEXT3_DMG_TOOL", "")
+    if choice in ("hdiutil", "diskutil"):
+        return choice == "diskutil"
+    out = run_quietly(["diskutil", "image", "create", "from", "--help"], capture=True)
+    return out is not None and out.returncode == 0 and b"ULMO" in out.stdout
+
+
+def diskutil_cleanup(outputs=()):
+    """After a failed `diskutil image` call: flush writes, eject what this
+    script attached and remove partial `outputs`."""
+    subprocess.run(["sync"], check=False)
+    for device in list(ATTACHED):
+        run_quietly(["diskutil", "eject", device])
+        if not os.path.exists(device):
+            ATTACHED.remove(device)
+    for path in outputs:
+        if os.path.exists(path):
+            shutil.rmtree(path) if os.path.isdir(path) else os.remove(path)
+
+
+def diskutil(*args, outputs=(), capture=False):
+    """`diskutil args` with the same retries as hdiutil."""
+    return run_retrying(
+        "diskutil", *args, capture=capture, cleanup=lambda: diskutil_cleanup(outputs),
+    )
+
+
+def attached_disk(plist_bytes):
+    """The whole disk (/dev/diskN) in `diskutil image attach --plist`
+    output, or None. Ejecting it also ejects the APFS container disk macOS
+    adds after it."""
+    try:
+        info = plistlib.loads(plist_bytes)
+    except Exception:
+        return None
+    for entity in info.get("system-entities", []):
+        m = re.fullmatch(r"(?:/dev/)?(disk\d+)", entity.get("dev-entry", ""))
+        if m:
+            return "/dev/" + m.group(1)
+    return None
+
+
+def diskutil_attach(image):
+    """Attach `image` read-write where Finder sees it; returns its disk."""
+    out = diskutil("image", "attach", "--plist", image, capture=True)
+    device = attached_disk(out.encode())
+    if device is None:
+        raise RuntimeError(f"no disk in the attach output of {image}")
+    ATTACHED.append(device)
+    return device
+
+
+def diskutil_eject(device):
+    """Eject `device`, trying again as hdiutil's detach does."""
+    diskutil("eject", device, capture=True)
+    if device in ATTACHED:
+        ATTACHED.remove(device)
+
+
 def version():
     with open(os.path.join(ROOT, "Cargo.toml"), encoding="utf-8") as f:
         m = re.search(r'^version = "([^"]+)"', f.read(), re.M)
@@ -327,14 +396,17 @@ def detach_image(image):
         hdiutil_cleanup(images=(image,))
 
 
-def dmg_layout(rw):
+def dmg_layout(rw, with_diskutil=False):
     """Apply the window layout to the read-write image `rw`. Needs Finder
     (a logged-in session); on failure the DMG keeps Finder's default
     layout, which still works."""
     # Captured to keep the mount listing out of the log.
-    hdiutil(
-        "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
-    )
+    if with_diskutil:
+        device = diskutil_attach(rw)
+    else:
+        hdiutil(
+            "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
+        )
     try:
         # 400 pt of content plus the 32 pt title bar (bounds include it).
         bottom = 120 + 432
@@ -346,7 +418,10 @@ def dmg_layout(rw):
         return False
     finally:
         subprocess.run(["sync"], check=False)
-        detach_image(rw)
+        if with_diskutil:
+            diskutil_eject(device)
+        else:
+            detach_image(rw)
 
 
 def macos_dmg(stage_app, dist, name, notices):
@@ -373,17 +448,34 @@ def macos_dmg(stage_app, dist, name, notices):
     for f in (dmg, rw):
         if os.path.exists(f):
             os.remove(f)
-    hdiutil(
-        "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw,
-        images=(rw,), outputs=(rw,),
-    )
+    # The same steps with either tool: a read-write image of the folder,
+    # the window layout, then the compressed image. `diskutil image`
+    # (macOS 27 and later, #515) makes an APFS volume, hdiutil HFS+; both
+    # open on macOS 11, which Text³ needs.
+    with_diskutil = use_diskutil()
+    if with_diskutil:
+        # Output captured (the progress on standard error stays).
+        diskutil(
+            "image", "create", "from", "--format", "RAW", "--volumeName", VOLUME, tmp, rw,
+            outputs=(rw,), capture=True,
+        )
+    else:
+        hdiutil(
+            "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw,
+            images=(rw,), outputs=(rw,),
+        )
     if os.environ.get("TEXT3_DMG_LAYOUT", "1") != "0":
-        dmg_layout(rw)
+        dmg_layout(rw, with_diskutil)
     # LZMA (ULMO, macOS 10.15 and later): about a third smaller than zlib
     # (UDZO); Text³ needs macOS 11 (#310).
-    hdiutil(
-        "convert", rw, "-format", "ULMO", "-o", dmg, "-ov", images=(rw, dmg), outputs=(dmg,)
-    )
+    if with_diskutil:
+        diskutil(
+            "image", "create", "from", "--format", "ULMO", rw, dmg, outputs=(dmg,), capture=True
+        )
+    else:
+        hdiutil(
+            "convert", rw, "-format", "ULMO", "-o", dmg, "-ov", images=(rw, dmg), outputs=(dmg,)
+        )
     os.remove(rw)
     shutil.rmtree(tmp)
     identity = os.environ.get("TEXT3_SIGN_IDENTITY")
