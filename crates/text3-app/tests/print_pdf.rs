@@ -20,6 +20,8 @@ fn main() {
         text.push_str(&format!("\tline {i}: {}\n", "word ".repeat(i % 40)));
     }
     text.push_str("// 日本語のコメント、中文注释，한국어 주석\n");
+    // Emoji sequences take two columns each (#620).
+    text.push_str("// \u{2764}\u{fe0f} a 👍🏽 b 👨\u{200d}👩\u{200d}👧 c 1\u{fe0f}\u{20e3} d\n");
     let snap = Snapshot {
         rope: ropey::Rope::from_str(&text),
         name: "sample.rs".into(),
@@ -83,6 +85,37 @@ fn main() {
         (pages, path)
     };
     let all = PrintOptions::default();
+    // The emoji line as drawn: each sequence a cell of its own, the text
+    // after it two columns on (#620).
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(snap.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        let cells: Vec<(usize, &str)> = row
+            .iter()
+            .skip(1) // the line number
+            .map(|r| (r.col, r.text.as_str()))
+            .collect();
+        let at = cells[0].0;
+        assert_eq!(
+            cells,
+            [
+                (at, "// "),
+                (at + 3, "\u{2764}\u{fe0f}"),
+                (at + 5, " a "),
+                (at + 8, "👍🏽"),
+                (at + 10, " b "),
+                (at + 13, "👨\u{200d}👩\u{200d}👧"),
+                (at + 15, " c "),
+                (at + 18, "1\u{fe0f}\u{20e3}"),
+                (at + 20, " d"),
+            ]
+        );
+    }
     let bare = PrintOptions {
         line_numbers: false,
         syntax_colors: false,
