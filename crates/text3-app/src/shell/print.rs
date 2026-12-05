@@ -226,6 +226,9 @@ impl Shell {
         if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
             return;
         }
+        // The print dialog can be modal on this thread (Windows' fallback),
+        // stopping checkpoints while it is open (#606).
+        self.before_native_dialog();
         self.prepare_job(ctx, self.settings.print);
     }
 
@@ -258,6 +261,8 @@ impl Shell {
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
             window: self.print.window,
         };
+        // The save dialog is modal on this thread: checkpoints first (#606).
+        self.before_native_dialog();
         let Some(choice) = text3_platform::print::save_dialog(&dialog) else {
             return;
         };
