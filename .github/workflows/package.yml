@@ -57,7 +57,11 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      # hdiutil until a signed, notarized and laid-out DMG made with
+      # `diskutil image` has been checked (#515); package.py logs the tool.
       - run: ${{ matrix.python }} scripts/package.py
+        env:
+          TEXT3_DMG_TOOL: hdiutil
       # The installer and text3.exe carry the icon, small sizes as bitmaps
       # (#313); text3.exe also its application manifest (#533).
       - if: matrix.os == 'windows-latest'
@@ -168,6 +172,8 @@ jobs:
           echo "TEXT3_SIGN_IDENTITY=$id" >> "$GITHUB_ENV"
       - name: Build, sign, notarize and staple
         env:
+          # hdiutil until a diskutil DMG has been checked signed (#515).
+          TEXT3_DMG_TOOL: hdiutil
           TEXT3_NOTARY_KEY: ${{ runner.temp }}/notary.p8
           TEXT3_NOTARY_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           TEXT3_NOTARY_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
