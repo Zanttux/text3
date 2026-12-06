@@ -1291,6 +1291,57 @@ change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
 alternating with and without `TEXT3_GL_WARM=0`, or
 `scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
 
+### Showing the window: winit's keyboard table (2026-12-06, #554)
+After #574 the largest step on the main thread after the driver was
+showing the window with the first frame (`set_visible`, 20 ms in the
+VM). Method: as above, local copies of eframe and winit that add
+wall-clock marks and time every message winit's window procedure
+handles (measurement only, not committed). Inside the show,
+`WM_ACTIVATE` took 15–16 ms, 10 ms of it winit's `WM_SETFOCUS`: on its
+first focus winit 0.30 builds a table of the keyboard layout (every key
+in every modifier state, thousands of `ToUnicodeEx` calls), timed
+directly at 9.9–10.6 ms. The text input framework loading in the same
+step costs about 1 ms (preloading it on the driver thread gained
+nothing measurable, so it was dropped). Icon decoding, the title-bar
+theme calls, DPI and fonts are not on this path.
+
+Change: `text3_platform::warm_keyboard_layout`, a CBT hook on the main
+thread for the start only. When glutin creates its helper window
+("WglDummy Window", just before the main thread waits for the driver),
+the hook sends winit's main window ("Window Class") a `WM_KILLFOCUS`,
+which winit answers by building the table and by sending key releases
+for any keys held down at that moment (egui ignores releases of keys it
+never saw pressed). The window is still hidden and has not had focus
+(both checked first), so focus does not change. If either class name
+changes, the hook does nothing and the table is built on first focus as
+before; the `keys_table` start-up mark shows whether it ran, and a test
+reading Cargo.lock fails on a winit other than 0.30 or glutin other
+than 0.32. Same switch as the driver warm-up (`TEXT3_GL_WARM=0`).
+
+| Instrumented builds, quiet VM, 20 alternating rounds, medians, ms after `main()` | without | with |
+|---|---|---|
+| keyboard table built at | 91–94 (inside `set_visible`) | 33–35 (while waiting for the driver) |
+| `set_visible` | 25.8–26.6 | 12.9–14.0 |
+| `window` | 74.1–77.7 | 71.8–73.1 |
+| `first_frame` | 108.4–113.6 | 93.6–96.5 (−13 %) |
+
+Two clean release A/B series (main `54e7113` against the change, 25
+and 30 alternating runs, empty window and a 2000-line file) ran while
+other builds loaded the host, so the VM was 2–5× slower than usual:
+`first_frame` medians −12.8 % and −12.2 % (empty), `text_frame` −11.7 %
+and −6.3 % (file), with wide spread (paired medians −2.5 to −44 ms). At
+worst the change is neutral: the same table is built once on the main
+thread before the first frame either way, now at a moment when that
+thread would otherwise wait. Real key presses typed into a CRLF file in
+both builds saved identical bytes. The owner's PC decides; on a native
+CPU the table probably takes a few ms rather than 10.
+
+Still on the main thread after the driver (VM): glutin's helper context
+and WGL extensions 7.6 ms, the real context 6.8, shaders 5.0, AccessKit
+2.2, the rest of the window activation about 4 ms. Upstream ideas: winit
+could build the table on the first key instead of on focus; glutin
+could skip its helper context when the extensions are already known.
+
 ## Memory of a large highlighted file (2026-12-04, #570)
 Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
 headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`
@@ -1835,6 +1886,65 @@ Left for #575: a document that falls back to trees returns to chunks
 only at its next analysis from scratch; long lists and tables are not
 cut (a list's fold reaches over its items); front matter left open keeps
 the whole document one chunk.
+
+## Syntax errors in large Markdown (2026-12-06, part of #647)
+Until now one syntax error in any chunk sent a whole large Markdown file
+back to full syntax trees until its next analysis from scratch. Typing
+common Markdown one character at a time (tables, inline code, emphasis,
+links, HTML, fences, lists, quotes, setext headings, link references,
+footnotes, math) makes errors in one place only: in a table's data row
+while it is typed. The chunk now keeps an error that sits in a data row
+of a table in the document or a heading's section. Every other error
+still keeps the trees. That includes an error in the document or a
+section (a broken table), in a table's header or delimiter row (the
+table can then run on over blank lines and take in what follows), and
+in a table inside a list item or quote (#678 review). Tree-sitter's
+recovery from those depends on the text around them: it can take in the
+rest of the document or pop finished sections, in 21 of 20 000 random
+documents making the root an error node. A design that parsed the rest
+of the document from such a chunk on with trees failed the edit fuzz on
+section folds (branch `md-errors-tail-attempt`, follow-up #680).
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis (`/usr/bin/heap`),
+release, Apple M5, main 27f8186 and the branch in turns, load 10–14:
+
+| Typed | main | branch |
+|---|---|---|
+| a table (48 keys) | 83.1 ms median, 1007 ms max; heap 14.9 → 199.6 MiB | 6.3 ms median, 7.0 ms max; heap 14.9 → 16.9 MiB |
+| a broken table (19 keys) | 253.4 ms median; heap → 163.7 MiB | 238.3 ms median; heap → 164.1 MiB (unchanged, trees) |
+
+The edit fuzz now counts chunked results with syntax errors, and its
+long version is reproducible: `TEXT3_FUZZ_SEED=<n> TEXT3_FUZZ_ROUNDS=3000
+cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored
+--nocapture` (docs/TESTING.md). Seeds 1 to 10, 3000 rounds of 25 edits
+each: 69 379–69 944 results in chunks per seed, 4 734–5 098 of them with
+syntax errors, all equal to the whole document for nine seeds. Seed 8
+stopped at a bug that was already on main (#682, fixed since): no syntax
+error in the Markdown, but code injected into a fence parsed differently
+in a chunk. Tree-sitter counts the text before a tree's first token (its
+padding, bytes and lines from the start of the text) in what recovering
+from a syntax error costs. So one injected line of C, `lazy`, became a
+`type_identifier` after 21 lines of a document and an `identifier`
+after 5 lines or in a chunk. An injected layer parsed from scratch is
+now parsed as if it began the text (`incremental::parse`). Then its
+tree is moved to its place with an edit that grows only that padding.
+Its colours no longer depend on where it starts: not in a chunk, and
+not after an edit before it changes its line.
+
+The fuzz found two older bugs, both fixed:
+- A heading section in a section inside a block quote was left out of
+  the folds.
+- Front matter opened by an indented ` ---` was not recognised, so a
+  chunk could end inside it.
+
+Front matter is now recognised exactly as tree-sitter-md's scanner does
+it: up to three spaces, exactly `---` or `+++`, and a closer of exactly
+three at column 0. The first chunk's parse still confirms it. A first
+version of this change also took `----`, `-----`, `++++`, or a tab or
+four spaces before `---`, which would have kept such files on full trees
+(#678 review).
 
 ## Earlier informal observations
 Single runs, not baselines:

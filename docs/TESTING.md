@@ -38,6 +38,18 @@ Key-to-screen on macOS (#492 trace method, limit found in #674): the traced buil
 
 Release gate: all P0 acceptance tests, no known data-loss/security blockers, signed artifacts where available, dependency inventory, manual smoke on supported OS, recovery drill, accessibility report, human approval. CI should run fmt/clippy/test on Windows/macOS/Linux; platform packaging smoke tests and reproducible build documentation. Never mark skipped tests as passed.
 
+### Syntax stress tests and fuzzing (#577, #642, #647)
+
+Run these in release mode; each case takes minutes.
+
+- **Incremental highlighting equals a fresh analysis**, for every Tree-sitter grammar (Markdown also in tiny chunks):
+  `cargo test --release -p text3-language --lib -- --ignored stress --nocapture`
+- **Markdown in chunks equals the whole document**, under random edits. Each run is reproducible from a seed and a number of rounds (25 edits per round):
+  `TEXT3_FUZZ_SEED=0x2545f4914f6cdd1d TEXT3_FUZZ_ROUNDS=3000 cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored --nocapture`
+  It prints how many results were in chunks, how many of those had syntax errors, and how many kept full trees. The default test (`edit_fuzz_in_tiny_chunks`) runs 60 rounds of one seed. Cite a long run only together with its seed and number of rounds.
+
+Give each worktree its own target directory (the default `target/`). A target shared across worktrees can run a stale test binary, because cargo decides what to rebuild by file times.
+
 ## Virtual machines (#206)
 
 Linux and Windows are tested on the Mac in UTM virtual machines, besides
