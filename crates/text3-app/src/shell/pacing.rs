@@ -55,6 +55,28 @@ pub(super) fn delay(
     }
 }
 
+/// Whether `events` hold input from the user: keys, text, clicks,
+/// scrolling, gestures, accessibility actions. Pointer moves, key and
+/// button releases, modifier changes and focus changes do not count. Keeps
+/// the spare Metal drawable after start-up once somebody has typed or
+/// clicked (#526).
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn user_input(events: &[eframe::egui::Event]) -> bool {
+    use eframe::egui::Event;
+    events.iter().any(|e| {
+        !matches!(
+            e,
+            Event::PointerMoved(_)
+                | Event::MouseMoved(_)
+                | Event::PointerGone
+                | Event::WindowFocused(_)
+                | Event::ModifiersChanged(_)
+                | Event::Key { pressed: false, .. }
+                | Event::PointerButton { pressed: false, .. }
+        )
+    })
+}
+
 impl super::Shell {
     /// Call at the start of each frame.
     pub(super) fn pace_frame(&mut self, ctx: &eframe::egui::Context) {
@@ -140,6 +162,47 @@ impl super::Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_typing_clicking_and_scrolling_count_as_user_input() {
+        use eframe::egui::{Event, Key, Modifiers, PointerButton, pos2, vec2};
+        let key = |pressed| Event::Key {
+            key: Key::A,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        let click = |pressed| Event::PointerButton {
+            pos: pos2(1.0, 1.0),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        assert!(!user_input(&[]));
+        assert!(!user_input(&[
+            Event::PointerMoved(pos2(1.0, 1.0)),
+            Event::MouseMoved(vec2(1.0, 0.0)),
+            Event::PointerGone,
+            Event::WindowFocused(true),
+            Event::ModifiersChanged(Modifiers::COMMAND),
+            key(false),
+            click(false),
+        ]));
+        assert!(user_input(&[key(true)]));
+        assert!(user_input(&[Event::Text("a".into())]));
+        assert!(user_input(&[
+            Event::PointerMoved(pos2(1.0, 1.0)),
+            click(true)
+        ]));
+        assert!(user_input(&[Event::MouseWheel {
+            unit: eframe::egui::MouseWheelUnit::Line,
+            delta: vec2(0.0, 1.0),
+            phase: eframe::egui::TouchPhase::Move,
+            modifiers: Modifiers::NONE,
+        }]));
+        assert!(user_input(&[Event::Paste("x".into())]));
+    }
 
     #[test]
     fn input_is_never_held_back_other_frames_at_most_120_hz() {

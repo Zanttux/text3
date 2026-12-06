@@ -10056,10 +10056,14 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326). Only this window's: its content view
-        // (an address, only compared) picks it out.
+        // window is hidden (#326); in front once after start-up when
+        // nobody has typed or clicked yet, and after a long idle (#526).
+        // Only this window's: its content view (an address, only
+        // compared) picks it out.
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+        let input = ctx.input(|i| pacing::user_input(&i.events) || !i.raw.dropped_files.is_empty());
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), input, || {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let view = match frame.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,

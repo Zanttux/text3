@@ -1,5 +1,6 @@
 //! macOS: give back the Metal drawable a window does not need while the
-//! user is in another app or the window is out of sight (#326).
+//! user is in another app or the window is out of sight (#326), and in
+//! front once after start-up and after a long idle (#526).
 //!
 //! wgpu draws the window into a CAMetalLayer that keeps two drawables (one
 //! queued frame). Once the window has drawn two frames, both stay allocated
@@ -18,6 +19,11 @@
 //! pool is only emptied while Text³ is not the active app or the window is
 //! hidden: the window draws again when it comes back (focus, unminimize),
 //! before the first key, and that frame pays for the new drawable instead.
+//!
+//! In front the pool is emptied only when a slower first key is rare
+//! ([`in_front_due`], #526): once after start-up, at the first check, if
+//! nobody has typed or clicked since launch, and after [`FOREGROUND_IDLE`]
+//! with no frame. Not again until the window draws a new frame.
 //!
 //! Coming back draws a few frames within a few milliseconds. When the
 //! second one asks for a drawable before the window server has let go of
@@ -40,11 +46,23 @@ use objc2_foundation::{NSArray, NSSize};
 /// asks the app for one more frame.
 type App = (usize, Box<dyn Fn()>);
 
+/// How long a window in front goes without a frame before its spare
+/// drawable is freed (#526): rare enough that the first key's extra
+/// refresh after it seldom counts.
+pub(crate) const FOREGROUND_IDLE: Duration = Duration::from_secs(30);
+
 thread_local! {
     /// When the window last drew and how long it must then stay idle.
     static LAST: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
-    /// A check is queued on the main queue.
-    static QUEUED: Cell<bool> = const { Cell::new(false) };
+    /// When the queued check runs and its token; `None` when none is
+    /// queued. A check whose token is not the latest one does nothing.
+    static QUEUED: Cell<Option<(Instant, usize)>> = const { Cell::new(None) };
+    /// The token of the last check queued.
+    static TOKEN: Cell<usize> = const { Cell::new(0) };
+    /// Somebody typed, clicked or scrolled since launch.
+    static INPUT: Cell<bool> = const { Cell::new(false) };
+    /// The first check after start-up has run.
+    static SETTLED: Cell<bool> = const { Cell::new(false) };
     /// The app's window (its content view's address, 0 for any window)
     /// and what asks the app for one more frame; set on the first frame.
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -71,10 +89,17 @@ unsafe extern "C" {
 const NOW: u64 = 0;
 
 /// Called on every frame (main thread): after `idle` with no further call,
-/// the spare drawable of the app's window is freed if nobody works in it.
-/// `setup` gives that window's content view (an address) and the function
-/// that asks the app for a frame; it is called once.
-pub(crate) fn frame_drawn(idle: Duration, setup: impl FnOnce() -> (usize, Box<dyn Fn()>)) {
+/// the spare drawable of the app's window is freed if nobody works in it,
+/// and in front when [`in_front_due`] says so. `input` tells whether the
+/// frame had input from the user (keys, clicks, scrolling; not pointer
+/// moves or focus changes). `setup` gives that window's content view (an
+/// address) and the function that asks the app for a frame; it is called
+/// once.
+pub(crate) fn frame_drawn(
+    idle: Duration,
+    input: bool,
+    setup: impl FnOnce() -> (usize, Box<dyn Fn()>),
+) {
     if objc2::MainThreadMarker::new().is_none() {
         return;
     }
@@ -83,44 +108,67 @@ pub(crate) fn frame_drawn(idle: Duration, setup: impl FnOnce() -> (usize, Box<dy
             *app = Some(setup());
         }
     });
-    LAST.set(Some((Instant::now(), idle)));
-    if !QUEUED.get() {
+    if input {
+        INPUT.set(true);
+    }
+    let now = Instant::now();
+    LAST.set(Some((now, idle)));
+    if needs_queue(QUEUED.get().map(|(at, _)| at), now + idle) {
         queue(idle);
     }
 }
 
+/// Whether a check must be queued for `due` when the one queued (if any)
+/// runs at `queued`: none is, or it runs later (the long wait in front).
+pub(crate) fn needs_queue(queued: Option<Instant>, due: Instant) -> bool {
+    queued.is_none_or(|at| at > due)
+}
+
 fn queue(after: Duration) {
-    QUEUED.set(true);
+    let token = TOKEN.get().wrapping_add(1);
+    TOKEN.set(token);
+    QUEUED.set(Some((Instant::now() + after, token)));
     let nanos = i64::try_from(after.as_nanos()).unwrap_or(i64::MAX);
     // SAFETY: `_dispatch_main_q` is libdispatch's main queue object, which
     // lives as long as the process; `dispatch_time` only computes a time.
-    // The context is unused (null) and `check` has the expected C ABI.
+    // The context carries the token as a plain number (never dereferenced)
+    // and `check` has the expected C ABI.
     #[allow(unsafe_code)]
     unsafe {
         dispatch_after_f(
             dispatch_time(NOW, nanos),
             &raw const _dispatch_main_q,
-            std::ptr::null_mut(),
+            std::ptr::without_provenance_mut(token),
             check,
         );
     }
 }
 
 /// The main queue runs this on the main thread.
-extern "C" fn check(_: *mut c_void) {
-    QUEUED.set(false);
+extern "C" fn check(token: *mut c_void) {
+    // A check replaced by a sooner one does nothing.
+    if QUEUED.get().map(|(_, t)| t) != Some(token.addr()) {
+        return;
+    }
+    QUEUED.set(None);
     let Some((last, idle)) = LAST.get() else {
         return;
     };
-    match wait_left(Instant::now(), last, idle) {
+    let now = Instant::now();
+    if let Some(left) = wait_left(now, last, idle) {
+        queue(left);
+        return;
+    }
+    let first = !SETTLED.replace(true);
+    let since = now.saturating_duration_since(last);
+    let in_front = in_front_due(first, INPUT.get(), since);
+    // The main queue drains no autorelease pool of its own for a plain
+    // function; the AppKit and Core Animation objects the check touches go
+    // with this one.
+    let in_use = objc2::rc::autoreleasepool(|_| look_after_windows(in_front));
+    match long_wait_left(in_use, since) {
         Some(left) => queue(left),
-        None => {
-            LAST.set(None);
-            // The main queue drains no autorelease pool of its own for a
-            // plain function; the AppKit and Core Animation objects the
-            // check touches go with this one.
-            objc2::rc::autoreleasepool(|_| look_after_windows());
-        }
+        None => LAST.set(None),
     }
 }
 
@@ -128,6 +176,26 @@ extern "C" fn check(_: *mut c_void) {
 pub(crate) fn wait_left(now: Instant, last: Instant, idle: Duration) -> Option<Duration> {
     let left = idle.saturating_sub(now.saturating_duration_since(last));
     (!left.is_zero()).then_some(left)
+}
+
+/// Whether to free the spare drawable of a window in front too, at a check
+/// `since` after the last frame: at the first check after start-up
+/// (`first`) when nobody has given input since launch, or after
+/// [`FOREGROUND_IDLE`].
+pub(crate) fn in_front_due(first: bool, input_since_launch: bool, since: Duration) -> bool {
+    (first && !input_since_launch) || since >= FOREGROUND_IDLE
+}
+
+/// After a check `since` the last frame that left `in_use` Metal layers in
+/// windows in use untrimmed: how long until the check for the long idle.
+/// `None` when nothing is left to trim until the next frame.
+pub(crate) fn long_wait_left(in_use: usize, since: Duration) -> Option<Duration> {
+    if in_use == 0 {
+        return None;
+    }
+    FOREGROUND_IDLE
+        .checked_sub(since)
+        .filter(|left| !left.is_zero())
 }
 
 /// `NSWindowOcclusionStateVisible`.
@@ -139,15 +207,18 @@ pub(crate) fn unused(app_active: bool, occlusion: usize) -> bool {
     !app_active || occlusion & VISIBLE == 0
 }
 
-/// Trims the Metal layers of the app's window if nobody works in it, and
-/// after a return asks for one more frame (see the module notes).
-fn look_after_windows() {
-    let (trimmed, in_use) = trim_windows();
+/// Trims the Metal layers of the app's window if nobody works in it (or
+/// `in_front`: also when somebody might), and after a return asks for one
+/// more frame (see the module notes). Returns how many Metal layers in a
+/// window in use were left as they were.
+fn look_after_windows(in_front: bool) -> usize {
+    let (trimmed, in_use) = trim_windows(in_front);
     let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
     TRIMMED.set(pending);
     if redraw {
         APP.with_borrow(|app| app.as_ref().map(|(_, redraw)| redraw()));
     }
+    in_use
 }
 
 /// After a check that trimmed `trimmed` layers and found `in_use` in
@@ -167,9 +238,10 @@ pub(crate) fn follow_up(trimmed: usize, in_use: usize, pending: bool) -> (bool, 
 
 /// Trims the Metal layers of the app's window (the one whose content view
 /// `frame_drawn`'s setup gave) if nobody works in it: another app is
-/// active, or it is hidden. Returns how many Metal layers were trimmed and
-/// how many are in a window in use.
-fn trim_windows() -> (usize, usize) {
+/// active, or it is hidden; with `in_front`, also when it is in use.
+/// Returns how many Metal layers were trimmed and how many are in a window
+/// in use and were left as they were.
+fn trim_windows(in_front: bool) -> (usize, usize) {
     let (mut trimmed, mut in_use) = (0, 0);
     let Some(app_cls) = AnyClass::get(c"NSApplication") else {
         return (0, 0);
@@ -208,7 +280,7 @@ fn trim_windows() -> (usize, usize) {
         };
         let mut metal = Vec::new();
         metal_layers(&layer, 2, &mut metal);
-        if unused(active, occlusion) {
+        if in_front || unused(active, occlusion) {
             metal.iter().for_each(|l| trim_layer(l));
             trimmed += metal.len();
         } else {
@@ -381,11 +453,58 @@ mod tests {
     }
 
     #[test]
+    fn in_front_only_after_start_up_without_input_or_after_a_long_idle() {
+        let s = Duration::from_secs;
+        // Start-up has settled and nobody has typed or clicked: once.
+        assert!(in_front_due(true, false, s(1)));
+        // Somebody has: the drawable stays for the first key.
+        assert!(!in_front_due(true, true, s(1)));
+        // Later pauses, input or not: only after the long idle.
+        assert!(!in_front_due(false, false, s(1)));
+        assert!(!in_front_due(
+            false,
+            true,
+            FOREGROUND_IDLE - Duration::from_millis(1)
+        ));
+        assert!(in_front_due(false, true, FOREGROUND_IDLE));
+        assert!(in_front_due(false, false, s(600)));
+    }
+
+    #[test]
+    fn a_window_left_in_use_is_checked_again_after_the_long_idle() {
+        let s = Duration::from_secs;
+        // Nothing left in use (trimmed, or no window): not again until
+        // a new frame.
+        assert_eq!(long_wait_left(0, s(1)), None);
+        assert_eq!(long_wait_left(0, s(40)), None);
+        // In front and untrimmed: the rest of the long idle.
+        assert_eq!(long_wait_left(1, s(1)), Some(FOREGROUND_IDLE - s(1)));
+        assert_eq!(long_wait_left(1, FOREGROUND_IDLE), None);
+    }
+
+    #[test]
+    fn a_frame_brings_a_long_check_forward() {
+        let t0 = Instant::now();
+        let s = Duration::from_secs;
+        // Nothing queued.
+        assert!(needs_queue(None, t0 + s(1)));
+        // The long-idle check would come later than the 1 s one.
+        assert!(needs_queue(Some(t0 + s(29)), t0 + s(1)));
+        // A 1 s check already queued comes soon enough.
+        assert!(!needs_queue(
+            Some(t0 + Duration::from_millis(400)),
+            t0 + s(1)
+        ));
+        assert!(!needs_queue(Some(t0 + s(1)), t0 + s(1)));
+    }
+
+    #[test]
     fn off_the_main_thread_nothing_is_queued() {
         // The test harness runs tests on worker threads.
         std::thread::spawn(|| {
-            frame_drawn(Duration::from_millis(1), || (0, Box::new(|| ())));
-            assert!(!QUEUED.get());
+            frame_drawn(Duration::from_millis(1), true, || (0, Box::new(|| ())));
+            assert!(QUEUED.get().is_none());
+            assert!(!INPUT.get());
             assert!(LAST.get().is_none());
             assert!(APP.with_borrow(Option::is_none));
         })
