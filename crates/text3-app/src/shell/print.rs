@@ -14,7 +14,7 @@ use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
 use text3_platform::print::{
     Destination, End, Job, Labels, Outcome, Prelaid, PrintError, PrintFont, PrintOptions,
-    SaveDialog,
+    SaveChoice, SaveDialog,
 };
 
 use super::Shell;
@@ -33,6 +33,15 @@ struct Prepared {
     source: Source,
     font: PrintFont,
     prelaid: Option<Prelaid>,
+}
+
+/// A job's content, taken from tab `id` when the command started.
+pub(super) struct Taken {
+    id: text3_app::workspace::TabId,
+    snap: Snapshot,
+    spans: Option<Option<Vec<CharSpan>>>,
+    lang: Option<Language>,
+    family: Option<String>,
 }
 
 struct Preparing {
@@ -159,16 +168,24 @@ pub(super) struct PrintState {
     /// Quit was chosen while a job's pages were being made: quit when it
     /// ends, or at once on a second Quit.
     quit_after: bool,
-    /// The editor window's native handle (Windows), for the dialog.
+    /// Export as PDF's save dialog is open on the GTK thread (Linux): its
+    /// choice arrives here, for the tab and text taken when it opened.
+    choosing: Option<(Receiver<Option<SaveChoice>>, Taken)>,
+    /// The editor window's native handle (Windows: HWND; Linux X11: the
+    /// window id), for the dialogs.
     pub(super) window: Option<isize>,
 }
 
-/// The editor window's Win32 handle, for the print dialog.
-#[cfg(windows)]
+/// The editor window's native handle for the print dialogs: the Win32
+/// HWND, or on Linux the X11 window id (the GTK dialogs are made
+/// transient for it; Wayland has none to give, #637).
+#[cfg(not(target_os = "macos"))]
 pub(super) fn native_window(frame: &eframe::Frame) -> Option<isize> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     match frame.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
+        RawWindowHandle::Xlib(h) => Some(h.window as isize),
+        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
         _ => None,
     }
 }
@@ -216,14 +233,17 @@ fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
 }
 
 impl Shell {
-    /// Whether a print job is being prepared or its dialog is open.
+    /// Whether a print job is being prepared or its dialog is open (also
+    /// Export as PDF's save dialog on Linux, which does not block).
     pub(super) fn printing(&self) -> bool {
-        self.print.preparing.is_some() || self.print.running.is_some()
+        self.print.preparing.is_some()
+            || self.print.running.is_some()
+            || self.print.choosing.is_some()
     }
 
     /// File › Print…: snapshot the active tab and prepare the job.
     pub(super) fn start_print(&mut self, ctx: &egui::Context) {
-        if !crate::menu::PRINTS || self.printing() || self.ws.active().viewer {
+        if !crate::menu::prints() || self.printing() || self.ws.active().viewer {
             return;
         }
         // The print dialog can be modal on this thread (Windows' fallback),
@@ -236,7 +256,7 @@ impl Shell {
     /// options, then the same job as Print, written into a partial file,
     /// which replaces the chosen one once complete.
     pub(super) fn start_export(&mut self, ctx: &egui::Context) {
-        if !crate::menu::EXPORTS || self.printing() || self.ws.active().viewer {
+        if !crate::menu::exports() || self.printing() || self.ws.active().viewer {
             return;
         }
         let ed = &self.ws.active().editor;
@@ -248,6 +268,7 @@ impl Shell {
         let dialog = SaveDialog {
             title: self.t("pdf-export-title", &[]),
             button: self.t("pdf-export-button", &[]),
+            cancel: self.t("button-cancel", &[]),
             file_name: pdf_name(&self.display_name()),
             folder,
             labels: [
@@ -261,11 +282,45 @@ impl Shell {
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
             window: self.print.window,
         };
-        // The save dialog is modal on this thread: checkpoints first (#606).
+        // The save dialog is modal on this thread on macOS and Windows:
+        // checkpoints first (#606). On Linux it runs on the GTK thread and
+        // its choice arrives in a later frame (#538): the text exported
+        // is taken now, from this tab.
         self.before_native_dialog();
-        let Some(choice) = text3_platform::print::save_dialog(&dialog) else {
+        let taken = self.take_job(ctx);
+        let (tx, rx) = channel();
+        let wake = ctx.clone();
+        let shown = text3_platform::print::save_dialog_then(
+            &dialog,
+            Box::new(move |choice| {
+                let _ = tx.send(choice);
+                wake.request_repaint();
+            }),
+        );
+        if !shown {
             return;
-        };
+        }
+        match rx.try_recv() {
+            Ok(Some(choice)) => self.export_chosen(choice, taken, ctx),
+            Ok(None) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {}
+            Err(std::sync::mpsc::TryRecvError::Empty) => self.print.choosing = Some((rx, taken)),
+        }
+    }
+
+    /// The save dialog's choice: check the target, then prepare the job
+    /// from what was taken when the dialog opened. A tab closed meanwhile
+    /// is not exported.
+    fn export_chosen(&mut self, choice: SaveChoice, taken: Taken, ctx: &egui::Context) {
+        if self.ws.position(taken.id).is_none() {
+            let pdf = choice
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let msg = self.t("pdf-export-tab-closed", &[("pdf", pdf.into())]);
+            self.status = Some((msg, true));
+            return;
+        }
         if choice.options != self.settings.print {
             self.settings.print = choice.options;
             self.save_settings();
@@ -276,7 +331,7 @@ impl Shell {
             return;
         };
         self.print.export_plan = Some(plan.clone());
-        if !self.prepare_job(ctx, choice.options) {
+        if !self.prepare_taken(ctx, taken, choice.options) {
             self.print.export_plan = None;
             self.drop_partial(&plan);
         }
@@ -342,6 +397,14 @@ impl Shell {
     /// Snapshots the active tab and prepares its job on a thread; false
     /// when the thread could not start (the failure is shown).
     fn prepare_job(&mut self, ctx: &egui::Context, options: PrintOptions) -> bool {
+        let taken = self.take_job(ctx);
+        self.prepare_taken(ctx, taken, options)
+    }
+
+    /// What the active tab prints, taken now: its text, selection, name
+    /// and highlighting (#635: an export's save dialog stays open on
+    /// Linux while the user may switch tabs or edit).
+    fn take_job(&mut self, ctx: &egui::Context) -> Taken {
         let id = self.ws.active().id;
         // The spans shown are used when they belong to this text;
         // otherwise the thread highlights the snapshot itself.
@@ -361,10 +424,9 @@ impl Shell {
             "print-page-of",
             &[("page", PAGE_MARK.into()), ("pages", PAGES_MARK.into())],
         );
-        let family = self.settings.editor_font.clone();
         let snap = Snapshot {
             rope,
-            name: name.clone(),
+            name,
             date: text3_platform::print::local_date().unwrap_or_default(),
             page_label,
             tab: tab.max(1),
@@ -372,6 +434,26 @@ impl Shell {
             colors: Vec::new(),
             ink: ink(),
         };
+        Taken {
+            id,
+            snap,
+            spans,
+            lang,
+            family: self.settings.editor_font.clone(),
+        }
+    }
+
+    /// Prepares `taken`'s job on a thread; false when the thread could not
+    /// start (the failure is shown).
+    fn prepare_taken(&mut self, ctx: &egui::Context, taken: Taken, options: PrintOptions) -> bool {
+        let Taken {
+            snap,
+            spans,
+            lang,
+            family,
+            ..
+        } = taken;
+        let name = snap.name.clone();
         let (tx, rx) = channel();
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
@@ -395,6 +477,19 @@ impl Shell {
     /// open the dialog when the job is ready, and keep the options the
     /// user left in it.
     pub(super) fn poll_print(&mut self, ctx: &egui::Context) {
+        if let Some((rx, _)) = &self.print.choosing {
+            match rx.try_recv() {
+                Ok(choice) => {
+                    let taken = self.print.choosing.take().map(|(_, t)| t);
+                    if let (Some(choice), Some(taken)) = (choice, taken) {
+                        self.export_chosen(choice, taken, ctx);
+                    }
+                    return;
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.print.choosing = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         if let Some(p) = &mut self.print.preparing {
             match p.rx.try_recv() {
                 Ok(job) => {
@@ -449,9 +544,22 @@ impl Shell {
             self.request_quit(ctx);
             return;
         }
-        if let Some(rx) = &self.print.running
-            && let Ok(outcome) = rx.try_recv()
-        {
+        // A job whose sender is gone without an outcome (the system's
+        // thread ended) failed: Print must not stay disabled.
+        let ended = self
+            .print
+            .running
+            .as_ref()
+            .and_then(|rx| match rx.try_recv() {
+                Ok(outcome) => Some(outcome),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => Some(Outcome {
+                    end: End::Failed,
+                    pages: 0,
+                    options: self.settings.print,
+                }),
+                Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            });
+        if let Some(outcome) = ended {
             self.print.running = None;
             if let Some(plan) = self.print.exporting.take() {
                 self.export_ended(&plan, outcome.end);
@@ -609,7 +717,8 @@ impl Shell {
             Ok(()) => {
                 self.print.running = Some(rx);
                 self.print.name = name;
-                if cfg!(windows) {
+                // macOS shows its own progress panel.
+                if !cfg!(target_os = "macos") {
                     let msg = self.t("pdf-exporting", &[("pdf", plan.pdf().into())]);
                     self.status = Some((msg, false));
                 }
@@ -704,11 +813,11 @@ impl Shell {
         self.status = Some((msg, true));
     }
 
-    /// Esc stops a running export on Windows (macOS has its progress
-    /// panel), only when nothing else wants Esc: a dialog, menu, palette,
+    /// Esc stops a running export on Windows and Linux (macOS has its
+    /// progress panel), only when nothing else wants Esc: a dialog, menu, palette,
     /// floating window, the find bar or a text field come first.
     pub(super) fn export_escape(&mut self, ctx: &egui::Context) {
-        if !cfg!(windows)
+        if cfg!(target_os = "macos")
             || self.print.exporting.is_none()
             || !ctx.input(|i| i.key_pressed(egui::Key::Escape))
         {
@@ -1254,6 +1363,90 @@ mod tests {
         s.dispatch(MenuAction::ExportPdf, &ctx);
         assert!(!s.printing());
         assert!(s.print.export_plan.is_none());
+    }
+
+    /// The Linux save dialog stays open while the user works (#635): the
+    /// export is of the tab and text taken when it opened, not of the tab
+    /// active or the text edited since; a tab closed meanwhile is not
+    /// exported.
+    #[test]
+    fn an_open_save_dialog_exports_the_text_it_was_opened_for() {
+        use text3_app::Command;
+        use text3_platform::print::PrintSource;
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = shell(upgraded());
+        s.editor_mut().execute(Command::Insert("alpha text".into()));
+        let ctx = egui::Context::default();
+        let choice = || SaveChoice {
+            path: dir.path().join("out.pdf"),
+            options: PrintOptions::default(),
+            selection_only: false,
+        };
+        // The dialog opens on the first tab; the user then edits it and
+        // switches to another tab with other text.
+        let (tx, rx) = channel();
+        let taken = s.take_job(&ctx);
+        s.print.choosing = Some((rx, taken));
+        assert!(s.printing());
+        s.editor_mut().execute(Command::Insert(" edited".into()));
+        let i = s.ws.new_tab();
+        s.ws.activate(i);
+        s.editor_mut().execute(Command::Insert("beta text".into()));
+        tx.send(Some(choice())).unwrap();
+        s.poll_print(&ctx);
+        let job = s
+            .print
+            .preparing
+            .take()
+            .expect("prepared")
+            .rx
+            .recv_timeout(Duration::from_secs(30))
+            .expect("a job");
+        let mut source = job.source;
+        let options = PrintOptions::default();
+        source.layout(80, 50, options, false);
+        let text: String = source
+            .rows(0, options)
+            .iter()
+            .flatten()
+            .map(|r| r.text.as_str())
+            .collect();
+        assert!(text.contains("alpha text"), "{text}");
+        assert!(!text.contains("edited") && !text.contains("beta"), "{text}");
+        if let Some(plan) = s.print.export_plan.take() {
+            remove_partial(&plan);
+        }
+
+        // The tab is closed before the choice comes: nothing is exported.
+        let (tx, rx) = channel();
+        let taken = s.take_job(&ctx);
+        s.print.choosing = Some((rx, taken));
+        let i = s.ws.active_index();
+        s.ws.close(i);
+        tx.send(Some(choice())).unwrap();
+        s.poll_print(&ctx);
+        assert!(s.print.preparing.is_none() && s.print.export_plan.is_none());
+        let (msg, error) = s.status.clone().expect("a message");
+        assert!(
+            error && msg.contains("out.pdf") && msg.contains("closed"),
+            "{msg}"
+        );
+        assert!(!s.printing());
+    }
+
+    /// A job whose thread ended without an outcome failed: Print is not
+    /// left disabled.
+    #[test]
+    fn a_job_gone_without_an_outcome_fails() {
+        let mut s = shell(upgraded());
+        let ctx = egui::Context::default();
+        let (tx, rx) = channel::<Outcome>();
+        s.print.running = Some(rx);
+        s.print.name = "a.txt".into();
+        drop(tx);
+        s.poll_print(&ctx);
+        assert!(!s.printing());
+        assert!(s.status.as_ref().is_some_and(|(_, error)| *error));
     }
 
     #[test]

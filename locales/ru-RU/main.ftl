@@ -885,6 +885,7 @@ pdf-export-selection = Только выделенное
 pdf-exporting = Экспорт { $pdf }. Нажмите Esc, чтобы остановить.
 pdf-exported = { $pdf } экспортирован
 pdf-export-failed = { $pdf } не сохранён: { $reason }. Ваш текст не изменён. Выберите другое место и попробуйте снова.
+pdf-export-tab-closed = { $pdf } не экспортирован: его вкладка была закрыта.
 pdf-reason-denied = в эту папку нельзя сохранять
 pdf-reason-full = диск заполнен
 pdf-reason-no-printer = принтер «Microsoft Print to PDF» отключён в компонентах Windows или не установлен

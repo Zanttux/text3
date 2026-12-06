@@ -6,14 +6,22 @@
 //! as a sheet on the editor window and Text³'s three options in its
 //! accessory view. Windows: the modern print dialog (PrintManager) with
 //! the three options as custom toggle options and Direct2D pages, else the
-//! classic dialog and GDI. Linux follows in a later slice ([`available`]
-//! is false there). Nothing here runs or loads before the user prints.
+//! classic dialog and GDI. Linux: GtkPrintOperation (GTK 3), loaded with
+//! `dlopen` at the first print, on a thread of its own (#538); where GTK 3
+//! is not installed, [`available`] is false. Nothing here runs or loads
+//! before the user prints.
 
 use std::path::PathBuf;
 
-/// Whether this platform can print yet.
-pub const fn available() -> bool {
-    cfg!(any(target_os = "macos", windows))
+/// Whether this platform can print: always on macOS and Windows; on
+/// Linux when GTK 3 is installed (looked up once, without loading it).
+pub fn available() -> bool {
+    #[cfg(any(target_os = "macos", windows))]
+    return true;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::installed();
+    #[cfg(not(any(unix, windows)))]
+    false
 }
 
 /// Text³'s print options: the check boxes in the print dialog.
@@ -126,8 +134,9 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle (Win32 `HWND`) for the dialog;
-    /// the Windows dialog needs it, macOS finds its window itself.
+    /// The editor window's native handle for the dialog: Win32 `HWND`
+    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
+    /// made transient for it); macOS finds its window itself.
     pub window: Option<isize>,
 }
 
@@ -170,9 +179,11 @@ pub enum Destination {
 /// Text³'s options in it.
 #[derive(Debug, Clone, Default)]
 pub struct SaveDialog {
-    /// Title ("Export as PDF") and default button ("Export").
+    /// Title ("Export as PDF"), default button ("Export") and Cancel (the
+    /// GTK dialog takes Text³'s word for it; other systems have their own).
     pub title: String,
     pub button: String,
+    pub cancel: String,
     /// Suggested file name (with `.pdf`) and folder.
     pub file_name: String,
     pub folder: Option<PathBuf>,
@@ -181,7 +192,7 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows).
+    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
     pub window: Option<isize>,
 }
 
@@ -206,6 +217,21 @@ pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
     {
         let _ = d;
         None
+    }
+}
+
+/// Shows the Export as PDF save dialog and hands the choice to `done`:
+/// at once on macOS and Windows (their dialogs are modal on the UI
+/// thread, see [`save_dialog`]); on Linux from the GTK thread, while the
+/// editor window keeps drawing. False when no dialog could be shown
+/// (`done` is not called).
+pub fn save_dialog_then(d: &SaveDialog, done: Box<dyn FnOnce(Option<SaveChoice>) + Send>) -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::save_dialog_then(d, done);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        done(save_dialog(d));
+        true
     }
 }
 
@@ -245,11 +271,13 @@ pub fn replace_file(
     }
 }
 
-/// Stops a running export (Windows; macOS has its progress panel's Stop).
-/// Its `done` then reports [`End::Cancelled`].
+/// Stops a running export (Windows, Linux; macOS has its progress
+/// panel's Stop). Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
     #[cfg(windows)]
     win::CANCEL.store(true, std::sync::atomic::Ordering::Release);
+    #[cfg(all(unix, not(target_os = "macos")))]
+    gtk::CANCEL.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// How a print job ended, and the options as the user left them in the
@@ -315,7 +343,9 @@ pub fn print(
     return macos::print(job, to, done);
     #[cfg(windows)]
     return win::print(job, to, done);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::print(job, to, done);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (job, to, done);
         Err(PrintError::Unavailable)
@@ -344,7 +374,9 @@ pub fn retry_classic(
 pub fn making() -> bool {
     #[cfg(windows)]
     return win::MAKING.load(std::sync::atomic::Ordering::Acquire);
-    #[cfg(not(windows))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::MAKING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     busy()
 }
 
@@ -447,18 +479,21 @@ pub fn local_date() -> Option<String> {
     return macos::local_date();
     #[cfg(windows)]
     return win::local_date();
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::local_date();
+    #[cfg(not(any(unix, windows)))]
     None
 }
 
 /// Rows above and below the text when the header and footer are on: the
 /// header and a blank row, a blank row and the footer.
-#[cfg(any(target_os = "macos", windows))]
 const DECOR_ROWS: usize = 4;
 
 /// Grey for the header and footer: the Light theme's muted text colour.
 pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 
+#[cfg(all(unix, not(target_os = "macos")))]
+mod gtk;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(windows)]
