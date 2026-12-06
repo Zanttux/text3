@@ -1943,13 +1943,13 @@ mod classic {
     use std::sync::Arc;
 
     use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::Foundation::{GlobalFree, SIZE};
+    use windows_sys::Win32::Foundation::{GlobalFree, RECT, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-        DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps,
-        GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
-        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx, SelectObject,
-        SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
+        DeleteDC, DeleteObject, ETO_CLIPPED, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL,
+        GetDeviceCaps, GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS,
+        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx,
+        SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -2049,8 +2049,11 @@ mod classic {
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
         // SAFETY: GDI calls on a valid printer DC; every string is a live
-        // UTF-16 buffer with its length passed next to it; the font is
-        // deselected and deleted, and the memory font removed, at the end.
+        // UTF-16 buffer with its length passed next to it, and its `dx`
+        // (ExtTextOutW reads one advance per UTF-16 unit) is exactly that
+        // long; a clipping rectangle outlives the call that reads it; the
+        // font is deselected and deleted, and the memory font removed, at
+        // the end.
         #[allow(unsafe_code)]
         unsafe {
             let caps = |i| GetDeviceCaps(dc, i as _) as f32;
@@ -2130,6 +2133,18 @@ mod classic {
                 let mut col = 0usize;
                 let mut last = x_of(x);
                 let advances = text3_core::print::char_advances(s);
+                // An emoji sequence (one wide cluster of several chars) is
+                // clipped to its two columns, where the printer clips: a
+                // joined glyph wider than that (Segoe UI Emoji's family)
+                // would reach into the next cell. "Microsoft Print to PDF"
+                // ignores the clip, and a clip region too (checked, #623).
+                let sequence = advances.len() > 1 && advances[0] == 2;
+                let clip = RECT {
+                    left: x_of(x),
+                    top: y_of(y),
+                    right: x_of(x + 2.0 * m.advance),
+                    bottom: y_of(y + m.line),
+                };
                 for (c, a) in s.chars().zip(advances) {
                     col += a;
                     let next = x_of(x + col as f32 * m.advance);
@@ -2139,14 +2154,22 @@ mod classic {
                     }
                     last = next;
                 }
+                // One advance per UTF-16 unit, as ExtTextOutW reads them.
+                debug_assert_eq!(dx.len(), u.len());
+                dx.resize(u.len(), 0);
                 let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
                 SetTextColor(dc, c);
+                let (options, rect) = if sequence {
+                    (ETO_CLIPPED, &clip as *const RECT)
+                } else {
+                    (0, std::ptr::null())
+                };
                 ExtTextOutW(
                     dc,
                     x_of(x),
                     y_of(y + m.baseline),
-                    0,
-                    std::ptr::null(),
+                    options,
+                    rect,
                     u.as_ptr(),
                     u.len() as u32,
                     dx.as_ptr(),
