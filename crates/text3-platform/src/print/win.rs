@@ -50,11 +50,12 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM,
-    DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
-    IDWriteFactory5, IDWriteFontCollection, IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader,
-    IDWriteLocalizedStrings, IDWriteTextFormat,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_SIMULATIONS_NONE, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS,
+    DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory5, IDWriteFontCollection,
+    IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader, IDWriteLocalizedStrings,
+    IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISurface};
@@ -71,7 +72,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::WinRT::Printing::IPrintManagerInterop;
 use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
 use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
-use windows_numerics::Vector2;
+use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{
     BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
@@ -279,17 +280,69 @@ impl Drop for Text {
     }
 }
 
+/// Whether `text`, a cell from [`text3_core::print::cells`], is a wide
+/// one: a wide character or an emoji sequence, in two columns.
+fn wide_cell(text: &str) -> bool {
+    !text.is_ascii() && wide_advances(&text3_core::print::char_advances(text))
+}
+
+/// [`wide_cell`] from the cell's [`text3_core::print::char_advances`].
+fn wide_advances(advances: &[usize]) -> bool {
+    advances.first() == Some(&2) && advances.iter().sum::<usize>() == 2
+}
+
+/// Whether wide cell `text` is drawn as DirectWrite shapes it in the GDI
+/// export (#668): an emoji sequence (several characters), or one emoji
+/// character (😀, ✅: from the symbol blocks U+2300–U+2BFF or plane 1's
+/// U+1F000–U+1FFFF). Other wide characters (CJK) keep GDI's own text,
+/// so they stay text a PDF reader copies and finds.
+fn shaped_cell(text: &str) -> bool {
+    let mut chars = text.chars();
+    let first = chars.next().map_or(0, u32::from);
+    chars.next().is_some()
+        || (0x2300..0x2c00).contains(&first)
+        || (0x1_f000..0x2_0000).contains(&first)
+}
+
+/// How much a wide cell (a wide character or an emoji sequence, laid out
+/// in two columns) is shrunk to fit them, when the glyph drawn for it is
+/// wider (#668): Segoe UI Emoji's joined family is about 2¾ columns of a
+/// monospaced font. `width` measures `text` in DIPs as it is drawn;
+/// `advance` is a column. `None` for any other cell, or one that fits.
+fn wide_fit(text: &str, advance: f32, width: impl FnOnce(&str) -> f32) -> Option<f32> {
+    if !wide_cell(text) {
+        return None;
+    }
+    shrink(advance, width(text))
+}
+
+/// The scale that fits a glyph `width` DIPs wide in two columns of
+/// `advance`; `None` when it fits (half a percent over is rounding, not
+/// overlap).
+fn shrink(advance: f32, width: f32) -> Option<f32> {
+    let room = 2.0 * advance;
+    (width > room * 1.005).then(|| room / width)
+}
+
+/// The en-us string of `s`, else its first one.
 fn first_string(s: &IDWriteLocalizedStrings) -> Option<String> {
-    // SAFETY: index 0 exists when the count is positive; the buffer has
-    // room for the string and its terminating NUL.
+    // SAFETY: the index is one `s` has (found, or 0 when the count is
+    // positive); the buffer has room for the string and its NUL.
     #[allow(unsafe_code)]
     unsafe {
         if s.GetCount() == 0 {
             return None;
         }
-        let n = s.GetStringLength(0).ok()? as usize;
+        let (mut i, mut exists) = (0u32, windows::core::BOOL(0));
+        if s.FindLocaleName(windows::core::w!("en-us"), &mut i, &mut exists)
+            .is_err()
+            || !exists.as_bool()
+        {
+            i = 0;
+        }
+        let n = s.GetStringLength(i).ok()? as usize;
         let mut buf = vec![0u16; n + 1];
-        s.GetString(0, &mut buf).ok()?;
+        s.GetString(i, &mut buf).ok()?;
         Some(String::from_utf16_lossy(&buf[..n]))
     }
 }
@@ -356,18 +409,16 @@ impl Text {
                     u32::try_from(data.len()).unwrap_or(u32::MAX),
                     None,
                 )?;
+                // Face `index` of the file itself: for a variable font its
+                // default instance (Inconsolata Regular). Adding the whole
+                // file would list its named instances too, the first of
+                // them UltraCondensed ExtraLight (#636, #668).
+                let reference =
+                    f5.CreateFontFaceReference(&file, index, DWRITE_FONT_SIMULATIONS_NONE)?;
                 let builder: IDWriteFontSetBuilder1 = f5.CreateFontSetBuilder()?;
-                builder.AddFontFile(&file)?;
+                builder.AddFontFaceReference2(&reference)?;
                 let set = builder.CreateFontSet()?;
-                let count = set.GetFontCount();
-                if count == 0 {
-                    return Err(windows::core::Error::from(
-                        windows::Win32::Foundation::E_FAIL,
-                    ));
-                }
-                let face = set
-                    .GetFontFaceReference(index.min(count - 1))?
-                    .CreateFontFace()?;
+                let face = reference.CreateFontFace()?;
                 let name = first_string(&face.GetFamilyNames()?).ok_or_else(|| {
                     windows::core::Error::from(windows::Win32::Foundation::E_FAIL)
                 })?;
@@ -443,6 +494,24 @@ impl Text {
                 _ => 0.0,
             }
         }
+    }
+
+    /// `text` shaped as DirectWrite draws it (fallback fonts, joined
+    /// emoji sequences), for GDI to draw by glyph index (#668).
+    fn shape(&self, text: &str) -> Vec<shaped::Run> {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: a live UTF-16 buffer and a valid format.
+        #[allow(unsafe_code)]
+        let layout = unsafe {
+            self.factory
+                .CreateTextLayout(&wide, &self.format, 100_000.0, self.m.line)
+        };
+        // SAFETY: a valid factory.
+        #[allow(unsafe_code)]
+        let interop = unsafe { self.factory.GetGdiInterop() };
+        layout
+            .and_then(|l| shaped::runs(&l, interop?))
+            .unwrap_or_default()
     }
 }
 
@@ -746,12 +815,33 @@ impl Doc {
                     100_000.0,
                     m.line,
                 )?;
+                // A wide cell whose glyph is wider than its two columns
+                // is drawn smaller, on the same baseline (#668).
+                let fit = wide_fit(text, m.advance, |_| {
+                    let mut tm = DWRITE_TEXT_METRICS::default();
+                    match layout.GetMetrics(&mut tm) {
+                        Ok(()) => tm.widthIncludingTrailingWhitespace,
+                        Err(_) => 0.0,
+                    }
+                });
+                let mut old = Matrix3x2::default();
+                if let Some(k) = fit {
+                    ctx.GetTransform(&mut old);
+                    let at = Vector2 {
+                        X: x,
+                        Y: y + m.baseline,
+                    };
+                    ctx.SetTransform(&(Matrix3x2::scale_around(k, k, at) * old));
+                }
                 ctx.DrawTextLayout(
                     Vector2 { X: x, Y: y },
                     &layout,
                     &b,
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
+                if fit.is_some() {
+                    ctx.SetTransform(&old);
+                }
             }
             Ok(())
         };
@@ -926,6 +1016,176 @@ impl Doc {
             pages,
             options,
         });
+    }
+}
+
+/// Glyphs as DirectWrite shapes a cell, for GDI to draw by index (#668):
+/// GDI's own text output draws a ZWJ sequence such as 👨‍👩‍👧 as its
+/// separate people. A module of its own: the `#[implement]` macro's
+/// generated COM glue is unsafe code, allowed only here.
+#[allow(unsafe_code)]
+mod shaped {
+    use std::sync::{Arc, Mutex};
+
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_GLYPH_RUN, DWRITE_GLYPH_RUN_DESCRIPTION, DWRITE_MATRIX, DWRITE_MEASURING_MODE,
+        DWRITE_STRIKETHROUGH, DWRITE_UNDERLINE, IDWriteFontFace3, IDWriteGdiInterop,
+        IDWriteInlineObject, IDWritePixelSnapping_Impl, IDWriteTextLayout, IDWriteTextRenderer,
+        IDWriteTextRenderer_Impl,
+    };
+    use windows::Win32::Graphics::Gdi::LOGFONTW;
+    use windows::core::{BOOL, IUnknown, Interface, Ref, Result, implement};
+
+    use super::{first_string, lock};
+
+    /// One run of glyphs in one font: the font (as GDI describes
+    /// DirectWrite's face, and its family name), its size and the glyphs'
+    /// indices and advances (DIPs), from `x` DIPs into the cell.
+    pub(super) struct Run {
+        pub(super) logfont: Option<LOGFONTW>,
+        pub(super) family: String,
+        pub(super) em: f32,
+        pub(super) x: f32,
+        pub(super) indices: Vec<u16>,
+        pub(super) advances: Vec<f32>,
+        /// Each glyph's offset from its pen position: along the run and
+        /// up from the baseline (DIPs).
+        pub(super) offsets: Vec<(f32, f32)>,
+    }
+
+    #[implement(IDWriteTextRenderer)]
+    struct Collect(Arc<Mutex<Vec<Run>>>, IDWriteGdiInterop);
+
+    /// The runs `layout` draws, in order, but any whose font has no
+    /// family name (GDI could not pick it).
+    pub(super) fn runs(layout: &IDWriteTextLayout, interop: IDWriteGdiInterop) -> Result<Vec<Run>> {
+        let runs: Arc<Mutex<Vec<Run>>> = Arc::default();
+        let renderer: IDWriteTextRenderer = Collect(runs.clone(), interop).into();
+        // SAFETY: a valid layout and renderer, on this thread.
+        unsafe { layout.Draw(None, &renderer, 0.0, 0.0)? };
+        drop(renderer);
+        Ok(std::mem::take(&mut *lock(&runs)))
+    }
+
+    impl IDWritePixelSnapping_Impl for Collect_Impl {
+        fn IsPixelSnappingDisabled(&self, _: *const core::ffi::c_void) -> Result<BOOL> {
+            Ok(true.into())
+        }
+
+        fn GetCurrentTransform(
+            &self,
+            _: *const core::ffi::c_void,
+            transform: *mut DWRITE_MATRIX,
+        ) -> Result<()> {
+            // SAFETY: DirectWrite passes a valid out-pointer.
+            unsafe {
+                *transform = DWRITE_MATRIX {
+                    m11: 1.0,
+                    m22: 1.0,
+                    ..Default::default()
+                };
+            }
+            Ok(())
+        }
+
+        fn GetPixelsPerDip(&self, _: *const core::ffi::c_void) -> Result<f32> {
+            Ok(1.0)
+        }
+    }
+
+    impl IDWriteTextRenderer_Impl for Collect_Impl {
+        fn DrawGlyphRun(
+            &self,
+            _: *const core::ffi::c_void,
+            x: f32,
+            _: f32,
+            _: DWRITE_MEASURING_MODE,
+            run: *const DWRITE_GLYPH_RUN,
+            _: *const DWRITE_GLYPH_RUN_DESCRIPTION,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            // SAFETY: DirectWrite passes a valid run whose arrays hold
+            // `glyphCount` entries for the length of this call.
+            unsafe {
+                let run = &*run;
+                let n = run.glyphCount as usize;
+                let Some(face) = run.fontFace.as_ref() else {
+                    return Ok(());
+                };
+                let family = face
+                    .cast::<IDWriteFontFace3>()
+                    .ok()
+                    .and_then(|f| f.GetFamilyNames().ok())
+                    .and_then(|names| first_string(&names));
+                let Some(family) = family else {
+                    return Ok(());
+                };
+                if n == 0 || run.glyphIndices.is_null() || run.glyphAdvances.is_null() {
+                    return Ok(());
+                }
+                let offsets = if run.glyphOffsets.is_null() {
+                    vec![(0.0, 0.0); n]
+                } else {
+                    std::slice::from_raw_parts(run.glyphOffsets, n)
+                        .iter()
+                        .map(|o| (o.advanceOffset, o.ascenderOffset))
+                        .collect()
+                };
+                // GDI's description of this very face; the family name is
+                // the fallback.
+                let mut logfont = LOGFONTW::default();
+                let logfont = self
+                    .1
+                    .ConvertFontFaceToLOGFONT(face, &mut logfont)
+                    .is_ok()
+                    .then_some(logfont);
+                lock(&self.0).push(Run {
+                    logfont,
+                    family,
+                    em: run.fontEmSize,
+                    x,
+                    indices: std::slice::from_raw_parts(run.glyphIndices, n).to_vec(),
+                    advances: std::slice::from_raw_parts(run.glyphAdvances, n).to_vec(),
+                    offsets,
+                });
+            }
+            Ok(())
+        }
+
+        fn DrawUnderline(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: *const DWRITE_UNDERLINE,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn DrawStrikethrough(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: *const DWRITE_STRIKETHROUGH,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn DrawInlineObject(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: Ref<IDWriteInlineObject>,
+            _: BOOL,
+            _: BOOL,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
     }
 }
 
@@ -1754,13 +2014,6 @@ fn wide_path(p: &std::path::Path) -> Vec<u16> {
 }
 
 impl super::swap::Ops for WinOps {
-    fn sync(&self, path: &std::path::Path) -> std::io::Result<()> {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(path)?
-            .sync_all()
-    }
-
     fn hidden(&self, path: &std::path::Path) -> Option<bool> {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
@@ -2016,13 +2269,14 @@ mod classic {
     use std::sync::Arc;
 
     use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::Foundation::{GlobalFree, RECT, SIZE};
+    use windows_sys::Win32::Foundation::{GlobalFree, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-        DeleteDC, DeleteObject, ETO_CLIPPED, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL,
-        GetDeviceCaps, GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS,
-        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx,
-        SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
+        DeleteDC, DeleteObject, ETO_GLYPH_INDEX, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL,
+        GetDeviceCaps, GetTextExtentPoint32W, GetTextFaceW, HDC, HFONT, LOGPIXELSX, LOGPIXELSY,
+        OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+        RemoveFontMemResourceEx, SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE,
+        TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -2032,10 +2286,81 @@ mod classic {
         PD_SELECTION, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PrintDlgExW, START_PAGE_GENERAL,
     };
 
-    use super::{DECOR_RGB, DECOR_ROWS, Doc, End, Geom, Making, Metrics, grid, lock};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::shaped::Run;
+    use super::{
+        DECOR_RGB, DECOR_ROWS, Doc, End, Geom, HashMap, Making, Metrics, grid, lock, shaped_cell,
+        shrink, wide_advances,
+    };
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
+    }
+
+    /// Shaped emoji cells kept for one export, and the longest one kept
+    /// (bytes): enough for every everyday emoji, bounded for any file.
+    const SHAPES_KEPT: usize = 4096;
+    const SHAPE_KEPT_BYTES: usize = 32;
+
+    /// A GDI font by what tells faces apart: family, the face's GDI name,
+    /// weight and slant, and height.
+    type FontKey = (String, [u16; 32], i32, u8, i32);
+
+    fn font_key(r: &Run, height: i32) -> FontKey {
+        let (face, weight, italic) = r
+            .logfont
+            .map_or(([0; 32], 0, 0), |l| (l.lfFaceName, l.lfWeight, l.lfItalic));
+        (r.family.clone(), face, weight, italic, height)
+    }
+
+    /// A GDI font for the glyphs of `run`, `height` device pixels to the
+    /// em (negative, as `lfHeight`): DirectWrite's face as GDI describes
+    /// it, else its family by name. `None` (nothing kept) unless GDI
+    /// selects that very face on `dc`: glyph indices belong to one font.
+    pub(super) fn run_font(dc: HDC, run: &Run, height: i32) -> Option<HFONT> {
+        let mut lf = run.logfont.unwrap_or_else(|| {
+            let mut lf = windows::Win32::Graphics::Gdi::LOGFONTW {
+                lfWeight: FW_NORMAL as i32,
+                lfCharSet: windows::Win32::Graphics::Gdi::FONT_CHARSET(DEFAULT_CHARSET),
+                ..Default::default()
+            };
+            for (d, c) in lf
+                .lfFaceName
+                .iter_mut()
+                .zip(wide(&run.family).into_iter().take(31))
+            {
+                *d = c;
+            }
+            lf
+        });
+        lf.lfHeight = height;
+        let name_end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(32);
+        let want = String::from_utf16_lossy(&lf.lfFaceName[..name_end]);
+        // SAFETY: a filled LOGFONTW; the font is selected only to read
+        // its face name into a buffer of the length passed, then
+        // deselected, and deleted unless it is returned.
+        #[allow(unsafe_code)]
+        unsafe {
+            let font = windows::Win32::Graphics::Gdi::CreateFontIndirectW(&lf).0;
+            if font.is_null() {
+                return None;
+            }
+            let previous = SelectObject(dc, font);
+            let mut got = [0u16; 64];
+            let n = GetTextFaceW(dc, got.len() as i32, got.as_mut_ptr());
+            SelectObject(dc, previous);
+            let n = usize::try_from(n).unwrap_or(0).min(got.len());
+            let end = got[..n].iter().position(|&c| c == 0).unwrap_or(n);
+            let got = String::from_utf16_lossy(&got[..end]);
+            if !want.is_empty() && got.eq_ignore_ascii_case(&want) {
+                Some(font)
+            } else {
+                DeleteObject(font);
+                None
+            }
+        }
     }
 
     /// Asks for a printer (modal on the editor's window) and prints on a
@@ -2124,9 +2449,10 @@ mod classic {
         // SAFETY: GDI calls on a valid printer DC; every string is a live
         // UTF-16 buffer with its length passed next to it, and its `dx`
         // (ExtTextOutW reads one advance per UTF-16 unit) is exactly that
-        // long; a clipping rectangle outlives the call that reads it; the
-        // font is deselected and deleted, and the memory font removed, at
-        // the end.
+        // long; a glyph index is drawn from a live u16, with no `dx`; an
+        // emoji's font is selected only around the calls that draw with
+        // it; the fonts are deselected and deleted, and the memory
+        // font removed, at the end.
         #[allow(unsafe_code)]
         unsafe {
             let caps = |i| GetDeviceCaps(dc, i as _) as f32;
@@ -2158,22 +2484,29 @@ mod classic {
             face.truncate(31);
             face.push(0);
             let height = -((doc.font.size * f64::from(dpi_y) / 72.0).round() as i32);
-            let hfont = CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                FW_NORMAL as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                DEFAULT_QUALITY as u32,
-                (FIXED_PITCH | FF_MODERN) as u32,
-                face.as_ptr(),
-            );
+            let font_of = |face: &[u16], height: i32, pitch: u32| {
+                CreateFontW(
+                    height,
+                    0,
+                    0,
+                    0,
+                    FW_NORMAL as i32,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET as u32,
+                    OUT_DEFAULT_PRECIS as u32,
+                    CLIP_DEFAULT_PRECIS as u32,
+                    DEFAULT_QUALITY as u32,
+                    pitch,
+                    face.as_ptr(),
+                )
+            };
+            let hfont = font_of(&face, height, (FIXED_PITCH | FF_MODERN) as u32);
+            // Emoji cells as DirectWrite shapes them, and their GDI fonts
+            // (`None`: GDI picks another face), for this export (#668).
+            let shapes: RefCell<HashMap<String, Rc<Vec<Run>>>> = Default::default();
+            let fonts: RefCell<HashMap<FontKey, Option<HFONT>>> = Default::default();
             let old = SelectObject(dc, hfont);
             // The same columns, rows and baseline as the Direct2D pages
             // (DirectWrite's measurement in DIPs, scaled to the device), so
@@ -2193,8 +2526,76 @@ mod classic {
             let x_of = |x: f32| ((x / sx) - ox).round() as i32;
             let y_of = |y: f32| ((y / sy) - oy).round() as i32;
             SetTextAlign(dc, TA_BASELINE | TA_LEFT);
+            // An emoji cell as DirectWrite shapes it (GDI's own text
+            // output draws 👨‍👩‍👧 as three people, #668), by glyph index
+            // in the face DirectWrite chose, shrunk to its two columns
+            // where wider: printers such as "Microsoft Print to PDF"
+            // ignore clipping (#623). False when there are no glyphs or GDI
+            // cannot select that face; the caller draws it as text.
+            let emoji = |x: f32, y: f32, s: &str| -> bool {
+                let cached = shapes.borrow().get(s).cloned();
+                let runs = cached.unwrap_or_else(|| {
+                    let runs = Rc::new(doc.text.shape(s));
+                    // Bounded: a crafted file (emoji with tag or combining
+                    // characters) can make every cell different.
+                    let mut shapes = shapes.borrow_mut();
+                    if shapes.len() < SHAPES_KEPT && s.len() <= SHAPE_KEPT_BYTES {
+                        shapes.insert(s.to_owned(), runs.clone());
+                    }
+                    runs
+                });
+                let end = runs
+                    .iter()
+                    .map(|r| r.x + r.advances.iter().sum::<f32>())
+                    .fold(0.0f32, f32::max);
+                if runs.is_empty() || end <= 0.0 {
+                    return false;
+                }
+                let k = shrink(m.advance, end).unwrap_or(1.0);
+                let mut chosen = Vec::with_capacity(runs.len());
+                for r in runs.iter() {
+                    let h = -((r.em * k / sy).round() as i32).max(1);
+                    let key = font_key(r, h);
+                    let font = *fonts
+                        .borrow_mut()
+                        .entry(key)
+                        .or_insert_with(|| run_font(dc, r, h));
+                    let Some(font) = font else {
+                        return false;
+                    };
+                    chosen.push(font);
+                }
+                for (r, font) in runs.iter().zip(chosen) {
+                    // Each glyph at its own place: a family's child sits
+                    // under its parents (a glyph offset), which a row of
+                    // advances cannot say.
+                    let previous = SelectObject(dc, font);
+                    let mut pen = x + r.x * k;
+                    for ((g, a), (along, up)) in r.indices.iter().zip(&r.advances).zip(&r.offsets) {
+                        ExtTextOutW(
+                            dc,
+                            x_of(pen + along * k),
+                            y_of(y + m.baseline - up * k),
+                            ETO_GLYPH_INDEX,
+                            std::ptr::null(),
+                            g,
+                            1,
+                            std::ptr::null(),
+                        );
+                        pen += a * k;
+                    }
+                    SelectObject(dc, previous);
+                }
+                true
+            };
             // A row's top at `y`: its baseline, as DirectWrite puts it.
             let text = |x: f32, y: f32, s: &str, rgb: [u8; 3]| {
+                let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
+                SetTextColor(dc, c);
+                let advances = text3_core::print::char_advances(s);
+                if !s.is_ascii() && wide_advances(&advances) && shaped_cell(s) && emoji(x, y, s) {
+                    return;
+                }
                 let u = wide(s);
                 // Each character as many columns on as the layout counts
                 // it (`char_advances`: a cluster's width on its first
@@ -2205,19 +2606,6 @@ mod classic {
                 let mut dx = Vec::with_capacity(u.len());
                 let mut col = 0usize;
                 let mut last = x_of(x);
-                let advances = text3_core::print::char_advances(s);
-                // An emoji sequence (one wide cluster of several chars) is
-                // clipped to its two columns, where the printer clips: a
-                // joined glyph wider than that (Segoe UI Emoji's family)
-                // would reach into the next cell. "Microsoft Print to PDF"
-                // ignores the clip, and a clip region too (checked, #623).
-                let sequence = advances.len() > 1 && advances[0] == 2;
-                let clip = RECT {
-                    left: x_of(x),
-                    top: y_of(y),
-                    right: x_of(x + 2.0 * m.advance),
-                    bottom: y_of(y + m.line),
-                };
                 for (c, a) in s.chars().zip(advances) {
                     col += a;
                     let next = x_of(x + col as f32 * m.advance);
@@ -2230,19 +2618,12 @@ mod classic {
                 // One advance per UTF-16 unit, as ExtTextOutW reads them.
                 debug_assert_eq!(dx.len(), u.len());
                 dx.resize(u.len(), 0);
-                let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
-                SetTextColor(dc, c);
-                let (options, rect) = if sequence {
-                    (ETO_CLIPPED, &clip as *const RECT)
-                } else {
-                    (0, std::ptr::null())
-                };
                 ExtTextOutW(
                     dc,
                     x_of(x),
                     y_of(y + m.baseline),
-                    options,
-                    rect,
+                    0,
+                    std::ptr::null(),
                     u.as_ptr(),
                     u.len() as u32,
                     dx.as_ptr(),
@@ -2347,6 +2728,9 @@ mod classic {
             }
             SelectObject(dc, old);
             DeleteObject(hfont);
+            for f in fonts.into_inner().into_values().flatten() {
+                DeleteObject(f);
+            }
             if !memory_font.is_null() {
                 RemoveFontMemResourceEx(memory_font);
             }
@@ -2639,6 +3023,72 @@ mod tests {
         let mut ids = OPTION_IDS.to_vec();
         ids.dedup();
         assert_eq!(ids.len(), 3);
+    }
+
+    /// #668: only a wide cell (one wide character or emoji sequence,
+    /// two columns) wider than its two columns is shrunk, to fit them.
+    #[test]
+    fn wide_cells_fit_two_columns() {
+        let family = "👨\u{200d}👩\u{200d}👧";
+        // The scale in thousandths, for a glyph `columns` wide.
+        let fit = |text: &str, columns: f32| {
+            wide_fit(text, 6.0, |_| columns * 6.0).map(|k| (k * 1000.0).round() as u32)
+        };
+        assert_eq!(fit(family, 2.75), Some(727));
+        assert_eq!(fit("👍🏽", 2.5), Some(800));
+        assert_eq!(fit("日", 2.2), Some(909));
+        // Fits, or nearly (rounding): drawn as it is.
+        assert_eq!(fit(family, 2.0), None);
+        assert_eq!(fit("\u{2764}\u{fe0f}", 1.6), None);
+        assert_eq!(fit("日", 2.005), None);
+        // Not a wide cell: never measured.
+        let never = |text: &str| wide_fit(text, 6.0, |_| unreachable!("{text:?} measured"));
+        assert_eq!(never("abc"), None);
+        assert_eq!(never("e\u{301}"), None);
+        assert_eq!(never("日本"), None);
+        assert_eq!(never("\u{2764}\u{fe0e}"), None);
+    }
+
+    /// #668: DirectWrite joins an emoji ZWJ sequence (Segoe UI Emoji
+    /// builds the family from a few placed glyphs, narrower than three
+    /// people) and shapes a keycap; GDI selects the very face of its run.
+    #[test]
+    fn emoji_shapes_and_their_gdi_fonts() {
+        let text = Text::new(&PrintFont {
+            size: 10.0,
+            ..PrintFont::default()
+        })
+        .expect("DirectWrite");
+        let width =
+            |runs: &[shaped::Run]| -> f32 { runs.iter().flat_map(|r| r.advances.iter()).sum() };
+        let family = text.shape("👨\u{200d}👩\u{200d}👧");
+        assert_eq!(family.len(), 1, "one run");
+        assert_eq!(family[0].family, "Segoe UI Emoji");
+        assert!(family[0].indices.len() <= 3, "{:?}", family[0].indices);
+        let man = text.shape("👨");
+        assert!(width(&family) < 1.5 * width(&man), "joined");
+        assert!(!text.shape("1\u{fe0f}\u{20e3}").is_empty(), "a keycap");
+        assert!(shaped_cell("😀") && shaped_cell("✅") && shaped_cell("1\u{fe0f}\u{20e3}"));
+        assert!(!shaped_cell("日") && !shaped_cell("한") && !shaped_cell("\u{20000}"));
+        // SAFETY: a memory DC for the screen, deleted at the end; the
+        // fonts made are deleted.
+        #[allow(unsafe_code)]
+        unsafe {
+            use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject};
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            assert!(!dc.is_null());
+            let font = classic::run_font(dc, &family[0], -40).expect("GDI selects Segoe UI Emoji");
+            DeleteObject(font);
+            // By family name when DirectWrite gives no GDI description;
+            // a face GDI does not have is refused.
+            let mut by_name = text.shape("👨\u{200d}👩\u{200d}👧").remove(0);
+            by_name.logfont = None;
+            let font = classic::run_font(dc, &by_name, -40).expect("by family name");
+            DeleteObject(font);
+            by_name.family = "No Such Face 668".into();
+            assert!(classic::run_font(dc, &by_name, -40).is_none());
+            DeleteDC(dc);
+        }
     }
 
     /// #536 (PM decision): the "Text to print" items map to all text or

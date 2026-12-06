@@ -1607,7 +1607,10 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
 
 /// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
 /// a target that existed and still does; otherwise the new file is moved
-/// in exclusively ([`move_new`]). The replacement folder goes afterwards.
+/// in exclusively ([`move_new`]). The caller has flushed the partial
+/// ([`super::flush_file`]); the target's folder is flushed after the swap
+/// ([`super::then_flush_folder`], #660). The replacement folder goes
+/// afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
@@ -1616,19 +1619,21 @@ pub(super) fn replace_file(
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = if existed && target.exists() {
-        NSFileManager::defaultManager()
-            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
-                &url(target),
-                &url(partial),
-                None,
-                NSFileManagerItemReplacementOptions(0),
-                None,
-            )
-            .map_err(|e| io_error(&e))
-    } else {
-        move_new(partial, target)
-    };
+    let done = super::then_flush_folder(target, || {
+        if existed && target.exists() {
+            NSFileManager::defaultManager()
+                .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                    &url(target),
+                    &url(partial),
+                    None,
+                    NSFileManagerItemReplacementOptions(0),
+                    None,
+                )
+                .map_err(|e| io_error(&e))
+        } else {
+            move_new(partial, target)
+        }
+    });
     // The replacement folder, now empty (never the target's own folder,
     // and never anything that is not empty).
     if done.is_ok()
@@ -1846,6 +1851,24 @@ mod tests {
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: `replaceItemAtURL:` swaps a finished PDF in over an existing
+    /// one, and a new one is moved in; a failed swap leaves the old PDF.
+    #[test]
+    fn replace_file_swaps_over_an_existing_pdf() {
+        let dir = std::env::temp_dir().join(format!("text3-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, true).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        let e = super::replace_file(&partial, &target, true).unwrap_err();
+        assert_ne!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
