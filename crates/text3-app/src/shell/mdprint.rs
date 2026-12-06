@@ -1933,6 +1933,9 @@ mod tests {
     /// inline code `代码` stays one run, and the job names that face.
     #[test]
     fn cjk_is_drawn_with_the_cjk_face_in_runs() {
+        if text3_app::fonts::cjk_face("zh-CN").is_none() {
+            return; // No CJK system font here (CI's Linux runner).
+        }
         let dir = tempfile::tempdir().expect("a folder");
         let mut md = sample_source(dir.path());
         md.rope = ropey::Rope::from_str(
