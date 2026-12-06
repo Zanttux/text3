@@ -48,11 +48,13 @@ When Text³ has fallen back to wgpu by itself, it writes a file called
 Text³ try OpenGL again; a new version of Text³ also tries OpenGL again.
 
 On Windows, Text³ starts loading the OpenGL driver on a second thread
-while it reads its settings, so the window appears sooner. If Text³
-stops starting with OpenGL after an update, try once with
-`TEXT3_GL_WARM=0` (set like `TEXT3_RENDERER` above), which turns that
-off, and tell us whether it helped. Only the exact value `0` turns it
-off; any other value leaves it on.
+while it reads its settings, and prepares its keyboard tables while
+that driver loads, so the window appears sooner. If Text³ stops
+starting with OpenGL, or the keyboard behaves differently right after
+start, after an update, try once with `TEXT3_GL_WARM=0` (set like
+`TEXT3_RENDERER` above), which turns both off, and tell us whether it
+helped. Only the exact value `0` turns it off; any other value leaves
+it on.
 
 ## The title bar has the wrong colour (Windows)
 
