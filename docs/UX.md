@@ -1,5 +1,5 @@
 # UX specification
-Default window: menu, optional compact toolbar, tabs, editor, status bar (line/column, selection, encoding, newline, syntax). Sidebar hidden by default. Command palette fuzzy search (Cmd/Ctrl+Shift+P) and Goto Anything (Cmd/Ctrl+T where Cmd/Ctrl+P prints: macOS since #535, Windows since #536; Ctrl+P on Linux until it can print: files, `:line`, `@symbol`, `#text`); File › Print… through the system print dialog (macOS, Windows; docs/adr/0005-printing.md); discoverable menu equivalents. Windows familiar shortcuts Ctrl+N/O/S/F/H, macOS native Cmd equivalents; configurable conflicts. Keyboard-only operation, visible focus, accessible labels, high contrast, scaling 100–200%, screen reader and IME testing. No modal on startup, no sponsorship nag, no forced project. One exception, asked for by the owner (#164, #295): on first start Text³ asks once, in one non-blocking "Set Up Text³" window, whether to become the default app and (one unticked check box) whether to check for updates once a day; each answer is remembered and its question never appears again (Settings › General keeps both choices). A copy that cannot change default apps shows only the update question. An update found by the automatic check is a status-bar notice, never a dialog. First run opens scratch buffer; restore previous session by default with opt-out. The window comes back at its last size and place on every start, also with session restore off or a file opened from the system: maximized if it was, never full screen or minimized, shifted 24 points for each other running instance, and moved onto a connected screen when its place is gone; on Linux the window manager places it (size and maximized are kept). Quitting keeps unsaved and untitled tabs for the next start without prompts (hot exit, on by default, opt-out in Settings); closing a single tab still asks. Several running instances keep their own unsaved tabs; the last one to quit sets the tab order for the next start, and the others' tabs follow. Sponsor link in About and website only. Error messages explain cause, preservation of edits and recovery path. Avoid mimicking Notepad++ branding or icons. Design tokens for spacing, typography, semantic colors; verify contrast. No claims of accessibility until tested.
+Default window: menu, optional compact toolbar, tabs, editor, status bar (line/column, selection, encoding, newline, syntax). Sidebar hidden by default. Command palette fuzzy search (Cmd/Ctrl+Shift+P) and Goto Anything (Cmd/Ctrl+T where Cmd/Ctrl+P prints: macOS since #535, Windows since #536; Ctrl+P on Linux until it can print: files, `:line`, `@symbol`, `#text`); File › Print… through the system print dialog and File › Export as PDF… through the system save dialog with the same options (macOS, Windows; docs/adr/0005-printing.md); discoverable menu equivalents. Windows familiar shortcuts Ctrl+N/O/S/F/H, macOS native Cmd equivalents; configurable conflicts. Keyboard-only operation, visible focus, accessible labels, high contrast, scaling 100–200%, screen reader and IME testing. No modal on startup, no sponsorship nag, no forced project. One exception, asked for by the owner (#164, #295): on first start Text³ asks once, in one non-blocking "Set Up Text³" window, whether to become the default app and (one unticked check box) whether to check for updates once a day; each answer is remembered and its question never appears again (Settings › General keeps both choices). A copy that cannot change default apps shows only the update question. An update found by the automatic check is a status-bar notice, never a dialog. First run opens scratch buffer; restore previous session by default with opt-out. The window comes back at its last size and place on every start, also with session restore off or a file opened from the system: maximized if it was, never full screen or minimized, shifted 24 points for each other running instance, and moved onto a connected screen when its place is gone; on Linux the window manager places it (size and maximized are kept). Quitting keeps unsaved and untitled tabs for the next start without prompts (hot exit, on by default, opt-out in Settings); closing a single tab still asks. Several running instances keep their own unsaved tabs; the last one to quit sets the tab order for the next start, and the others' tabs follow. Sponsor link in About and website only. Error messages explain cause, preservation of edits and recovery path. Avoid mimicking Notepad++ branding or icons. Design tokens for spacing, typography, semantic colors; verify contrast. No claims of accessibility until tested.
 
 ## Design rules (quality gate G1, docs/QUALITY_GATES.md)
 From the UI/UX audit of 2026-11-28 (#181). Every UI change is checked
@@ -10,8 +10,25 @@ against these before it is built.
    `muted` for secondary); monospace only for code, data and shortcuts. No
    colour, spacing or margin literals in feature code.
 2. **Reuse components.** ToolBar, QuickPick, Modal with `dialog_buttons`,
-   `setting_row`, status-bar menu items. A new pattern needs a reason and
-   an update to this file. ToolBar (`barwidgets::toolbar`, #193): field
+   `setting_row`, status-bar segments. A new pattern needs a reason and
+   an update to this file. Status bar (#549, `barwidgets::status_segment`):
+   flat text segments, 8 px padding, no frames or dividers, `muted` text;
+   a clickable one turns `text` on a hover fill, the press and open-menu
+   fill is `border`, and in high contrast both are a 1 px `text` outline
+   (`barwidgets::hover_shape`, also the + and × buttons). Left: macro
+   recording, Ln/Col, selections, counts, the message, the update notice
+   (accent text); right: indentation, encoding, line endings, language.
+   Tab order is left to right; segments keep their ids as others come
+   and go. In a narrow window the message elides, then hides; then the
+   counts, the selections and the indentation hide; then the update
+   notice elides and hides; then "● Recording macro" collapses to its
+   "●" (named in full, full text in its tooltip); last the language and
+   encoding elide.
+   Ln/Col, encoding, line endings and language never hide, and a
+   segment cut off by the window edge is not a Tab stop. An elided
+   message or notice keeps its whole text as its accessible name (and
+   in its tooltip), with no separate description: the transient message
+   is complete only for screen readers and on hover. ToolBar (`barwidgets::toolbar`, #193): field
    (`field_width`), glyph toggles, status (elided), spacer, actions, ×
    (`close_button`, 24 px, named "Close …"); 30 px rows, a border line
    under the last. Transient bars (Find) close on Esc; panels (folder
@@ -23,6 +40,23 @@ against these before it is built.
    preview; platform-order buttons, Return only when the preview decodes
    cleanly). Choose-one goes in a QuickPick (the palette); decisions go in
    a Modal. One window at a time; Esc and Cmd/Ctrl+W close it.
+   Toolbar (#548, `toolbarview.rs`): the optional compact toolbar, one
+   30 px `barwidgets::toolbar` row above the tabs (under the in-window
+   menu bar, under the title bar on macOS), hidden by default (View ›
+   Show › Toolbar, Settings › Toolbar, its context menu), in
+   distraction-free mode and when empty. 28 × 24 px buttons 4 px apart
+   with our own 16 px stroke icons (`icons.rs`: lines and Béziers, 1.5 px,
+   2 px in high contrast, `muted` at rest, `text` on hover, checked on the
+   selection fill, 40 % when disabled); a command without an icon shows
+   its menu label (at most 160 px). Separators are 1 × 16 px `border`
+   lines. Too narrow: the end goes into a trailing More (⋯) menu, never a
+   second row. Hover uses the shared hover shape (a `text` outline in high
+   contrast). Tooltips give the label and the shortcut. Items are keymap
+   command ids (`toolbar_items`, `|` separators, unknown ids kept);
+   Settings › Toolbar is a list box with Move Up/Down, Remove, Add
+   Command… (the palette's add mode), Add Separator and Reset to Default,
+   drag to reorder, Alt+Up/Down and Delete. A pointer click leaves the
+   keyboard focus where it was.
    Suggestion list (#465, `wordlist.rs`): word completion's only
    caret-anchored list. At most 8 rows (50 candidates) in the editor's
    monospace font, under the caret's row and lined up with the word (above
@@ -35,7 +69,10 @@ against these before it is built.
 3. **Where things go.** Every command is in a menu and therefore in the
    palette. Settings hold persistent preferences only. Toggles show a
    checkmark, exclusive modes are radio items. At most about 15 items per
-   menu level; group the rest into submenus. No feature toolbars.
+   menu level; group the rest into submenus (View: 15 since #548, with
+   Show holding the window's parts and Panes the focus commands). No
+   feature toolbars; the one compact toolbar (rule 2) holds any menu
+   command the user puts there.
 4. **Dialogs only for real decisions** (data could be lost, or leaving
    the app). The title names the object; buttons are verbs, never
    Yes/No; platform button order; Esc cancels; Enter is the safe default
@@ -64,8 +101,10 @@ against these before it is built.
    fills it; progress for anything over about 300 ms; errors give the
    cause, what was kept and the next step.
 9. **Density and targets.** Click targets in the chrome are at least
-   24×24 px at 100 %; tab bar, tool bars and status bar share one row
-   height; side panels hidden by default; the editor keeps the most space.
+   24×24 px at 100 %; tab bar and tool bars share one 30 px row height;
+   side panels hidden by default; the editor keeps the most space. One
+   exception, decided by the owner (#549): the status bar is one 24 px
+   row, as in Sublime Text, so its targets are exactly the 24 px minimum.
 10. **Platform and verification.** macOS: native menu bar, Settings… on
     Cmd+,. Windows and Linux: in-window menus. Follow the system's
     light, dark and high-contrast settings. Jumps (Find, Go to line,
@@ -78,8 +117,9 @@ against these before it is built.
 Keep: the command palette and Goto Anything as the model for every
 chooser; message copy that states cause, what is kept and how to recover;
 calm chrome (no toolbar or sidebar by default, one accent marker on the
-active tab); the keyboard model (F6 regions, arrow keys in lists, shortcut
-editor with presets); safety in the interface (preview before Replace
+active tab); the keyboard model (F6 regions: toolbar when shown, sidebar,
+tabs, find, outline, panes, folder search, status bar; arrow keys in
+lists and in the toolbar, shortcut editor with presets); safety in the interface (preview before Replace
 All, confirmation before links, read-only large logs, local history).
 
 

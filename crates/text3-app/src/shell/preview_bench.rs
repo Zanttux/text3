@@ -4,7 +4,7 @@
 //! `scripts/measure-startup.py`'s `1mb.md`.
 //!
 //! `cargo test -p text3-app --release --bin text3 preview_frame_times --
-//! --ignored --nocapture` prints per-frame times at 64 KiB, 256 KiB, 1 MiB
+//! --ignored --nocapture` prints per-frame times at 64 KiB, 128 KiB, 256 KiB, 1 MiB
 //! and 2 MiB (docs/BENCHMARKS.md). `TEXT3_PREVIEW_HEADINGS=few` uses a
 //! document with a heading every 100 sections instead of every section.
 
@@ -280,6 +280,7 @@ fn preview_frame_times() {
     const N: usize = 60;
     let sizes = [
         ("64 KiB", 64 << 10),
+        ("128 KiB", 128 << 10),
         ("256 KiB", 256 << 10),
         ("1 MiB", 1 << 20),
         ("2 MiB", (2 << 20) - 4096),
@@ -516,6 +517,36 @@ fn outline_memory() {
         opened_heap as f64 / 1024.0,
         typed_heap as f64 / 1024.0,
         settled as f64 / 1024.0
+    );
+}
+
+/// Resident memory with a Markdown tab of `TEXT3_SPLIT_BENCH` KiB
+/// (default 2044) in Split, or as source only with
+/// `TEXT3_SPLIT_MODE=source`, once idle with every block measured: what
+/// raising the split-view default (#436) costs. One case per process: run
+/// with `--release --ignored --nocapture --exact shell::preview_bench::split_memory`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn split_memory() {
+    let kib: usize = std::env::var("TEXT3_SPLIT_BENCH")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(2044);
+    let source = std::env::var("TEXT3_SPLIT_MODE").as_deref() == Ok("source");
+    let mut h = Harness::new(kib << 10);
+    if source {
+        let id = h.shell.ws.active().id;
+        h.shell.md_modes.insert(id, MdMode::Source);
+    }
+    for _ in 0..20 {
+        h.settle();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    h.settle();
+    println!(
+        "{kib} KiB {}: RSS {:.1} MiB",
+        if source { "source" } else { "split" },
+        rss_kib() as f64 / 1024.0
     );
 }
 

@@ -1,4 +1,4 @@
-//! Keyboard focus between the window's regions: the tab strip, the find
+//! Keyboard focus between the window's regions: the toolbar, the tab strip, the find
 //! bar, the outline, each pane, the folder search panel and the status
 //! bar. F6 / Shift+F6 move from region to region; Tab past the last item
 //! of a region (Shift+Tab before the first) moves to the next (previous)
@@ -18,7 +18,9 @@ const RECENT_SECS: f64 = 0.5;
 /// A part of the window that keyboard focus moves between.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Region {
-    /// The folder sidebar, at the far left (first in the cycle).
+    /// The toolbar above everything (#548): first in the cycle.
+    Toolbar,
+    /// The folder sidebar, at the far left.
     Sidebar,
     Tabs,
     Find,
@@ -32,6 +34,7 @@ pub enum Region {
 /// Which optional regions are shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Layout {
+    pub toolbar: bool,
     pub sidebar: bool,
     pub find: bool,
     pub outline: bool,
@@ -40,10 +43,14 @@ pub struct Layout {
     pub folder: bool,
 }
 
-/// The cycle order: tab strip, find bar, outline, panes in pane order,
-/// folder search, status bar. Hidden regions are left out.
+/// The cycle order: toolbar, sidebar, tab strip, find bar, outline,
+/// panes in pane order, folder search, status bar. Hidden regions are
+/// left out.
 pub fn order(l: Layout) -> Vec<Region> {
     let mut out = Vec::new();
+    if l.toolbar {
+        out.push(Region::Toolbar);
+    }
     if l.sidebar {
         out.push(Region::Sidebar);
     }
@@ -106,17 +113,14 @@ pub fn tab_strip_stops(
     out
 }
 
-/// The status bar's keyboard stops, left to right, from its buttons in
-/// the order they are created (right to left: encoding, indentation, line
-/// endings, language, the character count, then Ln/Col). Absent ones (no
-/// indentation detected, the count hidden in Settings or a log open) are
-/// `None`.
+/// The status bar's keyboard stops, left to right as they are shown and
+/// created (#549): Ln/Col, the character count, the update notice, then
+/// indentation, encoding, line endings and language. Absent ones (the
+/// count hidden in Settings or for lack of room, no notice) are `None`.
 pub fn status_bar_stops(
-    right_to_left: impl IntoIterator<Item = Option<egui::Id>>,
+    left_to_right: impl IntoIterator<Item = Option<egui::Id>>,
 ) -> Vec<egui::Id> {
-    let mut out: Vec<egui::Id> = right_to_left.into_iter().flatten().collect();
-    out.reverse();
-    out
+    left_to_right.into_iter().flatten().collect()
 }
 
 /// The invisible focus stops before (`Head`) and after (`Tail`) a region
@@ -182,6 +186,10 @@ pub struct Drawn {
     pub active_tab: Option<egui::Id>,
     /// Status bar buttons, left to right.
     pub status: Vec<egui::Id>,
+    /// Toolbar buttons, left to right; one of them is its Tab stop.
+    pub toolbar: Vec<egui::Id>,
+    /// The toolbar's Tab stop (roving focus).
+    pub toolbar_current: Option<egui::Id>,
     pub panes: Vec<PaneStop>,
     /// Rectangles of the regions without listed stops.
     pub rects: Vec<(Region, egui::Rect)>,
@@ -306,6 +314,9 @@ impl FocusCycle {
         if d.status.contains(&id) {
             return Some(Region::Status);
         }
+        if d.toolbar.contains(&id) {
+            return Some(Region::Toolbar);
+        }
         if let Some(n) = d.panes.iter().position(|p| p.entry == Some(id)) {
             return Some(Region::Pane(n));
         }
@@ -350,6 +361,7 @@ mod tests {
 
     fn all() -> Layout {
         Layout {
+            toolbar: false,
             sidebar: false,
             find: true,
             outline: true,
@@ -387,11 +399,27 @@ mod tests {
                 Status
             ]
         );
+        // The toolbar (#548) is above everything: first of all.
+        let with_toolbar = Layout {
+            toolbar: true,
+            sidebar: true,
+            panes: 1,
+            ..Layout::default()
+        };
+        assert_eq!(
+            order(with_toolbar),
+            [Toolbar, Sidebar, Tabs, Pane(0), Status]
+        );
+        assert_eq!(
+            step(&order(with_toolbar), Some(Status), true),
+            Some(Toolbar)
+        );
     }
 
     #[test]
     fn hidden_regions_and_panes_are_skipped() {
         let l = Layout {
+            toolbar: false,
             sidebar: false,
             find: false,
             outline: true,
@@ -463,26 +491,27 @@ mod tests {
     }
 
     #[test]
-    fn character_count_is_the_first_status_bar_stop() {
+    fn status_bar_stops_follow_the_visual_order() {
         let id = |n: u32| egui::Id::unique(("s", n));
-        // Created right to left: encoding, indentation, line endings,
-        // language, count.
-        let all = [
-            Some(id(1)),
-            Some(id(2)),
-            Some(id(3)),
-            Some(id(4)),
-            Some(id(5)),
-        ];
+        // Left to right: Ln/Col, count, notice, indentation, encoding,
+        // line endings, language.
+        let all = (1..=7).map(|n| Some(id(n)));
         let stops = status_bar_stops(all);
-        assert_eq!(stops, [id(5), id(4), id(3), id(2), id(1)]);
-        // Tab enters the status bar at the count and walks to the encoding.
-        assert_eq!(stops.first(), Some(&id(5)));
+        assert_eq!(stops, (1..=7).map(id).collect::<Vec<_>>());
+        // Tab enters the status bar at Ln/Col and walks to the language.
         assert_eq!(stop_step(stops.len(), 0, true), Some(1));
-        assert_eq!(stop_step(stops.len(), 4, true), None);
-        // Hidden count and no detected indentation: the language first.
-        let some = status_bar_stops([Some(id(1)), None, Some(id(3)), Some(id(4)), None]);
-        assert_eq!(some, [id(4), id(3), id(1)]);
+        assert_eq!(stop_step(stops.len(), 6, true), None);
+        // Hidden count, no notice, indentation hidden for lack of room.
+        let some = status_bar_stops([
+            Some(id(1)),
+            None,
+            None,
+            None,
+            Some(id(5)),
+            Some(id(6)),
+            Some(id(7)),
+        ]);
+        assert_eq!(some, [id(1), id(5), id(6), id(7)]);
     }
 
     #[test]

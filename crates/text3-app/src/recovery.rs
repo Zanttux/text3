@@ -31,8 +31,9 @@ enum Job {
     WriteNow(String, PendingSnapshot, Sender<std::io::Result<()>>),
     Remove(String),
     Flush(Sender<()>),
-    /// Tests: hold the writer until the sender is dropped or sends.
-    #[cfg(test)]
+    /// Tests: hold the writer until the sender is dropped or sends (not
+    /// in release builds).
+    #[cfg(any(test, debug_assertions))]
     Stall(Receiver<()>),
 }
 
@@ -80,6 +81,13 @@ pub struct SentWrite {
     done: Receiver<std::io::Result<()>>,
 }
 
+impl SentWrite {
+    /// The revision of the text sent.
+    pub fn revision(&self) -> Revision {
+        self.revision
+    }
+}
+
 #[derive(Debug)]
 pub struct Recovery {
     id: String,
@@ -99,7 +107,7 @@ impl std::fmt::Debug for Job {
             Job::WriteNow(id, ..) => write!(f, "WriteNow({id})"),
             Job::Remove(id) => write!(f, "Remove({id})"),
             Job::Flush(_) => write!(f, "Flush"),
-            #[cfg(test)]
+            #[cfg(any(test, debug_assertions))]
             Job::Stall(_) => write!(f, "Stall"),
         }
     }
@@ -126,7 +134,7 @@ impl Recovery {
                             let _ = done.send(());
                             Ok(())
                         }
-                        #[cfg(test)]
+                        #[cfg(any(test, debug_assertions))]
                         Job::Stall(release) => {
                             let _ = release.recv();
                             Ok(())
@@ -168,11 +176,29 @@ impl Recovery {
         if now < due {
             return Some(due - now);
         }
+        self.queue(editor);
+        None
+    }
+
+    /// Queue a checkpoint of unsaved changes now, without waiting for the
+    /// interval or for the write: before a native dialog, whose modal
+    /// loop stops [`Self::tick`] for as long as it is open (#606).
+    /// Returns whether one was queued (not when clean or already queued
+    /// at this revision).
+    pub fn checkpoint_now(&mut self, editor: &Editor) -> bool {
+        let doc = editor.document();
+        if !doc.is_dirty() || self.written == Some(doc.revision()) {
+            return false;
+        }
+        self.queue(editor);
+        true
+    }
+
+    fn queue(&mut self, editor: &Editor) {
         let snapshot = PendingSnapshot::of(editor);
         let _ = self.jobs.send(Job::Write(self.id.clone(), snapshot));
-        self.written = Some(doc.revision());
+        self.written = Some(editor.document().revision());
         self.due = None;
-        None
     }
 
     /// Drop the snapshot (changes were discarded) and start a fresh one for
@@ -245,21 +271,44 @@ impl Recovery {
             .done
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
         {
-            Ok(Ok(())) => {
+            Ok(result) => self.confirmed_as(&sent, result),
+            Err(_) => Err(KeepError::Failed("timed out".into())),
+        }
+    }
+
+    /// [`Self::confirm`] without waiting: `None` while the write is still
+    /// out (a quit that keeps drawing frames asks each frame, #604).
+    pub fn poll(&mut self, sent: &SentWrite) -> Option<Result<(), KeepError>> {
+        match sent.done.try_recv() {
+            Ok(result) => Some(self.confirmed_as(sent, result)),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                Some(Err(KeepError::Failed("recovery is not running".into())))
+            }
+        }
+    }
+
+    fn confirmed_as(
+        &mut self,
+        sent: &SentWrite,
+        result: std::io::Result<()>,
+    ) -> Result<(), KeepError> {
+        match result {
+            Ok(()) => {
                 self.written = Some(sent.revision);
                 self.confirmed = self.written;
                 self.due = None;
                 Ok(())
             }
-            Ok(Err(e)) => Err(KeepError::Failed(e.to_string())),
-            Err(_) => Err(KeepError::Failed("timed out".into())),
+            Err(e) => Err(KeepError::Failed(e.to_string())),
         }
     }
 
     /// Tests: hold the writer thread until the returned sender sends or is
-    /// dropped (a disk that does not answer).
-    #[cfg(test)]
-    pub(crate) fn stall(&self) -> Sender<()> {
+    /// dropped (a disk that does not answer). Not in release builds.
+    #[cfg(any(test, debug_assertions))]
+    #[doc(hidden)]
+    pub fn stall(&self) -> Sender<()> {
         let (release, wait) = channel();
         let _ = self.jobs.send(Job::Stall(wait));
         release

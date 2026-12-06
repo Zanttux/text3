@@ -29,10 +29,13 @@
 //!   before it is shown (#421); [`window_monitor_scale`] gives the scale
 //!   of the monitor there, for the second-instance shift (#448).
 //! - Windows: [`use_program_icons`] gives the window the program's own
-//!   icons at the sizes for its DPI (#529); [`program_icon_embedded`]
+//!   icons at the sizes for its DPI (#529), the big one at the taskbar
+//!   button's size (#585); [`program_icon_embedded`]
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
+//! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
+//!   while the main thread starts (#554).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -41,6 +44,10 @@ use std::sync::Mutex;
 mod drawables;
 mod free_memory;
 pub use free_memory::release_free_memory;
+#[cfg(windows)]
+mod gl_warm;
+#[cfg(windows)]
+pub use gl_warm::warm_opengl;
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
@@ -69,6 +76,10 @@ pub fn program_icon_embedded() -> bool {
 pub fn use_program_icons(_hwnd: isize) -> bool {
     false
 }
+
+/// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
+#[cfg(not(windows))]
+pub fn warm_opengl(_note: fn(&'static str)) {}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
@@ -472,6 +483,81 @@ pub fn trim_drawables_when_idle(
     drawables::frame_drawn(idle, setup);
     #[cfg(not(target_os = "macos"))]
     let _ = (idle, setup);
+}
+
+/// Hide Text³'s main window at once, before an exit that may wait for
+/// writes (#604): no frozen, "Not Responding" or beachballing window stays
+/// on screen while the process finishes. `window` is the window's handle
+/// as the window library gives it: the HWND on Windows, the content
+/// NSView's address on macOS (only compared with the app's windows, never
+/// dereferenced). Does nothing for 0, elsewhere (Linux: unmapping needs
+/// a frame) or off the main thread.
+pub fn hide_window(window: usize) {
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let _ = window;
+    #[cfg(any(windows, target_os = "macos"))]
+    if window == 0 {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            GetWindowThreadProcessId, SW_HIDE, ShowWindow,
+        };
+        let hwnd = window as windows_sys::Win32::Foundation::HWND;
+        // SAFETY: both only take a window handle (a stale one makes them
+        // fail, never touch memory) and write the owner's process id into
+        // `pid`. A handle reused by another process's window is left
+        // alone.
+        #[allow(unsafe_code)]
+        unsafe {
+            let mut pid = 0u32;
+            if GetWindowThreadProcessId(hwnd, &mut pid) != 0 && pid == GetCurrentProcessId() {
+                ShowWindow(hwnd, SW_HIDE);
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    hide_macos_window(window);
+}
+
+#[cfg(target_os = "macos")]
+fn hide_macos_window(content_view: usize) {
+    use objc2::msg_send;
+    use objc2::rc::Retained;
+    use objc2::runtime::{AnyClass, AnyObject};
+    use objc2_foundation::NSArray;
+    if objc2::MainThreadMarker::new().is_none() {
+        return;
+    }
+    let Some(app_cls) = AnyClass::get(c"NSApplication") else {
+        return;
+    };
+    // SAFETY: `+[NSApplication sharedApplication]` returns the app object
+    // and `windows` its NSArray of NSWindow, on the main thread (checked).
+    #[allow(unsafe_code)]
+    let windows: Option<Retained<NSArray<AnyObject>>> = unsafe {
+        let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
+        match app {
+            Some(app) => msg_send![&*app, windows],
+            None => return,
+        }
+    };
+    for window in windows.iter().flat_map(|w| w.iter()) {
+        // SAFETY: `contentView` is an NSView (or nil) on the main thread.
+        #[allow(unsafe_code)]
+        let view: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, contentView] };
+        if view.is_some_and(|v| std::ptr::from_ref::<AnyObject>(&v) as usize == content_view) {
+            // SAFETY: `orderOut:` takes a sender (nil) and hides the
+            // window, on the main thread.
+            #[allow(unsafe_code)]
+            unsafe {
+                let nil: Option<&AnyObject> = None;
+                let _: () = msg_send![&*window, orderOut: nil];
+            }
+        }
+    }
 }
 
 /// The work area of every monitor (the screen without the taskbar, Dock

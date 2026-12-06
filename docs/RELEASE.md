@@ -12,6 +12,21 @@ Semantic Versioning, starting at `0.0.1`. The single source of truth is
 
 Tag format `vX.Y.Z`. CHANGELOG.md, tag and manifest versions must match.
 
+The website's Download section and hero button link the newest published
+`vX.Y.Z` release (a non-draft release with files, pre-releases included),
+read when the site is built (`website/build.py`). Release-candidate tags
+such as `v0.3.0-rc1`, and `nightly`, never move the site.
+
+Release steps:
+1. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
+   tag.
+2. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
+3. Update the README status line: the version and its release link.
+4. The Website workflow rebuilds the site by itself after the tag's
+   Package run succeeds. If that run fails (for example only the Mac App
+   Store job) but the release was published, run the Website workflow by
+   hand (Actions › Website › Run workflow) so the site links it.
+
 ## Distribution
 Candidate targets: Windows x64/ARM64, macOS Apple Silicon/Intel, Linux x64.
 Advertise only tested targets. Windows installer and portable build; macOS

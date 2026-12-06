@@ -111,6 +111,8 @@ pub struct Document {
     /// [`LOG_BYTES`].
     log: std::collections::VecDeque<(Revision, Vec<Transaction>)>,
     log_bytes: usize,
+    /// No edits, undo or redo while set ([`Document::set_read_only`]).
+    read_only: bool,
 }
 
 /// At most this many recent edits are kept for [`Document::map_since`].
@@ -136,6 +138,7 @@ impl Document {
             saved: None,
             log: std::collections::VecDeque::new(),
             log_bytes: 0,
+            read_only: false,
         }
     }
 
@@ -191,10 +194,24 @@ impl Document {
         !self.redo.is_empty()
     }
 
+    /// Take no edits, undo or redo until set back (Text³ is quitting and
+    /// has kept this text for the next start, #604): [`Self::apply`]
+    /// fails with [`EditError::ReadOnly`], undo and redo do nothing.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    pub fn is_read_only(&self) -> bool {
+        self.read_only
+    }
+
     /// Apply `tx` as one undoable step. Empty transactions are ignored.
     pub fn apply(&mut self, tx: &Transaction) -> Result<(), EditError> {
         if tx.is_empty() {
             return Ok(());
+        }
+        if self.read_only {
+            return Err(EditError::ReadOnly);
         }
         let inverse = tx.apply(&mut self.rope)?;
         let id = self.next_id;
@@ -204,6 +221,26 @@ impl Document {
         self.bump();
         self.record(vec![tx.clone()]);
         Ok(())
+    }
+
+    /// The history entry of the last edit made or redone (`None` before any
+    /// or when everything is undone), for [`Document::is_applied`].
+    pub fn last_edit(&self) -> Option<u64> {
+        self.undo.last().map(|(id, _)| *id)
+    }
+
+    /// Whether history entry `edit` (from [`Document::last_edit`]) is in
+    /// the text (`Some(true)`) or undone (`Some(false)`); `None` once it
+    /// is gone from the history (an edit after undoing it, or grouped).
+    pub fn is_applied(&self, edit: u64) -> Option<bool> {
+        // Undo entries are in the order of their ids.
+        if self.undo.binary_search_by_key(&edit, |(id, _)| *id).is_ok() {
+            Some(true)
+        } else if self.redo.iter().any(|(id, _)| *id == edit) {
+            Some(false)
+        } else {
+            None
+        }
     }
 
     /// Number of undo entries, to pass to [`Document::merge_undo_since`].
@@ -244,6 +281,9 @@ impl Document {
     }
 
     fn step(&mut self, redo: bool) -> Option<Vec<usize>> {
+        if self.read_only {
+            return None;
+        }
         let (from, to) = if redo {
             (&mut self.redo, &mut self.undo)
         } else {
@@ -561,6 +601,34 @@ mod tests {
         assert!(!doc.is_dirty());
     }
 
+    /// An edit's history entry is applied, undone, or gone once a new
+    /// edit replaces the redo history (#568).
+    #[test]
+    fn edits_are_applied_undone_or_gone() {
+        let mut doc = Document::from_saved_text("a");
+        assert_eq!(doc.last_edit(), None);
+        doc.apply(&Transaction::single(Change::insert(1, "b")))
+            .unwrap();
+        let first = doc.last_edit().unwrap();
+        doc.apply(&Transaction::single(Change::insert(2, "c")))
+            .unwrap();
+        let second = doc.last_edit().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(second), Some(false));
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(first), Some(false));
+        doc.redo();
+        assert_eq!(doc.is_applied(first), Some(true));
+        assert_eq!(doc.last_edit(), Some(first));
+        doc.apply(&Transaction::single(Change::insert(0, "x")))
+            .unwrap();
+        assert_eq!(doc.is_applied(second), None, "redo history replaced");
+        assert_eq!(doc.is_applied(first), Some(true));
+    }
+
     #[test]
     fn unreachable_save_point_stays_dirty() {
         let mut doc = Document::from_saved_text("a");
@@ -595,6 +663,23 @@ mod tests {
         assert_eq!(doc.text(), "a\r\n🙂xé\r\n");
         doc.undo();
         assert_eq!(doc.text(), "a\r\n🙂é\r\n");
+    }
+
+    #[test]
+    fn read_only_takes_no_edit_undo_or_redo() {
+        let mut d = Document::new();
+        let mut tx = Transaction::new();
+        tx.push(Change::insert(0, "ab"));
+        d.apply(&tx).unwrap();
+        let rev = d.revision();
+        d.set_read_only(true);
+        assert_eq!(d.apply(&tx), Err(EditError::ReadOnly));
+        assert!(!d.undo());
+        assert_eq!(d.undo_carets(), None);
+        assert_eq!((d.text().as_str(), d.revision()), ("ab", rev));
+        d.set_read_only(false);
+        assert!(d.undo());
+        assert_eq!(d.text(), "");
     }
 
     #[test]
