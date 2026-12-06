@@ -114,6 +114,17 @@ What the package is:
   `%LOCALAPPDATA%\Packages\<family>\LocalState` (`settings::package_root`),
   not under `%APPDATA%`: Windows would redirect those writes into a hidden
   per-package copy that Explorer does not show. Uninstalling removes them.
+- No file sandbox otherwise: Save, Save As and Export as PDF write where
+  the user chooses, as the unpackaged build does (#687). One exception:
+  new files Text³ creates under `%APPDATA%` or `%LOCALAPPDATA%` (outside
+  `LocalState`) are redirected into the package's private copy, but
+  only for Text³; the print spooler, which writes Export as PDF's
+  partial file on Windows, runs outside the package and writes to the
+  real folder. An export into such a folder is untested; it may fail
+  (the old file stays) and leave a hidden `.text3-partial` file there,
+  or succeed if Windows merges the real and private views. Saving is
+  not affected beyond the redirection itself. Documents rarely live
+  there.
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›

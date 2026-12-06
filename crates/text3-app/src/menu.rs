@@ -1178,10 +1178,16 @@ fn has_checks(items: &[Item]) -> bool {
 /// (G1 on #468; Export as PDF… joins it before Print…), only where
 /// printing exists (macOS and Windows so far).
 fn file_items() -> Vec<Item> {
+    file_items_for(text3_app::STORE)
+}
+
+/// [`file_items`] for a store build or not (`store`: no Export as PDF… in
+/// the Mac App Store build, #687).
+fn file_items_for(store: bool) -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if prints() {
         file.push(Sep);
-        if exports() {
+        if exports_with(true, store && cfg!(target_os = "macos")) {
             file.push(A(MenuAction::ExportPdf));
         }
         file.push(A(MenuAction::Print));
@@ -1192,9 +1198,17 @@ fn file_items() -> Vec<Item> {
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
-    let mut file = file_items();
+    top_level_for(text3_app::STORE)
+}
+
+/// [`top_level`] for a store build or not (`store`: no Check for
+/// Updates…, and on macOS no Export as PDF…). The wiki is checked against
+/// the menus of the builds it describes, store-hidden items included
+/// (#689).
+fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
+    let mut file = file_items_for(store);
     file.extend([Sep, A(MenuAction::Settings)]);
-    if !text3_app::STORE {
+    if !store {
         file.push(A(MenuAction::CheckUpdates));
     }
     file.extend([Sep, A(MenuAction::Quit)]);
