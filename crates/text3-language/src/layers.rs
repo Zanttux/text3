@@ -640,7 +640,11 @@ pub(crate) const DEEP: usize = 1000;
 
 /// The byte ranges (of the new text) where `old`, edited to match it, and
 /// `new` differ in structure: Tree-sitter's changed ranges, or for a tree
-/// deeper than `deep` ([`DEEP`]) a range covering them.
+/// deeper than `deep` ([`DEEP`]) one range from [`cover_changes`]. That
+/// one is not exact but a superset, coarser than Tree-sitter's: it holds
+/// every place whose ancestors differ, and may hold more (all the
+/// differing children of one node, nodes the parser made again that are
+/// larger than [`SMALL`]). Highlighting more than changed is only slower.
 fn changed_ranges(old: &Tree, new: &Tree, edit: &Range<usize>, deep: usize) -> Vec<Range<usize>> {
     if deeper_than(old, deep) || deeper_than(new, deep) {
         return cover_changes(old, new, edit).into_iter().collect();
@@ -735,17 +739,17 @@ pub(crate) fn cover_changes(old: &Tree, new: &Tree, edit: &Range<usize>) -> Opti
         if a.kind_id() != b.kind_id() {
             return join(moved, whole);
         }
-        if a.start_byte() != b.start_byte() {
-            moved = join(
-                moved,
-                a.start_byte().min(b.start_byte())..a.start_byte().max(b.start_byte()),
-            );
-        }
-        if a.end_byte() != b.end_byte() {
-            moved = join(
-                moved,
-                a.end_byte().min(b.end_byte())..a.end_byte().max(b.end_byte()),
-            );
+        // Inside the edit, every node's text is new anyway: a name typed
+        // at its end is not a change of structure.
+        let outside = |r: &Range<usize>| r.start < edit.start || r.end > edit.end;
+        for (x, y) in [
+            (a.start_byte(), b.start_byte()),
+            (a.end_byte(), b.end_byte()),
+        ] {
+            let r = x.min(y)..x.max(y);
+            if x != y && outside(&r) {
+                moved = join(moved, r);
+            }
         }
         let (ca, cb) = (children(a), children(b));
         // The same subtree, or a small one away from the edit with the
@@ -773,6 +777,9 @@ pub(crate) fn cover_changes(old: &Tree, new: &Tree, edit: &Range<usize>) -> Opti
             &cb[prefix..cb.len() - suffix],
         );
         match (ma, mb) {
+            // A token the edit changed, of the same kind: only its text,
+            // as Tree-sitter sees it.
+            ([], []) if a.child_count() == 0 && b.child_count() == 0 => return moved,
             // Same children, other node (another production): all of it.
             ([], []) => return join(moved, whole),
             ([x], [y]) if x.1 == y.1 => (a, b) = (x.0, y.0),

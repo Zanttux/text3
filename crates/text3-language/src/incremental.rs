@@ -1635,6 +1635,40 @@ mod tests {
         }
     }
 
+    /// With every tree compared by `layers::cover_changes`, results with
+    /// syntax errors too have the colours of a full highlight of their
+    /// layers: the cover holds every structural change, where Tree-sitter's
+    /// changed ranges can miss some inside error nodes (#692).
+    #[test]
+    fn own_change_cover_is_exact_with_syntax_errors() {
+        let mut h = Highlighter::new();
+        h.set_deep(0);
+        for (n, lang) in LANGS.into_iter().enumerate() {
+            let mut errors = 0;
+            for seed in 0..2u64 {
+                let mut rng = Rng(0x5851_f42d_4c95_7f2d ^ ((n as u64 + 1) * 0x1000_0001 + seed));
+                let mut text = sample(lang);
+                let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+                for step in 0..40 {
+                    mutate(&mut rng, lang, &mut text);
+                    syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                    if syn.is_chunked() || !syn.top.as_ref().unwrap().has_error(text.as_bytes()) {
+                        continue;
+                    }
+                    errors += 1;
+                    let full = full_highlight(&syn);
+                    assert!(
+                        syn.spans() == full.as_slice(),
+                        "{lang:?} seed {seed} step {step}: spans differ from a full highlight\n{}",
+                        first_difference(syn.spans(), &full, &text)
+                    );
+                }
+            }
+            // Not vacuous: random edits break the code often.
+            assert!(errors >= 5, "{lang:?}: {errors} results with errors");
+        }
+    }
+
     /// A syntax error that nests a file 4 000 levels deep (an open `(`
     /// right before a function): the changes are found without
     /// Tree-sitter's changed ranges, only around the edit, with the colours
