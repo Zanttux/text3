@@ -252,6 +252,40 @@ pub(crate) fn parse(
     parser
         .set_language(language)
         .map_err(|e| HighlightError::Failed(e.to_string()))?;
+    // An injected layer parsed from scratch is parsed as if it began the
+    // text, then moved to its place. Tree-sitter counts the text before a
+    // tree's first token (its padding) in what recovering from a syntax
+    // error costs, lines too, so the same code with an error parsed into
+    // different trees at different places (C `lazy` after 21 lines: a type
+    // name, after 5: an identifier). Where a layer starts must not change
+    // its colours: not after an edit before it, not in a chunk of a large
+    // Markdown document (#682).
+    let at = match (ranges.first(), old) {
+        (Some(first), None) => (first.start_byte, first.start_point),
+        _ => (0, Point::new(0, 0)),
+    };
+    let moved: Vec<TsRange>;
+    let ranges = if at.0 == 0 && at.1 == Point::new(0, 0) {
+        ranges
+    } else {
+        let back = |p: Point| {
+            if p.row == at.1.row {
+                Point::new(0, p.column - at.1.column)
+            } else {
+                Point::new(p.row - at.1.row, p.column)
+            }
+        };
+        moved = ranges
+            .iter()
+            .map(|r| TsRange {
+                start_byte: r.start_byte - at.0,
+                end_byte: r.end_byte - at.0,
+                start_point: back(r.start_point),
+                end_point: back(r.end_point),
+            })
+            .collect();
+        &moved
+    };
     if parser.set_included_ranges(ranges).is_err() {
         return Ok(None);
     }
@@ -266,13 +300,28 @@ pub(crate) fn parse(
     };
     let len = source.len();
     let tree = parser.parse_with_options(
-        &mut |i, _| if i < len { &source[i..] } else { &[] },
+        &mut |i, _| match i.checked_add(at.0) {
+            Some(i) if i < len => &source[i..],
+            _ => &[],
+        },
         old,
         Some(ParseOptions::new().progress_callback(&mut progress)),
     );
     // The parser keeps partial state after an interruption.
     parser.reset();
     match tree {
+        Some(mut tree) if at.0 > 0 || at.1 != Point::new(0, 0) => {
+            // To its place: only the padding before the first token grows.
+            tree.edit(&InputEdit {
+                start_byte: 0,
+                old_end_byte: 0,
+                new_end_byte: at.0,
+                start_position: Point::new(0, 0),
+                old_end_position: Point::new(0, 0),
+                new_end_position: at.1,
+            });
+            Ok(Some(tree))
+        }
         Some(tree) => Ok(Some(tree)),
         None if cancelled => Err(HighlightError::Cancelled),
         None => Err(HighlightError::Failed("parsing failed".into())),
