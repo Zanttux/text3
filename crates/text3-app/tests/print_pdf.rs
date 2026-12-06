@@ -101,7 +101,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -240,7 +240,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -301,7 +301,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -443,7 +443,7 @@ fn drawn_export() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -545,7 +545,7 @@ fn big_export_probe() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -644,7 +644,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -721,7 +721,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -839,7 +839,7 @@ fn main() {
                     ..Labels::default()
                 },
                 prelaid,
-                window: None,
+                window: Default::default(),
             };
             let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
             let set = got.clone();
@@ -908,7 +908,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
             markdown: false,
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
@@ -1007,7 +1007,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let (tx, rx) = channel();
         let done = Box::new(move |o| {
@@ -1167,7 +1167,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let path = dir.path().join(format!("{name}.pdf"));
         let to = Destination::File {
@@ -1221,7 +1221,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid: None,
-        window: None,
+        window: Default::default(),
     };
     let (tx, rx) = channel();
     let to = Destination::Export {
