@@ -895,6 +895,10 @@ Metal drawable, or holding egui's frame after the input. Apple M5, macOS
 of main b147e47 (`docs/performance/present-latency-492.patch`, not
 shipped) logs each drawable's `presentedTime` (when it reached the
 display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+(`presentedTime` is 0 for frames after about a second of idle even when
+they were shown, #674; with inputs 300 ms apart and closer this does not
+apply, and re-reading these traces with `scripts/bench/present_trace.py`
+gives the same medians and the same "not shown" counts.)
 `scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
 the input through the window's own code, one input every 300 ms (keys
 pressed by a person, display idle in between), every 33 ms (key repeat)
@@ -1012,6 +1016,71 @@ neither hold applies):
 Not measured: the editor comparison (`scripts/bench/editors.py`, system
 key events and screen read-back) needs the owner's go-ahead for GUI
 automation.
+
+## macOS: presentedTime after idle (2026-12-06, #674)
+Why the #492 trace reads the first key after a pause as 80–100 ms. Apple
+M5, macOS 27.2.1, LG HDR 4K at 60 Hz and the built-in ProMotion panel,
+load average 2.1–4.9, owner idle. Method: a standalone probe (Swift,
+its own 320 × 200 pt CAMetalLayer window, never activated) presents a
+flat colour per drawable in bursts of 2 (12.6 ms apart, like a key frame
+and egui's follow-up frame) or 1 after idle gaps, 4–6 bursts per gap,
+and logs the present, the presented-handler call and `presentedTime`;
+a ScreenCaptureKit stream of the window gives each colour's first
+`displayTime`. 496 drawables in all.
+
+First drawable after the gap with `presentedTime` 0, of 6 (base: 2
+drawables, `displaySyncEnabled` off as in Text³):
+
+| Gap | LG base | LG displaySync on | LG + CVDisplayLink running | LG 3 drawables | LG presentsWithTransaction | ProMotion base |
+|---|---|---|---|---|---|---|
+| 300 ms | 0 | 2 | 1 | 1 | 3 | 1 |
+| 700 ms | 0 | 2 | 2 | 1 | 1 | 2 |
+| 800–1300 ms | 4–6 (LG, 6 gaps) | | | | | 5 (1000 ms) |
+| 1500 ms | 6 | 6 | 6 | 6 | 6 | 6 |
+| 3000 ms | 6 | 6 | 6 | | | 6 |
+
+Single drawables (no follow-up) at 1500 ms: 6 of 6. Built-in with
+`displaySyncEnabled` on: 0, 0, 6 of 6 at 300, 700, 1500 ms. The LG
+columns ran without ScreenCaptureKit except the 800–1300 ms row; a
+first LG run with it (4 bursts per gap) had 1, 3, 2, 4 and 4 of 4 at
+100, 300, 600, 1000 and 1500 ms, so short gaps are not always timed.
+
+- The handler was called for every drawable (0 missing of 496). The
+  `NA` frames in the Text³ traces were trace lines garbled by two
+  writers; the patch now writes each line in one `write`.
+- The drawables were shown: ScreenCaptureKit saw each untimed drawable's
+  colour. Handler call minus that `displayTime`: median −2.9 ms (LG,
+  n = 39, p5 −3.6, p95 +7.0) / −3.3 ms (ProMotion, n = 29, p5 −6.9,
+  p95 −1.8).
+- Not ProMotion's adaptive rate (the fixed 60 Hz LG does the same), not
+  display sleep (display sleep off, ScreenCaptureKit delivered frames at
+  60 Hz throughout), not the present mode, drawable count, transaction
+  or a CVDisplayLink.
+- So after about 0.8–1 s without a frame the window server shows the
+  window's next frames without frame timing, and the handler then runs
+  at composition. For timed drawables the handler runs 0.41 ms (LG, p95
+  0.46) / 0.22 ms (ProMotion, p95 0.51) after `presentedTime`, which is
+  12.3 ms (LG, p5 10.6, p95 13.1, n = 28) / 9.5 ms (ProMotion, p5 −1.2,
+  p95 15.4, n = 24) after ScreenCaptureKit's `displayTime`. Untimed
+  handler times therefore read about 15 ms (LG) / 13 ms (ProMotion)
+  earlier than a `presentedTime` would.
+- Some drawables with `presentedTime` 0 get their handler only when the
+  next frame comes (seconds later); those carry no time at all.
+
+On the #526 Text³ traces (keys 1.5 s and 4 s apart, ScreenCaptureKit
+running), the key's first drawable was untimed in 54 of 60 (built-in)
+and 58 of 60 (LG) keys at 1.5 s and in all 84 at 4 s; its handler ran
+1.5–2.3 ms (median) before ScreenCaptureKit saw the change.
+
+`scripts/bench/present_trace.py` now reports timed and untimed inputs
+separately and never pools them. Re-reading #492 round 2 (keys 300 ms
+apart, LG) with it gives the published medians and "not shown" counts
+unchanged (main 42.74, 41.56, 39.66, 42.81, 41.82 ms; 21, 21, 17, 23,
+23 of 45): those frames were replaced, not untimed. The "after idle"
+rows of #526 used ScreenCaptureKit and are on its clock (about 12 ms
+earlier than `presentedTime` on the LG); compare them only with each
+other. Not measured: other Macs or macOS versions, Windows and Linux
+(no `presentedTime` there).
 
 ## macOS: keys skip the menu search (2026-12-06, #649)
 `-[NSApplication sendEvent:]` searched the main menu for a key
