@@ -289,10 +289,8 @@ impl Text {
         #[allow(unsafe_code)]
         let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
         let from_data = font
-            .data
-            .as_ref()
-            .filter(|(d, _)| !d.is_empty())
-            .and_then(|(d, i)| Self::from_data(&factory, d, *i, size).ok());
+            .bytes()
+            .and_then(|(d, i)| Self::from_data(&factory, d, i, size).ok());
         let (format, family, loader) = match from_data {
             Some((f, name, l)) => (f, name, Some(l)),
             None => {
@@ -2113,7 +2111,7 @@ mod classic {
             let geom = Geom::new(paper, Some(imageable));
 
             let mut memory_font = std::ptr::null_mut();
-            if let Some((data, _)) = doc.font.data.as_ref().filter(|(d, _)| !d.is_empty()) {
+            if let Some((data, _)) = doc.font.bytes() {
                 let mut count = 0u32;
                 memory_font = AddFontMemResourceEx(
                     data.as_ptr().cast(),

@@ -339,9 +339,14 @@ pub(super) fn ink() -> Ink {
 
 /// The editor font's file data: the chosen family, else egui's built-in
 /// monospace font (Hack), which is what the editor shows then.
-fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
+fn font_data(family: Option<&str>) -> Option<(text3_platform::print::FontBytes, u32)> {
     if let Some(f) = family {
-        return text3_app::fonts::load_family(f);
+        return text3_app::fonts::load_family(f).map(|(d, i)| {
+            (
+                std::sync::Arc::new(d) as text3_platform::print::FontBytes,
+                i,
+            )
+        });
     }
     let defs = egui::FontDefinitions::default();
     let name = defs
@@ -350,7 +355,7 @@ fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
         .first()?
         .clone();
     let data = defs.font_data.get(&name)?;
-    Some(((*data.font).as_ref().to_vec(), data.index))
+    Some((data.font.clone(), data.index))
 }
 
 impl Shell {
@@ -2044,6 +2049,6 @@ mod tests {
     #[test]
     fn the_editor_font_falls_back_to_the_built_in_one() {
         let (data, _) = font_data(None).expect("egui's monospace font");
-        assert!(data.len() > 10_000);
+        assert!((*data).as_ref().len() > 10_000);
     }
 }
