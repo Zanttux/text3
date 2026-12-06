@@ -223,6 +223,26 @@ impl Document {
         Ok(())
     }
 
+    /// The history entry of the last edit made or redone (`None` before any
+    /// or when everything is undone), for [`Document::is_applied`].
+    pub fn last_edit(&self) -> Option<u64> {
+        self.undo.last().map(|(id, _)| *id)
+    }
+
+    /// Whether history entry `edit` (from [`Document::last_edit`]) is in
+    /// the text (`Some(true)`) or undone (`Some(false)`); `None` once it
+    /// is gone from the history (an edit after undoing it, or grouped).
+    pub fn is_applied(&self, edit: u64) -> Option<bool> {
+        // Undo entries are in the order of their ids.
+        if self.undo.binary_search_by_key(&edit, |(id, _)| *id).is_ok() {
+            Some(true)
+        } else if self.redo.iter().any(|(id, _)| *id == edit) {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
     /// Number of undo entries, to pass to [`Document::merge_undo_since`].
     pub fn undo_mark(&self) -> usize {
         self.undo.len()
@@ -579,6 +599,34 @@ mod tests {
         assert!(doc.is_dirty());
         doc.redo();
         assert!(!doc.is_dirty());
+    }
+
+    /// An edit's history entry is applied, undone, or gone once a new
+    /// edit replaces the redo history (#568).
+    #[test]
+    fn edits_are_applied_undone_or_gone() {
+        let mut doc = Document::from_saved_text("a");
+        assert_eq!(doc.last_edit(), None);
+        doc.apply(&Transaction::single(Change::insert(1, "b")))
+            .unwrap();
+        let first = doc.last_edit().unwrap();
+        doc.apply(&Transaction::single(Change::insert(2, "c")))
+            .unwrap();
+        let second = doc.last_edit().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(second), Some(false));
+        assert_eq!(doc.is_applied(first), Some(true));
+        doc.undo();
+        assert_eq!(doc.is_applied(first), Some(false));
+        doc.redo();
+        assert_eq!(doc.is_applied(first), Some(true));
+        assert_eq!(doc.last_edit(), Some(first));
+        doc.apply(&Transaction::single(Change::insert(0, "x")))
+            .unwrap();
+        assert_eq!(doc.is_applied(second), None, "redo history replaced");
+        assert_eq!(doc.is_applied(first), Some(true));
     }
 
     #[test]

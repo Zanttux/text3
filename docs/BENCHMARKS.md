@@ -466,6 +466,11 @@ document in Split (the parsed model and the layout's heights), and the
 background measuring after opening (3 ms of work a frame until every
 block is measured).
 
+Closed in #436 (2026-12-04): both were measured at 64, 128 and 256 KiB
+(section "Markdown split-view default raised to 256 KiB" below) and the
+default was raised to 256 KiB, not 1–2 MiB, with the memory accepted as
+D47.
+
 ## Markdown preview: edits keep the view, and what is left of #387 (2026-12-04)
 Slice 3 of #387. A new model (every edit) used to drop the block kept in
 place, so an edit above the view with the caret on the same line (no
@@ -545,6 +550,53 @@ edit shows (22 ms at 1 MiB) do. Proposed: 256 KiB,
 where pointer, wheel, resize and typing frames stay under 2 ms (p95)
 and jumps at 3.4 ms (256 KiB run of the table's bench), an edit shows
 within a frame at 60 Hz (6.4 ms) and Split costs about 21 MiB more than Source.
+
+## Markdown split-view default raised to 256 KiB (2026-12-04, #436, D47)
+`DEFAULT_SPLIT_MAX_BYTES` 64 → 256 KiB. What a Markdown file in the new
+range costs in Split, on main 776d473 with this branch's limit (the
+benches pick Split themselves, so the limit does not change them);
+headless, Apple M5, release, load average 13–17, three runs each.
+
+Memory and background measuring (`split_memory` from #569, not on main
+when this was measured, with the frames and their time until idle added;
+RSS of the test process, not the app's idle size, every block measured;
+"until idle" counts the harness's 21 settle rounds, at least a frame
+each, so Source's 23 frames and about 40 ms are the floor):
+
+| Document | Source RSS | Split RSS | Split costs | Frames until idle, Source → Split | UI time until idle, Source → Split |
+|---|---|---|---|---|---|
+| 64 KiB | 52.8 MiB | 63.5–63.8 MiB | +11 MiB | 23 → 28–30 | 38–42 → 101–137 ms |
+| 128 KiB | 59.7–63.3 MiB | 76.0–77.8 MiB | +14 to +16 MiB | 23 → 32–34 | 37–44 → 143–170 ms |
+| 256 KiB | 85.8 MiB | 101.0–107.3 MiB | +15 to +21 MiB | 23 → 40–45 | 38–40 → 230–288 ms |
+
+So after opening a 256 KiB file in Split the UI thread works about
+200–250 ms more than for the source alone, spread over about 20 frames
+(the 3 ms measuring budget a frame, plus the first preview frame); with
+frame pacing that is under half a second of wall time, once per opening.
+The memory is held only while the file is shown in Split.
+
+Frames (`preview_frame_times`, the new 128 KiB size added; one size per
+process, so every first preview frame is a fresh process's; median of
+the runs' p50 (p95), ms):
+
+| Frame | 64 KiB | 128 KiB | 256 KiB |
+|---|---|---|---|
+| Pointer move | 0.09 (0.10) | 0.10 (0.10) | 0.09 (0.10) |
+| Wheel scroll | 0.11 (0.21) | 0.12 (0.22) | 0.11 (0.22) |
+| Resize a third of the way down | 0.17 (0.48) | 0.20 (0.81) | 0.30 (1.54) |
+| Resize with the view at the end | 0.18 (0.24) | 0.21 (0.26) | 0.27 (0.38) |
+| Jump after a width change | 3.21 (3.25) | 3.20 (3.28) | 3.23 (3.29) |
+| Typing a character | 0.31 (0.44) | 0.33 (0.97) | 0.38 (0.91) |
+| Frame that shows the edit | 0.24 (0.48) | 0.65 (1.01) | 0.47 (0.74) |
+| Keystroke until the preview shows it | 2.19 (2.50) | 4.11 (7.35) | 6.89 (7.09) |
+| Slowest frame until the preview is shown | 16.2 | 16.5 | 16.5 |
+| Opening until the preview is shown (wall) | 41.8 | 45.4 | 49.0 |
+
+The slowest frame until shown is the same at every size: it is the
+syntax highlighter compiled on the UI thread for the first code block
+(#573); with #579 it is about 5 ms. Every other frame stays under 2 ms
+(p95) except jumps (the 3 ms measuring budget), and an edit reaches the
+preview within 7.4 ms (p95) at 256 KiB, parsed on the worker.
 
 ## Markdown preview with a screen reader, nodes without widgets (2026-12-03, #474)
 Same bench, 2 MiB, `TEXT3_FRAME_ACCESSKIT=1`; main = 3ed1f0a, branch =
@@ -938,6 +990,68 @@ kept).
 p50 / p95: Page Down `ui` 0.444 / 0.483 → 0.446 / 0.488 ms, pointer
 move 0.075 / 0.077 → 0.075 / 0.077 ms, typing 0.679 / 0.716 → 0.676 /
 0.750 ms: unchanged.
+
+## Windows start-up: where the window time goes (2026-12-04, #554)
+On the owner's PC (AMD Radeon 660M, glow) 144 ms of the 194 ms from
+`main()` to the first frame passed between the `files` and `window`
+marks, inside eframe. That span split into steps, and what Text³ can
+move out of it.
+
+Method: Windows 11 ARM64 VM (as in "Windows VM: OpenGL (GLOn12) against
+wgpu"; OpenGL through
+GLOn12 on WARP, no GPU driver). Release builds for
+aarch64-pc-windows-gnullvm of main `7c8644f` and of the change, both
+with local copies of eframe 0.37.0, glutin 0.32.3 and glutin-winit
+0.5.0 that only add wall-clock marks at each step (for this
+measurement; not committed). `TEXT3_MEASURE_STARTUP` +
+`TEXT3_MEASURE_EXIT=1`, scratch profile, as an interactive scheduled
+task, the two builds alternating, 40 runs each (empty window) and 30
+(a 2000-line file); medians.
+
+| Step (main, empty window) | ms after `main()` | step |
+|---|---|---|
+| `files` (settings, language, files) | 1.6 | |
+| winit event loop created | 4.2 | 2.5 |
+| main window created (hidden) | 10.6 | 6.4 |
+| glutin's helper window: first pixel format, **the OpenGL driver loads** | 45.2 | **34.4** |
+| helper context, WGL extensions, helper destroyed | 51.5 | 6.3 |
+| pixel format chosen, OpenGL context created | 58.6 | 7.1 |
+| surface, made current, swap interval | 59.5 | 0.9 |
+| GL functions loaded, egui_glow painter (shaders compiled) | 64.6 | 5.1 |
+| AccessKit adapter | 66.6 (`window`) | 2.0 |
+| shell built (`app`) / first frame laid out (`first_ui`) | 67.1 / 70.3 | 0.5 / 3.2 |
+| first frame painted | 71.1 | 0.8 |
+| window shown (`set_visible`, before the swap) | 88.6 | 17.5 |
+| buffers swapped / `first_frame` | 92.0 / 92.6 | 3.4 |
+
+The largest step is the driver itself: the first pixel-format call in a
+process makes `opengl32.dll` load the adapter's OpenGL driver (ICD).
+eframe creates the event loop and the window first and only then asks,
+so nothing else runs meanwhile. Since this change Text³ asks for one
+pixel format of the screen on a helper thread at the start of `main`
+(`text3_platform::warm_opengl`, glow only; `TEXT3_GL_WARM=0` turns it
+off, to compare). No window, context or pixel format is made. The
+helper's `gl_driver` mark shows when the driver was loaded.
+
+| Median, ms after `main()` | main | change |
+|---|---|---|
+| empty: `window` | 66.6 | 60.3 (−9 %) |
+| empty: `first_frame` | 92.6 | 85.6 (−8 %) |
+| 2000-line file: `window` | 123.8 | 106.2 (−14 %) |
+| 2000-line file: `text_frame` | 176.3 | 158.4 (−10 %) |
+
+The two loads cannot fully overlap: the main thread's window creation
+waits for the loader while the driver loads (6 → 19 ms), so the gain is
+less than the driver's time. The rest of the span is the driver's own
+work (contexts, shaders), which stays on the main thread. Earlier
+variants: a helper window with its own context gained about the same
+in two sessions and lost 7 ms in a third; the windowless one was
+kept. The VM numbers vary between sessions (the same build's `window`
+median ranged from 67 to 142 ms), so only interleaved runs are
+compared. The VM has no GPU driver; the owner's PC decides. With the
+change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
+alternating with and without `TEXT3_GL_WARM=0`, or
+`scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
 
 ## Memory of a large highlighted file (2026-12-04, #570)
 Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
