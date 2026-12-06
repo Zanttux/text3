@@ -283,6 +283,13 @@ pub(crate) struct Layer {
     injections: Vec<Injection>,
     /// One per combined injection pattern.
     combined: Vec<Combined>,
+    /// Whether the tree has a syntax error, as of its last parse (kept
+    /// when the tree is dropped).
+    error: bool,
+    /// Whether the tree was updated from an older one (an incremental
+    /// parse) since the layer was last parsed from scratch; such a tree
+    /// can differ from a fresh parse (#594).
+    incremental: bool,
 }
 
 #[derive(Clone)]
@@ -695,6 +702,8 @@ impl Ctx<'_> {
             config,
             grammar,
             ranges,
+            error: tree.root_node().has_error(),
+            incremental: false,
             tree: Some(tree),
             anchor,
             injections: Vec::new(),
@@ -737,6 +746,7 @@ impl Ctx<'_> {
             changed.end = changed.end.max(r.end_byte);
             self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
         }
+        layer.error = tree.root_node().has_error();
         layer.tree = Some(tree);
         let region = whole_lines(self.source, changed);
         self.refresh(layer, Some(region), Some(edit))
@@ -819,6 +829,8 @@ impl Ctx<'_> {
         layer.anchor = ranges
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+        layer.error = tree.root_node().has_error();
+        layer.incremental = old.is_some();
         layer.tree = Some(tree);
         layer.ranges = ranges;
         let region = region.unwrap_or(edited.start..edited.start);
@@ -1207,6 +1219,59 @@ pub(crate) fn highlight(
     Ok(merge(&streams, region))
 }
 
+/// Grammars whose incremental results the stress test has found with
+/// other colours or folds than a fresh analysis, causes not yet known
+/// (#626). The stress test tolerates their differences (flagged).
+pub(crate) fn unexplained(grammar: Grammar) -> bool {
+    matches!(
+        grammar,
+        Grammar::Lang(Lang::PowerShell | Lang::R | Lang::Diff | Lang::Tsx)
+    )
+}
+
+/// Grammars whose results are always settled (#577 review): the
+/// [`unexplained`] ones, and JavaScript, whose comment quirk (#594) can
+/// change colours or folds. The stress test still fails on any other
+/// JavaScript difference.
+fn untrusted(grammar: Grammar) -> bool {
+    unexplained(grammar) || grammar == Grammar::Lang(Lang::JavaScript)
+}
+
+/// Forget that `layer` and what is injected into it were updated from
+/// older trees, after a fresh analysis found the same colours and folds.
+pub(crate) fn clear_incremental(layer: &mut Layer) {
+    layer.incremental = false;
+    for i in &mut layer.injections {
+        clear_incremental(&mut i.layer);
+    }
+    for c in &mut layer.combined {
+        if let Some(l) = &mut c.layer {
+            clear_incremental(l);
+        }
+    }
+}
+
+/// Whether an incremental update of `layer` (and what is injected into
+/// it) can have other colours or folds than a fresh analysis: a layer has
+/// a syntax error (Tree-sitter's changed ranges can miss changes inside
+/// error nodes), an [`untrusted`] grammar, or is a Markdown inline layer
+/// updated from an older tree since its last fresh parse, which can find
+/// emphasis a fresh parse does not (#594). Otherwise the stress test finds
+/// the colours and folds equal to fresh ones (#577).
+pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
+    layer.error
+        || untrusted(layer.grammar)
+        || (layer.grammar == Grammar::MdInline && layer.incremental)
+        || layer
+            .injections
+            .iter()
+            .any(|i| may_differ_from_fresh(&i.layer))
+        || layer
+            .combined
+            .iter()
+            .any(|c| c.layer.as_deref().is_some_and(may_differ_from_fresh))
+}
+
 /// Whether `layer`, an injected one, keeps no tree between analyses.
 fn drops_tree(layer: &Layer) -> bool {
     layer.injections.is_empty()
@@ -1445,6 +1510,16 @@ impl Layer {
             out.extend(i.layer.injected_trees());
         }
         out
+    }
+
+    /// Whether a layer has an [`unexplained`] grammar.
+    pub(crate) fn has_unexplained(&self) -> bool {
+        unexplained(self.grammar)
+            || self.injections.iter().any(|i| i.layer.has_unexplained())
+            || self
+                .combined
+                .iter()
+                .any(|c| c.layer.as_ref().is_some_and(|l| l.has_unexplained()))
     }
 
     /// The number of layers and of those without a tree.

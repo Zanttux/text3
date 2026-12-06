@@ -111,8 +111,14 @@ pub fn guess(rope: &Rope) -> Option<IndentGuess> {
 /// lines look like: a Makefile's recipe lines start with a tab, and a
 /// continuation list (`SRCS = a.c \`) aligned with spaces must not turn
 /// the Tab key into spaces.
+/// Automake's `Makefile.am` and configure's `Makefile.in` templates are
+/// Makefiles too (#568).
 pub fn needs_tabs(file_name: &str) -> bool {
-    matches!(file_name, "Makefile" | "makefile" | "GNUmakefile")
+    let base = file_name
+        .strip_suffix(".am")
+        .or_else(|| file_name.strip_suffix(".in"))
+        .unwrap_or(file_name);
+    matches!(base, "Makefile" | "makefile" | "GNUmakefile")
         || file_name
             .rsplit_once('.')
             .is_some_and(|(stem, ext)| !stem.is_empty() && ext.eq_ignore_ascii_case("mk"))
@@ -294,10 +300,27 @@ def fetch(url, timeout):
 
     #[test]
     fn makefiles_need_tabs() {
-        for name in ["Makefile", "makefile", "GNUmakefile", "rules.mk", "X.MK"] {
+        for name in [
+            "Makefile",
+            "makefile",
+            "GNUmakefile",
+            "rules.mk",
+            "X.MK",
+            "Makefile.am",
+            "Makefile.in",
+            "GNUmakefile.in",
+        ] {
             assert!(needs_tabs(name), "{name}");
         }
-        for name in ["main.rs", "Makefile.am", ".mk", "mk"] {
+        for name in [
+            "main.rs",
+            ".mk",
+            "mk",
+            "Makefile.txt",
+            "config.in",
+            "x.am",
+            ".am",
+        ] {
             assert!(!needs_tabs(name), "{name}");
         }
     }
