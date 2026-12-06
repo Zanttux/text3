@@ -835,6 +835,7 @@ pdf-export-tab-closed = { $pdf } is niet geëxporteerd: het tabblad is gesloten.
 pdf-reason-denied = je mag niet opslaan in die map
 pdf-reason-full = de schijf is vol
 pdf-reason-no-printer = de printer ‘Microsoft Print to PDF’ is uitgeschakeld in Windows-onderdelen of niet geïnstalleerd
+pdf-reason-printer = de printer ‘Microsoft Print to PDF’ meldde een probleem met de taak
 pdf-reason-other = het systeem kon de PDF niet schrijven
 pdf-reason-open = dat bestand is geopend in Text³
 pdf-export-in-use = { $pdf } wordt door een andere app gebruikt en is daarom niet vervangen. De nieuwe PDF is { $kept }.

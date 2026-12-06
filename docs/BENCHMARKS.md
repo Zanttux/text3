@@ -760,6 +760,28 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Rows after an edit wrapped later (2026-12-06, #633)
+An edit in a long wrapped line that moves every later row (minified
+JSON, a repeated sentence) wrapped the rest of the line in the keystroke's
+frame. Now it wraps 64 Ki chars past the edit and leaves the rest as the
+old rows, moved, to be wrapped 512 Ki chars a frame (once a frame,
+before its input) in frames without an edit. Against #639's branch (3160e0e), release, Apple M5, 2
+alternating runs, `ui` ms:
+
+| Bench | base | branch |
+|---|---|---|
+| `shifting_line_frame_times`, 10 MB minified JSON line, typing p50 / p95 / max | 11.33–11.34 / 11.5–11.6 / 13.4–13.6 | 1.26–1.27 / 1.5–1.7 / 1.7–2.1 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.72) |
+| 10 MB repeated sentence line, typing p50 / p95 / max | 1.09 / 11.2 / 11.9–12.3 | 1.09 / 1.2–1.3 / 1.3–1.4 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.85) |
+| `long_markdown_line_frame_times` max at the start / after Page Downs | 11.4–11.5 / 11.6 | 1.38–1.40 / 1.32 |
+| Same, after End p50 / p95 | 1.02–1.03 / 1.20–1.25 | 1.12–1.14 / 1.70–1.78 |
+| `pagedown_frame_times` Page Down / typing p50 | 0.358–0.361 / 0.615–0.616 | 0.358–0.359 / 0.60–0.66 |
+| `open_wrapped_ready_times` 100 MB ready (runs 1–4) | 143.8–167.0 | 155.9–164.7 |
+
+After End, typing sometimes wraps its 64 Ki chars ahead where the old
+rows past the last waiting point could not be used (+0.5 ms at p95).
+
 ## Wrap by grapheme cluster (2026-12-06, #624)
 The editor's wrap now measures grapheme clusters (an emoji sequence is
 two columns as a whole). Against the #553 branch (wrap-typing-553,
@@ -1671,6 +1693,78 @@ PowerShell 512 KiB letters 80–100 / 0 / 0–10 ms, PowerShell typo
 60–100 / 70–100 / 70–100 ms (settled after the error on all three), Tsx
 512 KiB typo 70–110 on all three, Markdown and Rust letters 0–10 on all
 three. The lingering mark is now kept only for PowerShell, Diff and Tsx.
+
+## Large Markdown in chunks without trees (2026-12-06, #575)
+Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
+32 KiB) that start where a block starts at the top level, and keeps no
+syntax trees; an edit parses the chunks it reaches again (design in
+`crates/text3-language/src/chunked.rs`). Base = the #634 branch
+(6d6dcb7, with #586 and #621), branch = it with this change; release,
+Apple M5, both builds side by side and run in turns.
+
+Memory, `source_memory` (one tab, source only, idle; heap identical in
+every run, RSS three and two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md | 214.7 → 25.8 (26.0 after the review fixes) | 380.6–381.1 → 63.5–64.8 |
+| 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
+
+Typing (`syntax::bench::bench_one_char_edit`, median of 30 edits per
+run, six runs each in turns, load 3–18; median of the runs, ms): Markdown
+2 MiB 69.1 → 7.3 (p95 of the runs' medians 100 → 8), 512 KiB 14.6 →
+4.8; first analysis unchanged (about 1000 and 280 ms). In the language
+crate (`chunked::tests::bench_markdown_chunks`, whole document with
+trees against chunks, three runs, edit median ms): 128 KiB 3.0 → 3.8
+(not chunked in the app: below 256 KiB), 256 KiB 6.0 → 3.9, 512 KiB
+13.6 → 4.0, 2 MiB 65 → 5.3; first analysis equal. Pasting 1.1 MiB into
+1 MiB (`bench_paste_half_markdown`, three runs, median): 657–870 →
+536–583 ms. Settling after a pause (`bench_settle_cpu`): 0 ms at 2 MiB
+on both (chunked results equal a fresh analysis, nothing to settle).
+
+The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
+about 8–11 ms, slower than the whole document with trees at 256 KiB
+(6 ms); 8 KiB is faster than it from 256 KiB up. A document keeps its
+trees, as smaller Markdown does, when a chunk cannot be made: a stretch
+longer than 32 KiB with no place a block may start (a long list or
+table; found by a byte scan before any parsing, so it costs nothing),
+a chunk that would still grow past 32 KiB (a fence left open while
+typing), or a syntax error in a chunk (Tree-sitter's recovery can end a
+heading's section well before the error; a missing line break at the
+very end is not one). It goes back to chunks at its next analysis from
+scratch (usually the worker settling after the pause). The repository's
+own docs concatenated (390 KB) are analysed in chunks; with docs/STATUS.md
+(an 87 KB list) they keep their trees.
+
+Colours and folds equal a fresh analysis of the whole document:
+- the release stress test runs every third Markdown seed in 48-byte
+  chunks (every other one of those with a 160-byte limit, so it switches
+  to trees and back) and checks every chunked result against the whole
+  document (920 chunked results, all equal;
+  `stress_incremental_equals_fresh`);
+- 34 adversarial documents (setext headings, the seven HTML block kinds,
+  link reference definitions, lazy and list continuation, indented and
+  tab code, fences with headings inside or left open, tables,
+  footnotes, YAML and TOML front matter, a thematic break first,
+  `$$`, CRLF, emphasis over blank lines, indented headings after a list,
+  no final line break), each and all together, at 1- to 512-byte
+  targets (`adversarial_documents_in_tiny_chunks`);
+- an edit fuzz builds documents from pieces of those and makes 1500
+  random edits (pieces in and out, characters, the final line break
+  removed), comparing each chunked result with the whole document
+  (`edit_fuzz_in_tiny_chunks`; a one-off run of 75 000 edits: 73 356
+  chunked results, all equal).
+
+Heading sections, which reach over chunks, are folded from the heading
+list: levels, whether a heading is indented (the section before it then
+ends on its line), and where a section is seen to end inside its chunk
+(`markdown_sections_from_headings_equal_the_section_nodes`).
+
+Left for #575: a document that falls back to trees returns to chunks
+only at its next analysis from scratch; long lists and tables are not
+cut (a list's fold reaches over its items); front matter left open keeps
+the whole document one chunk.
 
 ## Earlier informal observations
 Single runs, not baselines:

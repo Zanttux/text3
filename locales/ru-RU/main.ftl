@@ -889,6 +889,7 @@ pdf-export-tab-closed = { $pdf } не экспортирован: его вкл�
 pdf-reason-denied = в эту папку нельзя сохранять
 pdf-reason-full = диск заполнен
 pdf-reason-no-printer = принтер «Microsoft Print to PDF» отключён в компонентах Windows или не установлен
+pdf-reason-printer = принтер «Microsoft Print to PDF» сообщил о проблеме с заданием
 pdf-reason-other = системе не удалось записать PDF
 pdf-reason-open = этот файл открыт в Text³
 pdf-export-in-use = { $pdf } используется другим приложением, поэтому он не заменён. Новый PDF — { $kept }.

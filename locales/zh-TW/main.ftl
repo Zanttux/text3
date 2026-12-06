@@ -807,6 +807,7 @@ pdf-export-tab-closed = { $pdf } 未匯出：其分頁已關閉。
 pdf-reason-denied = 無法儲存到該資料夾
 pdf-reason-full = 磁碟已滿
 pdf-reason-no-printer = 「Microsoft Print to PDF」印表機已在 Windows 功能中關閉或未安裝
+pdf-reason-printer = 「Microsoft Print to PDF」印表機回報了工作問題
 pdf-reason-other = 系統無法寫入 PDF
 pdf-reason-open = 該檔案已在 Text³ 中開啟
 pdf-export-in-use = { $pdf } 正由其他應用程式使用，因此未取代。新的 PDF 為 { $kept }。
