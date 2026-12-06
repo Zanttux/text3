@@ -54,6 +54,8 @@ pub use gl_warm::warm_opengl;
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+#[cfg(unix)]
+mod signals;
 mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
@@ -576,6 +578,36 @@ fn hide_macos_window(content_view: usize) {
                 let _: () = msg_send![&*window, orderOut: nil];
             }
         }
+    }
+}
+
+/// Unix: from now on, SIGTERM and SIGHUP do not end the process at once
+/// but are noted ([`terminate_requested`]) and `wake` is called on a
+/// thread of its own, so the app can quit as for any outside quit: hide
+/// the window, then do its exit work (#616). A second one of the same
+/// signal ends the process as before. Returns whether the handlers are
+/// in place; only the first call installs them. Elsewhere: false.
+pub fn on_terminate(wake: impl Fn() + Send + 'static) -> bool {
+    #[cfg(unix)]
+    {
+        signals::install(Box::new(wake))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = wake;
+        false
+    }
+}
+
+/// Whether SIGTERM or SIGHUP asked Text³ to quit (see [`on_terminate`]).
+pub fn terminate_requested() -> bool {
+    #[cfg(unix)]
+    {
+        signals::requested()
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 
