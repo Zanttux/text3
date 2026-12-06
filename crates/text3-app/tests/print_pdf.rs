@@ -598,7 +598,7 @@ fn drawn_export() {
                     );
                     assert!(shown > 0, "{route}: text in the PDF");
                     println!(
-                        "print_pdf: drawn {route}: the image once ({images} images: {sizes:?}), {shown} text operators: ok"
+                        "print_pdf: drawn {route}: the image {ours} times ({images} images: {sizes:?}), {shown} text operators: ok"
                     );
                 }
                 None => println!("print_pdf: drawn {route}: no Python, objects not read"),
