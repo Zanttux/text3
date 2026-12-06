@@ -811,6 +811,7 @@ pdf-reason-printer = printer “Microsoft Print to PDF” melaporkan masalah pad
 pdf-reason-other = sistem tidak dapat menulis PDF
 pdf-reason-open = file itu terbuka di Text³
 pdf-export-in-use = { $pdf } sedang dipakai aplikasi lain, jadi tidak diganti. PDF baru adalah { $kept }.
+pdf-export-appeared = File bernama { $pdf } muncul selama ekspor, jadi tidak diganti. PDF baru adalah { $kept }.
 goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
 macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.
 

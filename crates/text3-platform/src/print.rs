@@ -303,21 +303,49 @@ pub fn partial_for(target: &std::path::Path) -> Option<std::io::Result<PathBuf>>
 /// Swaps the finished `partial` in for `target` (the file it resolves to)
 /// with the system's own call, which keeps the target's attributes and
 /// permissions: macOS `replaceItemAtURL:`, Windows `ReplaceFileW` (ACL,
-/// attributes) or `MoveFileExW` for a new file. `None` where there is
-/// none (the caller renames). On failure the target is unchanged and
-/// `partial` stays.
+/// attributes). A target that did not exist when the export was planned
+/// (`existed` false), or is gone now, is moved in exclusively: never over
+/// a file that appeared meanwhile (`AlreadyExists`; #618). `None` where
+/// there is no system call for an existing target (the caller renames).
+/// On failure the target is unchanged and `partial` stays.
 pub fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> Option<std::io::Result<()>> {
     #[cfg(target_os = "macos")]
-    return Some(macos::replace_file(partial, target));
+    return Some(macos::replace_file(partial, target, existed));
     #[cfg(windows)]
-    return Some(win::replace_file(partial, target));
-    #[cfg(not(any(target_os = "macos", windows)))]
+    return Some(win::replace_file(partial, target, existed));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return (!existed).then(|| link_new(partial, target));
+    #[cfg(not(any(unix, windows)))]
     {
-        let _ = (partial, target);
+        let _ = (partial, target, existed);
         None
+    }
+}
+
+/// Moves `partial` to the new `target` without ever replacing a file
+/// there (#618): a hard link (which fails with `AlreadyExists`), then the
+/// partial name goes. A volume without hard links (FAT, some shares) gets
+/// one more look and a plain rename.
+#[cfg(unix)]
+fn link_new(partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::hard_link(partial, target) {
+        Ok(()) => {
+            // The PDF is in place; a partial name that cannot go is only a
+            // second name for it.
+            let _ = std::fs::remove_file(partial);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            if std::fs::symlink_metadata(target).is_ok() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(partial, target)
+        }
     }
 }
 
@@ -332,6 +360,8 @@ pub fn abort_export() {
 }
 
 /// Whether US Letter is this machine's default paper (Windows; tests).
+/// Only with the `test-support` feature (#658).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn default_paper_is_letter() -> bool {
     #[cfg(windows)]
@@ -586,5 +616,7 @@ pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 mod gtk;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod swap;
 #[cfg(windows)]
 mod win;
