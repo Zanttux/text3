@@ -2233,6 +2233,11 @@ mod classic {
         s.encode_utf16().collect()
     }
 
+    /// Shaped emoji cells kept for one export, and the longest one kept
+    /// (bytes): enough for every everyday emoji, bounded for any file.
+    const SHAPES_KEPT: usize = 4096;
+    const SHAPE_KEPT_BYTES: usize = 32;
+
     /// A GDI font by what tells faces apart: family, the face's GDI name,
     /// weight and slant, and height.
     type FontKey = (String, [u16; 32], i32, u8, i32);
@@ -2465,7 +2470,12 @@ mod classic {
                 let cached = shapes.borrow().get(s).cloned();
                 let runs = cached.unwrap_or_else(|| {
                     let runs = Rc::new(doc.text.shape(s));
-                    shapes.borrow_mut().insert(s.to_owned(), runs.clone());
+                    // Bounded: a crafted file (emoji with tag or combining
+                    // characters) can make every cell different.
+                    let mut shapes = shapes.borrow_mut();
+                    if shapes.len() < SHAPES_KEPT && s.len() <= SHAPE_KEPT_BYTES {
+                        shapes.insert(s.to_owned(), runs.clone());
+                    }
                     runs
                 });
                 let end = runs
