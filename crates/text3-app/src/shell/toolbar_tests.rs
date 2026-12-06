@@ -181,7 +181,7 @@ fn view_toolbar_shows_the_default_set() {
     assert_eq!(b.y1 - b.y0, 24.0, "{b:?}");
     // Print where this build prints (macOS, Windows; #468).
     let mut expected = vec!["New Tab", "Open", "Save"];
-    if crate::menu::PRINTS {
+    if crate::menu::prints() {
         expected.push("Print");
     }
     expected.extend([
@@ -330,7 +330,7 @@ fn keyboard_reaches_and_moves_in_the_toolbar() {
     h.frame(Vec::new());
     assert_eq!(h.shell.focus.order()[0], Region::Toolbar);
     let stops = h.shell.focus.last.toolbar.clone();
-    assert_eq!(stops.len(), 9 + usize::from(crate::menu::PRINTS));
+    assert_eq!(stops.len(), 9 + usize::from(crate::menu::prints()));
     // F6 from the editor: the status bar, then round to the toolbar.
     let mut reached = false;
     for _ in 0..h.shell.focus.order().len() {
@@ -652,7 +652,7 @@ fn menu_shortcuts_on_list_keys_go_to_the_focused_list() {
     out.textures_delta.clear();
     let u = h.frame(Vec::new());
     assert_eq!(h.shell.editor().document().rope().to_string(), text);
-    let k = 3 + usize::from(crate::menu::PRINTS);
+    let k = 3 + usize::from(crate::menu::prints());
     assert_eq!(
         &names(&u)[k..k + 2],
         ["Undo", "Separator"],

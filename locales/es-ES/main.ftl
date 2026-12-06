@@ -832,6 +832,7 @@ pdf-export-selection = Solo la selección
 pdf-exporting = Exportando { $pdf }. Pulse Esc para detener.
 pdf-exported = Se ha exportado { $pdf }
 pdf-export-failed = { $pdf } no se ha guardado: { $reason }. El texto no ha cambiado. Elija otro lugar e inténtelo de nuevo.
+pdf-export-tab-closed = { $pdf } no se exportó: se cerró su pestaña.
 pdf-reason-denied = no puede guardar en esa carpeta
 pdf-reason-full = el disco está lleno
 pdf-reason-no-printer = la impresora «Microsoft Print to PDF» está desactivada en Características de Windows o no está instalada
