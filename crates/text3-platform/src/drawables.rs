@@ -20,13 +20,19 @@
 //! hidden: the window draws again when it comes back (focus, unminimize),
 //! before the first key, and that frame pays for the new drawable instead.
 //!
-//! In front the pool is emptied only when the first key after it is not
-//! slower ([`in_front_due`], #526): [`START_IDLE`] after the last frame as
-//! long as nobody has typed or clicked since launch, and after
-//! [`FOREGROUND_IDLE`] with no frame later on. Not again until the window
-//! draws a new frame. A key 1.5 s or more after a trim reached the screen
-//! as soon as without it; a key 0.2 s after one was about 2 ms slower
-//! (p95 +18 ms on ProMotion), so the trim waits for a longer pause (#526).
+//! In front the pool is emptied only after a pause long enough that the
+//! next key is not slower ([`in_front_due`], #526, D48): [`START_IDLE`]
+//! after the last frame until the first such pause or the first input
+//! since launch, and [`FOREGROUND_IDLE`] with no frame after that. Not
+//! again until the window draws a new frame. A key 1.5 s or more after a
+//! trim reached the screen as soon as without it; a key 0.2 s after one
+//! was about 2 ms slower (p95 +18 ms on ProMotion). [`IN_FRONT`] turns
+//! this off.
+//!
+//! One libdispatch timer on the main queue does the checks. A frame moves
+//! it to one second after itself (at most every [`SLACK`]), so it fires
+//! once per pause, not while frames keep coming; in front it is set once
+//! more for the rest of the pause.
 //!
 //! Coming back draws a few frames within a few milliseconds. When the
 //! second one asks for a drawable before the window server has let go of
@@ -49,24 +55,41 @@ use objc2_foundation::{NSArray, NSSize};
 /// asks the app for one more frame.
 type App = (usize, Box<dyn Fn()>);
 
+/// Whether the spare drawable is also freed while the window is in front
+/// (#526, D48). `false` restores #326's rule: only while nobody works in
+/// the window.
+pub(crate) const IN_FRONT: bool = true;
+
 /// How long a window in front goes without a frame before its spare
-/// drawable is freed, once somebody has typed or clicked (#526).
+/// drawable is freed, once start-up is over (#526).
 pub(crate) const FOREGROUND_IDLE: Duration = Duration::from_secs(30);
 
-/// The same before anybody has typed or clicked since launch: the window
-/// keeps one drawable after start-up (#526).
-pub(crate) const START_IDLE: Duration = Duration::from_secs(5);
+/// The same after start-up, until the first input or the first such
+/// pause: the window keeps one drawable after start-up (#526). Below the
+/// 5 s early reading of `scripts/measure-startup.py`, so that reading
+/// does not land on the trim.
+pub(crate) const START_IDLE: Duration = Duration::from_secs(4);
+
+/// Whether a trim in front is followed by one more frame at the next
+/// check, as after a return (see the module notes). Measured without it:
+/// see D48.
+pub(crate) const FOLLOW_UP_IN_FRONT: bool = false;
+
+/// How early the timer may fire, and how far a frame must move it before
+/// it is set again: frames move it at most every 50 ms, and a check up to
+/// 50 ms early counts as on time.
+pub(crate) const SLACK: Duration = Duration::from_millis(50);
 
 thread_local! {
     /// When the window last drew and how long it must then stay idle.
     static LAST: Cell<Option<(Instant, Duration)>> = const { Cell::new(None) };
-    /// When the queued check runs and its token; `None` when none is
-    /// queued. A check whose token is not the latest one does nothing.
-    static QUEUED: Cell<Option<(Instant, usize)>> = const { Cell::new(None) };
-    /// The token of the last check queued.
-    static TOKEN: Cell<usize> = const { Cell::new(0) };
-    /// Somebody typed, clicked or scrolled since launch.
-    static INPUT: Cell<bool> = const { Cell::new(false) };
+    /// When the timer fires; `None` while it is not set.
+    static ARMED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// The timer (a dispatch source), made on the first frame.
+    static TIMER: Cell<usize> = const { Cell::new(0) };
+    /// Start-up is not over: nobody has typed or clicked since launch and
+    /// no check has found a pause of [`START_IDLE`] yet.
+    static START: Cell<bool> = const { Cell::new(true) };
     /// The app's window (its content view's address, 0 for any window)
     /// and what asks the app for one more frame; set on the first frame.
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -77,20 +100,29 @@ thread_local! {
 
 #[allow(unsafe_code)]
 unsafe extern "C" {
-    // libdispatch, part of libSystem: the main queue and a delayed call
-    // with a plain function pointer (no blocks).
+    // libdispatch, part of libSystem: the main queue and a timer source
+    // with a plain function pointer as its handler (no blocks).
     static _dispatch_main_q: c_void;
+    static _dispatch_source_type_timer: c_void;
     fn dispatch_time(when: u64, delta: i64) -> u64;
-    fn dispatch_after_f(
-        when: u64,
+    fn dispatch_source_create(
+        kind: *const c_void,
+        handle: usize,
+        mask: usize,
         queue: *const c_void,
-        context: *mut c_void,
-        work: extern "C" fn(*mut c_void),
+    ) -> *mut c_void;
+    fn dispatch_source_set_event_handler_f(
+        source: *mut c_void,
+        handler: extern "C" fn(*mut c_void),
     );
+    fn dispatch_source_set_timer(source: *mut c_void, start: u64, interval: u64, leeway: u64);
+    fn dispatch_resume(object: *mut c_void);
 }
 
 /// `DISPATCH_TIME_NOW`.
 const NOW: u64 = 0;
+/// `DISPATCH_TIME_FOREVER`: as the interval, the timer fires once.
+const FOREVER: u64 = u64::MAX;
 
 /// Called on every frame (main thread): after `idle` with no further call,
 /// the spare drawable of the app's window is freed if nobody works in it,
@@ -113,106 +145,125 @@ pub(crate) fn frame_drawn(
         }
     });
     if input {
-        INPUT.set(true);
+        START.set(false);
     }
     let now = Instant::now();
     LAST.set(Some((now, idle)));
-    if needs_queue(QUEUED.get().map(|(at, _)| at), now + idle) {
-        queue(idle);
+    if needs_arm(ARMED.get(), now + idle) {
+        arm(now + idle);
     }
 }
 
-/// Whether a check must be queued for `due` when the one queued (if any)
-/// runs at `queued`: none is, or it runs later (the long wait in front).
-pub(crate) fn needs_queue(queued: Option<Instant>, due: Instant) -> bool {
-    queued.is_none_or(|at| at > due)
+/// Whether the timer must be set again for `due` when it fires at `armed`
+/// (`None`: not set): it is not set, it fires later (the long wait in
+/// front), or more than [`SLACK`] early.
+pub(crate) fn needs_arm(armed: Option<Instant>, due: Instant) -> bool {
+    armed.is_none_or(|at| at > due || due.saturating_duration_since(at) > SLACK)
 }
 
-fn queue(after: Duration) {
-    let token = TOKEN.get().wrapping_add(1);
-    TOKEN.set(token);
-    QUEUED.set(Some((Instant::now() + after, token)));
+/// Sets the timer to fire at `at`, making it on first use.
+fn arm(at: Instant) {
+    let mut timer = TIMER.get() as *mut c_void;
+    if timer.is_null() {
+        // SAFETY: `_dispatch_source_type_timer` and `_dispatch_main_q` are
+        // libdispatch's timer source type and main queue, which live as
+        // long as the process. The source is made once and kept for the
+        // process (never released); `check` has the expected C ABI and
+        // runs on the main queue. A source starts suspended, so the timer
+        // is set before it is resumed.
+        #[allow(unsafe_code)]
+        unsafe {
+            timer = dispatch_source_create(
+                &raw const _dispatch_source_type_timer,
+                0,
+                0,
+                &raw const _dispatch_main_q,
+            );
+            if timer.is_null() {
+                return;
+            }
+            dispatch_source_set_event_handler_f(timer, check);
+            dispatch_source_set_timer(timer, FOREVER, FOREVER, 0);
+            dispatch_resume(timer);
+        }
+        TIMER.set(timer as usize);
+    }
+    ARMED.set(Some(at));
+    let after = at.saturating_duration_since(Instant::now());
     let nanos = i64::try_from(after.as_nanos()).unwrap_or(i64::MAX);
-    // SAFETY: `_dispatch_main_q` is libdispatch's main queue object, which
-    // lives as long as the process; `dispatch_time` only computes a time.
-    // The context carries the token as a plain number (never dereferenced)
-    // and `check` has the expected C ABI.
+    let leeway = u64::try_from(SLACK.as_nanos()).unwrap_or(0);
+    // SAFETY: `timer` is the live timer source made above; setting it
+    // again replaces the earlier time, so only one is ever pending.
     #[allow(unsafe_code)]
     unsafe {
-        dispatch_after_f(
-            dispatch_time(NOW, nanos),
-            &raw const _dispatch_main_q,
-            std::ptr::without_provenance_mut(token),
-            check,
-        );
+        dispatch_source_set_timer(timer, dispatch_time(NOW, nanos), FOREVER, leeway);
     }
 }
 
-/// The main queue runs this on the main thread.
-extern "C" fn check(token: *mut c_void) {
-    // A check replaced by a sooner one does nothing.
-    if QUEUED.get().map(|(_, t)| t) != Some(token.addr()) {
-        return;
-    }
-    QUEUED.set(None);
+/// The timer's handler; the main queue runs it on the main thread.
+extern "C" fn check(_: *mut c_void) {
+    ARMED.set(None);
     let Some((last, idle)) = LAST.get() else {
         return;
     };
     let now = Instant::now();
     if let Some(left) = wait_left(now, last, idle) {
-        queue(left);
+        arm(now + left);
         return;
     }
     let since = now.saturating_duration_since(last);
-    let input = INPUT.get();
-    let in_front = in_front_due(input, since);
+    let start = START.get();
+    let in_front = in_front_due(start, since);
+    // Start-up is over at its first long pause, so frames without input
+    // (the pointer over the window) do not keep the short wait alive.
+    let start = start_goes_on(start, since);
+    START.set(start);
     // The main queue drains no autorelease pool of its own for a plain
     // function; the AppKit and Core Animation objects the check touches go
     // with this one.
     let in_use = objc2::rc::autoreleasepool(|_| look_after_windows(in_front));
-    match long_wait_left(in_use, input, since) {
-        Some(left) => queue(left),
+    match long_wait_left(in_use, start, since) {
+        Some(left) => arm(now + left),
         None => LAST.set(None),
     }
 }
 
-/// How much longer to wait before trimming, `None` when it is due.
+/// Whether start-up is still on after a check `since` the last frame: it
+/// ends at the first pause of [`START_IDLE`].
+pub(crate) fn start_goes_on(start: bool, since: Duration) -> bool {
+    start && since + SLACK < START_IDLE
+}
+
+/// How much longer to wait before trimming, `None` when it is due (up to
+/// [`SLACK`] early counts as due).
 pub(crate) fn wait_left(now: Instant, last: Instant, idle: Duration) -> Option<Duration> {
     let left = idle.saturating_sub(now.saturating_duration_since(last));
-    (!left.is_zero()).then_some(left)
+    (left > SLACK).then_some(left)
 }
 
 /// How long a window in front goes without a frame before its spare
-/// drawable is freed: [`START_IDLE`] until somebody gives input after
-/// launch, then [`FOREGROUND_IDLE`].
-pub(crate) fn front_idle(input_since_launch: bool) -> Duration {
-    if input_since_launch {
-        FOREGROUND_IDLE
-    } else {
-        START_IDLE
-    }
+/// drawable is freed: [`START_IDLE`] during start-up, then
+/// [`FOREGROUND_IDLE`].
+pub(crate) fn front_idle(start: bool) -> Duration {
+    if start { START_IDLE } else { FOREGROUND_IDLE }
 }
 
 /// Whether to free the spare drawable of a window in front too, at a check
-/// `since` after the last frame.
-pub(crate) fn in_front_due(input_since_launch: bool, since: Duration) -> bool {
-    since >= front_idle(input_since_launch)
+/// `since` after the last frame (up to [`SLACK`] early counts).
+pub(crate) fn in_front_due(start: bool, since: Duration) -> bool {
+    IN_FRONT && since + SLACK >= front_idle(start)
 }
 
 /// After a check `since` the last frame that left `in_use` Metal layers in
 /// windows in use untrimmed: how long until the check for the trim in
 /// front. `None` when nothing is left to trim until the next frame.
-pub(crate) fn long_wait_left(
-    in_use: usize,
-    input_since_launch: bool,
-    since: Duration,
-) -> Option<Duration> {
-    if in_use == 0 {
+pub(crate) fn long_wait_left(in_use: usize, start: bool, since: Duration) -> Option<Duration> {
+    if !IN_FRONT || in_use == 0 {
         return None;
     }
-    front_idle(input_since_launch)
+    front_idle(start)
         .checked_sub(since)
-        .filter(|left| !left.is_zero())
+        .filter(|left| *left > SLACK)
 }
 
 /// `NSWindowOcclusionStateVisible`.
@@ -229,7 +280,14 @@ pub(crate) fn unused(app_active: bool, occlusion: usize) -> bool {
 /// more frame (see the module notes). Returns how many Metal layers in a
 /// window in use were left as they were.
 fn look_after_windows(in_front: bool) -> usize {
-    let (trimmed, in_use) = trim_windows(in_front);
+    let (unused, front, in_use) = trim_windows(in_front);
+    // A trim in front is followed by the next key's frames, not by a frame
+    // of its own (D48).
+    let trimmed = if FOLLOW_UP_IN_FRONT {
+        unused + front
+    } else {
+        unused
+    };
     let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
     TRIMMED.set(pending);
     if redraw {
@@ -256,12 +314,13 @@ pub(crate) fn follow_up(trimmed: usize, in_use: usize, pending: bool) -> (bool, 
 /// Trims the Metal layers of the app's window (the one whose content view
 /// `frame_drawn`'s setup gave) if nobody works in it: another app is
 /// active, or it is hidden; with `in_front`, also when it is in use.
-/// Returns how many Metal layers were trimmed and how many are in a window
-/// in use and were left as they were.
-fn trim_windows(in_front: bool) -> (usize, usize) {
-    let (mut trimmed, mut in_use) = (0, 0);
+/// Returns how many Metal layers were trimmed in a window nobody works in,
+/// how many in a window in use, and how many in a window in use were left
+/// as they were.
+fn trim_windows(in_front: bool) -> (usize, usize, usize) {
+    let (mut unused_trimmed, mut front_trimmed, mut in_use) = (0, 0, 0);
     let Some(app_cls) = AnyClass::get(c"NSApplication") else {
-        return (0, 0);
+        return (0, 0, 0);
     };
     // SAFETY: `+[NSApplication sharedApplication]` returns the app object
     // (created by the window library) and `windows` its NSArray of
@@ -272,7 +331,7 @@ fn trim_windows(in_front: bool) -> (usize, usize) {
         let app: Option<Retained<AnyObject>> = msg_send![app_cls, sharedApplication];
         match app {
             Some(app) => (msg_send![&*app, isActive], msg_send![&*app, windows]),
-            None => return (0, 0),
+            None => return (0, 0, 0),
         }
     };
     let ours = APP.with_borrow(|app| app.as_ref().map_or(0, |(view, _)| *view));
@@ -297,14 +356,17 @@ fn trim_windows(in_front: bool) -> (usize, usize) {
         };
         let mut metal = Vec::new();
         metal_layers(&layer, 2, &mut metal);
-        if in_front || unused(active, occlusion) {
+        if unused(active, occlusion) {
             metal.iter().for_each(|l| trim_layer(l));
-            trimmed += metal.len();
+            unused_trimmed += metal.len();
+        } else if in_front {
+            metal.iter().for_each(|l| trim_layer(l));
+            front_trimmed += metal.len();
         } else {
             in_use += metal.len();
         }
     }
-    (trimmed, in_use)
+    (unused_trimmed, front_trimmed, in_use)
 }
 
 /// Whether a window whose content view is at `view` is the app's window,
@@ -374,14 +436,18 @@ mod tests {
     #[test]
     fn the_trim_waits_for_the_whole_idle_time() {
         let t0 = Instant::now();
+        let ms = Duration::from_millis;
         let idle = Duration::from_secs(2);
         assert_eq!(wait_left(t0, t0, idle), Some(idle));
-        assert_eq!(
-            wait_left(t0 + Duration::from_millis(500), t0, idle),
-            Some(Duration::from_millis(1500))
-        );
+        assert_eq!(wait_left(t0 + ms(500), t0, idle), Some(ms(1500)));
         assert_eq!(wait_left(t0 + idle, t0, idle), None);
         assert_eq!(wait_left(t0 + Duration::from_secs(9), t0, idle), None);
+        // The timer may fire up to `SLACK` early.
+        assert_eq!(wait_left(t0 + idle - SLACK, t0, idle), None);
+        assert_eq!(
+            wait_left(t0 + idle - SLACK - ms(1), t0, idle),
+            Some(SLACK + ms(1))
+        );
         // A clock that seems to go back never trims early.
         assert_eq!(wait_left(t0, t0 + Duration::from_secs(1), idle), Some(idle));
     }
@@ -473,16 +539,27 @@ mod tests {
     fn in_front_after_a_pause_long_enough_that_the_next_key_is_not_slower() {
         let s = Duration::from_secs;
         let ms = Duration::from_millis;
-        // Nobody has typed or clicked since launch: once start-up has
-        // been still for a few seconds.
-        assert!(!in_front_due(false, s(1)));
-        assert!(!in_front_due(false, START_IDLE - ms(1)));
-        assert!(in_front_due(false, START_IDLE));
-        // Somebody has: only after the long idle.
-        assert!(!in_front_due(true, START_IDLE));
-        assert!(!in_front_due(true, FOREGROUND_IDLE - ms(1)));
-        assert!(in_front_due(true, FOREGROUND_IDLE));
-        assert!(in_front_due(true, s(600)));
+        // Start-up: once it has been still for a few seconds.
+        assert!(!in_front_due(true, s(1)));
+        assert!(!in_front_due(true, START_IDLE - SLACK - ms(1)));
+        assert!(in_front_due(true, START_IDLE));
+        // Afterwards: only after the long idle.
+        assert!(!in_front_due(false, START_IDLE));
+        assert!(!in_front_due(false, FOREGROUND_IDLE - SLACK - ms(1)));
+        assert!(in_front_due(false, FOREGROUND_IDLE));
+        assert!(in_front_due(false, s(600)));
+    }
+
+    #[test]
+    fn start_up_ends_at_its_first_long_pause() {
+        let s = Duration::from_secs;
+        // Frames less than `START_IDLE` apart (the pointer over the
+        // window) keep it on.
+        assert!(start_goes_on(true, s(1)));
+        assert!(start_goes_on(true, s(3)));
+        // The first long pause ends it, and it never comes back.
+        assert!(!start_goes_on(true, START_IDLE));
+        assert!(!start_goes_on(false, s(1)));
     }
 
     #[test]
@@ -490,38 +567,50 @@ mod tests {
         let s = Duration::from_secs;
         // Nothing left in use (trimmed, or no window): not again until
         // a new frame.
-        assert_eq!(long_wait_left(0, false, s(1)), None);
         assert_eq!(long_wait_left(0, true, s(1)), None);
-        assert_eq!(long_wait_left(0, true, s(40)), None);
+        assert_eq!(long_wait_left(0, false, s(1)), None);
+        assert_eq!(long_wait_left(0, false, s(40)), None);
         // In front and untrimmed: the rest of the pause.
-        assert_eq!(long_wait_left(1, false, s(1)), Some(START_IDLE - s(1)));
-        assert_eq!(long_wait_left(1, true, s(1)), Some(FOREGROUND_IDLE - s(1)));
-        assert_eq!(long_wait_left(1, true, FOREGROUND_IDLE), None);
+        assert_eq!(long_wait_left(1, true, s(1)), Some(START_IDLE - s(1)));
+        assert_eq!(long_wait_left(1, false, s(1)), Some(FOREGROUND_IDLE - s(1)));
+        assert_eq!(long_wait_left(1, false, FOREGROUND_IDLE), None);
+        assert_eq!(long_wait_left(1, false, FOREGROUND_IDLE - SLACK), None);
     }
 
     #[test]
-    fn a_frame_brings_a_long_check_forward() {
+    fn one_timer_follows_the_frames() {
         let t0 = Instant::now();
         let s = Duration::from_secs;
-        // Nothing queued.
-        assert!(needs_queue(None, t0 + s(1)));
-        // The long-idle check would come later than the 1 s one.
-        assert!(needs_queue(Some(t0 + s(29)), t0 + s(1)));
-        // A 1 s check already queued comes soon enough.
-        assert!(!needs_queue(
-            Some(t0 + Duration::from_millis(400)),
-            t0 + s(1)
-        ));
-        assert!(!needs_queue(Some(t0 + s(1)), t0 + s(1)));
+        let ms = Duration::from_millis;
+        // Not set.
+        assert!(needs_arm(None, t0 + s(1)));
+        // Set for the long wait in front: a frame brings it forward.
+        assert!(needs_arm(Some(t0 + s(29)), t0 + s(1)));
+        // Frames move it on, at most every `SLACK`.
+        assert!(!needs_arm(Some(t0 + s(1)), t0 + s(1)));
+        assert!(!needs_arm(Some(t0 + s(1)), t0 + s(1) + SLACK));
+        assert!(needs_arm(Some(t0 + s(1)), t0 + s(1) + SLACK + ms(1)));
     }
 
     #[test]
-    fn off_the_main_thread_nothing_is_queued() {
+    fn in_front_can_be_turned_off_in_one_place() {
+        // D48's reversal: `IN_FRONT` false and neither the trim in front
+        // nor its later check happens.
+        assert_eq!(in_front_due(false, FOREGROUND_IDLE), IN_FRONT);
+        assert_eq!(
+            long_wait_left(1, false, Duration::from_secs(1)).is_some(),
+            IN_FRONT
+        );
+    }
+
+    #[test]
+    fn off_the_main_thread_nothing_is_set() {
         // The test harness runs tests on worker threads.
         std::thread::spawn(|| {
             frame_drawn(Duration::from_millis(1), true, || (0, Box::new(|| ())));
-            assert!(QUEUED.get().is_none());
-            assert!(!INPUT.get());
+            assert!(ARMED.get().is_none());
+            assert_eq!(TIMER.get(), 0);
+            assert!(START.get());
             assert!(LAST.get().is_none());
             assert!(APP.with_borrow(Option::is_none));
         })

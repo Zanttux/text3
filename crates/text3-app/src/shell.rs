@@ -10056,8 +10056,8 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326); in front 5 s after start-up until
-        // somebody types or clicks, and after 30 s idle (#526).
+        // window is hidden (#326); in front 4 s after start-up and after
+        // 30 s idle (#526).
         // Only this window's: its content view (an address, only
         // compared) picks it out.
         #[cfg(target_os = "macos")]
