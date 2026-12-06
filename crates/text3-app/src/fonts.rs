@@ -373,11 +373,11 @@ pub fn cjk_file(locale: &str) -> Option<(PathBuf, u32)> {
 /// `first_file` and whose [`darkness`] is `first_darkness`; `None` when it
 /// is in that same file (#707 review: each face of Linux's Noto Sans CJK
 /// collection covers every script, so another face of it adds only
-/// memory) or not there. Where the font has lighter weights in files of
+/// memory) or not there. Where the font has other weights in files of
 /// its own (Windows), the one, of those and the regular, whose ideographs
 /// are as heavy as the first face's (#718: Malgun Gothic and Microsoft
-/// YaHei beside Yu Gothic looked bold); never a heavier one (#719 review),
-/// and the regular when none can be measured. With the face, its measure
+/// YaHei beside Yu Gothic looked bold; #724: Yu Gothic beside them looked
+/// light), and the regular when none can be measured. With the face, its measure
 /// for sizing it to the first one (#708): a lighter file without 日
 /// (Malgun Gothic Semilight) has its regular face's ideograph, the same
 /// design, with its own line metrics.
@@ -399,12 +399,12 @@ pub fn other_cjk_face(
     // the regular face (#719 review: candidates compared on one glyph).
     let ratio = stroke_of(&regular, HANGUL).map(|h| own / h);
     let measured = |f: &Face| darkness(f).or_else(|| Some(stroke_of(f, HANGUL)? * ratio?));
-    let lighter = weight_variants(locale)
+    let others = weight_variants(locale)
         .into_iter()
         .filter(|(p, _)| *p != path && p.is_file())
         .filter_map(|(p, i)| text3_platform::map_file(&p).ok().map(|m| (m, i)))
         .map(|f| (measured(&f), f));
-    let chosen = closest_weight(target, (own, regular), lighter);
+    let chosen = closest_weight(target, (own, regular), others);
     let measure = cjk_metrics(&chosen).or_else(|| {
         let CjkMetrics(_, _, low, top) = regular_measure?;
         let CjkMetrics(ascent, height, ..) = em_metrics(&chosen, HANGUL)?;
@@ -413,34 +413,34 @@ pub fn other_cjk_face(
     Some((chosen, measure))
 }
 
-/// Of the regular face (`own` heavy) and `lighter` ones (how heavy, where
-/// measured), the one closest to `target`: never heavier than the
-/// regular, and the regular when no other is measured.
+/// Of the regular face (`own` heavy) and `others` (how heavy, where
+/// measured), the one closest to `target`; the regular when no other is
+/// measured.
 fn closest_weight<T>(
     target: f32,
     (own, regular): (f32, T),
-    lighter: impl IntoIterator<Item = (Option<f32>, T)>,
+    others: impl IntoIterator<Item = (Option<f32>, T)>,
 ) -> T {
-    lighter
+    others
         .into_iter()
-        .filter_map(|(d, f)| d.filter(|d| *d <= own).map(|d| (d, f)))
+        .filter_map(|(d, f)| d.map(|d| (d, f)))
         .chain(std::iter::once((own, regular)))
         .min_by(|a, b| (a.0 - target).abs().total_cmp(&(b.0 - target).abs()))
         .map(|(_, f)| f)
         .expect("the regular face is always there")
 }
 
-/// `locale`'s CJK font in its lighter weights, where the system has them
-/// as files of their own: Windows' Yu Gothic Light, Malgun Gothic
-/// Semilight, Microsoft YaHei and JhengHei Light (#719 review: never a
-/// heavier one than the regular).
+/// `locale`'s CJK font in its other text weights, where the system has
+/// them as files of their own: Windows' Yu Gothic Light and Medium, Malgun
+/// Gothic Semilight, Microsoft YaHei and JhengHei Light (bold faces are
+/// for bold, never matched; PM decision on #718: heavier weights too).
 fn weight_variants(locale: &str) -> Vec<(PathBuf, u32)> {
     if !cfg!(windows) {
         return Vec::new();
     }
     let lang = locale.to_ascii_lowercase();
     let names: &[&str] = if lang.starts_with("ja") {
-        &["YuGothL.ttc"]
+        &["YuGothL.ttc", "YuGothM.ttc"]
     } else if lang.starts_with("ko") {
         &["malgunsl.ttf"]
     } else if lang == "zh-tw" || lang == "zh-hk" || lang.starts_with("zh-hant") {
@@ -545,18 +545,17 @@ fn stroke_of(face: &Face, ch: char) -> Option<f32> {
 mod tests {
     use super::*;
 
-    /// The weight chosen is the closest to the first face's, never one
-    /// heavier than the regular, and the regular when nothing else is
-    /// measured (#719 review); a face with neither 日 nor 한 measures
-    /// nothing.
+    /// The weight chosen is the closest to the first face's, lighter or
+    /// heavier (#724), and the regular when nothing else is measured (#719
+    /// review); a face with neither 日 nor 한 measures nothing.
     #[test]
     fn weights_closest_and_never_heavier() {
         assert_eq!(closest_weight(0.05, (0.08, "R"), [(Some(0.053), "L")]), "L");
         assert_eq!(closest_weight(0.09, (0.08, "R"), [(Some(0.053), "L")]), "R");
         assert_eq!(
             closest_weight(0.12, (0.08, "R"), [(Some(0.11), "M")]),
-            "R",
-            "not heavier"
+            "M",
+            "heavier too"
         );
         assert_eq!(
             closest_weight(0.05, (0.08, "R"), [(None, "L")]),
@@ -612,6 +611,19 @@ mod tests {
                 let len = |f: &Face| (*f.0).as_ref().len();
                 assert_eq!(len(&f), len(&(light, 0)), "{l}: the lighter file");
             }
+        }
+        // After Malgun Gothic Regular (a Korean interface), Yu Gothic
+        // Medium: heavier than Yu Gothic's regular (#724).
+        if let (Some(ko), true) = (cjk_face("ko"), path("YuGothM.ttc").is_file()) {
+            let (ko_file, _) = cjk_file("ko").expect("its file");
+            let (ja, _) = other_cjk_face("ja", Some(&ko_file), darkness(&ko)).expect("Yu Gothic");
+            let medium = text3_platform::map_file(&path("YuGothM.ttc")).expect("mapped");
+            let len = |f: &Face| (*f.0).as_ref().len();
+            assert_eq!(
+                len(&ja),
+                len(&(medium, 0)),
+                "Yu Gothic Medium after Malgun Gothic"
+            );
         }
     }
 
