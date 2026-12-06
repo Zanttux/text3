@@ -143,6 +143,10 @@ impl RowLayout {
 /// update the rows in place at any size.
 const WRAP_SYNC_CHARS: usize = 2_000_000;
 
+/// Chars of rows an edit left to wrap later (#633) wrapped each frame:
+/// about half a millisecond of ASCII on an M-class Mac.
+const FINISH_CHARS: usize = 1 << 19;
+
 /// Display rows for wrapping and what they were made from: kept up to date
 /// with edits in place, built afresh when the width or folds change.
 #[derive(Debug)]
@@ -441,6 +445,9 @@ pub struct EditorView {
     wrap_job: Option<WrapJob>,
     /// To repaint when a background wrap is ready.
     wrap_ctx: Option<egui::Context>,
+    /// The frame (egui's count) an edit was last applied to the rows in:
+    /// rows left to wrap later are not wrapped in it or the next (#633).
+    edit_frame: Option<u64>,
     /// Rows wrapped at once around [`EditorView::anchor_line`] while the
     /// wrap thread works.
     window: Option<Arc<Window>>,
@@ -640,6 +647,16 @@ impl EditorView {
         let doc = editor.document();
         let rev = doc.revision();
         // Edits since: wrap again only the lines they touched.
+        let frame = self
+            .wrap_ctx
+            .as_ref()
+            .map(egui::Context::cumulative_frame_nr);
+        if self.wrap_cache.as_ref().is_some_and(|c| c.rev != rev) {
+            self.edit_frame = frame;
+        }
+        // (The text a frame's input edits is applied in its second call
+        // here; the frame after an edit counts as typing too.)
+        let edited = frame.zip(self.edit_frame).is_some_and(|(f, e)| f <= e + 1);
         if let Some(c) = &mut self.wrap_cache
             && c.rev != rev
         {
@@ -667,6 +684,17 @@ impl EditorView {
             .is_some_and(|c| c.rev == rev && c.cols == cols && c.folds == folds);
         if current {
             self.wrap_job = None;
+            // Rows an edit left to wrap later: a part each frame without
+            // an edit (#633), so typing frames stay short.
+            if let Some(c) = &mut self.wrap_cache
+                && c.map.is_pending()
+            {
+                let done = !edited
+                    && Arc::make_mut(&mut c.map).finish(&c.rope, &c.folds, c.cols, FINISH_CHARS);
+                if !done && let Some(ctx) = &self.wrap_ctx {
+                    ctx.request_repaint();
+                }
+            }
         } else if doc.len_chars() <= WRAP_SYNC_CHARS {
             self.wrap_job = None;
             self.wrap_cache = Some(WrapState {
@@ -839,6 +867,12 @@ impl EditorView {
     fn keep_goal_x(&mut self, editor: &Editor, xs: Vec<f32>) {
         let sels = editor.selections();
         self.goal_x = (sels.len() == xs.len()).then(|| (sels.iter().map(|s| s.head).collect(), xs));
+    }
+
+    /// Rows an edit left to wrap later are still waiting (#633; benches).
+    #[cfg(test)]
+    pub(crate) fn rows_waiting(&self) -> bool {
+        self.wrap_cache.as_ref().is_some_and(|c| c.map.is_pending())
     }
 
     /// Edit › Complete Word: open the suggestion list for the word before
@@ -3595,6 +3629,52 @@ mod tests {
         p.frame(vec![Event::Text("end".into())]);
         let c = p.view.wrap_cache.as_ref().unwrap();
         assert_eq!(c.rev, p.editor.document().revision());
+    }
+
+    /// Typing near the start of a wrapped line of a megabyte of minified
+    /// JSON (every edit moves every later row): each frame wraps only
+    /// around the edit and a part of the rest, the caret stays put, and
+    /// once idle the rows are a full wrap's (#633).
+    #[test]
+    fn typing_in_a_huge_minified_line_finishes_its_rows() {
+        let mut json = String::from("[");
+        let mut n = 0;
+        while json.len() < 1 << 20 {
+            json.push_str(&format!("{{\"id\":{n},\"name\":\"item{n}\"}},"));
+            n += 1;
+        }
+        json.push_str("{}]\n");
+        let mut p = Probe::new(&json, true, SCREEN);
+        p.frame(Vec::new());
+        p.place(0, 30);
+        p.frame(Vec::new());
+        let y = p.caret_y();
+        for k in 0..10 {
+            p.frame(vec![Event::Text(char::from(b'a' + k).to_string())]);
+            let c = p.view.wrap_cache.as_ref().unwrap();
+            assert_eq!(
+                c.rev,
+                p.editor.document().revision(),
+                "rows not updated in place"
+            );
+            assert!(
+                c.map.is_pending(),
+                "the rest of the line was wrapped at once"
+            );
+        }
+        assert!(
+            (p.caret_y() - y).abs() < 0.5,
+            "the caret moved down a row or more"
+        );
+        let mut frames = 0;
+        while p.view.wrap_cache.as_ref().unwrap().map.is_pending() {
+            p.frame(Vec::new());
+            frames += 1;
+            assert!(frames < 100);
+        }
+        let c = p.view.wrap_cache.as_ref().unwrap();
+        let fresh = text3_core::wrap::RowMap::build(p.editor.document().rope(), &c.folds, c.cols);
+        assert_eq!(*c.map, fresh);
     }
 
     #[test]

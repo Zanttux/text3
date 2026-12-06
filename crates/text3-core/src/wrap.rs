@@ -555,7 +555,25 @@ pub struct RowMap {
     /// The first line the map covers: 0, or the start of a window
     /// ([`RowMap::build_lines`]).
     line0: usize,
+    /// Rows not wrapped yet (#633): see [`Pending`].
+    pending: Option<Pending>,
 }
+
+/// After an edit that moved every later row of a long line (text without
+/// whitespace, a repeated sentence), only the rows up to a little past
+/// the edit are wrapped at once; from char `at` of `line` (a row start
+/// where the wrap is fresh) to the line's end the rows are the old ones
+/// moved by the edit: they cover the text but are not yet where the
+/// wrap breaks it. [`RowMap::finish`] wraps them a part at a time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Pending {
+    line: usize,
+    at: usize,
+}
+
+/// Chars wrapped past an edit at once before the rest of the line is
+/// left to [`RowMap::finish`]: rows well past any view.
+const EDIT_AHEAD: usize = 1 << 16;
 
 /// Rows and `first` entries being made for a run of lines.
 struct Builder {
@@ -711,6 +729,30 @@ const fn plain8(w: u64) -> bool {
     (w.wrapping_sub(0x0E0E_0E0E_0E0E_0E0E) | w) & 0x8080_8080_8080_8080 == 0
 }
 
+/// Where a line's old rows (`rows`) take over from old char `from` on,
+/// moved by `delta` (the new text has `len` chars): the first old row
+/// starting there or later (it and the rest stay, moved), and before it a
+/// row for the rest of the one `from` falls in (#633).
+fn waiting_from(
+    rows: &[Packed],
+    line: usize,
+    from: usize,
+    delta: isize,
+    len: usize,
+) -> (usize, Vec<Packed>) {
+    let at = (from as isize + delta) as usize;
+    let j = rows.partition_point(|r| (r.start as usize) < from);
+    let next = rows
+        .get(j)
+        .map_or(len, |r| (r.start as isize + delta) as usize);
+    let filler = (next > at || j == rows.len()).then(|| Packed {
+        line: line as u32 | if j == rows.len() { LAST } else { 0 },
+        start: at as u32,
+        end: next.max(at) as u32,
+    });
+    (j, filler.into_iter().collect())
+}
+
 impl RowMap {
     /// Wrap `rope` at `cols` columns; lines hidden by `folds` get no rows.
     /// Documents over [`MAX_CHARS`] are not supported.
@@ -814,6 +856,7 @@ impl RowMap {
             rows: b.rows,
             first: b.first,
             line0: 0,
+            pending: None,
         }
     }
 
@@ -835,6 +878,7 @@ impl RowMap {
             rows: b.rows,
             first: b.first,
             line0: lines.start,
+            pending: None,
         }
     }
 
@@ -950,9 +994,14 @@ impl RowMap {
         if a == old_end
             && a == new_end
             && !new_folds.is_hidden(a)
+            && self.pending.is_none()
             && self.update_in_line(old, new, new_folds, cols, a, (lo, old_hi, new_hi))
         {
             return true;
+        }
+        // Lines added or removed while rows wait to be wrapped: build anew.
+        if self.pending.is_some() {
+            return false;
         }
 
         let row_a = self.rows.partition_point(|r| r.line() < a);
@@ -1025,6 +1074,19 @@ impl RowMap {
         {
             return false;
         }
+        // Rows waiting to be wrapped: in another line, or where this edit
+        // is, wrap them first (rare: typing goes on before them).
+        match self.pending {
+            Some(p) if p.line != line || lo >= p.at => {
+                self.finish(old, folds, cols, usize::MAX);
+            }
+            _ => {}
+        }
+        // Old rows from here on are not where the wrap breaks the text.
+        let exact = self
+            .pending
+            .filter(|p| p.line == line)
+            .map_or(usize::MAX, |p| p.at);
         let delta = new_hi as isize - old_hi as isize;
         let r0 = self.first[line] as usize;
         let r1 = self.rows.partition_point(|r| r.line() <= line);
@@ -1041,40 +1103,78 @@ impl RowMap {
         }
         let from = rows[s].start as usize;
         let mut made: Vec<Packed> = Vec::new();
-        let mut resync: Option<usize> = None;
+        // Where the old rows take over: at old row `j` (moved by the
+        // edit), or from char `b` on as rows still to wrap.
+        enum Stop {
+            Resync(usize),
+            Later(usize),
+        }
+        let mut stop = None;
         let last = wrap_from(new_text.slice(from..).chunks(), from, cols, |r| {
+            let b = r.end;
+            // A break past the edit, where an old row that is in place
+            // started and both wraps are fresh: the rest is the old
+            // rows, moved.
+            if b > new_hi {
+                let old_b = (b as isize - delta) as usize;
+                if old_b < exact
+                    && let Ok(j) = rows.binary_search_by_key(&(old_b as u32), |r| r.start)
+                    && j > s
+                    && fresh_at(new_text, b, cols)
+                {
+                    made.push(Packed {
+                        line: line as u32,
+                        start: r.start as u32,
+                        end: r.end as u32,
+                    });
+                    stop = Some(Stop::Resync(j));
+                    return false;
+                }
+                // Far enough past the edit: the rest waits (#633).
+                if b > new_hi + EDIT_AHEAD && fresh_at(new_text, b, cols) {
+                    made.push(Packed {
+                        line: line as u32,
+                        start: r.start as u32,
+                        end: r.end as u32,
+                    });
+                    stop = Some(Stop::Later(b));
+                    return false;
+                }
+            }
             made.push(Packed {
                 line: line as u32,
                 start: r.start as u32,
                 end: r.end as u32,
             });
-            // A break past the edit, where an old row started and both
-            // wraps are fresh: the rest is the old rows, moved.
-            let b = r.end;
-            if b > new_hi {
-                let old_b = (b as isize - delta) as usize;
-                if let Ok(j) = rows.binary_search_by_key(&(old_b as u32), |r| r.start)
-                    && j > s
-                    && fresh_at(new_text, b, cols)
-                {
-                    resync = Some(j);
-                    return false;
-                }
-            }
             true
         });
-        let end = match (last, resync) {
+        let (end, tail, pending) = match (last, stop) {
             (Some(r), _) => {
                 made.push(Packed {
                     line: line as u32 | LAST,
                     start: r.start as u32,
                     end: r.end as u32,
                 });
-                r1
+                (r1, Vec::new(), None)
             }
-            (None, Some(j)) => r0 + j,
+            (None, Some(Stop::Resync(j))) => {
+                // Rows still to wrap move with the edit.
+                (
+                    r0 + j,
+                    Vec::new(),
+                    self.pending.map(|p| (p.at as isize + delta) as usize),
+                )
+            }
+            (None, Some(Stop::Later(b))) => {
+                // The old rows from there on stay, moved by the edit, with
+                // a row for the rest of the one the place falls in.
+                let old_b = (b as isize - delta) as usize;
+                let (j, filler) = waiting_from(rows, line, old_b, delta, new_text.len_chars());
+                (r0 + j, filler, Some(b))
+            }
             (None, None) => return false,
         };
+        made.extend(tail);
         let replaced = end - (r0 + s);
         let row_shift = made.len() as isize - replaced as isize;
         self.rows.splice(r0 + s..end, made);
@@ -1086,19 +1186,88 @@ impl RowMap {
                 r.end = (r.end as isize + delta) as u32;
             }
         }
-        if row_shift != 0 {
-            for f in &mut self.first[line + 1..] {
-                *f = (*f as isize + row_shift) as u32;
-            }
-            // Hidden lines right after it point at its first row.
-            for l in line + 1..self.first.len() {
-                if !folds.is_hidden(l) {
-                    break;
-                }
-                self.first[l] = r0 as u32;
-            }
-        }
+        self.pending = pending.map(|at| Pending { line, at });
+        self.shift_after(line, r0, row_shift, folds);
         true
+    }
+
+    /// Rows of the lines after `line` (whose first row is `r0`) moved by
+    /// `row_shift`; hidden lines right after it point at its first row.
+    fn shift_after(&mut self, line: usize, r0: usize, row_shift: isize, folds: &FoldMap) {
+        if row_shift == 0 {
+            return;
+        }
+        for f in &mut self.first[line + 1..] {
+            *f = (*f as isize + row_shift) as u32;
+        }
+        for l in line + 1..self.first.len() {
+            if !folds.is_hidden(l) {
+                break;
+            }
+            self.first[l] = r0 as u32;
+        }
+    }
+
+    /// Rows are waiting to be wrapped ([`RowMap::finish`]).
+    pub fn is_pending(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Wrap rows left waiting by an edit (#633), about `budget` chars of
+    /// them (`usize::MAX`: all), stopping at a fresh row start. `rope`
+    /// and `folds` are the text and folds the map is of. True when none
+    /// are left.
+    pub fn finish(&mut self, rope: &Rope, folds: &FoldMap, cols: usize, budget: usize) -> bool {
+        let Some(p) = self.pending else {
+            return true;
+        };
+        let slice = rope.line(p.line);
+        let text = slice.slice(..content_len(slice));
+        let r0 = self.first[p.line] as usize;
+        let r1 = self.rows.partition_point(|r| r.line() <= p.line);
+        let rows = &self.rows[r0..r1];
+        let k = rows.partition_point(|r| (r.start as usize) < p.at);
+        let line = p.line;
+        let limit = p.at.saturating_add(budget);
+        let mut made: Vec<Packed> = Vec::new();
+        let mut later = None;
+        let last = wrap_from(text.slice(p.at..).chunks(), p.at, cols, |r| {
+            made.push(Packed {
+                line: line as u32,
+                start: r.start as u32,
+                end: r.end as u32,
+            });
+            if r.end > limit && fresh_at(text, r.end, cols) {
+                later = Some(r.end);
+                return false;
+            }
+            true
+        });
+        match (last, later) {
+            (Some(r), _) => {
+                made.push(Packed {
+                    line: line as u32 | LAST,
+                    start: r.start as u32,
+                    end: r.end as u32,
+                });
+                self.pending = None;
+            }
+            (None, Some(b)) => {
+                let (j, filler) = waiting_from(rows, line, b, 0, text.len_chars());
+                made.extend(filler);
+                let row_shift = made.len() as isize - (j - k) as isize;
+                self.rows.splice(r0 + k..r0 + j, made);
+                self.pending = Some(Pending { line, at: b });
+                self.shift_after(line, r0, row_shift, folds);
+                return false;
+            }
+            (None, None) => unreachable!("the wrap stops only for a later start"),
+        }
+        let replaced = r1 - (r0 + k);
+        let row_shift = made.len() as isize - replaced as isize;
+        self.rows.splice(r0 + k..r1, made);
+        self.shift_after(line, r0, row_shift, folds);
+        self.pending.is_none()
     }
 
     pub fn len(&self) -> usize {
@@ -1838,6 +2007,125 @@ mod tests {
         }
     }
 
+    /// Finish all waiting rows of `m`, a part at a time.
+    fn finish_all(m: &mut RowMap, rope: &Rope, folds: &FoldMap, cols: usize) -> usize {
+        let mut steps = 0;
+        while !m.finish(rope, folds, cols, 50_000) {
+            steps += 1;
+            assert!(steps < 10_000);
+        }
+        steps
+    }
+
+    /// An edit that moves every later row of a long line (minified JSON,
+    /// a repeated sentence) wraps only a little past it at once; the rest
+    /// waits and is wrapped a part at a time, ending in a full wrap's
+    /// rows (#633). Typing on meanwhile keeps the waiting rows waiting.
+    #[test]
+    fn rows_after_an_edit_wait_and_finish() {
+        let none = FoldMap::default();
+        let mut json = String::from("[");
+        let mut n = 0;
+        while json.len() < 1 << 20 {
+            json.push_str(&format!(
+                "{{\"id\":{n},\"name\":\"item{n}\",\"tags\":[\"a\",\"b\"]}},"
+            ));
+            n += 1;
+        }
+        json.push_str("{}]");
+        let sentence = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(18_000);
+        for (name, line) in [("json", json), ("sentence", sentence)] {
+            let text = format!("first\n{line}\nlast\n");
+            let mut rope = Rope::from_str(&text);
+            let start = rope.line_to_char(1);
+            let mut map = RowMap::build(&rope, &none, 100);
+            // Typing a few chars near the line's start, one at a time.
+            for k in 0..5 {
+                let at = start + 10 + k;
+                let mut new = rope.clone();
+                new.insert(at, "x");
+                WRAPPED.with(|w| w.set(0));
+                assert!(
+                    map.update(&rope, &none, &new, &none, 100, &[(at..at, 1)]),
+                    "{name}"
+                );
+                let read = WRAPPED.with(|w| w.get());
+                assert!(read < 2 * EDIT_AHEAD, "{name}: {read} chars wrapped");
+                rope = new;
+            }
+            assert!(map.is_pending(), "{name}: nothing waits");
+            // Rows near the edit are already the full wrap's.
+            let fresh = RowMap::build(&rope, &none, 100);
+            let first = map.first[1] as usize;
+            for r in first..first + 50 {
+                assert_eq!(map.row(r), fresh.row(r), "{name}: row {r}");
+            }
+            let steps = finish_all(&mut map, &rope, &none, 100);
+            assert!(steps > 3, "{name}: finished in {steps}");
+            assert_eq!(map, fresh, "{name}");
+        }
+    }
+
+    /// Edits, waiting rows and parts of the finishing in random order,
+    /// with folds after the long line and edits on other lines: once
+    /// finished, the rows are a full wrap's.
+    #[test]
+    fn waiting_rows_survive_random_edits() {
+        let mut rnd = rng(0x0633_0633);
+        let none = FoldMap::default();
+        for round in 0..6 {
+            let unit = [
+                "0123456789abcdef",
+                "ab cd ef gh ",
+                "{\"k\":1,\"v\":[2,3]},",
+                "日本語",
+            ][round % 4];
+            let mut text = String::from("head\n");
+            text.push_str(&unit.repeat(300_000 / unit.len()));
+            text.push_str("\ntail\n  a\n  b\n");
+            let mut rope = Rope::from_str(&text);
+            let folds = if round % 2 == 1 {
+                folds_at(&rope, &[rope.line_to_char(1)])
+            } else {
+                none.clone()
+            };
+            let cols = [7, 40, 100][round % 3];
+            let mut map = RowMap::build(&rope, &folds, cols);
+            for _ in 0..60 {
+                match rnd(4) {
+                    0 => {
+                        map.finish(&rope, &folds, cols, 1 + rnd(40_000));
+                    }
+                    _ => {
+                        let line = if rnd(10) == 0 {
+                            rnd(rope.len_lines())
+                        } else {
+                            1
+                        };
+                        let ls = rope.line_to_char(line);
+                        let len = rope.line(line).len_chars().saturating_sub(1);
+                        let s = ls + rnd(len + 1);
+                        let e = (s + rnd(4)).min(ls + len);
+                        let ins = ["x", "", "yy", " ", "\u{2764}\u{fe0f}", "\n"][rnd(6)];
+                        let mut new = rope.clone();
+                        new.remove(s..e);
+                        new.insert(s, ins);
+                        if new.len_lines() != rope.len_lines() {
+                            continue;
+                        }
+                        let n = ins.chars().count();
+                        if !map.update(&rope, &folds, &new, &folds, cols, &[(s..e, n)]) {
+                            map = RowMap::build(&new, &folds, cols);
+                        }
+                        rope = new;
+                    }
+                }
+            }
+            finish_all(&mut map, &rope, &folds, cols);
+            assert_eq!(map, RowMap::build(&rope, &folds, cols), "round {round}");
+        }
+    }
+
     /// Text where an edit moves every row after it (one repeated sentence,
     /// or no whitespace at all) is wrapped again to the line's end, and
     /// still ends in a full wrap's rows.
@@ -1974,6 +2262,7 @@ mod tests {
             rows: b.rows,
             first: b.first,
             line0: 0,
+            pending: None,
         }
     }
 

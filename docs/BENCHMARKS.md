@@ -647,6 +647,28 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Rows after an edit wrapped later (2026-12-06, #633)
+An edit in a long wrapped line that moves every later row (minified
+JSON, a repeated sentence) wrapped the rest of the line in the keystroke's
+frame. Now it wraps 64 Ki chars past the edit and leaves the rest as the
+old rows, moved, to be wrapped 512 Ki chars at a time in frames without
+an edit. Against #639's branch (3160e0e), release, Apple M5, 2
+alternating runs, `ui` ms:
+
+| Bench | base | branch |
+|---|---|---|
+| `shifting_line_frame_times`, 10 MB minified JSON line, typing p50 / p95 / max | 11.33–11.34 / 11.5–11.6 / 13.4–13.6 | 1.26 / 1.5–1.8 / 1.8–1.9 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 8 (1.24) |
+| 10 MB repeated sentence line, typing p50 / p95 / max | 1.09 / 11.2 / 11.9–12.3 | 1.09–1.10 / 1.3 / 1.4 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 8 (1.29–1.30) |
+| `long_markdown_line_frame_times` max at the start / after Page Downs | 11.4–11.5 / 11.6 | 1.38–1.40 / 1.32 |
+| Same, after End p50 / p95 | 1.02–1.03 / 1.20–1.25 | 1.12–1.14 / 1.70–1.78 |
+| `pagedown_frame_times` Page Down / typing p50 | 0.358–0.361 / 0.615–0.616 | 0.358–0.359 / 0.60–0.66 |
+| `open_wrapped_ready_times` 100 MB ready (runs 1–4) | 143.8–167.0 | 155.9–164.7 |
+
+After End, typing sometimes wraps its 64 Ki chars ahead where the old
+rows past the last waiting point could not be used (+0.5 ms at p95).
+
 ## Wrap by grapheme cluster (2026-12-06, #624)
 The editor's wrap now measures grapheme clusters (an emoji sequence is
 two columns as a whole). Against the #553 branch (wrap-typing-553,
