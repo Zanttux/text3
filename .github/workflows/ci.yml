@@ -30,6 +30,13 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The store builds (#689): the Mac App Store app and the Microsoft
+      # Store MSIX are built with `--features store`, which hides and
+      # gates code (#687). Only text3-app has the feature, so this rebuilds
+      # text3-app alone; Linux has no store build.
+      - name: text3-app tests, store build
+        if: runner.os != 'Linux'
+        run: cargo test -p text3-app --locked --features store
       # The X11 test of hide_window (#616) needs an X server; without one
       # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
       - name: X11 window test (Xvfb)
@@ -84,23 +91,24 @@ jobs:
       # xdg-foreign (nothing is exported, no protocol error); headless
       # mutter has it and must export (TEXT3_REQUIRE_XDG_FOREIGN=1). A
       # compositor that does not start fails the step
-      # (TEXT3_REQUIRE_WAYLAND=1) instead of skipping.
-      - name: Wayland window export (headless weston and mutter)
+      # (TEXT3_REQUIRE_WAYLAND=1) instead of skipping. The same run checks
+      # that hide_window unmaps a toplevel on both compositors (#656).
+      - name: Wayland window export and hide (headless weston and mutter)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get install -y --no-install-recommends weston mutter dbus-daemon
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
           mkdir -m 700 -p "$XDG_RUNTIME_DIR"
           wait_for() { for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$1" ] && return 0; sleep 0.1; done; echo "::error::$1 did not start"; return 1; }
-          test_export() { cargo test -p text3-platform --locked the_window_is_exported_once -- --nocapture; }
+          test_wayland() { cargo test -p text3-platform --locked -- the_window_is_exported_once wayland_window_is_unmapped --nocapture; }
           cargo test -p text3-platform --locked --no-run
           weston --backend=headless --socket=text3-weston &
           weston=$!
           wait_for text3-weston
-          WAYLAND_DISPLAY=text3-weston TEXT3_REQUIRE_WAYLAND=1 test_export
+          WAYLAND_DISPLAY=text3-weston TEXT3_REQUIRE_WAYLAND=1 test_wayland
           kill "$weston"
-          export -f wait_for test_export
-          dbus-run-session -- bash -c 'mutter --headless --wayland --no-x11 --virtual-monitor 1280x800 --wayland-display text3-mutter & m=$!; wait_for text3-mutter && WAYLAND_DISPLAY=text3-mutter TEXT3_REQUIRE_WAYLAND=1 TEXT3_REQUIRE_XDG_FOREIGN=1 test_export; r=$?; kill $m; exit $r'
+          export -f wait_for test_wayland
+          dbus-run-session -- bash -c 'mutter --headless --wayland --no-x11 --virtual-monitor 1280x800 --wayland-display text3-mutter & m=$!; wait_for text3-mutter && WAYLAND_DISPLAY=text3-mutter TEXT3_REQUIRE_WAYLAND=1 TEXT3_REQUIRE_XDG_FOREIGN=1 test_wayland; r=$?; kill $m; exit $r'
       - name: disk-full drill (2 MiB HFS+ image)
         if: runner.os == 'macOS'
         run: |
@@ -206,6 +214,14 @@ jobs:
       # (#490).
       - name: bench script tests
         run: python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+      # The performance page, its row notes and every result built from
+      # parts are what report.py and compose.py write (#733).
+      - name: performance page and composed results are current
+        run: |
+          python3 scripts/bench/report.py --check
+          for m in bench/results/parts/*/manifest.json; do
+            python3 scripts/bench/compose.py "$m" --check
+          done
       # Script tests: change fragments (#487), packaging (#513).
       - name: script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'

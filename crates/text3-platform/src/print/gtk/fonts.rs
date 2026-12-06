@@ -286,32 +286,37 @@ fn memory_file(_data: &[u8]) -> Option<(std::fs::File, CString)> {
 /// font's data is given to fontconfig (once) and its family name is
 /// returned. `None` means the system's monospaced font. A font that
 /// cannot be registered is logged once and not tried again.
-pub(super) fn family(font: &PrintFont) -> Option<CString> {
+///
+/// The second value tells whether it is the font's data given to
+/// fontconfig (not a family fontconfig lists by name, nor the system's
+/// monospaced font): only then are the data's metrics the drawn font's
+/// (#677).
+pub(super) fn family_and_source(font: &PrintFont) -> (Option<CString>, bool) {
     let named = font
         .family
         .as_deref()
         .filter(|f| !f.is_empty())
         .and_then(|f| CString::new(f.replace('\0', "")).ok());
     let Some(fc) = fc() else {
-        return named;
+        return (named, false);
     };
     if let Some(f) = &named
         && fc.lists(f)
     {
-        return named;
+        return (named, false);
     }
-    let Some((data, index)) = &font.data else {
-        return named;
+    let Some((data, index)) = font.bytes() else {
+        return (named, false);
     };
     let Ok(mut registered) = REGISTERED.lock() else {
-        return named;
+        return (named, false);
     };
-    let k = key(data, *index);
+    let k = key(data, index);
     let i = match registered.iter().position(|r| r.key == k) {
         Some(i) => i,
         None => {
             let font = memory_file(data).and_then(|(file, path)| {
-                let family = fc.family_of(&path, *index)?;
+                let family = fc.family_of(&path, index)?;
                 Some((family, path, file))
             });
             if font.is_none() {
@@ -323,16 +328,16 @@ pub(super) fn family(font: &PrintFont) -> Option<CString> {
     };
     let r = &mut registered[i];
     let Some((family, path, _)) = &r.font else {
-        return named;
+        return (named, false);
     };
     // Added at the first print, and again if fontconfig has reloaded its
     // configuration since (which drops application fonts).
     if !fc.lists(family) && !fc.add(path) {
         eprintln!("text3: the print font could not be given to fontconfig");
         r.font = None;
-        return named;
+        return (named, false);
     }
-    Some(family.clone())
+    (Some(family.clone()), true)
 }
 
 /// Pango's switch for rounded glyph positions (Pango 1.44 and later).

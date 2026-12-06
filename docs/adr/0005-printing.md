@@ -60,7 +60,17 @@ window with egui; nothing in egui or winit prints. The spike compared:
   `source.rows(page)` as
   the system asks for each page. When the user picks another paper size
   the system asks again and the layout is redone: pages always fit the
-  chosen paper.
+  chosen paper. The row height is the same on every system (#677):
+  `text3_core::print::row_height`, the font's own `hhea` line height
+  rounded up to a whole point, so a document breaks into the same pages
+  on macOS, Linux and Windows; only a font without data (one the system
+  supplies by name) falls back to the system's line height, rounded the
+  same way (`whole_points`). The data's row is used only when the
+  drawn font is that data: on Linux a bundled family that is also
+  installed system-wide is drawn from the installed copy (fontconfig
+  lists it by name), so the row is Pango's line height rounded up to a
+  whole point instead; it can differ from the other systems' if the
+  installed copy's metrics differ.
 
 ### macOS: NSPrintOperation with a paginating NSView (proven in the spike)
 - `Text3PrintView` (an `NSView` subclass defined with `objc2`) answers
