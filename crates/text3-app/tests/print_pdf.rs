@@ -526,7 +526,10 @@ fn main() {
             let advance: usize = text3_core::print::char_advances(&a.text).iter().sum();
             assert_eq!(a.col + advance, b.col, "{:?}", a.text);
         }
-        let heart = row.iter().find(|r| r.text.contains('\u{2764}')).unwrap();
+        let heart = row
+            .iter()
+            .find(|r| r.text.contains('\u{2764}'))
+            .expect("the heart");
         assert_eq!(text3_core::print::char_advances(&heart.text), [2, 0]);
     }
     parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
