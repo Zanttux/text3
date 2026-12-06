@@ -30,6 +30,9 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The Text³ patch in the vendored eframe (#650, vendor/README.md);
+      # vendor/ is outside the workspace.
+      - run: cargo test -p eframe --locked --lib same_frame
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483). One cargo call per
       # crate on purpose; all failures are reported, then the step fails.
