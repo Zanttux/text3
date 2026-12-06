@@ -447,6 +447,10 @@ def macos_dmg(stage_app, dist, name, notices):
     return dmg
 
 
+# Mirrors LINUX_SIZES in scripts/make-icons.py.
+LINUX_ICON_SIZES = (16, 22, 24, 32, 48, 64, 128, 256, 512)
+
+
 def linux_deb(ver, arch, dist, notices):
     deb_arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(arch, arch)
     root = os.path.join(dist, "deb-root")
@@ -457,11 +461,18 @@ def linux_deb(ver, arch, dist, notices):
         return path
     shutil.copy2(os.path.join(ROOT, "target", "release", "text3"), p("usr", "bin", "text3"))
     os.chmod(p("usr", "bin", "text3"), 0o755)
-    for n in (16, 24, 32, 48, 64, 128, 256, 512):
+    # The app icon in every hicolor size scripts/make-icons.py draws, and
+    # the scalable SVG. dpkg's trigger on /usr/share/icons/hicolor
+    # (gtk-update-icon-cache) refreshes the icon cache after install.
+    for n in LINUX_ICON_SIZES:
         shutil.copy2(
             os.path.join(ROOT, "packaging", "icons", f"text3-{n}.png"),
             p("usr", "share", "icons", "hicolor", f"{n}x{n}", "apps", "io.github.zanttux.text3.png"),
         )
+    shutil.copy2(
+        os.path.join(ROOT, "packaging", "icons", "text3.svg"),
+        p("usr", "share", "icons", "hicolor", "scalable", "apps", "io.github.zanttux.text3.svg"),
+    )
     shutil.copy2(
         os.path.join(ROOT, "packaging", "linux", "io.github.zanttux.text3.desktop"),
         p("usr", "share", "applications", "io.github.zanttux.text3.desktop"),

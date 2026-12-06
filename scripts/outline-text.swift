@@ -1,5 +1,5 @@
 // Prints SVG path data for a line of text set in a font file, using Core Text
-// (macOS only). Used once by scripts/make-brand-next.py to outline the
+// (macOS only). Used by scripts/make-icons.py to outline the
 // wordmark so the lockup needs no font at run time.
 // Usage: swift scripts/outline-text.swift <font file> <size> <text>
 import CoreText

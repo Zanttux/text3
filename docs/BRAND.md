@@ -9,74 +9,95 @@ symbols. Never imply official Notepad++ affiliation. Avoid unverified
 claims of speed, accessibility or AI provenance; AI involvement is
 disclosed plainly (README, AI_POLICY, About).
 
-## Artwork
-The owner-approved reference is `assets/brand/approved-reference.png`
-(handoff 2026-11-27, kept byte-identical; SHA-256
-`905c37d205501f96fbc2759de4ebe07d3fd4f80e1e0ce2c174149efc84c500f6`). An
-ochre lynx with a cream ruff, dark ear tufts, short tail and sparse spots
-leans on a folded document; the wordmark "Text" with a green ³ and a green
-underline swoosh. Keep the pose, silhouette and colours; no stretching,
-rotation, recolouring or cropped ears.
+## The mark (D49)
+Owner decision 2026-12-06 (#721, #725): the lynx mascot is retired
+everywhere; the identity is the **T³ mark**. An oblique ink T with cut
+ends and a diagonal foot and a flat-topped white superscript three, on a
+warm ochre plate with continuous corners. It is drawn in code by
+`scripts/make-icons.py` (no traced artwork): every file below is generated
+by it and is never edited by hand (`scripts/test_make_icons.py` checks
+that the committed vector masters are what the script draws). The earlier
+mascot, its traced lockups and the handoff reference stay in git history
+only.
+
+Rules:
+- Keep the mark's proportions, slant, colours and the plate. No
+  stretching, rotation, recolouring, outlines, glows or effects; no other
+  letters or images on the plate.
+- The three is white on ochre (2.2:1): decorative, it never carries
+  meaning alone. Below 28 px the icon is the T alone; 28 to 48 px draw a
+  larger, heavier three (hinted drawings, not scaled ones).
+- Use the lockup (icon plus the "Text³" wordmark) above 180 px width,
+  the icon alone below that. Clear space around either: at least 1/8 of
+  the icon width.
+- The wordmark is outlined Montserrat ExtraBold Italic (SIL OFL 1.1) with
+  an ochre three; it is artwork, never live text, and the font is not
+  shipped. On dark surfaces use `text3-lockup-dark.svg` (light wordmark);
+  never put the lockup on ochre or green.
+- The macOS 26 icon is layered (`packaging/macos/Text3.icon`, compiled to
+  `Assets.car`): a deeper ochre plate in the dark appearance, and in the
+  tinted and clear appearances the T turns white.
 
 | File | Use |
 |---|---|
-| `assets/brand/text3-lockup.svg` | Horizontal lockup (headers, About, installer welcome, social card) |
-| `assets/brand/text3-lockup-plate.svg` | Lockup on a white plate for dark surfaces |
-| `assets/brand/text3-lockup-mono.svg` | One-colour lockup (ink on white) |
-| `assets/brand/text3-mascot.svg` | Mascot with document: application icon master |
-| `assets/brand/text3-document.svg` | Document glyph: associated files (never the app identity) |
-| `assets/brand/drafts/` | The handoff raster drafts, unchanged (provenance) |
+| `assets/brand/text3-icon.svg` | Master on Apple's 1024 grid (824 plate, drop shadow): macOS 11–15 icon |
+| `assets/brand/text3-icon-tile.svg` | Full tile (928 plate, no shadow): Windows, Linux, web, 64 px and up |
+| `assets/brand/text3-icon-32.svg`, `text3-icon-16.svg` | Hinted small sizes: larger three at 28–48 px, the T alone up to 24 px |
+| `assets/brand/text3-icon-dark.svg` | Dark-appearance plate, for previews and stores that ask for one |
+| `assets/brand/text3-document.svg`, `text3-document-small.svg` | File icon: a white page with the mark (never the app identity) |
+| `assets/brand/text3-lockup.svg`, `text3-lockup-dark.svg` | Lockup for light and dark backgrounds (README, website, social card) |
+| `assets/brand/about-lockup.png`, `social-preview.png` | About dialog artwork (embedded), GitHub social preview |
+| `assets/brand/macos-appearances/` | The six macOS 26 renditions, rendered by Icon Composer's ictool |
+| `assets/brand/tokens.json` | Colours, roles and measured contrast |
+| `packaging/icons/` | App tiles (Linux hicolor 16–512 and `text3.svg`, the window icon), `text3.ico`, `text3-document.ico`, `text3.icns`, `text3-document.icns` |
+| `packaging/macos/Text3.icon`, `Assets.car` | macOS 26 icon source and its compiled catalog (`CFBundleIconName` Text3) |
+| `packaging/windows/msix/Assets/`, `wizard-*.bmp`, `packaging/macos/dmg-background.tiff` | Store logos, installer and DMG artwork |
+| `website/favicon.*`, `apple-touch-icon.png`, `icon-*.png` | Website icons and the web manifest's icons |
 
-The SVG masters are flat-fill vector traces of the approved reference
-(scripts/brand-trace.py: vtracer, colours snapped to the artwork's own
-palette, incidental shading flattened, no embedded raster). They are draft
-masters until a designer reviews them. Every raster in
-`packaging/`, `website/` and `assets/brand/` is rendered from them by
-`scripts/make-icons.py`.
-
-Use the full lockup above 180 px width; below that the mascot icon alone.
-Clear space at least 1/8 of the icon width around the lockup. On dark
-surfaces put the artwork on a neutral white plate instead of recolouring
-it.
-
-Icons: the app icon (Windows, Linux, web) puts the mascot on a white
-rounded plate with a #D4D4D4 rim that fills the tile, so it stays bold on
-dark desktops and taskbars (#321). Sizes are hinted rather than scaled:
-16 to 28 px show the face without the small ink marks (three of them on
-the forehead), 30 to 42 px the head and 48 px the bust; 30 to 48 px draw
-the ink lines half a pixel heavier; 64 px and larger show the bust as
-drawn (the bust is the head, paw and document top, cut by the plate's
-lower edge). The Windows .ico carries every size Windows 11 asks for at
-100 to 200 % scale (175 % included) and the taskbar's at 250 and 300 %,
-and the Store package's logo every size up to 300 %, so none is scaled
-down from a larger image. The macOS icon puts the whole mascot on a white
-rounded plate on Apple's icon grid (824/1024).
+Platforms: macOS 26 reads `CFBundleIconName` (Assets.car), macOS 11–15
+`CFBundleIconFile` (text3.icns); document types use text3-document.icns.
+Windows: text3.exe carries the program icon (resource 1) and the file
+icon (resource 2, the ProgID's `DefaultIcon` "text3.exe",-2); the .ico
+holds every size Windows 11 asks for at 100 to 300 % scale, smaller ones
+as bitmaps (#313, #321, #598, scripts/check-windows-icon.py); the Store
+package has its own logos. Linux: the hicolor sizes and the scalable SVG
+in the .deb, the 256 px tile from `text3 --register`.
 
 ## Colour and type
-Artwork palette (sampled, used only inside the artwork): ink #221E13,
-cream #FBF1E1, ochre #EC9C31, tan #E6C595, line #737D51, check #72674E,
-green #6F811B. Implementation tokens (`assets/brand/tokens.json`): paper
-#FFF7E5, ink #25251F, ochre #E5A13B, green #788B53, meadow #D4E4B4.
+Tokens (`assets/brand/tokens.json`):
+
+| Token | Value | Use |
+|---|---|---|
+| `ochre` | #E5A13B | Main brand colour: the icon plate, website highlights (the main button), the wordmark's three. A surface colour for the mark and marketing, never app chrome |
+| `ochre-plate-top` / `-bottom` | #F0B24E / #D98F2A | Plate gradient (ink on them 8.2 / 5.8:1) |
+| `ochre-plate-dark-top` / `-bottom` | #D2913A / #A9671B | macOS dark appearance |
+| `ochre-text-light` | #865410 | Ochre as text or links on white (6.4:1). Plain ochre on white is 2.2:1: never text |
+| `ochre-text-dark` | #E5A13B | Ochre text on dark #1A1A1A (7.9:1) |
+| `ink` | #25251F | The T, the wordmark, body text (7:1 on ochre) |
+| `white` | #FFFFFF | The superscript three on the plate; decorative only |
+| `green` | #788B53 | Secondary accent. Never on or next to ochre (1.7:1) |
+| `green-text-light` / `-dark` | #5E7040 / #A3B77A | The app's accent as text (focus, selection, links) |
+
+Retired: paper #FFF7E5, meadow #D4E4B4 and the mascot's artwork palette.
 
 Website and UI surfaces are neutral white #FFFFFF or light gray #F4F4F4
-with #D4D4D4 borders. Paper #FFF7E5 is restricted to the mascot and
-document artwork: never a page background, section, card, navigation or
-logo backing plate. Text is ink on white; green is an accent only (links
-use a darker green that meets WCAG AA). System UI typography (Segoe UI,
-system-ui, sans-serif); no bundled font files; the wordmark is artwork,
-not live text. The editor font stays user-configurable.
+with #D4D4D4 borders. Text is ink on white; links use a darker green or
+`ochre-text-light`, both meeting WCAG AA. System UI typography (Segoe
+UI, system-ui, sans-serif); no bundled font files. The editor font stays
+user-configurable.
 
 The application's own colour themes (`crates/text3-app/src/theme.rs`,
 #191) use the same neutral surfaces: light canvas #FFFFFF, chrome
 #F4F4F4, borders #D4D4D4, control edges #8C8C8C; dark canvas #1A1A1A,
-chrome #242424, borders #3D3D3D, control edges #727272. The accent is the
-brand green made readable as text: #5E7040 on light (5.4:1 on white),
-#A3B77A on dark (7.1:1 on the chrome), tokens `green-text-light` and
-`green-text-dark`. High contrast dark keeps black, white and yellow;
+chrome #242424, borders #3D3D3D, control edges #727272. The accent stays
+the brand green made readable as text: #5E7040 on light (5.4:1 on
+white), #A3B77A on dark (7.1:1 on the chrome), tokens `green-text-light`
+and `green-text-dark`. High contrast dark keeps black, white and yellow;
 high contrast light (#246) is black on white with black edges and the
 green darkened to #3B4A1F (9.6:1), selection #D6DFBF. Every
 syntax foreground meets 4.5:1 on the editor canvas (tested). Never force
-brand colours into syntax themes.
+brand colours into syntax themes. The About dialog shows the lockup on a
+white plate in every theme.
 
 ## Principles
 - Every element has a job. No decorative gradients, glows or glossy
