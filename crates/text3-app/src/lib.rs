@@ -5,9 +5,17 @@ pub mod bookmarks;
 pub mod cli;
 pub mod completion;
 
-/// The Mac App Store build (`--features store`, #79): updates come from
-/// the store, and the sandbox does not allow changing system defaults.
+/// A store build (`--features store`): the Mac App Store app (#79) and
+/// the Microsoft Store MSIX (`scripts/make-msix.py`). Updates come from the
+/// store and the store sets the system defaults. For what only the Mac
+/// App Store's sandbox needs, use [`MAC_STORE`].
 pub const STORE: bool = cfg!(feature = "store");
+
+/// The Mac App Store build: [`STORE`] on macOS, which runs in the App
+/// Sandbox (file access through bookmarks, Export as PDF not yet checked
+/// there). The Microsoft Store MSIX is a full-trust app with no file
+/// sandbox, so these limits never apply to it (#687).
+pub const MAC_STORE: bool = STORE && cfg!(target_os = "macos");
 pub mod counts;
 pub mod defaults;
 pub mod editor;
