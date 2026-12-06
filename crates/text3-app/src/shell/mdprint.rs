@@ -196,14 +196,14 @@ impl MdPrint {
             size: f64::from(BODY),
         };
         let first = |family| fonts.families.get(&family).and_then(|names| names.first());
-        // The CJK face only for a document with CJK text (it may be a
-        // collection of tens of MB).
+        // The CJK face whenever the layout had it (the same condition as
+        // `Marks::cjk`): added for a document with CJK text, or the
+        // editor's own with a CJK interface. Its bytes are shared.
         let cjk = CJK_FACE.to_owned();
-        let cjk = cjk_language(&self.rope).map(|_| &cjk);
         vec![
             font(first(egui::FontFamily::Proportional)),
             font(first(egui::FontFamily::Monospace)),
-            font(cjk),
+            font(Some(&cjk)),
         ]
     }
 
@@ -1886,6 +1886,28 @@ mod tests {
         assert!(md.fonts()[CJK_FONT].data.is_none(), "no CJK face loaded");
         assert_eq!(run("５０％").font, 0);
         assert_eq!(run("５０％").y, run("Price").y);
+        // (c) The editor's CJK face (a CJK interface) and only full-width
+        // forms and CJK brackets: what egui measured with it is drawn with
+        // it, so the job has its bytes (#702 re-review).
+        let mut fonts = egui::FontDefinitions::default();
+        let Some(face) = text3_app::fonts::cjk_face("zh-CN") else {
+            return;
+        };
+        add_cjk(&mut fonts, face);
+        let mut md = sample_source_with(dir.path(), fonts);
+        md.taken.add_cjk = false;
+        md.rope = ropey::Rope::from_str("Price ５０％ off 〈x〉 ＡＢ\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let fonts = md.fonts();
+        for r in found.iter().filter(|r| r.font == CJK_FONT) {
+            assert!(
+                fonts[CJK_FONT].data.is_some(),
+                "{:?} needs the CJK face",
+                r.text
+            );
+        }
+        assert!(found.iter().any(|r| r.font == CJK_FONT), "{found:?}");
     }
 
     /// Only code blocks hang (#702 review): inline HTML (monospace, no

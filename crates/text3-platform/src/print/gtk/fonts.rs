@@ -303,16 +303,15 @@ pub(super) fn family(font: &PrintFont) -> Option<CString> {
     let Some((data, index)) = font.bytes() else {
         return named;
     };
-    let index = &index;
     let Ok(mut registered) = REGISTERED.lock() else {
         return named;
     };
-    let k = key(data, *index);
+    let k = key(data, index);
     let i = match registered.iter().position(|r| r.key == k) {
         Some(i) => i,
         None => {
             let font = memory_file(data).and_then(|(file, path)| {
-                let family = fc.family_of(&path, *index)?;
+                let family = fc.family_of(&path, index)?;
                 Some((family, path, file))
             });
             if font.is_none() {
