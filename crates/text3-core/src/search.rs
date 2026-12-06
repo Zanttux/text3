@@ -592,12 +592,16 @@ mod tests {
     /// Apple M5 in a debug build, 60 s leaves a margin of about 10^5,
     /// and a backtracking engine still fails (no hang). Not a scaling
     /// check: the regex crate switches engines with the text's size, so
-    /// its ratios between sizes vary 4-26x on the same machine.
+    /// its ratios between sizes vary 4-26x on the same machine. The text
+    /// ends in `!aaa`, so the search must find exactly that last run:
+    /// an engine that failed or gave up would find nothing, while the
+    /// 5,000 `a`s before the `!` stay the pathological part (from each
+    /// of their starts, `(a+)+` reaches the `!` and `$` fails).
     #[test]
     fn pathological_pattern_is_fast() {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let text = "a".repeat(5_000) + "!";
+            let text = "a".repeat(5_000) + "!aaa";
             let re = Query {
                 regex: true,
                 ..q("(a+)+$")
@@ -607,6 +611,7 @@ mod tests {
         let found = rx
             .recv_timeout(std::time::Duration::from_secs(60))
             .expect("(a+)+$ finished: no catastrophic backtracking");
-        assert!(found.is_empty());
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0], 5_001..5_004);
     }
 }
