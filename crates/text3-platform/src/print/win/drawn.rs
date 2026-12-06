@@ -1129,7 +1129,7 @@ fn stroke_gdi(dc: HDC, run: &TextRun, stroke: f32, draw: impl Fn()) {
     #[allow(unsafe_code)]
     unsafe {
         let pen = ExtCreatePen(
-            PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
+            (PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND) as u32,
             width,
             &brush,
             0,
