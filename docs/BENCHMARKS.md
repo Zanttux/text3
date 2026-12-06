@@ -2136,6 +2136,82 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
 
+## Damage-limited frames without a GPU (2026-12-07, #742, #743, #744, #741)
+Ubuntu 24.04 ARM64 UTM VM (4 vCPU) on an Apple M5, Xvfb 1280×900 +
+openbox, Mesa 25.2.8 llvmpipe (LLVM 20, no GPU), 1000 × 700 window,
+release builds of main 998952d and of the branch, side by side.
+Method as #733 (`scripts/bench/editors.py`, alternating editors per
+round, 3 runs); CPU time per key from `/proc/<pid>/stat` while 40 keys
+(30 Page Downs) are sent 150 ms apart with xdotool; frame times from an
+experiment-only traced build (`T3X_TRACE`, not shipped). Host load 2–4
+(other agents).
+
+**Where the time went (main).** egui draws four frames per key: the
+key press (with the character), the key release, and the frame egui
+asks for after each frame with input. llvmpipe rasterised each one
+whole: 4–5 ms warm, 7–10 ms for the first frame after the window has
+been idle (the four llvmpipe threads and their vCPUs wake up), and the
+typed key's first frame took 9.5 ms from the start of `ui` to the end
+of the swap. Overdraw is low (all triangles together 1.34 × the window
+area); the fragments are simply rasterised on the CPU. Turning egui's
+dithering off, `LP_PERF` flags and fewer llvmpipe threads did not help
+(1 thread: Page Down's first frame 30 ms instead of 14).
+
+**What changed.** Each frame's triangles are hashed into 32 px tiles
+(`text3_app::damage`); with the back buffer's age known, only changed
+tiles are cleared and drawn (patched eframe, `vendor/README.md`). GLX
+under Xvfb reports age 0 (unknown), EGL reports 1, so Linux asks for EGL
+first. An off-screen copy of the frame (FBO, GLX) was tried instead and
+rejected: 56 ms CPU per key against 25 with EGL, and an extra window-
+sized buffer. The editor area is no longer filled (the window is cleared
+with the canvas colour), and spelling underlines follow the key typed in
+the same frame (they were drawn a character off for one frame, which in
+the 10 MB log redrew 61 % of the window twice per key).
+
+| Per key | main | branch |
+|---|---|---|
+| Typing, 2000 lines: Text³ CPU | 84 ms | 14 ms |
+| Typing, 10 MB: Text³ CPU | 106 ms | 16 ms |
+| Page Down, 10 MB: Text³ CPU | 109 ms | 30 ms |
+| Xvfb CPU (typing / Page Down) | 3 / 3 ms | 8 / 6 ms |
+| Typing: first frame, `ui` start to swap end (median) | 9.5 ms | 2.6 ms |
+| Page Down: first frame (median) | 14 ms | 11.6 ms |
+| Idle 9 s | 0 | 0 |
+
+Xvfb works more because EGL's software path sends the whole frame with
+`XPutImage` without shared memory; the sum still falls from 87 to 22 ms
+per typed key. `TEXT3_RENDERER=wgpu` (lavapipe) on main: 98 ms per
+typed key, 116 per Page Down, heavier than OpenGL either way.
+
+Key to screen (`editors.py`, median / p95, 120 keys or 90 Page Downs):
+
+| Workload | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 19.3 / 27.5 | **11.7 / 18.0** | 8.2 / 13.2 | 9.4 / 14.6 |
+| Typing, 10 MB | 22.4 / 29.2 | **13.6 / 19.6** | 7.8 / 13.1 | 8.0 / 12.5 |
+| Page Down, 10 MB | 23.9 / 34.8 | 22.8 / 27.9 | 10.8 / 17.9 | 11.7 / 16.5 |
+| Start, window (ms) / RSS | 127 / 145 MiB | 127 / 146 MiB | 152 / 119 MiB | 282 / 116 MiB |
+
+A typed key now spends about 2.4 ms from the XTEST event to the start of
+the frame, 3.4 ms in the frame and 4.4 ms from the end of the swap to the
+benchmark's screen read (median of 35 keys, timestamps on one clock); the
+GTK and Qt editors take 8–9 ms for all of it. Still behind (third in
+typing among these four, Page Down unchanged): a Page Down redraws most
+of the window, which llvmpipe rasterises in 6–7 ms after idle, and the
+whole frame goes to the X server on every swap. Presenting only the
+changed rectangles (`EGL_KHR_swap_buffers_with_damage`) would cut the
+latter but needs a full present after an uncovered window (X11 without a
+compositor), which eframe cannot tell from other redraws yet. On a
+desktop with a GPU none of these costs exist (not measured here: no
+Linux desktop with a GPU was available).
+
+**Correctness.** Screenshots of main and the branch after the same
+scripted steps (typing, Return/Backspace, selection, Page Down, find bar,
+File menu, scrolling, a window covering and uncovering the editor, a
+10 MB file paged and typed in) are identical pixel for pixel, except one
+step where xdotool typed different text (characters outside the keymap).
+EGL without a vendor library falls back to GLX and draws.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

@@ -209,6 +209,10 @@ pub use native::file_storage::storage_dir;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod icon_data;
 
+// Text³ patch (#742).
+#[cfg(all(feature = "glow", not(target_arch = "wasm32")))]
+pub mod glow_damage;
+
 // ----------------------------------------------------------------------------
 
 /// Attach an [`egui_inspection::InspectionPlugin`] to `ctx` when enabled via the environment.

@@ -331,6 +331,10 @@ fn main() -> eframe::Result {
     // ignores. Done once the app is being built.
     let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
     text3_app::startprobe::mark("options");
+    #[cfg(not(target_os = "macos"))]
+    if matches!(chosen_renderer, eframe::Renderer::Glow) {
+        damage_limited_frames();
+    }
     let result = eframe::run_native(
         "Text³",
         options,
@@ -471,6 +475,26 @@ fn place_window(
         text3_platform::place_window(hwnd, px(to), shifted.maximized);
     }
     shifted
+}
+
+/// OpenGL draws only what changed since the frame in the back buffer
+/// (#742): without a GPU, Mesa's software rasteriser drew the whole window
+/// for every frame, four a key. Needs the back buffer's age (EGL, or GLX
+/// with the extension); otherwise each frame is drawn whole as before.
+#[cfg(not(target_os = "macos"))]
+fn damage_limited_frames() {
+    let mut damage = text3_app::damage::Damage::default();
+    eframe::glow_damage::set_hook(Some(Box::new(move |f| {
+        damage.frame(&text3_app::damage::Frame {
+            viewport: f.viewport_id,
+            size_px: f.size_px,
+            pixels_per_point: f.pixels_per_point,
+            clear_color: f.clear_color,
+            primitives: f.primitives,
+            texture_updates: f.texture_updates,
+            buffer_age: f.buffer_age,
+        })
+    })));
 }
 
 /// An OpenGL error from starting the glow renderer.

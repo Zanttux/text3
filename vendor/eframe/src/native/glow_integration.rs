@@ -271,12 +271,42 @@ impl<'app> GlowWinitApp<'app> {
         )
         .with_visible(false); // Start hidden until we render the first frame to fix white flash on startup (https://github.com/emilk/egui/pull/3631)
 
-        let mut glutin_window_context = unsafe {
-            GlutinWindowContext::new(egui_ctx, winit_window_builder, native_options, event_loop)?
+        // Text³ patch (#742): EGL first on Linux and the BSDs, then GLX
+        // (upstream: GLX first). With Mesa's software rasteriser under X11
+        // only EGL reports the back buffer's age, which damage-limited
+        // frames need (`crate::glow_damage`); Wayland always used EGL. A
+        // display can take EGL and still fail to make the window's surface
+        // (egui #2541): then everything is tried again with GLX first.
+        let preferences: &[glutin_winit::ApiPreference] =
+            if cfg!(all(unix, not(target_vendor = "apple"))) {
+                &[
+                    glutin_winit::ApiPreference::PreferEgl,
+                    glutin_winit::ApiPreference::FallbackEgl,
+                ]
+            } else {
+                &[glutin_winit::ApiPreference::FallbackEgl]
+            };
+        let attempt = |api| -> Result<GlutinWindowContext> {
+            let mut context = unsafe {
+                GlutinWindowContext::new(
+                    egui_ctx,
+                    winit_window_builder.clone(),
+                    native_options,
+                    event_loop,
+                    api,
+                )?
+            };
+            // Creates the window - must come before we create our glow context
+            context.initialize_window(ViewportId::ROOT, event_loop)?;
+            Ok(context)
         };
-
-        // Creates the window - must come before we create our glow context
-        glutin_window_context.initialize_window(ViewportId::ROOT, event_loop)?;
+        let glutin_window_context = match attempt(preferences[0]) {
+            Err(err) if preferences.len() > 1 => {
+                log::warn!("OpenGL through EGL failed ({err}); trying GLX");
+                attempt(preferences[1])?
+            }
+            result => result?,
+        };
 
         {
             let viewport = &glutin_window_context.viewports[&ViewportId::ROOT];
@@ -765,7 +795,8 @@ impl GlowWinitRunning<'_> {
             .clear_color(&self.integration.egui_ctx.global_style().visuals);
 
         let has_many_viewports = self.glutin.borrow().viewports.len() > 1;
-        let clear_before_update = !has_many_viewports; // HACK: for some reason, an early clear doesn't "take" on Mac with multiple viewports.
+        let clear_before_update = !has_many_viewports // HACK: for some reason, an early clear doesn't "take" on Mac with multiple viewports.
+            && !crate::glow_damage::is_set(); // Text³ patch (#742): the hook decides what to clear.
 
         if is_visible && clear_before_update {
             // clear before we call update, so users can paint between clear-color and egui windows:
@@ -858,7 +889,7 @@ impl GlowWinitRunning<'_> {
         egui_winit.handle_platform_output_with_event_loop(&window, event_loop, platform_output);
 
         if is_visible {
-            let clipped_primitives = integration.egui_ctx.tessellate(shapes, pixels_per_point);
+            let mut clipped_primitives = integration.egui_ctx.tessellate(shapes, pixels_per_point);
 
             {
                 // We may need to switch contexts again, because of immediate viewports:
@@ -875,16 +906,50 @@ impl GlowWinitRunning<'_> {
 
             let screen_size_in_pixels: [u32; 2] = window.inner_size().into();
 
-            if !clear_before_update {
-                painter.clear(screen_size_in_pixels, clear_color);
-            }
+            // Text³ patch (#742): only what changed since the frame in the
+            // back buffer, when a hook says so.
+            let damage = if crate::glow_damage::is_set() {
+                #[expect(clippy::iter_over_hash_type)] // Order doesn't matter here
+                let texture_updates: Vec<_> = pending_deltas
+                    .set
+                    .iter()
+                    .flat_map(|(id, deltas)| deltas.iter().map(|d| (*id, d.pos, d.image.size())))
+                    .collect();
+                crate::glow_damage::damage(&crate::glow_damage::Frame {
+                    viewport_id,
+                    size_px: screen_size_in_pixels,
+                    pixels_per_point,
+                    clear_color,
+                    primitives: &clipped_primitives,
+                    texture_updates: &texture_updates,
+                    buffer_age: gl_surface.buffer_age(),
+                })
+            } else {
+                None
+            };
 
-            painter.paint_and_update_textures(
-                screen_size_in_pixels,
-                pixels_per_point,
-                &clipped_primitives,
-                pending_deltas,
-            );
+            if let Some(rects) = damage {
+                paint_damaged(
+                    &mut painter,
+                    screen_size_in_pixels,
+                    pixels_per_point,
+                    clear_color,
+                    &mut clipped_primitives,
+                    pending_deltas,
+                    &rects,
+                );
+            } else {
+                if !clear_before_update {
+                    painter.clear(screen_size_in_pixels, clear_color);
+                }
+
+                painter.paint_and_update_textures(
+                    screen_size_in_pixels,
+                    pixels_per_point,
+                    &clipped_primitives,
+                    pending_deltas,
+                );
+            }
 
             {
                 let mut screenshot_callbacks = Vec::new();
@@ -1170,6 +1235,7 @@ impl GlutinWindowContext {
         viewport_builder: ViewportBuilder,
         native_options: &NativeOptions,
         event_loop: &ActiveEventLoop,
+        api_preference: glutin_winit::ApiPreference,
     ) -> Result<Self> {
         profiling::function_scope!();
 
@@ -1229,7 +1295,8 @@ impl GlutinWindowContext {
             // we might want to expose this option to users in the future. maybe using an env var or using native_options.
             //
             // The justification for FallbackEgl over PreferEgl is at https://github.com/emilk/egui/pull/2526#issuecomment-1400229576 .
-            .with_preference(glutin_winit::ApiPreference::FallbackEgl)
+            // Text³ patch (#742): chosen by the caller.
+            .with_preference(api_preference)
             .with_window_attributes(Some(egui_winit::apply_monitor_to_window_attributes(
                 egui_winit::create_winit_window_attributes(egui_ctx, viewport_builder.clone()),
                 &viewport_builder,
@@ -1987,5 +2054,86 @@ mod tests {
         });
         assert_eq!(result, Ok("compat"));
         assert_eq!(tried, ["core", "es", "compat"]);
+    }
+}
+
+/// Text³ patch (#742): clear and draw `frame` only inside `rects` (pixels,
+/// origin top left), keeping the rest of the back buffer.
+fn paint_damaged(
+    painter: &mut egui_glow::Painter,
+    size: [u32; 2],
+    pixels_per_point: f32,
+    clear_color: [f32; 4],
+    frame: &mut [egui::ClippedPrimitive],
+    textures_delta: &mut TexturesDelta,
+    rects: &[[u32; 4]],
+) {
+    use glow::HasContext as _;
+
+    #[expect(clippy::iter_over_hash_type)] // Order doesn't matter here
+    for (id, image_deltas) in textures_delta.set.drain() {
+        for image_delta in image_deltas {
+            painter.set_texture(id, &image_delta);
+        }
+    }
+
+    let gl = painter.gl().clone();
+    let clips: Vec<egui::Rect> = frame.iter().map(|p| p.clip_rect).collect();
+    let mut pass = Vec::new();
+    let mut taken = Vec::new();
+    for &[x0, y0, x1, y1] in rects {
+        let (x1, y1) = (x1.min(size[0]), y1.min(size[1]));
+        if x0 >= x1 || y0 >= y1 {
+            continue;
+        }
+        // SAFETY: plain state calls on the current context, as in
+        // `egui_glow::painter::clear`.
+        #[expect(unsafe_code)]
+        unsafe {
+            gl.viewport(0, 0, size[0] as i32, size[1] as i32);
+            gl.enable(glow::SCISSOR_TEST);
+            gl.scissor(
+                x0 as i32,
+                (size[1] - y1) as i32,
+                (x1 - x0) as i32,
+                (y1 - y0) as i32,
+            );
+            gl.clear_color(
+                clear_color[0],
+                clear_color[1],
+                clear_color[2],
+                clear_color[3],
+            );
+            gl.clear(glow::COLOR_BUFFER_BIT);
+        }
+        let area = egui::Rect::from_min_max(
+            egui::pos2(x0 as f32, y0 as f32) / pixels_per_point,
+            egui::pos2(x1 as f32, y1 as f32) / pixels_per_point,
+        );
+        // Each primitive that reaches into the rectangle, clipped to it
+        // (egui_glow scissors to the clip rectangle); moved, not copied.
+        for (i, (p, clip)) in frame.iter_mut().zip(&clips).enumerate() {
+            let clip_rect = clip.intersect(area);
+            if clip_rect.is_positive() {
+                let primitive = std::mem::replace(
+                    &mut p.primitive,
+                    egui::epaint::Primitive::Mesh(egui::Mesh::default()),
+                );
+                pass.push(egui::ClippedPrimitive {
+                    clip_rect,
+                    primitive,
+                });
+                taken.push(i);
+            }
+        }
+        painter.paint_primitives(size, pixels_per_point, &pass);
+        for (i, p) in taken.drain(..).zip(pass.drain(..)) {
+            frame[i].primitive = p.primitive;
+        }
+    }
+
+    #[expect(clippy::iter_over_hash_type)] // Order doesn't matter here
+    for id in textures_delta.free.drain() {
+        painter.free_texture(id);
     }
 }
