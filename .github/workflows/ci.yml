@@ -30,6 +30,14 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The X11 test of hide_window (#616) needs an X server; without one
+      # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
+      - name: X11 window test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 libx11-xcb1
+          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-platform --locked unmap -- --nocapture
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483). One cargo call per
       # crate on purpose; all failures are reported, then the step fails.

@@ -19,6 +19,9 @@ test-support = []
 # Memory-maps system font files for the interface font (#185); already
 # in the tree through egui's font fallback (fontique).
 memmap2 = "0.9"
+# The window and display handles eframe lends, for hide_window (#616);
+# already in the tree through eframe and winit.
+raw-window-handle = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 # clock_gettime(CLOCK_THREAD_CPUTIME_ID) for the workload bench's
