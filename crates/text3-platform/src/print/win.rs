@@ -207,13 +207,15 @@ fn us_measure() -> bool {
     n > 0 && buf[0] == u16::from(b'1')
 }
 
-/// Font metrics in DIPs: the column advance, the row height (rounded up)
-/// and the baseline inside a row.
+/// Font metrics in DIPs: the column advance, the row height and the
+/// baseline inside a row; and the row height in whole points, which the
+/// rows on a page are counted with (#677).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Metrics {
     pub advance: f32,
     pub line: f32,
     pub baseline: f32,
+    pub row_points: f64,
 }
 
 /// Columns and rows of text that fit `g` (rows without the header and
@@ -221,10 +223,20 @@ pub(super) struct Metrics {
 pub(super) fn grid(g: &Geom, m: &Metrics, header_footer: bool) -> (usize, usize) {
     let cols = (g.width / m.advance).floor().max(1.0) as usize;
     let decor = if header_footer { DECOR_ROWS } else { 0 };
-    let rows = ((g.height / m.line).floor() as usize)
+    let rows = rows_that_fit(g.height, m.row_points)
         .saturating_sub(decor)
         .max(1);
     (cols, rows)
+}
+
+/// Rows of `row_points` that fit `height` DIPs, counted in points as on
+/// the other systems (#677): in DIPs the row is a fraction (13 pt is
+/// 17.333… DIPs), and a page of exactly 54 rows of it came out as
+/// 53.999996 in `f32`.
+pub(super) fn rows_that_fit(height: f32, row_points: f64) -> usize {
+    let points = f64::from(height) * 72.0 / 96.0;
+    // `height` in `f32` is a hair off a whole point: 1e-4 row of slack.
+    (points / row_points.max(1.0) + 1e-4).floor() as usize
 }
 
 /// The editor font for DirectWrite at the print size, with its metrics.
@@ -353,7 +365,10 @@ impl Text {
                 (f, name, None)
             }
         };
-        let m = measure(&factory, &format)?;
+        // The row every system prints with, from the font's own metrics
+        // when it is the font drawn (#677).
+        let row = loader.as_ref().and(super::row_points(font));
+        let m = measure(&factory, &format, row)?;
         // SAFETY: a valid format, before it is shared.
         #[allow(unsafe_code)]
         unsafe {
@@ -500,9 +515,15 @@ impl Text {
     }
 }
 
-/// The advance of "0", the natural line height (rounded up) and the
-/// baseline of `format`'s font, centred in the row.
-fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::core::Result<Metrics> {
+/// The advance of "0", the row height and the baseline of `format`'s
+/// font, centred in the row. The row is `row` points (from the font's own
+/// metrics, #677) in DIPs, or DirectWrite's line height rounded up to a
+/// whole point, the rule every system follows; DIPs are 1/96 in.
+fn measure(
+    factory: &IDWriteFactory,
+    format: &IDWriteTextFormat,
+    row: Option<f64>,
+) -> windows::core::Result<Metrics> {
     let zero: Vec<u16> = "0".encode_utf16().collect();
     let mut tm = DWRITE_TEXT_METRICS::default();
     let mut lines = [DWRITE_LINE_METRICS::default()];
@@ -515,7 +536,10 @@ fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::cor
         layout.GetLineMetrics(Some(&mut lines), &mut count)?;
     }
     let natural = lines[0].height.max(1.0);
-    let line = natural.ceil();
+    let points =
+        row.unwrap_or_else(|| text3_core::print::whole_points(f64::from(natural) * 72.0 / 96.0));
+    let line = (points * 96.0 / 72.0) as f32;
+    let row_points = points;
     let advance = if tm.widthIncludingTrailingWhitespace > 0.0 {
         tm.widthIncludingTrailingWhitespace
     } else {
@@ -524,6 +548,7 @@ fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::cor
     Ok(Metrics {
         advance,
         line,
+        row_points,
         baseline: (line - natural) / 2.0 + lines[0].baseline,
     })
 }
@@ -3164,13 +3189,35 @@ mod tests {
         // 10 pt Consolas-like metrics (5.5 pt advance): 95 columns on A4.
         let m = Metrics {
             advance: 7.33,
-            line: 15.0,
+            line: 16.0,
             baseline: 12.0,
+            row_points: 12.0,
         };
         let (cols, rows) = grid(&g, &m, true);
         assert_eq!(cols, 95);
         let (_, without) = grid(&g, &m, false);
         assert_eq!(rows + DECOR_ROWS, without);
+    }
+
+    /// #677: rows are counted in points, so a fractional DIP row loses no
+    /// row to `f32` rounding.
+    #[test]
+    fn rows_are_counted_in_points() {
+        // 936 DIPs are 702 pt: 54 rows of 13 pt exactly.
+        assert_eq!(rows_that_fit(936.0, 13.0), 54);
+        assert!(((936.0f32 / (13.0f32 * 96.0 / 72.0)).floor() as usize) < 54);
+        assert_eq!(rows_that_fit(935.9, 13.0), 53);
+        // Every height from 500 to 1200 pt, with 11 and 13 pt rows.
+        for pt in 500..=1200 {
+            for row in [11.0, 13.0] {
+                let dip = (f64::from(pt) * 96.0 / 72.0) as f32;
+                assert_eq!(
+                    rows_that_fit(dip, row),
+                    (f64::from(pt) / row).floor() as usize,
+                    "{pt} pt, {row}"
+                );
+            }
+        }
     }
 
     /// #536: the Pages option's custom ranges choose pages, in order and
