@@ -3846,6 +3846,7 @@ dependencies = [
 name = "text3-platform"
 version = "0.2.4"
 dependencies = [
+ "block2 0.6.2",
  "libc",
  "memmap2",
  "objc2 0.6.5",
