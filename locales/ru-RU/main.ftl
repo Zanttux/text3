@@ -893,6 +893,7 @@ pdf-reason-printer = принтер «Microsoft Print to PDF» сообщил о
 pdf-reason-other = системе не удалось записать PDF
 pdf-reason-open = этот файл открыт в Text³
 pdf-export-in-use = { $pdf } используется другим приложением, поэтому он не заменён. Новый PDF — { $kept }.
+pdf-export-appeared = Во время экспорта появился файл { $pdf }, поэтому он не заменён. Новый PDF — { $kept }.
 goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.
 macos-local-network-usage = Позволяет окну печати находить принтеры в вашей локальной сети. Text³ больше ни для чего это не использует.
 
