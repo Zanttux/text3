@@ -895,6 +895,11 @@ Metal drawable, or holding egui's frame after the input. Apple M5, macOS
 of main b147e47 (`docs/performance/present-latency-492.patch`, not
 shipped) logs each drawable's `presentedTime` (when it reached the
 display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
+(`presentedTime` is 0 for frames after about a second of idle even when
+they were shown, #674. Re-reading the round 2 traces with
+`scripts/bench/present_trace.py` found 0 untimed of 675 in these traces
+and gives the same medians and the same "not shown" counts; the #674
+probe saw some untimed drawables at 300 ms gaps too, so check each run.)
 `scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
 the input through the window's own code, one input every 300 ms (keys
 pressed by a person, display idle in between), every 33 ms (key repeat)
@@ -1012,6 +1017,71 @@ neither hold applies):
 Not measured: the editor comparison (`scripts/bench/editors.py`, system
 key events and screen read-back) needs the owner's go-ahead for GUI
 automation.
+
+## macOS: presentedTime after idle (2026-12-06, #674)
+Why the #492 trace reads the first key after a pause as 80–100 ms. Apple
+M5, macOS 27.2.1, LG HDR 4K at 60 Hz and the built-in ProMotion panel,
+load average 2.1–4.9, owner idle. Method: a standalone probe (Swift,
+its own 320 × 200 pt CAMetalLayer window, never activated) presents a
+flat colour per drawable in bursts of 2 (12.6 ms apart, like a key frame
+and egui's follow-up frame) or 1 after idle gaps, 4–6 bursts per gap,
+and logs the present, the presented-handler call and `presentedTime`;
+a ScreenCaptureKit stream of the window gives each colour's first
+`displayTime`. 496 drawables in all.
+
+First drawable after the gap with `presentedTime` 0, of 6 (base: 2
+drawables, `displaySyncEnabled` off as in Text³):
+
+| Gap | LG base | LG displaySync on | LG + CVDisplayLink running | LG 3 drawables | LG presentsWithTransaction | ProMotion base |
+|---|---|---|---|---|---|---|
+| 300 ms | 0 | 2 | 1 | 1 | 3 | 1 |
+| 700 ms | 0 | 2 | 2 | 1 | 1 | 2 |
+| 800–1300 ms | 4–6 (LG, 6 gaps) | | | | | 5 (1000 ms) |
+| 1500 ms | 6 | 6 | 6 | 6 | 6 | 6 |
+| 3000 ms | 6 | 6 | 6 | | | 6 |
+
+Single drawables (no follow-up) at 1500 ms: 6 of 6. Built-in with
+`displaySyncEnabled` on: 0, 0, 6 of 6 at 300, 700, 1500 ms. The LG
+columns ran without ScreenCaptureKit except the 800–1300 ms row; a
+first LG run with it (4 bursts per gap) had 1, 3, 2, 4 and 4 of 4 at
+100, 300, 600, 1000 and 1500 ms, so short gaps are not always timed.
+
+- The handler was called for every drawable (0 missing of 496). The
+  `NA` frames in the Text³ traces were trace lines garbled by two
+  writers; the patch now writes each line in one `write`.
+- The drawables were shown: ScreenCaptureKit saw each untimed drawable's
+  colour. Handler call minus that `displayTime`: median −2.9 ms (LG,
+  n = 39, p5 −3.6, p95 +7.0) / −3.3 ms (ProMotion, n = 29, p5 −6.9,
+  p95 −1.8).
+- Not ProMotion's adaptive rate (the fixed 60 Hz LG does the same), not
+  display sleep (display sleep off, ScreenCaptureKit delivered frames at
+  60 Hz throughout), not the present mode, drawable count, transaction
+  or a CVDisplayLink.
+- So after about 0.8–1 s without a frame the window server shows the
+  window's next frames without frame timing, and the handler then runs
+  at composition. For timed drawables the handler runs 0.41 ms (LG, p95
+  0.46) / 0.22 ms (ProMotion, p95 0.51) after `presentedTime`, which is
+  12.3 ms (LG, p5 10.6, p95 13.1, n = 28) / 9.5 ms (ProMotion, p5 −1.2,
+  p95 15.4, n = 24) after ScreenCaptureKit's `displayTime`. Untimed
+  handler times therefore read about 15 ms (LG) / 13 ms (ProMotion)
+  earlier than a `presentedTime` would.
+- Some drawables with `presentedTime` 0 get their handler only when the
+  next frame comes (seconds later); those carry no time at all.
+
+On the #526 Text³ traces (keys 1.5 s and 4 s apart, ScreenCaptureKit
+running), the key's first drawable was untimed in 54 of 60 (built-in)
+and 58 of 60 (LG) keys at 1.5 s and in all 84 at 4 s; its handler ran
+1.5–2.3 ms (median) before ScreenCaptureKit saw the change.
+
+`scripts/bench/present_trace.py` now reports timed and untimed inputs
+separately and never pools them. Re-reading #492 round 2 (keys 300 ms
+apart, LG) with it gives the published medians and "not shown" counts
+unchanged (main 42.74, 41.56, 39.66, 42.81, 41.82 ms; 21, 21, 17, 23,
+23 of 45): those frames were replaced, not untimed. The "after idle"
+rows of #526 used ScreenCaptureKit and are on its clock (about 12 ms
+earlier than `presentedTime` on the LG); compare them only with each
+other. Not measured: other Macs or macOS versions, Windows and Linux
+(no `presentedTime` there).
 
 ## macOS: keys skip the menu search (2026-12-06, #649)
 `-[NSApplication sendEvent:]` searched the main menu for a key
@@ -1220,6 +1290,57 @@ compared. The VM has no GPU driver; the owner's PC decides. With the
 change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
 alternating with and without `TEXT3_GL_WARM=0`, or
 `scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
+
+### Showing the window: winit's keyboard table (2026-12-06, #554)
+After #574 the largest step on the main thread after the driver was
+showing the window with the first frame (`set_visible`, 20 ms in the
+VM). Method: as above, local copies of eframe and winit that add
+wall-clock marks and time every message winit's window procedure
+handles (measurement only, not committed). Inside the show,
+`WM_ACTIVATE` took 15–16 ms, 10 ms of it winit's `WM_SETFOCUS`: on its
+first focus winit 0.30 builds a table of the keyboard layout (every key
+in every modifier state, thousands of `ToUnicodeEx` calls), timed
+directly at 9.9–10.6 ms. The text input framework loading in the same
+step costs about 1 ms (preloading it on the driver thread gained
+nothing measurable, so it was dropped). Icon decoding, the title-bar
+theme calls, DPI and fonts are not on this path.
+
+Change: `text3_platform::warm_keyboard_layout`, a CBT hook on the main
+thread for the start only. When glutin creates its helper window
+("WglDummy Window", just before the main thread waits for the driver),
+the hook sends winit's main window ("Window Class") a `WM_KILLFOCUS`,
+which winit answers by building the table and by sending key releases
+for any keys held down at that moment (egui ignores releases of keys it
+never saw pressed). The window is still hidden and has not had focus
+(both checked first), so focus does not change. If either class name
+changes, the hook does nothing and the table is built on first focus as
+before; the `keys_table` start-up mark shows whether it ran, and a test
+reading Cargo.lock fails on a winit other than 0.30 or glutin other
+than 0.32. Same switch as the driver warm-up (`TEXT3_GL_WARM=0`).
+
+| Instrumented builds, quiet VM, 20 alternating rounds, medians, ms after `main()` | without | with |
+|---|---|---|
+| keyboard table built at | 91–94 (inside `set_visible`) | 33–35 (while waiting for the driver) |
+| `set_visible` | 25.8–26.6 | 12.9–14.0 |
+| `window` | 74.1–77.7 | 71.8–73.1 |
+| `first_frame` | 108.4–113.6 | 93.6–96.5 (−13 %) |
+
+Two clean release A/B series (main `54e7113` against the change, 25
+and 30 alternating runs, empty window and a 2000-line file) ran while
+other builds loaded the host, so the VM was 2–5× slower than usual:
+`first_frame` medians −12.8 % and −12.2 % (empty), `text_frame` −11.7 %
+and −6.3 % (file), with wide spread (paired medians −2.5 to −44 ms). At
+worst the change is neutral: the same table is built once on the main
+thread before the first frame either way, now at a moment when that
+thread would otherwise wait. Real key presses typed into a CRLF file in
+both builds saved identical bytes. The owner's PC decides; on a native
+CPU the table probably takes a few ms rather than 10.
+
+Still on the main thread after the driver (VM): glutin's helper context
+and WGL extensions 7.6 ms, the real context 6.8, shaders 5.0, AccessKit
+2.2, the rest of the window activation about 4 ms. Upstream ideas: winit
+could build the table on the first key instead of on focus; glutin
+could skip its helper context when the extensions are already known.
 
 ## Memory of a large highlighted file (2026-12-04, #570)
 Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
@@ -1765,6 +1886,154 @@ Left for #575: a document that falls back to trees returns to chunks
 only at its next analysis from scratch; long lists and tables are not
 cut (a list's fold reaches over its items); front matter left open keeps
 the whole document one chunk.
+
+## Typing after an open `(` in 1 MiB of code (2026-12-06, #692)
+
+Typing `(` and 20 more characters right before a function in the middle
+of 1 MiB of code leaves the `(` open. In JavaScript inside one function
+(`(function () { … })();`) Tree-sitter's error recovery then nests the
+rest of the file in one chain about 14 000 levels deep (Rust: 7800).
+Tree-sitter's own parse stays at 0.1–0.25 s a key (Rust 0.4–0.5 s);
+what took seconds were two walks whose every step costs time with the
+depth: `Tree::changed_ranges` between the old and the new tree (10–43 s
+a key, measured with Tree-sitter alone) and `TreeCursor::depth`, called
+for every node in the fold walk (3.8 s). The folds now keep their
+ancestors' rows themselves, and a tree nested deeper than 1000 levels
+along the path through the middle of each node (2 µs to find out in 1
+MiB of ordinary code) is compared with the old one by `cover_changes`
+instead of Tree-sitter (see `layers.rs`).
+
+`text3-language` `bench_typing_after_open_paren` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main 84d732dc against the branch, one run each;
+21 keys, median / slowest / total):
+
+| Case | main | branch |
+|---|---|---|
+| JavaScript inside one function | 264 ms / 30.0 s / 142.9 s | 169 ms / 238 ms / 3.3 s |
+| JavaScript | 120 / 223 ms / 2.4 s | 96 / 144 ms / 1.7 s |
+| TypeScript (inside one function) | 82 / 150 ms / 2.0 s | 47 / 110 ms / 1.4 s |
+| C | 10 / 273 ms / 1.7 s | 7 / 202 ms / 1.4 s |
+| Rust | 1870 / 2242 ms / 39.7 s | 423 / 468 ms / 8.9 s |
+| Python | 307 / 356 ms / 5.4 s | 270 / 309 ms / 4.7 s |
+
+What is left in JavaScript, Rust and Python is Tree-sitter's parse in the
+error state, on the syntax worker; a newer key interrupts it, and the
+`(` closed or a pause brings the colours back. A time limit for the
+parse was not added: it would leave the colours as they were until the
+pause anyway, and the tree could not be updated from a parse given up.
+
+Not changed: the release stress test gives the same counts for every
+grammar as main; the same random edits with every tree compared by
+`cover_changes` (`stress_own_change_cover_equals_fresh`, 20 seeds of 300
+edits in 29 grammars) give a full highlight's and, where the trees
+equal, a fresh analysis's colours and folds; `long_edit_fuzz` (with #682
+merged in locally) seeds 1–3 at 1000 rounds pass.
+
+## Syntax errors in large Markdown (2026-12-06, part of #647)
+Until now one syntax error in any chunk sent a whole large Markdown file
+back to full syntax trees until its next analysis from scratch. Typing
+common Markdown one character at a time (tables, inline code, emphasis,
+links, HTML, fences, lists, quotes, setext headings, link references,
+footnotes, math) makes errors in one place only: in a table's data row
+while it is typed. The chunk now keeps an error that sits in a data row
+of a table in the document or a heading's section. Every other error
+still keeps the trees. That includes an error in the document or a
+section (a broken table), in a table's header or delimiter row (the
+table can then run on over blank lines and take in what follows), and
+in a table inside a list item or quote (#678 review). Tree-sitter's
+recovery from those depends on the text around them: it can take in the
+rest of the document or pop finished sections, in 21 of 20 000 random
+documents making the root an error node. A design that parsed the rest
+of the document from such a chunk on with trees failed the edit fuzz on
+section folds (branch `md-errors-tail-attempt`, follow-up #680).
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis (`/usr/bin/heap`),
+release, Apple M5, main 27f8186 and the branch in turns, load 10–14:
+
+| Typed | main | branch |
+|---|---|---|
+| a table (48 keys) | 83.1 ms median, 1007 ms max; heap 14.9 → 199.6 MiB | 6.3 ms median, 7.0 ms max; heap 14.9 → 16.9 MiB |
+| a broken table (19 keys) | 253.4 ms median; heap → 163.7 MiB | 238.3 ms median; heap → 164.1 MiB (unchanged, trees) |
+
+The edit fuzz now counts chunked results with syntax errors, and its
+long version is reproducible: `TEXT3_FUZZ_SEED=<n> TEXT3_FUZZ_ROUNDS=3000
+cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored
+--nocapture` (docs/TESTING.md). Seeds 1 to 10, 3000 rounds of 25 edits
+each: 69 379–69 944 results in chunks per seed, 4 734–5 098 of them with
+syntax errors, all equal to the whole document for nine seeds. Seed 8
+stopped at a bug that was already on main (#682, fixed since): no syntax
+error in the Markdown, but code injected into a fence parsed differently
+in a chunk. Tree-sitter counts the text before a tree's first token (its
+padding, bytes and lines from the start of the text) in what recovering
+from a syntax error costs. So one injected line of C, `lazy`, became a
+`type_identifier` after 21 lines of a document and an `identifier`
+after 5 lines or in a chunk. An injected layer parsed from scratch is
+now parsed as if it began the text (`incremental::parse`). Then its
+tree is moved to its place with an edit that grows only that padding.
+Its colours no longer depend on where it starts: not in a chunk, and
+not after an edit before it changes its line.
+
+The fuzz found two older bugs, both fixed:
+- A heading section in a section inside a block quote was left out of
+  the folds.
+- Front matter opened by an indented ` ---` was not recognised, so a
+  chunk could end inside it.
+
+Front matter is now recognised exactly as tree-sitter-md's scanner does
+it: up to three spaces, exactly `---` or `+++`, and a closer of exactly
+three at column 0. The first chunk's parse still confirms it. A first
+version of this change also took `----`, `-----`, `++++`, or a tab or
+four spaces before `---`, which would have kept such files on full trees
+(#678 review).
+
+## Typing in large embedded code (2026-12-06, #685)
+
+Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)
+on a new line in the middle of 1 MiB of JavaScript embedded in another
+language re-highlighted the whole embedded block at every key: the edit
+lies inside one node of the outer grammar (HTML `raw_text`, Markdown
+`code_fence_content`, PHP `text`), and the region was widened to that
+node and its parent, and again to any highlighted node reaching past it
+(a fenced block's `@text.literal`). Now an edit is widened to its nodes
+only where a highlight pattern tests the text of a node touching it
+(`#eq?`, `#match?`, `#any-of?`; the kinds are read from each grammar's
+query when it is compiled), and a layer whose tree did not change in
+structure is not widened by its highlighted nodes. Results stay those of
+a full highlight of the same trees.
+
+`text3-language` `bench_typing_in_injected` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main abc454e3 against the branch, two runs each in
+turns, load 2–4; median / slowest key in ms, bytes highlighted again per
+key, median):
+
+| Case | main | branch |
+|---|---|---|
+| HTML, 1 MiB `<script>` | 84.7–85.1 / 185, 1 048 674 B | 12.9–13.7 / 147–151, 107 B |
+| Markdown, 1 MiB fence (trees, too large for a chunk) | 357.8–358.0 / 557, 1 048 666 B | 203.9–207.7 / 558–561, 117 B |
+| PHP, 1 MiB `<script>` | 89.4–89.6 / 188, 1 048 691 B | 16.8–17.3 / 150–160, 107 B |
+| the same JavaScript alone | 10.3–10.5 / 143 | 10.2–10.4 / 145–149 |
+
+The slowest keys are those of the JavaScript itself (an open `(` makes the
+rest of the file an error for one key, half of it highlighted again; in
+the fence one key still highlights all of it, as every key did before).
+The Markdown time left is Tree-sitter's block grammar parsing the edit
+(150 ms: it reuses little of a 1 MiB fence, 234 000 nodes) and the folds
+of that tree (22 ms), not highlighting. Typing into a comment inside one
+1 MiB JavaScript function: 85 → 10 ms a key (comments are not tested by
+text). Compiling all 30 grammar configurations on the grammar thread:
+153.9 → 156.4–157.1 ms (+2 %, off the first frame).
+
+Not changed: the release stress test gives the same counts for every
+grammar (checked, trees unlike a fresh parse, known quirks), with a few
+more partial results (JSON 507 → 514, YAML 1940 → 1978, XML 1160 → 1165,
+INI 4277 → 4278); `long_edit_fuzz` (with #682 merged in locally) seeds
+1–3 at 1000 rounds pass. Still slow and not in this change: typing into
+one 1 MiB JavaScript function highlights all of it again after edits that
+change the structure (the parent of the changed node is the function
+body), and while a `(` is open Tree-sitter's own reparse takes 5–24 s a
+key (the same on main).
 
 ## Earlier informal observations
 Single runs, not baselines:

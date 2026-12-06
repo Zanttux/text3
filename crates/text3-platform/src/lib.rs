@@ -37,7 +37,9 @@
 //! - All systems: [`hide_window`] hides the main window before an exit
 //!   that waits for writes (#604; X11 and Wayland: #616).
 //! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
-//!   while the main thread starts (#554).
+//!   while the main thread starts (#554); [`warm_keyboard_layout`] has
+//!   the window library build its keyboard-layout table while the main
+//!   thread waits for that driver, not on the first frame.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -53,6 +55,10 @@ mod gl_warm;
 mod keyfast;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
+#[cfg(windows)]
+mod keys_warm;
+#[cfg(windows)]
+pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
@@ -89,6 +95,25 @@ pub fn use_program_icons(_hwnd: isize) -> bool {
 /// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
 #[cfg(not(windows))]
 pub fn warm_opengl(_note: fn(&'static str)) {}
+
+/// Only Windows builds the keyboard-layout table ahead (#554).
+#[cfg(not(windows))]
+#[derive(Debug)]
+#[must_use = "the same as on Windows, where dropping it removes a hook"]
+pub struct KeyboardWarm(());
+
+#[cfg(not(windows))]
+impl KeyboardWarm {
+    /// Nothing to remove here.
+    pub fn done(self) {}
+}
+
+/// Only Windows builds the keyboard-layout table ahead (#554): nothing to
+/// do.
+#[cfg(not(windows))]
+pub fn warm_keyboard_layout(_note: fn(&'static str)) -> KeyboardWarm {
+    KeyboardWarm(())
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
@@ -1908,6 +1933,32 @@ pub fn map_file(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// The Windows keyboard warm-up (keys_warm.rs, #554) relies on
+    /// glutin 0.32's helper window class "WglDummy Window" and winit
+    /// 0.30's window class "Window Class", and on winit building its
+    /// keyboard table on `WM_KILLFOCUS`. Runs everywhere, so any CI job
+    /// stops an upgrade that has not re-checked those.
+    #[test]
+    fn keyboard_warm_up_matches_the_locked_winit_and_glutin() {
+        // Without carriage returns, for a checkout with CRLF line ends.
+        let lock = include_str!("../../../Cargo.lock").replace('\r', "");
+        let versions = |name: &str| -> Vec<&str> {
+            let entry = format!("name = \"{name}\"\nversion = \"");
+            lock.match_indices(&entry)
+                .filter_map(|(at, _)| lock[at + entry.len()..].split('"').next())
+                .collect()
+        };
+        for (name, series) in [("winit", "0.30."), ("glutin", "0.32.")] {
+            let found = versions(name);
+            assert!(
+                !found.is_empty() && found.iter().all(|v| v.starts_with(series)),
+                "{name} is {found:?}, not {series}x: re-check \
+                 crates/text3-platform/src/keys_warm.rs (class names and \
+                 WM_KILLFOCUS handling), then update this test"
+            );
+        }
+    }
 
     #[cfg(not(windows))]
     #[test]
