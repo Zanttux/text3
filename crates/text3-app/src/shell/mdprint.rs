@@ -484,9 +484,11 @@ struct CjkFaces {
     /// The faces there are: indexes into [`CJK_FACES`].
     present: Vec<usize>,
     /// Each face's egui scale and downward offset (a fraction of the
-    /// size), by [`CJK_FACES`] index: a fallback face is sized to the
-    /// first one (#708), and the page draws it so.
-    tweaks: [(f32, f32); CJK_FACES.len()],
+    /// size), by [`CJK_FACES`] index, in the proportional and the
+    /// monospaced family (each has its own copy of the face, lowered onto
+    /// its first face, #711): a fallback face is sized to the first one
+    /// (#708), and the page draws it so.
+    tweaks: [[(f32, f32); CJK_FACES.len()]; 2],
     found: std::cell::RefCell<HashMap<char, Option<usize>>>,
 }
 
@@ -495,12 +497,20 @@ impl CjkFaces {
         let present: Vec<usize> = (0..CJK_FACES.len())
             .filter(|&i| fonts.font_data.contains_key(CJK_FACES[i]))
             .collect();
-        let tweaks = CJK_FACES.map(|name| {
+        let tweak = |name: &str| {
             fonts
                 .font_data
                 .get(name)
-                .map_or((1.0, 0.0), |d| (d.tweak.scale, d.tweak.y_offset_factor))
-        });
+                .map(|d| (d.tweak.scale, d.tweak.y_offset_factor))
+        };
+        let proportional = CJK_FACES.map(|name| tweak(name).unwrap_or((1.0, 0.0)));
+        let mut mono = proportional;
+        for (t, name) in mono.iter_mut().zip(CJK_FACES) {
+            if let Some(m) = tweak(&super::mono_name(name)) {
+                *t = m;
+            }
+        }
+        let tweaks = [proportional, mono];
         (!present.is_empty()).then(|| Self {
             ctx: ctx.clone(),
             present,
@@ -509,9 +519,10 @@ impl CjkFaces {
         })
     }
 
-    /// The scale and downward offset of the face with font index `font`.
-    fn tweak(&self, font: usize) -> (f32, f32) {
-        self.tweaks
+    /// The scale and downward offset of the face with font index `font`,
+    /// in the monospaced family or the proportional one.
+    fn tweak(&self, font: usize, mono: bool) -> (f32, f32) {
+        self.tweaks[usize::from(mono)]
             .get(font.wrapping_sub(CJK_FONT))
             .copied()
             .unwrap_or((1.0, 0.0))
@@ -1245,7 +1256,7 @@ fn text(
             // shared baseline (their `FontTweak`, not in their position):
             // so does the page.
             let (scale, offset) = match (wide, &marks.cjk) {
-                (Some(font), Some(c)) => c.tweak(font),
+                (Some(font), Some(c)) => c.tweak(font, mono),
                 _ => (1.0, 0.0),
             };
             let lower = offset * f.font_id.size * scale;

@@ -254,6 +254,11 @@ pub struct CjkMetrics(f32, f32, f32, f32);
 
 /// See [`CjkMetrics`]; `None` for a face without an ideograph.
 pub fn cjk_metrics(face: &Face) -> Option<CjkMetrics> {
+    em_metrics(face, IDEOGRAPH)
+}
+
+/// A face's vertical metrics, as [`CjkMetrics`], with the ink of `ch`.
+fn em_metrics(face: &Face, ch: char) -> Option<CjkMetrics> {
     use skrifa::MetadataProvider;
     use skrifa::instance::{LocationRef, Size};
     /// The lowest and highest point of an outline (its control points
@@ -286,7 +291,7 @@ pub fn cjk_metrics(face: &Face) -> Option<CjkMetrics> {
     let font = skrifa::FontRef::from_index((*face.0).as_ref(), face.1).ok()?;
     let m = font.metrics(Size::unscaled(), LocationRef::default());
     let em = f32::from(m.units_per_em);
-    let glyph = font.outline_glyphs().get(font.charmap().map(IDEOGRAPH)?)?;
+    let glyph = font.outline_glyphs().get(font.charmap().map(ch)?)?;
     let mut ink = Ink(f32::INFINITY, f32::NEG_INFINITY);
     glyph
         .draw(
@@ -302,6 +307,27 @@ pub fn cjk_metrics(face: &Face) -> Option<CjkMetrics> {
             ink.1 / em,
         )
     })
+}
+
+/// Where the first CJK face's ideographs sit beside Latin text (#711): the
+/// centre of 日's ink this far below the centre of H's ink, in font sizes
+/// (negative: above). Hiragino Sans after SF Pro with the 0.2 offset they
+/// were tuned with in the status bar.
+const IDEOGRAPH_CENTRE: f32 = -0.055;
+
+/// egui's downward offset (as `FontTweak`'s `y_offset_factor`) for the
+/// first CJK face, whose measure is `cjk`, in a family whose first face is
+/// `latin`: its ideographs centred on the Latin capitals as on macOS
+/// ([`IDEOGRAPH_CENTRE`]), whatever the faces' ascents and line heights
+/// (Noto Sans CJK sat low with a fixed offset). egui puts a fallback
+/// face's baseline at its ascent plus half the difference between the
+/// family's first face's row height and its own. `None` without an H or
+/// when the result would be far off.
+pub fn cjk_first_offset(latin: &Face, cjk: &CjkMetrics) -> Option<f32> {
+    let CjkMetrics(al, hl, _, cap) = em_metrics(latin, 'H')?;
+    let CjkMetrics(ac, hc, low, top) = *cjk;
+    let offset = IDEOGRAPH_CENTRE - ac + al - 0.5 * (hl - hc) + 0.5 * (low + top) - 0.5 * cap;
+    (-0.5..=0.8).contains(&offset).then_some(offset)
 }
 
 /// egui's scale and downward offset (a fraction of the font size, as
@@ -351,6 +377,27 @@ pub fn other_cjk_face(locale: &str, first: Option<&Path>) -> Option<Face> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The first CJK face's offset centres its ideographs on the Latin
+    /// capitals (#711): on macOS, Hiragino Sans after SF Pro keeps the 0.2
+    /// it was tuned with; every face found gets an offset in range.
+    #[test]
+    fn first_cjk_offsets() {
+        let Some(latin) = ui_face() else {
+            return; // No interface font file here.
+        };
+        for lang in ["ja", "ko", "zh-CN"] {
+            let Some(m) = cjk_face(lang).as_ref().and_then(cjk_metrics) else {
+                continue;
+            };
+            let offset = cjk_first_offset(&latin, &m);
+            println!("{lang}: {offset:?}");
+            assert!(offset.is_some(), "{lang}");
+            if cfg!(target_os = "macos") && lang == "ja" {
+                assert!((offset.unwrap_or(0.0) - 0.2).abs() < 0.01, "{offset:?}");
+            }
+        }
+    }
 
     /// A fallback CJK face is sized and lowered to match the first one
     /// (#708): the same face against itself changes nothing, and the

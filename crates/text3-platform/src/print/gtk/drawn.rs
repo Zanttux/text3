@@ -153,7 +153,8 @@ pub(super) fn draw_items(
                             d
                         }
                     });
-                text(api, cr, l, desc, run, top);
+                let stroke = bold_stroke(faces.family(run.font).1);
+                text(api, cr, l, desc, run, top, stroke);
             }
             Item::Rect {
                 rect,
@@ -215,8 +216,16 @@ fn source(api: &Api, cr: Ptr, c: Rgba) {
     }
 }
 
+/// The outline stroke that makes a face of OS/2 weight `weight` bold, in
+/// ems: 4 % for a regular face, as on macOS, and more for a lighter one
+/// (#713: Ubuntu Light's headings looked regular), 0.02 em per 100 below
+/// 400.
+fn bold_stroke(weight: c_int) -> f64 {
+    0.04 + 0.0002 * f64::from((400 - weight).max(0))
+}
+
 /// Draws a run with its baseline starting at its (x, y).
-fn text(api: &Api, cr: Ptr, l: Ptr, desc: Ptr, run: &TextRun, top: f64) {
+fn text(api: &Api, cr: Ptr, l: Ptr, desc: Ptr, run: &TextRun, top: f64, stroke: f64) {
     if run.text.is_empty() {
         return;
     }
@@ -265,12 +274,12 @@ fn text(api: &Api, cr: Ptr, l: Ptr, desc: Ptr, run: &TextRun, top: f64) {
         (api.cairo_move_to)(cr, 0.0, -baseline);
         (api.pango_cairo_show_layout)(cr, l);
         if run.bold {
-            // Heavier by a stroke of the outline, 4 % of the size, as on
-            // macOS; the glyphs above stay text (found, copied).
+            // Heavier by a stroke of the outline ([`bold_stroke`]); the
+            // glyphs above stay text (found, copied).
             (api.cairo_new_path)(cr);
             (api.cairo_move_to)(cr, 0.0, -baseline);
             (api.pango_cairo_layout_path)(cr, l);
-            (api.cairo_set_line_width)(cr, f64::from(run.size) * 0.04);
+            (api.cairo_set_line_width)(cr, f64::from(run.size) * stroke);
             (api.cairo_stroke)(cr);
         }
         (api.cairo_restore)(cr);
@@ -489,6 +498,14 @@ mod tests {
         assert_eq!(weight_class(&ttc, 2), None, "no such face");
         assert_eq!(weight_class(b"not a font", 0), None);
         assert_eq!(weight_class(&[], 0), None);
+    }
+
+    /// A light face gets a heavier bold stroke (#713).
+    #[test]
+    fn bold_strokes_by_weight() {
+        assert!((bold_stroke(400) - 0.04).abs() < 1e-9);
+        assert!((bold_stroke(700) - 0.04).abs() < 1e-9);
+        assert!((bold_stroke(300) - 0.06).abs() < 1e-9);
     }
 
     /// Pixels beyond the image's rows are left alone (#712 review).

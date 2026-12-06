@@ -1,0 +1,6 @@
+### Fixed
+- Chinese, Japanese and Korean text no longer sits low beside Latin text on Linux (Noto Sans CJK), on screen and in Markdown prints; a Korean interface on macOS lines Hangul up the same way.
+- Linux: bold text and headings in a printed Markdown preview are bold with a light interface font too.
+
+## Status
+- #711: the first CJK face's downward offset is derived from the font files (`fonts::cjk_first_offset`): its ideograph's ink centred 0.055 em above the centre of the family's first face's H, the relation Hiragino Sans had after SF Pro with the fixed 0.2 (kept on macOS for Japanese and Chinese; Apple SD Gothic Neo as the first face moves up 0.19 em, as it already did after Japanese since #708; Noto Sans CJK after Noto Sans −0.108, after Ubuntu Light likewise derived). Each family gets its own copy of every CJK face (`shell::mono_name`, same bytes), lowered onto its own first face (interface face or editor font); the editor's face is installed before the CJK faces; Markdown print reads the tweak of the family a run was measured in. Without a measurable face the offset stays 0.2. #713: the Linux print's bold stroke grows for lighter faces, 0.04 em + 0.0002 em per weight unit below 400 (Ubuntu Light 300 → 0.06 em). Tests: `first_cjk_offsets`, `cjk_faces_are_lowered_per_family`, `bold_strokes_by_weight`.
