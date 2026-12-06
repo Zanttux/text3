@@ -837,11 +837,10 @@ pub struct Shell {
     /// The file whose local-history copy was queued last (the quit's
     /// status message names it).
     history_name: Option<String>,
-    /// The main window's native handle (HWND, or the content NSView's
-    /// address), to hide it before an exit that waits (#604).
-    native_window: Option<usize>,
-    /// The window is on Wayland, which cannot hide it (#616).
-    wayland: bool,
+    /// The main window as the system knows it (HWND, content NSView, X11
+    /// or Wayland window), to hide it before an exit that waits (#604,
+    /// #616).
+    native_window: Option<text3_platform::NativeWindow>,
     /// SIGTERM or SIGHUP is being handled (#616).
     terminating: bool,
     /// Files dropped or opened from the system while a quit waits
@@ -916,7 +915,7 @@ impl Shell {
         // rebuilds the Window menu on every key (#649).
         #[cfg(target_os = "macos")]
         if self.native_menu.is_some() {
-            text3_platform::skip_menu_search_for_plain_keys(self.native_window.unwrap_or(0));
+            text3_platform::skip_menu_search_for_plain_keys(self.native_window.unwrap_or_default());
         }
     }
 
@@ -1373,7 +1372,6 @@ impl Shell {
             quit_history_done: false,
             history_name: None,
             native_window: None,
-            wayland: false,
             terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
@@ -1977,8 +1975,11 @@ impl Shell {
     /// unsaved tab is written to the recovery folder, so it comes back at
     /// the next start; with hot exit on, the session records them too.
     fn exiting(&mut self) {
-        // Nothing frozen stays on screen while this waits (#604).
-        text3_platform::hide_window(self.native_window.unwrap_or(0));
+        // Nothing frozen stays on screen while this waits (#604, #616).
+        // The handle is still good: eframe calls `on_exit` before it drops
+        // its windows (and with them winit's X11 or Wayland connection),
+        // and the Windows session end (`end_session`) does not hide.
+        text3_platform::hide_window(self.native_window.unwrap_or_default());
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
@@ -3442,13 +3443,13 @@ impl Shell {
         if let Some(m) = &self.native_menu {
             if self.recording.is_some() && !was_recording {
                 m.clear_shortcuts();
-                text3_platform::skip_menu_search_for_plain_keys(0);
+                text3_platform::skip_menu_search_for_plain_keys(Default::default());
             } else if (was_recording && self.recording.is_none())
                 || self.settings.keymap != before.keymap
             {
                 m.apply_keymap(&self.settings.keymap);
                 // The menu's own keys without ⌘ or ⌃ changed (#649).
-                text3_platform::skip_menu_search_for_plain_keys(0);
+                text3_platform::skip_menu_search_for_plain_keys(Default::default());
             }
         }
         #[cfg(not(target_os = "macos"))]
@@ -10058,7 +10059,6 @@ impl eframe::App for Shell {
         self.ctx = ctx.clone();
         if self.native_window.is_none() {
             self.native_window = Some(native_window(frame));
-            self.wayland = on_wayland(frame);
         }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
@@ -10518,36 +10518,14 @@ impl eframe::App for Shell {
     }
 }
 
-/// Whether the window is a Wayland surface (#616: it cannot be hidden).
-#[cfg(all(unix, not(target_os = "macos")))]
-fn on_wayland(frame: &eframe::Frame) -> bool {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    matches!(
-        frame.window_handle().map(|h| h.as_raw()),
-        Ok(RawWindowHandle::Wayland(_))
-    )
-}
-
-#[cfg(not(all(unix, not(target_os = "macos"))))]
-fn on_wayland(_frame: &eframe::Frame) -> bool {
-    false
-}
-
-/// The main window's native handle for [`text3_platform::hide_window`]:
-/// the HWND on Windows, the content NSView's address on macOS, else 0.
-#[cfg(not(any(windows, target_os = "macos")))]
-fn native_window(_frame: &eframe::Frame) -> usize {
-    0
-}
-
-/// The main window's native handle (see above).
-#[cfg(any(windows, target_os = "macos"))]
-fn native_window(frame: &eframe::Frame) -> usize {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match frame.window_handle().map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Win32(h)) => h.hwnd.get() as usize,
-        Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
-        _ => 0,
+/// The main window for [`text3_platform::hide_window`]: the HWND on
+/// Windows, the content NSView on macOS, the X11 or Wayland window
+/// elsewhere (#616).
+fn native_window(frame: &eframe::Frame) -> text3_platform::NativeWindow {
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+    match (frame.window_handle(), frame.display_handle()) {
+        (Ok(window), Ok(display)) => text3_platform::NativeWindow::new(window, display),
+        _ => text3_platform::NativeWindow::default(),
     }
 }
 
