@@ -835,6 +835,7 @@ pdf-export-tab-closed = { $pdf } wurde nicht exportiert: Der Tab wurde geschloss
 pdf-reason-denied = Sie dürfen in diesem Ordner nicht speichern
 pdf-reason-full = der Datenträger ist voll
 pdf-reason-no-printer = der Drucker „Microsoft Print to PDF“ ist in den Windows-Features deaktiviert oder nicht installiert
+pdf-reason-printer = der Drucker „Microsoft Print to PDF“ hat ein Problem mit dem Auftrag gemeldet
 pdf-reason-other = das System konnte das PDF nicht schreiben
 pdf-reason-open = diese Datei ist in Text³ geöffnet
 pdf-export-in-use = { $pdf } wird von einer anderen App verwendet und wurde daher nicht ersetzt. Das neue PDF ist { $kept }.

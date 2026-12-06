@@ -835,6 +835,7 @@ pdf-export-tab-closed = { $pdf } blev ikke eksporteret: fanen blev lukket.
 pdf-reason-denied = du må ikke gemme i den mappe
 pdf-reason-full = disken er fuld
 pdf-reason-no-printer = printeren “Microsoft Print to PDF” er slået fra i Windows-funktioner eller ikke installeret
+pdf-reason-printer = printeren “Microsoft Print to PDF” meldte et problem med jobbet
 pdf-reason-other = systemet kunne ikke skrive PDF-filen
 pdf-reason-open = den fil er åben i Text³
 pdf-export-in-use = { $pdf } bruges af en anden app, så den blev ikke erstattet. Den nye PDF er { $kept }.

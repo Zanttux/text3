@@ -807,6 +807,7 @@ pdf-export-tab-closed = { $pdf } はエクスポートされませんでした: 
 pdf-reason-denied = そのフォルダーには保存できません
 pdf-reason-full = ディスクがいっぱいです
 pdf-reason-no-printer = 「Microsoft Print to PDF」プリンターが Windows の機能でオフになっているか、インストールされていません
+pdf-reason-printer = 「Microsoft Print to PDF」プリンターがジョブの問題を報告しました
 pdf-reason-other = システムが PDF を書き込めませんでした
 pdf-reason-open = そのファイルは Text³ で開いています
 pdf-export-in-use = { $pdf } は別のアプリで使用中のため置き換えませんでした。新しい PDF は { $kept } です。

@@ -911,6 +911,12 @@ impl Shell {
         let label = |id: &str| self.t(id, &[]);
         self.native_menu =
             menu::NativeMenu::install(&label, &self.settings.keymap, move || ctx.request_repaint());
+        // Keys no menu item can take skip AppKit's menu search, which
+        // rebuilds the Window menu on every key (#649).
+        #[cfg(target_os = "macos")]
+        if self.native_menu.is_some() {
+            text3_platform::skip_menu_search_for_plain_keys(self.native_window.unwrap_or(0));
+        }
     }
 
     fn has_native_menu(&self) -> bool {
@@ -3435,10 +3441,13 @@ impl Shell {
         if let Some(m) = &self.native_menu {
             if self.recording.is_some() && !was_recording {
                 m.clear_shortcuts();
+                text3_platform::skip_menu_search_for_plain_keys(0);
             } else if (was_recording && self.recording.is_none())
                 || self.settings.keymap != before.keymap
             {
                 m.apply_keymap(&self.settings.keymap);
+                // The menu's own keys without ⌘ or ⌃ changed (#649).
+                text3_platform::skip_menu_search_for_plain_keys(0);
             }
         }
         #[cfg(not(target_os = "macos"))]
