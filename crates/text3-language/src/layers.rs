@@ -630,6 +630,163 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     out.start.min(node.start_byte())..out.end.max(node.end_byte().min(len))
 }
 
+/// A tree nested deeper than this is compared with the one before an
+/// edit by [`cover_changes`], not by Tree-sitter: its changed ranges take
+/// time with the depth of both trees. A syntax error can nest the rest of
+/// a file in one chain (an open `(` before 1 MiB of JavaScript functions
+/// in one function: 14 000 levels, 10–43 s a key, #692); real code is
+/// rarely 100 deep.
+pub(crate) const DEEP: usize = 1000;
+
+/// The byte ranges (of the new text) where `old`, edited to match it, and
+/// `new` differ in structure: Tree-sitter's changed ranges, or for a tree
+/// deeper than `deep` ([`DEEP`]) a range covering them.
+fn changed_ranges(old: &Tree, new: &Tree, edit: &Range<usize>, deep: usize) -> Vec<Range<usize>> {
+    if deeper_than(old, deep) || deeper_than(new, deep) {
+        return cover_changes(old, new, edit).into_iter().collect();
+    }
+    old.changed_ranges(new)
+        .map(|r| r.start_byte..r.end_byte)
+        .collect()
+}
+
+/// Whether `tree` is nested deeper than `depth` along the path through
+/// the middle of each node, where a chain of nested nodes that holds most
+/// of a file lies. Stops at `depth`; a few dozen steps in ordinary code.
+pub(crate) fn deeper_than(tree: &Tree, depth: usize) -> bool {
+    let mut cursor = tree.walk();
+    for _ in 0..=depth {
+        let n = cursor.node();
+        let middle = n.start_byte() + n.byte_range().len() / 2;
+        if cursor.goto_first_child_for_byte(middle).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Subtrees up to this many bytes that the parser made again are
+/// compared node by node in [`cover_changes`].
+const SMALL: usize = 256;
+
+/// Whether two subtrees have the same nodes: kinds, fields and places.
+fn same_nodes(a: Node<'_>, b: Node<'_>) -> bool {
+    let (mut x, mut y) = (a.walk(), b.walk());
+    loop {
+        let (m, n) = (x.node(), y.node());
+        if m.kind_id() != n.kind_id()
+            || m.byte_range() != n.byte_range()
+            || x.field_id() != y.field_id()
+            || m.child_count() != n.child_count()
+        {
+            return false;
+        }
+        if x.goto_first_child() {
+            y.goto_first_child();
+            continue;
+        }
+        loop {
+            if x.goto_next_sibling() {
+                y.goto_next_sibling();
+                break;
+            }
+            if !x.goto_parent() {
+                return true;
+            }
+            y.goto_parent();
+        }
+    }
+}
+
+/// A byte range covering everywhere `old` (edited) and `new` differ in
+/// structure, or `None` where they do not, found by comparing nodes from
+/// the roots down: subtrees Tree-sitter reused are the same node (same
+/// id) in both trees. Below a node of the same kind whose children differ
+/// only in one child, at the same place and with the same field, the
+/// difference is looked for in that child; otherwise the differing
+/// children are the range. Time in proportion to the depth and the
+/// children on the way, unlike Tree-sitter's changed ranges (#692).
+pub(crate) fn cover_changes(old: &Tree, new: &Tree, edit: &Range<usize>) -> Option<Range<usize>> {
+    /// A node's children with their fields.
+    fn children<'t>(n: Node<'t>) -> Vec<(Node<'t>, Option<&'t str>)> {
+        let mut c = n.walk();
+        let mut out = Vec::new();
+        if c.goto_first_child() {
+            loop {
+                out.push((c.node(), c.field_name()));
+                if !c.goto_next_sibling() {
+                    break;
+                }
+            }
+        }
+        out
+    }
+    // Where the nodes on the way down begin or end elsewhere.
+    let mut moved: Option<Range<usize>> = None;
+    let join = |acc: Option<Range<usize>>, r: Range<usize>| {
+        Some(acc.map_or(r.clone(), |a| a.start.min(r.start)..a.end.max(r.end)))
+    };
+    let (mut a, mut b) = (old.root_node(), new.root_node());
+    loop {
+        if a.id() == b.id() && a.byte_range() == b.byte_range() {
+            return moved;
+        }
+        let whole = a.start_byte().min(b.start_byte())..a.end_byte().max(b.end_byte());
+        if a.kind_id() != b.kind_id() {
+            return join(moved, whole);
+        }
+        if a.start_byte() != b.start_byte() {
+            moved = join(
+                moved,
+                a.start_byte().min(b.start_byte())..a.start_byte().max(b.start_byte()),
+            );
+        }
+        if a.end_byte() != b.end_byte() {
+            moved = join(
+                moved,
+                a.end_byte().min(b.end_byte())..a.end_byte().max(b.end_byte()),
+            );
+        }
+        let (ca, cb) = (children(a), children(b));
+        // The same subtree, or a small one away from the edit with the
+        // same nodes (the parser makes new ones after an edit).
+        let same = |x: &(Node<'_>, Option<&str>), y: &(Node<'_>, Option<&str>)| {
+            let (m, n) = (x.0, y.0);
+            m.byte_range() == n.byte_range()
+                && x.1 == y.1
+                && (m.id() == n.id()
+                    || (n.byte_range().len() <= SMALL
+                        && !touches(&n.byte_range(), edit)
+                        && same_nodes(m, n)))
+        };
+        let prefix = ca.iter().zip(&cb).take_while(|(x, y)| same(x, y)).count();
+        let rest = ca.len().min(cb.len()) - prefix;
+        let suffix = ca
+            .iter()
+            .rev()
+            .zip(cb.iter().rev())
+            .take(rest)
+            .take_while(|(x, y)| same(x, y))
+            .count();
+        let (ma, mb) = (
+            &ca[prefix..ca.len() - suffix],
+            &cb[prefix..cb.len() - suffix],
+        );
+        match (ma, mb) {
+            // Same children, other node (another production): all of it.
+            ([], []) => return join(moved, whole),
+            ([x], [y]) if x.1 == y.1 => (a, b) = (x.0, y.0),
+            _ => {
+                return ma
+                    .iter()
+                    .chain(mb)
+                    .map(|(n, _)| n.byte_range())
+                    .fold(moved, join);
+            }
+        }
+    }
+}
+
 fn cancelled(cancel: Option<&AtomicUsize>) -> bool {
     cancel.is_some_and(|c| c.load(Ordering::Acquire) != 0)
 }
@@ -763,10 +920,11 @@ impl Ctx<'_> {
         let len = self.source.len();
         let mut changed = edit.start_byte..edit.new_end_byte;
         self.spots.push(widen(&tree, changed.clone(), len));
-        for r in old.changed_ranges(&tree) {
-            changed.start = changed.start.min(r.start_byte);
-            changed.end = changed.end.max(r.end_byte);
-            self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
+        let edited = edit.start_byte..edit.new_end_byte;
+        for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
+            changed.start = changed.start.min(r.start);
+            changed.end = changed.end.max(r.end);
+            self.spots.push(widen(&tree, r, len));
         }
         layer.error = tree.root_node().has_error();
         layer.errored |= layer.error;
@@ -830,8 +988,8 @@ impl Ctx<'_> {
         }
         match &old {
             Some(old) => {
-                for r in old.changed_ranges(&tree) {
-                    let r = r.start_byte..r.end_byte.min(len);
+                for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
+                    let r = r.start..r.end.min(len);
                     add(r.clone());
                     self.spots.push(widen(&tree, r, len));
                 }

@@ -1766,6 +1766,48 @@ only at its next analysis from scratch; long lists and tables are not
 cut (a list's fold reaches over its items); front matter left open keeps
 the whole document one chunk.
 
+## Typing after an open `(` in 1 MiB of code (2026-12-06, #692)
+
+Typing `(` and 20 more characters right before a function in the middle
+of 1 MiB of code leaves the `(` open. In JavaScript inside one function
+(`(function () { … })();`) Tree-sitter's error recovery then nests the
+rest of the file in one chain about 14 000 levels deep (Rust: 7800).
+Tree-sitter's own parse stays at 0.1–0.25 s a key (Rust 0.4–0.5 s);
+what took seconds were two walks whose every step costs time with the
+depth: `Tree::changed_ranges` between the old and the new tree (10–43 s
+a key, measured with Tree-sitter alone) and `TreeCursor::depth`, called
+for every node in the fold walk (3.8 s). The folds now keep their
+ancestors' rows themselves, and a tree nested deeper than 1000 levels
+along the path through the middle of each node (2 µs to find out in 1
+MiB of ordinary code) is compared with the old one by `cover_changes`
+instead of Tree-sitter (see `layers.rs`).
+
+`text3-language` `bench_typing_after_open_paren` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main 84d732dc against the branch, one run each;
+21 keys, median / slowest / total):
+
+| Case | main | branch |
+|---|---|---|
+| JavaScript inside one function | 264 ms / 30.0 s / 142.9 s | 169 ms / 238 ms / 3.3 s |
+| JavaScript | 120 / 223 ms / 2.4 s | 96 / 144 ms / 1.7 s |
+| TypeScript (inside one function) | 82 / 150 ms / 2.0 s | 47 / 110 ms / 1.4 s |
+| C | 10 / 273 ms / 1.7 s | 7 / 202 ms / 1.4 s |
+| Rust | 1870 / 2242 ms / 39.7 s | 423 / 468 ms / 8.9 s |
+| Python | 307 / 356 ms / 5.4 s | 270 / 309 ms / 4.7 s |
+
+What is left in JavaScript, Rust and Python is Tree-sitter's parse in the
+error state, on the syntax worker; a newer key interrupts it, and the
+`(` closed or a pause brings the colours back. A time limit for the
+parse was not added: it would leave the colours as they were until the
+pause anyway, and the tree could not be updated from a parse given up.
+
+Not changed: the release stress test gives the same counts for every
+grammar as main; the same random edits with every tree compared by
+`cover_changes` (`stress_own_change_cover_equals_fresh`, 20 seeds of 300
+edits in 29 grammars) give a full highlight's and, where the trees
+equal, a fresh analysis's colours and folds; `long_edit_fuzz` (with #682
+merged in locally) seeds 1–3 at 1000 rounds pass.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

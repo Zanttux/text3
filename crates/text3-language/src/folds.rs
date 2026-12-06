@@ -166,6 +166,11 @@ pub(crate) fn collect_with(
     // Whether each node kind folds, decided once per kind.
     let mut kinds: Vec<Option<bool>> = vec![None; root.language().node_kind_count()];
     let mut cursor = root.walk();
+    // The start rows of the cursor's ancestors: `TreeCursor::depth` and
+    // `Node::parent` take time in proportion to the depth, and a syntax
+    // error can nest a whole file 14 000 levels deep (3.8 s for the folds
+    // of 1 MiB of JavaScript, #692).
+    let mut above: Vec<usize> = Vec::new();
     'walk: loop {
         let node = cursor.node();
         let (start, end) = (node.start_position(), node.end_position());
@@ -178,12 +183,12 @@ pub(crate) fn collect_with(
         // A Python or Lua block starts at its first statement; fold from
         // the header line (`def f():`, `if x then`, `else`) instead.
         let first = if matches!(lang, Lang::Python | Lang::Lua) && node.kind() == "block" {
-            node.parent().map_or(start.row, |p| p.start_position().row)
+            above.last().copied().unwrap_or(start.row)
         } else {
             start.row
         };
         // The root (a whole module or document) does not fold.
-        let nested = cursor.depth() > 0;
+        let nested = !above.is_empty();
         if last > first
             && nested
             && node.is_named()
@@ -199,6 +204,7 @@ pub(crate) fn collect_with(
         }
         // Single-line nodes cannot contain multi-line ones.
         if last > start.row && cursor.goto_first_child() {
+            above.push(start.row);
             continue;
         }
         loop {
@@ -208,6 +214,7 @@ pub(crate) fn collect_with(
             if !cursor.goto_parent() {
                 break 'walk;
             }
+            above.pop();
         }
     }
     sort_folds(&mut out);
