@@ -1,6 +1,9 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# vendor/eframe is a patched copy of a crates.io crate (below), not ours
+# to lint or test.
+exclude = ["vendor/eframe"]
 
 [workspace.package]
 version = "0.2.4"
@@ -129,3 +132,9 @@ tree-sitter-cmake.opt-level = 3
 [profile.profiling]
 inherits = "release"
 strip = false
+
+# eframe 0.37.0 from crates.io with one Text³ patch (#650): a frame whose
+# shapes, textures, size and scale equal the last one presented is not
+# painted again (macOS). vendor/README.md says how to update it.
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }
