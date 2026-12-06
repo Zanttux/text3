@@ -23,6 +23,8 @@ OutputBaseFilename={#OutputName}
 ; Checked by scripts/check-windows-icon.py in CI (#313).
 SetupIconFile={#RepoRoot}\packaging\icons\text3.ico
 UninstallDisplayIcon={app}\text3.exe
+; The file icon and Open with entries (text3.exe --register) show at once.
+ChangesAssociations=yes
 LicenseFile={#SourceDir}\LICENSE
 ; ultra64: a 64 MB dictionary holds the whole program (#310).
 Compression=lzma2/ultra64

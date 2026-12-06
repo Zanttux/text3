@@ -538,30 +538,35 @@ pub fn skip_menu_search_for_plain_keys(window: NativeWindow) {
     let _ = window;
 }
 
-/// The main window as the system knows it, for [`hide_window`]. Made
-/// only from the window library's borrowed handles ([`Self::new`]); the
+/// Text³'s main window as the system knows it, made once from the window
+/// library's borrowed handles ([`Self::new`]) and used for
+/// [`hide_window`], [`skip_menu_search_for_plain_keys`] and as the owner
+/// of the print and save dialogs (`print::Job::window`, #667). The
 /// addresses inside are never read here, only handed back to the system
-/// library they came from, and only while that window lives (see
-/// [`hide_window`]).
+/// library they came from (or, on macOS, compared), and only while that
+/// window lives.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NativeWindow(WindowKind);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum WindowKind {
-    /// Not known: nothing is done.
+    /// Not known: nothing is done, and dialogs have no owner.
     #[default]
     Unknown,
     /// The HWND on Windows, the content NSView's address on macOS (only
     /// compared with the app's windows, never dereferenced).
     #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
     Handle(usize),
-    /// An X11 window: Xlib's `Display *` and the window's id.
+    /// An X11 window: its id, and Xlib's `Display *` (0 when the window
+    /// library lent an XCB connection or no display: the window can then
+    /// own a dialog but is not hidden).
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
-    Xlib {
+    X11 {
         display: usize,
         window: std::ffi::c_ulong,
     },
-    /// A Wayland window: the `wl_display *` and its `wl_surface *`.
+    /// A Wayland window: the `wl_display *` and its `wl_surface *` (an
+    /// xdg_toplevel).
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     Wayland { display: usize, surface: usize },
 }
@@ -577,12 +582,16 @@ impl NativeWindow {
         Self(match (window.as_raw(), display.as_raw()) {
             (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get() as usize),
             (RawWindowHandle::AppKit(h), _) => WindowKind::Handle(h.ns_view.as_ptr() as usize),
-            (RawWindowHandle::Xlib(w), RawDisplayHandle::Xlib(d)) => match d.display {
-                Some(display) => WindowKind::Xlib {
-                    display: display.as_ptr() as usize,
-                    window: w.window,
+            (RawWindowHandle::Xlib(w), d) if w.window != 0 => WindowKind::X11 {
+                display: match d {
+                    RawDisplayHandle::Xlib(d) => d.display.map_or(0, |p| p.as_ptr() as usize),
+                    _ => 0,
                 },
-                None => WindowKind::Unknown,
+                window: w.window,
+            },
+            (RawWindowHandle::Xcb(w), _) => WindowKind::X11 {
+                display: 0,
+                window: std::ffi::c_ulong::from(w.window.get()),
             },
             (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
                 display: d.display.as_ptr() as usize,
@@ -590,6 +599,15 @@ impl NativeWindow {
             },
             _ => WindowKind::Unknown,
         })
+    }
+
+    /// The Win32 `HWND`, if this is one.
+    #[cfg(windows)]
+    pub(crate) fn hwnd(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h as isize),
+            _ => None,
+        }
     }
 }
 
@@ -1674,6 +1692,26 @@ pub mod registry {
     /// Whether `key` exists.
     pub fn key_exists(key: &str) -> std::io::Result<bool> {
         imp::key_exists(key)
+    }
+
+    /// Tell the shell that file associations changed
+    /// (`SHChangeNotify(SHCNE_ASSOCCHANGED)`), so Explorer shows the new
+    /// file icons and Open with entries at once instead of after a
+    /// restart (#725). Does nothing on other systems.
+    pub fn associations_changed() {
+        #[cfg(windows)]
+        #[allow(unsafe_code)]
+        // SAFETY: SHCNE_ASSOCCHANGED with SHCNF_IDLIST takes no items; both
+        // item pointers must be null, as they are.
+        unsafe {
+            use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED as i32,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
     }
 
     #[cfg(windows)]

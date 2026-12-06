@@ -721,6 +721,14 @@ def generate(out, charts_dir):
         "the machine, versions and method beside it. Run the measurements",
         "yourself with the scripts named below.",
         "",
+        "Rule (owner, 2026-12-06, #734): Never cheat or misstate performance.",
+        "Every published rank comes from a real measured run with the same method",
+        "for every editor; no benchmark-specific special cases in the product, no",
+        "cherry-picked runs, no hand-edited numbers, no dropped rows or editors.",
+        "The goal is rank 1–2 in every row of the editor comparison; where an",
+        "honest top 2 isn't reachable, the reason is recorded next to the row and",
+        "reported to the owner.",
+        "",
     ]
     if compares:
         c = compares[-1]

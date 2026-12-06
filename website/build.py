@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate website/index.html (English only, owner decision #105).
 Brand: docs/BRAND.md (neutral white/gray surfaces, ink text, green accent
-only, lockup on white, system fonts, no slogans).
+only, ochre highlights, lockup on white, system fonts, no slogans).
 Run: python3 website/build.py"""
 import html
 import json
@@ -298,9 +298,10 @@ def page(t, tag, sb=None):
 <meta property="og:url" content="{SITE}">
 <meta property="og:image" content="{SITE}social-preview.png">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="{r}favicon-32.png" sizes="32x32" type="image/png">
-<link rel="icon" href="{r}icon-192.png" sizes="192x192" type="image/png">
+<link rel="icon" href="{r}favicon.ico" sizes="32x32">
+<link rel="icon" href="{r}favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="{r}apple-touch-icon.png">
+<link rel="manifest" href="{r}manifest.webmanifest">
 <link rel="stylesheet" href="{r}style.css">
 </head>
 <body>
@@ -310,7 +311,7 @@ def page(t, tag, sb=None):
 </div></header>
 <main class="wrap">
 <section class="hero">
-  <img class="lockup" src="{r}text3-lockup.svg" alt="Text³" width="440" height="276">
+  <img class="lockup" src="{r}text3-lockup.svg" alt="Text³" width="440" height="131">
   <h1>{e(t['hero_h'])}</h1>
   <p class="lede">{e(t['hero_sub'])}</p>
   <div class="cta">
