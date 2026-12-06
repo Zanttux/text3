@@ -2,14 +2,18 @@
 //!
 //! Wrapping is computed here, not by the text renderer, so that rows,
 //! hit testing and caret placement always agree. Widths are in monospace
-//! columns: most characters take 1, East Asian wide characters 2, a tab
-//! 4 (as the renderer draws it). Lines break after whitespace when
-//! possible, otherwise anywhere. Whitespace may hang past the edge.
+//! columns per grapheme cluster (#624): most characters take 1, East
+//! Asian wide characters 2, an emoji sequence (`❤️`, `👍🏽`, a family, a
+//! flag, a keycap) 2 as a whole, accents nothing on their own, a tab 4
+//! (as the renderer draws it). Lines break after whitespace when possible,
+//! otherwise between clusters, never inside one. Whitespace may hang past
+//! the edge.
 
 use std::ops::Range;
 
 use ropey::{Rope, RopeSlice};
-use unicode_width::UnicodeWidthChar;
+use unicode_segmentation::UnicodeSegmentation;
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::folding::FoldMap;
 use crate::selection::line_content_end;
@@ -21,17 +25,101 @@ fn width(c: char) -> usize {
     }
 }
 
-/// The chars of `text`, a chunk at a time: much faster than
-/// `RopeSlice::chars` over a long line (#553).
-fn chars_of(text: RopeSlice<'_>) -> impl Iterator<Item = char> + '_ {
-    text.chunks().flat_map(str::chars)
+/// What a line is wrapped by: a grapheme cluster, its length in chars,
+/// its columns, and whether it is whitespace.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Unit {
+    chars: usize,
+    width: usize,
+    space: bool,
+}
+
+impl Unit {
+    fn of_char(c: char) -> Self {
+        Unit {
+            chars: 1,
+            width: width(c),
+            space: c.is_whitespace(),
+        }
+    }
+
+    /// [`Unit::of_char`] for a [`simple`] char: Latin letters and signs
+    /// without a table lookup (one column; only U+00A0 is whitespace).
+    #[inline(always)]
+    fn of_simple(c: char) -> Self {
+        let u = c as u32;
+        if (0xA0..0x300).contains(&u) {
+            Unit {
+                chars: 1,
+                width: 1,
+                space: u == 0xA0,
+            }
+        } else if matches!(u,
+            0x4E00..=0x9FFF | 0x3041..=0x3096 | 0x309B..=0x309F | 0x30A1..=0x30FF
+            | 0xAC00..=0xD7A3 | 0xFF01..=0xFF60 | 0x3000..=0x3029)
+        {
+            // Han, kana, Hangul syllables, fullwidth forms, CJK
+            // punctuation: two columns; the ideographic space is space.
+            Unit {
+                chars: 1,
+                width: 2,
+                space: u == 0x3000,
+            }
+        } else {
+            Unit::of_char(c)
+        }
+    }
+
+    /// A cluster of several chars, as Unicode's width rules give it: an
+    /// emoji presentation sequence, a skin tone, a ZWJ sequence, a flag or
+    /// a keycap 2, a letter with accents 1 (as print measures it, #620).
+    fn of_str(s: &str) -> Self {
+        let mut it = s.chars();
+        match (it.next(), it.next()) {
+            (Some(c), None) => Unit::of_char(c),
+            _ => Unit {
+                chars: s.chars().count(),
+                width: s.width(),
+                space: s.chars().all(char::is_whitespace),
+            },
+        }
+    }
+}
+
+/// A char that never joins a grapheme cluster with its neighbours when
+/// they are such chars too: ASCII (a line holds no CR to join an LF) and
+/// the letters, punctuation and syllables of the common scripts (Latin
+/// with its extended and additional blocks, Greek with Greek Extended,
+/// Cyrillic, CJK, kana, Hangul syllables, fullwidth forms), leaving out
+/// every combining mark, joiner, selector, regional indicator and jamo
+/// among them (`simple_chars_never_join` checks this).
+fn simple(c: char) -> bool {
+    let u = c as u32;
+    if u < 0x300 {
+        // ASCII, Latin-1 (but the soft hyphen), Latin extended, IPA and
+        // spacing modifiers.
+        return u != 0xAD;
+    }
+    if u < 0x530 {
+        // Greek and Cyrillic, without the combining marks before and
+        // among them.
+        return u >= 0x370 && !(0x483..=0x489).contains(&u);
+    }
+    matches!(u,
+        0x4E00..=0x9FFF | 0xAC00..=0xD7A3
+        | 0x1E00..=0x1FFF
+        | 0x2010..=0x2027 | 0x2030..=0x205E
+        | 0x3000..=0x3029 | 0x3030..=0x303F
+        | 0x3041..=0x3096 | 0x309B..=0x309F | 0x30A1..=0x30FF
+        | 0xFF01..=0xFF60)
 }
 
 /// Char ranges of the display rows of one line (without its line break).
 /// Always at least one range; an empty line gives `[0..0]`.
 pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<usize>> {
+    let text: String = chars.collect();
     let mut rows = Vec::new();
-    let last = wrap_from(chars, 0, cols, |r| {
+    let last = wrap_from(std::iter::once(text.as_str()), 0, cols, |r| {
         rows.push(r);
         true
     });
@@ -39,54 +127,353 @@ pub fn wrap_line(chars: impl Iterator<Item = char>, cols: usize) -> Vec<Range<us
     rows
 }
 
+/// Hand the grapheme clusters of a line's text (from a cluster start, in
+/// pieces: `chunks`) to `f` in order, until it returns false (then false).
+/// ASCII and other [`simple`] chars go through one at a time; only runs
+/// around other chars are segmented, at most about 1 KiB at a time, the
+/// last cluster of a piece waiting for the next as it may go on there. A
+/// cluster longer than that (thousands of marks on one letter) comes in
+/// pieces, so time stays linear (#624).
+#[inline(always)]
+fn units<'a>(chunks: impl Iterator<Item = &'a str>, sink: &mut impl Sink) -> bool {
+    // Chars that may join others, not segmented yet.
+    let mut run = String::new();
+    let mut chunks = chunks.peekable();
+    while let Some(chunk) = chunks.next() {
+        let bytes = chunk.as_bytes();
+        // The first char of the next chunk.
+        let after = chunks.peek().and_then(|c| c.chars().next());
+        let wide_next = after.is_some_and(|c| !c.is_ascii());
+        let after_simple = after.is_none_or(simple);
+        let mut k = 0;
+        while k < bytes.len() {
+            // Most text: ASCII, each char a cluster alone but the last
+            // before other chars (a mark may follow it).
+            if run.is_empty() && bytes[k] < 0x80 {
+                let mut e = k + 1;
+                while e < bytes.len() && bytes[e] < 0x80 {
+                    e += 1;
+                }
+                // The char after the run: when it joins nothing, neither
+                // does the run's last.
+                let joins = if e < bytes.len() {
+                    !chunk[e..].chars().next().is_some_and(simple)
+                } else {
+                    wide_next && !after_simple
+                };
+                let end = if joins { e - 1 } else { e };
+                if !sink.ascii(&bytes[k..end]) {
+                    return false;
+                }
+                k = end;
+                if k == e {
+                    continue;
+                }
+            }
+            match other_chars(chunk, k, (after, after_simple), &mut run, sink) {
+                Some(next) => k = next,
+                None => return false,
+            }
+        }
+    }
+    clusters(&mut run, false, sink)
+}
+
+/// The columns of an ASCII char and whether it is whitespace.
+#[inline(always)]
+fn ascii_unit(b: u8) -> Unit {
+    let (width, space) = match b {
+        b'!'..=b'~' => (1, false),
+        b' ' => (1, true),
+        b'\t' => (4, true),
+        b'\n' | 0x0B | 0x0C | b'\r' => (0, true),
+        _ => (0, false),
+    };
+    Unit {
+        chars: 1,
+        width,
+        space,
+    }
+}
+
+/// What [`units`] hands clusters to: one at a time, or a run of ASCII
+/// chars (each a cluster) at once.
+trait Sink {
+    /// False stops [`units`].
+    fn unit(&mut self, u: Unit) -> bool;
+
+    #[inline(always)]
+    fn ascii(&mut self, bytes: &[u8]) -> bool {
+        bytes.iter().all(|&b| self.unit(ascii_unit(b)))
+    }
+}
+
+/// A [`Sink`] calling a closure for each cluster.
+struct Each<F>(F);
+
+impl<F: FnMut(Unit) -> bool> Sink for Each<F> {
+    #[inline(always)]
+    fn unit(&mut self, u: Unit) -> bool {
+        (self.0)(u)
+    }
+}
+
+/// [`units`] for the chars from byte `k` of `chunk` that are not plain
+/// ASCII (or ASCII before them), one after another until ASCII comes with
+/// nothing waiting to be segmented; `after` is the next chunk's first
+/// char and whether it is [`simple`]. Returns where it stopped, or `None`
+/// when `f` stopped.
+#[inline(always)]
+fn other_chars(
+    chunk: &str,
+    mut k: usize,
+    (after, after_simple): (Option<char>, bool),
+    run: &mut String,
+    f: &mut impl Sink,
+) -> Option<usize> {
+    /// Segmented at most this many bytes at a time.
+    const PIECE: usize = 1024;
+    let mut cs = chunk[k..].chars();
+    let Some(mut c) = cs.next() else {
+        return Some(chunk.len());
+    };
+    let mut c_simple = simple(c);
+    loop {
+        k += c.len_utf8();
+        let n = cs.next();
+        let (next, next_simple) = match n {
+            Some(n) => (Some(n), simple(n)),
+            None => (after, after_simple),
+        };
+        let boundary = c_simple && next_simple;
+        if run.is_empty() && boundary {
+            if !f.unit(Unit::of_simple(c)) {
+                return None;
+            }
+        } else {
+            run.push(c);
+            if boundary || next.is_none() {
+                if !clusters(run, false, f) {
+                    return None;
+                }
+            } else if run.len() >= PIECE && !clusters(run, true, f) {
+                return None;
+            }
+        }
+        match n {
+            Some(n) if !n.is_ascii() || !run.is_empty() => {
+                c = n;
+                c_simple = next_simple;
+            }
+            _ => return Some(k),
+        }
+    }
+}
+
+/// Hand the grapheme clusters of `run` to `f` and empty it; with
+/// `keep_last` the last cluster stays (it may go on), unless it is all of
+/// `run` (then it comes in pieces).
+#[inline(never)]
+fn clusters(run: &mut String, keep_last: bool, f: &mut impl Sink) -> bool {
+    let mut kept = 0;
+    let mut gs = run.graphemes(true).peekable();
+    while let Some(g) = gs.next() {
+        if keep_last && gs.peek().is_none() && g.len() < run.len() {
+            kept = g.len();
+            break;
+        }
+        if !f.unit(Unit::of_str(g)) {
+            return false;
+        }
+    }
+    let done = run.len() - kept;
+    run.drain(..done);
+    true
+}
+
 /// The rows [`wrap_line`] makes from char `from` of a line on, given the
-/// line's chars from there (`chars`): `from` must be a row start where
-/// the wrap is fresh ([`fresh_at`]), or 0. `emit` gets every row but the
-/// last; when it returns false the wrap stops there (`None`). Otherwise
-/// the last row comes back.
-fn wrap_from(
-    chars: impl Iterator<Item = char>,
+/// line's text from there in pieces (`chunks`): `from` must be a row
+/// start where the wrap is fresh ([`fresh_at`]), or 0. `emit` gets every
+/// row but the last; when it returns false the wrap stops there (`None`).
+/// Otherwise the last row comes back.
+fn wrap_from<'a>(
+    chunks: impl Iterator<Item = &'a str>,
     from: usize,
     cols: usize,
     mut emit: impl FnMut(Range<usize>) -> bool,
 ) -> Option<Range<usize>> {
-    let cols = cols.max(1);
-    let (mut start, mut col, mut i) = (from, 0usize, from);
-    #[cfg(test)]
-    let chars = chars.inspect(|_| WRAPPED.with(|w| w.set(w.get() + 1)));
-    // Char index just after the last whitespace in the current row.
-    let mut brk: Option<(usize, usize)> = None; // (index, col at that point)
-    for c in chars {
-        let w = width(c);
-        if c.is_whitespace() {
-            col += w;
-            i += 1;
-            brk = Some((i, col));
-            continue;
-        }
-        if col + w > cols && i > start {
-            match brk.filter(|(b, _)| *b > start) {
-                Some((b, bcol)) => {
-                    if !emit(start..b) {
-                        return None;
-                    }
-                    start = b;
-                    col -= bcol;
-                }
-                None => {
-                    if !emit(start..i) {
-                        return None;
-                    }
-                    start = i;
-                    col = 0;
-                }
-            }
-            brk = None;
-        }
-        col += w;
-        i += 1;
+    let mut w = Wrapper {
+        cols: cols.max(1),
+        start: from,
+        col: 0,
+        i: from,
+        brk: None,
+        emit: &mut emit,
+    };
+    if !units(chunks, &mut w) {
+        return None;
     }
-    Some(start..i)
+    Some(w.start..w.i)
+}
+
+/// Grapheme clusters in a line's `text` (from a cluster start): what the
+/// status bar counts as columns (#624).
+pub fn clusters_in(text: RopeSlice<'_>) -> usize {
+    if text.len_bytes() == text.len_chars() {
+        return text.len_chars();
+    }
+    let mut n = 0;
+    units(
+        text.chunks(),
+        &mut Each(|_| {
+            n += 1;
+            true
+        }),
+    );
+    n
+}
+
+/// Of a line that is not all ASCII, at most this many chars before the
+/// caret are counted by cluster for its column; the rest count one each
+/// (a caret megabytes into a line: the status bar stays fast).
+const COLUMN_SCAN: usize = 1 << 18;
+
+/// The line of char `idx` and its column there: the grapheme clusters
+/// before it on its line, as the caret steps over them (a `❤️` or a
+/// family emoji is one), not the chars (#624).
+pub fn line_column(rope: &Rope, idx: usize) -> (usize, usize) {
+    let idx = idx.min(rope.len_chars());
+    let line = rope.char_to_line(idx);
+    let start = rope.line_to_char(line);
+    let scan = start.max(idx.saturating_sub(COLUMN_SCAN));
+    (line, scan - start + clusters_in(rope.slice(scan..idx)))
+}
+
+/// The char offset in `line` of column `col` as [`line_column`] counts
+/// columns (the line's end when it has fewer).
+pub fn char_column(rope: &Rope, line: usize, col: usize) -> usize {
+    if line >= rope.len_lines() {
+        return 0;
+    }
+    let slice = rope.line(line);
+    let text = slice.slice(..content_len(slice));
+    chars_in_clusters(text, col)
+}
+
+/// Chars in the first `n` grapheme clusters of a line's `text` (all of
+/// it when it has fewer): where column `n` (as [`clusters_in`] counts
+/// them) starts.
+pub fn chars_in_clusters(text: RopeSlice<'_>, n: usize) -> usize {
+    if text.len_bytes() == text.len_chars() {
+        return n.min(text.len_chars());
+    }
+    let (mut left, mut chars) = (n, 0);
+    units(
+        text.chunks(),
+        &mut Each(|u: Unit| {
+            if left == 0 {
+                return false;
+            }
+            left -= 1;
+            chars += u.chars;
+            true
+        }),
+    );
+    chars
+}
+
+/// Where [`wrap_from`] is in a line, and who gets the rows.
+struct Wrapper<'e, E> {
+    cols: usize,
+    /// The current row's first char.
+    start: usize,
+    /// Its columns so far.
+    col: usize,
+    /// The next char.
+    i: usize,
+    /// Just after the row's last whitespace, and the columns there.
+    brk: Option<(usize, usize)>,
+    emit: &'e mut E,
+}
+
+impl<E: FnMut(Range<usize>) -> bool> Wrapper<'_, E> {
+    /// End the current row before the cluster at `i` (after its last
+    /// whitespace when it has some); false when `emit` stopped the wrap.
+    #[inline(never)]
+    fn break_row(&mut self) -> bool {
+        match self.brk.filter(|(b, _)| *b > self.start) {
+            Some((b, bcol)) => {
+                if !(self.emit)(self.start..b) {
+                    return false;
+                }
+                self.start = b;
+                self.col -= bcol;
+            }
+            None => {
+                if !(self.emit)(self.start..self.i) {
+                    return false;
+                }
+                self.start = self.i;
+                self.col = 0;
+            }
+        }
+        self.brk = None;
+        true
+    }
+}
+
+impl<E: FnMut(Range<usize>) -> bool> Sink for Wrapper<'_, E> {
+    /// Add a cluster; false when `emit` stopped the wrap.
+    #[inline(always)]
+    fn unit(&mut self, u: Unit) -> bool {
+        #[cfg(test)]
+        WRAPPED.with(|w| w.set(w.get() + u.chars));
+        if u.space {
+            self.col += u.width;
+            self.i += u.chars;
+            self.brk = Some((self.i, self.col));
+            return true;
+        }
+        if self.col + u.width > self.cols && self.i > self.start && !self.break_row() {
+            return false;
+        }
+        self.col += u.width;
+        self.i += u.chars;
+        true
+    }
+
+    /// A run of ASCII chars, the row's state in locals (most text).
+    #[inline(always)]
+    fn ascii(&mut self, bytes: &[u8]) -> bool {
+        let cols = self.cols;
+        let (mut start, mut col, mut i, mut brk) = (self.start, self.col, self.i, self.brk);
+        #[cfg(test)]
+        let i0 = i;
+        for &b in bytes {
+            let u = ascii_unit(b);
+            if u.space {
+                col += u.width;
+                i += 1;
+                brk = Some((i, col));
+                continue;
+            }
+            if col + u.width > cols && i > start {
+                (self.start, self.col, self.i, self.brk) = (start, col, i, brk);
+                if !self.break_row() {
+                    #[cfg(test)]
+                    WRAPPED.with(|w| w.set(w.get() + i - i0));
+                    return false;
+                }
+                (start, col, brk) = (self.start, self.col, self.brk);
+            }
+            col += u.width;
+            i += 1;
+        }
+        (self.start, self.col, self.i, self.brk) = (start, col, i, brk);
+        #[cfg(test)]
+        WRAPPED.with(|w| w.set(w.get() + i - i0));
+        true
+    }
 }
 
 #[cfg(test)]
@@ -108,17 +495,20 @@ fn fresh_at(text: RopeSlice, at: usize, cols: usize) -> bool {
     if !text.char(at - 1).is_whitespace() {
         return true;
     }
-    let mut w = 0;
-    for c in text.chars_at(at) {
-        if c.is_whitespace() {
-            return true;
-        }
-        w += width(c);
-        if w > cols.max(1) {
-            return false;
-        }
-    }
-    true
+    // `at` starts a cluster: its word's clusters, up to whitespace.
+    let (mut w, mut fits) = (0, true);
+    units(
+        text.slice(at..).chunks(),
+        &mut Each(|u: Unit| {
+            if u.space {
+                return false;
+            }
+            w += u.width;
+            fits = w <= cols.max(1);
+            fits
+        }),
+    );
+    fits
 }
 
 /// One display row: `start..end` chars of document line `line`.
@@ -231,7 +621,12 @@ impl Builder {
     /// Push the rows of `line`, whose text without its break is `text`,
     /// wrapping it char by char.
     fn wrapped(&mut self, text: RopeSlice, cols: usize, line: usize) {
-        let segs = wrap_line(chars_of(text), cols);
+        let mut segs = Vec::new();
+        let last = wrap_from(text.chunks(), 0, cols, |r| {
+            segs.push(r);
+            true
+        });
+        segs.extend(last);
         let n = segs.len();
         for (k, r) in segs.into_iter().enumerate() {
             self.rows.push(Packed {
@@ -344,8 +739,12 @@ impl RowMap {
             line: 0,
             start: 0,
         };
-        // The line's chars so far, and an upper bound of their width
-        // (exact but for controls, which count one column and take none).
+        // The line's chars so far, and an upper bound of their width:
+        // ASCII as it is drawn (controls count one column and take none),
+        // any other char its own width but at least 1. A cluster of
+        // several chars takes at most that: only a zero-width selector or
+        // keycap mark adds a column to the char before it (`❤️`: 1 + 1),
+        // and an emoji sequence is 2 in all (#624).
         let (mut chars, mut width) = (0usize, 0usize);
         // Ropey never splits a "\r\n" pair between two chunks (its
         // chunks keep CRLF whole), so a "\r" is read with what follows it
@@ -404,7 +803,7 @@ impl RowMap {
                         (chars, width) = (0, 0);
                     } else {
                         chars += 1;
-                        width += self::width(ch);
+                        width += ch.width().unwrap_or(0).max(1);
                     }
                 }
             }
@@ -643,7 +1042,7 @@ impl RowMap {
         let from = rows[s].start as usize;
         let mut made: Vec<Packed> = Vec::new();
         let mut resync: Option<usize> = None;
-        let last = wrap_from(chars_of(new_text.slice(from..)), from, cols, |r| {
+        let last = wrap_from(new_text.slice(from..).chunks(), from, cols, |r| {
             made.push(Packed {
                 line: line as u32,
                 start: r.start as u32,
@@ -814,6 +1213,359 @@ mod tests {
         assert_eq!(wrap("日本語テキスト", 6), vec!["日本語", "テキス", "ト"]);
     }
 
+    /// Rows from the whole line's grapheme clusters, as `wrap_from`
+    /// should make them.
+    fn reference_rows(line: &str, cols: usize) -> Vec<String> {
+        let cols = cols.max(1);
+        let mut rows = Vec::new();
+        let (mut row, mut col) = (String::new(), 0usize);
+        let mut brk: Option<(usize, usize)> = None; // (bytes, col)
+        for g in line.graphemes(true) {
+            let u = Unit::of_str(g);
+            if u.space {
+                row.push_str(g);
+                col += u.width;
+                brk = Some((row.len(), col));
+                continue;
+            }
+            if col + u.width > cols && !row.is_empty() {
+                match brk.filter(|(b, _)| *b > 0) {
+                    Some((b, bcol)) => {
+                        let rest = row.split_off(b);
+                        rows.push(std::mem::replace(&mut row, rest));
+                        col -= bcol;
+                    }
+                    None => {
+                        rows.push(std::mem::take(&mut row));
+                        col = 0;
+                    }
+                }
+                brk = None;
+            }
+            row.push_str(g);
+            col += u.width;
+        }
+        rows.push(row);
+        rows
+    }
+
+    /// Emoji sequences take two columns as a whole and rows never split
+    /// a grapheme cluster (#624).
+    #[test]
+    fn emoji_sequences_are_one_cluster_of_two_columns() {
+        let heart = "\u{2764}\u{fe0f}"; // ❤️
+        let thumb = "👍🏽";
+        let family = "👨\u{200d}👩\u{200d}👧";
+        let keycap = "1\u{fe0f}\u{20e3}";
+        let flag = "🇫🇮";
+        for e in [heart, thumb, family, keycap, flag] {
+            // Two columns: "ab" + it fills 4, a third char goes on.
+            let line = format!("ab{e}cd");
+            assert_eq!(
+                wrap(&line, 4),
+                vec![format!("ab{e}"), "cd".to_owned()],
+                "{e:?}"
+            );
+            assert_eq!(
+                wrap(&line, 3),
+                vec!["ab".to_owned(), format!("{e}c"), "d".to_owned()],
+                "{e:?}"
+            );
+        }
+        // Text presentation (VS15) stays one column; an accent adds none.
+        assert_eq!(wrap("ab\u{2764}\u{fe0e}c", 4), vec!["ab\u{2764}\u{fe0e}c"]);
+        assert_eq!(wrap("abe\u{301}d", 4), vec!["abe\u{301}d"]);
+        // Flags pair from the line's start: three regional indicators are
+        // a flag and one more.
+        assert_eq!(wrap("🇫🇮🇸", 2), vec!["🇫🇮", "🇸"]);
+    }
+
+    /// The status bar's column counts grapheme clusters; Go to Line's
+    /// column finds the same place (#624).
+    #[test]
+    fn columns_count_clusters() {
+        let text = "x\n1 \u{2764}\u{fe0f} 👨\u{200d}👩\u{200d}👧 e\u{301}!\r\nabc";
+        let rope = Rope::from_str(text);
+        let line1 = rope.line_to_char(1);
+        // Chars of line 1: "1", " ", ❤ FE0F, " ", 👨 ZWJ 👩 ZWJ 👧, " ", e U+301, "!".
+        let at = |chars: usize| line_column(&rope, line1 + chars);
+        assert_eq!(at(0), (1, 0));
+        assert_eq!(at(2), (1, 2));
+        assert_eq!(at(4), (1, 3), "after ❤️: one column");
+        assert_eq!(at(10), (1, 5), "after the family: one column");
+        assert_eq!(at(13), (1, 7), "after é: one column");
+        assert_eq!(at(14), (1, 8));
+        for (col, chars) in [(0, 0), (3, 4), (5, 10), (7, 13), (8, 14), (99, 14)] {
+            assert_eq!(char_column(&rope, 1, col), chars, "column {col}");
+        }
+        // ASCII lines: columns are chars.
+        assert_eq!(line_column(&rope, rope.line_to_char(2) + 2), (2, 2));
+        assert_eq!(char_column(&rope, 2, 2), 2);
+        assert_eq!(char_column(&rope, 9, 2), 0);
+    }
+
+    /// `RowMap::build` times for #624 (run with `cargo test -p text3-core
+    /// --release --locked build_time_probe -- --ignored --nocapture`):
+    /// one line of 10 MB (ASCII words, no whitespace, Finnish, Japanese)
+    /// at 120 columns, and 40 MB of lines up to 80 columns (Cyrillic,
+    /// Greek, Japanese) at 100 columns; medians of 9.
+    #[test]
+    #[ignore = "measurement"]
+    fn build_time_probe() {
+        let mut words = String::new();
+        let mut n = 0usize;
+        while words.len() < 10 << 20 {
+            let mut k = n + 26 * 26;
+            while k > 0 {
+                words.push(char::from(b'a' + (k % 26) as u8));
+                k /= 26;
+            }
+            words.push(' ');
+            n += 1;
+        }
+        let long = [
+            ("10 MB line, ASCII words", words),
+            (
+                "10 MB line, no whitespace",
+                "0123456789abcdef".repeat(650_000),
+            ),
+            (
+                "10 MB line, Finnish",
+                "Hyvää päivää, tämä on pitkä suomenkielinen rivi jossa on ääkkösiä. "
+                    .repeat(150_000),
+            ),
+            (
+                "10 MB line, Japanese",
+                "日本語のテキストです。これは長い行で、折り返しのテストに使います。"
+                    .repeat(110_000),
+            ),
+        ];
+        let lines = |sentence: &str| {
+            let mut text = String::new();
+            let mut line = String::new();
+            while text.len() < 40 << 20 {
+                for w in sentence.split(' ') {
+                    if line.chars().count() + w.chars().count() >= 80 {
+                        text.push_str(line.trim_end());
+                        text.push('\n');
+                        line.clear();
+                    }
+                    line.push_str(w);
+                    line.push(' ');
+                }
+            }
+            text
+        };
+        let short = [
+            (
+                "40 MB of lines, Cyrillic",
+                lines(
+                    "Съешь же ещё этих мягких французских булок, да выпей чаю. Широкая электрификация южных губерний даст мощный толчок подъёму сельского хозяйства.",
+                ),
+            ),
+            (
+                "40 MB of lines, Greek",
+                lines(
+                    "Ξεσκεπάζω την ψυχοφθόρα βδελυγμία. Τάχιστη αλώπηξ βαφής ψημένη γη, δρασκελίζει υπέρ νωθρού κυνός.",
+                ),
+            ),
+            (
+                "40 MB of lines, Japanese",
+                lines(
+                    "いろはにほへと ちりぬるを わかよたれそ つねならむ うゐのおくやま けふこえて あさきゆめみし ゑひもせす 日本語の 文章 です",
+                ),
+            ),
+        ];
+        for (name, text, cols) in long
+            .into_iter()
+            .map(|(n, t)| (n, t, 120))
+            .chain(short.into_iter().map(|(n, t)| (n, t, 100)))
+        {
+            let rope = Rope::from_str(&text);
+            let mut times = Vec::new();
+            for _ in 0..9 {
+                let t = std::time::Instant::now();
+                let m = RowMap::build(&rope, &FoldMap::default(), cols);
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+                assert!(m.len() > 1);
+            }
+            times.sort_by(f64::total_cmp);
+            eprintln!("BUILD {name}: {:.1} ms", times[4]);
+        }
+    }
+
+    /// A `simple` char never joins a neighbour that is simple too: so
+    /// such runs need no segmentation (#624).
+    #[test]
+    fn simple_chars_never_join() {
+        let simples: Vec<char> = ('\0'..='\u{FFFF}')
+            .filter(|&c| simple(c) && c != '\r')
+            .collect();
+        let probes = [
+            'a', ' ', '\t', 'ä', 'Ж', 'Ω', 'ἀ', 'ạ', '日', 'カ', 'ー', 'ゝ', '가', '，', '、', '—',
+            '\u{a0}', '\u{3000}',
+        ];
+        let mut s = String::new();
+        for &c in &simples {
+            for &n in probes.iter().chain([c].iter()) {
+                for (x, y) in [(c, n), (n, c)] {
+                    s.clear();
+                    s.push(x);
+                    s.push(y);
+                    assert_eq!(s.graphemes(true).count(), 2, "{x:?} {y:?}");
+                }
+            }
+        }
+    }
+
+    /// `RowMap::build` wraps a long line spread over many rope chunks as
+    /// the whole line's clusters say (chunk edges inside runs that join).
+    #[test]
+    fn long_lines_across_chunks_follow_the_clusters() {
+        let pieces = [
+            "a",
+            "word ",
+            " ",
+            "日本",
+            "e\u{301}",
+            "\u{2764}\u{fe0f}",
+            "👍🏽",
+            "🇫",
+            "🇮",
+            "👨\u{200d}👩\u{200d}👧",
+            "\u{1100}\u{1161}",
+            "\u{11a8}",
+            "Ж ",
+            "\u{915}\u{903}",
+            "\u{fe0f}",
+            "ä",
+        ];
+        let mut rnd = rng(0x0624_c4a7);
+        for round in 0..12 {
+            let mut line = String::new();
+            while line.len() < 6000 {
+                line.push_str(pieces[rnd(pieces.len())]);
+            }
+            let rope = Rope::from_str(&format!("{line}\nend"));
+            assert!(rope.chunks().count() > 3);
+            let cols = [3, 8, 40, 100][round % 4];
+            let map = RowMap::build(&rope, &FoldMap::default(), cols);
+            let rows: Vec<String> = (0..map.len())
+                .filter_map(|r| map.row(r))
+                .filter(|r| r.line == 0)
+                .map(|r| rope.slice(r.start..r.end).to_string())
+                .collect();
+            assert_eq!(rows, reference_rows(&line, cols), "round {round}");
+        }
+    }
+
+    /// `RowMap::build`'s one-row check never counts a cluster narrower
+    /// than it is: each char its own width but at least one column.
+    #[test]
+    fn one_row_bound_covers_every_cluster() {
+        let samples = [
+            "\u{2764}\u{fe0f}",
+            "\u{2764}\u{fe0e}",
+            "👍🏽",
+            "👨\u{200d}👩\u{200d}👧",
+            "👨\u{200d}🦰",
+            "1\u{fe0f}\u{20e3}",
+            "#\u{20e3}",
+            "🇫🇮",
+            "e\u{301}",
+            "\u{1100}\u{1161}\u{11a8}",
+            "\u{915}\u{903}",
+            "\u{600}1",
+            "日\u{200d}本",
+            "\u{1f3f3}\u{fe0f}\u{200d}\u{1f308}",
+            "\u{a9}\u{fe0f}",
+            "a\u{fe0f}",
+        ];
+        for s in samples {
+            for g in s.graphemes(true) {
+                let bound: usize = g
+                    .chars()
+                    .map(|c| {
+                        if c.is_ascii() {
+                            width(c)
+                        } else {
+                            c.width().unwrap_or(0).max(1)
+                        }
+                    })
+                    .sum();
+                assert!(Unit::of_str(g).width <= bound, "{g:?}");
+            }
+        }
+    }
+
+    /// The Latin and CJK shortcuts measure as the tables do.
+    #[test]
+    fn simple_latin_measures_as_the_tables() {
+        for c in ('\u{A0}'..'\u{FFFF}').filter(|&c| simple(c)) {
+            assert_eq!(Unit::of_simple(c), Unit::of_char(c), "{c:?}");
+        }
+    }
+
+    /// The wrap agrees with one made from the line's grapheme clusters as
+    /// `unicode-segmentation` splits the whole line, on random text full
+    /// of sequences, accents, wide chars and ASCII, at many widths.
+    #[test]
+    fn rows_follow_the_whole_lines_clusters() {
+        let pieces = [
+            "a",
+            "bb ",
+            "word ",
+            " ",
+            "\t",
+            "日本",
+            "é",
+            "e\u{301}",
+            "\u{2764}\u{fe0f}",
+            "\u{2764}\u{fe0e}",
+            "👍🏽",
+            "👨\u{200d}👩\u{200d}👧",
+            "1\u{fe0f}\u{20e3}",
+            "🇫",
+            "🇮",
+            "\u{200d}",
+            "\u{fe0f}",
+            "\u{301}",
+            "x\u{200d}y",
+            "ä ö ",
+            // Hangul jamo (L, V, T), a Prepend char, a spacing mark, a
+            // joiner between Han, Greek Extended, kana marks.
+            "\u{1100}",
+            "\u{1161}",
+            "\u{11a8}",
+            "\u{1100}\u{1161}\u{11a8}",
+            "\u{600}1",
+            "\u{915}\u{903}",
+            "\u{903}",
+            "日\u{200d}本",
+            "ἀ",
+            "ゝ",
+            "ー",
+            "Ж",
+        ];
+        let mut rnd = rng(0x0624_0624);
+        for round in 0..300 {
+            let mut line = String::new();
+            for _ in 0..rnd(80) {
+                line.push_str(pieces[rnd(pieces.len())]);
+            }
+            let cols = [1, 2, 3, 5, 8, 13, 40][round % 7];
+            let got: Vec<String> = wrap_line(line.chars(), cols)
+                .into_iter()
+                .map(|r| line.chars().skip(r.start).take(r.end - r.start).collect())
+                .collect();
+            assert_eq!(got, reference_rows(&line, cols), "{line:?} at {cols}");
+        }
+        // Thousands of marks on one letter come in pieces, quickly.
+        let marks = format!("a{}b c", "\u{301}".repeat(3000));
+        let rows = wrap_line(marks.chars(), 10);
+        assert_eq!(rows.last().unwrap().end, marks.chars().count());
+    }
+
     #[test]
     fn segments_cover_the_line_exactly() {
         let s = "The quick brown fox jumps over the lazy dog, again and again.";
@@ -919,6 +1671,11 @@ mod tests {
             "x",
             " ",
             "ä ö ",
+            "\u{2764}\u{fe0f}",
+            "👍🏽 ",
+            "👨\u{200d}👩\u{200d}👧",
+            "🇫🇮",
+            "\u{fe0f}",
         ];
         let piece = |rnd: &mut dyn FnMut(usize) -> usize| pieces[rnd(pieces.len())];
         let mut fast = 0;
