@@ -1,5 +1,5 @@
 ### Changed
-- Linux: on computers without a graphics driver (virtual machines, remote desktops), typing redraws only the changed parts of the window: a key costs about a sixth of the CPU time it did and appears sooner.
+- Linux: where OpenGL is drawn in software through Mesa with no graphics device at all (X11 without a DRM render node, such as Xvfb or a virtual machine without a virtual GPU), typing redraws only the changed parts of the window: a key costs about a sixth of the CPU time it did and appears sooner. Virtual machines with a 2D-only virtual GPU (virtio-gpu without virgl, VirtualBox or VMware with 3D off) and VNC/RDP servers keep drawing whole frames for now.
 
 ### Fixed
 - Spelling underlines no longer jump for a moment on every keystroke: the frame that shows the typed character draws them where the words now are.

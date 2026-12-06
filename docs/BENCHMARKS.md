@@ -2245,6 +2245,14 @@ on main (Xvfb 31 against 7 ms: EGL sends the whole 4K frame).
 CI now runs `scripts/ci/damage-screens.sh` in the Linux workloads job: 15
 captures of a scripted session with and without damage tracking under
 Xvfb/llvmpipe, compared pixel for pixel (identical on the first run).
+Xvfb's EGL always reports buffer age 1, so CI exercises only that age:
+older back buffers (age 2 and more) and the invalidation after texture
+writes (in this frame, in another viewport's or an immediate viewport's)
+are covered by the unit tests in `text3_app::damage` only. The render-node
+rule also leaves out systems that draw in software but expose a DRM
+device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
+VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
+frames.
 
 ## Earlier informal observations
 Single runs, not baselines:
