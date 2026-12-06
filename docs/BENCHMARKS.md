@@ -1132,10 +1132,14 @@ Change: `text3_platform::warm_keyboard_layout`, a CBT hook on the main
 thread for the start only. When glutin creates its helper window
 ("WglDummy Window", just before the main thread waits for the driver),
 the hook sends winit's main window ("Window Class") a `WM_KILLFOCUS`,
-which winit answers by building the table; the window never had focus,
-so nothing else happens. If either name changes, the hook does nothing
-and the table is built on first focus as before. Same switch as the
-driver warm-up (`TEXT3_GL_WARM=0`).
+which winit answers by building the table and by sending key releases
+for any keys held down at that moment (egui ignores releases of keys it
+never saw pressed). The window is still hidden and has not had focus
+(both checked first), so focus does not change. If either class name
+changes, the hook does nothing and the table is built on first focus as
+before; the `keys_table` start-up mark shows whether it ran, and a test
+reading Cargo.lock fails on a winit other than 0.30 or glutin other
+than 0.32. Same switch as the driver warm-up (`TEXT3_GL_WARM=0`).
 
 | Instrumented builds, quiet VM, 20 alternating rounds, medians, ms after `main()` | without | with |
 |---|---|---|

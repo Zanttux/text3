@@ -325,15 +325,18 @@ fn main() -> eframe::Result {
     };
     // Windows: winit builds its keyboard-layout table (10 ms in the VM)
     // while the main thread waits for the OpenGL driver, instead of when
-    // the window is shown with the first frame (#554). Done once the app
-    // is being built.
-    let warm_keys = warm.then(text3_platform::warm_keyboard_layout);
+    // the window is shown with the first frame (#554); `keys_table` marks
+    // it. Keys held down at that moment get release events, which egui
+    // ignores. Done once the app is being built.
+    let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
     text3_app::startprobe::mark("options");
     let result = eframe::run_native(
         "Text³",
         options,
         Box::new(move |cc| {
-            drop(warm_keys);
+            if let Some(keys) = warm_keys {
+                keys.done();
+            }
             // Before the shell (and its workload driver) is made.
             if text3_app::benchprobe::config().is_some() {
                 text3_app::benchprobe::set_renderer(renderer_description(cc));
