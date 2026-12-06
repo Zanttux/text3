@@ -2065,6 +2065,48 @@ version of this change also took `----`, `-----`, `++++`, or a tab or
 four spaces before `---`, which would have kept such files on full trees
 (#678 review).
 
+## Syntax errors in the document, large Markdown (2026-12-06, #680)
+#678 kept a table row's syntax error in its chunk. A syntax error in the
+document itself (a broken table, for example) still sent a large
+Markdown file back to full syntax trees until its next analysis from
+scratch. No chunk boundary near such an error can be shown to equal the
+whole-document analysis: Tree-sitter's recovery takes in the rest of the
+text, pops finished sections, or makes the root an error node. Keeping
+trees only from the erroring chunk to the end of the text was tried
+(branch `md-errors-tail-attempt`) and failed the fuzz on section folds.
+
+What this change does instead, so the guarantee is the one untrusted
+grammars already have (#577):
+- **While typing:** an edit is analysed in chunks as usual and the
+  result is flagged (`may_differ_from_fresh`, `Chunked::approximate`).
+  Chunks end at any place a block may start, so an error that takes in
+  the rest of the text does not make one chunk of it.
+- **When typing pauses:** the worker settles flagged results. The
+  analysis from scratch of such a document is that of the whole
+  document (`Highlighter::whole`). Its trees are dropped as soon as its
+  spans and folds are taken, and its chunks are cut where the whole
+  tree has a block at the top level.
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis; release, Apple M5:
+
+| Typed | main / #678 | this change |
+|---|---|---|
+| a broken table (15 keys) | 253 ms a key; heap → 164 MiB | 6.0–6.4 ms a key; heap 17.1 MiB |
+| then settled from scratch | (trees kept) | 3.0 s (the chunk pass up to the error, then the whole parse); heap after 10.2 MiB |
+| a table (48 keys) | 6.1–6.3 ms; 16.9 MiB | 6.0 ms; 16.9 MiB, not flagged |
+
+The whole document's trees exist only while settling, then they are
+freed (on Linux given back with `malloc_trim`, #577). Typing in a
+document without such an error is unchanged.
+
+Fuzz: `long_edit_fuzz`, seeds 1 to 12, 3000 rounds of 25 edits each:
+75 000 results in chunks per seed (9 359–10 612 with syntax errors,
+12 718–14 842 flagged). Every result is equal to the whole document's
+analysis, or flagged with its settled analysis from scratch equal to it.
+The release stress test passes (920 chunked Markdown results).
+
 ## Typing in large embedded code (2026-12-06, #685)
 
 Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)
