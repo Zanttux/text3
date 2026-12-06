@@ -671,6 +671,54 @@ mod tests {
         check(1, &["- - -\n\ntext\n\n## A\n\nmore\n"]);
     }
 
+    /// Code injected into a fence with a syntax error colours as in the
+    /// whole document: Tree-sitter's recovery counts the text before a
+    /// layer, so injected layers are parsed as if they began the text
+    /// (#682).
+    #[test]
+    fn injected_code_parses_where_it_is_in_the_document() {
+        let t = "z\nafter\n\nmore\n# C\nx\nz\nend\n[^1]: note\n\nend\n# B\n\nlist:\n * - a\n---\n\n\tcode\n\ny\n```` h\nlazy";
+        for target in [1, 16, 64] {
+            check(target, &[t]);
+        }
+        let mut long = String::new();
+        for i in 0..60 {
+            long.push_str(&format!(
+                "## Part {i}\n\nSome *text*.\n\n```c\nint x{i} = ;\nlazy {i}\n```\n\n"
+            ));
+        }
+        check(64, &[&long, &long[..long.len() - 5]]);
+    }
+
+    /// The same injected code with a syntax error colours the same at
+    /// the start of a document and 21 lines down, relative to where it
+    /// is (#682): a C fence left open at the end of the text (`lazy`, a
+    /// type name 21 lines down before the fix) and an HTML `<script>`.
+    #[test]
+    fn injected_errors_colour_the_same_at_any_line() {
+        let fill = "text\n\n".repeat(10) + "x\n";
+        assert_eq!(fill.matches('\n').count(), 21);
+        for (block, after) in [
+            ("```h\nlazy", ""),
+            ("<script>\nx y\nlet = ;\n</script>\n", "\nend\n"),
+        ] {
+            let mut h = Highlighter::new();
+            let mut relative = |t: String| {
+                let at = t.find(block).unwrap();
+                let syn = h.analyze(Lang::Markdown, t.clone(), None, None).unwrap();
+                syn.spans()
+                    .iter()
+                    .filter(|s| s.range.start >= at && s.range.end <= at + block.len())
+                    .map(|s| (s.range.start - at..s.range.end - at, s.style))
+                    .collect::<Vec<_>>()
+            };
+            let top = relative(format!("{block}{after}"));
+            let down = relative(format!("{fill}\n{block}{after}"));
+            assert!(!top.is_empty(), "{block:?}");
+            assert_eq!(top, down, "{block:?}");
+        }
+    }
+
     #[test]
     fn edits_reach_over_chunks() {
         let a = "# A\n\ntext *em*\n\n## B\n\nmore `code`\n\n# C\n\nlast\n";
@@ -757,7 +805,7 @@ mod tests {
 
     /// Markdown that is easy to get wrong at a chunk's edge, one
     /// construct per document (#642 review).
-    const ADVERSARIAL: [&str; 45] = [
+    const ADVERSARIAL: [&str; 46] = [
         // Setext headings, also right after a blank line.
         "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
         "a\n\nb\n---\nc\n\n---\n\nd\n",
@@ -809,6 +857,8 @@ mod tests {
         // First lines that do not open front matter.
         "-----\n\ntext\n\n# A\n\nmore\n---\n\nend\n",
         "\t---\n\ntext\n\n# A\n\n++++\n\n    ---\nb\n---\n\nend\n",
+        // Injected code with a syntax error, after many lines (#682).
+        "z\nafter\n\nmore\n# C\nx\nz\nend\n[^1]: note\n\nend\n# B\n\nlist:\n * - a\n---\n\n\tcode\n\ny\n```` h\nlazy",
         // A syntax error in the last line without a final line break.
         "$$\nx\n\nax\n\n-c\nx\"\n\n---\n\n## I<!-- c\n>\na\n\n## ",
         // A thematic break first, then YAML up to the next one.

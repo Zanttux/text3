@@ -162,11 +162,22 @@ struct Metrics {
 }
 
 fn descriptor(f: &PrintFont) -> Desc {
+    described(f).0
+}
+
+/// [`descriptor`], and whether it is the font's data (not a font Core Text
+/// found by name or substituted): only then are the data's metrics the
+/// drawn font's (#677).
+fn described(f: &PrintFont) -> (Desc, bool) {
     if let (Some(data), Some((_, index))) = (shared_data(f), f.bytes())
         && let Some(d) = descriptor_from_data(&data, index)
     {
-        return Desc(d);
+        return (Desc(d), true);
     }
+    (by_name_or_default(f), false)
+}
+
+fn by_name_or_default(f: &PrintFont) -> Desc {
     if let Some(name) = f.family.as_deref() {
         let cf = CFString::from_str(name);
         // SAFETY: a valid CFString; the size is ignored for matching.
@@ -252,7 +263,8 @@ fn ns_font(f: &CTFont) -> &NSFont {
     }
 }
 
-fn metrics(d: &Desc, size: f64) -> Metrics {
+fn metrics(d: &Desc, print_font: &PrintFont, from_data: bool) -> Metrics {
+    let size = print_font.size;
     let font = ct_font(d, size);
     let zero: u16 = u16::from(b'0');
     let mut glyph: u16 = 0;
@@ -274,7 +286,11 @@ fn metrics(d: &Desc, size: f64) -> Metrics {
         (font.ascent(), font.descent(), font.leading())
     };
     let natural = ascent + descent + leading;
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line = from_data
+        .then(|| super::row_points(print_font))
+        .flatten()
+        .unwrap_or_else(|| text3_core::print::whole_points(natural));
     Metrics {
         advance: if adv.width > 0.0 {
             adv.width
@@ -412,8 +428,8 @@ pub(super) fn lay_out_for_default_paper(
     font: &PrintFont,
     options: PrintOptions,
 ) -> Prelaid {
-    let d = descriptor(font);
-    let m = metrics(&d, font.size);
+    let (d, from_data) = described(font);
+    let m = metrics(&d, font, from_data);
     let info: Retained<NSPrintInfo> = NSPrintInfo::sharedPrintInfo().copy();
     apply_margins(&info);
     info.setScalingFactor(1.0);
@@ -647,8 +663,8 @@ pub(super) fn write_pdf(
     let (paper_w, paper_h) = (595.28, 841.89);
     // NSPrintInfo's default top and bottom margins, Text³'s sides.
     let (side, top_margin) = (SIDE, 72.0);
-    let desc = descriptor(font);
-    let m = metrics(&desc, font.size);
+    let (desc, from_data) = described(font);
+    let m = metrics(&desc, font, from_data);
     let page = NSSize::new(paper_w - 2.0 * side, paper_h - 2.0 * top_margin);
     let decor = if options.header_footer { DECOR_ROWS } else { 0 };
     let g = Grid {
@@ -1344,8 +1360,8 @@ pub(super) fn print(
     if BUSY.swap(true, Ordering::AcqRel) {
         return Err(PrintError::Busy);
     }
-    let desc = descriptor(&job.font);
-    let m = metrics(&desc, job.font.size);
+    let (desc, from_data) = described(&job.font);
+    let m = metrics(&desc, &job.font, from_data);
     let options: Shared<PrintOptions> = Arc::new(Mutex::new(job.options));
     let state = Arc::new(Mutex::new(State {
         source: job.source,
