@@ -1559,6 +1559,7 @@ pub(super) fn replace_file(
 }
 
 /// The PDF's Title attribute, from PDFKit (tests of Export as PDF).
+#[cfg(feature = "test-support")]
 pub(super) fn pdf_title(path: &std::path::Path) -> Option<String> {
     let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
         "/System/Library/Frameworks/PDFKit.framework",
@@ -1583,6 +1584,7 @@ pub(super) fn pdf_title(path: &std::path::Path) -> Option<String> {
 }
 
 /// PDFKit's text of a PDF, page by page (tests of Export as PDF).
+#[cfg(feature = "test-support")]
 pub(super) fn pdf_text(path: &std::path::Path) -> Option<String> {
     let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
         "/System/Library/Frameworks/PDFKit.framework",
@@ -1664,6 +1666,7 @@ pub(super) fn local_date() -> Option<String> {
 }
 
 /// PDFKit's view of a PDF's text (tests of the print path).
+#[cfg(feature = "test-support")]
 pub(super) fn pdf_text_box(path: &std::path::Path) -> Option<super::PdfTextBox> {
     let kit = objc2_foundation::NSBundle::bundleWithPath(&NSString::from_str(
         "/System/Library/Frameworks/PDFKit.framework",

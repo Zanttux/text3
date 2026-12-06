@@ -8,6 +8,13 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The system PDF reader's view of a PDF (pdf_title, pdf_text,
+# pdf_text_box) for text3-app's print tests only, so release builds and
+# the library's API do not carry it (#544). Enabled by text3-app's
+# dev-dependency and by `cargo test -p text3-platform --features test-support`.
+test-support = []
+
 [dependencies]
 # Memory-maps system font files for the interface font (#185); already
 # in the tree through egui's font fallback (fontique).

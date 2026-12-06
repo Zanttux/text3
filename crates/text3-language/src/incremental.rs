@@ -45,8 +45,12 @@ use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 pub struct Syntax {
     lang: Language,
     text: String,
-    /// The syntax trees; `None` for a language coloured by a lexer.
+    /// The syntax trees; `None` for a language coloured by a lexer and
+    /// for a large Markdown document analysed in chunks.
     top: Option<Layer>,
+    /// A large Markdown document analysed in chunks, keeping no trees
+    /// (#575).
+    chunked: Option<Box<crate::chunked::Chunked>>,
     spans: Vec<Span>,
     folds: Vec<Range<usize>>,
     rehighlighted: Range<usize>,
@@ -77,6 +81,7 @@ impl Syntax {
             rehighlighted: 0..text.len(),
             text,
             top: None,
+            chunked: None,
             spans,
             folds,
             incremental: false,
@@ -115,15 +120,6 @@ impl Syntax {
         !self.incremental
     }
 
-    /// Whether analysing the text again from scratch could give other
-    /// spans or folds: an incremental result in which a layer has a syntax
-    /// error, a grammar the stress test has caught with other colours or
-    /// folds (PowerShell, R, Diff, Tsx, JavaScript), or is a Markdown inline
-    /// layer updated from an older tree (Tree-sitter's emphasis quirk, #594;
-    /// small inline layers are parsed from scratch, #576). Every other
-    /// incremental result has the colours and folds of a fresh analysis
-    /// (`stress_incremental_equals_fresh` checks this for every
-    /// Tree-sitter grammar), so there is nothing to settle (#577).
     /// After a fresh analysis of the same text found the same spans and
     /// folds: this result counts as fresh for [`Self::may_differ_from_fresh`]
     /// from now on (its Markdown inline layers are no longer marked as
@@ -135,6 +131,17 @@ impl Syntax {
         }
     }
 
+    /// Whether analysing the text again from scratch could give other
+    /// spans or folds: an incremental result in which a layer has a syntax
+    /// error, a grammar the stress test has caught with other colours or
+    /// folds (JavaScript, Tsx, PowerShell, Diff), or is a Markdown inline
+    /// layer updated from an older tree (Tree-sitter's emphasis quirk, #594;
+    /// small inline layers are parsed from scratch, #576). Every other
+    /// incremental result has the colours and folds of a fresh analysis
+    /// (`stress_incremental_equals_fresh` checks this for every
+    /// Tree-sitter grammar), so there is nothing to settle (#577). A large
+    /// Markdown document analysed in chunks is parsed from scratch where
+    /// it changed, so it never differs (#575).
     pub fn may_differ_from_fresh(&self) -> bool {
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
     }
@@ -155,7 +162,14 @@ impl Syntax {
             Language::Builtin(l) => l.lexer().is_some(),
             Language::User(_) => true,
         };
-        self.top.is_none() && !lexed
+        self.top.is_none() && self.chunked.is_none() && !lexed
+    }
+
+    /// Whether this is a large Markdown document analysed in chunks
+    /// (#575): no trees, every chunk an edit reaches parsed from scratch,
+    /// so the result is that of a fresh analysis.
+    pub fn is_chunked(&self) -> bool {
+        self.chunked.is_some()
     }
 }
 
@@ -269,7 +283,12 @@ pub(crate) fn parse(
 /// text after it), shifted past the edit, with `fresh` spans for
 /// `region` in between. Adjacent spans of one style are joined, as a
 /// full highlight would produce them.
-fn splice(old: &[Span], fresh: Vec<Span>, region: &Range<usize>, edit: &InputEdit) -> Vec<Span> {
+pub(crate) fn splice(
+    old: &[Span],
+    fresh: Vec<Span>,
+    region: &Range<usize>,
+    edit: &InputEdit,
+) -> Vec<Span> {
     let delta = edit.new_end_byte as isize - edit.old_end_byte as isize;
     // The region in old coordinates; it contains the whole edit.
     let old_end = (region.end as isize - delta) as usize;
@@ -379,6 +398,7 @@ impl Highlighter {
                         lang,
                         text,
                         top: p.top.clone(),
+                        chunked: p.chunked.clone(),
                         spans: p.spans.clone(),
                         folds: p.folds.clone(),
                         rehighlighted: 0..0,
@@ -401,6 +421,37 @@ impl Highlighter {
             let lexed = crate::lexer::lex(spec, source, cancel)?;
             return Ok(Syntax::lexed(lang, text, lexed));
         }
+        // Large Markdown documents: in chunks, keeping no trees (#575);
+        // with trees as before when a block is too large for a chunk,
+        // until the next analysis from scratch.
+        if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
+            let chunked = match &change {
+                Some((p, edit)) => match &p.chunked {
+                    Some(prev) => self
+                        .chunked_update(prev, &p.spans, &p.text, &text, edit, cancel)?
+                        .map(|(a, region)| (a, region, true)),
+                    None => None,
+                },
+                None => self
+                    .chunked_fresh(&text, cancel)?
+                    .map(|a| (a, 0..text.len(), false)),
+            };
+            if let Some(((chunked, mut spans, folds), region, updated)) = chunked {
+                if !updated {
+                    spans.shrink_to_fit();
+                }
+                return Ok(Syntax {
+                    lang,
+                    text,
+                    top: None,
+                    chunked: Some(Box::new(chunked)),
+                    spans,
+                    folds,
+                    rehighlighted: region,
+                    incremental: false,
+                });
+            }
+        }
         let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
         else {
             let (top, spans) = self.analyze_fresh(builtin, source, cancel)?;
@@ -414,6 +465,7 @@ impl Highlighter {
                 rehighlighted: 0..text.len(),
                 text,
                 top: Some(top),
+                chunked: None,
                 spans,
                 folds,
                 incremental: false,
@@ -478,6 +530,7 @@ impl Highlighter {
             lang,
             text,
             top: Some(top),
+            chunked: None,
             spans,
             folds,
             rehighlighted,
@@ -1023,7 +1076,8 @@ mod tests {
         diverged: usize,
         /// Known-quirk results whose colours or folds differ too.
         quirk_colours: usize,
-
+        /// Results of Markdown analysed in chunks (#575).
+        chunked: usize,
         checked: usize,
     }
 
@@ -1035,7 +1089,9 @@ mod tests {
     ///   without syntax errors, where Tree-sitter's changed ranges are
     ///   complete);
     /// - when every layer equals a fresh analysis, spans and folds equal
-    ///   the fresh ones and the spans equal `tree_sitter_highlight`'s.
+    ///   the fresh ones and the spans equal `tree_sitter_highlight`'s;
+    /// - for every third Markdown seed, analysed in tiny chunks (#575):
+    ///   spans and folds equal an analysis of the whole document.
     ///
     /// Otherwise the chain sometimes goes on from the incremental result
     /// (more typing) and sometimes from a fresh analysis (the worker
@@ -1051,6 +1107,15 @@ mod tests {
                 let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((n as u64 + 1) * 0x1000_0001 + seed));
                 let mut text = sample_seeded(lang, seed);
                 let mut good = text.clone();
+                // Every third Markdown seed in tiny chunks (#575), against
+                // an analysis of the whole document; every other one of
+                // those with blocks too large for a chunk now and then.
+                use crate::chunked::{FROM, MAX, TARGET};
+                match seed % 6 {
+                    2 if lang == Lang::Markdown => h.set_markdown_chunks(0, 48, usize::MAX),
+                    5 if lang == Lang::Markdown => h.set_markdown_chunks(0, 48, 160),
+                    _ => h.set_markdown_chunks(FROM, TARGET, MAX),
+                }
                 let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
                 for step in 0..steps {
                     if rng.below(2) == 0 {
@@ -1060,6 +1125,22 @@ mod tests {
                     let edited = diff(syn.text(), &text).map_or(0, |d| d.0);
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
+                    if syn.is_chunked() {
+                        let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                        assert!(
+                            syn.spans() == new.spans(),
+                            "{at}: chunked spans differ from the whole document's\n{}",
+                            first_difference(syn.spans(), new.spans(), &text)
+                        );
+                        assert_eq!(syn.folds(), new.folds(), "{at}: chunked folds");
+                        assert!(!syn.may_differ_from_fresh(), "{at}");
+                        counts.chunked += 1;
+                        counts.checked += 1;
+                        if !new.top.as_ref().unwrap().has_error(text.as_bytes()) {
+                            good.clone_from(&text);
+                        }
+                        continue;
+                    }
                     let errors = syn.top.as_ref().unwrap().has_error(text.as_bytes());
                     if errors {
                         assert!(
@@ -1479,8 +1560,8 @@ mod tests {
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
-                c.checked, c.partial, c.diverged, c.quirk_colours
+                "{lang:?}: {} checked ({} in chunks), {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
+                c.checked, c.chunked, c.partial, c.diverged, c.quirk_colours
             );
         }
     }
