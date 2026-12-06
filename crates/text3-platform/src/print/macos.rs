@@ -559,6 +559,7 @@ impl State {
 /// Graphics PDF context, on A4 with the print path's default margins, from
 /// any thread: no print operation, so tests of drawn pages (#532) need no
 /// main thread. Returns the number of pages.
+#[cfg(feature = "test-support")]
 pub(super) fn write_pdf(
     source: Box<dyn PrintSource>,
     font: &PrintFont,

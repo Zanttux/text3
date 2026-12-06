@@ -315,6 +315,10 @@ PM decision 2026-12-06: the Markdown choice starts on what the tab shows
   a page; tables break between rows and repeat their header row.
   Pages keep only where each part of a unit goes; items are made when a
   page is drawn.
+- **Measured (G2, release, Apple M5):** the generated 1 MiB `1mb.md`
+  lays out to 1,745 A4 pages in 0.44–0.55 s on the job's thread (0.40 s
+  again for another paper width); drawing every page into a PDF 8.1 s.
+  Binary +114 KB (+0.28 %). No new crate.
 - **Windows and Linux:** slice 2. Until then `prints_preview()` is
   false there and Markdown prints its source, as before.
 - **Not tagged:** no system path writes a tagged (accessible) PDF; none

@@ -580,6 +580,7 @@ pub struct PdfTextBox {
 /// from any thread. Returns the number of pages; `None` where the platform
 /// has no such path or the file cannot be written.
 #[doc(hidden)]
+#[cfg(feature = "test-support")]
 pub fn write_pdf(
     source: Box<dyn PrintSource>,
     font: &PrintFont,
