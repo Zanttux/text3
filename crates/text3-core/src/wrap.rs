@@ -918,10 +918,18 @@ impl RowMap {
         starts.dedup();
         starts[0] = 0;
         let run = |from: usize, to: usize| -> Builder {
-            let n = to.min(lines) - from;
+            // The first run's vectors get room for the whole document (as
+            // one scan's do): the other runs are appended to them, so only
+            // those are copied, once. Room not used costs no memory.
+            let (start, end) = if from == 0 {
+                (0, lines)
+            } else {
+                (from, to.min(lines))
+            };
+            let chars = rope.line_to_char(end) - rope.line_to_char(start);
             let mut b = Builder {
-                rows: Vec::with_capacity(n),
-                first: Vec::with_capacity(n),
+                rows: Vec::with_capacity(end - start + chars / cols),
+                first: Vec::with_capacity(end - start),
                 last_visible: 0,
                 base: 0,
             };
@@ -965,8 +973,17 @@ impl RowMap {
             }
             out
         });
-        let mut rows = Vec::with_capacity(built.iter().map(|b| b.rows.len()).sum());
-        let mut first = Vec::with_capacity(lines);
+        let mut built = built.into_iter();
+        let Builder {
+            mut rows,
+            mut first,
+            ..
+        } = built.next().unwrap_or(Builder {
+            rows: Vec::new(),
+            first: Vec::new(),
+            last_visible: 0,
+            base: 0,
+        });
         for b in built {
             let base = rows.len() as u32;
             first.extend(b.first.iter().map(|f| f + base));
