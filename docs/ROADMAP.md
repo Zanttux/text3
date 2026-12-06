@@ -36,7 +36,7 @@ No calendar promises. Each milestone is split into small PR-sized tasks. First v
   - Done (2026-12-04): word and keyword completion (#465; PRs #476, #500, #517).
   - Open: Git change marks (#466).
   - Done (2026-12-03): user-defined syntax highlighting from `.language` files (#467; PR #480); Tools › Choose Syntax Language… (2026-12-04, #499).
-  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540, merged), Windows print dialog (#536, PR #557), PDF export (#537), Linux (#538).
+  - In progress: print (#468): ADR 0005 and D46 (#534, merged), macOS print panel (#540, merged), Windows print dialog (#536, PR #607), PDF export on macOS and Windows (#537), Linux (#538).
 - (2026-12-04) Toolbar (#548), status bar visual refresh with Sublime Text as reference (#549), optional arrows at the left of the tab strip (#550); each needs a G1 design first.
 
 ## Cross-cutting gates

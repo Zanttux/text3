@@ -11,7 +11,8 @@
 //! add the time spent before `main` (exec, dynamic linking). Marks, in
 //! order: `settings` (settings file read), `files` (localization, recovery
 //! folder; files from the command line load meanwhile on their own thread,
-//! #312), `window` (eframe created the window and renderer), `app`
+//! #312), `options` (window and renderer options built, just before
+//! eframe starts), `window` (eframe created the window and renderer), `app`
 //! (application state built, after waiting for those files), `first_ui`
 //! (first frame laid out, before it is painted), `first_frame` (first
 //! frame presented) and, when a file was opened, `text_frame` (first
