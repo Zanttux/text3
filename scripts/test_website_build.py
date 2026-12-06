@@ -5,6 +5,7 @@ fetch and git helpers are replaced."""
 
 import importlib.util
 import os
+import re
 import subprocess
 import unittest
 from unittest import mock
@@ -115,8 +116,7 @@ class Speed(unittest.TestCase):
     def test_table_from_data(self):
         html = build.page(build.T["en"], "v1.2.3", self.SB)
         speed = html[html.index('id="speed"'):html.index('id="screens"')]
-        self.assertIn("<caption>Latest runs (Linux 2026-12-06), Text³ 0.2.4: rank among "
-                      "the editors measured on each system</caption>", speed)
+        self.assertIn("<caption>Latest runs: Linux 2026-12-06 · Text³ 0.2.4</caption>", speed)
         self.assertIn('<th scope="row">Typing latency</th>', speed)
         self.assertIn('<span class="rank r1" aria-hidden="true">1</span>', speed)
         self.assertIn('<span class="vh">Rank 7 of 8: </span><strong>18&nbsp;ms</strong>'
@@ -134,6 +134,15 @@ class Speed(unittest.TestCase):
         html = build.page(build.T["en"], "v1.2.3", sb)
         self.assertEqual(html.count('<th scope="row">'), len(sb["rows"]))
         self.assertEqual(html.count('<li id="why-'), len(sb["reasons"]))
+
+    def test_committed_page_is_build_output(self):
+        """website/index.html is what build.py writes for the release it links."""
+        path = os.path.join(os.path.dirname(_PATH), "index.html")
+        with open(path, encoding="utf-8") as f:
+            committed = f.read()
+        tag = re.search(r"/releases/tag/(v\d+\.\d+\.\d+)", committed).group(1)
+        self.assertEqual(committed, build.page(build.T["en"], tag),
+                         "run TEXT3_RELEASE_TAG=<tag> python3 website/build.py and commit")
 
     def test_missing_data_stops_the_build(self):
         with mock.patch("sys.stderr"), self.assertRaises(SystemExit):

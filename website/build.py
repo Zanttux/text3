@@ -152,7 +152,7 @@ T = {
         ],
         "perf_h": "Fast and light",
         "perf_p": "Measured, not claimed: Text³'s rank in each test among the editors measured on each system, from the latest runs. Lower time and memory is better. Every CI run also measures large files on Linux, Windows and macOS, so a slowdown is noticed.",
-        "perf_caption": "Latest runs ({runs}), Text³ {version}: rank among the editors measured on each system",
+        "perf_caption": "Latest runs: {runs} · Text³ {version}",
         "perf_editors": "{n} editors",
         "perf_rank": "Rank {rank} of {of}:",
         "perf_of": "of {of}",

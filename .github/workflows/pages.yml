@@ -12,6 +12,8 @@ on:
       - docs/screenshots/**
       - assets/brand/text3-lockup.svg
       - assets/brand/social-preview.png
+      # The editor comparison the Fast and light table shows (#739).
+      - docs/performance/scoreboard.json
       - .github/workflows/pages.yml
   # The Download section links the newest v* tag (website/build.py, #587).
   # Rebuild once a tag's Package run has published its release. This runs
