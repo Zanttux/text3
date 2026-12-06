@@ -56,7 +56,7 @@ pub struct Syntax {
     rehighlighted: Range<usize>,
     /// Parsed by reusing an earlier tree.
     incremental: bool,
-    /// The last update highlighted only [`AROUND`] each way of the edit,
+    /// An update highlighted only [`AROUND`] each way of the edit,
     /// though its changes reach further (#693): the rest keeps its earlier
     /// colours until a fresh analysis.
     capped: bool,
@@ -76,12 +76,12 @@ pub(crate) const CAP_FROM: usize = 256 * 1024;
 pub(crate) const AROUND: usize = 32 * 1024;
 
 /// The bytes around `edit` (of the new text) an update highlights at
-/// most, in whole lines: [`AROUND`] each way.
-fn cap_around(source: &[u8], edit: &InputEdit) -> Range<usize> {
+/// most, in whole lines: `around` ([`AROUND`]) each way.
+fn cap_around(source: &[u8], edit: &InputEdit, around: usize) -> Range<usize> {
     whole_lines(
         source,
-        edit.start_byte.saturating_sub(AROUND)
-            ..edit.new_end_byte.saturating_add(AROUND).min(source.len()),
+        edit.start_byte.saturating_sub(around)
+            ..edit.new_end_byte.saturating_add(around).min(source.len()),
     )
 }
 
@@ -595,8 +595,11 @@ impl Highlighter {
         let mut region = whole_lines(source, region);
         let full = 0..source.len();
         // A large text: no further than `AROUND` from the edit (#693).
-        let cap = (source.len() > CAP_FROM).then(|| cap_around(source, &edit));
-        let mut capped = false;
+        let (cap_from, around) = self.cap;
+        let cap = (source.len() > cap_from).then(|| cap_around(source, &edit, around));
+        // Until a fresh analysis or `confirm_settled`: colours left behind
+        // by a capped update stay stale after later, smaller ones.
+        let mut capped = p.capped;
         if let Some(cap) = &cap {
             let (r, cut) = clamp(region, cap);
             region = r;
@@ -616,6 +619,8 @@ impl Highlighter {
                     full.clone(),
                     cancel,
                 )?;
+                // Everything highlighted again: nothing stale is left.
+                capped = false;
                 break (spans, full);
             }
             let (fresh, extent) = layers::highlight(
@@ -1627,9 +1632,6 @@ mod tests {
         );
     }
 
-    /// A paste of just over half of a 2.1 MiB Markdown document, timed
-    /// (#576): `cargo test --release -p text3-language bench_paste_half
-    /// -- --ignored --nocapture`.
     /// In a large text an update highlights only around the edit, even
     /// when its changes reach further (#693): the window is exact, the
     /// result counts as one that may differ from fresh until it is settled,
@@ -1741,6 +1743,126 @@ mod tests {
         );
     }
 
+    /// The cap stays on the result until it is settled (#715 review): a
+    /// comment opened in 600 KiB of Rust and closed 100 KiB below is
+    /// capped, and a small key above it afterwards, which reaches no
+    /// further, must not count as exact, or the stale colours past the
+    /// window would never be settled.
+    #[test]
+    fn a_capped_result_stays_capped_until_settled() {
+        let unit = "fn f(x: u32) -> u32 { let y = x + 1; y * 2 } // note\n";
+        let mut text = unit.repeat(600 * 1024 / unit.len());
+        let mut h = Highlighter::new();
+        let mut syn = h.analyze(Lang::Rust, text.clone(), None, None).unwrap();
+        let close = text.len() / 2 / unit.len() * unit.len() + 100 * 1024;
+        let close = close / unit.len() * unit.len();
+        text.insert_str(close, "*/\n");
+        syn = h
+            .analyze(Lang::Rust, text.clone(), Some(&syn), None)
+            .unwrap();
+        let open = text.len() / 2 / unit.len() * unit.len();
+        text.insert_str(open, "/* ");
+        syn = h
+            .analyze(Lang::Rust, text.clone(), Some(&syn), None)
+            .unwrap();
+        assert!(syn.capped && syn.may_differ_from_fresh(), "capped");
+        // A small key well above the comment.
+        let above = open - 40 * unit.len() + 3;
+        text.insert(above, 'z');
+        syn = h
+            .analyze(Lang::Rust, text.clone(), Some(&syn), None)
+            .unwrap();
+        let fresh = Highlighter::new()
+            .analyze(Lang::Rust, text.clone(), None, None)
+            .unwrap();
+        assert!(syn.spans() != fresh.spans(), "still stale past the window");
+        assert!(syn.capped && syn.may_differ_from_fresh(), "still capped");
+        // Settled (the worker's fresh analysis): exact from then on.
+        let mut settled = fresh;
+        text.insert(above, 'q');
+        settled = h
+            .analyze(Lang::Rust, text.clone(), Some(&settled), None)
+            .unwrap();
+        assert!(!settled.capped && !settled.may_differ_from_fresh());
+        // `confirm_settled` clears it too.
+        syn.capped = true;
+        let _ = syn.confirm_settled();
+        assert!(!syn.capped);
+    }
+
+    /// Random edits in every grammar with a tiny cap (16 bytes each way
+    /// from 0 bytes up, #715 review): a result is equal to a fresh analysis
+    /// or counts as one that may differ; a capped one is exact in the
+    /// window it highlighted, and a settled one is exact.
+    #[test]
+    fn capped_results_are_flagged_and_exact_once_settled() {
+        let mut h = Highlighter::new();
+        h.set_cap(0, 16);
+        let mut fresh = Highlighter::new();
+        let mut capped = 0;
+        for (n, lang) in LANGS.into_iter().enumerate() {
+            for seed in 0..2u64 {
+                let mut rng = Rng(0xd1b5_4a32_d192_ed03 ^ ((n as u64 + 1) * 0x1000_0001 + seed));
+                let mut text = sample(lang);
+                let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+                for step in 0..60 {
+                    mutate(&mut rng, lang, &mut text);
+                    syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                    let at = format!("{lang:?} seed {seed} step {step}");
+                    let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                    if !syn.may_differ_from_fresh() {
+                        assert!(
+                            syn.spans() == new.spans(),
+                            "{at}: an unflagged result differs from fresh\n{}",
+                            first_difference(syn.spans(), new.spans(), &text)
+                        );
+                        assert_eq!(syn.folds(), new.folds(), "{at}: folds");
+                        continue;
+                    }
+                    if syn.capped && !syn.is_chunked() {
+                        capped += 1;
+                        let errors = syn.top.as_ref().unwrap().has_error(text.as_bytes());
+                        if !errors {
+                            // The window it highlighted is exact.
+                            let window = syn.rehighlighted();
+                            let clip = |spans: &[Span]| -> Vec<Span> {
+                                spans
+                                    .iter()
+                                    .filter(|s| {
+                                        s.range.end > window.start && s.range.start < window.end
+                                    })
+                                    .map(|s| Span {
+                                        range: s.range.start.max(window.start)
+                                            ..s.range.end.min(window.end),
+                                        style: s.style,
+                                    })
+                                    .collect()
+                            };
+                            let full = full_highlight(&syn);
+                            assert_eq!(clip(syn.spans()), clip(&full), "{at}: the window");
+                        }
+                    }
+                    // Settled now and then, as the worker does after a pause.
+                    if rng.below(3) == 0 {
+                        if syn.spans() == new.spans() && syn.folds() == new.folds() {
+                            if !syn.confirm_settled() {
+                                syn = new;
+                            }
+                        } else {
+                            syn = new;
+                        }
+                        assert!(!syn.capped, "{at}: settled");
+                    }
+                }
+            }
+        }
+        // Not vacuous (a diff's changes stay within its lines: not there).
+        assert!(capped >= 200, "{capped} capped results");
+    }
+
+    /// A paste of just over half of a 2.1 MiB Markdown document, timed
+    /// (#576): `cargo test --release -p text3-language bench_paste_half
+    /// -- --ignored --nocapture`.
     #[test]
     #[ignore = "benchmark; run in release"]
     fn bench_paste_half_markdown() {
