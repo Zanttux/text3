@@ -48,9 +48,9 @@ impl Default for PrintOptions {
 }
 
 /// Whether this platform can print a Markdown preview's drawn pages
-/// (#532): macOS so far; Windows and Linux print the source.
+/// (#532): macOS and Linux so far; Windows prints the source.
 pub fn prints_preview() -> bool {
-    cfg!(target_os = "macos")
+    !cfg!(windows)
 }
 
 /// A colour with alpha, unpremultiplied sRGB.
@@ -184,14 +184,38 @@ pub trait PrintSource: Send {
     }
 }
 
+/// Font file bytes, shared with whoever loaded them (egui's fonts, a
+/// memory-mapped file): a print job does not copy them (#702 review).
+pub type FontBytes = std::sync::Arc<dyn AsRef<[u8]> + Send + Sync>;
+
 /// The font for the printed text: font file data (and the face's index
 /// in a collection), else an installed family, else the system's
 /// monospaced font.
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct PrintFont {
-    pub data: Option<(Vec<u8>, u32)>,
+    pub data: Option<(FontBytes, u32)>,
     pub family: Option<String>,
     pub size: f64,
+}
+
+impl std::fmt::Debug for PrintFont {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrintFont")
+            .field("data", &self.bytes().map(|(d, i)| (d.len(), i)))
+            .field("family", &self.family)
+            .field("size", &self.size)
+            .finish()
+    }
+}
+
+impl PrintFont {
+    /// The font file's bytes and face index, when there are any.
+    pub fn bytes(&self) -> Option<(&[u8], u32)> {
+        self.data
+            .as_ref()
+            .map(|(d, i)| ((**d).as_ref(), *i))
+            .filter(|(d, _)| !d.is_empty())
+    }
 }
 
 /// Localized text the print dialog shows.
@@ -766,7 +790,9 @@ pub fn write_pdf(
 ) -> Option<usize> {
     #[cfg(target_os = "macos")]
     return macos::write_pdf(source, font, options, path);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::write_pdf(source, font, options, path);
+    #[cfg(not(unix))]
     {
         let _ = (source, font, options, path);
         None
