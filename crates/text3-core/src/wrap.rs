@@ -926,6 +926,11 @@ impl RowMap {
                 return true;
             }
         }
+        // Any other edit: rows still waiting (#633) are wrapped first, on
+        // the text they belong to.
+        if self.pending.is_some() {
+            self.finish(old, old_folds, cols, usize::MAX);
+        }
         // One char more on each side: a line break next to the edit may
         // join with it ("\r" + "\n").
         let before = lo.saturating_sub(1);
@@ -994,16 +999,10 @@ impl RowMap {
         if a == old_end
             && a == new_end
             && !new_folds.is_hidden(a)
-            && self.pending.is_none()
             && self.update_in_line(old, new, new_folds, cols, a, (lo, old_hi, new_hi))
         {
             return true;
         }
-        // Lines added or removed while rows wait to be wrapped: build anew.
-        if self.pending.is_some() {
-            return false;
-        }
-
         let row_a = self.rows.partition_point(|r| r.line() < a);
         let row_end = self.rows.partition_point(|r| r.line() <= old_end);
         let mut b = Builder {
@@ -2063,6 +2062,50 @@ mod tests {
             let steps = finish_all(&mut map, &rope, &none, 100);
             assert!(steps > 3, "{name}: finished in {steps}");
             assert_eq!(map, fresh, "{name}");
+        }
+    }
+
+    /// Rows waiting in a long line, then an edit on a short line, Enter in
+    /// the long line and an edit that joins lines: each updates in place
+    /// (the waiting rows wrapped first) and equals a full build.
+    #[test]
+    fn other_edits_while_rows_wait_update_in_place() {
+        let none = FoldMap::default();
+        let long = "0123456789abcdef".repeat(40_000);
+        let base = Rope::from_str(&format!("short line\n{long}\nlast\n"));
+        let start = base.line_to_char(1);
+        let edits: [(std::ops::Range<usize>, &str); 4] = [
+            (2..2, "x"),
+            (start + 500..start + 500, "\n"),
+            (start - 1..start, ""),
+            (start + 300_000..start + 300_000, "\n"),
+        ];
+        for (range, ins) in edits {
+            let mut rope = base.clone();
+            let mut map = RowMap::build(&rope, &none, 80);
+            let mut new = rope.clone();
+            new.insert(start + 10, "y");
+            assert!(map.update(
+                &rope,
+                &none,
+                &new,
+                &none,
+                80,
+                &[(start + 10..start + 10, 1)]
+            ));
+            assert!(map.is_pending());
+            rope = new;
+            let mut new = rope.clone();
+            new.remove(range.clone());
+            new.insert(range.start, ins);
+            let n = ins.chars().count();
+            assert!(
+                map.update(&rope, &none, &new, &none, 80, &[(range.clone(), n)]),
+                "{range:?} {ins:?}"
+            );
+            let mut map2 = map.clone();
+            finish_all(&mut map2, &new, &none, 80);
+            assert_eq!(map2, RowMap::build(&new, &none, 80), "{range:?} {ins:?}");
         }
     }
 

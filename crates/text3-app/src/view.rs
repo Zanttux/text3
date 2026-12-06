@@ -143,8 +143,8 @@ impl RowLayout {
 /// update the rows in place at any size.
 const WRAP_SYNC_CHARS: usize = 2_000_000;
 
-/// Chars of rows an edit left to wrap later (#633) wrapped each frame:
-/// about half a millisecond of ASCII on an M-class Mac.
+/// Chars of rows an edit left to wrap later (#633) wrapped in a frame
+/// (once a frame): about half a millisecond of ASCII on an M-class Mac.
 const FINISH_CHARS: usize = 1 << 19;
 
 /// Display rows for wrapping and what they were made from: kept up to date
@@ -448,6 +448,9 @@ pub struct EditorView {
     /// The frame (egui's count) an edit was last applied to the rows in:
     /// rows left to wrap later are not wrapped in it or the next (#633).
     edit_frame: Option<u64>,
+    /// The frame whose first call of [`EditorView::rows`] has passed: rows
+    /// left to wrap later are wrapped only there.
+    finish_frame: Option<u64>,
     /// Rows wrapped at once around [`EditorView::anchor_line`] while the
     /// wrap thread works.
     window: Option<Arc<Window>>,
@@ -657,6 +660,8 @@ impl EditorView {
         // (The text a frame's input edits is applied in its second call
         // here; the frame after an edit counts as typing too.)
         let edited = frame.zip(self.edit_frame).is_some_and(|(f, e)| f <= e + 1);
+        let first_call = frame.is_some() && self.finish_frame != frame;
+        self.finish_frame = frame;
         if let Some(c) = &mut self.wrap_cache
             && c.rev != rev
         {
@@ -685,11 +690,14 @@ impl EditorView {
         if current {
             self.wrap_job = None;
             // Rows an edit left to wrap later: a part each frame without
-            // an edit (#633), so typing frames stay short.
+            // an edit (#633), so typing frames stay short; once a frame, in
+            // its first call here (before the frame's input, while nothing
+            // else holds the rows), so they do not change within a frame.
             if let Some(c) = &mut self.wrap_cache
                 && c.map.is_pending()
             {
-                let done = !edited
+                let done = first_call
+                    && !edited
                     && Arc::make_mut(&mut c.map).finish(&c.rope, &c.folds, c.cols, FINISH_CHARS);
                 if !done && let Some(ctx) = &self.wrap_ctx {
                     ctx.request_repaint();
