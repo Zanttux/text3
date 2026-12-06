@@ -259,7 +259,8 @@ fn main() {
         );
         let outcome = got.lock().expect("not poisoned").take().expect("done ran");
         assert!(outcome.printed());
-        text3_io::replace_with(&temp, &target).expect("the target is replaced");
+        text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+        text3_io::replace_with_flushed(&temp, &target).expect("the target is replaced");
         assert!(!temp.exists());
         assert_eq!(
             text3_platform::print::pdf_title(&target).as_deref(),
@@ -770,7 +771,8 @@ fn main() {
         std::thread::sleep(Duration::from_millis(100));
     };
     assert!(outcome.printed());
-    text3_io::replace_with(&temp, &target).expect("the target is replaced");
+    text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+    text3_io::replace_with_flushed(&temp, &target).expect("the target is replaced");
     let pdf = std::fs::read(&target).expect("a PDF");
     assert!(pdf.starts_with(b"%PDF"), "not a PDF");
     assert!(
