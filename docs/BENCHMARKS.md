@@ -10,6 +10,25 @@ higher than a 30 s reading. Older macOS idle and peak figures from the
 bare `target/release/text3` are also about 2.7 MiB high: outside
 Text³.app it decodes its Dock icon (#309).
 
+## Editor comparison: when a run counts (load rule, #733, #734)
+Written on 2026-12-06 during the macOS and Linux refresh (#745) and
+fixed for every later `scripts/bench/editors.py` run that goes into
+docs/PERFORMANCE.md. Decided before a workload's results are read:
+- **macOS (owner's Mac):** a workload starts only when the owner has had
+  no keyboard or mouse input for 3 minutes (ioreg `HIDIdleTime`) and the
+  1-minute load average is below 5, and it counts only if the load
+  average at its end (recorded by editors.py) is below 10. A run stops at
+  once, and its editors are quit, if the owner comes back.
+- **Linux and Windows VMs:** the host's 1-minute load average is sampled
+  every 30 s (`sysctl -n vm.loadavg`); a workload counts only if no sample
+  between its start and 30 s after its end reached 10.
+- A workload that does not count is run again on its own (`--only`) and
+  the attempt is kept in `bench/results/set-aside/`; a result built from
+  several runs keeps the raw files, the host-load log and a manifest in
+  `bench/results/parts/<run>/`, and `scripts/bench/compose.py` writes it
+  with a `sources` map (workload → raw file). Nothing is dropped because
+  of its numbers, only by this rule.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
