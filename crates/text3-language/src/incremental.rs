@@ -1682,6 +1682,51 @@ mod tests {
                 );
             }
         }
+        // Edits that change the injections themselves: the fence's
+        // language, the script's `type`, two scripts merged into one.
+        let half = js.len() / 2;
+        let two = format!(
+            "<html>\n<script>\n{}</script>\n<p>between</p>\n<script>\n{}</script>\n</html>\n",
+            &js[..half],
+            &js[half..]
+        );
+        let cases = [
+            (
+                Lang::Markdown,
+                format!("# T\n\n```js\n{js}```\n\nMore.\n"),
+                vec![("```js\n", "```py\n"), ("```py\n", "```rust\n")],
+            ),
+            (
+                Lang::Html,
+                format!("<html>\n<script>\n{js}</script>\n</html>\n"),
+                vec![
+                    ("<script>", "<script type=\"module\">"),
+                    ("type=\"module\"", "type=\"text/plain\""),
+                    ("<script type=\"text/plain\">", "<script>"),
+                ],
+            ),
+            (
+                Lang::Html,
+                two,
+                vec![("</script>\n<p>between</p>\n<script>\n", "")],
+            ),
+        ];
+        for (lang, text, edits) in cases {
+            let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+            let mut text = text;
+            for (from, to) in edits {
+                let at = text.find(from).unwrap();
+                text.replace_range(at..at + from.len(), to);
+                syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                assert!(
+                    syn.spans() == new.spans(),
+                    "{lang:?} {to:?}: spans differ from fresh\n{}",
+                    first_difference(syn.spans(), new.spans(), &text)
+                );
+                assert_eq!(syn.folds(), new.folds(), "{lang:?} {to:?}: folds");
+            }
+        }
     }
 
     /// Small injected layers (Markdown's inline content per paragraph,
