@@ -1989,13 +1989,6 @@ fn wide_path(p: &std::path::Path) -> Vec<u16> {
 }
 
 impl super::swap::Ops for WinOps {
-    fn sync(&self, path: &std::path::Path) -> std::io::Result<()> {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(path)?
-            .sync_all()
-    }
-
     fn hidden(&self, path: &std::path::Path) -> Option<bool> {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
@@ -2164,6 +2157,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 line_numbers: on(0),
                 syntax_colors: on(1),
                 header_footer: on(2),
+                preview: false,
             },
             selection_only: d.selection.is_some() && on(3),
         })
@@ -2995,6 +2989,7 @@ mod tests {
                 line_numbers: false,
                 syntax_colors: false,
                 header_footer: false,
+                preview: false,
             }
         );
         assert_eq!(set_option(&mut o, "Copies", true), None);
