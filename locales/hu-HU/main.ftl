@@ -835,6 +835,7 @@ pdf-export-tab-closed = A(z) { $pdf } nem lett exportálva: a lapját bezárták
 pdf-reason-denied = ebbe a mappába nem menthet
 pdf-reason-full = a lemez megtelt
 pdf-reason-no-printer = a „Microsoft Print to PDF” nyomtató ki van kapcsolva a Windows-szolgáltatásokban, vagy nincs telepítve
+pdf-reason-printer = a „Microsoft Print to PDF” nyomtató hibát jelzett a feladattal
 pdf-reason-other = a rendszer nem tudta megírni a PDF-et
 pdf-reason-open = ez a fájl meg van nyitva a Text³-ban
 pdf-export-in-use = A(z) { $pdf } fájlt egy másik alkalmazás használja, ezért nem lett lecserélve. Az új PDF: { $kept }.

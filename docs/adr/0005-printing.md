@@ -220,10 +220,15 @@ first choice adds no crate:
   `NSSavePanel` with the options as its accessory view. The spike's PDF
   embeds font subsets (Menlo, Hiragino Sans, PingFang SC, Apple SD Gothic
   Neo) and PDFKit extracts its text, CJK included.
-- Windows: the same Direct2D job sent to the built-in "Microsoft Print to
-  PDF" printer with an output file; the save dialog's options through
-  `IFileDialogCustomize`. Risk: that printer is an optional Windows
-  feature and can be removed.
+- Windows: the built-in "Microsoft Print to PDF" printer with an output
+  file; the save dialog's options through `IFileDialogCustomize`. Risk:
+  that printer is an optional Windows feature and can be removed.
+  Amended in #612 (2026-12-04): the pages go through GDI with the file as
+  the job's output (`DOCINFO.lpszOutput`), not the Direct2D job: the
+  Direct2D/XPS route hands the PDF back through `XpsPrint`'s output
+  stream, which stopped copying a 24,576-page job at a MiB boundary
+  (spooler reported success), and took 2.7 times as long on the VM. The
+  print dialog keeps Direct2D (its preview needs it).
 - Linux: `GtkPrintOperation` with `GTK_PRINT_OPERATION_ACTION_EXPORT`
   and `export-filename` (Cairo's PDF surface), same drawing code; the
   save dialog's options as GtkFileChooser (or portal FileChooser)
