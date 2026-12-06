@@ -1175,14 +1175,16 @@ pub(crate) fn reuse_fence(
     let Some((grammar, _)) = hl.resolve(language) else {
         return false;
     };
-    let Some(i) = old.injections.iter().find(|i| i.layer.grammar == grammar) else {
+    // The injection whose content, shifted, is the block's content now.
+    let wanted = content.start_byte..content.end_byte;
+    let Some(i) = old.injections.iter().find_map(|i| {
+        let mut i = i.clone();
+        shift_injection(&mut i, edit);
+        (i.content == wanted && i.layer.grammar == grammar && i.layer.ranges == [content])
+            .then_some(i)
+    }) else {
         return false;
     };
-    let mut i = i.clone();
-    shift_injection(&mut i, edit);
-    if i.layer.ranges != [content] {
-        return false;
-    }
     top.injections.push(i);
     top.injections
         .sort_by_key(|i| (i.content.start, i.content.end));
