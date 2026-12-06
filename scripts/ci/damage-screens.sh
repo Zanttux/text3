@@ -40,13 +40,24 @@ sleep 1
 env HOME="$home" TEXT3_CONFIG_DIR="$home/c" TEXT3_RECOVERY_DIR="$home/r" \
   TEXT3_NO_SESSION=1 TEXT3_LOCALE=en-US "$@" "$bin" "$home/sample.txt" \
   >"$dir/stdout.txt" 2>"$dir/stderr.txt" &
+app=$!
 w=""
-for _ in $(seq 1 60); do
+for _ in $(seq 1 120); do
   w=$(xdotool search --onlyvisible --name sample.txt 2>/dev/null | tail -1) || true
   [ -n "$w" ] && break
   sleep 0.5
 done
-[ -n "$w" ] || { echo "no window"; exit 1; }
+if [ -z "$w" ]; then
+  echo "no window after 60 s ($dir)"
+  pgrep -a text3 || echo "text3 is not running"
+  for q in $(pgrep text3); do
+    echo "pid $q: $(cat /proc/$q/wchan 2>/dev/null) $(grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*' /proc/$q/maps | sort -u | tr '\n' ' ')"
+  done
+  xwininfo -root -tree | grep -i -e text3 -e sample || true
+  cat "$dir/stderr.txt"
+  kill $app 2>/dev/null
+  exit 1
+fi
 p=$(xdotool getwindowpid "$w")
 grep -o 'lib\(EGL\|GLX\)_mesa[a-z_]*\.so' "/proc/$p/maps" | sort -u > "$dir/gl.txt" || true
 xdotool windowsize "$w" 1000 700
