@@ -9,24 +9,40 @@ repository.workspace = true
 publish.workspace = true
 
 [features]
-# The system PDF reader's view of a PDF (pdf_title, pdf_text,
-# pdf_text_box) for text3-app's print tests only, so release builds and
-# the library's API do not carry it (#544). Enabled by text3-app's
-# dev-dependency and by `cargo test -p text3-platform --features test-support`.
+# Items for text3-app's print tests only, so release builds and the
+# library's API do not carry them (#544, #658): the system PDF reader's
+# view of a PDF (pdf_title, pdf_text, pdf_text_box) and
+# default_paper_is_letter. Only text3-app's dev-dependency turns it on;
+# text3-platform's own tests do not use it. Workspace test and
+# --all-targets builds get it through feature unification; CI's
+# per-crate clippy lints this crate with it off.
 test-support = []
 
 [dependencies]
 # Memory-maps system font files for the interface font (#185); already
 # in the tree through egui's font fallback (fontique).
 memmap2 = "0.9"
-# The window and display handles eframe lends, for hide_window (#616);
-# already in the tree through eframe and winit.
+# The window and display handles eframe lends, for the print dialogs'
+# owner (#637) and hide_window (#616); already in the tree through
+# eframe and winit.
 raw-window-handle = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 # clock_gettime(CLOCK_THREAD_CPUTIME_ID) for the workload bench's
 # UI-thread CPU time (#524); already in the tree (std, winit, wgpu).
 libc = "0.2"
+
+# Linux on Wayland: the print and Export as PDF dialogs (GTK, its own
+# Wayland connection) are made children of the Text³ window through an
+# xdg-foreign handle exported on the window library's connection (#637).
+# All three are already in the tree with these features, through rfd
+# (which exports the window the same way, with v2, for the portal
+# dialogs) and winit; nothing new is loaded before the first print.
+# `dlopen`, as winit has it: libwayland-client is opened, not linked.
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 
 [target.'cfg(windows)'.dependencies]
 # Column widths of printed characters (`text3_core::print::char_width`),

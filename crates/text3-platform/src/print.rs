@@ -134,10 +134,60 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle for the dialog: Win32 `HWND`
-    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
-    /// made transient for it); macOS finds its window itself.
-    pub window: Option<isize>,
+    /// The editor window, for the dialog: Windows needs it; the Linux
+    /// dialog is made transient for it; macOS finds its window itself.
+    pub window: Option<Window>,
+}
+
+/// The editor window the print and save dialogs belong to. Made only
+/// from the window library's borrowed handles ([`Self::new`]); the
+/// addresses inside are only handed back to the system library they came
+/// from: as a dialog's owner (HWND, X11 window id), and on Wayland once,
+/// to export the window for GTK ([`parenting`] keeps Quit waiting until
+/// that is done, so the window is still open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window(WindowKind);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowKind {
+    /// A Win32 `HWND` or an X11 window id.
+    Handle(isize),
+    /// A Wayland window: the window library's `wl_display *` and the
+    /// window's `wl_surface *` (an xdg_toplevel).
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Wayland { display: usize, surface: usize },
+}
+
+impl Window {
+    /// The window and display the window library lends (e.g. eframe's
+    /// `Frame::window_handle` and `display_handle`); `None` for a kind of
+    /// window the dialogs do not need (macOS finds its window itself).
+    pub fn new(
+        window: raw_window_handle::WindowHandle<'_>,
+        display: raw_window_handle::DisplayHandle<'_>,
+    ) -> Option<Self> {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+        let kind = match (window.as_raw(), display.as_raw()) {
+            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get()),
+            (RawWindowHandle::Xlib(h), _) if h.window != 0 => WindowKind::Handle(h.window as isize),
+            (RawWindowHandle::Xcb(h), _) => WindowKind::Handle(h.window.get() as isize),
+            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: w.surface.as_ptr() as usize,
+            },
+            _ => return None,
+        };
+        Some(Self(kind))
+    }
+
+    /// The `HWND` or X11 window id, if it is one.
+    #[cfg(windows)]
+    fn handle(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -192,8 +242,8 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
-    pub window: Option<isize>,
+    /// The editor window (see [`Job::window`]).
+    pub window: Option<Window>,
 }
 
 /// What the save dialog returned: where to write, and the options as the
@@ -310,6 +360,8 @@ pub fn abort_export() {
 }
 
 /// Whether US Letter is this machine's default paper (Windows; tests).
+/// Only with the `test-support` feature (#658).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn default_paper_is_letter() -> bool {
     #[cfg(windows)]
@@ -407,7 +459,7 @@ pub fn print(
 /// classic print dialog, on the UI thread, for `window`. `done` runs as
 /// for [`print`].
 pub fn retry_classic(
-    window: Option<isize>,
+    window: Option<Window>,
     done: Box<dyn FnOnce(Outcome) + Send>,
 ) -> Result<(), PrintError> {
     #[cfg(windows)]
@@ -429,6 +481,18 @@ pub fn making() -> bool {
     return gtk::MAKING.load(std::sync::atomic::Ordering::Acquire);
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     busy()
+}
+
+/// Whether Quit must wait a moment (Linux on Wayland): the GTK thread is
+/// about to export, or is exporting, the editor window for a dialog's
+/// parent, which uses the window and its display connection; the window
+/// library must not close them meanwhile. Once per process, usually
+/// about a millisecond (#637). False elsewhere.
+pub fn parenting() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::PARENTING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    false
 }
 
 /// Lays `source` out for the default paper (the system's page setup with
