@@ -7,6 +7,50 @@
 //! that printer is missing the test says so and skips. Platforms that
 //! cannot print yet skip it.
 
+/// The fonts that ship with Text³, for prints that match across
+/// platforms (#636): the name the PDF embeds, the font as the shell passes
+/// it, and the pages the sample takes in it on A4 with every option, as
+/// macOS and Linux print them. Hack is egui's built-in font (the editor's
+/// default, no family name); the others are the bundled files.
+#[cfg(unix)]
+fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize)> {
+    use text3_platform::print::PrintFont;
+    let hack = {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        ((*data.font).as_ref().to_vec(), data.index)
+    };
+    let mut fonts = vec![(
+        "Hack",
+        PrintFont {
+            data: Some(hack),
+            family: None,
+            size: 10.0,
+        },
+        10,
+    )];
+    let bundled = [
+        ("JetBrainsMono", "JetBrains Mono", 11),
+        ("FiraCode", "Fira Code", 11),
+        ("CascadiaCode", "Cascadia Code", 9),
+        ("SourceCodePro", "Source Code Pro", 10),
+        ("IBMPlexMono", "IBM Plex Mono", 10),
+        ("Inconsolata", "Inconsolata", 8),
+    ];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    for (file, family, pages) in bundled {
+        let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).expect("a bundled font");
+        let font = PrintFont {
+            data: Some((data, 0)),
+            family: Some(family.into()),
+            size: 10.0,
+        };
+        fonts.push((file, font, pages));
+    }
+    fonts
+}
+
 #[cfg(target_os = "macos")]
 fn main() {
     use std::sync::{Arc, Mutex};
@@ -241,6 +285,43 @@ fn main() {
         "{sel_text:?}"
     );
     println!("print_pdf: export {pages} pages, selection {sel_pages}: ok");
+
+    // The fonts that ship with Text³ take the same pages as on Linux
+    // (#636).
+    for (name, font, want) in shipped_fonts() {
+        let path = dir.path().join(format!("{name}.pdf"));
+        let mut source = Source::new(snap.clone());
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+        let job = Job {
+            source: Box::new(source),
+            font,
+            options: all,
+            has_selection: false,
+            markdown: false,
+            labels: Labels::default(),
+            prelaid,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(outcome.printed());
+        let pdf = std::fs::read(&path).expect("a PDF");
+        assert!(
+            pdf.windows(name.len()).any(|w| w == name.as_bytes()),
+            "{name} is embedded"
+        );
+        assert_eq!(outcome.pages, want, "{name}: pages");
+        println!("print_pdf: {name}: {want} pages: ok");
+    }
     drawn_export();
     big_export_probe();
 }
@@ -983,6 +1064,56 @@ fn main() {
             "print_pdf: export {} pages (no pdftotext): ok",
             outcome.pages
         );
+    }
+
+    // The fonts that ship with Text³ print in that font, not the
+    // system's monospaced one, and take the same pages as on macOS
+    // (#636). poppler's pdffonts names the embedded fonts, where
+    // installed.
+    for (name, shipped, want) in shipped_fonts() {
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: shipped,
+            options: all,
+            has_selection: false,
+            markdown: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let path = dir.path().join(format!("{name}.pdf"));
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        let (tx, rx) = channel();
+        let done = Box::new(move |o| {
+            let _ = tx.send(o);
+        });
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the job ended");
+        assert!(outcome.printed(), "{name}: {outcome:?}");
+        match std::process::Command::new("pdffonts").arg(&path).output() {
+            Ok(out) => {
+                let fonts = String::from_utf8_lossy(&out.stdout);
+                assert!(fonts.contains(name), "{name} is embedded: {fonts}");
+            }
+            // CI (TEXT3_REQUIRE_GTK=1) has poppler-utils: the font check
+            // must run there.
+            Err(e) => assert!(!required, "pdffonts (poppler-utils) is required: {e}"),
+        }
+        if let Some(p) = pages_in(&std::fs::read(&path).expect("a PDF")) {
+            assert_eq!(outcome.pages, p, "{name}: pages in the PDF");
+        }
+        assert_eq!(outcome.pages, want, "{name}: pages as on macOS");
+        println!("print_pdf: {name}: {want} pages: ok");
     }
 
     // A long export: making() is true while its pages are made, and

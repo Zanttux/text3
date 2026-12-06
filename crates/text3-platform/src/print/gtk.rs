@@ -30,6 +30,11 @@
 //! through an xdg-foreign handle exported on the window library's
 //! connection ([`xdg_foreign`], #637). Where the compositor has no
 //! xdg-foreign v1 (weston, KWin), the dialogs stay unparented.
+//!
+//! Fonts. A job's font that fontconfig does not know (Hack and the fonts
+//! that ship with Text³) is given to it, for this process only, before the
+//! job's first layout, and glyphs keep exact positions rather than whole
+//! points ([`fonts`], #636).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -37,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
 
+mod fonts;
 mod xdg_foreign;
 
 use super::{
@@ -541,6 +547,7 @@ fn layout(op: &Op, ctx: Ptr) -> Ptr {
     #[allow(unsafe_code)]
     unsafe {
         let l = (op.api.gtk_print_context_create_pango_layout)(ctx);
+        fonts::unrounded(l);
         (op.api.pango_layout_set_font_description)(l, op.font);
         l
     }
@@ -977,16 +984,11 @@ fn draw(op: &Op, ctx: Ptr, page: c_int) {
     }
 }
 
-/// A Pango font description for the job's font: its family at its size,
-/// else the system's monospaced font.
+/// A Pango font description for the job's font: its family (given to
+/// fontconfig first when only Text³ has it) at its size, else the
+/// system's monospaced font.
 fn font_description(api: &Api, job: &Job) -> Ptr {
-    let family = job
-        .font
-        .family
-        .as_deref()
-        .filter(|f| !f.is_empty())
-        .unwrap_or("Monospace");
-    let family = CString::new(family.replace('\0', "")).unwrap_or_default();
+    let family = fonts::family(&job.font).unwrap_or_else(|| c"Monospace".to_owned());
     let size = if job.font.size > 0.0 {
         job.font.size
     } else {

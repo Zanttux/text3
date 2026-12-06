@@ -142,12 +142,12 @@ window with egui; nothing in egui or winit prints. The spike compared:
   titled `app-name`); selection uses `support-selection`/`has-selection`.
   Pages are drawn with Pango on the operation's Cairo context, which
   gives fontconfig fallback for CJK.
-- GTK is **not linked**. Text³ loads `libgtk-4.so.1` (else
-  `libgtk-3.so.0`) with `libloading` (already in the tree through
-  wgpu/ash) the first time the user prints and calls the few functions
-  it needs (print operation, check buttons, a box, signals, Pango
-  layout). Start-up, memory and the package's dependencies stay as they
-  are; the deb gets `Recommends: libgtk-4-1 | libgtk-3-0`.
+- GTK is **not linked**. Text³ loads GTK 3 (`libgtk-3.so.0`) with
+  `dlopen` from `libc` the first time the user prints and calls the few
+  functions it needs (print operation, check buttons, a box, signals,
+  Pango layout). Start-up, memory and the package's dependencies stay as
+  they are; the deb recommends `libgtk-3-0` (as built in slice 4 below;
+  the plan was GTK 4 first through `libloading`).
 - Rejected: the gtk-rs bindings (gtk4-rs, or gtk3-rs, whose RustSec
   "unmaintained" advisory RUSTSEC-2024-0415 was withdrawn on 2026-08-14
   when development resumed; MIT). They link GTK, GLib, Pango and Cairo
@@ -158,7 +158,7 @@ window with egui; nothing in egui or winit prints. The spike compared:
   shows the desktop's dialog without GTK, but it takes a finished
   document (PDF or PostScript), so it is option A again, and it cannot
   host the three options.
-- Without GTK 3 or 4: Print… explains that printing needs GTK. A
+- Without GTK 3: Print… explains that printing needs GTK. A
   fallback through the XDG Print portal with a PDF that Text³ writes
   would reverse owner decision 1, so it needs an owner decision, not
   only G1.
@@ -194,7 +194,23 @@ window with egui; nothing in egui or winit prints. The spike compared:
   is unsafe), so such modules can load at the first print. A running job
   sets `making()` from `begin-print` until it ends; `cancel()` (Esc during
   an export) stops it at the next page. Exported PDFs get the document name as Title through
-  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Measured on the Ubuntu
+  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Fonts (#636): a
+  job's font that fontconfig does not list (Hack, the bundled families)
+  is copied into an anonymous in-memory file (`memfd_create`) and added
+  as an application font (`FcConfigAppFontAddFile` on
+  `/proc/self/fd/N`, fontconfig found with `dlopen(RTLD_NOLOAD)`) on the
+  GTK thread before the job's first layout, once per font, and the
+  thread's Pango font map is told (`pango_fc_font_map_config_changed`).
+  Print layouts turn off Pango's rounded glyph positions (1.44+), which
+  rounded advances to whole points. Prints use the editor's font and
+  paginate as on macOS (seven shipped fonts checked by print_pdf). A font
+  that cannot be registered (no memfd or `/proc`) is remembered and
+  logged once; that job and later ones print in the system's monospaced
+  font. Limits: if fontconfig reloads its configuration while a job is
+  running (fonts installed meanwhile), application fonts are dropped and
+  that job may fall back; the next job adds them again. A font of the
+  same family installed on the system may be chosen instead of Text³'s
+  copy (fontconfig prefers the newer version). Measured on the Ubuntu
   24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
   first print dialog (+36 MB, GTK 3 stays loaded; PM decision on #635:
   accepted, nothing is loaded before the first print). #638 broke it
@@ -261,7 +277,7 @@ first choice adds no crate:
 ### Start-up and size
 - Nothing runs or loads before the user prints: no settings read, no
   class registered (objc2 registers `Text3PrintView` at its first use),
-  no library loaded (GTK by `libloading` at print time), no D3D/D2D
+  no library loaded (GTK 3 by `dlopen` at print time), no D3D/D2D
   device until the Windows dialog opens.
 - macOS spike, release build (D39 profile) against its merge base
   b49ff73 on main: binary 40,741,952 → 40,775,456 bytes (**+33.5 KB,
@@ -392,7 +408,7 @@ prints. Slice 1 adds a line saying so to the privacy notes
   layout. Output differs slightly by platform (fonts, fallback), as it
   does for the editor itself.
 - More audited `unsafe` in text3-platform, most of it on Windows (COM)
-  and Linux (GTK through `libloading`).
+  and Linux (GTK 3 through `dlopen`).
 
 ## Reversal
 Remove File › Print… and `text3_platform::print`; the layout module has no

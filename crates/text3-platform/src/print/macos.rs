@@ -150,9 +150,17 @@ fn descriptor(f: &PrintFont) -> Desc {
 }
 
 /// The descriptor of face `index` in font file `data`; `None` when the
-/// data holds no font.
+/// data holds no font. Face 0 is the file's default face: for a variable
+/// font (Inconsolata) the list of descriptors starts with its first named
+/// instance (UltraCondensed ExtraLight), not the default one (#636).
 fn descriptor_from_data(data: &[u8], index: u32) -> Option<CFRetained<CTFontDescriptor>> {
     let data = CFData::from_bytes(data);
+    if index == 0 {
+        // SAFETY: `data` is a valid CFData; the result is a descriptor or
+        // None.
+        #[allow(unsafe_code)]
+        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(&data) };
+    }
     // SAFETY: `data` is a valid CFData; the result is a (maybe empty)
     // CFArray of CTFontDescriptors.
     #[allow(unsafe_code)]
