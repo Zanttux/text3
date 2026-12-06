@@ -831,6 +831,7 @@ pdf-export-selection = Alleen selectie
 pdf-exporting = { $pdf } wordt geëxporteerd. Druk op Esc om te stoppen.
 pdf-exported = { $pdf } geëxporteerd
 pdf-export-failed = { $pdf } is niet opgeslagen: { $reason }. Je tekst is ongewijzigd. Kies een andere plek en probeer het opnieuw.
+pdf-export-tab-closed = { $pdf } is niet geëxporteerd: het tabblad is gesloten.
 pdf-reason-denied = je mag niet opslaan in die map
 pdf-reason-full = de schijf is vol
 pdf-reason-no-printer = de printer ‘Microsoft Print to PDF’ is uitgeschakeld in Windows-onderdelen of niet geïnstalleerd

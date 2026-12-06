@@ -834,6 +834,7 @@ pdf-export-selection = Vain valinta
 pdf-exporting = Viedään { $pdf }. Pysäytä painamalla Esc.
 pdf-exported = { $pdf } vietiin
 pdf-export-failed = Tiedostoa { $pdf } ei tallennettu: { $reason }. Tekstisi on ennallaan. Valitse toinen paikka ja yritä uudelleen.
+pdf-export-tab-closed = { $pdf } jäi viemättä: sen välilehti suljettiin.
 pdf-reason-denied = kansioon ei saa tallentaa
 pdf-reason-full = levy on täynnä
 pdf-reason-no-printer = tulostin ”Microsoft Print to PDF” on poistettu käytöstä Windowsin ominaisuuksista tai sitä ei ole asennettu

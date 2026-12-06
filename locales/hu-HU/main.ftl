@@ -831,6 +831,7 @@ pdf-export-selection = Csak a kijelölés
 pdf-exporting = { $pdf } exportálása. Az Esc megállítja.
 pdf-exported = { $pdf } exportálva
 pdf-export-failed = A(z) { $pdf } nem lett mentve: { $reason }. A szöveg nem változott. Válasszon másik helyet, és próbálja újra.
+pdf-export-tab-closed = A(z) { $pdf } nem lett exportálva: a lapját bezárták.
 pdf-reason-denied = ebbe a mappába nem menthet
 pdf-reason-full = a lemez megtelt
 pdf-reason-no-printer = a „Microsoft Print to PDF” nyomtató ki van kapcsolva a Windows-szolgáltatásokban, vagy nincs telepítve

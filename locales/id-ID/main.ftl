@@ -803,6 +803,7 @@ pdf-export-selection = Hanya pilihan
 pdf-exporting = Mengekspor { $pdf }. Tekan Esc untuk berhenti.
 pdf-exported = { $pdf } diekspor
 pdf-export-failed = { $pdf } tidak disimpan: { $reason }. Teks Anda tidak berubah. Pilih tempat lain lalu coba lagi.
+pdf-export-tab-closed = { $pdf } tidak diekspor: tabnya telah ditutup.
 pdf-reason-denied = Anda tidak boleh menyimpan di folder itu
 pdf-reason-full = disk penuh
 pdf-reason-no-printer = printer “Microsoft Print to PDF” dinonaktifkan di Fitur Windows atau tidak terpasang

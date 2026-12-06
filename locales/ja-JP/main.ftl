@@ -803,6 +803,7 @@ pdf-export-selection = 選択範囲のみ
 pdf-exporting = { $pdf } を書き出しています。Esc で中止します。
 pdf-exported = { $pdf } を書き出しました
 pdf-export-failed = { $pdf } は保存されませんでした: { $reason }。テキストは変更されていません。別の場所を選んでもう一度お試しください。
+pdf-export-tab-closed = { $pdf } はエクスポートされませんでした: タブが閉じられました。
 pdf-reason-denied = そのフォルダーには保存できません
 pdf-reason-full = ディスクがいっぱいです
 pdf-reason-no-printer = 「Microsoft Print to PDF」プリンターが Windows の機能でオフになっているか、インストールされていません

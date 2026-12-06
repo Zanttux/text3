@@ -760,6 +760,44 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Wrap by grapheme cluster (2026-12-06, #624)
+The editor's wrap now measures grapheme clusters (an emoji sequence is
+two columns as a whole). Against the #553 branch (wrap-typing-553,
+a9065dd) it is built on, release, Apple M5, alternating runs, load
+average 4–15.
+
+App benches (2–3 runs each):
+
+| Bench | base | branch |
+|---|---|---|
+| 10 MB wrapped Markdown line, typing `ui` p50 (start / after Page Downs / after End / line end) | 1.01–1.06 / 1.02–1.15 / 1.02–1.13 / 0.96–1.07 ms | 1.02–1.08 / 1.04–1.19 / 1.03–1.19 / 0.96–1.06 ms |
+| Same, the keystroke that wraps the rest of the line again (max) | 23.3–24.5 ms | 11.9–12.8 ms |
+| `pagedown_frame_times` Page Down / typing `ui` p50 | 0.359–0.363 / 0.62–0.63 ms | 0.358–0.370 / 0.60–0.68 ms |
+| `open_wrapped_ready_times` 100 MB, ready (runs 1–4; bimodal on both) | 131.5–166.0 ms | 131.1–167.4 ms |
+
+`RowMap::build` (`wrap::tests::build_time_probe`, committed and
+ignored; the two builds alternating, 3 runs, medians of 9; test-only
+counters removed from both): one 10 MB line at 120 columns, ASCII words
+16.8–18.7 → 8.6–8.8 ms, no whitespace 14.4–16.0 → 7.9–8.1 ms, Finnish
+(ä, ö between ASCII) 28.5–28.8 → 21.7–23.3 ms, Japanese 28.0–29.2 →
+23.5–24.3 ms; 40 MB of lines up to 80 columns at 100 columns, Cyrillic
+63.5–63.6 → 66.2–67.0 ms (+4–5 %), Greek 64.1–64.5 → 63.8–65.7 ms,
+Japanese 131.5–134.5 → 132.5–136.3 ms. (A review round found the first
+version's one-row check counting every non-ASCII char as 2 columns, so
+short Cyrillic and Greek lines all went through the wrap: 40 MB 61–76 →
+194–226 ms; now each char counts its own width, at least 1.) The app
+benches above were measured before that fix, which touches only
+non-ASCII text.
+
+How: runs of ASCII go byte by byte with the row's state in locals;
+chars of the common scripts that never join their neighbours (`simple`)
+one at a time, Latin and CJK widths without the table lookup; only
+other runs (emoji sequences, combining marks, flags, jamo) go through
+`unicode-segmentation`, about 1 KiB at a time; the row break, which
+calls back into the #553 resync check, is out of the hot loop. A first
+version that handed every char through a cluster iterator was 30 % slower
+on ASCII and 2.5× on Finnish.
+
 ## Typing in a huge wrapped line (2026-12-05, #553)
 `shell::frame_bench::long_markdown_line_frame_times` (one Markdown line
 of 10 MB, wrapped and not; 50 typed characters at the start, after 10
@@ -1546,6 +1584,20 @@ due (30 s after the first); typing frees no whole analyses, so nothing is
 trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
 unchanged by design (freed pages stay in RSS there, not in the
 footprint).
+
+## Why four grammars' incremental results differed (2026-12-06, #626)
+The release stress test's cases for PowerShell, R, Diff and Tsx, replayed
+with Tree-sitter alone and compared node by node with bounds (`to_sexp`
+hides unnamed nodes and bounds): R was our re-highlighting (a change
+reaching over several statements did not widen to them; fixed, R trusted
+again), the others are Tree-sitter's (PowerShell and Diff: node bounds,
+Tsx: JavaScript's comment placement) and stay always settled. All 29
+grammars now pass the stress test with no tolerance for unexplained
+differences. The wider re-highlight costs nothing measurable
+(`bench_one_char_edit`, 6 alternating runs, load 2–4, edit median, base
+= #621 d28aaee → branch): Markdown 2 MiB 64.7 → 65.1 ms, 512 KiB 13.3 →
+13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
+runs alternate between 5.49 and 5.77 on both).
 
 ## Earlier informal observations
 Single runs, not baselines:
