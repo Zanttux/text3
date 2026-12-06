@@ -57,6 +57,15 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /mnt/text3-full
           TEXT3_FULL_DIR=/mnt/text3-full cargo test -p text3-app --test disk_full --locked -- --nocapture
           sudo umount /mnt/text3-full
+      # Linux printing through GTK 3 (#538): the print path into PDFs under
+      # Xvfb, page counts and text checked with poppler; a missing GTK or
+      # display fails the step (TEXT3_REQUIRE_GTK=1) instead of skipping.
+      - name: print to PDF (GTK 3, Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth poppler-utils libgtk-3-0t64 fonts-droid-fallback
+          TEXT3_REQUIRE_GTK=1 xvfb-run -a cargo test -p text3-app --test print_pdf --locked -- --nocapture
       - name: disk-full drill (2 MiB HFS+ image)
         if: runner.os == 'macOS'
         run: |

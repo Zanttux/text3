@@ -877,6 +877,8 @@ pdf-exporting = Exporting { $pdf }. Press Esc to stop.
 pdf-exported = Exported { $pdf }
 # Status bar error. $pdf is a file name, $reason one of the pdf-reason-… messages below. Says what is kept and what to do next.
 pdf-export-failed = { $pdf } was not saved: { $reason }. Your text is unchanged. Choose another place and try again.
+# Status bar: Export as PDF's save dialog was answered after the tab it was opened for had been closed. $pdf is the chosen file name.
+pdf-export-tab-closed = { $pdf } was not exported: its tab was closed.
 # Reason in pdf-export-failed, lowercase, no full stop: the folder cannot be written to.
 pdf-reason-denied = you may not save in that folder
 # Reason in pdf-export-failed, lowercase, no full stop.

@@ -803,6 +803,7 @@ pdf-export-selection = 仅所选内容
 pdf-exporting = 正在导出 { $pdf }。按 Esc 停止。
 pdf-exported = 已导出 { $pdf }
 pdf-export-failed = 未保存 { $pdf }：{ $reason }。你的文本未更改。请选择其他位置后重试。
+pdf-export-tab-closed = { $pdf } 未导出：其标签页已关闭。
 pdf-reason-denied = 无法保存到该文件夹
 pdf-reason-full = 磁盘已满
 pdf-reason-no-printer = “Microsoft Print to PDF”打印机已在 Windows 功能中关闭或未安装

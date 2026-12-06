@@ -831,6 +831,7 @@ pdf-export-selection = Μόνο η επιλογή
 pdf-exporting = Εξαγωγή του { $pdf }. Πατήστε Esc για διακοπή.
 pdf-exported = Έγινε εξαγωγή του { $pdf }
 pdf-export-failed = Το { $pdf } δεν αποθηκεύτηκε: { $reason }. Το κείμενό σας δεν άλλαξε. Επιλέξτε άλλη θέση και δοκιμάστε ξανά.
+pdf-export-tab-closed = Το { $pdf } δεν εξήχθη: η καρτέλα του έκλεισε.
 pdf-reason-denied = δεν επιτρέπεται η αποθήκευση σε αυτόν τον φάκελο
 pdf-reason-full = ο δίσκος είναι πλήρης
 pdf-reason-no-printer = ο εκτυπωτής «Microsoft Print to PDF» είναι απενεργοποιημένος στις Δυνατότητες των Windows ή δεν είναι εγκατεστημένος
