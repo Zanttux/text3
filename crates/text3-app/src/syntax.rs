@@ -641,7 +641,11 @@ fn settle(
                 out.send(result).ok()?;
                 sent = true;
                 k.syntax = fresh;
-            } else if large {
+            } else if large || fresh.is_chunked() {
+                // A large Markdown document in chunks keeps no trees: the
+                // older result is worth nothing over the fresh one, which
+                // also knows whether a syntax error is still there (#704
+                // review: else a fixed one kept the document flagged).
                 k.syntax = fresh;
             } else {
                 // Same result: below `frees_from`, the incremental state is
@@ -902,6 +906,62 @@ mod tests {
         // Then the latest text, and only it, is analysed.
         let h = wait(&mut w);
         assert_eq!(h.revision, Revision(rev));
+    }
+
+    /// A Markdown document in chunks with a syntax error in the document
+    /// (#680): typed into, flagged; once the error is gone and the result
+    /// settled, an edit far from it is no longer flagged (#704 review).
+    #[test]
+    fn a_fixed_syntax_error_stops_flagging_chunked_markdown() {
+        let mut hl = Highlighter::new();
+        let (out, _rx) = channel();
+        let go = AtomicUsize::new(0);
+        let mut doc = String::new();
+        let mut i = 0;
+        while doc.len() < 300 * 1024 {
+            doc.push_str(&format!("## Part {i}\n\nSome *text* and `code {i}`.\n\n"));
+            i += 1;
+        }
+        let at = doc[..doc.len() / 2].rfind("## ").unwrap();
+        let broken = format!("{}| `y |\n|--\n**b\n\n{}", &doc[..at], &doc[at..]);
+        let first = hl.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert!(first.is_chunked() && !first.may_differ_from_fresh());
+        let typed = hl
+            .analyze(Lang::Markdown, broken, Some(&first), None)
+            .unwrap();
+        assert!(
+            typed.is_chunked() && typed.may_differ_from_fresh(),
+            "flagged"
+        );
+        // The broken table deleted again: still flagged until settled.
+        let fixed = hl
+            .analyze(Lang::Markdown, doc.clone(), Some(&typed), None)
+            .unwrap();
+        assert!(fixed.may_differ_from_fresh());
+        let mut kept = HashMap::from([(
+            1,
+            Kept {
+                revision: Revision(3),
+                seq: 3,
+                syntax: fixed,
+                folds_apply: true,
+                settled: false,
+                used: 1,
+            },
+        )]);
+        // Below the size from which settling frees the trees first.
+        assert!(settle(&mut hl, &mut kept, 1, &out, &go, usize::MAX, analyze).is_some());
+        let k = kept.remove(&1).unwrap();
+        assert!(k.settled && !k.syntax.may_differ_from_fresh());
+        // A key far from where the error was: not flagged.
+        let far = format!("x{doc}");
+        let next = hl
+            .analyze(Lang::Markdown, far, Some(&k.syntax), None)
+            .unwrap();
+        assert!(
+            next.is_chunked() && !next.may_differ_from_fresh(),
+            "not flagged"
+        );
     }
 
     /// Settling a large file frees the incremental trees before its fresh
