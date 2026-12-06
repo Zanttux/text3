@@ -297,18 +297,6 @@ pub(super) struct PrintState {
     /// Export as PDF's save dialog is open on the GTK thread (Linux): its
     /// choice arrives here, for the tab and text taken when it opened.
     choosing: Option<(Receiver<Option<SaveChoice>>, Taken)>,
-    /// The editor window (Windows: HWND; Linux: the X11 window id, or the
-    /// Wayland display and surface), for the dialogs.
-    pub(super) window: Option<text3_platform::print::Window>,
-}
-
-/// The editor window for the print dialogs: the Win32 HWND, or on Linux
-/// the X11 window or the Wayland display and surface (the GTK dialogs
-/// are made transient for it, #637).
-#[cfg(not(target_os = "macos"))]
-pub(super) fn native_window(frame: &eframe::Frame) -> Option<text3_platform::print::Window> {
-    use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
-    text3_platform::print::Window::new(frame.window_handle().ok()?, frame.display_handle().ok()?)
 }
 
 /// Syntax colours as printed: the Light theme's, on white (G1), with
@@ -339,9 +327,14 @@ pub(super) fn ink() -> Ink {
 
 /// The editor font's file data: the chosen family, else egui's built-in
 /// monospace font (Hack), which is what the editor shows then.
-fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
+fn font_data(family: Option<&str>) -> Option<(text3_platform::print::FontBytes, u32)> {
     if let Some(f) = family {
-        return text3_app::fonts::load_family(f);
+        return text3_app::fonts::load_family(f).map(|(d, i)| {
+            (
+                std::sync::Arc::new(d) as text3_platform::print::FontBytes,
+                i,
+            )
+        });
     }
     let defs = egui::FontDefinitions::default();
     let name = defs
@@ -350,7 +343,7 @@ fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
         .first()?
         .clone();
     let data = defs.font_data.get(&name)?;
-    Some(((*data.font).as_ref().to_vec(), data.index))
+    Some((data.font.clone(), data.index))
 }
 
 impl Shell {
@@ -360,6 +353,15 @@ impl Shell {
         self.print.preparing.is_some()
             || self.print.running.is_some()
             || self.print.choosing.is_some()
+    }
+
+    /// Whether [`Self::poll_print`] runs this frame: while printing, and
+    /// while a Quit waits for the window's export for a dialog's parent
+    /// (Linux on Wayland), which goes on even when the GTK task ended
+    /// without its outcome (a panic there) and nothing prints any more
+    /// (#667).
+    pub(super) fn print_needs_poll(&self) -> bool {
+        self.printing() || self.print.quit_after_parenting
     }
 
     /// File › Print…: snapshot the active tab and prepare the job.
@@ -416,7 +418,7 @@ impl Shell {
             // never remembered.
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
             markdown: taken.md.is_some().then(|| self.markdown_labels()),
-            window: self.print.window,
+            window: self.native_window.unwrap_or_default(),
         };
         let (tx, rx) = channel();
         let wake = ctx.clone();
@@ -831,7 +833,7 @@ impl Shell {
     /// the classic dialog, here on the UI thread.
     fn retry_classic(&mut self, name: String, ctx: &egui::Context) {
         let (done, rx) = Self::outcome_channel(ctx);
-        match text3_platform::print::retry_classic(self.print.window, done) {
+        match text3_platform::print::retry_classic(self.native_window.unwrap_or_default(), done) {
             Ok(()) => {
                 self.print.running = Some(rx);
                 self.print.name = name;
@@ -871,7 +873,7 @@ impl Shell {
             markdown,
             labels,
             prelaid: job.prelaid,
-            window: self.print.window,
+            window: self.native_window.unwrap_or_default(),
         };
         match text3_platform::print::print(job, Destination::Dialog, done) {
             Ok(()) => {
@@ -906,7 +908,7 @@ impl Shell {
                 ..Labels::default()
             },
             prelaid: job.prelaid,
-            window: self.print.window,
+            window: self.native_window.unwrap_or_default(),
         };
         let to = Destination::Export {
             path: plan.temp.clone(),
@@ -1859,6 +1861,24 @@ mod tests {
         );
     }
 
+    /// #667: a Quit that waited for the window's export for a dialog's
+    /// parent goes on once that is over, even when the GTK task ended
+    /// without its outcome (a panic) and nothing prints any more: the
+    /// frame still polls, and the flag does not outlive it to quit at the
+    /// next print.
+    #[test]
+    fn a_quit_waiting_for_parenting_is_not_lost() {
+        let ctx = egui::Context::default();
+        let mut s = shell(upgraded());
+        s.print.quit_after_parenting = true;
+        assert!(!s.printing());
+        assert!(s.print_needs_poll(), "polled although nothing prints");
+        s.poll_print(&ctx);
+        assert!(!s.print.quit_after_parenting);
+        assert!(!s.print_needs_poll());
+        assert!(s.quit_recorded, "the Quit went on");
+    }
+
     /// #537 review: Quit waits while an export is written and says so; a
     /// second Quit quits and removes the partial file.
     #[test]
@@ -2044,6 +2064,6 @@ mod tests {
     #[test]
     fn the_editor_font_falls_back_to_the_built_in_one() {
         let (data, _) = font_data(None).expect("egui's monospace font");
-        assert!(data.len() > 10_000);
+        assert!((*data).as_ref().len() > 10_000);
     }
 }
