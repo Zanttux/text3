@@ -23,7 +23,7 @@ test-support = []
 # in the tree through egui's font fallback (fontique).
 memmap2 = "0.9"
 # The window and display handles eframe lends, for the print dialogs'
-# owner (#637; #654 adds the same line); already in the tree through
+# owner (#637) and hide_window (#616); already in the tree through
 # eframe and winit.
 raw-window-handle = "0.6"
 

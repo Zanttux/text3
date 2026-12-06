@@ -25,15 +25,12 @@ impl Shell {
 
     /// Hide the window, then close it without asking; `on_exit` keeps
     /// what is unsaved and records the session (so `allow_close`, which
-    /// means the quit flow already did, stays unset). Wayland has no
-    /// hiding: the window is minimized, if the compositor lets it.
+    /// means the quit flow already did, stays unset). winit cannot hide a
+    /// Wayland window (`Visible(false)` does nothing there); `on_exit`
+    /// unmaps it before it waits (`text3_platform::hide_window`).
     pub(super) fn quit_from_outside(&mut self, ctx: &egui::Context) {
         self.terminating = true;
-        ctx.send_viewport_cmd(if self.wayland {
-            ViewportCommand::Minimized(true)
-        } else {
-            ViewportCommand::Visible(false)
-        });
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
         ctx.send_viewport_cmd(ViewportCommand::Close);
     }
 }
@@ -45,7 +42,7 @@ mod tests {
     use text3_app::workspace::Workspace;
     use text3_i18n::Localizer;
 
-    fn commands(wayland: bool) -> (bool, Vec<ViewportCommand>) {
+    fn commands() -> (bool, Vec<ViewportCommand>) {
         let mut s = Shell::new(
             Workspace::new(None),
             Localizer::new(&["en-US"]).unwrap(),
@@ -55,7 +52,6 @@ mod tests {
             Settings::default(),
             None,
         );
-        s.wayland = wayland;
         let ctx = egui::Context::default();
         let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
             s.quit_from_outside(ui.ctx());
@@ -82,19 +78,15 @@ mod tests {
 
     /// The window is hidden before it is closed, and closing asks
     /// nothing (the close is not cancelled, and on_exit still records
-    /// the session); on Wayland it is minimized instead.
+    /// the session). Nothing is minimized: on Wayland `on_exit` unmaps
+    /// the window instead (#616).
     #[test]
     fn hides_then_closes_without_asking() {
-        let (closing, sent) = commands(false);
+        let (closing, sent) = commands();
         assert!(closing);
         assert_eq!(
             sent,
             [ViewportCommand::Visible(false), ViewportCommand::Close]
-        );
-        let (_, sent) = commands(true);
-        assert_eq!(
-            sent,
-            [ViewportCommand::Minimized(true), ViewportCommand::Close]
         );
     }
 
