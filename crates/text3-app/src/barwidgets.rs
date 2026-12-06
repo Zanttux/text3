@@ -221,9 +221,10 @@ pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>)
 
 /// The hover (or, `pressed`, the press and open-menu) background of a
 /// frameless chrome target: the + and tab × buttons, a bar's × and the
-/// status-bar segments, the toolbar's buttons and its list rows. A `border` fill, 60 % on hover; in high contrast a
-/// 1 px outline in the text colour instead, as any fill there puts the
-/// text below 4.5:1 (#549).
+/// status-bar segments, the toolbar's buttons and its list rows. A
+/// `border` fill, 60 % on hover; in high contrast a 1 px outline in the
+/// text colour instead, as any fill there puts the text below 4.5:1
+/// (#549).
 pub fn hover_shape(
     rect: egui::Rect,
     radius: f32,

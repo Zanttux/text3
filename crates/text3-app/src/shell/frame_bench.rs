@@ -835,6 +835,70 @@ fn long_markdown_line_frame_times() {
     }
 }
 
+/// #633: typing near the start of one wrapped line of 10 MB where every
+/// edit moves every later row: minified JSON, and one sentence repeated.
+/// 50 typed characters (`ui` per frame), then frames until idle (run
+/// with `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn shifting_line_frame_times() {
+    let mut json = String::from("[");
+    let mut n = 0;
+    while json.len() < 10 << 20 {
+        json.push_str(&format!(
+            "{{\"id\":{n},\"name\":\"item{n}\",\"tags\":[\"a\",\"b\"]}},"
+        ));
+        n += 1;
+    }
+    json.push_str("{}]\n");
+    let sentence = format!(
+        "{}\n",
+        "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(180_000)
+    );
+    for (name, file, text) in [
+        ("minified JSON", "min.json", json),
+        ("repeated sentence", "rep.txt", sentence),
+    ] {
+        let settings = Settings {
+            word_wrap: true,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file(file, &text, settings);
+        h.ctx
+            .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        h.shell.editor_mut().go_to(0, 40);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        report(
+            &format!("10 MB {name} line, typing ui"),
+            (0..50)
+                .map(|i| {
+                    let c = char::from(b'a' + (i % 26) as u8);
+                    h.frame(vec![Event::Text(c.to_string())]).ui
+                })
+                .collect(),
+        );
+        // Then frames (each with a pointer move, so frame pacing does
+        // not hold them) until the rows left to wrap are wrapped.
+        let id = h.shell.ws.active().id;
+        let (mut frames, mut total, mut slowest) = (0, 0.0_f64, 0.0_f64);
+        while h.shell.views.get(&id).is_some_and(|v| v.rows_waiting()) && frames < 500 {
+            let t = h.frame(vec![Event::PointerMoved(egui::pos2(
+                300.0,
+                300.0 + (frames % 2) as f32,
+            ))]);
+            frames += 1;
+            total += t.ui;
+            slowest = slowest.max(t.ui);
+        }
+        println!(
+            "10 MB {name} line: {frames} frames ({total:.1} ms of ui) until its rows are wrapped, slowest {slowest:.2} ms"
+        );
+    }
+}
+
 /// #502: Next Spelling Error on one line of 100 MB (Markdown and .txt),
 /// one unknown word 1 MB after the line's start and one near its end:
 /// from the start (finds the first), from the first (the next is 99 MB

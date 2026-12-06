@@ -1,4 +1,5 @@
-//! The toolbar's icons (#548), Text³'s own work under MPL-2.0: drawn on
+//! The chrome's icons: the toolbar's (#548) and the tab strip's +, pin and
+//! padlock (#567), Text³'s own work under MPL-2.0: drawn on
 //! a 16 px grid from lines and cubic Béziers with the egui painter, 1.5 px
 //! strokes (2 px in high contrast), no fills, in the palette's colours.
 //! No icon font, image or SVG renderer: nothing is loaded, and the paths
@@ -259,6 +260,26 @@ pub const MORE: &[Seg] = &[
     Circle((3.5, 8.0), 0.6),
     Circle((8.0, 8.0), 0.6),
     Circle((12.5, 8.0), 0.6),
+];
+
+/// The tab strip's New Tab button (+).
+pub const PLUS: &[Seg] = &[
+    Line(&[(3.0, 8.0), (13.0, 8.0)]),
+    Line(&[(8.0, 3.0), (8.0, 13.0)]),
+];
+/// A pinned tab's pin: a round head on a needle.
+pub const PIN: &[Seg] = &[Circle((8.0, 5.0), 2.75), Line(&[(8.0, 7.75), (8.0, 14.0)])];
+/// A read-only (log viewer) tab's padlock: a shackle over a body.
+pub const PADLOCK: &[Seg] = &[
+    Line(&[
+        (5.5, 6.5),
+        (5.5, 3.5),
+        (7.0, 2.0),
+        (9.0, 2.0),
+        (10.5, 3.5),
+        (10.5, 6.5),
+    ]),
+    Closed(&[(3.5, 6.5), (12.5, 6.5), (12.5, 13.5), (3.5, 13.5)]),
 ];
 
 /// The icon of `action`, if it has one; others show their label.

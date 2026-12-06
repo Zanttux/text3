@@ -470,7 +470,9 @@ pub fn wait(timeout: std::time::Duration) -> bool {
 }
 
 /// Where text lies in a PDF file, read back with the system's PDF reader
-/// (tests of the print path, #540).
+/// (tests of the print path, #540). Only with the `test-support` feature
+/// (#544).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PdfTextBox {
@@ -486,6 +488,7 @@ pub struct PdfTextBox {
 
 /// The Title of the PDF at `path`, from the system's PDF reader (tests of
 /// Export as PDF); `None` where there is none.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_title(path: &std::path::Path) -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -499,6 +502,7 @@ pub fn pdf_title(path: &std::path::Path) -> Option<String> {
 
 /// The text of the PDF at `path`, from the system's PDF reader (tests of
 /// Export as PDF); `None` where there is none (Windows, Linux).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_text(path: &std::path::Path) -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -512,6 +516,7 @@ pub fn pdf_text(path: &std::path::Path) -> Option<String> {
 
 /// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
 /// PDF reader (other platforms) or the file is not a PDF.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
     #[cfg(target_os = "macos")]
