@@ -96,7 +96,8 @@ fn cjk_more(locale: &str, first: Option<&text3_app::fonts::Face>) -> Vec<CjkMore
 /// The name of the kana-only face (see [`kana_face`]).
 pub(super) const CJK_KANA: &str = "text3-cjk-kana";
 
-/// Kana (hiragana, katakana, their marks and half-width forms) of the
+/// Kana (hiragana, katakana, their marks and half-width forms; not the
+/// middle dots ・ and ･, which are punctuation, #724 review) of the
 /// Japanese face `ja`, as a font of their own, for a Korean or Chinese
 /// interface (#720): its own face has kana too, which egui would take
 /// first, and Malgun Gothic's are small and widely spaced. Put before the
@@ -104,8 +105,7 @@ pub(super) const CJK_KANA: &str = "text3-cjk-kana";
 /// and symbols stay the interface's. `None` for a face that cannot be cut
 /// (CFF outlines: the macOS faces, whose kana match).
 fn kana_face(ja: &text3_app::fonts::Face) -> Option<text3_app::fonts::Face> {
-    let kana =
-        |c: u32| matches!(c, 0x3041..=0x3096 | 0x3099..=0x30ff | 0x31f0..=0x31ff | 0xff65..=0xff9f);
+    let kana = |c: u32| matches!(c, 0x3041..=0x3096 | 0x3099..=0x30fa | 0x30fc..=0x30ff | 0x31f0..=0x31ff | 0xff66..=0xff9f);
     let cut = text3_app::fonts::subset::subset((*ja.0).as_ref(), ja.1, kana)?;
     Some((std::sync::Arc::new(cut), 0))
 }
