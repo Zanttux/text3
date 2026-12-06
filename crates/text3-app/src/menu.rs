@@ -1177,11 +1177,13 @@ fn has_checks(items: &[Item]) -> bool {
 /// macOS keeps in the app menu). Print… ends them in a group of its own
 /// (G1 on #468; Export as PDF… joins it before Print…), only where
 /// printing exists (macOS and Windows so far).
+// The native macOS File menu (and its test) take this build's items.
+#[cfg(any(target_os = "macos", test))]
 fn file_items() -> Vec<Item> {
     file_items_for(text3_app::STORE)
 }
 
-/// [`file_items`] for a store build or not (`store`: no Export as PDF… in
+/// The File menu's own items for a store build or not (`store`: no Export as PDF… in
 /// the Mac App Store build, #687).
 fn file_items_for(store: bool) -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
