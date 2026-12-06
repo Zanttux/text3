@@ -1,4 +1,4 @@
-<img src="assets/brand/text3-lockup.svg" alt="Text³" width="360">
+<picture><source media="(prefers-color-scheme: dark)" srcset="assets/brand/text3-lockup-dark.svg"><img src="assets/brand/text3-lockup.svg" alt="Text³" width="360"></picture>
 
 # Text³
 
