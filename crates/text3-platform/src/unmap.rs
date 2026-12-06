@@ -334,7 +334,7 @@ mod tests {
         use wayland_client::protocol::wl_surface::{self, WlSurface};
         use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
         use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
-        use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
+        use wayland_protocols::xdg::shell::client::xdg_toplevel::{self, XdgToplevel};
         use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
 
         use crate::{NativeWindow, hide_window};
@@ -347,6 +347,9 @@ mod tests {
             outputs: Vec<WlOutput>,
             /// `xdg_surface.configure` events so far.
             configures: usize,
+            /// Whether the last `xdg_toplevel.configure` listed the
+            /// `activated` state.
+            activated: bool,
             /// Outputs the surface is on, as `wl_surface.enter` and
             /// `leave` report them.
             on_outputs: usize,
@@ -442,7 +445,39 @@ mod tests {
         wayland_client::delegate_noop!(State: ignore WlShmPool);
         wayland_client::delegate_noop!(State: ignore WlBuffer);
         wayland_client::delegate_noop!(State: ignore WlOutput);
-        wayland_client::delegate_noop!(State: ignore XdgToplevel);
+        impl Dispatch<XdgToplevel, ()> for State {
+            fn event(
+                state: &mut Self,
+                _: &XdgToplevel,
+                event: xdg_toplevel::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_toplevel::Event::Configure { states, .. } = event {
+                    // An array of native-endian u32 state values.
+                    state.activated =
+                        states.as_chunks::<4>().0.iter().any(|b| {
+                            u32::from_ne_bytes(*b) == xdg_toplevel::State::Activated as u32
+                        });
+                }
+            }
+        }
+
+        /// Round trips until no `xdg_surface.configure` has come for
+        /// `quiet`, for up to 5 s; then later configures (activation,
+        /// size) cannot be mistaken for the one an unmap brings.
+        fn settle(queue: &mut EventQueue<State>, state: &mut State, quiet: Duration) {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                let seen = state.configures;
+                wait(queue, state, quiet, |s| s.configures != seen);
+                if state.configures == seen {
+                    return;
+                }
+                assert!(Instant::now() < until, "configures kept coming for 5 s");
+            }
+        }
 
         /// Round trips until `done` holds, for up to `limit` (the
         /// compositor sends `enter` after its next repaint). A protocol
@@ -468,8 +503,11 @@ mod tests {
         /// commit, which is the initial commit again for an unmapped
         /// toplevel (xdg-shell: "a newly-unmapped surface ... must
         /// perform the initial commit again"), with a new
-        /// `xdg_surface.configure`. A mapped toplevel gets neither, on
-        /// both (checked by leaving `hide_window` out). The connection
+        /// `xdg_surface.configure`, whose `xdg_toplevel.configure` no
+        /// longer lists `activated`. Before `hide_window` the test waits
+        /// until configures stop for 500 ms, and an empty commit on the
+        /// mapped toplevel must bring none (the control); without
+        /// `hide_window` the test fails on both. The connection
         /// has no protocol error. Needs a Wayland compositor
         /// (`WAYLAND_DISPLAY`); skipped without, unless
         /// `TEXT3_REQUIRE_WAYLAND=1` (CI).
@@ -534,9 +572,18 @@ mod tests {
             assert!(state.on_outputs > 0, "the mapped toplevel is on an output");
             // Later configures for the mapped window (activation, size)
             // arrive now, not after hide_window.
-            let settle = Duration::from_millis(300);
-            wait(&mut queue, &mut state, settle, |_| false);
+            let quiet = Duration::from_millis(500);
+            settle(&mut queue, &mut state, quiet);
+            // The control: an empty commit on the mapped toplevel brings
+            // no configure (else the check below would prove nothing).
             let before = state.configures;
+            surface.commit();
+            wait(&mut queue, &mut state, quiet, |s| s.configures > before);
+            assert_eq!(
+                state.configures, before,
+                "an empty commit on a mapped toplevel brought a configure"
+            );
+            let activated_before = state.activated;
 
             let display = NonNull::new(conn.backend().display_ptr().cast()).unwrap();
             let surface_ptr = NonNull::new(surface.id().as_ptr().cast()).unwrap();
@@ -563,6 +610,12 @@ mod tests {
                 "hide_window unmapped the toplevel (wl_surface.leave or a new initial configure)"
             );
             let (left, configured) = (state.left, state.configures > before);
+            if configured {
+                assert!(
+                    !state.activated,
+                    "the configure after hide_window still lists activated"
+                );
+            }
 
             toplevel.destroy();
             xdg.destroy();
@@ -570,7 +623,10 @@ mod tests {
             buffer.destroy();
             pool.destroy();
             queue.roundtrip(&mut state).expect("no protocol error");
-            println!("wayland: unmapped (wl_surface.leave: {left}, new configure: {configured})");
+            println!(
+                "wayland: unmapped (wl_surface.leave: {left}, new configure: {configured}, \
+                 activated before: {activated_before})"
+            );
         }
     }
 }
