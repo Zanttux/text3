@@ -300,7 +300,10 @@ impl Text {
                 (f, name, None)
             }
         };
-        let m = measure(&factory, &format)?;
+        // The row every system prints with, from the font's own metrics
+        // when it is the font drawn (#677).
+        let row = loader.as_ref().and(super::row_points(font));
+        let m = measure(&factory, &format, row)?;
         // SAFETY: a valid format, before it is shared.
         #[allow(unsafe_code)]
         unsafe {
@@ -431,9 +434,15 @@ impl Text {
     }
 }
 
-/// The advance of "0", the natural line height (rounded up) and the
-/// baseline of `format`'s font, centred in the row.
-fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::core::Result<Metrics> {
+/// The advance of "0", the row height and the baseline of `format`'s
+/// font, centred in the row. The row is `row` points (from the font's own
+/// metrics, #677) in DIPs, or DirectWrite's line height rounded up to a
+/// whole point, the rule every system follows; DIPs are 1/96 in.
+fn measure(
+    factory: &IDWriteFactory,
+    format: &IDWriteTextFormat,
+    row: Option<f64>,
+) -> windows::core::Result<Metrics> {
     let zero: Vec<u16> = "0".encode_utf16().collect();
     let mut tm = DWRITE_TEXT_METRICS::default();
     let mut lines = [DWRITE_LINE_METRICS::default()];
@@ -446,7 +455,9 @@ fn measure(factory: &IDWriteFactory, format: &IDWriteTextFormat) -> windows::cor
         layout.GetLineMetrics(Some(&mut lines), &mut count)?;
     }
     let natural = lines[0].height.max(1.0);
-    let line = natural.ceil();
+    let points =
+        row.unwrap_or_else(|| text3_core::print::whole_points(f64::from(natural) * 72.0 / 96.0));
+    let line = (points * 96.0 / 72.0) as f32;
     let advance = if tm.widthIncludingTrailingWhitespace > 0.0 {
         tm.widthIncludingTrailingWhitespace
     } else {

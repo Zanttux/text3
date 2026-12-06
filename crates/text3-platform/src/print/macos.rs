@@ -199,7 +199,8 @@ fn ns_font(f: &CTFont) -> &NSFont {
     }
 }
 
-fn metrics(d: &Desc, size: f64) -> Metrics {
+fn metrics(d: &Desc, print_font: &PrintFont) -> Metrics {
+    let size = print_font.size;
     let font = ct_font(d, size);
     let zero: u16 = u16::from(b'0');
     let mut glyph: u16 = 0;
@@ -221,7 +222,9 @@ fn metrics(d: &Desc, size: f64) -> Metrics {
         (font.ascent(), font.descent(), font.leading())
     };
     let natural = ascent + descent + leading;
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line =
+        super::row_points(print_font).unwrap_or_else(|| text3_core::print::whole_points(natural));
     Metrics {
         advance: if adv.width > 0.0 {
             adv.width
@@ -360,7 +363,7 @@ pub(super) fn lay_out_for_default_paper(
     options: PrintOptions,
 ) -> Prelaid {
     let d = descriptor(font);
-    let m = metrics(&d, font.size);
+    let m = metrics(&d, font);
     let info: Retained<NSPrintInfo> = NSPrintInfo::sharedPrintInfo().copy();
     apply_margins(&info);
     info.setScalingFactor(1.0);
@@ -595,7 +598,7 @@ pub(super) fn write_pdf(
     // NSPrintInfo's default top and bottom margins, Text³'s sides.
     let (side, top_margin) = (SIDE, 72.0);
     let desc = descriptor(font);
-    let m = metrics(&desc, font.size);
+    let m = metrics(&desc, font);
     let page = NSSize::new(paper_w - 2.0 * side, paper_h - 2.0 * top_margin);
     let decor = if options.header_footer { DECOR_ROWS } else { 0 };
     let g = Grid {
@@ -1292,7 +1295,7 @@ pub(super) fn print(
         return Err(PrintError::Busy);
     }
     let desc = descriptor(&job.font);
-    let m = metrics(&desc, job.font.size);
+    let m = metrics(&desc, &job.font);
     let options: Shared<PrintOptions> = Arc::new(Mutex::new(job.options));
     let state = Arc::new(Mutex::new(State {
         source: job.source,

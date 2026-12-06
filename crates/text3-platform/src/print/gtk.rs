@@ -886,7 +886,9 @@ fn begin(op: &mut Op, operation: Ptr, ctx: Ptr) {
             (api.gtk_print_context_get_height)(ctx),
         )
     };
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line =
+        super::row_points(&op.job.font).unwrap_or_else(|| text3_core::print::whole_points(natural));
     op.m = Metrics {
         advance: if advance > 0.0 { advance } else { 6.0 },
         line,
