@@ -71,6 +71,9 @@ fn main() -> eframe::Result {
         .unwrap_or_default()
         .into_iter()
         .partition(|p| shell::Shell::is_large(p));
+    // Files named to edit, for the system's recent documents (#722);
+    // not the --diff sides.
+    let named = paths.clone();
     // Both sides of --diff open as tabs (so either can be edited).
     if let Some((l, r)) = &diff {
         paths.push(r.clone());
@@ -381,6 +384,15 @@ fn main() -> eframe::Result {
             let wake = cc.egui_ctx.clone();
             text3_platform::on_terminate(move || wake.request_repaint());
             shell.init_recent();
+            // Portable mode, benchmarks and runs with their own
+            // configuration folder (scripts, test machines) leave no trace
+            // in the system's recent documents (#722).
+            if text3_app::settings::portable_root().is_none()
+                && text3_app::benchprobe::config().is_none()
+                && text3_app::migrate::var_os("CONFIG_DIR").is_none()
+            {
+                shell.share_recent_with_system(&named);
+            }
             if migrated > 0 {
                 shell.notify(shell.tr("migration-copied"));
             }

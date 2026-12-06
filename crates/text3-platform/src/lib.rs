@@ -40,6 +40,9 @@
 //!   while the main thread starts (#554); [`warm_keyboard_layout`] has
 //!   the window library build its keyboard-layout table while the main
 //!   thread waits for that driver, not on the first frame.
+//! - macOS and Windows: [`note_recent_documents`] adds files the user opened or saved
+//!   to the system's recent documents, which the Dock menu or the Jump
+//!   List shows (#722); [`finish_recent_documents`] waits for them at exit.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -60,6 +63,8 @@ mod keys_warm;
 #[cfg(windows)]
 pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
+mod recent_documents;
+pub use recent_documents::{finish as finish_recent_documents, note as note_recent_documents};
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
 #[cfg(unix)]

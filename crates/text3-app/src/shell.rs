@@ -135,6 +135,7 @@ mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
+mod system_recent;
 mod terminate;
 #[cfg(test)]
 mod test_render;
@@ -704,6 +705,9 @@ pub struct Shell {
     /// Scroll the outline to the current heading on the next frame.
     outline_follow: bool,
     recent: text3_app::recent::Recent,
+    /// Files waiting for the system's recent documents; `None` when they
+    /// are not shared (system_recent.rs, #722).
+    system_recent: Option<Vec<std::path::PathBuf>>,
     /// `.editorconfig` indentation per tab and the indentation guessed
     /// from its text (#563), keyed by the file they were read for.
     tab_indent: HashMap<TabId, TabIndent>,
@@ -1063,13 +1067,21 @@ impl Shell {
         Ok(i)
     }
 
-    /// Remember a file in Open Recent.
+    /// Remember a file the user opened or saved in Open Recent and in
+    /// the system's recent documents.
     fn note_recent(&mut self, path: &Path) {
-        self.recent.push(path);
+        let path = self.remember_recent(path);
+        self.queue_system_recent(path);
+    }
+
+    /// Remember a file in Open Recent. Returns its canonical path.
+    fn remember_recent(&mut self, path: &Path) -> std::path::PathBuf {
+        let canonical = self.recent.push(path);
         if let Some(dir) = &self.settings_dir {
             let _ = self.recent.save(dir);
             text3_app::bookmarks::remember(dir, path);
         }
+        canonical
     }
 
     /// The open panel for a folder, started at `at`, with `message` above
@@ -1139,7 +1151,7 @@ impl Shell {
             .filter_map(|t| t.editor.file().map(|f| f.path.clone()))
             .collect();
         for p in paths.iter().rev() {
-            self.note_recent(p);
+            self.remember_recent(p);
         }
     }
 
@@ -1313,6 +1325,7 @@ impl Shell {
             allowed_image_dirs: Vec::new(),
             outline_follow: false,
             recent: Default::default(),
+            system_recent: None,
             tab_indent: HashMap::new(),
             indent_converts: HashMap::new(),
             position: std::cell::Cell::new(None),
@@ -1980,6 +1993,9 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722).
+        self.finish_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
@@ -1997,6 +2013,7 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        self.finish_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
@@ -10112,6 +10129,10 @@ impl eframe::App for Shell {
                 .iter()
                 .map(|f| f.path().to_path_buf())
                 .collect()
+        });
+        // Before this frame's opens, which wait for the next frame.
+        self.flush_system_recent(ctx.cumulative_frame_nr(), |paths| {
+            text3_platform::note_recent_documents(paths)
         });
         for p in self.files_to_open(dropped) {
             if p.is_file() {
