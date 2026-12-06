@@ -13,26 +13,29 @@ use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
 use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
 use text3_platform::print::{
-    Destination, End, Job, Labels, Outcome, Prelaid, PrintError, PrintFont, PrintOptions,
-    SaveChoice, SaveDialog,
+    Decor, Destination, End, Item, Job, Labels, Outcome, Prelaid, PrintError, PrintFont,
+    PrintOptions, PrintSource, Run, SaveChoice, SaveDialog,
 };
 
-use super::Shell;
+use super::mdprint::{MdPrint, MdTaken};
+use super::{MdMode, Shell};
 use crate::menu::MenuAction;
 use crate::theme;
 
 /// Font size on paper (G1: about 80 columns next to the line numbers).
 const POINTS: f64 = 10.0;
 
-/// "Preparing … for printing…" shows when preparing takes longer.
+/// "Preparing … for printing" shows when preparing takes longer.
 const PREPARING_AFTER: Duration = Duration::from_millis(300);
 
 /// A snapshot laid out for the default paper, with its font, ready for
 /// the dialog.
 struct Prepared {
-    source: Source,
+    source: JobSource,
     font: PrintFont,
     prelaid: Option<Prelaid>,
+    /// Laid out as the preview (#532).
+    preview: bool,
 }
 
 /// A job's content, taken from tab `id` when the command started.
@@ -42,6 +45,78 @@ pub(super) struct Taken {
     spans: Option<Option<Vec<CharSpan>>>,
     lang: Option<Language>,
     family: Option<String>,
+    /// A Markdown document: what its preview prints from (#532).
+    md: Option<MdTaken>,
+    /// The Markdown choice starts on Preview: the tab shows its preview
+    /// (Preview or Split mode; G1 on #532, not remembered).
+    preview: bool,
+}
+
+/// What a job prints: the source, and for a Markdown document also its
+/// preview, as the dialog's Markdown choice says (#532).
+pub(super) struct JobSource {
+    source: Source,
+    md: Option<MdPrint>,
+}
+
+impl JobSource {
+    #[cfg(test)]
+    pub(super) fn new(snap: Snapshot, md: Option<MdPrint>) -> Self {
+        Self {
+            source: Source::new(snap),
+            md,
+        }
+    }
+
+    fn name(&self) -> &str {
+        self.source.name()
+    }
+
+    fn has_selection(&self) -> bool {
+        self.source.has_selection()
+    }
+}
+
+impl PrintSource for JobSource {
+    fn layout(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        options: PrintOptions,
+        selection_only: bool,
+    ) -> usize {
+        self.source.layout(cols, rows, options, selection_only)
+    }
+
+    fn decor(&self, page: usize, pages: usize) -> Decor {
+        self.source.decor(page, pages)
+    }
+
+    fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>> {
+        self.source.rows(page, options)
+    }
+
+    fn lay_out_drawn(&mut self, width: f64, height: f64, options: PrintOptions) -> Option<usize> {
+        let md = self.md.as_mut().filter(|_| options.preview)?;
+        Some(md.lay_out(width as f32, height as f32, options.syntax_colors))
+    }
+
+    fn items(&self, page: usize) -> Vec<Item> {
+        self.md.as_ref().map_or_else(Vec::new, |m| m.items(page))
+    }
+
+    fn fonts(&self) -> Vec<PrintFont> {
+        self.md.as_ref().map_or_else(Vec::new, MdPrint::fonts)
+    }
+}
+
+/// The options as kept in the settings: the Markdown choice is not kept
+/// (G1 on #532).
+fn kept(o: PrintOptions) -> PrintOptions {
+    PrintOptions {
+        preview: false,
+        ..o
+    }
 }
 
 struct Preparing {
@@ -257,7 +332,12 @@ impl Shell {
         // The print dialog can be modal on this thread (Windows' fallback),
         // stopping checkpoints while it is open (#606).
         self.before_native_dialog();
-        self.prepare_job(ctx, self.settings.print);
+        let taken = self.take_job(ctx);
+        let options = PrintOptions {
+            preview: taken.preview,
+            ..self.settings.print
+        };
+        self.prepare_taken(ctx, taken, options);
     }
 
     /// File › Export as PDF… (#537): the system's save dialog with the
@@ -273,6 +353,12 @@ impl Shell {
             .file()
             .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf))
             .or_else(|| self.print.last_folder.clone());
+        // The save dialog is modal on this thread on macOS and Windows:
+        // checkpoints first (#606). On Linux it runs on the GTK thread and
+        // its choice arrives in a later frame (#538): the text exported
+        // is taken now, from this tab.
+        self.before_native_dialog();
+        let taken = self.take_job(ctx);
         let dialog = SaveDialog {
             title: self.t("pdf-export-title", &[]),
             button: self.t("pdf-export-button", &[]),
@@ -284,18 +370,16 @@ impl Shell {
                 self.t("print-syntax-colors", &[]),
                 self.t("print-header-footer", &[]),
             ],
-            options: self.settings.print,
+            options: PrintOptions {
+                preview: taken.preview,
+                ..self.settings.print
+            },
             // G1: offered only with a selection, unticked every time and
             // never remembered.
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
+            markdown: taken.md.is_some().then(|| self.markdown_labels()),
             window: self.print.window,
         };
-        // The save dialog is modal on this thread on macOS and Windows:
-        // checkpoints first (#606). On Linux it runs on the GTK thread and
-        // its choice arrives in a later frame (#538): the text exported
-        // is taken now, from this tab.
-        self.before_native_dialog();
-        let taken = self.take_job(ctx);
         let (tx, rx) = channel();
         let wake = ctx.clone();
         let shown = text3_platform::print::save_dialog_then(
@@ -329,8 +413,8 @@ impl Shell {
             self.status = Some((msg, true));
             return;
         }
-        if choice.options != self.settings.print {
-            self.settings.print = choice.options;
+        if kept(choice.options) != self.settings.print {
+            self.settings.print = kept(choice.options);
             self.save_settings();
         }
         self.print.last_folder = choice.path.parent().map(std::path::Path::to_path_buf);
@@ -405,11 +489,6 @@ impl Shell {
 
     /// Snapshots the active tab and prepares its job on a thread; false
     /// when the thread could not start (the failure is shown).
-    fn prepare_job(&mut self, ctx: &egui::Context, options: PrintOptions) -> bool {
-        let taken = self.take_job(ctx);
-        self.prepare_taken(ctx, taken, options)
-    }
-
     /// What the active tab prints, taken now: its text, selection, name
     /// and highlighting (#635: an export's save dialog stays open on
     /// Linux while the user may switch tabs or edit).
@@ -443,13 +522,52 @@ impl Shell {
             colors: Vec::new(),
             ink: ink(),
         };
+        let md = self.take_markdown(id);
+        let preview = md.is_some() && self.tab_md_mode(id, self.md_pane_width) != MdMode::Source;
         Taken {
             id,
             snap,
             spans,
             lang,
             family: self.settings.editor_font.clone(),
+            md,
+            preview,
         }
+    }
+
+    /// What tab `id`'s preview prints from (#532): for a Markdown document
+    /// the preview shows, where the platform prints drawn pages.
+    fn take_markdown(&mut self, id: text3_app::workspace::TabId) -> Option<MdTaken> {
+        let ed = &self.ws.tabs()[self.ws.position(id)?].editor;
+        let doc = ed.document();
+        if !text3_platform::print::prints_preview()
+            || !Self::is_markdown(ed)
+            || doc.rope().len_bytes() > crate::preview::MAX_PREVIEW_BYTES
+        {
+            return None;
+        }
+        let rev = doc.revision();
+        let blocks = self
+            .md_cache
+            .get(&id)
+            .filter(|m| m.0 == rev)
+            .map(|m| m.1.clone());
+        let doc_dir = ed
+            .file()
+            .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf));
+        let messages = super::mdprint::SHOWN_MESSAGES
+            .iter()
+            .map(|m| ((*m).to_owned(), self.t(m, &[])))
+            .collect();
+        Some(MdTaken {
+            blocks,
+            fonts: self.ctx.fonts(|f| f.definitions().clone()),
+            add_cjk: self.ui_fonts.cjk.is_none(),
+            doc_dir,
+            allowed: self.allowed_image_dirs.to_vec(),
+            messages,
+            locale: self.l10n.locale(),
+        })
     }
 
     /// Prepares `taken`'s job on a thread; false when the thread could not
@@ -460,6 +578,7 @@ impl Shell {
             spans,
             lang,
             family,
+            md,
             ..
         } = taken;
         let name = snap.name.clone();
@@ -467,7 +586,7 @@ impl Shell {
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-print".into())
-            .spawn(move || prepare(snap, spans, lang, family, options, &tx, &wake));
+            .spawn(move || prepare(snap, spans, lang, family, md, options, &tx, &wake));
         if spawned.is_err() {
             self.print_failed(&name);
             return false;
@@ -587,8 +706,8 @@ impl Shell {
                 }
                 return;
             }
-            if outcome.options != self.settings.print {
-                self.settings.print = outcome.options;
+            if kept(outcome.options) != self.settings.print {
+                self.settings.print = kept(outcome.options);
                 self.save_settings();
             }
             let name = std::mem::take(&mut self.print.name);
@@ -698,13 +817,19 @@ impl Shell {
                 self.t("print-range-all", &[]),
                 self.t("print-range-selection", &[]),
             ],
+            markdown: self.markdown_labels(),
         };
         let (done, rx) = Self::outcome_channel(ctx);
+        let markdown = job.source.md.is_some();
         let job = Job {
             source: Box::new(job.source),
             font: job.font,
-            options: self.settings.print,
+            options: PrintOptions {
+                preview: job.preview,
+                ..self.settings.print
+            },
             has_selection,
+            markdown,
             labels,
             prelaid: job.prelaid,
             window: self.print.window,
@@ -723,11 +848,13 @@ impl Shell {
         let name = job.source.name().to_owned();
         let has_selection = job.source.has_selection();
         let (done, rx) = Self::outcome_channel(ctx);
+        let markdown = job.source.md.is_some();
         let job = Job {
             source: Box::new(job.source),
             font: job.font,
             options: plan.options,
             has_selection,
+            markdown,
             // The PDF's title is the document's name, as in its header.
             labels: Labels {
                 job: name.clone(),
@@ -922,6 +1049,16 @@ impl Shell {
         text3_platform::print::cancel();
     }
 
+    /// The Markdown choice's label, name and items (#532).
+    fn markdown_labels(&self) -> [String; 4] {
+        [
+            self.t("print-markdown-label", &[]),
+            self.t("print-markdown", &[]),
+            self.t("print-markdown-source", &[]),
+            self.t("print-markdown-preview", &[]),
+        ]
+    }
+
     fn print_failed(&mut self, name: &str) {
         let msg = self.t("print-failed", &[("name", name.to_owned().into())]);
         self.status = Some((msg, true));
@@ -992,11 +1129,13 @@ pub(super) fn pdf_reason(e: PrintError) -> &'static str {
 /// On the preparing thread: the font file, the snapshot's highlighting
 /// when the tab's spans were not current, and the layout for the default
 /// paper (a 100 MB file takes about 0.4 s), so the dialog opens on it.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     mut snap: Snapshot,
     spans: Option<Option<Vec<CharSpan>>>,
     lang: Option<Language>,
     family: Option<String>,
+    md: Option<MdTaken>,
     options: PrintOptions,
     tx: &Sender<Prepared>,
     wake: &egui::Context,
@@ -1018,12 +1157,28 @@ fn prepare(
         family,
         size: POINTS,
     };
-    let mut source = Source::new(snap);
+    let md = md.map(|m| MdPrint::new(m, snap.rope.clone()));
+    let mut source = JobSource {
+        source: Source::new(snap),
+        md,
+    };
+    let preview = options.preview && source.md.is_some();
+    if source.md.is_some() && !preview {
+        // The preview's blocks are drawn here too, off the UI thread, so
+        // choosing Preview in the panel only puts them on pages (#666
+        // review, G2).
+        let drawn = PrintOptions {
+            preview: true,
+            ..options
+        };
+        let _ = text3_platform::print::lay_out_for_default_paper(&mut source, &font, drawn);
+    }
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let _ = tx.send(Prepared {
         source,
         font,
         prelaid,
+        preview,
     });
     wake.request_repaint();
 }

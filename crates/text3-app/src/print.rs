@@ -247,6 +247,7 @@ mod tests {
             line_numbers: false,
             syntax_colors: false,
             header_footer: false,
+            preview: false,
         };
         src.layout(80, 60, off, false);
         let rows = src.rows(0, off);
