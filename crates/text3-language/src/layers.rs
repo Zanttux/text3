@@ -283,6 +283,13 @@ pub(crate) struct Layer {
     injections: Vec<Injection>,
     /// One per combined injection pattern.
     combined: Vec<Combined>,
+    /// Whether the tree has a syntax error, as of its last parse (kept
+    /// when the tree is dropped).
+    error: bool,
+    /// Whether the tree was updated from an older one (an incremental
+    /// parse) since the layer was last parsed from scratch; such a tree
+    /// can differ from a fresh parse (#594).
+    incremental: bool,
 }
 
 #[derive(Clone)]
@@ -583,6 +590,11 @@ pub(crate) fn whole_lines(text: &[u8], range: Range<usize>) -> Range<usize> {
 
 /// `spot` widened to the node there and [`CONTEXT`] ancestors (not the
 /// whole tree).
+/// Also the first and last children of the node covering `spot` that
+/// overlap it: a spot reaching over several statements is covered by the
+/// root, and a pattern rooted at one of those statements (R's
+/// `lhs: (identifier) @function … rhs: (function_definition)`, the name
+/// before the spot) can change with it (#626).
 fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     let root = tree.root_node();
     let end = spot.end.min(len);
@@ -590,8 +602,18 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     let Some(mut node) = root.descendant_for_byte_range(start, end) else {
         return start..end;
     };
+    let mut out = start..end;
+    {
+        let mut walk = node.walk();
+        for child in node.children(&mut walk) {
+            if child.start_byte() <= end && child.end_byte() >= start {
+                out.start = out.start.min(child.start_byte());
+                out.end = out.end.max(child.end_byte().min(len));
+            }
+        }
+    }
     if node == root {
-        return start..end;
+        return out;
     }
     for _ in 0..CONTEXT {
         match node.parent() {
@@ -599,7 +621,7 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
             _ => break,
         }
     }
-    start.min(node.start_byte())..end.max(node.end_byte().min(len))
+    out.start.min(node.start_byte())..out.end.max(node.end_byte().min(len))
 }
 
 fn cancelled(cancel: Option<&AtomicUsize>) -> bool {
@@ -695,6 +717,8 @@ impl Ctx<'_> {
             config,
             grammar,
             ranges,
+            error: tree.root_node().has_error(),
+            incremental: false,
             tree: Some(tree),
             anchor,
             injections: Vec::new(),
@@ -737,6 +761,7 @@ impl Ctx<'_> {
             changed.end = changed.end.max(r.end_byte);
             self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
         }
+        layer.error = tree.root_node().has_error();
         layer.tree = Some(tree);
         let region = whole_lines(self.source, changed);
         self.refresh(layer, Some(region), Some(edit))
@@ -819,6 +844,8 @@ impl Ctx<'_> {
         layer.anchor = ranges
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+        layer.error = tree.root_node().has_error();
+        layer.incremental = old.is_some();
         layer.tree = Some(tree);
         layer.ranges = ranges;
         let region = region.unwrap_or(edited.start..edited.start);
@@ -1207,6 +1234,53 @@ pub(crate) fn highlight(
     Ok(merge(&streams, region))
 }
 
+/// Grammars whose results are always settled (#577 review): Tree-sitter
+/// quirks can give their incremental results other colours or folds than
+/// a fresh analysis. JavaScript and Tsx: a comment's placement (#594,
+/// #626) and, in JavaScript, a `<!--` line; PowerShell and Diff: a node's
+/// bounds (#626). The stress test fails on any other difference.
+fn untrusted(grammar: Grammar) -> bool {
+    matches!(
+        grammar,
+        Grammar::Lang(Lang::JavaScript | Lang::Tsx | Lang::PowerShell | Lang::Diff)
+    )
+}
+
+/// Forget that `layer` and what is injected into it were updated from
+/// older trees, after a fresh analysis found the same colours and folds.
+pub(crate) fn clear_incremental(layer: &mut Layer) {
+    layer.incremental = false;
+    for i in &mut layer.injections {
+        clear_incremental(&mut i.layer);
+    }
+    for c in &mut layer.combined {
+        if let Some(l) = &mut c.layer {
+            clear_incremental(l);
+        }
+    }
+}
+
+/// Whether an incremental update of `layer` (and what is injected into
+/// it) can have other colours or folds than a fresh analysis: a layer has
+/// a syntax error (Tree-sitter's changed ranges can miss changes inside
+/// error nodes), an [`untrusted`] grammar, or is a Markdown inline layer
+/// updated from an older tree since its last fresh parse, which can find
+/// emphasis a fresh parse does not (#594). Otherwise the stress test finds
+/// the colours and folds equal to fresh ones (#577).
+pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
+    layer.error
+        || untrusted(layer.grammar)
+        || (layer.grammar == Grammar::MdInline && layer.incremental)
+        || layer
+            .injections
+            .iter()
+            .any(|i| may_differ_from_fresh(&i.layer))
+        || layer
+            .combined
+            .iter()
+            .any(|c| c.layer.as_deref().is_some_and(may_differ_from_fresh))
+}
+
 /// Whether `layer`, an injected one, keeps no tree between analyses.
 fn drops_tree(layer: &Layer) -> bool {
     layer.injections.is_empty()
@@ -1367,6 +1441,24 @@ fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>
     (out.spans, extent)
 }
 
+/// A node's kind and byte range.
+#[cfg(test)]
+pub(crate) type RangedNode = (String, usize, usize);
+
+/// A layer's grammar and its nodes ([`ranged_nodes`]).
+#[cfg(test)]
+pub(crate) type RangedLayer = (Grammar, Vec<RangedNode>);
+
+/// Every node under `node`, named or not: kind and byte range.
+#[cfg(test)]
+pub(crate) fn ranged_nodes(node: Node<'_>, out: &mut Vec<RangedNode>) {
+    out.push((node.kind().to_owned(), node.start_byte(), node.end_byte()));
+    let mut walk = node.walk();
+    for child in node.children(&mut walk) {
+        ranged_nodes(child, out);
+    }
+}
+
 #[cfg(test)]
 impl Layer {
     /// Each layer's grammar, ranges, tree and whether it has syntax
@@ -1443,6 +1535,24 @@ impl Layer {
         for i in &self.injections {
             out.push((i.layer.grammar, i.layer.tree.is_some()));
             out.extend(i.layer.injected_trees());
+        }
+        out
+    }
+
+    /// Each layer's grammar and every node, named or not, with its kind
+    /// and byte range, outer layers first; a layer without a tree is
+    /// parsed from `source`.
+    pub(crate) fn ranged_dump(&self, source: &[u8]) -> Vec<RangedLayer> {
+        let mut nodes = Vec::new();
+        ranged_nodes(self.tree_or_parsed(source).root_node(), &mut nodes);
+        let mut out = vec![(self.grammar, nodes)];
+        for c in &self.combined {
+            if let Some(l) = &c.layer {
+                out.extend(l.ranged_dump(source));
+            }
+        }
+        for i in &self.injections {
+            out.extend(i.layer.ranged_dump(source));
         }
         out
     }

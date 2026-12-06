@@ -42,6 +42,8 @@ use std::sync::Mutex;
 
 #[cfg(target_os = "macos")]
 mod drawables;
+mod free_memory;
+pub use free_memory::release_free_memory;
 #[cfg(windows)]
 mod gl_warm;
 // The decision is plain Rust and tested everywhere; the monitor is macOS.
