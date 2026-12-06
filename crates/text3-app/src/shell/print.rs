@@ -134,6 +134,9 @@ fn kept_name(target: &std::path::Path) -> std::path::PathBuf {
 
 /// How long Quit waits for an export to finish before it quits anyway.
 const QUIT_WAIT: Duration = Duration::from_secs(60);
+/// How often a Quit that waits for the window's export (Linux on Wayland)
+/// looks again.
+const PARENTING_POLL: Duration = Duration::from_millis(5);
 
 /// The suggested name for Export as PDF: the document's stem with `.pdf`
 /// (G1 on #468: "Untitled.pdf" for an untitled tab, in its language).
@@ -168,6 +171,9 @@ pub(super) struct PrintState {
     /// Quit was chosen while a job's pages were being made: quit when it
     /// ends, or at once on a second Quit.
     quit_after: bool,
+    /// Quit was chosen while the window was being exported for a
+    /// dialog's parent (Linux on Wayland): quit once that is done.
+    quit_after_parenting: bool,
     /// Export as PDF's save dialog is open on the GTK thread (Linux): its
     /// choice arrives here, for the tab and text taken when it opened.
     choosing: Option<(Receiver<Option<SaveChoice>>, Taken)>,
@@ -177,25 +183,12 @@ pub(super) struct PrintState {
 }
 
 /// The editor window for the print dialogs: the Win32 HWND, or on Linux
-/// the X11 window id or the Wayland display and surface (the GTK dialogs
+/// the X11 window or the Wayland display and surface (the GTK dialogs
 /// are made transient for it, #637).
 #[cfg(not(target_os = "macos"))]
 pub(super) fn native_window(frame: &eframe::Frame) -> Option<text3_platform::print::Window> {
-    use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
-    use text3_platform::print::Window;
-    match frame.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(Window::Handle(h.hwnd.get())),
-        RawWindowHandle::Xlib(h) => Some(Window::Handle(h.window as isize)),
-        RawWindowHandle::Xcb(h) => Some(Window::Handle(h.window.get() as isize)),
-        RawWindowHandle::Wayland(h) => match frame.display_handle().ok()?.as_raw() {
-            RawDisplayHandle::Wayland(d) => Some(Window::Wayland {
-                display: d.display.as_ptr() as usize,
-                surface: h.surface.as_ptr() as usize,
-            }),
-            _ => None,
-        },
-        _ => None,
-    }
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+    text3_platform::print::Window::new(frame.window_handle().ok()?, frame.display_handle().ok()?)
 }
 
 /// Syntax colours as printed: the Light theme's, on white (G1), with
@@ -485,6 +478,15 @@ impl Shell {
     /// open the dialog when the job is ready, and keep the options the
     /// user left in it.
     pub(super) fn poll_print(&mut self, ctx: &egui::Context) {
+        if self.print.quit_after_parenting {
+            if text3_platform::print::parenting() {
+                ctx.request_repaint_after(PARENTING_POLL);
+            } else {
+                self.print.quit_after_parenting = false;
+                self.request_quit(ctx);
+                return;
+            }
+        }
         if let Some((rx, _)) = &self.print.choosing {
             match rx.try_recv() {
                 Ok(choice) => {
@@ -598,6 +600,14 @@ impl Shell {
     /// on at once. An open print dialog does not hold Quit up. Returns
     /// whether it waits.
     pub(super) fn quit_waits_for_print(&mut self) -> bool {
+        // Linux on Wayland: the GTK thread is exporting the window for a
+        // dialog's parent (once, about a millisecond): the window stays
+        // until that is done, then Quit goes on (`poll_print`, #637).
+        if text3_platform::print::parenting() {
+            self.print.quit_after_parenting = true;
+            self.ctx.request_repaint_after(PARENTING_POLL);
+            return true;
+        }
         if self.print.running.is_none() {
             return false;
         }

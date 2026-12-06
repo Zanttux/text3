@@ -345,6 +345,9 @@ extern "C" fn run_task(data: Ptr) -> c_int {
         // A panic must not unwind into GLib.
         let _ = catch_unwind(AssertUnwindSafe(move || task(api)));
     }
+    // Normally cleared by `parent_of` already; a task that panicked
+    // before it must not hold Quit up.
+    PARENTING.store(false, Ordering::Release);
     give_back_free_memory();
     0
 }
@@ -635,23 +638,47 @@ fn display_is(api: &Api, ty: Option<unsafe extern "C" fn() -> usize>) -> bool {
 /// The parent for a dialog of `window`, when GDK runs on the same
 /// display system and can parent to it. GTK thread only.
 fn parent_of(api: &Api, window: Option<super::Window>) -> Option<Parent> {
-    match window? {
-        super::Window::Handle(xid) => (xid != 0
+    let parent = parent_of_kind(api, window?.0);
+    // The window has been exported (or will not be): Quit need not wait.
+    PARENTING.store(false, Ordering::Release);
+    parent
+}
+
+fn parent_of_kind(api: &Api, window: super::WindowKind) -> Option<Parent> {
+    match window {
+        super::WindowKind::Handle(xid) => (xid != 0
             && api.gdk_x11_window_foreign_new_for_display.is_some()
             && display_is(api, api.gdk_x11_display_get_type))
         .then_some(Parent::X11(xid as c_ulong)),
-        super::Window::Wayland { display, surface } => {
+        super::WindowKind::Wayland { display, surface } => {
             if api.gdk_wayland_window_set_transient_for_exported.is_none()
                 || !display_is(api, api.gdk_wayland_display_get_type)
             {
                 return None;
             }
             // SAFETY: the window library's display and the Text³
-            // window's toplevel surface, which outlive the print and save
-            // dialogs (super::Window).
+            // window's toplevel surface. The window is open: this runs
+            // in a task posted while it was, and Quit waits while
+            // PARENTING is set (`mark_parenting`), so the window library
+            // has not closed the window or its connection yet.
             #[allow(unsafe_code)]
             unsafe { xdg_foreign::handle(display, surface) }.map(Parent::Wayland)
         }
+    }
+}
+
+/// A dialog for `window` was posted to the GTK thread and its first task
+/// will export the Wayland window for the dialog's parent: until it has
+/// ([`parent_of`]), Quit waits ([`super::parenting`]), as the export uses
+/// the window library's connection and the window's surface.
+pub(super) static PARENTING: AtomicBool = AtomicBool::new(false);
+
+/// Sets [`PARENTING`] when `window` is a Wayland window not exported yet.
+fn mark_parenting(window: Option<super::Window>) {
+    if let Some(super::Window(super::WindowKind::Wayland { surface, .. })) = window
+        && !xdg_foreign::exported(surface)
+    {
+        PARENTING.store(true, Ordering::Release);
     }
 }
 
@@ -1179,6 +1206,7 @@ pub(super) fn print(
         return Err(PrintError::Busy);
     }
     CANCEL.store(false, Ordering::Release);
+    mark_parenting(job.window);
     let posted = post(Box::new(move |api| {
         let guard = JobGuard;
         let outcome = run(api, job, to);
@@ -1186,6 +1214,7 @@ pub(super) fn print(
         done(outcome);
     }));
     if !posted {
+        PARENTING.store(false, Ordering::Release);
         BUSY.store(false, Ordering::Release);
         return Err(PrintError::Failed);
     }
@@ -1199,8 +1228,13 @@ pub(super) fn save_dialog_then(
     d: &super::SaveDialog,
     done: Box<dyn FnOnce(Option<super::SaveChoice>) + Send>,
 ) -> bool {
+    mark_parenting(d.window);
     let d = d.clone();
-    post(Box::new(move |api| done(file_chooser(api, &d))))
+    let posted = post(Box::new(move |api| done(file_chooser(api, &d))));
+    if !posted {
+        PARENTING.store(false, Ordering::Release);
+    }
+    posted
 }
 
 fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
@@ -1334,6 +1368,25 @@ pub(super) fn local_date() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{Window, WindowKind};
+    use std::sync::atomic::Ordering;
+
+    /// Quit waits only while a Wayland window still has to be exported
+    /// (#637): an X11 window or no window never holds it up.
+    #[test]
+    fn quit_waits_only_for_a_wayland_export() {
+        super::PARENTING.store(false, Ordering::Release);
+        super::mark_parenting(None);
+        super::mark_parenting(Some(Window(WindowKind::Handle(0x40_0003))));
+        assert!(!crate::print::parenting());
+        super::mark_parenting(Some(Window(WindowKind::Wayland {
+            display: 1,
+            surface: 2,
+        })));
+        assert!(crate::print::parenting());
+        super::PARENTING.store(false, Ordering::Release);
+    }
+
     #[test]
     fn date_is_iso() {
         let d = super::local_date().expect("a date");

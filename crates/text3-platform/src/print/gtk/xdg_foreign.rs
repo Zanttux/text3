@@ -2,11 +2,12 @@
 //! own Wayland connection, are made children of (xdg-foreign, #637).
 //!
 //! The window library's toplevel is exported once, on its connection
-//! (a queue of our own, so its event loop is not disturbed), and the
-//! export is kept for the process's life: the handle stays valid for
-//! every later dialog, and nothing is ever sent on that connection after
-//! the window library may have closed it (a dialog can still be open
-//! when Text³ quits). GTK 3 imports with xdg-foreign v1 only (3.24.41),
+//! (a backend and queue of our own, so its event loop is not disturbed).
+//! The export is never destroyed: dropping our backend only frees its
+//! proxies on the client side (`wl_proxy_destroy`, no request is sent),
+//! so the compositor keeps the export and the handle stays valid for
+//! every later dialog, and nothing is sent on that connection after the
+//! first export (a dialog can still be open when Text³ quits). GTK 3 imports with xdg-foreign v1 only (3.24.41),
 //! so v1 is what is exported: where the compositor offers only v2
 //! (KWin), GTK 3 could not import the handle, and nothing is exported.
 
@@ -74,6 +75,17 @@ impl Dispatch<ZxdgExportedV1, ()> for State {
     }
 }
 
+/// The surface exported and its handle (or `None`: no xdg-foreign).
+static EXPORTED: Mutex<Option<(usize, Option<CString>)>> = Mutex::new(None);
+
+/// Whether `surface` has been exported already (or found not to be
+/// exportable). False while an export is running.
+pub(super) fn exported(surface: usize) -> bool {
+    EXPORTED
+        .try_lock()
+        .is_ok_and(|e| e.as_ref().is_some_and(|(s, _)| *s == surface))
+}
+
 /// The exported handle of the toplevel `surface` (a `wl_surface *`) on
 /// the connection `display` (a `wl_display *`), exported at the first
 /// call for that surface; `None` when the compositor has no xdg-foreign
@@ -85,8 +97,6 @@ impl Dispatch<ZxdgExportedV1, ()> for State {
 /// outlive this call.
 #[allow(unsafe_code)]
 pub(super) unsafe fn handle(display: usize, surface: usize) -> Option<CString> {
-    /// The surface exported and its handle (or `None`: no xdg-foreign).
-    static EXPORTED: Mutex<Option<(usize, Option<CString>)>> = Mutex::new(None);
     let mut exported = EXPORTED.lock().ok()?;
     if let Some((s, h)) = &*exported
         && *s == surface
@@ -129,10 +139,9 @@ unsafe fn export(display: usize, surface: usize) -> Option<CString> {
         exporter.destroy();
     }
     let _ = conn.flush();
-    // The export (and the queue its object belongs to) stay for the
-    // process's life: destroying it would end the handle, and the queue
-    // must not be freed while an object of it is alive.
-    std::mem::forget(queue);
+    // Dropping the connection, queue and proxies here frees them on the
+    // client side only: no destroy request is sent for the export, which
+    // stays (see the module's documentation).
     state.handle.and_then(|h| CString::new(h).ok())
 }
 
@@ -213,10 +222,17 @@ mod tests {
     /// A toplevel of another connection (as the window library's) gets
     /// a handle where the compositor has xdg-foreign, the same one for
     /// later dialogs, and none (nothing sent, no error) where it has not.
-    /// Needs a Wayland compositor (`WAYLAND_DISPLAY`); skipped without.
+    /// Needs a Wayland compositor (`WAYLAND_DISPLAY`); skipped without,
+    /// unless `TEXT3_REQUIRE_WAYLAND=1` (CI). `TEXT3_REQUIRE_XDG_FOREIGN=1`
+    /// also fails it on a compositor without xdg-foreign v1.
     #[test]
     fn the_window_is_exported_once() {
+        let require = |name: &str| std::env::var_os(name).is_some_and(|v| v == "1");
         let Ok(conn) = Connection::connect_to_env() else {
+            assert!(
+                !require("TEXT3_REQUIRE_WAYLAND"),
+                "no Wayland compositor (TEXT3_REQUIRE_WAYLAND=1)"
+            );
             println!("no Wayland compositor; skipped");
             return;
         };
@@ -235,9 +251,15 @@ mod tests {
         queue.roundtrip(&mut w).unwrap();
         let display = conn.backend().display_ptr() as usize;
         let ptr = surface.id().as_ptr() as usize;
+        assert!(!super::exported(ptr));
         // SAFETY: this connection's live display and toplevel surface.
         #[allow(unsafe_code)]
         let first = unsafe { super::handle(display, ptr) };
+        assert!(super::exported(ptr), "not exported again for later dialogs");
+        assert!(
+            w.foreign || !require("TEXT3_REQUIRE_XDG_FOREIGN"),
+            "no xdg-foreign v1 (TEXT3_REQUIRE_XDG_FOREIGN=1)"
+        );
         if w.foreign {
             let h = first.expect("a handle from a compositor with xdg-foreign");
             assert!(!h.as_bytes().is_empty());
