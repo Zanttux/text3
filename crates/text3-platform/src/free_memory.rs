@@ -33,8 +33,12 @@ pub fn release_free_memory() {
 mod tests {
     /// Resident memory in KiB (/proc/self/statm).
     fn rss_kib() -> u64 {
-        let statm = std::fs::read_to_string("/proc/self/statm").unwrap();
-        let pages: u64 = statm.split_whitespace().nth(1).unwrap().parse().unwrap();
+        let statm = std::fs::read_to_string("/proc/self/statm").expect("/proc/self/statm");
+        let pages: u64 = statm
+            .split_whitespace()
+            .nth(1)
+            .and_then(|p| p.parse().ok())
+            .expect("resident pages in /proc/self/statm");
         pages * 4
     }
 
