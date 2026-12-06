@@ -18,11 +18,16 @@ read when the site is built (`website/build.py`). Release-candidate tags
 such as `v0.3.0-rc1`, and `nightly`, never move the site.
 
 Release steps:
-1. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
+1. Collate the changelog fragments in their own pull request before
+   tagging: `python3 scripts/collate-changes.py --write` moves every
+   `changelog.d` fragment into CHANGELOG.md `## [Unreleased]` and
+   docs/STATUS.md (`--dry-run` lists them first); then rename
+   `## [Unreleased]` to `## [x.y.z] — date` there.
+2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
    tag.
-2. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
-3. Update the README status line: the version and its release link.
-4. The Website workflow rebuilds the site by itself after the tag's
+3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
+4. Update the README status line: the version and its release link.
+5. The Website workflow rebuilds the site by itself after the tag's
    Package run succeeds. If that run fails (for example only the Mac App
    Store job) but the release was published, run the Website workflow by
    hand (Actions › Website › Run workflow) so the site links it.
@@ -39,7 +44,9 @@ BSD-3-Clause and MIT dependencies require it); generate it in CI (e.g. cargo-abo
 Generate it with `scripts/third-party-notices.py THIRD_PARTY_NOTICES.md`
 (crates linked into the app, all platforms, with their license texts;
 MIT notices generated from crate authors where the package omits the
-file; Apache-2.0 and BSL-1.0 full texts appended once). CI runs it on
+file; Apache-2.0 and BSL-1.0 texts from other packages where a crate
+names the license but omits its file). Each different license text is
+written once, at the end, with the components it applies to (#310). CI runs it on
 every pull request and fails if any crate lacks license text. License,
 advisory and source policy: `deny.toml`, checked by cargo-deny in CI.
 
@@ -112,6 +119,17 @@ What the package is:
   `%LOCALAPPDATA%\Packages\<family>\LocalState` (`settings::package_root`),
   not under `%APPDATA%`: Windows would redirect those writes into a hidden
   per-package copy that Explorer does not show. Uninstalling removes them.
+- No file sandbox otherwise: Save, Save As and Export as PDF write where
+  the user chooses, as the unpackaged build does (#687). One exception:
+  new files Text³ creates under `%APPDATA%` or `%LOCALAPPDATA%` (outside
+  `LocalState`) are redirected into the package's private copy, but
+  only for Text³; the print spooler, which writes Export as PDF's
+  partial file on Windows, runs outside the package and writes to the
+  real folder. An export into such a folder is untested; it may fail
+  (the old file stays) and leave a hidden `.text3-partial` file there,
+  or succeed if Windows merges the real and private views. Saving is
+  not affected beyond the redirection itself. Documents rarely live
+  there.
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›

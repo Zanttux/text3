@@ -7,8 +7,10 @@
 //! GTK handle also searches the libraries it depends on). Nothing is
 //! loaded before that, so start-up, memory and the package's
 //! dependencies stay as they are; without GTK 3, Print is not offered
-//! ([`installed`]). Once loaded, GTK stays (+36 MB resident on Ubuntu
-//! 24.04; GLib cannot be unloaded once its threads run).
+//! ([`installed`]). Once loaded, GTK stays (GLib cannot be unloaded once
+//! its threads run): +34 MB resident on Ubuntu 24.04, of which about 27 MB
+//! are the libraries' shared, clean pages and 6.5 MB private heap and
+//! stacks, less the heap returned after each dialog (#638).
 //!
 //! Threads. GTK is only ever called on `text3-gtk`, started at the first
 //! print, which runs GTK's main loop for the rest of the process's life
@@ -23,14 +25,27 @@
 //! process's, GTK is told not to call `setlocale`, and the program name is
 //! set; on X11 the window library's Xlib error handler is put back after
 //! GTK has installed its own (GDK's would end the process on an X error
-//! that is not its own). On X11 the dialogs are made transient for the
-//! Text³ window; on Wayland they are not yet (#637).
+//! that is not its own). The dialogs are made transient for the Text³
+//! window: on X11 through a foreign GdkWindow of its XID, on Wayland
+//! through an xdg-foreign handle exported on the window library's
+//! connection ([`xdg_foreign`], #637). Where the compositor has no
+//! xdg-foreign v1 (weston, KWin), the dialogs stay unparented.
+//!
+//! Fonts. A job's font that fontconfig does not know (Hack and the fonts
+//! that ship with Text³) is given to it, for this process only, before the
+//! job's first layout, and glyphs keep exact positions rather than whole
+//! points ([`fonts`], #636).
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
+
+use crate::{NativeWindow, WindowKind};
+
+mod fonts;
+mod xdg_foreign;
 
 use super::{
     BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, PrintError,
@@ -203,6 +218,9 @@ api! {
         // GDK built with X11 (dialogs transient for the Text³ window).
         gdk_x11_display_get_type: fn() -> usize;
         gdk_x11_window_foreign_new_for_display: fn(Ptr, c_ulong) -> Ptr;
+        // GDK built with Wayland, 3.22: the same through xdg-foreign.
+        gdk_wayland_display_get_type: fn() -> usize;
+        gdk_wayland_window_set_transient_for_exported: fn(Ptr, *mut c_char) -> c_int;
         // Cairo 1.16 and later: the exported PDF's Title.
         cairo_pdf_surface_set_metadata: fn(Ptr, c_int, *const c_char);
     }
@@ -335,7 +353,24 @@ extern "C" fn run_task(data: Ptr) -> c_int {
         // A panic must not unwind into GLib.
         let _ = catch_unwind(AssertUnwindSafe(move || task(api)));
     }
+    // Normally cleared by `parent_of` already; a task that panicked
+    // before it must not hold Quit up.
+    PARENTING.store(false, Ordering::Release);
+    give_back_free_memory();
     0
+}
+
+/// After a dialog or an export: returns the heap GTK freed (the dialog's
+/// widgets, the printer list) to the system, which glibc otherwise keeps
+/// in the GTK thread's arena (1.2 MB on Ubuntu 24.04, #638).
+fn give_back_free_memory() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only releases free memory at the top of glibc's
+    // heaps and unused whole pages inside them; nothing in use moves.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 /// The user's locale for this thread only: GTK's translations, default
@@ -495,12 +530,15 @@ struct Op {
     /// An export's fixed choice; the dialog's comes from its settings.
     selection_only: Option<bool>,
     font: Ptr,
+    /// `font` is the job's font data given to fontconfig, so its metrics
+    /// are the drawn font's (#677).
+    font_from_data: bool,
     boxes: [Ptr; 3],
     m: Metrics,
     pages: usize,
     laid_out: Option<LayoutKey>,
-    /// The Text³ window (X11), for the dialog's transient parent.
-    parent: Option<c_ulong>,
+    /// The Text³ window, for the dialog's transient parent.
+    parent: Option<Parent>,
     /// The dialog's realize handler is connected.
     parented: bool,
     /// A handler panicked: the job failed, whatever GTK reports.
@@ -514,6 +552,7 @@ fn layout(op: &Op, ctx: Ptr) -> Ptr {
     #[allow(unsafe_code)]
     unsafe {
         let l = (op.api.gtk_print_context_create_pango_layout)(ctx);
+        fonts::unrounded(l);
         (op.api.pango_layout_set_font_description)(l, op.font);
         l
     }
@@ -585,30 +624,115 @@ fn cancel_operation(api: &Api, operation: Ptr) {
     }
 }
 
-/// Makes the realized toplevel `window` (a GtkWindow) transient for the
-/// Text³ window `xid` (X11 only).
-fn transient_for(api: &Api, window: Ptr, xid: c_ulong) {
-    let (Some(x11_type), Some(foreign)) = (
-        api.gdk_x11_display_get_type,
-        api.gdk_x11_window_foreign_new_for_display,
-    ) else {
-        return;
+/// The Text³ window as GDK can take it as a dialog's transient parent.
+#[derive(Debug)]
+enum Parent {
+    /// An X11 window id (GDK on X11).
+    X11(c_ulong),
+    /// An xdg-foreign handle (GDK on Wayland).
+    Wayland(CString),
+}
+
+/// Whether GDK's default display is of the GDK type `ty` (a
+/// `gdk_*_display_get_type`). GTK thread only.
+fn display_is(api: &Api, ty: Option<unsafe extern "C" fn() -> usize>) -> bool {
+    let Some(ty) = ty else {
+        return false;
     };
-    // SAFETY: GDK calls on the GTK thread; the display is checked to be
-    // an X11 one before an X11 call; the foreign window wraps Text³'s
-    // XID. GDK 3 does not reference the transient parent, so the foreign
-    // window is deliberately never released: one small object per dialog
-    // shown, kept for the process's life.
+    // SAFETY: GDK calls on the GTK thread, after gtk_init.
     #[allow(unsafe_code)]
     unsafe {
         let display = (api.gdk_display_get_default)();
-        if display.is_null() || (api.g_type_check_instance_is_a)(display, x11_type()) == 0 {
+        !display.is_null() && (api.g_type_check_instance_is_a)(display, ty()) != 0
+    }
+}
+
+/// The parent for a dialog of `window`, when GDK runs on the same
+/// display system and can parent to it. GTK thread only.
+fn parent_of(api: &Api, window: NativeWindow) -> Option<Parent> {
+    let parent = parent_of_kind(api, window.0);
+    // The window has been exported (or will not be): Quit need not wait.
+    PARENTING.store(false, Ordering::Release);
+    parent
+}
+
+fn parent_of_kind(api: &Api, window: WindowKind) -> Option<Parent> {
+    match window {
+        WindowKind::X11 { window: xid, .. } => (xid != 0
+            && api.gdk_x11_window_foreign_new_for_display.is_some()
+            && display_is(api, api.gdk_x11_display_get_type))
+        .then_some(Parent::X11(xid)),
+        WindowKind::Unknown | WindowKind::Handle(_) => None,
+        WindowKind::Wayland { display, surface } => {
+            if api.gdk_wayland_window_set_transient_for_exported.is_none()
+                || !display_is(api, api.gdk_wayland_display_get_type)
+            {
+                return None;
+            }
+            // SAFETY: the window library's display and the Text³
+            // window's toplevel surface. The window is open: this runs
+            // in a task posted while it was, and Quit waits while
+            // PARENTING is set (`mark_parenting`), so the window library
+            // has not closed the window or its connection yet.
+            #[allow(unsafe_code)]
+            unsafe { xdg_foreign::handle(display, surface) }.map(Parent::Wayland)
+        }
+    }
+}
+
+/// A dialog for `window` was posted to the GTK thread and its first task
+/// will export the Wayland window for the dialog's parent: until it has
+/// ([`parent_of`]), Quit waits ([`super::parenting`]), as the export uses
+/// the window library's connection and the window's surface.
+pub(super) static PARENTING: AtomicBool = AtomicBool::new(false);
+
+/// The window a job's dialog belongs to: none for an export to a file,
+/// which shows no dialog, so it never exports the Wayland window nor holds
+/// Quit up for it (#667).
+fn dialog_owner(to: &Destination, window: NativeWindow) -> NativeWindow {
+    match to {
+        Destination::Dialog => window,
+        Destination::File { .. } | Destination::Export { .. } => NativeWindow::default(),
+    }
+}
+
+/// Sets [`PARENTING`] when `window` is a Wayland window not exported yet.
+fn mark_parenting(window: NativeWindow) {
+    if let NativeWindow(WindowKind::Wayland { surface, .. }) = window
+        && !xdg_foreign::exported(surface)
+    {
+        PARENTING.store(true, Ordering::Release);
+    }
+}
+
+/// Makes the realized toplevel `window` (a GtkWindow) transient for the
+/// Text³ window.
+fn transient_for(api: &Api, window: Ptr, parent: &Parent) {
+    // SAFETY: GDK calls on the GTK thread on a realized window, with a
+    // parent made by `parent_of` for this display system. GDK 3 does not
+    // reference an X11 transient parent, so the foreign window is
+    // deliberately never released: one small object per dialog shown,
+    // kept for the process's life. The xdg-foreign handle is copied.
+    #[allow(unsafe_code)]
+    unsafe {
+        let gdk = (api.gtk_widget_get_window)(window);
+        if gdk.is_null() {
             return;
         }
-        let gdk = (api.gtk_widget_get_window)(window);
-        let parent = foreign(display, xid);
-        if !gdk.is_null() && !parent.is_null() {
-            (api.gdk_window_set_transient_for)(gdk, parent);
+        match parent {
+            Parent::X11(xid) => {
+                if let Some(foreign) = api.gdk_x11_window_foreign_new_for_display {
+                    let p = foreign((api.gdk_display_get_default)(), *xid);
+                    if !p.is_null() {
+                        (api.gdk_window_set_transient_for)(gdk, p);
+                    }
+                }
+            }
+            Parent::Wayland(handle) => {
+                if let Some(set) = api.gdk_wayland_window_set_transient_for_exported {
+                    set(gdk, handle.as_ptr().cast_mut());
+                }
+            }
         }
     }
 }
@@ -618,8 +742,8 @@ extern "C" fn dialog_realized(widget: Ptr, data: Ptr) {
         // SAFETY: see `op`.
         #[allow(unsafe_code)]
         let op = unsafe { op(data) };
-        if let Some(xid) = op.parent {
-            transient_for(op.api, widget, xid);
+        if let Some(parent) = &op.parent {
+            transient_for(op.api, widget, parent);
         }
     }));
 }
@@ -645,8 +769,8 @@ extern "C" fn custom_widget_placed(widget: Ptr, _previous: Ptr, data: Ptr) {
             }
             op.parented = true;
             if (api.gtk_widget_get_realized)(top) != 0 {
-                if let Some(xid) = op.parent {
-                    transient_for(api, top, xid);
+                if let Some(parent) = &op.parent {
+                    transient_for(api, top, parent);
                 }
             } else {
                 (api.g_signal_connect_data)(
@@ -720,6 +844,7 @@ extern "C" fn custom_widget_apply(_operation: Ptr, _widget: Ptr, data: Ptr) {
             line_numbers: on(op.boxes[0]),
             syntax_colors: on(op.boxes[1]),
             header_footer: on(op.boxes[2]),
+            preview: false,
         };
     }));
 }
@@ -777,7 +902,12 @@ fn begin(op: &mut Op, operation: Ptr, ctx: Ptr) {
             (api.gtk_print_context_get_height)(ctx),
         )
     };
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line = op
+        .font_from_data
+        .then(|| super::row_points(&op.job.font))
+        .flatten()
+        .unwrap_or_else(|| text3_core::print::whole_points(natural));
     op.m = Metrics {
         advance: if advance > 0.0 { advance } else { 6.0 },
         line,
@@ -875,16 +1005,12 @@ fn draw(op: &Op, ctx: Ptr, page: c_int) {
     }
 }
 
-/// A Pango font description for the job's font: its family at its size,
-/// else the system's monospaced font.
-fn font_description(api: &Api, job: &Job) -> Ptr {
-    let family = job
-        .font
-        .family
-        .as_deref()
-        .filter(|f| !f.is_empty())
-        .unwrap_or("Monospace");
-    let family = CString::new(family.replace('\0', "")).unwrap_or_default();
+/// A Pango font description for the job's font: its family (given to
+/// fontconfig first when only Text³ has it) at its size, else the
+/// system's monospaced font.
+fn font_description(api: &Api, job: &Job) -> (Ptr, bool) {
+    let (family, from_data) = fonts::family_and_source(&job.font);
+    let family = family.unwrap_or_else(|| c"Monospace".to_owned());
     let size = if job.font.size > 0.0 {
         job.font.size
     } else {
@@ -897,7 +1023,7 @@ fn font_description(api: &Api, job: &Job) -> Ptr {
         let desc = (api.pango_font_description_new)();
         (api.pango_font_description_set_family)(desc, family.as_ptr());
         (api.pango_font_description_set_size)(desc, (size * PANGO_SCALE) as c_int);
-        desc
+        (desc, from_data)
     }
 }
 
@@ -968,10 +1094,11 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
             Some(*selection_only),
         ),
     };
-    let parent = job.window.map(|w| w as c_ulong);
+    let parent = parent_of(api, job.window);
     let mut op = Box::new(Op {
         api,
         font: std::ptr::null_mut(),
+        font_from_data: false,
         options,
         selection_only,
         boxes: [std::ptr::null_mut(); 3],
@@ -983,7 +1110,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
         failed: false,
         job,
     });
-    op.font = font_description(api, &op.job);
+    (op.font, op.font_from_data) = font_description(api, &op.job);
     let name = CString::new(op.job.labels.job.replace('\0', "")).unwrap_or_default();
     let tab = CString::new(op.job.labels.summary.replace('\0', "")).unwrap_or_default();
     let file = export.as_ref().and_then(|p| {
@@ -1105,6 +1232,9 @@ pub(super) fn print(
         return Err(PrintError::Busy);
     }
     CANCEL.store(false, Ordering::Release);
+    let mut job = job;
+    job.window = dialog_owner(&to, job.window);
+    mark_parenting(job.window);
     let posted = post(Box::new(move |api| {
         let guard = JobGuard;
         let outcome = run(api, job, to);
@@ -1112,6 +1242,7 @@ pub(super) fn print(
         done(outcome);
     }));
     if !posted {
+        PARENTING.store(false, Ordering::Release);
         BUSY.store(false, Ordering::Release);
         return Err(PrintError::Failed);
     }
@@ -1125,8 +1256,13 @@ pub(super) fn save_dialog_then(
     d: &super::SaveDialog,
     done: Box<dyn FnOnce(Option<super::SaveChoice>) + Send>,
 ) -> bool {
+    mark_parenting(d.window);
     let d = d.clone();
-    post(Box::new(move |api| done(file_chooser(api, &d))))
+    let posted = post(Box::new(move |api| done(file_chooser(api, &d))));
+    if !posted {
+        PARENTING.store(false, Ordering::Release);
+    }
+    posted
 }
 
 fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
@@ -1202,9 +1338,9 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
             );
             (api.gtk_file_chooser_set_choice)(dialog, c"selection".as_ptr(), c"false".as_ptr());
         }
-        if let Some(xid) = d.window {
+        if let Some(parent) = parent_of(api, d.window) {
             (api.gtk_widget_realize)(dialog);
-            transient_for(api, dialog, xid as c_ulong);
+            transient_for(api, dialog, &parent);
         }
         let accepted = (api.gtk_dialog_run)(dialog) == RESPONSE_ACCEPT;
         let choice = |id: &CStr| {
@@ -1227,6 +1363,7 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
                     line_numbers: choice(ids[0]),
                     syntax_colors: choice(ids[1]),
                     header_footer: choice(ids[2]),
+                    preview: false,
                 },
                 selection_only: selection.is_some() && choice(c"selection"),
             })
@@ -1260,6 +1397,54 @@ pub(super) fn local_date() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use super::Destination;
+    use crate::{NativeWindow, WindowKind};
+    use std::sync::atomic::Ordering;
+
+    /// Quit waits only while a Wayland window still has to be exported
+    /// (#637): an X11 window or no window never holds it up.
+    #[test]
+    fn quit_waits_only_for_a_wayland_export() {
+        super::PARENTING.store(false, Ordering::Release);
+        super::mark_parenting(NativeWindow::default());
+        super::mark_parenting(NativeWindow(WindowKind::X11 {
+            display: 0,
+            window: 0x40_0003,
+        }));
+        assert!(!crate::print::parenting());
+        super::mark_parenting(NativeWindow(WindowKind::Wayland {
+            display: 1,
+            surface: 2,
+        }));
+        assert!(crate::print::parenting());
+        super::PARENTING.store(false, Ordering::Release);
+    }
+
+    /// #667: only the print dialog uses the window; an export to a file
+    /// shows no dialog, so it never exports the Wayland window and Quit
+    /// never waits for that.
+    #[test]
+    fn only_a_dialog_uses_the_window() {
+        let wayland = NativeWindow(WindowKind::Wayland {
+            display: 1,
+            surface: 2,
+        });
+        assert_eq!(super::dialog_owner(&Destination::Dialog, wayland), wayland);
+        let export = Destination::Export {
+            path: "x.pdf".into(),
+            selection_only: false,
+        };
+        let file = Destination::File {
+            path: "x.pdf".into(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        for to in [export, file] {
+            assert_eq!(super::dialog_owner(&to, wayland), NativeWindow::default());
+        }
+    }
+
     #[test]
     fn date_is_iso() {
         let d = super::local_date().expect("a date");

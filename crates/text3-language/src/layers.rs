@@ -61,6 +61,149 @@ pub(crate) struct LangConfig {
     /// Patterns of `hc.query` before this index are injections.
     injection_patterns: usize,
     injections: Option<Injections>,
+    /// The node kinds that highlight patterns with a text predicate name.
+    text_kinds: TextKinds,
+}
+
+/// The node kinds named in the highlight patterns of a grammar that test
+/// a node's text (`#eq?`, `#match?`, `#any-of?`, …). An edit inside nodes
+/// of other kinds cannot change what those patterns match, only the
+/// tree's structure can (#685).
+#[derive(Default)]
+struct TextKinds {
+    /// A pattern with a text predicate has a wildcard node (`(_)`, `_`):
+    /// every kind counts.
+    any: bool,
+    kinds: HashSet<String>,
+}
+
+impl TextKinds {
+    /// From the patterns' sources; supertypes stand for their subtypes.
+    fn from_patterns<'a>(
+        language: &tree_sitter::Language,
+        patterns: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        let mut out = Self::default();
+        for pattern in patterns {
+            let (texts, kinds) = pattern_kinds(pattern);
+            if !texts {
+                continue;
+            }
+            for kind in kinds {
+                if kind == "_" {
+                    out.any = true;
+                    continue;
+                }
+                let id = language.id_for_node_kind(&kind, true);
+                if id != 0 && language.node_kind_is_supertype(id) {
+                    for &sub in language.subtypes_for_supertype(id) {
+                        if let Some(name) = language.node_kind_for_id(sub) {
+                            out.kinds.insert(name.to_owned());
+                        }
+                    }
+                }
+                out.kinds.insert(kind);
+            }
+        }
+        out
+    }
+
+    fn contains(&self, kind: &str) -> bool {
+        self.any || self.kinds.contains(kind)
+    }
+
+    fn is_empty(&self) -> bool {
+        !self.any && self.kinds.is_empty()
+    }
+}
+
+/// Whether a query pattern has a text predicate, and the node kinds it
+/// names (named `(kind …)`, anonymous `"kind"`, `_` for a wildcard).
+fn pattern_kinds(pattern: &str) -> (bool, Vec<String>) {
+    let b = pattern.as_bytes();
+    let mut kinds = Vec::new();
+    let mut texts = false;
+    // For each open parenthesis: whether it opens a predicate.
+    let mut stack: Vec<bool> = Vec::new();
+    let word = |from: usize| {
+        let mut end = from;
+        while end < b.len()
+            && (b[end].is_ascii_alphanumeric()
+                || matches!(b[end], b'_' | b'-' | b'.' | b'?' | b'!'))
+        {
+            end += 1;
+        }
+        end
+    };
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b';' => {
+                while i < b.len() && b[i] != b'\n' {
+                    i += 1;
+                }
+            }
+            b'"' => {
+                let start = i + 1;
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    if b[i] == b'\\' {
+                        i += 1;
+                    }
+                    i += 1;
+                }
+                if !stack.contains(&true) {
+                    let raw = pattern.get(start..i.min(b.len())).unwrap_or_default();
+                    kinds.push(raw.replace("\\\"", "\"").replace("\\\\", "\\"));
+                }
+            }
+            b'(' => {
+                let mut j = i + 1;
+                while j < b.len() && b[j].is_ascii_whitespace() {
+                    j += 1;
+                }
+                if b.get(j) == Some(&b'#') {
+                    let end = word(j + 1);
+                    let name = &pattern[j + 1..end];
+                    texts |= name.ends_with('?') && !matches!(name, "is?" | "is-not?");
+                    stack.push(true);
+                    i = end;
+                    continue;
+                }
+                stack.push(false);
+                let end = word(j);
+                if end > j && !stack[..stack.len() - 1].contains(&true) {
+                    kinds.push(pattern[j..end].to_owned());
+                }
+                i = end;
+                continue;
+            }
+            b')' => {
+                stack.pop();
+            }
+            b'@' => {
+                i = word(i + 1);
+                continue;
+            }
+            b'_' if !stack.contains(&true) => {
+                let end = word(i);
+                if end == i + 1 {
+                    kinds.push("_".into());
+                }
+                i = end;
+                continue;
+            }
+            c if c.is_ascii_alphanumeric() => {
+                // A field name (`name:`), a negated field or a word in a
+                // predicate.
+                i = word(i);
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    (texts, kinds)
 }
 
 /// The injection query of a grammar.
@@ -113,6 +256,17 @@ impl LangConfig {
         let injection_patterns = (0..hc.query.pattern_count())
             .filter(|&i| hc.query.start_byte_for_pattern(i) < injections.len())
             .count();
+        // `HighlightConfiguration` puts the injection query (and an empty
+        // locals query) before the highlights.
+        let text_kinds = TextKinds::from_patterns(
+            &language,
+            (injection_patterns..hc.query.pattern_count()).filter_map(|i| {
+                let at = |b: usize| b.checked_sub(injections.len());
+                highlights.get(
+                    at(hc.query.start_byte_for_pattern(i))?..at(hc.query.end_byte_for_pattern(i))?,
+                )
+            }),
+        );
         let injections = if injections.trim().is_empty() {
             None
         } else {
@@ -158,6 +312,7 @@ impl LangConfig {
             styles,
             injection_patterns,
             injections,
+            text_kinds,
         })
     }
 }
@@ -286,6 +441,12 @@ pub(crate) struct Layer {
     /// Whether the tree has a syntax error, as of its last parse (kept
     /// when the tree is dropped).
     error: bool,
+    /// Whether a tree of this layer had a syntax error since the layer
+    /// was last parsed from scratch. After the error is fixed, Tree-sitter
+    /// can keep what its error recovery built where a fresh parse differs
+    /// (#626: PowerShell, Diff and Tsx node bounds and comment placement),
+    /// so such a tree is not trusted until it is parsed from scratch.
+    errored: bool,
     /// Whether the tree was updated from an older one (an incremental
     /// parse) since the layer was last parsed from scratch; such a tree
     /// can differ from a fresh parse (#594).
@@ -624,6 +785,206 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     out.start.min(node.start_byte())..out.end.max(node.end_byte().min(len))
 }
 
+/// A tree nested deeper than this is compared with the one before an
+/// edit by [`cover_changes`], not by Tree-sitter: its changed ranges take
+/// time with the depth of both trees. A syntax error can nest the rest of
+/// a file in one chain (an open `(` before 1 MiB of JavaScript functions
+/// in one function: 14 000 levels, 10–43 s a key, #692); real code is
+/// rarely 100 deep.
+pub(crate) const DEEP: usize = 1000;
+
+/// The byte ranges (of the new text) where `old`, edited to match it, and
+/// `new` differ in structure: Tree-sitter's changed ranges, or for a tree
+/// deeper than `deep` ([`DEEP`]) one range from [`cover_changes`]. That
+/// one is not exact but a superset, coarser than Tree-sitter's: it holds
+/// every place whose ancestors differ, and may hold more (all the
+/// differing children of one node, nodes the parser made again that are
+/// larger than [`SMALL`]). Highlighting more than changed is only slower.
+fn changed_ranges(old: &Tree, new: &Tree, edit: &Range<usize>, deep: usize) -> Vec<Range<usize>> {
+    if deeper_than(old, deep) || deeper_than(new, deep) {
+        return cover_changes(old, new, edit).into_iter().collect();
+    }
+    old.changed_ranges(new)
+        .map(|r| r.start_byte..r.end_byte)
+        .collect()
+}
+
+/// Whether `tree` is nested deeper than `depth` along the path through
+/// the middle of each node, where a chain of nested nodes that holds most
+/// of a file lies. Stops at `depth`; a few dozen steps in ordinary code.
+pub(crate) fn deeper_than(tree: &Tree, depth: usize) -> bool {
+    let mut cursor = tree.walk();
+    for _ in 0..=depth {
+        let n = cursor.node();
+        let middle = n.start_byte() + n.byte_range().len() / 2;
+        if cursor.goto_first_child_for_byte(middle).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Subtrees up to this many bytes that the parser made again are
+/// compared node by node in [`cover_changes`].
+const SMALL: usize = 256;
+
+/// Whether two subtrees have the same nodes: kinds, fields and places.
+fn same_nodes(a: Node<'_>, b: Node<'_>) -> bool {
+    let (mut x, mut y) = (a.walk(), b.walk());
+    loop {
+        let (m, n) = (x.node(), y.node());
+        if m.kind_id() != n.kind_id()
+            || m.byte_range() != n.byte_range()
+            || x.field_id() != y.field_id()
+            || m.child_count() != n.child_count()
+        {
+            return false;
+        }
+        if x.goto_first_child() {
+            y.goto_first_child();
+            continue;
+        }
+        loop {
+            if x.goto_next_sibling() {
+                y.goto_next_sibling();
+                break;
+            }
+            if !x.goto_parent() {
+                return true;
+            }
+            y.goto_parent();
+        }
+    }
+}
+
+/// A byte range covering everywhere `old` (edited) and `new` differ in
+/// structure, or `None` where they do not, found by comparing nodes from
+/// the roots down: subtrees Tree-sitter reused are the same node (same
+/// id) in both trees. Below a node of the same kind whose children differ
+/// only in one child, at the same place and with the same field, the
+/// difference is looked for in that child; otherwise the differing
+/// children are the range. Time in proportion to the depth and the
+/// children on the way, unlike Tree-sitter's changed ranges (#692).
+pub(crate) fn cover_changes(old: &Tree, new: &Tree, edit: &Range<usize>) -> Option<Range<usize>> {
+    /// A node's children with their fields.
+    fn children<'t>(n: Node<'t>) -> Vec<(Node<'t>, Option<&'t str>)> {
+        let mut c = n.walk();
+        let mut out = Vec::new();
+        if c.goto_first_child() {
+            loop {
+                out.push((c.node(), c.field_name()));
+                if !c.goto_next_sibling() {
+                    break;
+                }
+            }
+        }
+        out
+    }
+    // Where the nodes on the way down begin or end elsewhere.
+    let mut moved: Option<Range<usize>> = None;
+    let join = |acc: Option<Range<usize>>, r: Range<usize>| {
+        Some(acc.map_or(r.clone(), |a| a.start.min(r.start)..a.end.max(r.end)))
+    };
+    let (mut a, mut b) = (old.root_node(), new.root_node());
+    loop {
+        if a.id() == b.id() && a.byte_range() == b.byte_range() {
+            return moved;
+        }
+        let whole = a.start_byte().min(b.start_byte())..a.end_byte().max(b.end_byte());
+        if a.kind_id() != b.kind_id() {
+            return join(moved, whole);
+        }
+        // Inside the edit, every node's text is new anyway: a name typed
+        // at its end is not a change of structure.
+        let outside = |r: &Range<usize>| r.start < edit.start || r.end > edit.end;
+        for (x, y) in [
+            (a.start_byte(), b.start_byte()),
+            (a.end_byte(), b.end_byte()),
+        ] {
+            let r = x.min(y)..x.max(y);
+            if x != y && outside(&r) {
+                moved = join(moved, r);
+            }
+        }
+        let (ca, cb) = (children(a), children(b));
+        // The same subtree, or a small one away from the edit with the
+        // same nodes (the parser makes new ones after an edit).
+        let same = |x: &(Node<'_>, Option<&str>), y: &(Node<'_>, Option<&str>)| {
+            let (m, n) = (x.0, y.0);
+            m.byte_range() == n.byte_range()
+                && x.1 == y.1
+                && (m.id() == n.id()
+                    || (n.byte_range().len() <= SMALL
+                        && !touches(&n.byte_range(), edit)
+                        && same_nodes(m, n)))
+        };
+        let prefix = ca.iter().zip(&cb).take_while(|(x, y)| same(x, y)).count();
+        let rest = ca.len().min(cb.len()) - prefix;
+        let suffix = ca
+            .iter()
+            .rev()
+            .zip(cb.iter().rev())
+            .take(rest)
+            .take_while(|(x, y)| same(x, y))
+            .count();
+        let (ma, mb) = (
+            &ca[prefix..ca.len() - suffix],
+            &cb[prefix..cb.len() - suffix],
+        );
+        match (ma, mb) {
+            // A token the edit changed, of the same kind: only its text,
+            // as Tree-sitter sees it.
+            ([], []) if a.child_count() == 0 && b.child_count() == 0 => return moved,
+            // Same children, other node (another production): all of it.
+            ([], []) => return join(moved, whole),
+            ([x], [y]) if x.1 == y.1 => (a, b) = (x.0, y.0),
+            _ => {
+                return ma
+                    .iter()
+                    .chain(mb)
+                    .map(|(n, _)| n.byte_range())
+                    .fold(moved, join);
+            }
+        }
+    }
+}
+
+/// Whether a highlight pattern of `config` that tests a node's text can
+/// see the `edit` (of the new text) in `tree`: a node touching it is of a
+/// kind such a pattern names ([`TextKinds`]). Otherwise an edit that does
+/// not change the tree's structure changes none of its highlights, and a
+/// layer without structural changes highlights as before (#685).
+fn text_sensitive(config: &LangConfig, tree: &Tree, edit: &Range<usize>) -> bool {
+    let kinds = &config.text_kinds;
+    if kinds.is_empty() {
+        return false;
+    }
+    let mut cursor = tree.walk();
+    loop {
+        // The nodes touching the edit, depth first.
+        if kinds.contains(cursor.node().kind()) {
+            return true;
+        }
+        let into = cursor
+            .goto_first_child_for_byte(edit.start.saturating_sub(1))
+            .is_some()
+            && cursor.node().start_byte() <= edit.end;
+        if into {
+            continue;
+        }
+        loop {
+            // Later siblings start later still: past the edit, go up.
+            let moved = cursor.goto_next_sibling();
+            if moved && cursor.node().start_byte() <= edit.end {
+                break;
+            }
+            if !cursor.goto_parent() {
+                return false;
+            }
+        }
+    }
+}
+
 fn cancelled(cancel: Option<&AtomicUsize>) -> bool {
     cancel.is_some_and(|c| c.load(Ordering::Acquire) != 0)
 }
@@ -665,6 +1026,23 @@ pub(crate) struct Ctx<'a> {
     pub(crate) host_name: &'static str,
     /// Byte ranges (of the new text) whose highlights may have changed.
     pub(crate) spots: Vec<Range<usize>>,
+    /// The layers ([`Layer::key`]) whose highlights may have changed
+    /// beyond the [`Self::spots`]: their structure or ranges changed,
+    /// they are new, or a pattern tests text the edit changed. The
+    /// highlights of every other layer are those of before the edit,
+    /// shifted, however far a highlighted node reaches (#685).
+    pub(crate) changed: HashSet<LayerKey>,
+}
+
+/// A layer's grammar and where it starts, which tell the layers of one
+/// document version apart (two that share them are both taken as
+/// changed, which is safe).
+pub(crate) type LayerKey = (Grammar, usize);
+
+impl Layer {
+    fn key(&self) -> LayerKey {
+        (self.grammar, hull(&self.ranges).start)
+    }
 }
 
 impl Ctx<'_> {
@@ -718,6 +1096,7 @@ impl Ctx<'_> {
             grammar,
             ranges,
             error: tree.root_node().has_error(),
+            errored: tree.root_node().has_error(),
             incremental: false,
             tree: Some(tree),
             anchor,
@@ -755,13 +1134,30 @@ impl Ctx<'_> {
             .ok_or_else(|| HighlightError::Failed("parsing failed".into()))?;
         let len = self.source.len();
         let mut changed = edit.start_byte..edit.new_end_byte;
-        self.spots.push(widen(&tree, changed.clone(), len));
-        for r in old.changed_ranges(&tree) {
-            changed.start = changed.start.min(r.start_byte);
-            changed.end = changed.end.max(r.end_byte);
-            self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
+        // Only a pattern testing the text can see an edit that leaves the
+        // structure as it was: then the nodes around it are highlighted
+        // again, otherwise only its lines (1 MiB of `<script>` or fenced
+        // code, one leaf of the outer grammar, took 150 ms a key, #685).
+        let mut structural = text_sensitive(&config, &tree, &changed);
+        self.spots.push(if structural {
+            widen(&tree, changed.clone(), len)
+        } else {
+            changed.clone()
+        });
+        // `cover_changes` gives nothing for an edit only inside a token
+        // in a deep tree, so that stays not structural there too (#692).
+        let edited = changed.clone();
+        for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
+            structural = true;
+            changed.start = changed.start.min(r.start);
+            changed.end = changed.end.max(r.end);
+            self.spots.push(widen(&tree, r, len));
+        }
+        if structural {
+            self.changed.insert(layer.key());
         }
         layer.error = tree.root_node().has_error();
+        layer.errored |= layer.error;
         layer.tree = Some(tree);
         let region = whole_lines(self.source, changed);
         self.refresh(layer, Some(region), Some(edit))
@@ -801,6 +1197,9 @@ impl Ctx<'_> {
         };
         let len = self.source.len();
         let edited = edit.start_byte..edit.new_end_byte;
+        // Whether the highlights may change beyond the spots (see
+        // `update_top`).
+        let mut structural = false;
         let mut region: Option<Range<usize>> = None;
         let mut add = |r: Range<usize>| {
             region = Some(match region.take() {
@@ -817,19 +1216,26 @@ impl Ctx<'_> {
                 .chain(&shifted)
                 .any(|r| touches(&(r.start_byte..r.end_byte), &edited))
             {
-                self.spots.push(widen(&tree, edited.clone(), len));
+                if text_sensitive(&config, &tree, &edited) {
+                    structural = true;
+                    self.spots.push(widen(&tree, edited.clone(), len));
+                } else {
+                    self.spots.push(edited.clone());
+                }
             }
         }
         match &old {
             Some(old) => {
-                for r in old.changed_ranges(&tree) {
-                    let r = r.start_byte..r.end_byte.min(len);
+                for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
+                    structural = true;
+                    let r = r.start..r.end.min(len);
                     add(r.clone());
                     self.spots.push(widen(&tree, r, len));
                 }
             }
             // Parsed from scratch: anything in it may have changed.
             None => {
+                structural = true;
                 let h = hull(&ranges);
                 let h = h.start.min(len)..h.end.min(len);
                 add(h.clone());
@@ -837,6 +1243,7 @@ impl Ctx<'_> {
             }
         }
         if let Some(d) = ranges_diff(&shifted, &ranges) {
+            structural = true;
             let d = d.start..d.end.min(len);
             add(d.clone());
             self.spots.push(d);
@@ -845,9 +1252,13 @@ impl Ctx<'_> {
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
         layer.error = tree.root_node().has_error();
+        layer.errored = layer.error || (old.is_some() && layer.errored);
         layer.incremental = old.is_some();
         layer.tree = Some(tree);
         layer.ranges = ranges;
+        if structural {
+            self.changed.insert(layer.key());
+        }
         let region = region.unwrap_or(edited.start..edited.start);
         let region = whole_lines(self.source, region);
         self.refresh(&mut layer, Some(region), Some(edit))?;
@@ -1006,6 +1417,7 @@ impl Ctx<'_> {
                     let l = self.build(sub, grammar, f.ranges)?;
                     if let Some(l) = &l {
                         self.spots.push(hull(&l.ranges));
+                        self.changed.insert(l.key());
                     }
                     l
                 }
@@ -1074,6 +1486,7 @@ impl Ctx<'_> {
                             let l = self.build(sub, grammar, new_ranges)?;
                             if let Some(l) = &l {
                                 self.spots.push(hull(&l.ranges));
+                                self.changed.insert(l.key());
                             }
                             l
                         }
@@ -1204,7 +1617,9 @@ fn reaching<'l>(
 
 /// Highlight spans of `region` from all layers, merged like
 /// `tree_sitter_highlight` merges their events, and the extent of the
-/// highlighted nodes that intersect `region`.
+/// highlighted nodes that intersect `region` in the `changed` layers
+/// (all layers when `None`); a node of another layer is highlighted as
+/// before the edit outside `region`.
 /// Small leaf layers reaching it get their trees back for the time being
 /// and lose them again afterwards ([`DROP_TREE_MAX`]), as do the layers
 /// the last update parsed there.
@@ -1214,61 +1629,92 @@ pub(crate) fn highlight(
     cursor: &mut QueryCursor,
     source: &[u8],
     region: Range<usize>,
+    changed: Option<&HashSet<LayerKey>>,
     cancel: Option<&AtomicUsize>,
 ) -> Result<(Vec<Span>, Range<usize>), HighlightError> {
     normalize_in(top, &region);
     restore_trees_in(top, parser, source, &region, cancel)?;
+    let mut extent = region.clone();
     let streams = {
         let mut layers = Vec::new();
         reaching(top, 0, &region, &mut layers);
         let mut streams = Vec::with_capacity(layers.len());
         for (layer, depth) in &layers {
-            streams.push((
-                *depth,
-                candidates(cursor, layer, source, region.clone(), cancel)?,
-            ));
+            let found = candidates(cursor, layer, source, region.clone(), cancel)?;
+            if changed.is_none_or(|c| c.contains(&layer.key())) {
+                for c in &found {
+                    extent.start = extent.start.min(c.start);
+                    extent.end = extent.end.max(c.end);
+                }
+            }
+            streams.push((*depth, found));
         }
         streams
     };
     drop_trees_in(top, &region);
-    Ok(merge(&streams, region))
+    Ok((merge(&streams, region), extent))
 }
 
 /// Grammars whose results are always settled (#577 review): Tree-sitter
 /// quirks can give their incremental results other colours or folds than
-/// a fresh analysis. JavaScript and Tsx: a comment's placement (#594,
-/// #626) and, in JavaScript, a `<!--` line; PowerShell and Diff: a node's
-/// bounds (#626). The stress test fails on any other difference.
+/// a fresh analysis even in code that never had a syntax error.
+/// JavaScript: a comment's placement (#594) and a `<!--` line. The quirks
+/// of PowerShell, Diff and Tsx follow a syntax error and are covered by
+/// [`after_error_quirk`] (#626). The stress test fails on any other
+/// difference.
 fn untrusted(grammar: Grammar) -> bool {
+    grammar == Grammar::Lang(Lang::JavaScript)
+}
+
+/// Grammars whose incremental trees can keep what Tree-sitter's error
+/// recovery built after the error is fixed, with other colours or folds
+/// than a fresh parse (#626): settled while [`Layer::errored`]. Other
+/// grammars are settled only while a layer has an error now (the release
+/// stress test finds no difference after a fix), so a typo fixed in Rust
+/// costs no settling.
+fn after_error_quirk(grammar: Grammar) -> bool {
     matches!(
         grammar,
-        Grammar::Lang(Lang::JavaScript | Lang::Tsx | Lang::PowerShell | Lang::Diff)
+        Grammar::Lang(Lang::PowerShell | Lang::Diff | Lang::Tsx)
     )
+}
+
+/// Whether `layer` has an error now, or had one since its last parse from
+/// scratch in a grammar where that matters ([`after_error_quirk`]).
+fn error_may_linger(layer: &Layer) -> bool {
+    layer.error || (layer.errored && after_error_quirk(layer.grammar))
 }
 
 /// Forget that `layer` and what is injected into it were updated from
 /// older trees, after a fresh analysis found the same colours and folds.
-pub(crate) fn clear_incremental(layer: &mut Layer) {
+/// Whether nothing is left to settle for errors: no layer has one now or,
+/// in an [`after_error_quirk`] grammar, had one since its last parse from
+/// scratch ([`Layer::errored`], which this cannot clear).
+pub(crate) fn clear_incremental(layer: &mut Layer) -> bool {
     layer.incremental = false;
+    let mut clean = !error_may_linger(layer);
     for i in &mut layer.injections {
-        clear_incremental(&mut i.layer);
+        clean &= clear_incremental(&mut i.layer);
     }
     for c in &mut layer.combined {
         if let Some(l) = &mut c.layer {
-            clear_incremental(l);
+            clean &= clear_incremental(l);
         }
     }
+    clean
 }
 
 /// Whether an incremental update of `layer` (and what is injected into
 /// it) can have other colours or folds than a fresh analysis: a layer has
 /// a syntax error (Tree-sitter's changed ranges can miss changes inside
-/// error nodes), an [`untrusted`] grammar, or is a Markdown inline layer
+/// error nodes) or, in an [`after_error_quirk`] grammar, had one since its
+/// last parse from scratch (what the error recovery built can outlast the
+/// error, #626), an [`untrusted`] grammar, or is a Markdown inline layer
 /// updated from an older tree since its last fresh parse, which can find
 /// emphasis a fresh parse does not (#594). Otherwise the stress test finds
 /// the colours and folds equal to fresh ones (#577).
 pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
-    layer.error
+    error_may_linger(layer)
         || untrusted(layer.grammar)
         || (layer.grammar == Grammar::MdInline && layer.incremental)
         || layer
@@ -1308,6 +1754,8 @@ fn restore_trees_in(
                 .ranges
                 .first()
                 .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+            // Parsed from scratch: nothing left from an earlier error.
+            l.errored = l.error;
         }
         restore_trees_in(l, parser, source, region, cancel)?;
     }
@@ -1349,7 +1797,7 @@ fn drop_trees_in(layer: &mut Layer, region: &Range<usize>) {
 /// the same node as the one just started in a deeper layer is skipped;
 /// the text between events has the style of the most recently started
 /// highlight still open.
-fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>, Range<usize>) {
+fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> Vec<Span> {
     struct Out {
         spans: Vec<Span>,
         pos: usize,
@@ -1409,7 +1857,6 @@ fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>
         pos: region.start,
         end: region.end,
     };
-    let mut extent = region.clone();
     let mut stack: Vec<Style> = Vec::new();
     let mut last: Option<(usize, usize, usize)> = None;
     while let Some(Reverse((pos, kind, _, i))) = heap.pop() {
@@ -1428,8 +1875,6 @@ fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>
                 s.ends.push(c.end);
                 out.emit(c.start, stack.last().copied());
                 stack.push(c.style);
-                extent.start = extent.start.min(c.start);
-                extent.end = extent.end.max(c.end);
             }
         }
         if let Some(k) = key(i, &states[i]) {
@@ -1438,7 +1883,7 @@ fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>
     }
     let end = out.end;
     out.emit(end, stack.last().copied());
-    (out.spans, extent)
+    out.spans
 }
 
 /// A node's kind and byte range.
@@ -1638,6 +2083,70 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn pattern_kinds_of_text_predicates() {
+        let kinds = |p: &str| pattern_kinds(p);
+        assert_eq!(
+            kinds("((name) @constant\n (#match? @constant \"^_?[A-Z][A-Z\\\\d_]+$\"))"),
+            (true, vec!["name".to_owned()])
+        );
+        assert_eq!(
+            kinds(
+                "(method_declaration name: (name) @constructor\n  (#eq? @constructor \"__construct\"))"
+            ),
+            (
+                true,
+                vec!["method_declaration".to_owned(), "name".to_owned()]
+            )
+        );
+        assert_eq!(
+            kinds("(call function: (_) @f (#any-of? @f \"a\" \"b\"))").1,
+            vec!["call".to_owned(), "_".to_owned()]
+        );
+        assert_eq!(
+            kinds("[\"if\" \"else\"] @keyword ; (#eq? x)"),
+            (false, vec!["if".to_owned(), "else".to_owned()]),
+            "a comment is not a predicate"
+        );
+        assert!(!kinds("((identifier) @x (#is-not? local))").0);
+        assert!(!kinds("((inline) @injection.content (#set! injection.language \"x\"))").0);
+    }
+
+    /// Every kind a text predicate's pattern names is one the grammar
+    /// has, so `text_sensitive` cannot miss one that the parser of
+    /// patterns misread. Grammars without such patterns never widen an
+    /// edit inside one node (#685).
+    #[test]
+    fn text_kinds_are_node_kinds() {
+        let mut h = Highlighter::new();
+        let mut grammars: Vec<Grammar> = Lang::ALL
+            .into_iter()
+            .filter(|l| l.lexer().is_none())
+            .map(Grammar::Lang)
+            .collect();
+        grammars.push(Grammar::MdInline);
+        for g in grammars {
+            let c = h.config(g).unwrap();
+            let language = &c.hc.language;
+            for kind in &c.text_kinds.kinds {
+                assert!(
+                    language.id_for_node_kind(kind, true) != 0
+                        || language.id_for_node_kind(kind, false) != 0,
+                    "{g:?}: {kind:?}"
+                );
+            }
+            eprintln!("{g:?}: any {} {:?}", c.text_kinds.any, {
+                let mut k: Vec<_> = c.text_kinds.kinds.iter().collect();
+                k.sort();
+                k
+            });
+        }
+        let mut none = |g| h.config(g).unwrap().text_kinds.is_empty();
+        assert!(none(Grammar::Lang(Lang::Html)));
+        assert!(none(Grammar::Lang(Lang::Markdown)));
+        assert!(!none(Grammar::Lang(Lang::Php)));
     }
 
     #[test]

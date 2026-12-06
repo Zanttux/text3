@@ -13,8 +13,15 @@ pub fn prints() -> bool {
 
 /// Whether File › Export as PDF… exists (#537): where Text³ prints, except
 /// the Mac App Store build until the export is checked in its sandbox.
+/// The Microsoft Store MSIX exports as any Windows build does (#687).
 pub fn exports() -> bool {
-    prints() && !text3_app::STORE
+    exports_with(prints(), text3_app::MAC_STORE)
+}
+
+/// [`exports`] for a build that prints or not, inside the Mac App Store
+/// sandbox or not.
+fn exports_with(prints: bool, mac_store: bool) -> bool {
+    prints && !mac_store
 }
 
 /// Everything a menu item can do. Both menu implementations emit these.
@@ -1170,11 +1177,19 @@ fn has_checks(items: &[Item]) -> bool {
 /// macOS keeps in the app menu). Print… ends them in a group of its own
 /// (G1 on #468; Export as PDF… joins it before Print…), only where
 /// printing exists (macOS and Windows so far).
+// The native macOS File menu (and its test) take this build's items.
+#[cfg(any(target_os = "macos", test))]
 fn file_items() -> Vec<Item> {
+    file_items_for(text3_app::STORE)
+}
+
+/// The File menu's own items for a store build or not (`store`: no Export as PDF… in
+/// the Mac App Store build, #687).
+fn file_items_for(store: bool) -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
     if prints() {
         file.push(Sep);
-        if exports() {
+        if exports_with(true, store && cfg!(target_os = "macos")) {
             file.push(A(MenuAction::ExportPdf));
         }
         file.push(A(MenuAction::Print));
@@ -1185,9 +1200,17 @@ fn file_items() -> Vec<Item> {
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
-    let mut file = file_items();
+    top_level_for(text3_app::STORE)
+}
+
+/// [`top_level`] for a store build or not (`store`: no Check for
+/// Updates…, and on macOS no Export as PDF…). The wiki is checked against
+/// the menus of the builds it describes, store-hidden items included
+/// (#689).
+fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
+    let mut file = file_items_for(store);
     file.extend([Sep, A(MenuAction::Settings)]);
-    if !text3_app::STORE {
+    if !store {
         file.push(A(MenuAction::CheckUpdates));
     }
     file.extend([Sep, A(MenuAction::Quit)]);
@@ -1988,6 +2011,28 @@ mod tests {
         assert!(!title_case("Compare With saved version"));
     }
     use super::*;
+
+    /// #687: only the Mac App Store sandbox hides Export as PDF. The
+    /// Microsoft Store MSIX is also built with `--features store` and
+    /// keeps it wherever Text³ prints.
+    #[test]
+    fn only_the_mac_app_store_hides_export_as_pdf() {
+        assert!(exports_with(true, false));
+        assert!(!exports_with(true, true));
+        assert!(!exports_with(false, false));
+        assert_eq!(
+            text3_app::MAC_STORE,
+            text3_app::STORE && cfg!(target_os = "macos")
+        );
+        if !cfg!(target_os = "macos") {
+            assert_eq!(exports(), prints());
+            assert_eq!(
+                MenuAction::ExportPdf.available(),
+                prints(),
+                "Export as PDF is in the menu wherever Print… is"
+            );
+        }
+    }
 
     fn walk_menu(menu: &str, items: &[Item], depth: usize, out: &mut Vec<MenuAction>) {
         // Menus are at most two levels: top level and one submenu (#188).

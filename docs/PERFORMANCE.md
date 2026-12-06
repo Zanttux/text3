@@ -6,6 +6,14 @@ results in `bench/results/`; every number comes from a real run, with
 the machine, versions and method beside it. Run the measurements
 yourself with the scripts named below.
 
+Rule (owner, 2026-12-06, #734): Never cheat or misstate performance.
+Every published rank comes from a real measured run with the same method
+for every editor; no benchmark-specific special cases in the product, no
+cherry-picked runs, no hand-edited numbers, no dropped rows or editors.
+The goal is rank 1–2 in every row of the editor comparison; where an
+honest top 2 isn't reachable, the reason is recorded next to the row and
+reported to the owner.
+
 ## Compared with other editors (2026-11-28)
 
 macOS 27.2.1, Apple M5, 24 GB. Text³ commit `576262a`. Method: `scripts/bench/compare.py`: each app opens the same 4 KB plain text file through Launch Services (`open -n -a`, as a double-click does), 10 alternating runs after one warm-up, scratch profiles. *Window* is the time until the app's first window is on screen (window server, polled every millisecond; no in-app probe). *Memory* is the resident memory of all the app's processes after 5 s idle. *Size* is the app bundle on disk.
@@ -365,7 +373,7 @@ brings back the pools.)
 - **TextEdit** has no GPU driver memory at any point of its launch; its
   peak footprint is 36.6 MiB (median of 5).
 
-## Binary size (2026-12-01, 2026-12-03)
+## Binary size (2026-12-01, 2026-12-03, 2026-12-06)
 
 Where the bytes of the release binary go, and what the release profile does about them (#310, D39). macOS arm64 binary of main `45a251b` (46.06 MB), measured with `cargo bloat --crates` on the `profiling` build (the release build with its symbols) and the Mach-O section sizes (`size -m`); grammar sizes from each grammar crate's compiled library.
 
@@ -439,6 +447,33 @@ Not done:
 - egui's built-in fonts (1.4 MB): the interface uses them as fallbacks, so leaving them out changes how text looks. Storing them deflated would save about 0.6 MB of binary but nothing in the downloads, and inflating 1.4 MB on the first frame costs a few milliseconds of start-up; as files beside the program they would be read on the first frame anyway.
 - The 20 % of #310 for the binary: after both slices the macOS binary is 12 % smaller than before #323. What is left is mostly the parse tables (24 MB of 40), which no build setting changes; only grammars outside the binary (loaded at run time, which needs native libraries per grammar or a WebAssembly runtime) or fewer languages would shrink them. The downloads are smaller by format as in the table above: dmg −42 %, Linux portable −39 %, deb −20 %, Windows portable zip −14 %, macOS zip −11 %, Windows setup −9 % against the sizes before #323.
 - Build time: a clean release build takes about 40 s longer on the M5 (on the hosted runners, whose times vary: Windows 4.8 → 9.2 min, macOS 3.7 → 5.4 min, Linux 5.3 → 6.7 min per package job).
+
+### Third look (2026-12-06): what is left, and the notices file
+
+Main `0f833f8`. Sizes from that commit's Package workflow (run 47621294042); section sizes with `objdump -h` (ELF, PE) and `size -m` (Mach-O); the macOS breakdown from the `profiling` build on the Apple M5 (`cargo bloat`, and the `__TEXT,__const` symbols of `nm -n -m` measured by address).
+
+| Platform | Binary | Code | Read-only data | Unwind | Installed (portable folder) |
+|---|---|---|---|---|---|
+| macOS arm64 | 41.17 MB | `__text` 12.5 MB | `__const` 25.9 MB | 1.35 MB | 47.1 MB |
+| Windows x86-64 | 46.93 MB | `.text` 17.4 MB | `.rdata` 28.7 MB | `.pdata` 0.5 MB | 52.9 MB |
+| Linux x86-64 | 49.19 MB | `.text` 18.1 MB | `.rodata` 26.5 MB, relocated data and relocations 1.9 MB | 2.6 MB | 55.1 MB |
+
+Downloads on that commit: dmg 8.74, macOS zip 11.74, Windows zip 12.68, setup 11.20, Linux tar.xz 10.38, deb 10.41 MB.
+
+- Read-only data, macOS: Tree-sitter tables 23.1 MB of the 25.9 (dense parse tables 15.9, compressed ones 5.0, actions 1.1, lexer modes and state maps 0.7; C#'s dense table alone 6.1 MB), egui's fonts 1.4 MB, the rest 1.4 MB (Unicode and encoding tables, ring's P-256 table 0.15 MB). The 22.8 MB of parse tables are 67 % zero bytes: deflate (level 9) makes them 1.75 MB and inflates them all in about 12 ms, C#'s 6.1 MB table (0.25 MB deflated) in about 2 ms (Python's zlib on the M5).
+- Code, macOS (`cargo bloat --crates`, 11.9 MiB): C (grammar lexers and the Tree-sitter runtime) 2.1, std 1.6, Text³ 2.4, egui and epaint 1.0, naga 0.5, image codecs 0.4, wgpu-core 0.4, text shaping and font reading 0.9, rustls and ring 0.3 MiB. The largest functions are the grammar lexers (`ts_lex`: C# 371 KiB). Windows and Linux carry more code: both renderers (OpenGL and wgpu with Direct3D 12 or Vulkan) and their platform layers (Windows printing; Wayland, X11 and Hunspell on Linux).
+- Duplicate versions (`cargo tree -d`) all come from dependencies' own requirements: miniz_oxide 0.8 and 0.9 are both needed by png (directly and through flate2), fearless_simd 0.4 and 1.3 by vello and comrak, rustc-hash 1 by naga, windows-sys 0.52/0.59/0.61 and hashbrown 0.15–0.17 by winit, glutin, ring, rustix and gpu-allocator.
+- Identical code folding is already on: rustc runs LLVM's function merging, Windows links with `/OPT:REF,ICF` and Apple's linker deduplicates; rustc emits no address-significance tables, so lld's `--icf=safe` would fold nothing on Linux, and `--icf=all` could break code that compares function addresses.
+- The third-party notices file shipped beside the program was 3.91 MB: the same license texts again for each of the 491 components (729 texts, 293 different). `scripts/third-party-notices.py` now writes each different text once, at the end, with the components it applies to, and each component entry links to its texts: 0.92 MB (−2.99 MB, −76 %), every text unchanged. Installed size on every platform 3 MB smaller (portable folders: macOS 47.1 → 44.1 MB, Windows 52.9 → 49.9 MB, Linux 55.1 → 52.1 MB); downloads hardly change, as the repeated texts compressed well (zip −0.05 MB, xz +0.003 MB). The binary is unchanged, so start-up is too.
+
+What would reach #310's 20 % for the binary (proposals, not done; each trades something):
+
+| Change | Binary | Cost |
+|---|---|---|
+| Tree-sitter parse tables stored deflated, inflated the first time a language is highlighted | about −21 MB (macOS 41.2 → about 20 MB, −51 %; similar on Windows and Linux) | First highlight of a language +2 ms (C#) or less; the inflated tables live in the heap (C# about 7 MB) instead of file pages the system can drop; xz and LZMA downloads about 0.7 MB larger (deflated tables compress worse than raw ones). Needs each grammar's `parser.c` compiled with its tables taken out (a build step that dumps them from the original and links a patched copy), which is several days of work and FFI code. |
+| egui's fonts stored deflated | −0.6 MB | Inflating 1.4 MB on the first frame, a few ms of start-up (G2). |
+| `panic = "abort"` | about −1.3 MB (unwind tables) | A panic in a background thread would close the editor (rejected in D39). |
+| Update check over the system's TLS instead of rustls and ring | about −0.4 MB (estimate) | New crates (G5), different certificate handling per platform. |
 
 ## Over time
 

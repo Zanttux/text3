@@ -65,6 +65,21 @@ Documents larger than 2 MB are not previewed.
 Nothing in a Markdown document runs, and nothing is loaded from the
 network.
 
+## Print and export as PDF
+
+On macOS, **File › Print…** and **File › Export as PDF…** offer a
+**Markdown** choice for a Markdown file: **Source** prints the text as
+you type it (with line numbers if you like), **Preview** prints the
+formatted document. It starts on what the tab shows: Preview when you
+see the preview (alone or beside the source), Source otherwise.
+
+The printed preview is black text on white paper, whatever your theme.
+Code blocks wrap instead of scrolling, a link prints its address after
+its text, wide tables are drawn smaller (and cut, with "…", if they are
+still too wide), and a heading is never the last line of a page. Images
+fit the page and never break across pages; images from the web print
+as their description. Windows and Linux print the source for now.
+
 ## Spell check
 
 Spell check is on for Markdown files. Code blocks, inline code, front

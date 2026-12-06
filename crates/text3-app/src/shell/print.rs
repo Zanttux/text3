@@ -13,26 +13,29 @@ use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
 use text3_app::syntax::{CharSpan, MAX_BYTES, to_char_spans};
 use text3_language::{Highlighter, Language};
 use text3_platform::print::{
-    Destination, End, Job, Labels, Outcome, Prelaid, PrintError, PrintFont, PrintOptions,
-    SaveChoice, SaveDialog,
+    Decor, Destination, End, Item, Job, Labels, Outcome, Prelaid, PrintError, PrintFont,
+    PrintOptions, PrintSource, Run, SaveChoice, SaveDialog,
 };
 
-use super::Shell;
+use super::mdprint::{MdPrint, MdTaken};
+use super::{MdMode, Shell};
 use crate::menu::MenuAction;
 use crate::theme;
 
 /// Font size on paper (G1: about 80 columns next to the line numbers).
 const POINTS: f64 = 10.0;
 
-/// "Preparing … for printing…" shows when preparing takes longer.
+/// "Preparing … for printing" shows when preparing takes longer.
 const PREPARING_AFTER: Duration = Duration::from_millis(300);
 
 /// A snapshot laid out for the default paper, with its font, ready for
 /// the dialog.
 struct Prepared {
-    source: Source,
+    source: JobSource,
     font: PrintFont,
     prelaid: Option<Prelaid>,
+    /// Laid out as the preview (#532).
+    preview: bool,
 }
 
 /// A job's content, taken from tab `id` when the command started.
@@ -42,6 +45,78 @@ pub(super) struct Taken {
     spans: Option<Option<Vec<CharSpan>>>,
     lang: Option<Language>,
     family: Option<String>,
+    /// A Markdown document: what its preview prints from (#532).
+    md: Option<MdTaken>,
+    /// The Markdown choice starts on Preview: the tab shows its preview
+    /// (Preview or Split mode; G1 on #532, not remembered).
+    preview: bool,
+}
+
+/// What a job prints: the source, and for a Markdown document also its
+/// preview, as the dialog's Markdown choice says (#532).
+pub(super) struct JobSource {
+    source: Source,
+    md: Option<MdPrint>,
+}
+
+impl JobSource {
+    #[cfg(test)]
+    pub(super) fn new(snap: Snapshot, md: Option<MdPrint>) -> Self {
+        Self {
+            source: Source::new(snap),
+            md,
+        }
+    }
+
+    fn name(&self) -> &str {
+        self.source.name()
+    }
+
+    fn has_selection(&self) -> bool {
+        self.source.has_selection()
+    }
+}
+
+impl PrintSource for JobSource {
+    fn layout(
+        &mut self,
+        cols: usize,
+        rows: usize,
+        options: PrintOptions,
+        selection_only: bool,
+    ) -> usize {
+        self.source.layout(cols, rows, options, selection_only)
+    }
+
+    fn decor(&self, page: usize, pages: usize) -> Decor {
+        self.source.decor(page, pages)
+    }
+
+    fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>> {
+        self.source.rows(page, options)
+    }
+
+    fn lay_out_drawn(&mut self, width: f64, height: f64, options: PrintOptions) -> Option<usize> {
+        let md = self.md.as_mut().filter(|_| options.preview)?;
+        Some(md.lay_out(width as f32, height as f32, options.syntax_colors))
+    }
+
+    fn items(&self, page: usize) -> Vec<Item> {
+        self.md.as_ref().map_or_else(Vec::new, |m| m.items(page))
+    }
+
+    fn fonts(&self) -> Vec<PrintFont> {
+        self.md.as_ref().map_or_else(Vec::new, MdPrint::fonts)
+    }
+}
+
+/// The options as kept in the settings: the Markdown choice is not kept
+/// (G1 on #532).
+fn kept(o: PrintOptions) -> PrintOptions {
+    PrintOptions {
+        preview: false,
+        ..o
+    }
 }
 
 struct Preparing {
@@ -69,6 +144,44 @@ pub(super) struct Export {
     existed: bool,
     selection_only: bool,
     options: PrintOptions,
+    /// How flushing the finished partial to the disk went (#660): set off
+    /// the UI thread once the job has written it ([`flushing`]), before
+    /// its outcome arrives; a failure means nothing is replaced.
+    flushed: Flushed,
+}
+
+/// The result of flushing an export's partial file, shared with the
+/// thread that does it.
+type Flushed = std::sync::Arc<std::sync::OnceLock<Result<(), std::io::ErrorKind>>>;
+
+/// How a finished partial file is flushed to the disk ([`flushing`]; tests
+/// give one that fails).
+type Flush = fn(&std::path::Path) -> std::io::Result<()>;
+
+/// Wraps an export's `done` so that a printed outcome is sent only after
+/// the partial file has been flushed to the disk (`flush`, #660), on a
+/// thread of its own: on a slow volume (USB, SMB) that can take long, and
+/// the platform may call `done` on the UI thread (macOS). The result goes
+/// to `flushed`. If no thread can be started, `done` is dropped unsent,
+/// which ends the export as failed (its partial goes, nothing is
+/// replaced).
+fn flushing(
+    partial: std::path::PathBuf,
+    flushed: Flushed,
+    flush: Flush,
+    done: Box<dyn FnOnce(Outcome) + Send>,
+) -> Box<dyn FnOnce(Outcome) + Send> {
+    Box::new(move |o: Outcome| {
+        if o.end != End::Printed {
+            return done(o);
+        }
+        let _ = std::thread::Builder::new()
+            .name("text3-pdf-flush".into())
+            .spawn(move || {
+                let _ = flushed.set(flush(&partial).map_err(|e| e.kind()));
+                done(o);
+            });
+    })
 }
 
 impl Export {
@@ -107,6 +220,8 @@ const KEPT_NAMES: u32 = 100;
 /// else an atomic rename (text3-io, which keeps permissions). A target
 /// that did not exist when planned (`existed` false) is moved in
 /// exclusively: a file that appeared there gives `AlreadyExists` (#618).
+/// Neither flushes the partial: the export has flushed it before
+/// ([`flushing`], or in [`Shell::export_ended_with`]; #660, #681).
 fn swap_in(
     partial: &std::path::Path,
     target: &std::path::Path,
@@ -114,7 +229,7 @@ fn swap_in(
 ) -> std::io::Result<()> {
     match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
-        None => text3_io::replace_with(partial, target),
+        None => text3_io::replace_with_flushed(partial, target),
     }
 }
 
@@ -141,6 +256,9 @@ fn in_use(err: &std::io::Error) -> bool {
 
 /// How long Quit waits for an export to finish before it quits anyway.
 const QUIT_WAIT: Duration = Duration::from_secs(60);
+/// How often a Quit that waits for the window's export (Linux on Wayland)
+/// looks again.
+const PARENTING_POLL: Duration = Duration::from_millis(5);
 
 /// The suggested name for Export as PDF: the document's stem with `.pdf`
 /// (G1 on #468: "Untitled.pdf" for an untitled tab, in its language).
@@ -175,26 +293,12 @@ pub(super) struct PrintState {
     /// Quit was chosen while a job's pages were being made: quit when it
     /// ends, or at once on a second Quit.
     quit_after: bool,
+    /// Quit was chosen while the window was being exported for a
+    /// dialog's parent (Linux on Wayland): quit once that is done.
+    quit_after_parenting: bool,
     /// Export as PDF's save dialog is open on the GTK thread (Linux): its
     /// choice arrives here, for the tab and text taken when it opened.
     choosing: Option<(Receiver<Option<SaveChoice>>, Taken)>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: the
-    /// window id), for the dialogs.
-    pub(super) window: Option<isize>,
-}
-
-/// The editor window's native handle for the print dialogs: the Win32
-/// HWND, or on Linux the X11 window id (the GTK dialogs are made
-/// transient for it; Wayland has none to give, #637).
-#[cfg(not(target_os = "macos"))]
-pub(super) fn native_window(frame: &eframe::Frame) -> Option<isize> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    match frame.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-        RawWindowHandle::Xlib(h) => Some(h.window as isize),
-        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
-        _ => None,
-    }
 }
 
 /// Syntax colours as printed: the Light theme's, on white (G1), with
@@ -225,9 +329,14 @@ pub(super) fn ink() -> Ink {
 
 /// The editor font's file data: the chosen family, else egui's built-in
 /// monospace font (Hack), which is what the editor shows then.
-fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
+fn font_data(family: Option<&str>) -> Option<(text3_platform::print::FontBytes, u32)> {
     if let Some(f) = family {
-        return text3_app::fonts::load_family(f);
+        return text3_app::fonts::load_family(f).map(|(d, i)| {
+            (
+                std::sync::Arc::new(d) as text3_platform::print::FontBytes,
+                i,
+            )
+        });
     }
     let defs = egui::FontDefinitions::default();
     let name = defs
@@ -236,7 +345,7 @@ fn font_data(family: Option<&str>) -> Option<(Vec<u8>, u32)> {
         .first()?
         .clone();
     let data = defs.font_data.get(&name)?;
-    Some(((*data.font).as_ref().to_vec(), data.index))
+    Some((data.font.clone(), data.index))
 }
 
 impl Shell {
@@ -248,6 +357,15 @@ impl Shell {
             || self.print.choosing.is_some()
     }
 
+    /// Whether [`Self::poll_print`] runs this frame: while printing, and
+    /// while a Quit waits for the window's export for a dialog's parent
+    /// (Linux on Wayland), which goes on even when the GTK task ended
+    /// without its outcome (a panic there) and nothing prints any more
+    /// (#667).
+    pub(super) fn print_needs_poll(&self) -> bool {
+        self.printing() || self.print.quit_after_parenting
+    }
+
     /// File › Print…: snapshot the active tab and prepare the job.
     pub(super) fn start_print(&mut self, ctx: &egui::Context) {
         if !crate::menu::prints() || self.printing() || self.ws.active().viewer {
@@ -256,7 +374,12 @@ impl Shell {
         // The print dialog can be modal on this thread (Windows' fallback),
         // stopping checkpoints while it is open (#606).
         self.before_native_dialog();
-        self.prepare_job(ctx, self.settings.print);
+        let taken = self.take_job(ctx);
+        let options = PrintOptions {
+            preview: taken.preview,
+            ..self.settings.print
+        };
+        self.prepare_taken(ctx, taken, options);
     }
 
     /// File › Export as PDF… (#537): the system's save dialog with the
@@ -272,6 +395,12 @@ impl Shell {
             .file()
             .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf))
             .or_else(|| self.print.last_folder.clone());
+        // The save dialog is modal on this thread on macOS and Windows:
+        // checkpoints first (#606). On Linux it runs on the GTK thread and
+        // its choice arrives in a later frame (#538): the text exported
+        // is taken now, from this tab.
+        self.before_native_dialog();
+        let taken = self.take_job(ctx);
         let dialog = SaveDialog {
             title: self.t("pdf-export-title", &[]),
             button: self.t("pdf-export-button", &[]),
@@ -283,18 +412,16 @@ impl Shell {
                 self.t("print-syntax-colors", &[]),
                 self.t("print-header-footer", &[]),
             ],
-            options: self.settings.print,
+            options: PrintOptions {
+                preview: taken.preview,
+                ..self.settings.print
+            },
             // G1: offered only with a selection, unticked every time and
             // never remembered.
             selection: selected.then(|| self.t("pdf-export-selection", &[])),
-            window: self.print.window,
+            markdown: taken.md.is_some().then(|| self.markdown_labels()),
+            window: self.native_window.unwrap_or_default(),
         };
-        // The save dialog is modal on this thread on macOS and Windows:
-        // checkpoints first (#606). On Linux it runs on the GTK thread and
-        // its choice arrives in a later frame (#538): the text exported
-        // is taken now, from this tab.
-        self.before_native_dialog();
-        let taken = self.take_job(ctx);
         let (tx, rx) = channel();
         let wake = ctx.clone();
         let shown = text3_platform::print::save_dialog_then(
@@ -328,8 +455,8 @@ impl Shell {
             self.status = Some((msg, true));
             return;
         }
-        if choice.options != self.settings.print {
-            self.settings.print = choice.options;
+        if kept(choice.options) != self.settings.print {
+            self.settings.print = kept(choice.options);
             self.save_settings();
         }
         self.print.last_folder = choice.path.parent().map(std::path::Path::to_path_buf);
@@ -363,6 +490,7 @@ impl Shell {
             temp: std::path::PathBuf::new(),
             selection_only,
             options,
+            flushed: Flushed::default(),
         };
         if let Err(reason) = self.check_target(&plan.target) {
             self.export_failed_with(&plan, reason);
@@ -404,11 +532,6 @@ impl Shell {
 
     /// Snapshots the active tab and prepares its job on a thread; false
     /// when the thread could not start (the failure is shown).
-    fn prepare_job(&mut self, ctx: &egui::Context, options: PrintOptions) -> bool {
-        let taken = self.take_job(ctx);
-        self.prepare_taken(ctx, taken, options)
-    }
-
     /// What the active tab prints, taken now: its text, selection, name
     /// and highlighting (#635: an export's save dialog stays open on
     /// Linux while the user may switch tabs or edit).
@@ -442,13 +565,52 @@ impl Shell {
             colors: Vec::new(),
             ink: ink(),
         };
+        let md = self.take_markdown(id);
+        let preview = md.is_some() && self.tab_md_mode(id, self.md_pane_width) != MdMode::Source;
         Taken {
             id,
             snap,
             spans,
             lang,
             family: self.settings.editor_font.clone(),
+            md,
+            preview,
         }
+    }
+
+    /// What tab `id`'s preview prints from (#532): for a Markdown document
+    /// the preview shows, where the platform prints drawn pages.
+    fn take_markdown(&mut self, id: text3_app::workspace::TabId) -> Option<MdTaken> {
+        let ed = &self.ws.tabs()[self.ws.position(id)?].editor;
+        let doc = ed.document();
+        if !text3_platform::print::prints_preview()
+            || !Self::is_markdown(ed)
+            || doc.rope().len_bytes() > crate::preview::MAX_PREVIEW_BYTES
+        {
+            return None;
+        }
+        let rev = doc.revision();
+        let blocks = self
+            .md_cache
+            .get(&id)
+            .filter(|m| m.0 == rev)
+            .map(|m| m.1.clone());
+        let doc_dir = ed
+            .file()
+            .and_then(|f| f.path.parent().map(std::path::Path::to_path_buf));
+        let messages = super::mdprint::SHOWN_MESSAGES
+            .iter()
+            .map(|m| ((*m).to_owned(), self.t(m, &[])))
+            .collect();
+        Some(MdTaken {
+            blocks,
+            fonts: self.ctx.fonts(|f| f.definitions().clone()),
+            add_cjk: self.ui_fonts.cjk.is_none(),
+            doc_dir,
+            allowed: self.allowed_image_dirs.to_vec(),
+            messages,
+            locale: self.l10n.locale(),
+        })
     }
 
     /// Prepares `taken`'s job on a thread; false when the thread could not
@@ -459,6 +621,7 @@ impl Shell {
             spans,
             lang,
             family,
+            md,
             ..
         } = taken;
         let name = snap.name.clone();
@@ -466,7 +629,7 @@ impl Shell {
         let wake = ctx.clone();
         let spawned = std::thread::Builder::new()
             .name("text3-print".into())
-            .spawn(move || prepare(snap, spans, lang, family, options, &tx, &wake));
+            .spawn(move || prepare(snap, spans, lang, family, md, options, &tx, &wake));
         if spawned.is_err() {
             self.print_failed(&name);
             return false;
@@ -485,6 +648,15 @@ impl Shell {
     /// open the dialog when the job is ready, and keep the options the
     /// user left in it.
     pub(super) fn poll_print(&mut self, ctx: &egui::Context) {
+        if self.print.quit_after_parenting {
+            if text3_platform::print::parenting() {
+                ctx.request_repaint_after(PARENTING_POLL);
+            } else {
+                self.print.quit_after_parenting = false;
+                self.request_quit(ctx);
+                return;
+            }
+        }
         if let Some((rx, _)) = &self.print.choosing {
             match rx.try_recv() {
                 Ok(choice) => {
@@ -577,8 +749,8 @@ impl Shell {
                 }
                 return;
             }
-            if outcome.options != self.settings.print {
-                self.settings.print = outcome.options;
+            if kept(outcome.options) != self.settings.print {
+                self.settings.print = kept(outcome.options);
                 self.save_settings();
             }
             let name = std::mem::take(&mut self.print.name);
@@ -598,6 +770,14 @@ impl Shell {
     /// on at once. An open print dialog does not hold Quit up. Returns
     /// whether it waits.
     pub(super) fn quit_waits_for_print(&mut self) -> bool {
+        // Linux on Wayland: the GTK thread is exporting the window for a
+        // dialog's parent (once, about a millisecond): the window stays
+        // until that is done, then Quit goes on (`poll_print`, #637).
+        if text3_platform::print::parenting() {
+            self.print.quit_after_parenting = true;
+            self.ctx.request_repaint_after(PARENTING_POLL);
+            return true;
+        }
         if self.print.running.is_none() {
             return false;
         }
@@ -655,7 +835,7 @@ impl Shell {
     /// the classic dialog, here on the UI thread.
     fn retry_classic(&mut self, name: String, ctx: &egui::Context) {
         let (done, rx) = Self::outcome_channel(ctx);
-        match text3_platform::print::retry_classic(self.print.window, done) {
+        match text3_platform::print::retry_classic(self.native_window.unwrap_or_default(), done) {
             Ok(()) => {
                 self.print.running = Some(rx);
                 self.print.name = name;
@@ -680,16 +860,22 @@ impl Shell {
                 self.t("print-range-all", &[]),
                 self.t("print-range-selection", &[]),
             ],
+            markdown: self.markdown_labels(),
         };
         let (done, rx) = Self::outcome_channel(ctx);
+        let markdown = job.source.md.is_some();
         let job = Job {
             source: Box::new(job.source),
             font: job.font,
-            options: self.settings.print,
+            options: PrintOptions {
+                preview: job.preview,
+                ..self.settings.print
+            },
             has_selection,
+            markdown,
             labels,
             prelaid: job.prelaid,
-            window: self.print.window,
+            window: self.native_window.unwrap_or_default(),
         };
         match text3_platform::print::print(job, Destination::Dialog, done) {
             Ok(()) => {
@@ -705,18 +891,26 @@ impl Shell {
         let name = job.source.name().to_owned();
         let has_selection = job.source.has_selection();
         let (done, rx) = Self::outcome_channel(ctx);
+        let done = flushing(
+            plan.temp.clone(),
+            plan.flushed.clone(),
+            text3_platform::print::flush_file,
+            done,
+        );
+        let markdown = job.source.md.is_some();
         let job = Job {
             source: Box::new(job.source),
             font: job.font,
             options: plan.options,
             has_selection,
+            markdown,
             // The PDF's title is the document's name, as in its header.
             labels: Labels {
                 job: name.clone(),
                 ..Labels::default()
             },
             prelaid: job.prelaid,
-            window: self.print.window,
+            window: self.native_window.unwrap_or_default(),
         };
         let to = Destination::Export {
             path: plan.temp.clone(),
@@ -762,6 +956,16 @@ impl Shell {
                 return self.export_failed(plan, PrintError::Failed);
             }
             End::PrinterProblem => return self.export_failed_with(plan, "pdf-reason-printer"),
+        }
+        // Flushed off the UI thread before the outcome came ([`flushing`]);
+        // an export ended by hand (tests) is flushed here. A PDF that is
+        // not on the disk replaces nothing (#660).
+        let flushed = match plan.flushed.get() {
+            Some(done) => *done,
+            None => text3_platform::print::flush_file(&plan.temp).map_err(|e| e.kind()),
+        };
+        if let Err(kind) = flushed {
+            return self.export_failed(plan, PrintError::Io(kind));
         }
         let present = std::fs::symlink_metadata(&plan.target).is_ok();
         // A file of that name appeared while the PDF was written: it is
@@ -830,7 +1034,13 @@ impl Shell {
             .unwrap_or_default();
         for n in 2..2 + KEPT_NAMES {
             let name = format!("{stem} ({n}).pdf");
-            match swap(&plan.temp, &plan.target.with_file_name(&name), false) {
+            let kept = plan.target.with_file_name(&name);
+            // Taken names are passed over without trying the swap (which
+            // would still refuse them: it is exclusive).
+            if std::fs::symlink_metadata(&kept).is_ok() {
+                continue;
+            }
+            match swap(&plan.temp, &kept, false) {
                 Ok(()) => {
                     let msg = self.t(
                         kept_id,
@@ -904,6 +1114,16 @@ impl Shell {
         text3_platform::print::cancel();
     }
 
+    /// The Markdown choice's label, name and items (#532).
+    fn markdown_labels(&self) -> [String; 4] {
+        [
+            self.t("print-markdown-label", &[]),
+            self.t("print-markdown", &[]),
+            self.t("print-markdown-source", &[]),
+            self.t("print-markdown-preview", &[]),
+        ]
+    }
+
     fn print_failed(&mut self, name: &str) {
         let msg = self.t("print-failed", &[("name", name.to_owned().into())]);
         self.status = Some((msg, true));
@@ -974,11 +1194,13 @@ pub(super) fn pdf_reason(e: PrintError) -> &'static str {
 /// On the preparing thread: the font file, the snapshot's highlighting
 /// when the tab's spans were not current, and the layout for the default
 /// paper (a 100 MB file takes about 0.4 s), so the dialog opens on it.
+#[allow(clippy::too_many_arguments)]
 fn prepare(
     mut snap: Snapshot,
     spans: Option<Option<Vec<CharSpan>>>,
     lang: Option<Language>,
     family: Option<String>,
+    md: Option<MdTaken>,
     options: PrintOptions,
     tx: &Sender<Prepared>,
     wake: &egui::Context,
@@ -1000,12 +1222,28 @@ fn prepare(
         family,
         size: POINTS,
     };
-    let mut source = Source::new(snap);
+    let md = md.map(|m| MdPrint::new(m, snap.rope.clone()));
+    let mut source = JobSource {
+        source: Source::new(snap),
+        md,
+    };
+    let preview = options.preview && source.md.is_some();
+    if source.md.is_some() && !preview {
+        // The preview's blocks are drawn here too, off the UI thread, so
+        // choosing Preview in the panel only puts them on pages (#666
+        // review, G2).
+        let drawn = PrintOptions {
+            preview: true,
+            ..options
+        };
+        let _ = text3_platform::print::lay_out_for_default_paper(&mut source, &font, drawn);
+    }
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let _ = tx.send(Prepared {
         source,
         font,
         prelaid,
+        preview,
     });
     wake.request_repaint();
 }
@@ -1251,6 +1489,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         };
         let partial = text3_io::new_partial(&target, ".pdf").unwrap();
         std::fs::write(&partial, b"%PDF-1.7 pages %%EOF\n").unwrap();
@@ -1399,6 +1638,89 @@ mod tests {
         assert!(error && msg.contains(&s.t("pdf-reason-full", &[])), "{msg}");
     }
 
+    /// #660: the partial is flushed off the UI thread before a printed
+    /// outcome is sent; a flush that fails (an I/O error) is a failed export: the
+    /// user's old PDF stays, a new name gets no file, the partial goes and
+    /// the message says it was not saved. Other outcomes are not flushed.
+    #[test]
+    fn a_failed_flush_keeps_the_old_pdf() {
+        // A disk that fails the flush (EIO).
+        fn eio(_: &std::path::Path) -> std::io::Result<()> {
+            Err(std::io::Error::other("input/output error"))
+        }
+        for existed in [true, false] {
+            let d = tempfile::tempdir().unwrap();
+            let target = d.path().join("notes.pdf");
+            if existed {
+                std::fs::write(&target, b"old").unwrap();
+            }
+            let mut s = shell(upgraded());
+            let plan = s
+                .plan_export(target.clone(), false, PrintOptions::default())
+                .expect("a plan");
+            assert_eq!(plan.existed, existed);
+            std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+            let (tx, rx) = channel();
+            let done = Box::new(move |o: Outcome| tx.send(o).unwrap());
+            let done = flushing(plan.temp.clone(), plan.flushed.clone(), eio, done);
+            done(Outcome {
+                end: End::Printed,
+                pages: 1,
+                options: PrintOptions::default(),
+            });
+            let outcome = rx.recv_timeout(Duration::from_secs(10)).expect("sent");
+            assert_eq!(plan.flushed.get(), Some(&Err(std::io::ErrorKind::Other)));
+            s.export_ended(&plan, outcome.end);
+            assert!(!plan.temp.exists(), "no partial file is left");
+            if existed {
+                assert_eq!(std::fs::read(&target).unwrap(), b"old");
+            } else {
+                assert!(!target.exists());
+            }
+            let (msg, error) = s.status.clone().unwrap();
+            assert!(
+                error && msg.contains(&s.t("pdf-reason-other", &[])),
+                "{msg}"
+            );
+        }
+
+        // A working flush, then the swap; a cancel is never flushed.
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        let (tx, rx) = channel();
+        let send = tx.clone();
+        let done = Box::new(move |o: Outcome| send.send(o).unwrap());
+        let cancelled = flushing(plan.temp.clone(), plan.flushed.clone(), eio, done);
+        cancelled(Outcome {
+            end: End::Cancelled,
+            pages: 0,
+            options: PrintOptions::default(),
+        });
+        assert_eq!(rx.recv().unwrap().end, End::Cancelled);
+        assert_eq!(plan.flushed.get(), None);
+        let done = Box::new(move |o: Outcome| tx.send(o).unwrap());
+        let done = flushing(
+            plan.temp.clone(),
+            plan.flushed.clone(),
+            text3_platform::print::flush_file,
+            done,
+        );
+        done(Outcome {
+            end: End::Printed,
+            pages: 1,
+            options: PrintOptions::default(),
+        });
+        let outcome = rx.recv_timeout(Duration::from_secs(10)).expect("sent");
+        assert_eq!(plan.flushed.get(), Some(&Ok(())));
+        s.export_ended(&plan, outcome.end);
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.7 new %%EOF\n");
+    }
+
     /// #618: a file that appears at a new PDF's name during the export is
     /// never replaced, whether it is there at the end or appears during
     /// the swap; the PDF is kept beside it.
@@ -1446,8 +1768,8 @@ mod tests {
 
     /// #618 review: a finished PDF that cannot be kept beside a target
     /// that is still there goes with its partial file; with the target
-    /// gone it stays (the only copy). Taken names are skipped through the
-    /// swap's own `AlreadyExists`.
+    /// gone it stays (the only copy). Taken names are passed over without
+    /// trying the swap (#660).
     #[test]
     fn a_pdf_that_cannot_be_kept_goes_only_while_the_target_is_there() {
         let d = tempfile::tempdir().unwrap();
@@ -1469,13 +1791,7 @@ mod tests {
         };
         let held = std::io::Error::from_raw_os_error(32);
         s.keep_finished_with(&plan, Some(&held), "pdf-export-in-use", &no_kept);
-        assert_eq!(
-            *tried.borrow(),
-            [
-                d.path().join("notes (2).pdf"),
-                d.path().join("notes (3).pdf")
-            ]
-        );
+        assert_eq!(*tried.borrow(), [d.path().join("notes (3).pdf")]);
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
         assert_eq!(
             std::fs::read(d.path().join("notes (2).pdf")).unwrap(),
@@ -1547,6 +1863,24 @@ mod tests {
         );
     }
 
+    /// #667: a Quit that waited for the window's export for a dialog's
+    /// parent goes on once that is over, even when the GTK task ended
+    /// without its outcome (a panic) and nothing prints any more: the
+    /// frame still polls, and the flag does not outlive it to quit at the
+    /// next print.
+    #[test]
+    fn a_quit_waiting_for_parenting_is_not_lost() {
+        let ctx = egui::Context::default();
+        let mut s = shell(upgraded());
+        s.print.quit_after_parenting = true;
+        assert!(!s.printing());
+        assert!(s.print_needs_poll(), "polled although nothing prints");
+        s.poll_print(&ctx);
+        assert!(!s.print.quit_after_parenting);
+        assert!(!s.print_needs_poll());
+        assert!(s.quit_recorded, "the Quit went on");
+    }
+
     /// #537 review: Quit waits while an export is written and says so; a
     /// second Quit quits and removes the partial file.
     #[test]
@@ -1564,6 +1898,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         });
         assert!(s.quit_waits_for_print());
         let (msg, _) = s.status.clone().unwrap();
@@ -1608,6 +1943,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         });
         let esc = || egui::RawInput {
             events: vec![egui::Event::Key {
@@ -1730,6 +2066,6 @@ mod tests {
     #[test]
     fn the_editor_font_falls_back_to_the_built_in_one() {
         let (data, _) = font_data(None).expect("egui's monospace font");
-        assert!(data.len() > 10_000);
+        assert!((*data).as_ref().len() > 10_000);
     }
 }

@@ -78,9 +78,10 @@ fn main() -> eframe::Result {
     }
     // The files load on a thread of their own while settings, recovery,
     // the window and its renderer are made; the app takes them when it is
-    // built (#312). Not in the store build: its file access comes back
-    // with the bookmarks below, so they load when the app is built.
-    let preload = Preload::start(paths.clone(), text3_app::STORE);
+    // built (#312). Not in the Mac App Store build: its file access comes
+    // back with the bookmarks below, so they load when the app is built.
+    // The Microsoft Store MSIX has no sandbox and preloads (#687).
+    let preload = Preload::start(paths.clone(), text3_app::MAC_STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
@@ -99,11 +100,12 @@ fn main() -> eframe::Result {
     // Windows: the OpenGL driver loads on a helper thread while this one
     // reads the settings, opens the files and creates the window (#554);
     // a no-op elsewhere.
-    if warm_gl(
+    let warm = warm_gl(
         cli.is_some(),
         !matches!(chosen_renderer, eframe::Renderer::Wgpu),
         text3_app::migrate::var("GL_WARM").as_deref(),
-    ) {
+    );
+    if warm {
         text3_platform::warm_opengl(text3_app::startprobe::mark);
     }
     let settings = settings_dir
@@ -322,11 +324,20 @@ fn main() -> eframe::Result {
         },
         ..Default::default()
     };
+    // Windows: winit builds its keyboard-layout table (10 ms in the VM)
+    // while the main thread waits for the OpenGL driver, instead of when
+    // the window is shown with the first frame (#554); `keys_table` marks
+    // it. Keys held down at that moment get release events, which egui
+    // ignores. Done once the app is being built.
+    let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
     text3_app::startprobe::mark("options");
     let result = eframe::run_native(
         "Text³",
         options,
         Box::new(move |cc| {
+            if let Some(keys) = warm_keys {
+                keys.done();
+            }
             // Before the shell (and its workload driver) is made.
             if text3_app::benchprobe::config().is_some() {
                 text3_app::benchprobe::set_renderer(renderer_description(cc));
@@ -478,9 +489,11 @@ fn glow_fallback(gl_failed: bool, forced: Option<&str>) -> bool {
     gl_failed && forced.is_none()
 }
 
-/// Load the OpenGL driver ahead (Windows, #554): only when the editor
-/// starts and draws with OpenGL, and not with `TEXT3_GL_WARM=0` (to
-/// compare start-up times with and without it; only exactly `0`).
+/// Load the OpenGL driver ahead and, while it loads, winit's keyboard
+/// tables (Windows, #554): only when the editor starts and draws with
+/// OpenGL, and not with `TEXT3_GL_WARM=0` (to compare start-up times with
+/// and without them; only exactly `0`). The keyboard tables wait for
+/// glutin's helper window, which only the OpenGL renderer makes.
 fn warm_gl(starts_editor: bool, glow: bool, switch: Option<&str>) -> bool {
     starts_editor && glow && switch != Some("0")
 }
@@ -588,7 +601,8 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
+/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
 /// which also saves decoding the PNG and a 2 MB Dock image. On Windows
