@@ -1,4 +1,4 @@
-//! Windows: embed the application icon and manifest (common controls 6,
+//! Windows: embed the application and document icons and the manifest (common controls 6,
 //! DPI awareness; packaging/windows/text3.rc).
 //! macOS: embed an Info.plist in the executable (`__TEXT,__info_plist`), so
 //! a binary run outside the app bundle (e.g. `cargo run`) still has the
@@ -18,6 +18,7 @@ fn main() {
         println!("cargo:rerun-if-changed=../../packaging/windows/text3.rc");
         println!("cargo:rerun-if-changed=../../packaging/windows/text3.exe.manifest");
         println!("cargo:rerun-if-changed=../../packaging/icons/text3.ico");
+        println!("cargo:rerun-if-changed=../../packaging/icons/text3-document.ico");
         embed_resource::compile("../../packaging/windows/text3.rc", embed_resource::NONE)
             .manifest_optional()
             .expect("embed the Windows icon and manifest");
