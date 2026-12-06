@@ -83,21 +83,61 @@ fn heading_line(text: &[u8], at: usize) -> bool {
         )
 }
 
-/// Where a front matter block at the start may end: after the first later
-/// line that is its delimiter (`---` or `+++`); the whole text when there
-/// is none (it may still be one, so no chunk ends inside it); 0 without
-/// one. Its meaning depends on that later line, which a chunk's parse up
-/// to a heading inside it would not see.
+/// `line` (with its line break) without the line break and the blanks
+/// before it, if it ends in one.
+fn delimiter_body(line: &[u8]) -> Option<&[u8]> {
+    let line = line
+        .strip_suffix(b"\n")
+        .or_else(|| line.strip_suffix(b"\r"))?;
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    Some(line.trim_ascii_end())
+}
+
+/// The character of a first line that opens front matter, as
+/// tree-sitter-md's scanner takes it: up to three spaces, exactly `---`
+/// or `+++`, blanks, a line break (#678 review).
+fn opener(line: &[u8]) -> Option<u8> {
+    let body = delimiter_body(line)?;
+    let spaces = body.iter().take_while(|&&b| b == b' ').count();
+    match &body[spaces.min(body.len())..] {
+        b"---" if spaces <= 3 => Some(b'-'),
+        b"+++" if spaces <= 3 => Some(b'+'),
+        _ => None,
+    }
+}
+
+/// Whether `line` (with its line break) closes front matter opened by
+/// `c`: exactly three of it at the line's start, blanks, a line break.
+fn closer(line: &[u8], c: u8) -> bool {
+    delimiter_body(line).is_some_and(|b| b.len() == 3 && b.iter().all(|&x| x == c))
+}
+
+/// Whether the first line opens front matter.
+fn opens_front_matter(text: &[u8]) -> bool {
+    opener(&text[..line_end(text, 0)]).is_some()
+}
+
+/// Whether a parse starts with front matter. A text whose first line may
+/// open it ends its first chunk only after it (#647: ` ---` opens it too).
+fn has_front_matter(root: Node<'_>) -> bool {
+    root.named_child(0)
+        .is_some_and(|n| matches!(n.kind(), "minus_metadata" | "plus_metadata"))
+}
+
+/// Where front matter at the start ends: after the first later line that
+/// closes it; the whole text when there is none (it may still be one, so
+/// no chunk ends inside it); 0 without one. Its meaning depends on that
+/// later line, which a chunk's parse up to a heading inside it would not
+/// see (the first chunk's parse confirms it, [`has_front_matter`]).
 fn front_matter_end(text: &[u8]) -> usize {
-    let opener = line_end(text, 0);
-    let delimiter = match text[..opener].trim_ascii_end() {
-        d @ (b"---" | b"+++") => d,
-        _ => return 0,
+    let first = line_end(text, 0);
+    let Some(c) = opener(&text[..first]) else {
+        return 0;
     };
-    let mut at = opener;
+    let mut at = first;
     while at < text.len() {
         let end = line_end(text, at);
-        if text[at..end].trim_ascii_end() == delimiter {
+        if closer(&text[at..end], c) {
             return end;
         }
         at = end;
@@ -169,16 +209,50 @@ fn top_block_at(root: Node<'_>, at: usize) -> bool {
     false
 }
 
-/// Whether a parse of `len` bytes has a syntax error: an error node, or a
-/// missing one before the end (a text ending without a line break misses
-/// one there, which changes nothing before it).
-fn broken(root: Node<'_>, len: usize) -> bool {
+/// Whether a parse of `len` bytes has a syntax error the chunk cannot
+/// keep. Tree-sitter recovers from most errors differently with the text
+/// around them (an error in the document takes in the sections before it
+/// or the rest of the text after it, one in a table in a list item or in
+/// a table's delimiter row the rest of the document too, #647, #678
+/// review). Only an error in a table's data row, in a table in the
+/// document or a heading's section, stays there (a row being typed);
+/// so does the missing line break at the
+/// end of a text without one, except in the last chunk (`open_end`),
+/// whose parse alone can make it an error.
+fn broken(root: Node<'_>, len: usize, open_end: bool) -> bool {
     if !root.has_error() {
         return false;
     }
+    if root.is_error() {
+        return true;
+    }
+    // Whether `n` is in a table row (a data row, not the header or the
+    // delimiter row) and in errors only, up to the document or a
+    // heading's section. An error in a table's header or delimiter row
+    // can make the table run on over blank lines and take in what follows
+    // (#678 review).
+    let in_table = |n: Node<'_>| {
+        let mut row = false;
+        let mut up = n.parent();
+        while let Some(p) = up {
+            match p.kind() {
+                "document" | "section" => return row,
+                "pipe_table_row" | "pipe_table_cell" => row = true,
+                "pipe_table" if row => {}
+                _ if p.is_error() => {}
+                _ => return false,
+            }
+            up = p.parent();
+        }
+        false
+    };
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if n.is_error() || (n.is_missing() && n.start_byte() < len) {
+        if n.is_error() && (open_end || !in_table(n)) {
+            return true;
+        }
+        let at_end = n.start_byte() >= len && !open_end;
+        if n.is_missing() && !at_end && !in_table(n) {
             return true;
         }
         let mut c = n.walk();
@@ -192,9 +266,8 @@ enum Parsed {
     Piece(Piece),
     /// No block starts at the top level where it was to end.
     NotHere,
-    /// A syntax error: how Tree-sitter recovers can change the tree well
-    /// before it (a heading's section ending at the error), so the
-    /// document keeps its trees.
+    /// A syntax error the chunk cannot keep (see [`broken`]): the
+    /// document keeps its trees until its next analysis from scratch.
     Error,
 }
 
@@ -220,12 +293,14 @@ impl Highlighter {
             return Err(HighlightError::Failed("parsing failed".into()));
         };
         let root = tree.root_node();
-        if broken(root, source.len()) {
+        let open_end = ahead == text.len() && text.last() != Some(&b'\n');
+        if broken(root, source.len(), open_end) {
             return Ok(Parsed::Error);
         }
         let len = end - start;
         if end < text.len()
             && (end < front_matter_end(text)
+                || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
                 || !top_block_at(root, len)
                 || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
         {
@@ -533,11 +608,16 @@ mod tests {
             let fresh = whole
                 .analyze(Lang::Markdown, (*t).into(), None, None)
                 .unwrap();
-            assert!(syn.is_chunked() && !fresh.is_chunked());
+            assert!(!fresh.is_chunked());
             assert_eq!(syn.spans(), fresh.spans(), "spans of text {i}: {t:?}");
             assert_eq!(syn.folds(), fresh.folds(), "folds of text {i}: {t:?}");
-            assert!(syn.is_fresh() && !syn.may_differ_from_fresh());
-            prev = Some(syn);
+            // Only a syntax error the chunks cannot keep keeps the trees.
+            assert!(
+                syn.is_chunked() || has_top_error(t),
+                "trees for text {i}: {t:?}"
+            );
+            assert!(!syn.is_chunked() || (syn.is_fresh() && !syn.may_differ_from_fresh()));
+            prev = syn.is_chunked().then_some(syn);
         }
     }
 
@@ -591,6 +671,54 @@ mod tests {
         check(1, &["- - -\n\ntext\n\n## A\n\nmore\n"]);
     }
 
+    /// Code injected into a fence with a syntax error colours as in the
+    /// whole document: Tree-sitter's recovery counts the text before a
+    /// layer, so injected layers are parsed as if they began the text
+    /// (#682).
+    #[test]
+    fn injected_code_parses_where_it_is_in_the_document() {
+        let t = "z\nafter\n\nmore\n# C\nx\nz\nend\n[^1]: note\n\nend\n# B\n\nlist:\n * - a\n---\n\n\tcode\n\ny\n```` h\nlazy";
+        for target in [1, 16, 64] {
+            check(target, &[t]);
+        }
+        let mut long = String::new();
+        for i in 0..60 {
+            long.push_str(&format!(
+                "## Part {i}\n\nSome *text*.\n\n```c\nint x{i} = ;\nlazy {i}\n```\n\n"
+            ));
+        }
+        check(64, &[&long, &long[..long.len() - 5]]);
+    }
+
+    /// The same injected code with a syntax error colours the same at
+    /// the start of a document and 21 lines down, relative to where it
+    /// is (#682): a C fence left open at the end of the text (`lazy`, a
+    /// type name 21 lines down before the fix) and an HTML `<script>`.
+    #[test]
+    fn injected_errors_colour_the_same_at_any_line() {
+        let fill = "text\n\n".repeat(10) + "x\n";
+        assert_eq!(fill.matches('\n').count(), 21);
+        for (block, after) in [
+            ("```h\nlazy", ""),
+            ("<script>\nx y\nlet = ;\n</script>\n", "\nend\n"),
+        ] {
+            let mut h = Highlighter::new();
+            let mut relative = |t: String| {
+                let at = t.find(block).unwrap();
+                let syn = h.analyze(Lang::Markdown, t.clone(), None, None).unwrap();
+                syn.spans()
+                    .iter()
+                    .filter(|s| s.range.start >= at && s.range.end <= at + block.len())
+                    .map(|s| (s.range.start - at..s.range.end - at, s.style))
+                    .collect::<Vec<_>>()
+            };
+            let top = relative(format!("{block}{after}"));
+            let down = relative(format!("{fill}\n{block}{after}"));
+            assert!(!top.is_empty(), "{block:?}");
+            assert_eq!(top, down, "{block:?}");
+        }
+    }
+
     #[test]
     fn edits_reach_over_chunks() {
         let a = "# A\n\ntext *em*\n\n## B\n\nmore `code`\n\n# C\n\nlast\n";
@@ -624,9 +752,60 @@ mod tests {
         check(64, &[&t, &edited, &t]);
     }
 
+    /// Whether the whole text parses with a syntax error the chunks cannot
+    /// keep (see [`super::broken`]).
+    fn has_top_error(t: &str) -> bool {
+        let (language, _) = Lang::Markdown.grammar().unwrap();
+        let mut p = tree_sitter::Parser::new();
+        p.set_language(&language).unwrap();
+        let tree = p.parse(t, None).unwrap();
+        super::broken(tree.root_node(), t.len(), !t.ends_with('\n'))
+    }
+
+    /// A table typed one character at a time into a large document stays
+    /// in chunks, though its rows are syntax errors on the way (#647).
+    #[test]
+    fn typing_a_table_stays_in_chunks() {
+        let table = "| Name | `code` |\n|------|--------|\n| x | `y` |\n";
+        let mut doc = String::new();
+        for i in 0..40 {
+            doc.push_str(&format!("## Part {i}\n\nSome *text* and `code`.\n\n"));
+        }
+        let at = doc.len() / 2;
+        let at = doc[..at].rfind("## ").unwrap();
+        let texts: Vec<String> = (0..=table.len())
+            .map(|n| format!("{}{}\n{}", &doc[..at], &table[..n], &doc[at..]))
+            .collect();
+        let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let errors = refs.iter().filter(|t| {
+            let (language, _) = Lang::Markdown.grammar().unwrap();
+            let mut p = tree_sitter::Parser::new();
+            p.set_language(&language).unwrap();
+            p.parse(t, None).unwrap().root_node().has_error()
+        });
+        assert!(
+            errors.count() > 0,
+            "the table makes syntax errors on the way"
+        );
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 64, usize::MAX);
+        let mut whole = Highlighter::new();
+        let mut prev = None;
+        for t in refs {
+            let syn = h
+                .analyze(Lang::Markdown, t.into(), prev.as_ref(), None)
+                .unwrap();
+            let fresh = whole.analyze(Lang::Markdown, t.into(), None, None).unwrap();
+            assert!(syn.is_chunked(), "{t:?}");
+            assert_eq!(syn.spans(), fresh.spans(), "{t:?}");
+            assert_eq!(syn.folds(), fresh.folds(), "{t:?}");
+            prev = Some(syn);
+        }
+    }
+
     /// Markdown that is easy to get wrong at a chunk's edge, one
     /// construct per document (#642 review).
-    const ADVERSARIAL: [&str; 34] = [
+    const ADVERSARIAL: [&str; 46] = [
         // Setext headings, also right after a blank line.
         "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
         "a\n\nb\n---\nc\n\n---\n\nd\n",
@@ -661,6 +840,27 @@ mod tests {
         // Front matter, YAML and TOML.
         "---\ntitle: x\n\nlist:\n  - a\n---\n\n# A\n\ntext\n",
         "+++\ntitle = \"x\"\n\n[t]\n+++\n\n# A\n\ntext\n",
+        // Front matter opened by an indented line (#647).
+        " ---\n\nintro\n\n# A #\n\nafter\n\nlist:\n * - a\n---\n\n> # A\n\ny\n",
+        // Syntax errors (#647): in a table row (kept in the chunk), in the
+        // document (taking in what follows, so the trees are kept).
+        "# A\n\n| a | b |\n|---|---|\n| 1 \n\nafter\n\n## B\n\n| x | `y\n|--|--|\n\nend\n",
+        "# A\n\ntext\n\n## B\n\nx a *b\n\n| `y |\n|--\n```\n**b\n*\n# C ###\n# D\n\nmore\n",
+        "# A\n\nafter\n\n| `y |\n|--\n```\nend\na\n\nx\n]]`>\n\n> # A\n\ntext\n\n\tcode\n\n## I<!-- c\n>\na\n\n---\n\n",
+        // A table in a list item with an error takes in the rest (#678
+        // review), tables in quotes and list items.
+        "- | a |\n  |--\n\nlist:\n\n| a | b |\n-c\nx\"\n\n|----|---|\n\t# not\n\n# B\n\nz\nend\n",
+        "> | a | b |\n> |---|---|\n> | 1 \n\nafter\n\n# B\n\nz\n",
+        "- | x | y |\n  |---|---|\n  | 1 | 2 |\n\nafter\n\n## C\n\nz\n",
+        // An error in a delimiter row: the table takes in the rest.
+        "| x | y |\n|---|---# H\n|\n| 1 | 2 |\n\nte|\n  |--\n\n- | a\n\nd\n---\ntitle: x\n",
+        // First lines that do not open front matter.
+        "-----\n\ntext\n\n# A\n\nmore\n---\n\nend\n",
+        "\t---\n\ntext\n\n# A\n\n++++\n\n    ---\nb\n---\n\nend\n",
+        // Injected code with a syntax error, after many lines (#682).
+        "z\nafter\n\nmore\n# C\nx\nz\nend\n[^1]: note\n\nend\n# B\n\nlist:\n * - a\n---\n\n\tcode\n\ny\n```` h\nlazy",
+        // A syntax error in the last line without a final line break.
+        "$$\nx\n\nax\n\n-c\nx\"\n\n---\n\n## I<!-- c\n>\na\n\n## ",
         // A thematic break first, then YAML up to the next one.
         "***\nkey: v\n\nmore\n***\n\ntext\n\n# A\n\nb\n",
         "___\n<span>\n\nSome `code` and [l](u)\n```rust\n```\n***\n",
@@ -700,6 +900,44 @@ mod tests {
     /// checked against the whole document.
     #[test]
     fn edit_fuzz_in_tiny_chunks() {
+        let (chunked, with_errors, trees) = edit_fuzz(0x2545_f491_4f6c_dd1d, 60);
+        // Most results are in chunks (60 × 25 in all), some with syntax
+        // errors the chunks keep.
+        println!(
+            "{chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+        );
+        assert!(chunked > 1000, "{chunked} results in chunks");
+        assert!(
+            with_errors > 10,
+            "{with_errors} chunked results with syntax errors"
+        );
+    }
+
+    /// [`edit_fuzz_in_tiny_chunks`] at length, reproducibly:
+    /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
+    /// cargo test --release -p text3-language --lib long_edit_fuzz --
+    /// --ignored --nocapture` (docs/TESTING.md).
+    #[test]
+    #[ignore = "slow; run in release with a seed and rounds"]
+    fn long_edit_fuzz() {
+        let var = |k: &str, d: u64| {
+            std::env::var(k).ok().map_or(d, |v| {
+                v.strip_prefix("0x").map_or_else(
+                    || v.replace('_', "").parse().unwrap(),
+                    |h| u64::from_str_radix(&h.replace('_', ""), 16).unwrap(),
+                )
+            })
+        };
+        let seed = var("TEXT3_FUZZ_SEED", 0x2545_f491_4f6c_dd1d);
+        let rounds = var("TEXT3_FUZZ_ROUNDS", 3000) as usize;
+        let (chunked, with_errors, trees) = edit_fuzz(seed, rounds);
+        println!(
+            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+        );
+    }
+
+    /// Results in chunks (with syntax errors among them) and with trees.
+    fn edit_fuzz(seed: u64, rounds: usize) -> (usize, usize, usize) {
         let pieces: Vec<&str> = ADVERSARIAL
             .iter()
             .flat_map(|t| t.split_inclusive("\n\n"))
@@ -707,11 +945,14 @@ mod tests {
         let chars = [
             "\n", "#", " ", "`", "*", "-", ">", "<", "x", "\n\n", "```\n", "# H\n",
         ];
-        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        let mut rng = Rng(seed);
         let mut h = Highlighter::new();
         let mut whole = Highlighter::new();
-        let mut chunked = 0;
-        for round in 0..60 {
+        let (mut chunked, mut with_errors, mut trees) = (0, 0, 0);
+        let (language, _) = Lang::Markdown.grammar().unwrap();
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&language).unwrap();
+        for round in 0..rounds {
             h.set_markdown_chunks(0, [1, 16, 64][round % 3], usize::MAX);
             let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
             let mut prev = None;
@@ -754,17 +995,94 @@ mod tests {
                     .analyze(Lang::Markdown, text.clone(), None, None)
                     .unwrap();
                 let at = format!("round {round} step {step}: {text:?}");
-                // A syntax error keeps the trees (`Parsed::Error`).
+                // A syntax error the chunks cannot keep keeps the trees
+                // (`Parsed::Error`) until the next analysis from scratch.
                 if syn.is_chunked() {
                     assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
                     assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
                     chunked += 1;
+                    if parser.parse(&text, None).unwrap().root_node().has_error() {
+                        with_errors += 1;
+                    }
+                    prev = Some(syn);
+                } else {
+                    trees += 1;
+                    prev = None;
                 }
-                prev = Some(syn);
             }
         }
-        // Most results are in chunks (60 × 25 in all).
-        assert!(chunked > 1000, "{chunked} results in chunks");
+        (chunked, with_errors, trees)
+    }
+
+    /// The process heap in MiB from macOS's `heap` (NaN elsewhere).
+    fn heap_mib() -> f64 {
+        let Ok(out) = std::process::Command::new("/usr/bin/heap")
+            .arg(std::process::id().to_string())
+            .output()
+        else {
+            return f64::NAN;
+        };
+        let text = String::from_utf8_lossy(&out.stdout);
+        text.lines()
+            .rfind(|l| l.starts_with("All zones:") && l.ends_with("bytes)"))
+            .and_then(|l| {
+                l.rsplit('(')
+                    .next()?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<f64>()
+                    .ok()
+            })
+            .map_or(f64::NAN, |b| b / 1048576.0)
+    }
+
+    /// Typing a syntax error into 2 MiB of Markdown (#647): time per
+    /// keystroke and heap with the analysis held, typing a table (errors
+    /// inside its rows on the way) and a broken table (an error in the
+    /// document, which keeps the trees). `cargo test --release -p
+    /// text3-language --lib bench_markdown_syntax_error -- --ignored
+    /// --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_markdown_syntax_error() {
+        let mut doc = String::new();
+        let mut i = 0;
+        while doc.len() < 2 << 20 {
+            doc.push_str(&format!(
+                "## Section {i}\n\nSome *emphasis*, **strong** and `code {i}` with a [link](https://example.com/{i}).\n\n- item one\n- item two\n\n```rust\nfn f{i}() -> u32 {{ {i} }}\n```\n\n> A quote.\n\n"
+            ));
+            i += 1;
+        }
+        let at = doc[..doc.len() / 2].rfind("## ").unwrap();
+        for (name, typed) in [
+            (
+                "table",
+                "| a | b |\n|---|---|\n| 1 | 2 |\n| Name | `code` |\n",
+            ),
+            ("broken table", "| `y |\n|--\n```\n**b\n"),
+        ] {
+            let mut h = Highlighter::new();
+            let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let base = heap_mib();
+            let mut times = Vec::new();
+            let mut peak = base;
+            for n in 1..=typed.len() {
+                let text = format!("{}{}\n\n{}", &doc[..at], &typed[..n], &doc[at..]);
+                let t = std::time::Instant::now();
+                syn = h.analyze(Lang::Markdown, text, Some(&syn), None).unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+                peak = peak.max(heap_mib());
+            }
+            let end = heap_mib();
+            let mut sorted = times.clone();
+            sorted.sort_by(f64::total_cmp);
+            println!(
+                "{name}: {} keys, median {:.1} ms, max {:.1} ms; heap before {base:.1} MiB, peak {peak:.1}, after {end:.1}",
+                times.len(),
+                sorted[sorted.len() / 2],
+                sorted[sorted.len() - 1]
+            );
+        }
     }
 
     struct Rng(u64);

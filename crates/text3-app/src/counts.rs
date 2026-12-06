@@ -285,11 +285,19 @@ impl Counter {
         self.tabs.remove(&tab);
     }
 
-    /// Wait for queued counts to finish (tests).
+    /// Wait for queued counts to finish (tests). The deadline only turns
+    /// a hung counter into a failure: counting 8 MiB takes about a second
+    /// in a debug build, but 20 s ran out twice on a macOS runner under
+    /// the whole workspace's tests (as #701), so it is 120 s, and running
+    /// out says so instead of leaving the caller's checks to fail.
     #[cfg(test)]
     fn settle(&mut self) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while self.in_flight.iter().any(Option::is_some) && std::time::Instant::now() < deadline {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+        while self.in_flight.iter().any(Option::is_some) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "counts still running after 120 s"
+            );
             if let Ok(d) = self.rx.recv_timeout(std::time::Duration::from_millis(50)) {
                 self.take(d);
             }
