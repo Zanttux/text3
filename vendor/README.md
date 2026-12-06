@@ -25,13 +25,22 @@ What the patch does, OpenGL (glow) renderer only:
   rectangles (scissor), the rest of the back buffer is kept, and the whole
   buffer is presented as before (`paint_damaged`). Without a hook nothing
   changes.
-- Linux and the BSDs ask for EGL first and fall back to GLX (upstream:
-  GLX first). With Mesa's software rasteriser under X11 only EGL reports
-  the back buffer's age (`EGL_EXT_buffer_age`); GLX reports 0, which
-  means "unknown", so every frame would be drawn whole. When EGL starts
-  but cannot make the window's surface (egui #2541, the reason upstream
-  prefers GLX), the window is made again with GLX first. Wayland used EGL
-  already; Windows (WGL) and macOS are unchanged.
+- GLX stays first, as upstream. Only when the application asks for it
+  (`glow_damage::set_egl_for_software`) and an X11 system has no DRM
+  render node (`/dev/dri/renderD*`, so Mesa can only draw in software),
+  the window is made through EGL, and through GLX if that fails (egui
+  #2541, the reason upstream prefers GLX). With Mesa's software
+  rasteriser only EGL reports the back buffer's age; GLX reports 0
+  ("unknown") and every frame would be drawn whole. Switching to EGL after
+  GLX had found a software renderer was tried first: EGL then failed to
+  start in the same process. Wayland (EGL), Windows (WGL) and macOS are
+  unchanged.
+- Texture writes in immediate viewports (drawn whole) are counted
+  (`writes_elsewhere`), so the hook can draw other viewports whole after
+  them; textures are shared.
+- `glow_damage::renderer` and `is_software` name the OpenGL renderer and
+  tell a software rasteriser (llvmpipe, softpipe, swrast); Text³ installs
+  its hook only for those.
 - `src/lib.rs`: `pub mod glow_damage`.
 
 Why: without a GPU (virtual machines, remote desktops, computers without

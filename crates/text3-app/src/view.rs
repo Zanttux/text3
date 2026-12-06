@@ -3775,8 +3775,6 @@ mod tests {
         }
     }
 
-    /// The text of every row drawn, top to bottom (line numbers and fold
-    /// markers in the gutter left out).
     /// Every open path drawn (spelling underlines among them), flattened.
     fn drawn_paths(out: &egui::FullOutput) -> Vec<Vec<Pos2>> {
         fn walk(s: &egui::Shape, out: &mut Vec<Vec<Pos2>>) {
@@ -3813,6 +3811,8 @@ mod tests {
         assert_eq!(before, after, "the word did not move on screen");
     }
 
+    /// The text of every row drawn, top to bottom (line numbers and fold
+    /// markers in the gutter left out).
     fn drawn_rows(out: &egui::FullOutput) -> Vec<String> {
         out.shapes
             .iter()

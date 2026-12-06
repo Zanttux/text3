@@ -271,22 +271,16 @@ impl<'app> GlowWinitApp<'app> {
         )
         .with_visible(false); // Start hidden until we render the first frame to fix white flash on startup (https://github.com/emilk/egui/pull/3631)
 
-        // Text³ patch (#742): EGL first on Linux and the BSDs, then GLX
-        // (upstream: GLX first). With Mesa's software rasteriser under X11
-        // only EGL reports the back buffer's age, which damage-limited
-        // frames need (`crate::glow_damage`); Wayland always used EGL. A
-        // display can take EGL and still fail to make the window's surface
-        // (egui #2541): then everything is tried again with GLX first.
-        let preferences: &[glutin_winit::ApiPreference] =
-            if cfg!(all(unix, not(target_vendor = "apple"))) {
-                &[
-                    glutin_winit::ApiPreference::PreferEgl,
-                    glutin_winit::ApiPreference::FallbackEgl,
-                ]
-            } else {
-                &[glutin_winit::ApiPreference::FallbackEgl]
-            };
-        let attempt = |api| -> Result<GlutinWindowContext> {
+        // Text³ patch (#742): GLX first, as upstream. When the application
+        // asked for it (`crate::glow_damage::set_egl_for_software`) and the
+        // X11 system has no DRM render node, so that Mesa can only draw in
+        // software, EGL first: Mesa's software GLX reports no back buffer
+        // age, its EGL does, and damage-limited frames need it. (Making the
+        // window again through EGL after GLX found a software renderer was
+        // tried: EGL then failed to start in the same process and glutin
+        // fell back to GLX.) If EGL fails to make the window (egui #2541),
+        // GLX is tried.
+        let attempt = |api| -> Result<(GlutinWindowContext, egui_glow::Painter)> {
             let mut context = unsafe {
                 GlutinWindowContext::new(
                     egui_ctx,
@@ -298,14 +292,37 @@ impl<'app> GlowWinitApp<'app> {
             };
             // Creates the window - must come before we create our glow context
             context.initialize_window(ViewportId::ROOT, event_loop)?;
-            Ok(context)
+            let gl = unsafe {
+                profiling::scope!("glow::Context::from_loader_function");
+                Arc::new(glow::Context::from_loader_function(|s| {
+                    let s = std::ffi::CString::new(s)
+                        .expect("failed to construct C string from string for gl proc address");
+
+                    context.get_proc_address(&s)
+                }))
+            };
+            let painter = egui_glow::Painter::new(
+                gl,
+                "",
+                native_options.glow_options.shader_version,
+                native_options.dithering,
+            )?;
+            Ok((context, painter))
         };
-        let glutin_window_context = match attempt(preferences[0]) {
-            Err(err) if preferences.len() > 1 => {
-                log::warn!("OpenGL through EGL failed ({err}); trying GLX");
-                attempt(preferences[1])?
+        let egl_first = cfg!(all(feature = "x11", unix, not(target_vendor = "apple")))
+            && crate::glow_damage::egl_for_software()
+            && !is_wayland(event_loop)
+            && !crate::glow_damage::render_node();
+        let (glutin_window_context, painter) = if egl_first {
+            match attempt(glutin_winit::ApiPreference::PreferEgl) {
+                Ok(made) => made,
+                Err(err) => {
+                    log::warn!("software OpenGL through EGL failed ({err}); trying GLX");
+                    attempt(glutin_winit::ApiPreference::FallbackEgl)?
+                }
             }
-            result => result?,
+        } else {
+            attempt(glutin_winit::ApiPreference::FallbackEgl)?
         };
 
         {
@@ -313,23 +330,6 @@ impl<'app> GlowWinitApp<'app> {
             let window = viewport.window.as_ref().unwrap(); // Can't fail - we just called `initialize_all_viewports`
             epi_integration::apply_window_settings(window, window_settings);
         }
-
-        let gl = unsafe {
-            profiling::scope!("glow::Context::from_loader_function");
-            Arc::new(glow::Context::from_loader_function(|s| {
-                let s = std::ffi::CString::new(s)
-                    .expect("failed to construct C string from string for gl proc address");
-
-                glutin_window_context.get_proc_address(&s)
-            }))
-        };
-
-        let painter = egui_glow::Painter::new(
-            gl,
-            "",
-            native_options.glow_options.shader_version,
-            native_options.dithering,
-        )?;
 
         Ok((glutin_window_context, painter))
     }
@@ -922,6 +922,7 @@ impl GlowWinitRunning<'_> {
                     clear_color,
                     primitives: &clipped_primitives,
                     texture_updates: &texture_updates,
+                    writes_elsewhere: crate::glow_damage::writes_elsewhere(),
                     buffer_age: gl_surface.buffer_age(),
                 })
             } else {
@@ -1905,6 +1906,11 @@ fn render_immediate_viewport(
         [0.0, 0.0, 0.0, 0.0],
     );
 
+    // Text³ patch (#742): textures written here are shared with the
+    // viewports drawn through `crate::glow_damage`; they draw whole next.
+    if !viewport.pending_delta.set.is_empty() {
+        crate::glow_damage::note_writes_elsewhere();
+    }
     painter.borrow_mut().paint_and_update_textures(
         screen_size_in_pixels,
         pixels_per_point,
@@ -2136,4 +2142,12 @@ fn paint_damaged(
     for id in textures_delta.free.drain() {
         painter.free_texture(id);
     }
+}
+
+/// Text³ patch (#742): whether the event loop runs on Wayland.
+fn is_wayland(event_loop: &ActiveEventLoop) -> bool {
+    use raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
+    event_loop
+        .display_handle()
+        .is_ok_and(|handle| matches!(handle.as_raw(), RawDisplayHandle::Wayland(_)))
 }

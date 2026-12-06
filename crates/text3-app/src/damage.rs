@@ -56,6 +56,9 @@ pub struct Frame<'a> {
     pub primitives: &'a [ClippedPrimitive],
     /// Textures written before this frame.
     pub texture_updates: &'a [TextureWrite],
+    /// Counts texture writes made outside these frames (immediate
+    /// viewports); a change since the back buffer's frame draws all.
+    pub writes_elsewhere: u64,
     /// Frames since the back buffer was drawn; 0: unknown.
     pub buffer_age: u32,
 }
@@ -66,18 +69,23 @@ pub struct Damage {
     views: HashMap<ViewportId, View>,
     /// Each texture's size, from its last whole upload.
     sizes: HashMap<TextureId, [usize; 2]>,
+    /// Frames (of any viewport) that wrote textures so far. Textures are
+    /// shared: a write in one viewport's frame changes what another
+    /// viewport's older back buffer shows.
+    writes: u64,
 }
+
+/// What a frame was drawn after: [`Damage::writes`] and the writes made
+/// elsewhere, both counted after its own texture writes.
+type Writes = (u64, u64);
 
 #[derive(Debug, Default)]
 struct View {
     /// Size, scale and clear color the history was drawn with.
     key: Option<([u32; 2], u32, [u32; 4])>,
-    /// Tile hashes, newest first.
-    history: VecDeque<Vec<u64>>,
-    /// Frames drawn.
-    frames: u64,
-    /// The last frame that wrote into a texture.
-    written: Option<u64>,
+    /// Tile hashes and the texture writes they were drawn after, newest
+    /// first.
+    history: VecDeque<(Vec<u64>, Writes)>,
 }
 
 /// Texels written this frame: texture, x0, y0, x1, y1 (normalized).
@@ -112,17 +120,13 @@ impl Damage {
                 _ => whole = true,
             }
         }
-        let view = self.views.entry(f.viewport).or_default();
-        view.frames += 1;
-        let now = view.frames;
-        // Written after the back buffer's frame and before this one:
-        // triangles drawn the same may now look different.
-        let stale = view
-            .written
-            .is_some_and(|w| w + u64::from(f.buffer_age) > now && w < now);
+        // Writes before this frame's own (those mark what samples them).
+        let before = (self.writes, f.writes_elsewhere);
         if whole || !written.is_empty() {
-            view.written = Some(now);
+            self.writes += 1;
         }
+        let drawn_after = (self.writes, f.writes_elsewhere);
+        let view = self.views.entry(f.viewport).or_default();
         let key = (
             f.size_px,
             f.pixels_per_point.to_bits(),
@@ -139,7 +143,10 @@ impl Damage {
         }
         let tiles = tiles(f.primitives, f.pixels_per_point, f.size_px, &written);
         let out = match (tiles.as_ref(), view.history.get(f.buffer_age as usize - 1)) {
-            (Some((now, marked)), Some(then)) if !whole && !stale => {
+            // A texture written after the back buffer's frame and before
+            // this one (here or in another viewport): triangles drawn the
+            // same may now look different.
+            (Some((now, marked)), Some((then, writes))) if !whole && *writes == before => {
                 rects(now, then, marked, f.size_px)
                     .filter(|r| area(r) < share(f.size_px, FULL_SHARE))
             }
@@ -147,7 +154,7 @@ impl Damage {
         };
         match tiles {
             Some((t, _)) => {
-                view.history.push_front(t);
+                view.history.push_front((t, drawn_after));
                 view.history.truncate(KEEP);
             }
             None => view.history.clear(),
@@ -355,6 +362,7 @@ mod tests {
             clear_color: [0.0; 4],
             primitives: prims,
             texture_updates: &[],
+            writes_elsewhere: 0,
             buffer_age: age,
         }
     }
@@ -462,6 +470,42 @@ mod tests {
         assert_eq!(f(&[], 2), None);
         // A texture whose size is not known (never uploaded whole here).
         assert_eq!(f(&[(TextureId::Managed(7), Some([0, 0]), [4, 4])], 1), None);
+    }
+
+    /// Textures are shared between viewports: a write in one viewport's
+    /// frame, or in an immediate viewport drawn outside these frames,
+    /// draws the next frame of another viewport whole.
+    #[test]
+    fn texture_writes_elsewhere_draw_the_other_viewports_whole() {
+        let atlas = TextureId::Managed(0);
+        let a = window(Color32::BLACK);
+        let other = ViewportId::from_hash_of("other");
+        let at = |viewport, u, elsewhere| Frame {
+            viewport,
+            texture_updates: u,
+            writes_elsewhere: elsewhere,
+            ..frame(&a, 1)
+        };
+        let created = [(atlas, None, [64, 64])];
+        let glyph = [(atlas, Some([32, 32]), [8, 8])];
+        let mut d = Damage::default();
+        d.frame(&at(ViewportId::ROOT, &created, 0));
+        d.frame(&at(other, &[], 0));
+        assert_eq!(d.frame(&at(ViewportId::ROOT, &[], 0)), Some(vec![]));
+        assert_eq!(d.frame(&at(other, &[], 0)), Some(vec![]));
+        assert_eq!(d.frame(&at(ViewportId::ROOT, &glyph, 0)), Some(vec![]));
+        assert_eq!(
+            d.frame(&at(other, &[], 0)),
+            None,
+            "written in the root's frame"
+        );
+        assert_eq!(d.frame(&at(other, &[], 0)), Some(vec![]));
+        assert_eq!(
+            d.frame(&at(ViewportId::ROOT, &[], 1)),
+            None,
+            "written elsewhere"
+        );
+        assert_eq!(d.frame(&at(ViewportId::ROOT, &[], 1)), Some(vec![]));
     }
 
     #[test]
