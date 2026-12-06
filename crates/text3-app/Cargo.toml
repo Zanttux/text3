@@ -56,8 +56,8 @@ spellbook = "0.4"
 # wgpu runs only when OpenGL (glow) failed (D36), then with Vulkan; see
 # the macOS section for why the backends are listed (#310).
 wgpu = { version = "30", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan"] }
-# The window's X11 id, for the print dialogs' parent (#538), and whether
-# it is on Wayland, which cannot hide it (#616); already in the tree
+# The window's X11 id, for the print dialogs' parent (#538), and the X11
+# or Wayland window, to hide it in on_exit (#616); already in the tree
 # through eframe and winit, as on Windows and macOS.
 raw-window-handle = "0.6"
 

@@ -728,11 +728,13 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 
 /// Replace the file `target` ends in (through symlinks, which stay) with
 /// the finished file `temp`, written beside it by another writer (Export
-/// as PDF, #537): `temp` gets the target's permissions, is synced and is
-/// renamed over the target atomically, so the target is either its old
-/// contents or the whole new file. A read-only target is refused, as
-/// [`save`] refuses it. On failure `temp` stays for the caller to remove
-/// and the target is unchanged.
+/// as PDF, #537): `temp` gets the target's permissions and is renamed
+/// over the target atomically, so the target is either its old contents
+/// or the whole new file; the folder is synced after. The caller has
+/// flushed `temp` to the disk first (Export as PDF does it off the UI
+/// thread, #660), so that the rename never lands before its data. A
+/// read-only target is refused, as [`save`] refuses it. On failure `temp`
+/// stays for the caller to remove and the target is unchanged.
 pub fn replace_with(temp: &Path, target: &Path) -> io::Result<()> {
     let target = resolve_symlink(target)?;
     if let Ok(meta) = fs::metadata(&target) {
@@ -744,7 +746,6 @@ pub fn replace_with(temp: &Path, target: &Path) -> io::Result<()> {
         }
         fs::set_permissions(temp, meta.permissions())?;
     }
-    fs::OpenOptions::new().write(true).open(temp)?.sync_all()?;
     fs::rename(temp, &target)?;
     if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
         sync_dir(dir);
