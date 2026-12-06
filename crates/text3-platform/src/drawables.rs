@@ -75,11 +75,6 @@ pub(crate) const FOREGROUND_IDLE: Duration = Duration::from_secs(30);
 /// does not land on the trim.
 pub(crate) const START_IDLE: Duration = Duration::from_secs(4);
 
-/// Whether a trim in front is followed by one more frame at the next
-/// check, as after a return (see the module notes). Measured without it:
-/// see D48.
-pub(crate) const FOLLOW_UP_IN_FRONT: bool = false;
-
 /// How early the timer may fire, and how far a frame must move it before
 /// it is set again: frames move it at most every 50 ms, and a check up to
 /// 50 ms early counts as on time.
@@ -289,14 +284,11 @@ pub(crate) fn unused(app_active: bool, occlusion: usize) -> bool {
 /// window in use were left as they were.
 fn look_after_windows(in_front: bool) -> usize {
     let (unused, front, in_use) = trim_windows(in_front);
-    // A trim in front is followed by the next key's frames, not by a frame
-    // of its own (D48).
-    let trimmed = if FOLLOW_UP_IN_FRONT {
-        unused + front
-    } else {
-        unused
-    };
-    let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
+    // Only a trim nobody saw is followed up on return. A trim in front is
+    // followed by the next key's frames, not by a frame of its own: in 60
+    // cycles of key and trim the window never kept a third drawable
+    // without one either (D48).
+    let (pending, redraw) = follow_up(unused, in_use, TRIMMED.get());
     TRIMMED.set(pending);
     let (front_pending, redraw_away) = away_after_front(front, unused, FRONT_TRIMMED.get());
     FRONT_TRIMMED.set(front_pending);
