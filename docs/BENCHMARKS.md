@@ -1478,6 +1478,75 @@ unchanged within the noise.
 Files whose lines mostly wrap (long paragraphs at a narrow width) are
 not faster: their time is `wrap_line` itself.
 
+## Settling only what can differ, later in large files (2026-12-05, #577)
+The syntax worker analysed every incremental result again from scratch
+300 ms after the last edit, to replace results that Tree-sitter's
+incremental parse got differently. Now a result counts as settled unless
+a layer has a syntax error, an untrusted grammar, or is a Markdown inline
+layer updated from an older tree since its last fresh parse (#594's
+emphasis quirk; small inline layers are parsed from scratch, #576). The
+check walks every layer: 0.12 ms at 2 MiB of Markdown
+(`bench_may_differ`).
+
+Which grammars are trusted comes from the release stress test, which now
+covers all 29 Tree-sitter grammars and asserts that every result counted
+as settled has the colours and folds of a fresh analysis (20 seeds × 300
+random edits each). Results with other colours or folds:
+
+| Grammar | Checked | Other colours or folds |
+|---|---|---|
+| PowerShell | 2780 | 24 (same trees) |
+| R | 2262 | 4 (same trees, or the highlight region unlike a full one) |
+| Diff | 4441 | 6 |
+| Tsx | 1307 | 2 (and 2 trees unlike a fresh parse, cause not yet known) |
+| JavaScript | 1696 | 38, all from known Tree-sitter quirks: its comment quirk can move the end of a fold, and a new one (a `<!--` line kept as a comment where a fresh parse finds an error, after a chain of edits; reproduced with Tree-sitter alone) |
+| Markdown | 4154 | 0 (6 emphasis quirks, all flagged) |
+| the other 23 | 900–4290 each | 0 |
+
+Those five grammars are untrusted: their results are always settled, as
+before. PowerShell, R, Diff and Tsx are tracked in #626, and the stress
+test tolerates their differences. JavaScript is not tolerated: the test
+still fails on any JavaScript difference that is not one of its known
+quirks. Results that still need settling wait 2 s a MiB (300 ms to 10 s).
+After real frees of 1 MiB or more of text's analyses (a tab closed, an
+analysis evicted, trees dropped for settling, a failed analysis; not an
+incremental replacement, which shares most trees) the worker gives
+memory back when idle, at most once per 30 s: `malloc_trim` on Linux
+(glibc); macOS's footprint already drops on free.
+
+Headless, release, base = #586 (bd15b0c), runs alternating. CPU used
+during a typing pause after five keystrokes (`bench_settle_cpu`, Apple
+M5, two runs each):
+
+| Document | 1 s pause | 3 s pause | 6 s pause |
+|---|---|---|---|
+| Markdown 2 MiB | 790–800 → 0–10 ms | 1010–1100 → 0 ms | 1010–1050 → 0 ms |
+| Markdown 256 KiB | 170 → 0 ms | 150–170 → 0 ms | 140–170 → 0 ms |
+| Rust 1 MiB | 130–170 → 0 ms | 120 → 0 ms | 120–150 → 0 ms |
+
+Typing (`bench_one_char_edit`, 8 alternating runs, load 6–14): within
+the noise of the machine; the two quietest rounds, base → branch:
+Markdown 2 MiB 72.2 / 73.2 → 73.6 / 71.2 ms, 512 KiB 15.2 / 16.1 → 16.1 /
+16.7 ms, Rust 1 MiB 12.5 / 13.4 → 13.1 / 12.5 ms, JSON 3.05 → 3.05 ms.
+The keystroke after a 1.2 s pause in 2 MiB of Markdown: 332–2496 →
+62–138 ms (6 runs), no settle in its way.
+
+Ubuntu 24.04 VM (aarch64, UTM), RSS, two runs each (identical):
+
+| Case | Base | Branch |
+|---|---|---|
+| One 2 MiB Markdown tab | 381.4 MiB | 381.4 MiB |
+| Three 2 MiB Markdown tabs (two evicted), at once | 621.7 MiB | 619.5 MiB |
+| The same, 35 s later | 621 MiB | 453 MiB |
+| After typing 20 characters into 2 MiB of Markdown | 507.4 MiB | 494.3 MiB |
+| The same, 12 s later | 507.4 MiB | 494.3 MiB |
+
+The three-tab case gives memory back once the second eviction's trim is
+due (30 s after the first); typing frees no whole analyses, so nothing is
+trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
+unchanged by design (freed pages stay in RSS there, not in the
+footprint).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

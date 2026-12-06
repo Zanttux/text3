@@ -599,13 +599,21 @@ fn outline_memory() {
     idle(&mut h);
     let typed = rss_kib();
     let typed_heap = heap_kib().unwrap_or_default();
+    // Once the worker has settled the last edit too (up to 10 s after it
+    // for large files, #577).
+    for _ in 0..24 {
+        h.settle();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let settled = rss_kib();
     println!(
-        "outline {}: RSS after opening {:.1} MiB, after typing 20 characters {:.1} MiB (heap {:.1} → {:.1} MiB)",
+        "outline {}: RSS after opening {:.1} MiB, after typing 20 characters {:.1} MiB (heap {:.1} → {:.1} MiB), 12 s later {:.1} MiB",
         if outline { "open" } else { "closed" },
         opened as f64 / 1024.0,
         typed as f64 / 1024.0,
         opened_heap as f64 / 1024.0,
-        typed_heap as f64 / 1024.0
+        typed_heap as f64 / 1024.0,
+        settled as f64 / 1024.0
     );
 }
 
