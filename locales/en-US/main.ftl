@@ -893,6 +893,8 @@ pdf-reason-other = the system could not write the PDF
 pdf-reason-open = that file is open in Text³
 # Status bar error on Windows: another program holds the PDF, so the new one was saved beside it. $pdf and $kept are file names.
 pdf-export-in-use = { $pdf } is in use by another app, so it was not replaced. The new PDF is { $kept }.
+# Status bar error: a file with the chosen PDF name appeared while the PDF was being written, so the new one was saved beside it. $pdf and $kept are file names.
+pdf-export-appeared = A file named { $pdf } appeared during the export, so it was not replaced. The new PDF is { $kept }.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.
