@@ -34,7 +34,7 @@ What you do:
 Rules:
 - Follow BRAND.md. Write the name as Text³, or `text3` in URLs and
   commands. No slogans, no generic AI marketing language, no superlatives
-  without a measurement, no national symbols, no mascot recolouring.
+  without a measurement, no national symbols, no recolouring of the T³ mark.
 - The previous product name never appears (D32).
 - Write in plain, calm, factual English. Name the competitors fairly, and
   say where they win.

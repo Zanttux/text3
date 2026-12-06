@@ -1093,6 +1093,9 @@ pub struct Highlighter {
     /// most the second each way of the edit (`incremental::CAP_FROM`,
     /// `incremental::AROUND`, #693).
     cap: (usize, usize),
+    /// Trees nested deeper than this are compared after an edit without
+    /// Tree-sitter's changed ranges (`layers::DEEP`, #692).
+    deep: usize,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -1116,6 +1119,7 @@ impl Highlighter {
             missing: None,
             md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
             cap: (incremental::CAP_FROM, incremental::AROUND),
+            deep: layers::DEEP,
         }
     }
 
@@ -1132,6 +1136,13 @@ impl Highlighter {
     #[cfg(test)]
     pub(crate) fn set_cap(&mut self, from: usize, around: usize) {
         self.cap = (from, around);
+    }
+
+    /// Compare trees nested deeper than `deep` without Tree-sitter's
+    /// changed ranges (tests: 0, to exercise that).
+    #[cfg(test)]
+    pub(crate) fn set_deep(&mut self, deep: usize) {
+        self.deep = deep;
     }
 
     fn config(&mut self, grammar: Grammar) -> Option<Arc<LangConfig>> {

@@ -1887,6 +1887,48 @@ only at its next analysis from scratch; long lists and tables are not
 cut (a list's fold reaches over its items); front matter left open keeps
 the whole document one chunk.
 
+## Typing after an open `(` in 1 MiB of code (2026-12-06, #692)
+
+Typing `(` and 20 more characters right before a function in the middle
+of 1 MiB of code leaves the `(` open. In JavaScript inside one function
+(`(function () { … })();`) Tree-sitter's error recovery then nests the
+rest of the file in one chain about 14 000 levels deep (Rust: 7800).
+Tree-sitter's own parse stays at 0.1–0.25 s a key (Rust 0.4–0.5 s);
+what took seconds were two walks whose every step costs time with the
+depth: `Tree::changed_ranges` between the old and the new tree (10–43 s
+a key, measured with Tree-sitter alone) and `TreeCursor::depth`, called
+for every node in the fold walk (3.8 s). The folds now keep their
+ancestors' rows themselves, and a tree nested deeper than 1000 levels
+along the path through the middle of each node (2 µs to find out in 1
+MiB of ordinary code) is compared with the old one by `cover_changes`
+instead of Tree-sitter (see `layers.rs`).
+
+`text3-language` `bench_typing_after_open_paren` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main 84d732dc against the branch, one run each;
+21 keys, median / slowest / total):
+
+| Case | main | branch |
+|---|---|---|
+| JavaScript inside one function | 264 ms / 30.0 s / 142.9 s | 169 ms / 238 ms / 3.3 s |
+| JavaScript | 120 / 223 ms / 2.4 s | 96 / 144 ms / 1.7 s |
+| TypeScript (inside one function) | 82 / 150 ms / 2.0 s | 47 / 110 ms / 1.4 s |
+| C | 10 / 273 ms / 1.7 s | 7 / 202 ms / 1.4 s |
+| Rust | 1870 / 2242 ms / 39.7 s | 423 / 468 ms / 8.9 s |
+| Python | 307 / 356 ms / 5.4 s | 270 / 309 ms / 4.7 s |
+
+What is left in JavaScript, Rust and Python is Tree-sitter's parse in the
+error state, on the syntax worker; a newer key interrupts it, and the
+`(` closed or a pause brings the colours back. A time limit for the
+parse was not added: it would leave the colours as they were until the
+pause anyway, and the tree could not be updated from a parse given up.
+
+Not changed: the release stress test gives the same counts for every
+grammar as main; the same random edits with every tree compared by
+`cover_changes` (`stress_own_change_cover_equals_fresh`, 20 seeds of 300
+edits in 29 grammars) give a full highlight's and, where the trees
+equal, a fresh analysis's colours and folds; `long_edit_fuzz` (with #682
+merged in locally) seeds 1–3 at 1000 rounds pass.
+
 ## Syntax errors in large Markdown (2026-12-06, part of #647)
 Until now one syntax error in any chunk sent a whole large Markdown file
 back to full syntax trees until its next analysis from scratch. Typing
@@ -1992,6 +2034,49 @@ one 1 MiB JavaScript function highlights all of it again after edits that
 change the structure (the parent of the changed node is the function
 body), and while a `(` is open Tree-sitter's own reparse takes 5–24 s a
 key (the same on main).
+
+## Windows CI: the one-paint tail of ui time (2026-12-06, #343)
+On windows-latest runners with the faster WARP (Direct3D's software
+adapter at 11-17 ms per frame; about 20 % of jobs) `ui_ms_p95` of the
+scroll, Page Down and word-typing workloads is about one paint above its
+p50; on the slower WARP runners (150-220 ms per frame) and on
+windows-11-arm it is not. Data: the `workloads-windows-*` artifacts of
+the 72 `ci.yml` pushes on main from 2026-12-04 08:00 to 2026-12-06 UTC
+(143 jobs, 3 runs each, 100 stepped frames per run), with the UI
+thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
+
+| Workload | Runner | ui_ms_p95 | ui_cpu_ms_p95 |
+|---|---|---|---|
+| scroll-50mb | faster WARP (13 jobs) | 10.5 | 2.4 |
+| | slower WARP (58) | 2.2 | 2.1 |
+| | windows-11-arm (72) | 1.9 | 1.9 |
+| pagedown-10mb | faster WARP | 11.1 | 2.5 |
+| | slower WARP | 2.3 | 2.2 |
+| type-4mb-rs | faster WARP | 12.8 | 3.4 |
+| | slower WARP | 3.1 | 2.9 |
+| type-50mb | faster WARP | 27.9 | 21.0 |
+| | slower WARP | 20.6 | 20.4 |
+
+- **Not extra work.** The UI thread's CPU time in the same span is
+  the same on both kinds of runner (2.4 against 2.1 ms); in a tail run
+  `ui_ms_p95 − ui_cpu_ms_p95` is 8-9 ms, about one paint.
+- **Not later frames.** In the tail runs `frame_ms_p95` is 0.9-3.5 ms
+  above `frame_ms_p50` (medians), not 8-10 ms: the time moves from
+  painting into `ui`, the frame does not reach the screen later.
+- **Not the timer.** The extra time follows the job's paint time
+  (8-21 ms), not the 15.6 ms timer tick (QA pass of 2026-12-04 in #343).
+- **Cause:** WARP draws the previous frame on worker threads after
+  `Present` returns; on these 4-vCPU runners it is fast enough to still
+  be drawing while the next frame's `ui` runs, and the UI thread waits
+  for a CPU (or for the renderer) meanwhile. A PC with a GPU does not
+  draw on the CPU; a PC without one sees the same frame rate either way.
+  Neither a product change nor a looser limit is called for.
+- **Measurement fix:** the Windows budgets add `ui_cpu_ms_p95` limits,
+  about 1.5x the highest job median on any Windows runner (type-50mb 37,
+  type-4mb-rs 6, scroll-50mb 5, pagedown-10mb 5 ms), which catch more
+  app work that the one-paint `ui_ms_p95` limits (70, 30, 30, 24, from
+  #338, unchanged) would hide. All 143 jobs pass them, the highest at
+  66 % of its limit.
 
 ## Earlier informal observations
 Single runs, not baselines:

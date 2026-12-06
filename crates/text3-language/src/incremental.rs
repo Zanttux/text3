@@ -1238,8 +1238,9 @@ mod tests {
     /// (more typing) and sometimes from a fresh analysis (the worker
     /// settling it). Every few steps the text goes back to its last
     /// version without syntax errors, as when a typo is fixed.
-    fn check_random_edits(seeds: u64, steps: usize) -> Vec<(Lang, Counts)> {
+    fn check_random_edits(seeds: u64, steps: usize, deep: usize) -> Vec<(Lang, Counts)> {
         let mut h = Highlighter::new();
+        h.set_deep(deep);
         let mut fresh = Highlighter::new();
         let mut out = Vec::new();
         for (n, lang) in LANGS.into_iter().enumerate() {
@@ -2142,9 +2143,193 @@ mod tests {
 
     #[test]
     fn incremental_equals_fresh_after_random_edits() {
-        for (lang, c) in check_random_edits(2, 60) {
+        for (lang, c) in check_random_edits(2, 60, layers::DEEP) {
             // Not vacuous: many updates were checked and partial.
             assert!(c.partial >= 5, "{lang:?}: {c:?}");
+        }
+    }
+
+    /// The same with every tree compared by `layers::cover_changes`, as
+    /// trees nested deeper than `layers::DEEP` are (#692).
+    #[test]
+    fn incremental_equals_fresh_with_own_change_cover() {
+        for (lang, c) in check_random_edits(2, 60, 0) {
+            assert!(c.partial >= 5, "{lang:?}: {c:?}");
+        }
+    }
+
+    /// With every tree compared by `layers::cover_changes`, results with
+    /// syntax errors too have the colours of a full highlight of their
+    /// layers: the cover holds every structural change, where Tree-sitter's
+    /// changed ranges can miss some inside error nodes (#692).
+    #[test]
+    fn own_change_cover_is_exact_with_syntax_errors() {
+        let mut h = Highlighter::new();
+        h.set_deep(0);
+        for (n, lang) in LANGS.into_iter().enumerate() {
+            let mut errors = 0;
+            for seed in 0..2u64 {
+                let mut rng = Rng(0x5851_f42d_4c95_7f2d ^ ((n as u64 + 1) * 0x1000_0001 + seed));
+                let mut text = sample(lang);
+                let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+                for step in 0..40 {
+                    mutate(&mut rng, lang, &mut text);
+                    syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                    if syn.is_chunked() || !syn.top.as_ref().unwrap().has_error(text.as_bytes()) {
+                        continue;
+                    }
+                    errors += 1;
+                    let full = full_highlight(&syn);
+                    assert!(
+                        syn.spans() == full.as_slice(),
+                        "{lang:?} seed {seed} step {step}: spans differ from a full highlight\n{}",
+                        first_difference(syn.spans(), &full, &text)
+                    );
+                }
+            }
+            // Not vacuous: random edits break the code often.
+            assert!(errors >= 5, "{lang:?}: {errors} results with errors");
+        }
+    }
+
+    /// A syntax error that nests a file 4 000 levels deep (an open `(`
+    /// right before a function): the changes are found without
+    /// Tree-sitter's changed ranges, only around the edit, with the colours
+    /// of a full highlight (#692).
+    #[test]
+    fn a_deep_tree_is_compared_without_tree_sitter() {
+        let body: String = (0..1500)
+            .map(|i| {
+                format!("function f{i}(x) {{ const s = `v${{x}}`; return s + {i}; }} // note {i}\n")
+            })
+            .collect();
+        let mut text = format!("(function () {{\n{body}}})();\n");
+        let at = text.find("function f500").unwrap();
+        let mut h = Highlighter::new();
+        let mut syn = h
+            .analyze(Lang::JavaScript, text.clone(), None, None)
+            .unwrap();
+        let (mut was_deep, mut checked) = (false, 0);
+        for (k, c) in "let typed = compute(alpha, beta".chars().enumerate() {
+            text.insert(at + k, c);
+            syn = h
+                .analyze(Lang::JavaScript, text.clone(), Some(&syn), None)
+                .unwrap();
+            let tree = syn.top.as_ref().unwrap().tree.as_ref().unwrap();
+            let now_deep = layers::deeper_than(tree, layers::DEEP);
+            assert!(syn.may_differ_from_fresh(), "{c:?}: settled later");
+            assert!(syn.spans() == full_highlight(&syn), "{c:?}: spans");
+            // In a deep tree, typing a name changes it only there.
+            if was_deep && now_deep && c.is_alphanumeric() {
+                let again = syn.rehighlighted().len();
+                assert!(again < 1000, "{c:?}: {again} bytes highlighted again");
+                checked += 1;
+            }
+            was_deep = now_deep;
+        }
+        assert!(checked >= 4, "the error nests the file deeper than DEEP");
+    }
+
+    /// Typing `(` and 20 more characters before a function in 1 MiB of
+    /// code (#692): the `(` stays open, and in JavaScript inside one
+    /// function the error nests the rest of the file 14 000 levels deep.
+    /// Prints the median, slowest and total time of the 21 keys:
+    /// `cargo test --release -p text3-language bench_typing_after_open_paren
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_typing_after_open_paren() {
+        type Unit = fn(usize) -> String;
+        let cases: [(&str, Lang, Unit, &str, &str); 6] = [
+            (
+                "javascript, in one function",
+                Lang::JavaScript,
+                |i| {
+                    format!(
+                        "function f{i}(x) {{ const s = `v${{x}}`; return s + {i}; }} // note {i}\n"
+                    )
+                },
+                "(function () {\n",
+                "})();\n",
+            ),
+            (
+                "javascript",
+                Lang::JavaScript,
+                |i| {
+                    format!(
+                        "function f{i}(x) {{ const s = `v${{x}}`; return s + {i}; }} // note {i}\n"
+                    )
+                },
+                "",
+                "",
+            ),
+            (
+                "typescript",
+                Lang::TypeScript,
+                |i| {
+                    format!(
+                        "function f{i}(x: number): string {{ const s = `v${{x}}`; return s + {i}; }} // note {i}\n"
+                    )
+                },
+                "(function () {\n",
+                "})();\n",
+            ),
+            (
+                "c",
+                Lang::C,
+                |i| {
+                    format!(
+                        "static int f{i}(int x) {{ int s = x * 2; return s + {i}; }} // note {i}\n"
+                    )
+                },
+                "",
+                "",
+            ),
+            (
+                "rust",
+                Lang::Rust,
+                |i| format!("fn f{i}(x: u32) -> u32 {{ let s = x * 2; s + {i} }} // note {i}\n"),
+                "",
+                "",
+            ),
+            (
+                "python",
+                Lang::Python,
+                |i| format!("def f{i}(x):\n    s = x * 2\n    return s + {i}  # note {i}\n"),
+                "",
+                "",
+            ),
+        ];
+        for (name, lang, unit, head, tail) in cases {
+            let mut body = String::new();
+            let mut i = 0;
+            while body.len() < 1 << 20 {
+                body.push_str(&unit(i));
+                i += 1;
+            }
+            let mut text = format!("{head}{body}{tail}");
+            let mid = text.len() / 2;
+            let at = mid + text[mid..].find('\n').unwrap() + 1;
+            text.insert_str(at, "let typed = compute");
+            let at = at + "let typed = compute".len();
+            let mut h = Highlighter::new();
+            let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+            let mut times = Vec::new();
+            for (k, c) in "(alpha, beta, gamma, ".chars().enumerate() {
+                text.insert(at + k, c);
+                let t = std::time::Instant::now();
+                syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            let total: f64 = times.iter().sum();
+            times.sort_by(f64::total_cmp);
+            println!(
+                "{name}: {} keys, median {:.0} ms, slowest {:.0} ms, total {:.0} ms",
+                times.len(),
+                times[times.len() / 2],
+                times[times.len() - 1],
+                total
+            );
         }
     }
 
@@ -2156,10 +2341,23 @@ mod tests {
     #[test]
     #[ignore = "slow; run in release"]
     fn stress_incremental_equals_fresh() {
-        for (lang, c) in check_random_edits(20, 300) {
+        for (lang, c) in check_random_edits(20, 300, layers::DEEP) {
             eprintln!(
                 "{lang:?}: {} checked ({} in chunks), {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
                 c.checked, c.chunked, c.partial, c.diverged, c.quirk_colours
+            );
+        }
+    }
+
+    /// [`stress_incremental_equals_fresh`] with every tree compared by
+    /// `layers::cover_changes` (#692); runs with it.
+    #[test]
+    #[ignore = "slow; run in release"]
+    fn stress_own_change_cover_equals_fresh() {
+        for (lang, c) in check_random_edits(20, 300, 0) {
+            eprintln!(
+                "{lang:?} (own cover): {} checked, {} partial, {} trees unlike a fresh parse ({} with other colours or folds)",
+                c.checked, c.partial, c.diverged, c.quirk_colours
             );
         }
     }
