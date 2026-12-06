@@ -785,6 +785,170 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     out.start.min(node.start_byte())..out.end.max(node.end_byte().min(len))
 }
 
+/// A tree nested deeper than this is compared with the one before an
+/// edit by [`cover_changes`], not by Tree-sitter: its changed ranges take
+/// time with the depth of both trees. A syntax error can nest the rest of
+/// a file in one chain (an open `(` before 1 MiB of JavaScript functions
+/// in one function: 14 000 levels, 10–43 s a key, #692); real code is
+/// rarely 100 deep.
+pub(crate) const DEEP: usize = 1000;
+
+/// The byte ranges (of the new text) where `old`, edited to match it, and
+/// `new` differ in structure: Tree-sitter's changed ranges, or for a tree
+/// deeper than `deep` ([`DEEP`]) one range from [`cover_changes`]. That
+/// one is not exact but a superset, coarser than Tree-sitter's: it holds
+/// every place whose ancestors differ, and may hold more (all the
+/// differing children of one node, nodes the parser made again that are
+/// larger than [`SMALL`]). Highlighting more than changed is only slower.
+fn changed_ranges(old: &Tree, new: &Tree, edit: &Range<usize>, deep: usize) -> Vec<Range<usize>> {
+    if deeper_than(old, deep) || deeper_than(new, deep) {
+        return cover_changes(old, new, edit).into_iter().collect();
+    }
+    old.changed_ranges(new)
+        .map(|r| r.start_byte..r.end_byte)
+        .collect()
+}
+
+/// Whether `tree` is nested deeper than `depth` along the path through
+/// the middle of each node, where a chain of nested nodes that holds most
+/// of a file lies. Stops at `depth`; a few dozen steps in ordinary code.
+pub(crate) fn deeper_than(tree: &Tree, depth: usize) -> bool {
+    let mut cursor = tree.walk();
+    for _ in 0..=depth {
+        let n = cursor.node();
+        let middle = n.start_byte() + n.byte_range().len() / 2;
+        if cursor.goto_first_child_for_byte(middle).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
+/// Subtrees up to this many bytes that the parser made again are
+/// compared node by node in [`cover_changes`].
+const SMALL: usize = 256;
+
+/// Whether two subtrees have the same nodes: kinds, fields and places.
+fn same_nodes(a: Node<'_>, b: Node<'_>) -> bool {
+    let (mut x, mut y) = (a.walk(), b.walk());
+    loop {
+        let (m, n) = (x.node(), y.node());
+        if m.kind_id() != n.kind_id()
+            || m.byte_range() != n.byte_range()
+            || x.field_id() != y.field_id()
+            || m.child_count() != n.child_count()
+        {
+            return false;
+        }
+        if x.goto_first_child() {
+            y.goto_first_child();
+            continue;
+        }
+        loop {
+            if x.goto_next_sibling() {
+                y.goto_next_sibling();
+                break;
+            }
+            if !x.goto_parent() {
+                return true;
+            }
+            y.goto_parent();
+        }
+    }
+}
+
+/// A byte range covering everywhere `old` (edited) and `new` differ in
+/// structure, or `None` where they do not, found by comparing nodes from
+/// the roots down: subtrees Tree-sitter reused are the same node (same
+/// id) in both trees. Below a node of the same kind whose children differ
+/// only in one child, at the same place and with the same field, the
+/// difference is looked for in that child; otherwise the differing
+/// children are the range. Time in proportion to the depth and the
+/// children on the way, unlike Tree-sitter's changed ranges (#692).
+pub(crate) fn cover_changes(old: &Tree, new: &Tree, edit: &Range<usize>) -> Option<Range<usize>> {
+    /// A node's children with their fields.
+    fn children<'t>(n: Node<'t>) -> Vec<(Node<'t>, Option<&'t str>)> {
+        let mut c = n.walk();
+        let mut out = Vec::new();
+        if c.goto_first_child() {
+            loop {
+                out.push((c.node(), c.field_name()));
+                if !c.goto_next_sibling() {
+                    break;
+                }
+            }
+        }
+        out
+    }
+    // Where the nodes on the way down begin or end elsewhere.
+    let mut moved: Option<Range<usize>> = None;
+    let join = |acc: Option<Range<usize>>, r: Range<usize>| {
+        Some(acc.map_or(r.clone(), |a| a.start.min(r.start)..a.end.max(r.end)))
+    };
+    let (mut a, mut b) = (old.root_node(), new.root_node());
+    loop {
+        if a.id() == b.id() && a.byte_range() == b.byte_range() {
+            return moved;
+        }
+        let whole = a.start_byte().min(b.start_byte())..a.end_byte().max(b.end_byte());
+        if a.kind_id() != b.kind_id() {
+            return join(moved, whole);
+        }
+        // Inside the edit, every node's text is new anyway: a name typed
+        // at its end is not a change of structure.
+        let outside = |r: &Range<usize>| r.start < edit.start || r.end > edit.end;
+        for (x, y) in [
+            (a.start_byte(), b.start_byte()),
+            (a.end_byte(), b.end_byte()),
+        ] {
+            let r = x.min(y)..x.max(y);
+            if x != y && outside(&r) {
+                moved = join(moved, r);
+            }
+        }
+        let (ca, cb) = (children(a), children(b));
+        // The same subtree, or a small one away from the edit with the
+        // same nodes (the parser makes new ones after an edit).
+        let same = |x: &(Node<'_>, Option<&str>), y: &(Node<'_>, Option<&str>)| {
+            let (m, n) = (x.0, y.0);
+            m.byte_range() == n.byte_range()
+                && x.1 == y.1
+                && (m.id() == n.id()
+                    || (n.byte_range().len() <= SMALL
+                        && !touches(&n.byte_range(), edit)
+                        && same_nodes(m, n)))
+        };
+        let prefix = ca.iter().zip(&cb).take_while(|(x, y)| same(x, y)).count();
+        let rest = ca.len().min(cb.len()) - prefix;
+        let suffix = ca
+            .iter()
+            .rev()
+            .zip(cb.iter().rev())
+            .take(rest)
+            .take_while(|(x, y)| same(x, y))
+            .count();
+        let (ma, mb) = (
+            &ca[prefix..ca.len() - suffix],
+            &cb[prefix..cb.len() - suffix],
+        );
+        match (ma, mb) {
+            // A token the edit changed, of the same kind: only its text,
+            // as Tree-sitter sees it.
+            ([], []) if a.child_count() == 0 && b.child_count() == 0 => return moved,
+            // Same children, other node (another production): all of it.
+            ([], []) => return join(moved, whole),
+            ([x], [y]) if x.1 == y.1 => (a, b) = (x.0, y.0),
+            _ => {
+                return ma
+                    .iter()
+                    .chain(mb)
+                    .map(|(n, _)| n.byte_range())
+                    .fold(moved, join);
+            }
+        }
+    }
+}
+
 /// Whether a highlight pattern of `config` that tests a node's text can
 /// see the `edit` (of the new text) in `tree`: a node touching it is of a
 /// kind such a pattern names ([`TextKinds`]). Otherwise an edit that does
@@ -980,11 +1144,14 @@ impl Ctx<'_> {
         } else {
             changed.clone()
         });
-        for r in old.changed_ranges(&tree) {
+        // `cover_changes` gives nothing for an edit only inside a token
+        // in a deep tree, so that stays not structural there too (#692).
+        let edited = changed.clone();
+        for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
             structural = true;
-            changed.start = changed.start.min(r.start_byte);
-            changed.end = changed.end.max(r.end_byte);
-            self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
+            changed.start = changed.start.min(r.start);
+            changed.end = changed.end.max(r.end);
+            self.spots.push(widen(&tree, r, len));
         }
         if structural {
             self.changed.insert(layer.key());
@@ -1059,9 +1226,9 @@ impl Ctx<'_> {
         }
         match &old {
             Some(old) => {
-                for r in old.changed_ranges(&tree) {
+                for r in changed_ranges(old, &tree, &edited, self.hl.deep) {
                     structural = true;
-                    let r = r.start_byte..r.end_byte.min(len);
+                    let r = r.start..r.end.min(len);
                     add(r.clone());
                     self.spots.push(widen(&tree, r, len));
                 }
