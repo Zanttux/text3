@@ -1,0 +1,5 @@
+### Changed
+- The status bar's line and column change in the same frame as the character you type or the caret you move; before, they followed a screen refresh later.
+
+## Status
+- macOS typing latency (#737, part of #738): the status bar was laid out before the editor (egui places panels before the central area), so a key's frame showed the new text with the previous caret position, and Ln/Col (and the request for new character and word counts) came with the frame after it, which D44 holds for one refresh (16.7 ms at 60 Hz). The bar's row is now taken before the editor and its segments drawn after it (`status_slot`/`status_fill` in shell.rs), at no extra cost per frame; a choice made in one of its menus asks for one more frame. Measured with `scripts/bench/editors.py` (A/B in the same rounds, numbers in the pull request). The same measurement showed why Text³'s typing runs were bimodal: the harness's noise floor caught a ±1 flicker of the system title bar in Text³'s window (8632 bytes, against about 300 for TextEdit), which raised the change threshold above a typed character alone, so in those runs a key counted only once the status bar had changed too.
