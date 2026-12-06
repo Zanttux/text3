@@ -70,13 +70,25 @@ fn cjk_more(locale: &str) -> Vec<(&'static str, text3_app::fonts::Face)> {
 }
 
 /// Adds a CJK face as `name` after the first face of both families and the
-/// CJK faces before it, lowered onto the shared baseline.
-fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::fonts::Face) {
+/// CJK faces before it, lowered onto the shared baseline; a face after
+/// `first` (the first CJK face) sized and lowered to match it (#708).
+fn install_cjk(
+    fonts: &mut egui::FontDefinitions,
+    name: &str,
+    face: &text3_app::fonts::Face,
+    first: Option<&text3_app::fonts::Face>,
+) {
     // CJK faces have a taller ascent than the Latin faces: lower their
     // glyphs onto the shared baseline (measured on Hiragino and Apple SD
     // Gothic Neo in the status bar; 0.2 lines kanji up with digits).
     let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
     data.tweak.y_offset_factor = CJK_Y_OFFSET;
+    if let Some((scale, offset)) =
+        first.and_then(|f| text3_app::fonts::cjk_fallback_tweak(f, face, CJK_Y_OFFSET))
+    {
+        data.tweak.scale = scale;
+        data.tweak.y_offset_factor = offset;
+    }
     fonts
         .font_data
         .insert(name.into(), std::sync::Arc::new(data));
@@ -115,9 +127,9 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     if let Some(f) = &ui.cjk {
-        install_cjk(&mut fonts, "text3-cjk", f);
-        for (name, f) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, f);
+        install_cjk(&mut fonts, "text3-cjk", f, None);
+        for (name, more) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, Some(f));
         }
     }
     if let Some((bytes, index)) = face {

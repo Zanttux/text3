@@ -241,9 +241,116 @@ pub fn cjk_face(locale: &str) -> Option<Face> {
     first_mapped(cjk_font_candidates(locale))
 }
 
+/// The ideograph a CJK face is sized by: in Japanese, Chinese and Korean
+/// faces alike.
+const IDEOGRAPH: char = '日';
+
+/// A face's vertical metrics and an ideograph's ink, in ems: ascent, row
+/// height (ascent − descent + line gap, as egui lays out rows), and the
+/// ink's bottom and top above the baseline.
+fn cjk_em_metrics(face: &Face) -> Option<(f32, f32, f32, f32)> {
+    use skrifa::MetadataProvider;
+    use skrifa::instance::{LocationRef, Size};
+    /// The lowest and highest point of an outline (its control points
+    /// included: close enough for an ideograph's straight strokes).
+    struct Ink(f32, f32);
+    impl Ink {
+        fn y(&mut self, y: f32) {
+            self.0 = self.0.min(y);
+            self.1 = self.1.max(y);
+        }
+    }
+    impl skrifa::outline::OutlinePen for Ink {
+        fn move_to(&mut self, _: f32, y: f32) {
+            self.y(y);
+        }
+        fn line_to(&mut self, _: f32, y: f32) {
+            self.y(y);
+        }
+        fn quad_to(&mut self, _: f32, cy: f32, _: f32, y: f32) {
+            self.y(cy);
+            self.y(y);
+        }
+        fn curve_to(&mut self, _: f32, cy0: f32, _: f32, cy1: f32, _: f32, y: f32) {
+            self.y(cy0);
+            self.y(cy1);
+            self.y(y);
+        }
+        fn close(&mut self) {}
+    }
+    let font = skrifa::FontRef::from_index((*face.0).as_ref(), face.1).ok()?;
+    let m = font.metrics(Size::unscaled(), LocationRef::default());
+    let em = f32::from(m.units_per_em);
+    let glyph = font.outline_glyphs().get(font.charmap().map(IDEOGRAPH)?)?;
+    let mut ink = Ink(f32::INFINITY, f32::NEG_INFINITY);
+    glyph
+        .draw(
+            skrifa::outline::DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+            &mut ink,
+        )
+        .ok()?;
+    (em > 0.0 && ink.1 > ink.0).then(|| {
+        (
+            m.ascent / em,
+            (m.ascent - m.descent + m.leading) / em,
+            ink.0 / em,
+            ink.1 / em,
+        )
+    })
+}
+
+/// egui's scale and downward offset (a fraction of the font size, as
+/// `FontTweak`'s `scale` and `y_offset_factor`) for a CJK face that only
+/// fills in after `first` (whose own offset is `first_offset`), so its
+/// ideographs come out as tall as `first`'s and on the same line (#708).
+/// egui puts a face's baseline at its ascent plus half the difference
+/// between the row heights of the family's first face and this face, and
+/// draws a glyph lowered by the offset; both scale with `scale`. `None`
+/// when either face has no ideograph, or the match would be far off (a
+/// face that is not CJK).
+pub fn cjk_fallback_tweak(first: &Face, fallback: &Face, first_offset: f32) -> Option<(f32, f32)> {
+    let (ap, hp, lowp, topp) = cjk_em_metrics(first)?;
+    let (ag, hg, lowg, topg) = cjk_em_metrics(fallback)?;
+    let scale = (topp - lowp) / (topg - lowg);
+    // The ink tops level: first's top below the row's top (in font sizes)
+    // = this one's, solved for this one's offset.
+    let offset = (ap - 0.5 * hp + first_offset - topp) / scale - (ag - 0.5 * hg - topg);
+    ((0.75..=1.33).contains(&scale) && (-0.5..=0.8).contains(&offset)).then_some((scale, offset))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fallback CJK face is sized and lowered to match the first one
+    /// (#708): the same face against itself changes nothing, and the
+    /// system's Japanese, Korean and Chinese faces get a scale and an
+    /// offset in range.
+    #[test]
+    fn cjk_fallback_tweaks() {
+        let Some(ja) = cjk_face("ja") else {
+            return;
+        };
+        let (scale, offset) = cjk_fallback_tweak(&ja, &ja, 0.2).unwrap();
+        assert!(
+            (scale - 1.0).abs() < 1e-4 && (offset - 0.2).abs() < 1e-4,
+            "{scale} {offset}"
+        );
+        for (a, b) in [
+            ("ja", "ko"),
+            ("ko", "ja"),
+            ("ko", "zh-CN"),
+            ("zh-CN", "ko"),
+            ("zh-CN", "ja"),
+        ] {
+            let (Some(first), Some(fallback)) = (cjk_face(a), cjk_face(b)) else {
+                continue;
+            };
+            let t = cjk_fallback_tweak(&first, &fallback, 0.2);
+            println!("{b} after {a}: {t:?}");
+            assert!(t.is_some(), "{b} after {a}");
+        }
+    }
 
     #[test]
     fn unknown_family_is_none() {
