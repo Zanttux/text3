@@ -905,8 +905,9 @@ pub struct Shell {
     /// status message names it).
     history_name: Option<String>,
     /// The main window as the system knows it (HWND, content NSView, X11
-    /// or Wayland window), to hide it before an exit that waits (#604,
-    /// #616).
+    /// or Wayland window), taken once at the first frame: to hide it
+    /// before an exit that waits (#604, #616), for macOS's key path
+    /// (#649) and as the owner of the print and save dialogs (#637, #667).
     native_window: Option<text3_platform::NativeWindow>,
     /// SIGTERM or SIGHUP is being handled (#616).
     terminating: bool,
@@ -10164,11 +10165,7 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
-        #[cfg(not(target_os = "macos"))]
-        if self.print.window.is_none() {
-            self.print.window = print::native_window(frame);
-        }
-        if self.printing() {
+        if self.print_needs_poll() {
             self.poll_print(&ctx);
         }
         self.focus_frame_start(&ctx);
@@ -10586,9 +10583,9 @@ impl eframe::App for Shell {
     }
 }
 
-/// The main window for [`text3_platform::hide_window`]: the HWND on
-/// Windows, the content NSView on macOS, the X11 or Wayland window
-/// elsewhere (#616).
+/// The main window for [`text3_platform::hide_window`] and the print
+/// dialogs: the HWND on Windows, the content NSView on macOS, the X11 or
+/// Wayland window elsewhere (#616, #667).
 fn native_window(frame: &eframe::Frame) -> text3_platform::NativeWindow {
     use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
     match (frame.window_handle(), frame.display_handle()) {

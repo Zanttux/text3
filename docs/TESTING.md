@@ -34,7 +34,45 @@ UI-thread CPU time (#524, report only, no limit): the typing, scrolling and Page
 
 Typing with the syntax tree built (#600, report only, no limit): `type-4mb-rs-highlighted` opens the same 4 MB generated .rs file as `type-4mb-rs` and types the same characters (100 in `--quick`, 200 in the full set), but only once the file's syntax highlighting has finished (`TEXT3_BENCH_HIGHLIGHTED=1`: the driver waits until the active tab shows the result of the latest highlighting request at its current revision, i.e. the syntax tree exists, as after a pause in typing). In `type-4mb-rs` each keystroke cancels the first full parse, so that workload measures a file without a tree. The variant writes `highlighted_ms` (from the open until typing can start: the settle frames, the word index and the finished highlighting, read one frame after the result landed, so an upper bound on the highlighting time) besides the usual typing times and peak memory. It has no entry in `bench/budgets.json`: `workloads.py --check` prints its medians as `info` lines and never fails on them (a run whose keys never reached the editor or whose word list never opened still fails, as for every workload), and no confirmation runs are made for it; a crashed or timed-out run still fails the job like any other. A limit for it is a separate decision (#600).
 
+Key-to-screen on macOS (#492 trace method, limit found in #674): the traced build (`docs/performance/present-latency-492.patch`) takes "on screen" from `-[MTLDrawable presentedTime]`, and `scripts/bench/present_trace.py` joins inputs with it. After about 0.8–1 s without a frame from the window, macOS shows the next drawables (the first ~15–25 ms of frames) **without frame timing**: `presentedTime` is 0 although the drawable reached the screen (ScreenCaptureKit sees its pixels) and the presented handler is still called. So `presentedTime` 0 does not mean "not shown", and the first key after a pause has no `presentedTime`; walking on to the next timed drawable (the key-up frame) reads 80–100 ms. The tool gives each drawable a status: *timed*, *untimed* (presentedTime 0, handler within 100 ms and before the next present: shown, time = handler call), *notime* (handler only with a later frame: replaced, or released late) or *lost*, and reports timed and untimed inputs separately. The two are different clocks and must not be pooled: on an Apple M5 the handler of an untimed drawable runs about 3 ms before ScreenCaptureKit's `displayTime`, while `presentedTime` is about 12 ms (LG 60 Hz) or 9.5 ms (ProMotion) after it, so untimed values read about 12–15 ms low. There is no better in-process clock for those frames (CVDisplayLink only gives the vsync grid); for keys after a pause, measure with ScreenCaptureKit (`displayTime` of the first changed frame) and compare only with other ScreenCaptureKit numbers. In the #492 Text³ traces, keys 300 ms apart were all timed (0 untimed of 675), but the probe saw some untimed first frames at 100–700 ms gaps too, so read the `untimed` count of every run. Data: docs/BENCHMARKS.md, "presentedTime after idle". Unit tests: `scripts/bench/test_present_trace.py`.
+
 Release gate: all P0 acceptance tests, no known data-loss/security blockers, signed artifacts where available, dependency inventory, manual smoke on supported OS, recovery drill, accessibility report, human approval. CI should run fmt/clippy/test on Windows/macOS/Linux; platform packaging smoke tests and reproducible build documentation. Never mark skipped tests as passed.
+
+### Syntax stress tests and fuzzing (#577, #642, #647)
+
+Run these in release mode; each case takes minutes.
+
+- **Incremental highlighting equals a fresh analysis**, for every Tree-sitter grammar (Markdown also in tiny chunks):
+  `cargo test --release -p text3-language --lib -- --ignored stress --nocapture`
+- **Markdown in chunks equals the whole document**, under random edits. Each run is reproducible from a seed and a number of rounds (25 edits per round):
+  `TEXT3_FUZZ_SEED=0x2545f4914f6cdd1d TEXT3_FUZZ_ROUNDS=3000 cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored --nocapture`
+  It prints how many results were in chunks, how many of those had syntax errors, and how many kept full trees. The default test (`edit_fuzz_in_tiny_chunks`) runs 60 rounds of one seed. Cite a long run only together with its seed and number of rounds.
+
+Give each worktree its own target directory (the default `target/`). A target shared across worktrees can run a stale test binary, because cargo decides what to rebuild by file times.
+
+## Linux: hiding the window on an outside quit (#616, #656)
+
+Automated: `wayland_window_is_unmapped` (text3-platform) maps a
+toplevel, calls `hide_window` and checks that the compositor reports it
+unmapped (weston: `wl_surface.leave`; mutter: a new initial
+`xdg_surface.configure` after an empty commit). CI runs it on headless
+weston and mutter in the "Wayland window export and hide" step
+(`TEXT3_REQUIRE_WAYLAND=1`); `x11_window_is_unmapped` runs under Xvfb
+(`TEXT3_REQUIRE_X11=1`). Neither is a real desktop. By hand, once per
+release on a real GNOME (Mutter) and a KDE Plasma (KWin) Wayland session:
+
+1. Start Text³ from a terminal, type into an untitled tab and into a
+   saved file without saving.
+2. `kill -TERM <pid>`: the window disappears at once (no frozen frame),
+   the process exits 0 within a few seconds.
+3. Start again: both texts come back unsaved, the session is restored.
+4. Repeat with logging out of the desktop instead of `kill`.
+5. Steps 1–4 run with the default renderer (OpenGL, glow); repeat them
+   with `TEXT3_RENDERER=wgpu` (Vulkan) and under XWayland
+   (`env -u WAYLAND_DISPLAY text3`).
+
+Record the desktop, its version, the GPU driver and the result in the
+issue.
 
 ## Virtual machines (#206)
 

@@ -2,8 +2,10 @@
 
 Each pull request adds one file here instead of editing the top of
 CHANGELOG.md and docs/STATUS.md (parallel pull requests then never
-conflict there). `scripts/collate-changes.py` moves the fragments into
-those files and deletes them; run it in its own pull request.
+conflict there). `scripts/collate-changes.py --write` moves the
+fragments into those files and deletes them; run it in its own pull
+request. `--check` only validates them (CI), `--dry-run` also lists what
+`--write` would do; without one of the three the script changes nothing.
 
 A fragment `changelog.d/<slug>.md`:
 

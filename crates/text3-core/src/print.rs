@@ -569,9 +569,212 @@ pub fn char_advances(text: &str) -> Vec<usize> {
     out
 }
 
+/// The height of a printed row, in points, for a font of `size` points:
+/// the font's own line height (ascender − descender + line gap from its
+/// `hhea` table, in units of `head`'s units per em) rounded up to a whole
+/// point (#677). Every system prints with this row, so a document breaks
+/// into the same pages on macOS, Linux and Windows: before, each rounded
+/// its own text system's line height up in its own unit, and Windows'
+/// DirectWrite in DIPs (1/96 in) printed Fira Code at 12.75 pt rows
+/// against 13 pt on macOS. `hhea` is what Core Text and Pango read for
+/// these fonts. `index` picks the face of a collection (`ttcf`). `None`
+/// when the data is not a font with those tables.
+pub fn row_height(font: &[u8], index: u32, size: f64) -> Option<f64> {
+    let tables = font_tables(font, index)?;
+    let head = tables.get(b"head")?;
+    let hhea = tables.get(b"hhea")?;
+    let units_per_em = f64::from(be_u16(font, head + 18)?);
+    let ascender = f64::from(be_i16(font, hhea + 4)?);
+    // Below the baseline whatever its sign: a few fonts store it positive.
+    let descender = f64::from(be_i16(font, hhea + 6)?).abs();
+    let line_gap = f64::from(be_i16(font, hhea + 8)?).max(0.0);
+    if units_per_em <= 0.0 || ascender + descender <= 0.0 {
+        return None;
+    }
+    let natural = (ascender + descender + line_gap) * size / units_per_em;
+    (natural > 0.0).then(|| whole_points(natural))
+}
+
+/// A line height in points rounded up to a whole point, at least one:
+/// the rule of [`row_height`], also for a font only the system can
+/// measure. Up to a thousandth of a point over a whole point (float noise
+/// in a scaled metric, such as Core Text's 13.0001) stays on it.
+pub fn whole_points(natural: f64) -> f64 {
+    (natural - 1e-3).ceil().max(1.0)
+}
+
+/// Offsets of the tables of face `index` of an OpenType file or
+/// collection, by tag.
+fn font_tables(font: &[u8], index: u32) -> Option<std::collections::HashMap<[u8; 4], usize>> {
+    let start = if font.get(..4)? == b"ttcf" {
+        if index >= be_u32(font, 8)? {
+            return None;
+        }
+        let at = 12 + 4 * usize::try_from(index).ok()?;
+        usize::try_from(be_u32(font, at)?).ok()?
+    } else {
+        0
+    };
+    let count = usize::from(be_u16(font, start + 4)?);
+    let mut tables = std::collections::HashMap::new();
+    for i in 0..count {
+        let record = start + 12 + 16 * i;
+        let tag: [u8; 4] = font.get(record..record + 4)?.try_into().ok()?;
+        let offset = usize::try_from(be_u32(font, record + 8)?).ok()?;
+        tables.insert(tag, offset);
+    }
+    Some(tables)
+}
+
+fn be_u16(b: &[u8], at: usize) -> Option<u16> {
+    Some(u16::from_be_bytes(
+        b.get(at..at.checked_add(2)?)?.try_into().ok()?,
+    ))
+}
+
+fn be_i16(b: &[u8], at: usize) -> Option<i16> {
+    Some(i16::from_be_bytes(
+        b.get(at..at.checked_add(2)?)?.try_into().ok()?,
+    ))
+}
+
+fn be_u32(b: &[u8], at: usize) -> Option<u32> {
+    Some(u32::from_be_bytes(
+        b.get(at..at.checked_add(4)?)?.try_into().ok()?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A minimal OpenType file: `head` and `hhea` only.
+    fn tiny_font(units_per_em: u16, ascender: i16, descender: i16, gap: i16) -> Vec<u8> {
+        let mut f = vec![0, 1, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0];
+        let head_at = 12 + 2 * 16;
+        let hhea_at = head_at + 54;
+        for (tag, at, len) in [(b"head", head_at, 54u32), (b"hhea", hhea_at, 36)] {
+            f.extend_from_slice(tag);
+            f.extend_from_slice(&[0; 4]);
+            f.extend_from_slice(&u32::try_from(at).unwrap().to_be_bytes());
+            f.extend_from_slice(&len.to_be_bytes());
+        }
+        f.resize(hhea_at + 36, 0);
+        f[head_at + 18..head_at + 20].copy_from_slice(&units_per_em.to_be_bytes());
+        f[hhea_at + 4..hhea_at + 6].copy_from_slice(&ascender.to_be_bytes());
+        f[hhea_at + 6..hhea_at + 8].copy_from_slice(&descender.to_be_bytes());
+        f[hhea_at + 8..hhea_at + 10].copy_from_slice(&gap.to_be_bytes());
+        f
+    }
+
+    #[test]
+    fn the_row_is_the_fonts_own_line_rounded_up_to_a_point() {
+        // 2400 units at 1950 per em: 12.31 pt at 10 pt (Fira Code's line).
+        let fira = tiny_font(1950, 1800, -600, 0);
+        assert_eq!(row_height(&fira, 0, 10.0), Some(13.0));
+        // A whole point stays whole (IBM Plex Mono: 1025 / -275 / 0).
+        let plex = tiny_font(1000, 1025, -275, 0);
+        assert_eq!(row_height(&plex, 0, 10.0), Some(13.0));
+        // The line gap counts; a negative one does not.
+        assert_eq!(
+            row_height(&tiny_font(1000, 800, -200, 150), 0, 10.0),
+            Some(12.0)
+        );
+        assert_eq!(
+            row_height(&tiny_font(1000, 800, -200, -150), 0, 10.0),
+            Some(10.0)
+        );
+        assert_eq!(whole_points(10.49), 11.0);
+        assert_eq!(whole_points(13.000_000_1), 13.0);
+        assert_eq!(whole_points(13.0009), 13.0);
+        assert_eq!(whole_points(13.002), 14.0);
+        assert_eq!(whole_points(0.2), 1.0);
+        // A descender stored positive is still below the baseline.
+        assert_eq!(
+            row_height(&tiny_font(1000, 800, 200, 0), 0, 10.0),
+            Some(10.0)
+        );
+        // No height at all: no row from the font.
+        assert_eq!(row_height(&tiny_font(1000, 0, 0, 0), 0, 10.0), None);
+        assert_eq!(row_height(&tiny_font(1000, 0, 0, 300), 0, 10.0), None);
+    }
+
+    #[test]
+    fn a_collection_face_and_bad_data() {
+        let face = tiny_font(1000, 900, -300, 0);
+        // A collection of two faces whose second is `face`.
+        let mut ttc = b"ttcf".to_vec();
+        ttc.extend_from_slice(&[0, 1, 0, 0, 0, 0, 0, 2]);
+        let first = 20u32;
+        ttc.extend_from_slice(&first.to_be_bytes());
+        ttc.extend_from_slice(&first.to_be_bytes());
+        let base = ttc.len();
+        // Table offsets in a collection are from the file's start.
+        let mut moved = face.clone();
+        for i in 0..2 {
+            let r = 12 + 16 * i + 8;
+            let at = u32::from_be_bytes(moved[r..r + 4].try_into().unwrap());
+            moved[r..r + 4].copy_from_slice(&(at + u32::try_from(base).unwrap()).to_be_bytes());
+        }
+        ttc.extend_from_slice(&moved);
+        assert_eq!(row_height(&ttc, 1, 10.0), Some(12.0));
+        assert_eq!(row_height(&ttc, 0, 10.0), Some(12.0));
+        // Past the collection's two faces, where the bytes after the
+        // offsets would read as a third.
+        assert_eq!(row_height(&ttc, 2, 10.0), None);
+        assert_eq!(row_height(&ttc, 5, 10.0), None);
+        assert_eq!(row_height(b"not a font", 0, 10.0), None);
+        assert_eq!(row_height(&face[..40], 0, 10.0), None);
+        assert_eq!(row_height(&tiny_font(0, 900, -300, 0), 0, 10.0), None);
+    }
+
+    /// The fonts Text³ ships: the row Core Text's line height gives on
+    /// macOS (ascent + descent + leading at 10 pt, rounded up). Hack,
+    /// egui's built-in font, is checked in text3-app. The five that set
+    /// `USE_TYPO_METRICS` (OS/2 `fsSelection` bit 7), which DirectWrite
+    /// and Pango may follow, have typo metrics equal to `hhea`, so the
+    /// rule picks no other line height than theirs; Source Code Pro does
+    /// not set it.
+    #[test]
+    fn the_shipped_fonts_rows() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let typo = |data: &[u8]| {
+            let t = font_tables(data, 0).unwrap();
+            let os2 = t[b"OS/2"];
+            let hhea = t[b"hhea"];
+            let i = |at: usize| be_i16(data, at).unwrap();
+            let uses = be_u16(data, os2 + 62).unwrap() & 0x80 != 0;
+            let typo = i(os2 + 68) - i(os2 + 70) + i(os2 + 72);
+            let hhea = i(hhea + 4) - i(hhea + 6) + i(hhea + 8);
+            (uses, typo == hhea)
+        };
+        for (file, uses_typo) in [
+            ("CascadiaCode", true),
+            ("FiraCode", true),
+            ("IBMPlexMono", true),
+            ("Inconsolata", true),
+            ("JetBrainsMono", true),
+            ("SourceCodePro", false),
+        ] {
+            let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).unwrap();
+            let (uses, same) = typo(&data);
+            assert_eq!(uses, uses_typo, "{file}: USE_TYPO_METRICS");
+            if uses {
+                assert!(same, "{file}: typo metrics differ from hhea");
+            }
+        }
+        for (file, row) in [
+            ("CascadiaCode", 12.0),
+            ("FiraCode", 13.0),
+            ("IBMPlexMono", 13.0),
+            ("Inconsolata", 11.0),
+            ("JetBrainsMono", 14.0),
+            ("SourceCodePro", 13.0),
+        ] {
+            let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).unwrap();
+            assert_eq!(row_height(&data, 0, 10.0), Some(row), "{file}");
+        }
+    }
 
     fn rows(rope: &Rope, l: &Layout) -> Vec<Vec<(usize, Range<usize>, bool)>> {
         (0..l.pages())
@@ -832,21 +1035,61 @@ mod tests {
         assert_eq!(c[0].text, long);
     }
 
-    /// A megabyte-long cluster takes linear time, not quadratic (#623
-    /// review: 48,000 marks took 6 s).
-    #[test]
-    fn a_megabyte_cluster_wraps_at_once() {
-        let long = format!("a{}b", "\u{301}".repeat(500_000));
+    /// Wraps, cuts into cells and paginates one cluster of `marks`
+    /// combining marks, checking the results; returns the time it took.
+    fn one_cluster(marks: usize) -> std::time::Duration {
+        let long = format!("a{}b", "\u{301}".repeat(marks));
+        let rope = Rope::from_str(&long);
         let start = std::time::Instant::now();
         assert_eq!(
             wrap_rows(long.chars(), 1, 4, usize::MAX),
-            vec![0..500_001, 500_001..500_002]
+            vec![0..marks + 1, marks + 1..marks + 2]
         );
         assert_eq!(cells(long.chars(), 0, 0, 4, |_| ()).len(), 1);
-        let rope = Rope::from_str(&long);
         assert_eq!(paginate(&rope, Extent::All, 80, 60, 4, true).pages(), 1);
-        let took = start.elapsed();
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        start.elapsed()
+    }
+
+    /// A megabyte-long cluster takes linear time, not quadratic (#623
+    /// review: 48,000 marks took 6 s). Measured as scaling, not against a
+    /// wall clock (#701: a shared macOS runner took 2.2 s for what an M5
+    /// does in 0.2 s): 8 times the marks may take at most 32 times as
+    /// long (linear: about 8; quadratic: 64). Three rounds, each timing
+    /// the small and the large size one after the other; the round with
+    /// the lowest ratio counts, so a runner stall or the other tests'
+    /// load in one round cannot fail it, while a quadratic regression
+    /// shows in every round. The first small size alone must finish
+    /// within 5 s, about 200 times its usual time in a debug build, so a
+    /// quadratic regression fails there (it would take about 10 s)
+    /// instead of running for minutes.
+    #[test]
+    fn a_megabyte_cluster_wraps_at_once() {
+        const SMALL: usize = 62_500;
+        const LARGE: usize = 8 * SMALL; // 500,000 marks: 1 MB of UTF-8.
+        let mut ratios = Vec::new();
+        for round in 0..3 {
+            let small = one_cluster(SMALL);
+            if round == 0 {
+                assert!(
+                    small < std::time::Duration::from_secs(5),
+                    "{SMALL} marks took {small:?}"
+                );
+            }
+            let large = one_cluster(LARGE);
+            ratios.push((
+                large.as_secs_f64() / small.as_secs_f64().max(1e-6),
+                small,
+                large,
+            ));
+        }
+        let (ratio, small, large) = ratios
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("three rounds");
+        assert!(
+            ratio < 32.0,
+            "8x the marks took {ratio:.1}x as long ({small:?} -> {large:?})"
+        );
     }
 
     #[test]
