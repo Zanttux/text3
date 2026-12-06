@@ -56,7 +56,7 @@ jobs:
         run: |
           python3 website/build.py
           mkdir -p _site/screenshots
-          cp website/index.html website/style.css website/favicon-32.png website/icon-192.png website/apple-touch-icon.png _site/
+          cp website/index.html website/style.css website/manifest.webmanifest website/favicon.ico website/favicon.svg website/apple-touch-icon.png website/icon-192.png website/icon-512.png website/icon-512-maskable.png _site/
           cp assets/brand/text3-lockup.svg assets/brand/social-preview.png _site/
           cp docs/screenshots/editor.png docs/screenshots/markdown.png docs/screenshots/split.png docs/screenshots/log.png _site/screenshots/
           mkdir -p _site/performance
