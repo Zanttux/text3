@@ -914,6 +914,8 @@ impl RowMap {
 
     /// [`RowMap::build`], given up (`None`) once `cancel` is set: a wrap
     /// for a width or text no longer wanted stops within a line (#312).
+    /// The flag is read between lines, so one very long line is wrapped
+    /// to its end first.
     /// A large document without folds is wrapped in parts on several
     /// threads, one such build at a time ([`split_parts`]).
     pub fn build_unless(
@@ -1026,6 +1028,11 @@ impl RowMap {
             out.into_iter().collect()
         });
         let built = built?;
+        // A build no longer wanted stops before the join: the split slot is
+        // free sooner for the one that replaced it.
+        if cancel.load(Ordering::Relaxed) {
+            return None;
+        }
         let total = built.iter().map(|b| b.rows.len()).sum::<usize>();
         let mut rows = Vec::with_capacity(total);
         let mut first = Vec::with_capacity(lines);
