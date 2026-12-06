@@ -16,9 +16,12 @@
 //! it, and other layers are shifted. Highlights are computed only for the
 //! region that may have changed: the edit and the ranges whose structure
 //! changed in any layer, widened to the enclosing syntax nodes and whole
-//! lines, merged over the layers like `tree_sitter_highlight` does. Spans
-//! outside it are kept and shifted. Folds are collected from the whole top
-//! tree.
+//! lines, merged over the layers like `tree_sitter_highlight` does. An
+//! edit is widened to its nodes only in a layer whose patterns test the
+//! text of such a node (`#match?`); in others (HTML around 1 MiB of
+//! `<script>`, #685) only its lines are highlighted again. Spans outside
+//! the region are kept and shifted. Folds are collected from the whole
+//! top tree.
 //!
 //! An incremental result is exact for the trees it has (tested for trees
 //! without syntax errors; inside error nodes Tree-sitter's changed ranges
@@ -257,6 +260,49 @@ pub(crate) fn parse(
     parser
         .set_language(language)
         .map_err(|e| HighlightError::Failed(e.to_string()))?;
+    // An injected layer parsed from scratch is parsed as if it began the
+    // text, then moved to its place. Tree-sitter counts the text before a
+    // tree's first token (its padding) in what recovering from a syntax
+    // error costs, lines too, so the same code with an error parsed into
+    // different trees at different places (C `lazy` after 21 lines: a type
+    // name, after 5: an identifier). Where a layer starts must not change
+    // its colours: not after an edit before it, not in a chunk of a large
+    // Markdown document (#682).
+    let start = match (ranges.first(), old) {
+        (Some(first), None) => (first.start_byte, first.start_point),
+        _ => (0, Point::new(0, 0)),
+    };
+    let back = |p: Point| {
+        if p.row == start.1.row {
+            Some(Point::new(0, p.column.checked_sub(start.1.column)?))
+        } else {
+            Some(Point::new(p.row.checked_sub(start.1.row)?, p.column))
+        }
+    };
+    // `None` when there is nothing to move, or for ranges that do not all
+    // start at or after the first (never seen; the layer is then parsed
+    // where it is).
+    let moved: Option<Vec<TsRange>> = if start == (0, Point::new(0, 0)) {
+        None
+    } else {
+        ranges
+            .iter()
+            .map(|r| {
+                Some(TsRange {
+                    start_byte: r.start_byte.checked_sub(start.0)?,
+                    end_byte: r.end_byte.checked_sub(start.0)?,
+                    start_point: back(r.start_point)?,
+                    end_point: back(r.end_point)?,
+                })
+            })
+            .collect()
+    };
+    let at = if moved.is_some() {
+        start
+    } else {
+        (0, Point::new(0, 0))
+    };
+    let ranges = moved.as_deref().unwrap_or(ranges);
     if parser.set_included_ranges(ranges).is_err() {
         return Ok(None);
     }
@@ -271,13 +317,28 @@ pub(crate) fn parse(
     };
     let len = source.len();
     let tree = parser.parse_with_options(
-        &mut |i, _| if i < len { &source[i..] } else { &[] },
+        &mut |i, _| match i.checked_add(at.0) {
+            Some(i) if i < len => &source[i..],
+            _ => &[],
+        },
         old,
         Some(ParseOptions::new().progress_callback(&mut progress)),
     );
     // The parser keeps partial state after an interruption.
     parser.reset();
     match tree {
+        Some(mut tree) if at.0 > 0 || at.1 != Point::new(0, 0) => {
+            // To its place: only the padding before the first token grows.
+            tree.edit(&InputEdit {
+                start_byte: 0,
+                old_end_byte: 0,
+                new_end_byte: at.0,
+                start_position: Point::new(0, 0),
+                old_end_position: Point::new(0, 0),
+                new_end_position: at.1,
+            });
+            Ok(Some(tree))
+        }
         Some(tree) => Ok(Some(tree)),
         None if cancelled => Err(HighlightError::Cancelled),
         None => Err(HighlightError::Failed("parsing failed".into())),
@@ -351,6 +412,7 @@ impl Highlighter {
             cancel,
             host_name: lang.name(),
             spots: Vec::new(),
+            changed: std::collections::HashSet::new(),
         };
         let mut top = ctx.build_top(lang)?;
         let (mut spans, _) = layers::highlight(
@@ -359,6 +421,7 @@ impl Highlighter {
             &mut self.cursor,
             source,
             0..source.len(),
+            None,
             cancel,
         )?;
         // Kept until the next edit: without the spare room of growing
@@ -482,9 +545,11 @@ impl Highlighter {
             cancel,
             host_name: builtin.name(),
             spots: Vec::new(),
+            changed: std::collections::HashSet::new(),
         };
         ctx.update_top(&mut top, &edit)?;
         let spots = std::mem::take(&mut ctx.spots);
+        let changed = std::mem::take(&mut ctx.changed);
         let folds = top
             .tree
             .as_ref()
@@ -508,6 +573,7 @@ impl Highlighter {
                     &mut self.cursor,
                     source,
                     full.clone(),
+                    None,
                     cancel,
                 )?;
                 break (spans, full);
@@ -518,10 +584,12 @@ impl Highlighter {
                 &mut self.cursor,
                 source,
                 region.clone(),
+                Some(&changed),
                 cancel,
             )?;
             // A highlighted node reaching outside the region may have
-            // changed outside it too: widen and repeat.
+            // changed outside it too, unless its layer is unchanged but
+            // for the text the edit replaced (#685): widen and repeat.
             if extent.start < region.start || extent.end > region.end {
                 region = whole_lines(
                     source,
@@ -892,6 +960,7 @@ mod tests {
             &mut QueryCursor::new(),
             source,
             0..source.len(),
+            None,
             None,
         )
         .unwrap()
@@ -1555,6 +1624,167 @@ mod tests {
             times[times.len() / 2],
             times[0]
         );
+    }
+
+    /// Typing 60 keys into 1 MiB of code injected into another language
+    /// (#685): HTML with a `<script>`, Markdown with a fenced block (too
+    /// large for a chunk, so analysed with trees), PHP whose HTML has a
+    /// `<script>`. Prints the median and slowest key and how many bytes a
+    /// key highlighted again: `cargo test --release -p text3-language
+    /// bench_typing_in_injected -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_typing_in_injected() {
+        let mut js = String::new();
+        let mut i = 0;
+        while js.len() < 1 << 20 {
+            js.push_str(&format!(
+                "function f{i}(x) {{ const s = `v${{x}}`; return s + {i}; }} // note {i}\n"
+            ));
+            i += 1;
+        }
+        let cases = [
+            (
+                "html, 1 MiB <script>",
+                Lang::Html,
+                format!(
+                    "<!doctype html>\n<html>\n<body>\n<p>Hi</p>\n<script>\n{js}</script>\n</body>\n</html>\n"
+                ),
+            ),
+            (
+                "markdown, 1 MiB fence",
+                Lang::Markdown,
+                format!("# Title\n\nSome *text*.\n\n```js\n{js}```\n\nMore text.\n"),
+            ),
+            // The same code on its own, for comparison.
+            ("js, 1 MiB", Lang::JavaScript, js.clone()),
+            (
+                "php, 1 MiB <script>",
+                Lang::Php,
+                format!("<?php\n$a = 1;\n?>\n<p><?= $a ?></p>\n<script>\n{js}</script>\n"),
+            ),
+        ];
+        let typed = "let typed = compute(alpha, beta) + 42; // just typing here!\n";
+        for (name, lang, text) in cases {
+            let mut h = Highlighter::new();
+            let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+            let mid = text.len() / 2;
+            let at = mid + text[mid..].find('\n').unwrap() + 1;
+            let mut text = text;
+            let (mut times, mut bytes) = (Vec::new(), Vec::new());
+            for (k, c) in typed.chars().enumerate() {
+                text.insert(at + k, c);
+                let t = std::time::Instant::now();
+                syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+                bytes.push(syn.rehighlighted().len());
+            }
+            times.sort_by(f64::total_cmp);
+            bytes.sort_unstable();
+            println!(
+                "{name}: {} keys, median {:.2} ms, slowest {:.2} ms, highlighted median {} B, most {} B",
+                times.len(),
+                times[times.len() / 2],
+                times[times.len() - 1],
+                bytes[bytes.len() / 2],
+                bytes[bytes.len() - 1]
+            );
+        }
+    }
+
+    /// Typing inside a large `<script>` or fenced block highlights the
+    /// lines around the edit again, not the whole injected code (#685),
+    /// with the colours of a fresh analysis.
+    #[test]
+    fn typing_in_large_injected_code_highlights_only_around_it() {
+        let js: String = (0..600)
+            .map(|i| format!("function f{i}(x) {{ return x + {i}; }} // note\n"))
+            .collect();
+        let cases = [
+            (
+                Lang::Html,
+                format!("<html>\n<script>\n{js}</script>\n</html>\n"),
+            ),
+            (Lang::Markdown, format!("# T\n\n```js\n{js}```\n\nMore.\n")),
+            (
+                Lang::Php,
+                format!("<?php\n$a = 1;\n?>\n<p><?= $a ?></p>\n<script>\n{js}</script>\n"),
+            ),
+        ];
+        let mut h = Highlighter::new();
+        let mut fresh = Highlighter::new();
+        for (lang, text) in cases {
+            let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+            let mut text = text;
+            // In a name, in a comment, a new line, a space between words.
+            for (find, at, typed) in [
+                ("f300(", 2, "z"),
+                ("// note\nfunction f301", 4, "d"),
+                ("function f302", 0, "\n"),
+                ("return x + 303", 6, " "),
+            ] {
+                let at = text.find(find).unwrap() + at;
+                text.insert_str(at, typed);
+                syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                assert!(
+                    syn.spans() == new.spans(),
+                    "{lang:?} {typed:?}: spans differ from fresh\n{}",
+                    first_difference(syn.spans(), new.spans(), &text)
+                );
+                assert_eq!(syn.folds(), new.folds(), "{lang:?} {typed:?}: folds");
+                let again = syn.rehighlighted().len();
+                assert!(
+                    again < 400,
+                    "{lang:?} {typed:?}: {again} bytes highlighted again"
+                );
+            }
+        }
+        // Edits that change the injections themselves: the fence's
+        // language, the script's `type`, two scripts merged into one.
+        let half = js.len() / 2;
+        let two = format!(
+            "<html>\n<script>\n{}</script>\n<p>between</p>\n<script>\n{}</script>\n</html>\n",
+            &js[..half],
+            &js[half..]
+        );
+        let cases = [
+            (
+                Lang::Markdown,
+                format!("# T\n\n```js\n{js}```\n\nMore.\n"),
+                vec![("```js\n", "```py\n"), ("```py\n", "```rust\n")],
+            ),
+            (
+                Lang::Html,
+                format!("<html>\n<script>\n{js}</script>\n</html>\n"),
+                vec![
+                    ("<script>", "<script type=\"module\">"),
+                    ("type=\"module\"", "type=\"text/plain\""),
+                    ("<script type=\"text/plain\">", "<script>"),
+                ],
+            ),
+            (
+                Lang::Html,
+                two,
+                vec![("</script>\n<p>between</p>\n<script>\n", "")],
+            ),
+        ];
+        for (lang, text, edits) in cases {
+            let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
+            let mut text = text;
+            for (from, to) in edits {
+                let at = text.find(from).unwrap();
+                text.replace_range(at..at + from.len(), to);
+                syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
+                let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                assert!(
+                    syn.spans() == new.spans(),
+                    "{lang:?} {to:?}: spans differ from fresh\n{}",
+                    first_difference(syn.spans(), new.spans(), &text)
+                );
+                assert_eq!(syn.folds(), new.folds(), "{lang:?} {to:?}: folds");
+            }
+        }
     }
 
     /// Small injected layers (Markdown's inline content per paragraph,
