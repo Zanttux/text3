@@ -37,7 +37,9 @@
 //! - All systems: [`hide_window`] hides the main window before an exit
 //!   that waits for writes (#604; X11 and Wayland: #616).
 //! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
-//!   while the main thread starts (#554).
+//!   while the main thread starts (#554); [`warm_keyboard_layout`] has
+//!   the window library build its keyboard-layout table while the main
+//!   thread waits for that driver, not on the first frame.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -53,6 +55,10 @@ mod gl_warm;
 mod keyfast;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
+#[cfg(windows)]
+mod keys_warm;
+#[cfg(windows)]
+pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
@@ -89,6 +95,25 @@ pub fn use_program_icons(_hwnd: isize) -> bool {
 /// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
 #[cfg(not(windows))]
 pub fn warm_opengl(_note: fn(&'static str)) {}
+
+/// Only Windows builds the keyboard-layout table ahead (#554).
+#[cfg(not(windows))]
+#[derive(Debug)]
+#[must_use = "the same as on Windows, where dropping it removes a hook"]
+pub struct KeyboardWarm(());
+
+#[cfg(not(windows))]
+impl KeyboardWarm {
+    /// Nothing to remove here.
+    pub fn done(self) {}
+}
+
+/// Only Windows builds the keyboard-layout table ahead (#554): nothing to
+/// do.
+#[cfg(not(windows))]
+pub fn warm_keyboard_layout(_note: fn(&'static str)) -> KeyboardWarm {
+    KeyboardWarm(())
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
@@ -513,30 +538,35 @@ pub fn skip_menu_search_for_plain_keys(window: NativeWindow) {
     let _ = window;
 }
 
-/// The main window as the system knows it, for [`hide_window`]. Made
-/// only from the window library's borrowed handles ([`Self::new`]); the
+/// Text³'s main window as the system knows it, made once from the window
+/// library's borrowed handles ([`Self::new`]) and used for
+/// [`hide_window`], [`skip_menu_search_for_plain_keys`] and as the owner
+/// of the print and save dialogs (`print::Job::window`, #667). The
 /// addresses inside are never read here, only handed back to the system
-/// library they came from, and only while that window lives (see
-/// [`hide_window`]).
+/// library they came from (or, on macOS, compared), and only while that
+/// window lives.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct NativeWindow(WindowKind);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 enum WindowKind {
-    /// Not known: nothing is done.
+    /// Not known: nothing is done, and dialogs have no owner.
     #[default]
     Unknown,
     /// The HWND on Windows, the content NSView's address on macOS (only
     /// compared with the app's windows, never dereferenced).
     #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
     Handle(usize),
-    /// An X11 window: Xlib's `Display *` and the window's id.
+    /// An X11 window: its id, and Xlib's `Display *` (0 when the window
+    /// library lent an XCB connection or no display: the window can then
+    /// own a dialog but is not hidden).
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
-    Xlib {
+    X11 {
         display: usize,
         window: std::ffi::c_ulong,
     },
-    /// A Wayland window: the `wl_display *` and its `wl_surface *`.
+    /// A Wayland window: the `wl_display *` and its `wl_surface *` (an
+    /// xdg_toplevel).
     #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
     Wayland { display: usize, surface: usize },
 }
@@ -552,12 +582,16 @@ impl NativeWindow {
         Self(match (window.as_raw(), display.as_raw()) {
             (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get() as usize),
             (RawWindowHandle::AppKit(h), _) => WindowKind::Handle(h.ns_view.as_ptr() as usize),
-            (RawWindowHandle::Xlib(w), RawDisplayHandle::Xlib(d)) => match d.display {
-                Some(display) => WindowKind::Xlib {
-                    display: display.as_ptr() as usize,
-                    window: w.window,
+            (RawWindowHandle::Xlib(w), d) if w.window != 0 => WindowKind::X11 {
+                display: match d {
+                    RawDisplayHandle::Xlib(d) => d.display.map_or(0, |p| p.as_ptr() as usize),
+                    _ => 0,
                 },
-                None => WindowKind::Unknown,
+                window: w.window,
+            },
+            (RawWindowHandle::Xcb(w), _) => WindowKind::X11 {
+                display: 0,
+                window: std::ffi::c_ulong::from(w.window.get()),
             },
             (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
                 display: d.display.as_ptr() as usize,
@@ -565,6 +599,15 @@ impl NativeWindow {
             },
             _ => WindowKind::Unknown,
         })
+    }
+
+    /// The Win32 `HWND`, if this is one.
+    #[cfg(windows)]
+    pub(crate) fn hwnd(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h as isize),
+            _ => None,
+        }
     }
 }
 
@@ -1890,6 +1933,32 @@ pub fn map_file(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// The Windows keyboard warm-up (keys_warm.rs, #554) relies on
+    /// glutin 0.32's helper window class "WglDummy Window" and winit
+    /// 0.30's window class "Window Class", and on winit building its
+    /// keyboard table on `WM_KILLFOCUS`. Runs everywhere, so any CI job
+    /// stops an upgrade that has not re-checked those.
+    #[test]
+    fn keyboard_warm_up_matches_the_locked_winit_and_glutin() {
+        // Without carriage returns, for a checkout with CRLF line ends.
+        let lock = include_str!("../../../Cargo.lock").replace('\r', "");
+        let versions = |name: &str| -> Vec<&str> {
+            let entry = format!("name = \"{name}\"\nversion = \"");
+            lock.match_indices(&entry)
+                .filter_map(|(at, _)| lock[at + entry.len()..].split('"').next())
+                .collect()
+        };
+        for (name, series) in [("winit", "0.30."), ("glutin", "0.32.")] {
+            let found = versions(name);
+            assert!(
+                !found.is_empty() && found.iter().all(|v| v.starts_with(series)),
+                "{name} is {found:?}, not {series}x: re-check \
+                 crates/text3-platform/src/keys_warm.rs (class names and \
+                 WM_KILLFOCUS handling), then update this test"
+            );
+        }
+    }
 
     #[cfg(not(windows))]
     #[test]

@@ -218,6 +218,15 @@ impl PrintFont {
     }
 }
 
+/// The printed row height in points for `font` from its own metrics,
+/// the same on every system (#677); `None` when only the system has the
+/// font (no data), and the backend then rounds its own line height with
+/// [`text3_core::print::whole_points`].
+pub(crate) fn row_points(font: &PrintFont) -> Option<f64> {
+    let (data, index) = font.bytes()?;
+    text3_core::print::row_height(data, index, font.size)
+}
+
 /// Localized text the print dialog shows.
 #[derive(Debug, Clone, Default)]
 pub struct Labels {
@@ -274,60 +283,13 @@ pub struct Job {
     pub markdown: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window, for the dialog: Windows needs it; the Linux
-    /// dialog is made transient for it; macOS finds its window itself.
-    pub window: Option<Window>,
-}
-
-/// The editor window the print and save dialogs belong to. Made only
-/// from the window library's borrowed handles ([`Self::new`]); the
-/// addresses inside are only handed back to the system library they came
-/// from: as a dialog's owner (HWND, X11 window id), and on Wayland once,
-/// to export the window for GTK ([`parenting`] keeps Quit waiting until
-/// that is done, so the window is still open).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Window(WindowKind);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum WindowKind {
-    /// A Win32 `HWND` or an X11 window id.
-    Handle(isize),
-    /// A Wayland window: the window library's `wl_display *` and the
-    /// window's `wl_surface *` (an xdg_toplevel).
-    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
-    Wayland { display: usize, surface: usize },
-}
-
-impl Window {
-    /// The window and display the window library lends (e.g. eframe's
-    /// `Frame::window_handle` and `display_handle`); `None` for a kind of
-    /// window the dialogs do not need (macOS finds its window itself).
-    pub fn new(
-        window: raw_window_handle::WindowHandle<'_>,
-        display: raw_window_handle::DisplayHandle<'_>,
-    ) -> Option<Self> {
-        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
-        let kind = match (window.as_raw(), display.as_raw()) {
-            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get()),
-            (RawWindowHandle::Xlib(h), _) if h.window != 0 => WindowKind::Handle(h.window as isize),
-            (RawWindowHandle::Xcb(h), _) => WindowKind::Handle(h.window.get() as isize),
-            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
-                display: d.display.as_ptr() as usize,
-                surface: w.surface.as_ptr() as usize,
-            },
-            _ => return None,
-        };
-        Some(Self(kind))
-    }
-
-    /// The `HWND` or X11 window id, if it is one.
-    #[cfg(windows)]
-    fn handle(self) -> Option<isize> {
-        match self.0 {
-            WindowKind::Handle(h) if h != 0 => Some(h),
-            _ => None,
-        }
-    }
+    /// The editor window, for the dialog: Windows needs it as the
+    /// dialog's owner; the Linux dialog is made transient for it (on
+    /// Wayland the GTK thread exports it once; [`parenting`] keeps Quit
+    /// waiting until that is done, so the window is still open); macOS
+    /// finds its window itself. An export to a file shows no dialog and
+    /// does not use it.
+    pub window: crate::NativeWindow,
 }
 
 impl std::fmt::Debug for Job {
@@ -387,7 +349,7 @@ pub struct SaveDialog {
     /// `options.preview` its value (#532).
     pub markdown: Option<[String; 4]>,
     /// The editor window (see [`Job::window`]).
-    pub window: Option<Window>,
+    pub window: crate::NativeWindow,
 }
 
 /// What the save dialog returned: where to write, and the options as the
@@ -462,12 +424,94 @@ pub fn replace_file(
     #[cfg(windows)]
     return Some(win::replace_file(partial, target, existed));
     #[cfg(all(unix, not(target_os = "macos")))]
-    return (!existed).then(|| link_new(partial, target));
+    return (!existed).then(|| then_flush_folder(target, || link_new(partial, target)));
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (partial, target, existed);
         None
     }
+}
+
+/// Swaps the finished partial in (`swap`), then makes the new name
+/// durable by flushing `target`'s folder (#660). The partial's own data
+/// was flushed before, off the UI thread ([`flush_file`], called by the
+/// export's caller once the job has written it). The folder flush comes
+/// after the target is replaced and is best effort: it never turns a
+/// finished export into a failed one. In the sandboxed Mac App Store
+/// build the folder itself is usually out of reach (only the chosen file
+/// is granted), so opening it fails and this step does nothing there;
+/// on APFS and HFS+ the partial's `F_FULLFSYNC` has already flushed the
+/// volume's journal up to the swap.
+#[cfg(unix)]
+fn then_flush_folder(
+    target: &std::path::Path,
+    swap: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    swap()?;
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = sync_file(dir);
+    }
+    Ok(())
+}
+
+/// Flushes a finished export's partial file to the disk before it may
+/// replace anything (#660), so that a power loss soon after the swap
+/// cannot leave an empty or truncated PDF under the chosen name. Slow on
+/// a slow volume (USB, SMB), so the caller runs it off the UI thread. On
+/// macOS `F_FULLFSYNC` (the drive's cache too), else `fsync`; on Windows
+/// `FlushFileBuffers`.
+pub fn flush_file(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return sync_file(path);
+    #[cfg(not(unix))]
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .sync_all()
+}
+
+/// Flushes the file or folder at `path` to the disk: on macOS with
+/// `F_FULLFSYNC`, which also empties the drive's own cache (as `std`'s
+/// `sync_all` there and so `text3_io`'s save do), falling back to `fsync`
+/// on a volume that does not support it (some network and FUSE file
+/// systems); elsewhere `fsync`. A read-only handle is enough for both.
+#[cfg(unix)]
+fn sync_file(path: &std::path::Path) -> std::io::Result<()> {
+    let file = std::fs::File::open(path)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        let fd = file.as_raw_fd();
+        loop {
+            // SAFETY: `fd` is an open descriptor owned by `file`, which
+            // lives through the call; F_FULLFSYNC takes no argument.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fcntl(fd, libc::F_FULLFSYNC) };
+            if r != -1 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::EINTR) => continue,
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL | libc::ENOTTY) => break,
+                _ => return Err(e),
+            }
+        }
+        loop {
+            // SAFETY: as above; plain fsync(2) on the same descriptor.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fsync(fd) };
+            if r == 0 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EINTR) {
+                return Err(e);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
 }
 
 /// Moves `partial` to the new `target` without ever replacing a file
@@ -603,7 +647,7 @@ pub fn print(
 /// classic print dialog, on the UI thread, for `window`. `done` runs as
 /// for [`print`].
 pub fn retry_classic(
-    window: Option<Window>,
+    window: crate::NativeWindow,
     done: Box<dyn FnOnce(Outcome) + Send>,
 ) -> Result<(), PrintError> {
     #[cfg(windows)]
@@ -787,3 +831,44 @@ mod macos;
 mod swap;
 #[cfg(windows)]
 mod win;
+
+#[cfg(test)]
+mod tests {
+    /// #660: a finished file, and on Unix a folder, can be flushed; a
+    /// missing one is an error, never a silent success.
+    #[test]
+    fn flush_file_flushes_or_fails() {
+        let dir = std::env::temp_dir().join(format!("text3-flush-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pdf = dir.join("partial.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7 %%EOF\n").unwrap();
+        super::flush_file(&pdf).unwrap();
+        #[cfg(unix)]
+        super::flush_file(&dir).unwrap();
+        assert!(super::flush_file(&dir.join("gone.pdf")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: a new PDF (Linux: no system call for an existing target) is
+    /// moved in and its folder flushed, never over a file that is there.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_pdf_is_moved_in_exclusively() {
+        let dir = std::env::temp_dir().join(format!("text3-new-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

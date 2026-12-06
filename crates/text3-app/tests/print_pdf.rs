@@ -8,11 +8,12 @@
 //! cannot print yet skip it.
 
 /// The fonts that ship with Text³, for prints that match across
-/// platforms (#636): the name the PDF embeds, the font as the shell passes
-/// it, and the pages the sample takes in it on A4 with every option, as
-/// macOS and Linux print them. Hack is egui's built-in font (the editor's
-/// default, no family name); the others are the bundled files.
-#[cfg(unix)]
+/// platforms (#636, #677): the name the PDF embeds, the font as the shell
+/// passes it, and the pages the sample takes in it on A4 with every
+/// option, the same on macOS, Linux and Windows (one row height from the
+/// font's own metrics, `text3_core::print::row_height`). Hack is egui's
+/// built-in font (the editor's default, no family name); the others are
+/// the bundled files.
 fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize)> {
     use text3_platform::print::PrintFont;
     let hack = {
@@ -103,7 +104,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -242,7 +243,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -303,7 +304,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -471,7 +472,7 @@ fn drawn_export() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -655,15 +656,22 @@ fn big_export_probe() {
 
     let Some(mb) = std::env::var("TEXT3_PRINT_BIG_MB")
         .ok()
-        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|v| v.parse::<f64>().ok())
     else {
         return;
     };
-    let mut text = String::with_capacity(mb << 20);
+    // TEXT3_PRINT_BIG_EMOJI: emoji on every line (#668).
+    let emoji = if std::env::var_os("TEXT3_PRINT_BIG_EMOJI").is_some() {
+        " ✅ 👍🏽 👨\u{200d}👩\u{200d}👧 😀"
+    } else {
+        ""
+    };
+    let bytes = (mb * 1048576.0) as usize;
+    let mut text = String::with_capacity(bytes);
     let mut i = 0usize;
-    while text.len() < mb << 20 {
+    while text.len() < bytes {
         text.push_str(&format!(
-            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7\n"
+            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7{emoji}\n"
         ));
         i += 1;
     }
@@ -703,7 +711,7 @@ fn big_export_probe() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -723,14 +731,28 @@ fn big_export_probe() {
             "the big export ended"
         );
     };
+    let total = start.elapsed();
     let size = std::fs::metadata(&temp).map_or(0, |m| m.len());
+    // As the shell ends it (#660): the flush off the UI thread, then the
+    // swap over an existing PDF and the folder's flush on it.
+    let flush = Instant::now();
+    text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+    let flush = flush.elapsed();
+    let target = dir.path().join("old.pdf");
+    std::fs::write(&target, b"old").expect("an old PDF");
+    let swap = Instant::now();
+    let swapped = text3_platform::print::replace_file(&temp, &target, true);
+    let swap = swap.elapsed();
+    assert!(matches!(swapped, Some(Ok(()))), "{swapped:?}");
     println!(
-        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB",
+        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB, flush {:.1} ms (worker), swap {:.1} ms (UI)",
         outcome.end,
         outcome.pages,
         laid_out.as_secs_f64(),
-        start.elapsed().as_secs_f64(),
-        size as f64 / 1048576.0
+        total.as_secs_f64(),
+        size as f64 / 1048576.0,
+        flush.as_secs_f64() * 1000.0,
+        swap.as_secs_f64() * 1000.0
     );
 }
 
@@ -788,7 +810,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -865,7 +887,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -916,7 +938,9 @@ fn main() {
     // review, #620): they take the columns the layout counts.
     let mut parity = snap.clone();
     let mut text = parity.rope.to_string();
-    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok\n");
+    text.push_str(
+        "caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok 😀 ✅ 👍 1\u{fe0f}\u{20e3} end\n",
+    );
     parity.rope = ropey::Rope::from_str(&text);
     // GDI places each character by `char_advances`: across a row they add
     // up to where the next cell starts, an emoji sequence two columns.
@@ -946,10 +970,21 @@ fn main() {
         Option<(text3_platform::print::FontBytes, u32)>,
         Option<String>,
     );
-    let fonts: [FontCase; 3] = [
+    let bundled = |file: &str| -> Option<(text3_platform::print::FontBytes, u32)> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let bytes = std::fs::read(dir.join(file)).expect("a bundled font");
+        Some((Arc::new(bytes), 0))
+    };
+    let fonts: [FontCase; 4] = [
         ("Hack", hack, None),
         ("Consolas", None, Some("Consolas".into())),
         ("Cascadia Mono", None, Some("Cascadia Mono".into())),
+        // A variable font, from its data (#668).
+        (
+            "Inconsolata",
+            bundled("Inconsolata-Regular.ttf"),
+            Some("Inconsolata".into()),
+        ),
     ];
     for (name, data, family) in fonts {
         let font = PrintFont {
@@ -975,7 +1010,7 @@ fn main() {
                     ..Labels::default()
                 },
                 prelaid,
-                window: None,
+                window: Default::default(),
             };
             let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
             let set = got.clone();
@@ -1026,6 +1061,57 @@ fn main() {
             "print_pdf: {name}: {} pages through Direct2D and through GDI: ok",
             d2d.pages
         );
+    }
+
+    // The fonts that ship with Text³ print in their own face on A4 with
+    // every option (#636, #668): Inconsolata, a variable font, in its
+    // default one (its first named instance, UltraCondensed ExtraLight,
+    // took 5 pages); and on as many pages as on macOS and Linux (#677).
+    for (file, font, want) in shipped_fonts() {
+        let path = dir.path().join(format!("{file}-a4.pdf"));
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font,
+            options: all,
+            has_selection: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: Default::default(),
+            markdown: false,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let start = Instant::now();
+        let outcome = loop {
+            if let Some(o) = got.lock().expect("not poisoned").take() {
+                break o;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "{file}: it ended"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(outcome.printed(), "{file}");
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let _ = std::fs::copy(
+                &path,
+                std::path::Path::new(&keep).join(format!("{file}-a4.pdf")),
+            );
+        }
+        assert_eq!(outcome.pages, want, "{file}: pages on A4");
+        println!("print_pdf: {file}: {want} pages on A4: ok");
     }
     big_export_probe();
 }
@@ -1096,7 +1182,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let (tx, rx) = channel();
         let done = Box::new(move |o| {
@@ -1257,7 +1343,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let path = dir.path().join(format!("{name}.pdf"));
         let to = Destination::File {
@@ -1311,7 +1397,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid: None,
-        window: None,
+        window: Default::default(),
     };
     let (tx, rx) = channel();
     let to = Destination::Export {
@@ -1409,7 +1495,7 @@ fn dialog_for_pictures(which: &str) {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let to = Destination::Dialog;
         text3_platform::print::print(job, to, Box::new(|_| {})).expect("the dialog opens");
