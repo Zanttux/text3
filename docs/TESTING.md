@@ -50,6 +50,30 @@ Run these in release mode; each case takes minutes.
 
 Give each worktree its own target directory (the default `target/`). A target shared across worktrees can run a stale test binary, because cargo decides what to rebuild by file times.
 
+## Linux: hiding the window on an outside quit (#616, #656)
+
+Automated: `wayland_window_is_unmapped` (text3-platform) maps a
+toplevel, calls `hide_window` and checks that the compositor reports it
+unmapped (weston: `wl_surface.leave`; mutter: a new initial
+`xdg_surface.configure` after an empty commit). CI runs it on headless
+weston and mutter in the "Wayland window export and hide" step
+(`TEXT3_REQUIRE_WAYLAND=1`); `x11_window_is_unmapped` runs under Xvfb
+(`TEXT3_REQUIRE_X11=1`). Neither is a real desktop. By hand, once per
+release on a real GNOME (Mutter) and a KDE Plasma (KWin) Wayland session:
+
+1. Start Text³ from a terminal, type into an untitled tab and into a
+   saved file without saving.
+2. `kill -TERM <pid>`: the window disappears at once (no frozen frame),
+   the process exits 0 within a few seconds.
+3. Start again: both texts come back unsaved, the session is restored.
+4. Repeat with logging out of the desktop instead of `kill`.
+5. Steps 1–4 run with the default renderer (OpenGL, glow); repeat them
+   with `TEXT3_RENDERER=wgpu` (Vulkan) and under XWayland
+   (`env -u WAYLAND_DISPLAY text3`).
+
+Record the desktop, its version, the GPU driver and the result in the
+issue.
+
 ## Virtual machines (#206)
 
 Linux and Windows are tested on the Mac in UTM virtual machines, besides
