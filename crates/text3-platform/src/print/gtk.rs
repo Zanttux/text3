@@ -828,6 +828,7 @@ extern "C" fn custom_widget_apply(_operation: Ptr, _widget: Ptr, data: Ptr) {
             line_numbers: on(op.boxes[0]),
             syntax_colors: on(op.boxes[1]),
             header_footer: on(op.boxes[2]),
+            preview: false,
         };
     }));
 }
@@ -1337,6 +1338,7 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
                     line_numbers: choice(ids[0]),
                     syntax_colors: choice(ids[1]),
                     header_footer: choice(ids[2]),
+                    preview: false,
                 },
                 selection_only: selection.is_some() && choice(c"selection"),
             })

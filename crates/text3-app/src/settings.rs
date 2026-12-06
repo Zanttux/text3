@@ -629,6 +629,7 @@ mod tests {
                 line_numbers: false,
                 syntax_colors: true,
                 header_footer: false,
+                preview: false,
             },
             goto_moved_notice: true,
         };

@@ -141,13 +141,22 @@ fn fold_of<'a>(
     (end_hidden > first + 1).then_some(first..end_hidden)
 }
 
-/// Whether `node` is a Markdown heading section at the top level (in the
-/// document or in another such section, not in a list or quote).
+/// Whether `node` is a Markdown heading section at the top level: in the
+/// document or in another such section, not in a list or quote (nor in
+/// a section inside one, #647).
 fn top_section(node: Node<'_>) -> bool {
-    node.kind() == "section"
-        && node
-            .parent()
-            .is_some_and(|p| matches!(p.kind(), "document" | "section"))
+    if node.kind() != "section" {
+        return false;
+    }
+    let mut up = node.parent();
+    while let Some(p) = up {
+        match p.kind() {
+            "document" => return true,
+            "section" => up = p.parent(),
+            _ => return false,
+        }
+    }
+    false
 }
 
 /// [`collect`], leaving out Markdown's top-level heading sections with
@@ -356,6 +365,7 @@ mod tests {
             "no headings\n\nat all\n",
             "#\n#\n\n# x\n",
             "- a\n # B\ntext\nmore\n# C\nx\n",
+            "> # A\n>\n> ## I\n>\n> x\n\na\n\n# B\n",
             "- a\n  # B\ntext\nmore\n# C\nx\n",
             "- a\n   ## B\ntext\nmore\n## C\nx\n",
             "# A\n- a\n  - b\n # B\ntext\n\nmore\n# C\nx\n",
