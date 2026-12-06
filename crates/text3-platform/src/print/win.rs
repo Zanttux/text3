@@ -1729,13 +1729,6 @@ fn wide_path(p: &std::path::Path) -> Vec<u16> {
 }
 
 impl super::swap::Ops for WinOps {
-    fn sync(&self, path: &std::path::Path) -> std::io::Result<()> {
-        std::fs::OpenOptions::new()
-            .write(true)
-            .open(path)?
-            .sync_all()
-    }
-
     fn hidden(&self, path: &std::path::Path) -> Option<bool> {
         use std::os::windows::fs::MetadataExt;
         use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
