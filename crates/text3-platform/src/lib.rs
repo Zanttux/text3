@@ -35,7 +35,9 @@
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
 //! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
-//!   while the main thread starts (#554).
+//!   while the main thread starts (#554); [`warm_keyboard_layout`] has
+//!   the window library build its keyboard-layout table while the main
+//!   thread waits for that driver, not on the first frame.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -48,6 +50,10 @@ pub use free_memory::release_free_memory;
 mod gl_warm;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
+#[cfg(windows)]
+mod keys_warm;
+#[cfg(windows)]
+pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
@@ -80,6 +86,24 @@ pub fn use_program_icons(_hwnd: isize) -> bool {
 /// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
 #[cfg(not(windows))]
 pub fn warm_opengl(_note: fn(&'static str)) {}
+
+/// Only Windows builds the keyboard-layout table ahead (#554).
+#[cfg(not(windows))]
+#[derive(Debug)]
+pub struct KeyboardWarm(());
+
+/// Nothing to undo; the same "done" as on Windows.
+#[cfg(not(windows))]
+impl Drop for KeyboardWarm {
+    fn drop(&mut self) {}
+}
+
+/// Only Windows builds the keyboard-layout table ahead (#554): nothing to
+/// do.
+#[cfg(not(windows))]
+pub fn warm_keyboard_layout() -> KeyboardWarm {
+    KeyboardWarm(())
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
