@@ -78,9 +78,10 @@ fn main() -> eframe::Result {
     }
     // The files load on a thread of their own while settings, recovery,
     // the window and its renderer are made; the app takes them when it is
-    // built (#312). Not in the store build: its file access comes back
-    // with the bookmarks below, so they load when the app is built.
-    let preload = Preload::start(paths.clone(), text3_app::STORE);
+    // built (#312). Not in the Mac App Store build: its file access comes
+    // back with the bookmarks below, so they load when the app is built.
+    // The Microsoft Store MSIX has no sandbox and preloads (#687).
+    let preload = Preload::start(paths.clone(), text3_app::MAC_STORE);
 
     // First start after the update from an earlier version: copy its folders (once, never
     // overwriting, old folders untouched; text3_app::migrate). Only when
@@ -600,7 +601,8 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
+/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
 /// which also saves decoding the PNG and a 2 MB Dock image. On Windows

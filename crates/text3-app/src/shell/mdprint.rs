@@ -183,25 +183,43 @@ impl MdPrint {
     }
 
     /// The fonts page items name: 0 the text's, 1 the code's (egui's first
-    /// face of each family, which measured them).
+    /// face of each family, which measured them), [`CJK_FONT`] the CJK
+    /// face egui measured CJK text with (#669).
     pub(super) fn fonts(&self) -> Vec<PrintFont> {
-        [egui::FontFamily::Proportional, egui::FontFamily::Monospace]
-            .iter()
-            .map(|family| {
-                let fonts = &self.taken.fonts;
-                let data = fonts
-                    .families
-                    .get(family)
-                    .and_then(|names| names.first())
-                    .and_then(|name| fonts.font_data.get(name))
-                    .map(|d| ((*d.font).as_ref().to_vec(), d.index));
-                PrintFont {
-                    data,
-                    family: None,
-                    size: f64::from(BODY),
-                }
-            })
-            .collect()
+        let fonts = &self.taken.fonts;
+        let font = |name: Option<&String>| PrintFont {
+            // Shared with egui's fonts, not copied (#702 review).
+            data: name
+                .and_then(|name| fonts.font_data.get(name))
+                .map(|d| (d.font.clone(), d.index)),
+            family: None,
+            size: f64::from(BODY),
+        };
+        let first = |family| fonts.families.get(&family).and_then(|names| names.first());
+        // The CJK face whenever the layout had it (the same condition as
+        // `Marks::cjk`): added for a document with CJK text, or the
+        // editor's own with a CJK interface. Its bytes are shared.
+        let cjk = CJK_FACE.to_owned();
+        vec![
+            font(first(egui::FontFamily::Proportional)),
+            font(first(egui::FontFamily::Monospace)),
+            font(Some(&cjk)),
+        ]
+    }
+
+    /// A CJK face for a document with CJK text when the editor's fonts
+    /// have none (once).
+    fn add_cjk(&mut self) {
+        if self.taken.add_cjk {
+            // The editor shows CJK only with a CJK interface; on paper it
+            // is measured with the system's CJK font whatever the language.
+            if let Some(lang) = cjk_language(&self.rope)
+                && let Some(face) = text3_app::fonts::cjk_face(lang)
+            {
+                add_cjk(&mut self.taken.fonts, face);
+            }
+            self.taken.add_cjk = false;
+        }
     }
 
     /// Lays the preview out on pages with a text area of `width` ×
@@ -232,15 +250,8 @@ impl MdPrint {
     }
 
     fn context(&mut self) -> egui::Context {
-        if self.ctx.is_none() && self.taken.add_cjk {
-            // The editor shows CJK only with a CJK interface; on paper it
-            // is measured with the system's CJK font whatever the language.
-            if let Some(lang) = cjk_language(&self.rope)
-                && let Some(face) = text3_app::fonts::cjk_face(lang)
-            {
-                add_cjk(&mut self.taken.fonts, face);
-            }
-            self.taken.add_cjk = false;
+        if self.ctx.is_none() {
+            self.add_cjk();
         }
         let fonts = &self.taken.fonts;
         self.ctx
@@ -340,8 +351,13 @@ impl MdPrint {
                 }
             }
             let bitmaps = &self.images.bitmaps;
+            let marks = Marks {
+                links: &laid.links,
+                code: &laid.code,
+                cjk: self.taken.fonts.font_data.contains_key(CJK_FACE),
+            };
             for ((b, drawn), shapes) in chunk.iter().zip(laid.blocks).zip(mine) {
-                to_units(b, drawn, &shapes, &laid.links, bitmaps, &mut units);
+                to_units(b, drawn, &shapes, &marks, bitmaps, &mut units);
             }
             start = end;
         }
@@ -393,15 +409,21 @@ fn cjk_language(rope: &ropey::Rope) -> Option<&'static str> {
     han.then_some("zh-CN")
 }
 
+/// The name of the CJK face in egui's fonts, the shell's and the job's.
+const CJK_FACE: &str = "text3-cjk";
+
+/// The font index of CJK runs (see [`MdPrint::fonts`]).
+const CJK_FONT: usize = 2;
+
 /// Adds a CJK face after the first face of both families, as the shell
 /// does for a CJK interface.
 fn add_cjk(fonts: &mut egui::FontDefinitions, face: text3_app::fonts::Face) {
     let mut data = egui::FontData::from_blob(face.0, face.1);
     data.tweak.y_offset_factor = super::CJK_Y_OFFSET;
-    fonts.font_data.insert("text3-cjk".into(), Arc::new(data));
+    fonts.font_data.insert(CJK_FACE.into(), Arc::new(data));
     for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
         if let Some(list) = fonts.families.get_mut(&family) {
-            list.insert(1.min(list.len()), "text3-cjk".into());
+            list.insert(1.min(list.len()), CJK_FACE.into());
         }
     }
 }
@@ -475,6 +497,7 @@ struct Chunk {
     blocks: Vec<DrawnBlock>,
     shapes: Vec<egui::Shape>,
     links: preview::PrintLinks,
+    code: Vec<Arc<egui::Galley>>,
 }
 
 struct DrawnBlock {
@@ -498,11 +521,13 @@ fn draw_chunk(ctx: &egui::Context, blocks: &[Block], width: f32, st: &preview::S
         .native_pixels_per_point = Some(PIXELS_PER_POINT);
     let mut drawn = Vec::new();
     let mut links = Vec::new();
+    let mut code = Vec::new();
     let mut out = ctx.run_ui(input, |ui| {
         // A pass may run twice (a widget asking for a sizing pass): only
         // the last one counts.
         drawn.clear();
         let _ = preview::take_print_links();
+        let _ = preview::take_print_code();
         // Nothing is left out for being outside a screen.
         ui.set_clip_rect(egui::Rect::EVERYTHING);
         ui.set_max_width(width);
@@ -525,6 +550,7 @@ fn draw_chunk(ctx: &egui::Context, blocks: &[Block], width: f32, st: &preview::S
             ui.add_space(PASS_GAP);
         }
         links = preview::take_print_links();
+        code = preview::take_print_code();
     });
     out.textures_delta.clear();
     let mut shapes = Vec::new();
@@ -535,6 +561,7 @@ fn draw_chunk(ctx: &egui::Context, blocks: &[Block], width: f32, st: &preview::S
         blocks: drawn,
         shapes,
         links,
+        code,
     }
 }
 
@@ -546,12 +573,21 @@ fn flatten(shape: egui::Shape, out: &mut Vec<egui::Shape>) {
     }
 }
 
+/// What a pass knows about its galleys beyond their shapes.
+struct Marks<'a> {
+    links: &'a [(Arc<egui::Galley>, preview::Links)],
+    /// Code blocks' galleys (their wrapped lines hang).
+    code: &'a [Arc<egui::Galley>],
+    /// The job has a CJK face (see [`MdPrint::fonts`]).
+    cjk: bool,
+}
+
 /// Turns a drawn block into units: one, or a table's header and rows.
 fn to_units(
     b: &Block,
     drawn: DrawnBlock,
     shapes: &[&egui::Shape],
-    links: &[(Arc<egui::Galley>, preview::Links)],
+    marks: &Marks<'_>,
     bitmaps: &HashMap<egui::TextureId, Arc<Bitmap>>,
     units: &mut Vec<Unit>,
 ) {
@@ -563,7 +599,7 @@ fn to_units(
     let bold = !mermaid;
     let mut items = Vec::new();
     for s in shapes {
-        convert(s, links, bitmaps, bold, &mut items);
+        convert(s, marks, bitmaps, bold, &mut items);
     }
     if !drawn.rows.is_empty() {
         // A table: a unit per row, the header first; each row's shapes
@@ -690,7 +726,7 @@ const FRAME_MIN: f32 = 2.5 * BODY;
 /// Converts one egui shape to page items with their vertical spans.
 fn convert(
     shape: &egui::Shape,
-    links: &[(Arc<egui::Galley>, preview::Links)],
+    marks: &Marks<'_>,
     bitmaps: &HashMap<egui::TextureId, Arc<Bitmap>>,
     bold: bool,
     out: &mut Vec<(Item, Span)>,
@@ -833,7 +869,7 @@ fn convert(
                 }
             }
         }
-        S::Text(t) => text(t, links, bold, out),
+        S::Text(t) => text(t, marks, bold, out),
         S::Noop | S::Vec(_) | S::Band(_) | S::Callback(_) => {}
     }
 }
@@ -866,25 +902,64 @@ fn path(
 }
 
 /// Whether a character is drawn on its own (the platform's fallback font
-/// for it need not keep egui's advance).
+/// for it need not keep egui's advance): a wide one that is not CJK (an
+/// emoji).
 fn alone(c: char) -> bool {
     let mut buf = [0; 4];
-    text3_core::print::char_advances(c.encode_utf8(&mut buf))
-        .first()
-        .is_some_and(|w| *w > 1)
+    !cjk(c)
+        && text3_core::print::char_advances(c.encode_utf8(&mut buf))
+            .first()
+            .is_some_and(|w| *w > 1)
+}
+
+/// Whether a character is Chinese, Japanese or Korean (letters, their
+/// punctuation and full-width forms): drawn with the CJK face that egui
+/// measured it with, in runs, so it keeps its natural width (#669).
+fn cjk(c: char) -> bool {
+    matches!(c as u32,
+        0x1100..=0x11FF
+            | 0x2E80..=0x2FDF
+            | 0x3001..=0x303F
+            | 0x3040..=0x31FF
+            | 0x3200..=0x33FF
+            | 0x3400..=0x4DBF
+            | 0x4E00..=0x9FFF
+            | 0xA960..=0xA97F
+            | 0xAC00..=0xD7FF
+            | 0xF900..=0xFAFF
+            | 0xFE30..=0xFE4F
+            | 0xFF01..=0xFFEF
+            | 0x1B000..=0x1B16F
+            | 0x20000..=0x2FA1F
+            | 0x30000..=0x323AF)
+}
+
+/// Whether a glyph adds nothing to the line's width on its own (a variation
+/// selector, a combining mark, a joiner, a second glyph of a cluster egui
+/// gives the cluster's first character, `byte` `None`): it belongs to the
+/// run before it.
+fn joins(g: &egui::epaint::text::Glyph, byte: Option<usize>) -> bool {
+    byte.is_none() || g.advance_width == 0.0 || no_width(g.chr)
+}
+
+/// A combining mark, a joiner or a variation selector.
+fn no_width(c: char) -> bool {
+    matches!(c,
+        '\u{0300}'..='\u{036F}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
 }
 
 /// A galley's text as runs: one per word (or per wide character), placed
 /// where egui placed it, plus underlines, inline backgrounds and links.
 fn text(
     t: &egui::epaint::TextShape,
-    links: &[(Arc<egui::Galley>, preview::Links)],
+    marks: &Marks<'_>,
     bold_ok: bool,
     out: &mut Vec<(Item, Span)>,
 ) {
     let g = &t.galley;
     let job = &g.job;
-    let my_links = links
+    let my_links = marks
+        .links
         .iter()
         .find(|(lg, _)| Arc::ptr_eq(lg, g))
         .map(|(_, l)| l.as_slice())
@@ -916,10 +991,21 @@ fn text(
             .sections
             .iter()
             .all(|s| s.format.font_id.family == egui::FontFamily::Monospace);
+    // A code block's wrapped lines continue a little indented (G1 on #666,
+    // #670); the preview lays them out that much narrower on paper and
+    // marks their galleys.
+    let hang = if marks.code.iter().any(|c| Arc::ptr_eq(c, g)) {
+        job.sections
+            .first()
+            .map_or(0.0, |s| preview::CODE_HANG_EM * s.format.font_id.size)
+    } else {
+        0.0
+    };
     let mut line_top = None;
     for placed in &g.rows {
         let row_top = placed.pos.y;
         let row_bottom = placed.pos.y + placed.row.size.y;
+        let x = placed.pos.x + if line_top.is_some() { hang } else { 0.0 };
         let top = if code {
             *line_top.get_or_insert(row_top)
         } else {
@@ -934,10 +1020,7 @@ fn text(
             let (pa, pz) = (at(a), at(z));
             Span::Atom(pa.y.min(pz.y), pa.y.max(pz.y))
         };
-        let row_span = span_of(
-            egui::vec2(placed.pos.x, top),
-            egui::vec2(placed.pos.x, row_bottom),
-        );
+        let row_span = span_of(egui::vec2(x, top), egui::vec2(x, row_bottom));
         // Each glyph with its byte offset in the job's text.
         let mut glyphs = Vec::with_capacity(placed.row.glyphs.len());
         for glyph in &placed.row.glyphs {
@@ -948,8 +1031,9 @@ fn text(
                         chars.next();
                         break Some(b);
                     }
-                    // Characters egui laid out without a glyph.
-                    Some((_, c)) if c.is_whitespace() || c.is_control() => {
+                    // Characters egui laid out without a glyph of their own
+                    // (a selector shaped into the glyph before it).
+                    Some((_, c)) if c.is_whitespace() || c.is_control() || no_width(*c) => {
                         chars.next();
                     }
                     _ => break None,
@@ -961,6 +1045,8 @@ fn text(
                 byte,
             ));
         }
+        // Where the row's text ends in the job's.
+        let row_end = chars.peek().map_or(job.text.len(), |(b, _)| *b);
         if placed.ends_with_newline
             && let Some((_, '\n')) = chars.peek()
         {
@@ -976,9 +1062,9 @@ fn text(
             }
             if let Some(s) = job.sections.get(sec) {
                 let f = &s.format;
-                let x0 = placed.pos.x + glyphs[k].0.pos.x;
+                let x0 = x + glyphs[k].0.pos.x;
                 let last = glyphs[e - 1].0;
-                let x1 = placed.pos.x + last.pos.x + last.advance_width;
+                let x1 = x + last.pos.x + last.advance_width;
                 let base = row_top + glyphs[k].0.pos.y;
                 if let Some(c) = rgba(f.background) {
                     rect_item(at, x0, row_top, x1, row_bottom, Some(c), row_span, out);
@@ -1014,14 +1100,29 @@ fn text(
                 continue;
             }
             let mut e = k + 1;
+            // In the CJK face: CJK that egui measured with a fallback face
+            // (the job's CJK face) (#702 review: not when the main face has
+            // the glyph, nor without a CJK face).
+            let in_cjk = |g: &egui::epaint::text::Glyph| {
+                marks.cjk
+                    && cjk(g.chr)
+                    && (g.font_face_ascent != g.font_ascent || g.font_face_height != g.font_height)
+            };
+            let wide = in_cjk(glyph);
             if !alone(glyph.chr) {
                 while e < glyphs.len()
                     && glyphs[e].1 == sec
                     && !glyphs[e].0.chr.is_whitespace()
                     && !alone(glyphs[e].0.chr)
+                    && (in_cjk(glyphs[e].0) == wide || joins(glyphs[e].0, glyphs[e].2))
                 {
                     e += 1;
                 }
+            }
+            // What adds no width of its own stays with the run (a variation
+            // selector after an emoji).
+            while e < glyphs.len() && glyphs[e].1 == sec && joins(glyphs[e].0, glyphs[e].2) {
+                e += 1;
             }
             let Some(s) = job.sections.get(sec) else {
                 k = e;
@@ -1034,17 +1135,35 @@ fn text(
                 continue;
             };
             let mono = f.font_id.family == egui::FontFamily::Monospace;
-            let p = at(egui::vec2(
-                placed.pos.x + glyph.pos.x,
-                row_top + glyph.pos.y,
-            ));
+            // egui lowers its CJK face's glyphs onto the shared baseline
+            // when it draws them (`CJK_Y_OFFSET`, not in their position):
+            // so does the page.
+            let lower = if wide {
+                super::CJK_Y_OFFSET * f.font_id.size
+            } else {
+                0.0
+            };
+            let p = at(egui::vec2(x + glyph.pos.x, row_top + glyph.pos.y + lower));
             let last = glyphs[e - 1].0;
             let run = TextRun {
                 x: p.x,
                 y: p.y,
-                text: glyphs[k..e].iter().map(|(g, ..)| g.chr).collect(),
+                // The source text from the first glyph to the next run's,
+                // so a cluster drawn with more glyphs (an emoji and its
+                // variation selector) keeps its characters, once.
+                text: match glyphs[k].2 {
+                    Some(from) => {
+                        let to = glyphs[e..].iter().find_map(|g| g.2).unwrap_or(row_end);
+                        job.text
+                            .get(from..to.max(from))
+                            .unwrap_or_default()
+                            .trim_end()
+                            .to_owned()
+                    }
+                    None => glyphs[k..e].iter().map(|(g, ..)| g.chr).collect(),
+                },
                 width: last.pos.x + last.advance_width - glyph.pos.x,
-                font: usize::from(mono),
+                font: if wide { CJK_FONT } else { usize::from(mono) },
                 size: f.font_id.size,
                 rgba: c,
                 // egui has no bold face: strong text is the full text
@@ -1069,8 +1188,8 @@ fn text(
                 .filter(|(_, _, b)| b.is_some_and(|b| range.contains(&b)))
                 .collect();
             if let (Some(first), Some(last)) = (hit.first(), hit.last()) {
-                let x0 = placed.pos.x + first.0.pos.x;
-                let x1 = placed.pos.x + last.0.pos.x + last.0.advance_width;
+                let x0 = x + first.0.pos.x;
+                let x1 = x + last.0.pos.x + last.0.advance_width;
                 let (a, z) = (at(egui::vec2(x0, row_top)), at(egui::vec2(x1, row_bottom)));
                 out.push((
                     Item::Link {
@@ -1682,6 +1801,201 @@ mod tests {
             })
             .collect();
         assert_eq!(urls, ["https://example.org/", "mailto:x@example.org"]);
+    }
+
+    fn runs(md: &MdPrint) -> Vec<TextRun> {
+        md.items(0)
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// CJK text, in code too, is drawn with the CJK face in runs (#669):
+    /// inline code `代码` stays one run, and the job names that face.
+    #[test]
+    fn cjk_is_drawn_with_the_cjk_face_in_runs() {
+        if text3_app::fonts::cjk_face("zh-CN").is_none() {
+            return; // No CJK system font here (CI's Linux runner).
+        }
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        md.rope = ropey::Rope::from_str(
+            "正文 `代码` text `mixed 中文 code`\n\n```rust\nlet 名称 = \"你好\"; // 注释\n```\n\nEmoji 🙂 here.\n",
+        );
+        md.lay_out(AREA.0, AREA.1, true);
+        let runs = runs(&md);
+        let font_of = |text: &str| {
+            runs.iter()
+                .find(|r| r.text == text)
+                .map(|r| r.font)
+                .unwrap_or_else(|| {
+                    panic!(
+                        "no run {text:?} in {:?}",
+                        runs.iter().map(|r| &r.text).collect::<Vec<_>>()
+                    )
+                })
+        };
+        for cjk in ["正文", "代码", "中文", "名称", "你好", "注释"] {
+            assert_eq!(font_of(cjk), CJK_FONT, "{cjk}");
+        }
+        assert_eq!(font_of("mixed"), 1);
+        assert_eq!(font_of("text"), 0);
+        // An emoji is still drawn on its own, in the text's face.
+        assert_eq!(font_of("🙂"), 0);
+        assert_eq!(md.fonts().len(), CJK_FONT + 1);
+        assert!(
+            md.fonts()[CJK_FONT].data.is_some(),
+            "a CJK face for CJK text"
+        );
+    }
+
+    /// The CJK face only for CJK that egui measured with a fallback face
+    /// (#702 review): a code font with CJK glyphs draws its own, and
+    /// full-width forms in a document without CJK stay in the text face,
+    /// not lowered.
+    #[test]
+    fn the_cjk_face_only_where_egui_fell_back_to_it() {
+        let dir = tempfile::tempdir().expect("a folder");
+        // (a) A code font that has CJK glyphs: the CJK face itself first.
+        let Some(face) = text3_app::fonts::cjk_face("zh-CN") else {
+            return;
+        };
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "cjk-code".into(),
+            Arc::new(egui::FontData::from_blob(face.0, face.1)),
+        );
+        if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Monospace) {
+            list.insert(0, "cjk-code".into());
+        }
+        let mut md = sample_source_with(dir.path(), fonts);
+        md.rope = ropey::Rope::from_str("正文\n\n```text\nlet 名称 = 1;\n```\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let run = |t: &str| found.iter().find(|r| r.text == t).cloned().unwrap();
+        assert_eq!(run("名称").font, 1, "drawn in the code font that has it");
+        assert_eq!(run("名称").y, run("let").y, "and not lowered");
+        assert_eq!(run("正文").font, CJK_FONT);
+        // (b) No CJK in the document: no CJK face, full-width forms in
+        // the text face, on the line.
+        let mut md = sample_source(dir.path());
+        md.rope = ropey::Rope::from_str("Price ５０％ off\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let run = |t: &str| found.iter().find(|r| r.text == t).cloned().unwrap();
+        assert!(md.fonts()[CJK_FONT].data.is_none(), "no CJK face loaded");
+        assert_eq!(run("５０％").font, 0);
+        assert_eq!(run("５０％").y, run("Price").y);
+        // (c) The editor's CJK face (a CJK interface) and only full-width
+        // forms and CJK brackets: what egui measured with it is drawn with
+        // it, so the job has its bytes (#702 re-review).
+        let mut fonts = egui::FontDefinitions::default();
+        let Some(face) = text3_app::fonts::cjk_face("zh-CN") else {
+            return;
+        };
+        add_cjk(&mut fonts, face);
+        let mut md = sample_source_with(dir.path(), fonts);
+        md.taken.add_cjk = false;
+        md.rope = ropey::Rope::from_str("Price ５０％ off 〈x〉 ＡＢ\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let fonts = md.fonts();
+        for r in found.iter().filter(|r| r.font == CJK_FONT) {
+            assert!(
+                fonts[CJK_FONT].data.is_some(),
+                "{:?} needs the CJK face",
+                r.text
+            );
+        }
+        assert!(found.iter().any(|r| r.font == CJK_FONT), "{found:?}");
+    }
+
+    /// Only code blocks hang (#702 review): inline HTML (monospace, no
+    /// background) alone in a table cell wraps as it is laid out.
+    #[test]
+    fn inline_html_in_a_table_cell_does_not_hang() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        let words = (0..40)
+            .map(|i| format!("w{i}"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        md.rope = ropey::Rope::from_str(&format!(
+            "| a | b |\n|---|---|\n| x | <span title=\"{words}\"> |\n"
+        ));
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let html: Vec<&TextRun> = found
+            .iter()
+            .filter(|r| {
+                r.text.starts_with('w')
+                    || r.text.starts_with("<span")
+                    || r.text.starts_with("title")
+            })
+            .collect();
+        let mut rows: Vec<(f32, f32)> = Vec::new();
+        for r in &html {
+            match rows.iter_mut().find(|(y, _)| (*y - r.y).abs() < 0.5) {
+                Some((_, x)) => *x = x.min(r.x),
+                None => rows.push((r.y, r.x)),
+            }
+        }
+        assert!(rows.len() >= 2, "it wraps: {rows:?}");
+        let left = rows.iter().map(|(_, x)| *x).fold(f32::INFINITY, f32::min);
+        assert!(rows.iter().all(|(_, x)| (x - left).abs() < 0.5), "{rows:?}");
+    }
+
+    /// Glyphs that add no width (a variation selector, an ideographic
+    /// variation selector) stay with the run before them (#702 review).
+    #[test]
+    fn zero_width_glyphs_join_the_run_before() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        md.rope = ropey::Rope::from_str("A ❤\u{FE0F} B 葛\u{E0100}城 e\u{0301}x\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let found = runs(&md);
+        let texts: Vec<&str> = found.iter().map(|r| r.text.as_str()).collect();
+        // Each once, with its selector (egui gives the selector's glyph the
+        // heart as its character).
+        for want in ["❤\u{FE0F}", "葛\u{E0100}城", "e\u{0301}x"] {
+            assert!(texts.contains(&want), "{want:?} in {texts:?}");
+        }
+    }
+
+    /// A code block's wrapped line continues a hanging indent further
+    /// right (#670); its first row and the next line start at the left.
+    #[test]
+    fn wrapped_code_lines_hang() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        let long = "word ".repeat(60);
+        md.rope = ropey::Rope::from_str(&format!("```text\nfirst {long}\nnext line\n```\n"));
+        md.lay_out(AREA.0, AREA.1, true);
+        let runs = runs(&md);
+        let x_of = |text: &str| runs.iter().find(|r| r.text == text).map(|r| r.x).unwrap();
+        let left = x_of("first");
+        assert_eq!(x_of("next"), left);
+        // Rows of the long line after the first: each starts with "word".
+        let mut rows: Vec<(f32, f32)> = runs
+            .iter()
+            .filter(|r| r.text == "word")
+            .map(|r| (r.y, r.x))
+            .collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.total_cmp(&b.1)));
+        rows.dedup_by(|a, b| a.0 == b.0);
+        assert!(rows.len() >= 3, "{rows:?}");
+        let hang = preview::CODE_HANG_EM * runs.iter().find(|r| r.text == "first").unwrap().size;
+        for (_, x) in &rows[1..] {
+            assert!(
+                (x - (left + hang)).abs() < 0.5,
+                "{x} against {left} + {hang}"
+            );
+        }
+        // Still inside the text area.
+        assert!(runs.iter().all(|r| r.x + r.width <= AREA.0 + 0.5));
     }
 
     /// The G1 sample: headings, a long code block, a wide table, a long

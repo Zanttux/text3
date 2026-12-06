@@ -87,15 +87,69 @@ unsafe impl Send for Graphics {}
 unsafe impl Sync for Graphics {}
 
 fn face(f: &PrintFont) -> Face {
-    if let Some((data, 0)) = f.data.as_ref().filter(|(d, _)| !d.is_empty()) {
-        let data = CFData::from_bytes(data);
-        if let Some(cg) = objc2_core_graphics::CGDataProvider::with_cf_data(Some(&data))
+    if f.bytes().is_some_and(|(_, i)| i == 0)
+        && let Some(data) = shared_data(f)
+        && let Some(cg) = objc2_core_graphics::CGDataProvider::with_cf_data(Some(&data))
             .and_then(|p| objc2_core_graphics::CGFont::with_data_provider(&p))
-        {
-            return Face::Graphics(Graphics(cg));
-        }
+    {
+        return Face::Graphics(Graphics(cg));
     }
     Face::Desc(descriptor(f))
+}
+
+/// The font's bytes as a CFData without copying them (#702 review: a CJK
+/// collection is tens of MB): the CFData keeps a reference to the shared
+/// bytes, released by its deallocator when Core Text lets the data go.
+fn shared_data(f: &PrintFont) -> Option<CFRetained<CFData>> {
+    use objc2_core_foundation::{CFAllocator, CFAllocatorContext};
+    let (bytes, _) = f.data.as_ref()?;
+    let slice = (**bytes).as_ref();
+    if slice.is_empty() {
+        return None;
+    }
+    use std::ffi::c_void;
+    /// Drops the reference `info` holds.
+    // SAFETY: called by Core Foundation only, with the `info` given below.
+    #[allow(unsafe_code)]
+    unsafe extern "C-unwind" fn release(_ptr: *mut c_void, info: *mut c_void) {
+        // SAFETY: `info` is the `Box<FontBytes>` leaked below; Core
+        // Foundation calls the deallocator once, when the CFData is freed.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+    }
+    let info = Box::into_raw(Box::new(bytes.clone())).cast::<c_void>();
+    let mut context = CFAllocatorContext {
+        version: 0,
+        info,
+        retain: None,
+        release: None,
+        copyDescription: None,
+        allocate: None,
+        reallocate: None,
+        deallocate: Some(release),
+        preferredSize: None,
+    };
+    // SAFETY: a valid context; the allocator only frees (its deallocate
+    // callback drops the reference in `info`).
+    #[allow(unsafe_code)]
+    let Some(allocator) = (unsafe { CFAllocator::new(None, &raw mut context) }) else {
+        // SAFETY: not handed to Core Foundation: still ours.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+        return None;
+    };
+    // SAFETY: the bytes stay valid while `info`'s reference lives, which
+    // the deallocator drops only when the CFData no longer needs them.
+    #[allow(unsafe_code)]
+    let data = unsafe {
+        CFData::with_bytes_no_copy(None, slice.as_ptr(), slice.len() as isize, Some(&allocator))
+    };
+    if data.is_none() {
+        // SAFETY: Core Foundation did not take the bytes.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+    }
+    data
 }
 
 /// Font metrics in points: the column advance, the row height (rounded
@@ -108,11 +162,22 @@ struct Metrics {
 }
 
 fn descriptor(f: &PrintFont) -> Desc {
-    if let Some((data, index)) = f.data.as_ref().filter(|(d, _)| !d.is_empty())
-        && let Some(d) = descriptor_from_data(data, *index)
+    described(f).0
+}
+
+/// [`descriptor`], and whether it is the font's data (not a font Core Text
+/// found by name or substituted): only then are the data's metrics the
+/// drawn font's (#677).
+fn described(f: &PrintFont) -> (Desc, bool) {
+    if let (Some(data), Some((_, index))) = (shared_data(f), f.bytes())
+        && let Some(d) = descriptor_from_data(&data, index)
     {
-        return Desc(d);
+        return (Desc(d), true);
     }
+    (by_name_or_default(f), false)
+}
+
+fn by_name_or_default(f: &PrintFont) -> Desc {
     if let Some(name) = f.family.as_deref() {
         let cf = CFString::from_str(name);
         // SAFETY: a valid CFString; the size is ignored for matching.
@@ -153,19 +218,18 @@ fn descriptor(f: &PrintFont) -> Desc {
 /// data holds no font. Face 0 is the file's default face: for a variable
 /// font (Inconsolata) the list of descriptors starts with its first named
 /// instance (UltraCondensed ExtraLight), not the default one (#636).
-fn descriptor_from_data(data: &[u8], index: u32) -> Option<CFRetained<CTFontDescriptor>> {
-    let data = CFData::from_bytes(data);
+fn descriptor_from_data(data: &CFData, index: u32) -> Option<CFRetained<CTFontDescriptor>> {
     if index == 0 {
         // SAFETY: `data` is a valid CFData; the result is a descriptor or
         // None.
         #[allow(unsafe_code)]
-        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(&data) };
+        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(data) };
     }
     // SAFETY: `data` is a valid CFData; the result is a (maybe empty)
     // CFArray of CTFontDescriptors.
     #[allow(unsafe_code)]
     let list: CFRetained<CFArray> =
-        unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorsFromData(&data) };
+        unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorsFromData(data) };
     let count = list.count();
     if count <= 0 {
         return None;
@@ -199,7 +263,8 @@ fn ns_font(f: &CTFont) -> &NSFont {
     }
 }
 
-fn metrics(d: &Desc, size: f64) -> Metrics {
+fn metrics(d: &Desc, print_font: &PrintFont, from_data: bool) -> Metrics {
+    let size = print_font.size;
     let font = ct_font(d, size);
     let zero: u16 = u16::from(b'0');
     let mut glyph: u16 = 0;
@@ -221,7 +286,11 @@ fn metrics(d: &Desc, size: f64) -> Metrics {
         (font.ascent(), font.descent(), font.leading())
     };
     let natural = ascent + descent + leading;
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line = from_data
+        .then(|| super::row_points(print_font))
+        .flatten()
+        .unwrap_or_else(|| text3_core::print::whole_points(natural));
     Metrics {
         advance: if adv.width > 0.0 {
             adv.width
@@ -359,8 +428,8 @@ pub(super) fn lay_out_for_default_paper(
     font: &PrintFont,
     options: PrintOptions,
 ) -> Prelaid {
-    let d = descriptor(font);
-    let m = metrics(&d, font.size);
+    let (d, from_data) = described(font);
+    let m = metrics(&d, font, from_data);
     let info: Retained<NSPrintInfo> = NSPrintInfo::sharedPrintInfo().copy();
     apply_margins(&info);
     info.setScalingFactor(1.0);
@@ -594,8 +663,8 @@ pub(super) fn write_pdf(
     let (paper_w, paper_h) = (595.28, 841.89);
     // NSPrintInfo's default top and bottom margins, Text³'s sides.
     let (side, top_margin) = (SIDE, 72.0);
-    let desc = descriptor(font);
-    let m = metrics(&desc, font.size);
+    let (desc, from_data) = described(font);
+    let m = metrics(&desc, font, from_data);
     let page = NSSize::new(paper_w - 2.0 * side, paper_h - 2.0 * top_margin);
     let decor = if options.header_footer { DECOR_ROWS } else { 0 };
     let g = Grid {
@@ -1291,8 +1360,8 @@ pub(super) fn print(
     if BUSY.swap(true, Ordering::AcqRel) {
         return Err(PrintError::Busy);
     }
-    let desc = descriptor(&job.font);
-    let m = metrics(&desc, job.font.size);
+    let (desc, from_data) = described(&job.font);
+    let m = metrics(&desc, &job.font, from_data);
     let options: Shared<PrintOptions> = Arc::new(Mutex::new(job.options));
     let state = Arc::new(Mutex::new(State {
         source: job.source,
