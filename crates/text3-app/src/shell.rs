@@ -134,6 +134,7 @@ mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
+mod terminate;
 #[cfg(test)]
 mod test_render;
 mod theme_errors;
@@ -838,6 +839,10 @@ pub struct Shell {
     /// The main window's native handle (HWND, or the content NSView's
     /// address), to hide it before an exit that waits (#604).
     native_window: Option<usize>,
+    /// The window is on Wayland, which cannot hide it (#616).
+    wayland: bool,
+    /// SIGTERM or SIGHUP is being handled (#616).
+    terminating: bool,
     /// Files dropped or opened from the system while a quit waits
     /// (#604), opened once it no longer does.
     deferred_opens: Vec<std::path::PathBuf>,
@@ -1367,6 +1372,8 @@ impl Shell {
             quit_history_done: false,
             history_name: None,
             native_window: None,
+            wayland: false,
+            terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
             owner: None,
@@ -10041,6 +10048,7 @@ impl eframe::App for Shell {
     /// hidden: a waiting quit goes on either way (#604).
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.poll_quit_wait(ctx);
+        self.poll_terminate(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
@@ -10048,6 +10056,7 @@ impl eframe::App for Shell {
         self.ctx = ctx.clone();
         if self.native_window.is_none() {
             self.native_window = Some(native_window(frame));
+            self.wayland = on_wayland(frame);
         }
         // TEXT3_MEASURE_EXIT=1: the start-up has been measured.
         if text3_app::startprobe::frame_start() {
@@ -10112,7 +10121,9 @@ impl eframe::App for Shell {
         // open (a cancelled Save As, a save that hit a conflict, …) is
         // over: the next attempt starts afresh.
         self.end_unfinished_quit();
-        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
+        // A close a signal asked for (#616) is not stopped either: unlike
+        // `allow_close`, on_exit still records the session then.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close && !self.terminating {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             if self.dialog.is_none() {
                 self.request_quit(&ctx);
@@ -10503,6 +10514,21 @@ impl eframe::App for Shell {
             self.bench_input(raw_input);
         }
     }
+}
+
+/// Whether the window is a Wayland surface (#616: it cannot be hidden).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn on_wayland(frame: &eframe::Frame) -> bool {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    matches!(
+        frame.window_handle().map(|h| h.as_raw()),
+        Ok(RawWindowHandle::Wayland(_))
+    )
+}
+
+#[cfg(not(all(unix, not(target_os = "macos"))))]
+fn on_wayland(_frame: &eframe::Frame) -> bool {
+    false
 }
 
 /// The main window's native handle for [`text3_platform::hide_window`]:

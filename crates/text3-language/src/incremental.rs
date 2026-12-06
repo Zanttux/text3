@@ -45,8 +45,12 @@ use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 pub struct Syntax {
     lang: Language,
     text: String,
-    /// The syntax trees; `None` for a language coloured by a lexer.
+    /// The syntax trees; `None` for a language coloured by a lexer and
+    /// for a large Markdown document analysed in chunks.
     top: Option<Layer>,
+    /// A large Markdown document analysed in chunks, keeping no trees
+    /// (#575).
+    chunked: Option<Box<crate::chunked::Chunked>>,
     spans: Vec<Span>,
     folds: Vec<Range<usize>>,
     rehighlighted: Range<usize>,
@@ -77,6 +81,7 @@ impl Syntax {
             rehighlighted: 0..text.len(),
             text,
             top: None,
+            chunked: None,
             spans,
             folds,
             incremental: false,
@@ -115,26 +120,33 @@ impl Syntax {
         !self.incremental
     }
 
-    /// Whether analysing the text again from scratch could give other
-    /// spans or folds: an incremental result in which a layer has a syntax
-    /// error, a grammar the stress test has caught with other colours or
-    /// folds (PowerShell, R, Diff, Tsx, JavaScript), or is a Markdown inline
-    /// layer updated from an older tree (Tree-sitter's emphasis quirk, #594;
-    /// small inline layers are parsed from scratch, #576). Every other
-    /// incremental result has the colours and folds of a fresh analysis
-    /// (`stress_incremental_equals_fresh` checks this for every
-    /// Tree-sitter grammar), so there is nothing to settle (#577).
     /// After a fresh analysis of the same text found the same spans and
     /// folds: this result counts as fresh for [`Self::may_differ_from_fresh`]
     /// from now on (its Markdown inline layers are no longer marked as
     /// updated from older trees), so the next edit does not need settling
-    /// for them again.
-    pub fn confirm_settled(&mut self) {
-        if let Some(top) = &mut self.top {
-            layers::clear_incremental(top);
-        }
+    /// for them again. Returns `false` when a layer has a syntax error, or
+    /// had one since its last fresh parse in PowerShell, Diff or Tsx: its
+    /// tree can still differ where the colours do not yet (#626), so it
+    /// stays marked and callers keep the fresh analysis instead.
+    #[must_use]
+    pub fn confirm_settled(&mut self) -> bool {
+        self.top.as_mut().is_none_or(layers::clear_incremental)
     }
 
+    /// Whether analysing the text again from scratch could give other
+    /// spans or folds: an incremental result in which a layer has a syntax
+    /// error (Tree-sitter's changed ranges can miss changes inside error
+    /// nodes) or, in PowerShell, Diff or Tsx, had one since it was last
+    /// parsed from scratch (what the error recovery built can outlast the
+    /// error: node bounds, comment placement, #626), JavaScript (a comment's
+    /// placement without any error, #594), or a Markdown inline layer
+    /// updated from an older tree (Tree-sitter's emphasis quirk, #594;
+    /// small inline layers are parsed from scratch, #576). Every other
+    /// incremental result has the colours and folds of a fresh analysis
+    /// (`stress_incremental_equals_fresh` checks this for every
+    /// Tree-sitter grammar), so there is nothing to settle (#577). A large
+    /// Markdown document analysed in chunks is parsed from scratch where
+    /// it changed, so it never differs (#575).
     pub fn may_differ_from_fresh(&self) -> bool {
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
     }
@@ -155,7 +167,14 @@ impl Syntax {
             Language::Builtin(l) => l.lexer().is_some(),
             Language::User(_) => true,
         };
-        self.top.is_none() && !lexed
+        self.top.is_none() && self.chunked.is_none() && !lexed
+    }
+
+    /// Whether this is a large Markdown document analysed in chunks
+    /// (#575): no trees, every chunk an edit reaches parsed from scratch,
+    /// so the result is that of a fresh analysis.
+    pub fn is_chunked(&self) -> bool {
+        self.chunked.is_some()
     }
 }
 
@@ -269,7 +288,12 @@ pub(crate) fn parse(
 /// text after it), shifted past the edit, with `fresh` spans for
 /// `region` in between. Adjacent spans of one style are joined, as a
 /// full highlight would produce them.
-fn splice(old: &[Span], fresh: Vec<Span>, region: &Range<usize>, edit: &InputEdit) -> Vec<Span> {
+pub(crate) fn splice(
+    old: &[Span],
+    fresh: Vec<Span>,
+    region: &Range<usize>,
+    edit: &InputEdit,
+) -> Vec<Span> {
     let delta = edit.new_end_byte as isize - edit.old_end_byte as isize;
     // The region in old coordinates; it contains the whole edit.
     let old_end = (region.end as isize - delta) as usize;
@@ -379,6 +403,7 @@ impl Highlighter {
                         lang,
                         text,
                         top: p.top.clone(),
+                        chunked: p.chunked.clone(),
                         spans: p.spans.clone(),
                         folds: p.folds.clone(),
                         rehighlighted: 0..0,
@@ -401,6 +426,37 @@ impl Highlighter {
             let lexed = crate::lexer::lex(spec, source, cancel)?;
             return Ok(Syntax::lexed(lang, text, lexed));
         }
+        // Large Markdown documents: in chunks, keeping no trees (#575);
+        // with trees as before when a block is too large for a chunk,
+        // until the next analysis from scratch.
+        if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
+            let chunked = match &change {
+                Some((p, edit)) => match &p.chunked {
+                    Some(prev) => self
+                        .chunked_update(prev, &p.spans, &p.text, &text, edit, cancel)?
+                        .map(|(a, region)| (a, region, true)),
+                    None => None,
+                },
+                None => self
+                    .chunked_fresh(&text, cancel)?
+                    .map(|a| (a, 0..text.len(), false)),
+            };
+            if let Some(((chunked, mut spans, folds), region, updated)) = chunked {
+                if !updated {
+                    spans.shrink_to_fit();
+                }
+                return Ok(Syntax {
+                    lang,
+                    text,
+                    top: None,
+                    chunked: Some(Box::new(chunked)),
+                    spans,
+                    folds,
+                    rehighlighted: region,
+                    incremental: false,
+                });
+            }
+        }
         let Some((p, edit, mut top)) = change.and_then(|(p, edit)| Some((p, edit, p.top.clone()?)))
         else {
             let (top, spans) = self.analyze_fresh(builtin, source, cancel)?;
@@ -414,6 +470,7 @@ impl Highlighter {
                 rehighlighted: 0..text.len(),
                 text,
                 top: Some(top),
+                chunked: None,
                 spans,
                 folds,
                 incremental: false,
@@ -478,6 +535,7 @@ impl Highlighter {
             lang,
             text,
             top: Some(top),
+            chunked: None,
             spans,
             folds,
             rehighlighted,
@@ -853,7 +911,8 @@ mod tests {
         /// The same comments, under another parent. Colours or folds can
         /// differ too (the end of a fold; 38 of 1696 release stress
         /// results, #577 review), so JavaScript results are always
-        /// settled.
+        /// settled. Tsx does the same, but only after a syntax error
+        /// (#626), so its results are settled only then.
         JsCommentPlacement,
         /// JavaScript: after a chain of edits, a `<!--` line is kept as an
         /// `html_comment` where a fresh parse finds an `ERROR` (the external
@@ -864,9 +923,10 @@ mod tests {
         /// PowerShell and Diff: a node's bounds differ by whitespace from a
         /// fresh parse (an operator taking the space before it, a hunk
         /// header leaving out the space after it), the same node kinds in
-        /// the same order (#626). Tree-sitter alone does the same
-        /// (`testdata/powershell_extent.txt`, `testdata/diff_extent.txt`).
-        /// The colour of that whitespace differs.
+        /// the same order (#626). Only after a syntax error is fixed;
+        /// Tree-sitter alone does the same
+        /// (`issue_626_quirks_come_from_tree_sitter_itself`). The colour
+        /// of that whitespace differs.
         NodeExtent,
         /// Markdown inline: emphasis a fresh parse finds is lost after an
         /// edit after it (the inline scanner's delimiter state); the rest
@@ -1023,7 +1083,8 @@ mod tests {
         diverged: usize,
         /// Known-quirk results whose colours or folds differ too.
         quirk_colours: usize,
-
+        /// Results of Markdown analysed in chunks (#575).
+        chunked: usize,
         checked: usize,
     }
 
@@ -1035,7 +1096,9 @@ mod tests {
     ///   without syntax errors, where Tree-sitter's changed ranges are
     ///   complete);
     /// - when every layer equals a fresh analysis, spans and folds equal
-    ///   the fresh ones and the spans equal `tree_sitter_highlight`'s.
+    ///   the fresh ones and the spans equal `tree_sitter_highlight`'s;
+    /// - for every third Markdown seed, analysed in tiny chunks (#575):
+    ///   spans and folds equal an analysis of the whole document.
     ///
     /// Otherwise the chain sometimes goes on from the incremental result
     /// (more typing) and sometimes from a fresh analysis (the worker
@@ -1051,6 +1114,15 @@ mod tests {
                 let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ ((n as u64 + 1) * 0x1000_0001 + seed));
                 let mut text = sample_seeded(lang, seed);
                 let mut good = text.clone();
+                // Every third Markdown seed in tiny chunks (#575), against
+                // an analysis of the whole document; every other one of
+                // those with blocks too large for a chunk now and then.
+                use crate::chunked::{FROM, MAX, TARGET};
+                match seed % 6 {
+                    2 if lang == Lang::Markdown => h.set_markdown_chunks(0, 48, usize::MAX),
+                    5 if lang == Lang::Markdown => h.set_markdown_chunks(0, 48, 160),
+                    _ => h.set_markdown_chunks(FROM, TARGET, MAX),
+                }
                 let mut syn = h.analyze(lang, text.clone(), None, None).unwrap();
                 for step in 0..steps {
                     if rng.below(2) == 0 {
@@ -1060,6 +1132,22 @@ mod tests {
                     let edited = diff(syn.text(), &text).map_or(0, |d| d.0);
                     syn = h.analyze(lang, text.clone(), Some(&syn), None).unwrap();
                     let at = format!("{lang:?} seed {seed} step {step}");
+                    if syn.is_chunked() {
+                        let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                        assert!(
+                            syn.spans() == new.spans(),
+                            "{at}: chunked spans differ from the whole document's\n{}",
+                            first_difference(syn.spans(), new.spans(), &text)
+                        );
+                        assert_eq!(syn.folds(), new.folds(), "{at}: chunked folds");
+                        assert!(!syn.may_differ_from_fresh(), "{at}");
+                        counts.chunked += 1;
+                        counts.checked += 1;
+                        if !new.top.as_ref().unwrap().has_error(text.as_bytes()) {
+                            good.clone_from(&text);
+                        }
+                        continue;
+                    }
                     let errors = syn.top.as_ref().unwrap().has_error(text.as_bytes());
                     if errors {
                         assert!(
@@ -1221,7 +1309,7 @@ mod tests {
         );
         // Once settling found it equal to a fresh analysis, it is not
         // flagged again until an edit updates the paragraph again.
-        long.confirm_settled();
+        assert!(long.confirm_settled());
         assert!(!long.may_differ_from_fresh(), "confirmed by settling");
         // HTML with a script: JavaScript is untrusted (its comment quirk
         // can move the end of a fold); HTML alone is trusted.
@@ -1231,9 +1319,77 @@ mod tests {
         let plain = "<p>Hi</p>\n<b>x</b>\n".repeat(10);
         let plain = update(&mut h, Lang::Html, &plain, "Hi", "Ho");
         assert!(!plain.may_differ_from_fresh(), "HTML without scripts");
+        // PowerShell, Diff and Tsx: trusted until a layer has a syntax
+        // error, and from then on until it is parsed from scratch, even
+        // once the error is fixed (#626).
         let ps = "function F { Write-Output 'a' }\n".repeat(10);
-        let ps = update(&mut h, Lang::PowerShell, &ps, "'a'", "'b'");
-        assert!(ps.may_differ_from_fresh(), "PowerShell is untrusted");
+        let clean = update(&mut h, Lang::PowerShell, &ps, "'a'", "'b'");
+        assert!(!clean.may_differ_from_fresh(), "clean PowerShell edit");
+        let broken = update(&mut h, Lang::PowerShell, &ps, "'a' }", "'a'");
+        assert!(broken.may_differ_from_fresh(), "a missing brace");
+        let fixed = ps.replacen("'a'", "'c'", 1);
+        let mut fixed = h
+            .analyze(Lang::PowerShell, fixed, Some(&broken), None)
+            .unwrap();
+        assert!(fixed.may_differ_from_fresh(), "fixed after an error");
+        assert!(!fixed.confirm_settled(), "keep the fresh analysis");
+        assert!(
+            fixed.may_differ_from_fresh(),
+            "settling does not vouch for it"
+        );
+        let again = h
+            .analyze(
+                Lang::PowerShell,
+                ps.replacen("'a'", "'d'", 1),
+                Some(&fixed),
+                None,
+            )
+            .unwrap();
+        assert!(again.may_differ_from_fresh(), "until parsed from scratch");
+        // The same in an injected layer that keeps its tree: PowerShell
+        // in Markdown, above `DROP_TREE_MAX` (smaller ones are parsed from
+        // scratch).
+        let md = format!("# T\n\n```powershell\n{}```\n", ps.repeat(20));
+        let broken = update(&mut h, Lang::Markdown, &md, "'a' }", "'a'");
+        assert!(broken.may_differ_from_fresh(), "a missing brace in a fence");
+        let fixed = h
+            .analyze(
+                Lang::Markdown,
+                md.replacen("'a'", "'c'", 1),
+                Some(&broken),
+                None,
+            )
+            .unwrap();
+        assert!(fixed.may_differ_from_fresh(), "fixed in a fence");
+        let clean = update(&mut h, Lang::Markdown, &md, "'a'", "'b'");
+        assert!(!clean.may_differ_from_fresh(), "clean edit in a fence");
+        // A fence taken away and put back with the error fixed: its layer
+        // is built again from scratch, with nothing left of the error.
+        let plain = md
+            .replacen("```powershell\n", "", 1)
+            .replacen("'a' }", "'a'", 1);
+        let plain = h
+            .analyze(Lang::Markdown, plain, Some(&broken), None)
+            .unwrap();
+        let back = h
+            .analyze(Lang::Markdown, md.clone(), Some(&plain), None)
+            .unwrap();
+        assert!(!back.may_differ_from_fresh(), "a fence built again");
+        // Other grammars: settled while the error is there, not after the
+        // fix (the stress test finds no difference after one), so a typo
+        // fixed in Rust costs no settling.
+        let broken = update(&mut h, Lang::Rust, &rust, "{ 1 }", "{ (1 }");
+        assert!(broken.may_differ_from_fresh(), "an open parenthesis");
+        let mut fixed = h
+            .analyze(
+                Lang::Rust,
+                rust.replacen("{ 1 }", "{ 2 }", 1),
+                Some(&broken),
+                None,
+            )
+            .unwrap();
+        assert!(!fixed.may_differ_from_fresh(), "Rust after the fix");
+        assert!(fixed.confirm_settled());
         let css = "a { color: red; }\n".repeat(20);
         let css = update(&mut h, Lang::Css, &css, "red", "blue");
         assert!(!css.may_differ_from_fresh(), "clean CSS edit");
@@ -1479,8 +1635,8 @@ mod tests {
     fn stress_incremental_equals_fresh() {
         for (lang, c) in check_random_edits(20, 300) {
             eprintln!(
-                "{lang:?}: {} checked, {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
-                c.checked, c.partial, c.diverged, c.quirk_colours
+                "{lang:?}: {} checked ({} in chunks), {} partial, {} trees unlike a fresh parse (known quirks; {} with other colours or folds)",
+                c.checked, c.chunked, c.partial, c.diverged, c.quirk_colours
             );
         }
     }
@@ -1638,51 +1794,112 @@ mod tests {
         assert!(syn.may_differ_from_fresh());
     }
 
-    /// The quirks behind #626, each reproduced with Tree-sitter alone from
-    /// recorded versions (the release stress test's): updating from the
-    /// first version's fresh tree gives other node bounds (PowerShell,
-    /// Diff) or another comment placement (Tsx) than a fresh parse of the
-    /// last, and our analysis gives Tree-sitter's tree.
+    /// The quirks behind #626, minimised from the release stress test's
+    /// cases: each needs a syntax error that a later edit fixes. With
+    /// Tree-sitter alone, given the edits written out here (so our edit
+    /// bookkeeping is not involved), the tree after the fix has other node
+    /// bounds (PowerShell, Diff) or another comment placement (Tsx) than a
+    /// fresh parse; our analysis gives Tree-sitter's tree and is settled
+    /// because a layer had an error since its last fresh parse.
     #[test]
     fn issue_626_quirks_come_from_tree_sitter_itself() {
-        let cases = [
+        let insert = |at: usize, s: &str| InputEdit {
+            start_byte: at,
+            old_end_byte: at,
+            new_end_byte: at + s.len(),
+            start_position: Point::new(0, at),
+            old_end_position: Point::new(0, at),
+            new_end_position: Point::new(0, at + s.len()),
+        };
+        let cases: [(Lang, &[&str], Vec<InputEdit>, Quirk); 3] = [
             (
+                // The backtick (an error) replaced by `""}}`, a line break
+                // and `{f(`: `-eq`
+                // takes the space before it (21..25 instead of 22..25),
+                // and that space has the operator's colour.
                 Lang::PowerShell,
-                include_str!("testdata/powershell_extent.txt"),
+                &[
+                    "{('')\nf(x){`$x -eq\"\"){\"\"}()}",
+                    "{('')\nf(x){\"\"}}\n{f($x -eq\"\"){\"\"}()}",
+                ],
+                vec![InputEdit {
+                    start_byte: 11,
+                    old_end_byte: 12,
+                    new_end_byte: 19,
+                    start_position: Point::new(1, 5),
+                    old_end_position: Point::new(1, 6),
+                    new_end_position: Point::new(2, 3),
+                }],
                 Quirk::NodeExtent,
             ),
             (
+                // A hunk header completed: `location` leaves out the space
+                // after `@@` (0..8 instead of 0..9).
                 Lang::Diff,
-                include_str!("testdata/diff_extent.txt"),
+                &["@@1@@ ", "@@-3+1@@ "],
+                vec![insert(2, "-3+")],
                 Quirk::NodeExtent,
             ),
             (
+                // A line being typed (`<o`, then `<`) replaced by a
+                // function: the second `//` comment stays in the first
+                // function's body instead of the program. Like
+                // JavaScript's comment placement (#594), but only after an
+                // error.
                 Lang::Tsx,
-                include_str!("testdata/tsx_comment_chain.txt"),
+                &[
+                    "function A(){return</>}//\n//\n<o",
+                    "function A(){return</>}//\n//\n<",
+                    "function A(){return</>}//\n//\nexport function A(){</>}//",
+                ],
+                vec![
+                    InputEdit {
+                        start_byte: 30,
+                        old_end_byte: 31,
+                        new_end_byte: 30,
+                        start_position: Point::new(2, 1),
+                        old_end_position: Point::new(2, 2),
+                        new_end_position: Point::new(2, 1),
+                    },
+                    InputEdit {
+                        start_byte: 29,
+                        old_end_byte: 30,
+                        new_end_byte: 55,
+                        start_position: Point::new(2, 0),
+                        old_end_position: Point::new(2, 1),
+                        new_end_position: Point::new(2, 26),
+                    },
+                ],
                 Quirk::JsCommentPlacement,
             ),
         ];
-        for (lang, all, quirk) in cases {
-            let texts: Vec<&str> = all.split("\n~~~~ next version ~~~~\n").collect();
+        let ranged = |t: &tree_sitter::Tree| {
+            let mut out = Vec::new();
+            layers::ranged_nodes(t.root_node(), &mut out);
+            out
+        };
+        for (lang, texts, edits, quirk) in cases {
             let (language, _) = lang.grammar().unwrap();
             let mut p = Parser::new();
             p.set_language(&language).unwrap();
             let mut tree = p.parse(texts[0], None).unwrap();
+            assert!(tree.root_node().has_error(), "{lang:?}: starts broken");
             let mut h = Highlighter::new();
             let mut syn = h.analyze(lang, texts[0].into(), None, None).unwrap();
-            for w in texts.windows(2) {
-                tree.edit(&input_edit(w[0], w[1], diff(w[0], w[1]).unwrap()));
+            for (w, edit) in texts.windows(2).zip(&edits) {
+                // Our edit is the one written out above.
+                assert_eq!(&input_edit(w[0], w[1], diff(w[0], w[1]).unwrap()), edit);
+                tree.edit(edit);
                 tree = p.parse(w[1], Some(&tree)).unwrap();
                 syn = h.analyze(lang, w[1].into(), Some(&syn), None).unwrap();
             }
             let last = texts[texts.len() - 1];
             p.reset();
             let ts_fresh = p.parse(last, None).unwrap();
-            let ranged = |t: &tree_sitter::Tree| {
-                let mut out = Vec::new();
-                layers::ranged_nodes(t.root_node(), &mut out);
-                out
-            };
+            assert!(
+                !tree.root_node().has_error() && !ts_fresh.root_node().has_error(),
+                "{lang:?}: fixed"
+            );
             assert_ne!(
                 ranged(&tree),
                 ranged(&ts_fresh),
@@ -1700,12 +1917,11 @@ mod tests {
                 extent_quirk(&ours, &fresh.top.as_ref().unwrap().ranged_dump(src), src)
             });
             assert_eq!(found, Some(quirk), "{lang:?}");
-            // Colours or folds differ: such results are always settled.
             assert!(
                 syn.spans() != fresh.spans() || syn.folds() != fresh.folds(),
-                "{lang:?}"
+                "{lang:?}: colours or folds differ"
             );
-            assert!(syn.may_differ_from_fresh(), "{lang:?}");
+            assert!(syn.may_differ_from_fresh(), "{lang:?}: settled");
         }
     }
 

@@ -1668,6 +1668,104 @@ differences. The wider re-highlight costs nothing measurable
 13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
 runs alternate between 5.49 and 5.77 on both).
 
+Follow-up (2026-12-06, #626): the PowerShell, Diff and Tsx cases,
+minimised to 6–58 bytes, all need a syntax error that a later edit fixes
+(Tree-sitter keeps what its error recovery built). Those grammars are now
+settled only after a syntax error, until a fresh parse; JavaScript stays
+always settled. CPU in a typing pause after five keystrokes
+(`bench_settle_cpu` with temporary 512 KiB cases, base = #634 9003d55,
+Apple M5, load 5–14, 1/3/6 s pauses, two runs each): PowerShell 100–110 →
+0 ms, Diff 60–80 → 0–10 ms; Tsx 80–100 → 30–120 ms because that
+benchmark's keystroke lands in JSX and makes a syntax error (settled on
+both). Typing (`bench_one_char_edit`, same runs, edit median, base →
+branch): JSON 512 KiB 3.36 → 3.05 ms, Markdown 2 MiB 71.1 → 67.0 ms,
+HTML 2.74 → 2.77 ms, PHP 6.09 → 5.50 ms, PowerShell 5.48 → 5.18 ms; a
+third pair of runs at load 55–63 (other builds) was dropped. The
+keystroke after a pause (12 per language, load 25–65) was within the
+noise of that load.
+
+Review of #661: the first version kept every grammar settled after a
+fixed syntax error. `bench_settle_cpu` now has typo cases (a `(` at the
+start of a line typed and deleted twice). CPU per pause at 1/3/6 s, two
+runs each, load 3–15, main (fa02ec0) / first version / fixed: Rust 1 MiB
+typo 0 / 0–150 / 0 ms, Python 512 KiB typo 0 / 90–110 / 0 ms,
+PowerShell 512 KiB letters 80–100 / 0 / 0–10 ms, PowerShell typo
+60–100 / 70–100 / 70–100 ms (settled after the error on all three), Tsx
+512 KiB typo 70–110 on all three, Markdown and Rust letters 0–10 on all
+three. The lingering mark is now kept only for PowerShell, Diff and Tsx.
+
+## Large Markdown in chunks without trees (2026-12-06, #575)
+Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
+32 KiB) that start where a block starts at the top level, and keeps no
+syntax trees; an edit parses the chunks it reaches again (design in
+`crates/text3-language/src/chunked.rs`). Base = the #634 branch
+(6d6dcb7, with #586 and #621), branch = it with this change; release,
+Apple M5, both builds side by side and run in turns.
+
+Memory, `source_memory` (one tab, source only, idle; heap identical in
+every run, RSS three and two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md | 214.7 → 25.8 (26.0 after the review fixes) | 380.6–381.1 → 63.5–64.8 |
+| 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
+
+Typing (`syntax::bench::bench_one_char_edit`, median of 30 edits per
+run, six runs each in turns, load 3–18; median of the runs, ms): Markdown
+2 MiB 69.1 → 7.3 (p95 of the runs' medians 100 → 8), 512 KiB 14.6 →
+4.8; first analysis unchanged (about 1000 and 280 ms). In the language
+crate (`chunked::tests::bench_markdown_chunks`, whole document with
+trees against chunks, three runs, edit median ms): 128 KiB 3.0 → 3.8
+(not chunked in the app: below 256 KiB), 256 KiB 6.0 → 3.9, 512 KiB
+13.6 → 4.0, 2 MiB 65 → 5.3; first analysis equal. Pasting 1.1 MiB into
+1 MiB (`bench_paste_half_markdown`, three runs, median): 657–870 →
+536–583 ms. Settling after a pause (`bench_settle_cpu`): 0 ms at 2 MiB
+on both (chunked results equal a fresh analysis, nothing to settle).
+
+The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
+about 8–11 ms, slower than the whole document with trees at 256 KiB
+(6 ms); 8 KiB is faster than it from 256 KiB up. A document keeps its
+trees, as smaller Markdown does, when a chunk cannot be made: a stretch
+longer than 32 KiB with no place a block may start (a long list or
+table; found by a byte scan before any parsing, so it costs nothing),
+a chunk that would still grow past 32 KiB (a fence left open while
+typing), or a syntax error in a chunk (Tree-sitter's recovery can end a
+heading's section well before the error; a missing line break at the
+very end is not one). It goes back to chunks at its next analysis from
+scratch (usually the worker settling after the pause). The repository's
+own docs concatenated (390 KB) are analysed in chunks; with docs/STATUS.md
+(an 87 KB list) they keep their trees.
+
+Colours and folds equal a fresh analysis of the whole document:
+- the release stress test runs every third Markdown seed in 48-byte
+  chunks (every other one of those with a 160-byte limit, so it switches
+  to trees and back) and checks every chunked result against the whole
+  document (920 chunked results, all equal;
+  `stress_incremental_equals_fresh`);
+- 34 adversarial documents (setext headings, the seven HTML block kinds,
+  link reference definitions, lazy and list continuation, indented and
+  tab code, fences with headings inside or left open, tables,
+  footnotes, YAML and TOML front matter, a thematic break first,
+  `$$`, CRLF, emphasis over blank lines, indented headings after a list,
+  no final line break), each and all together, at 1- to 512-byte
+  targets (`adversarial_documents_in_tiny_chunks`);
+- an edit fuzz builds documents from pieces of those and makes 1500
+  random edits (pieces in and out, characters, the final line break
+  removed), comparing each chunked result with the whole document
+  (`edit_fuzz_in_tiny_chunks`; a one-off run of 75 000 edits: 73 356
+  chunked results, all equal).
+
+Heading sections, which reach over chunks, are folded from the heading
+list: levels, whether a heading is indented (the section before it then
+ends on its line), and where a section is seen to end inside its chunk
+(`markdown_sections_from_headings_equal_the_section_nodes`).
+
+Left for #575: a document that falls back to trees returns to chunks
+only at its next analysis from scratch; long lists and tables are not
+cut (a list's fold reaches over its items); front matter left open keeps
+the whole document one chunk.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
