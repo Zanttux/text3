@@ -1070,17 +1070,18 @@ impl Shell {
     /// Remember a file the user opened or saved in Open Recent and in
     /// the system's recent documents.
     fn note_recent(&mut self, path: &Path) {
-        self.remember_recent(path);
+        let path = self.remember_recent(path);
         self.queue_system_recent(path);
     }
 
-    /// Remember a file in Open Recent.
-    fn remember_recent(&mut self, path: &Path) {
-        self.recent.push(path);
+    /// Remember a file in Open Recent. Returns its canonical path.
+    fn remember_recent(&mut self, path: &Path) -> std::path::PathBuf {
+        let canonical = self.recent.push(path);
         if let Some(dir) = &self.settings_dir {
             let _ = self.recent.save(dir);
             text3_app::bookmarks::remember(dir, path);
         }
+        canonical
     }
 
     /// The open panel for a folder, started at `at`, with `message` above

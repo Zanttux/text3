@@ -29,11 +29,14 @@ pub fn note(paths: &[impl AsRef<Path>]) {
 
 #[cfg(target_os = "macos")]
 mod macos {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
     use std::path::Path;
+    use std::ptr::NonNull;
 
     use objc2::MainThreadMarker;
     use objc2_app_kit::NSDocumentController;
-    use objc2_foundation::{NSString, NSURL};
+    use objc2_foundation::NSURL;
 
     pub(super) fn note(paths: &[impl AsRef<Path>]) {
         if paths.is_empty() {
@@ -45,11 +48,25 @@ mod macos {
         let controller = NSDocumentController::sharedDocumentController(mtm);
         for path in paths {
             // Only absolute paths name a file the system can find again.
+            // The path's own bytes, so a name that is not UTF-8 is kept.
             let path = path.as_ref();
-            if let Some(s) = path.to_str().filter(|_| path.is_absolute()) {
-                let url = NSURL::fileURLWithPath(&NSString::from_str(s));
-                controller.noteNewRecentDocumentURL(&url);
-            }
+            let Some(bytes) = CString::new(path.as_os_str().as_bytes())
+                .ok()
+                .filter(|_| path.is_absolute())
+            else {
+                continue;
+            };
+            // SAFETY: `bytes` is a NUL-terminated C string that outlives
+            // the call, which copies it into the new URL.
+            #[allow(unsafe_code)]
+            let url = unsafe {
+                NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(
+                    NonNull::from(bytes.as_c_str()).cast(),
+                    false,
+                    None,
+                )
+            };
+            controller.noteNewRecentDocumentURL(&url);
         }
     }
 }

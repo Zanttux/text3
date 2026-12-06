@@ -4,30 +4,39 @@
 //! Open Recent's own list (`recent.rs`) stays the single source inside
 //! Text³; the system only gets each file as it is opened or saved, never
 //! the whole list, so the system's Clear Menu and its number of recent
-//! items are honoured. Tabs restored at start-up are not sent again
-//! (they were sent when first opened). Portable mode sends nothing,
-//! leaving no trace on the computer, and so do headless tests.
+//! items are honoured. Files named on the command line (`text3 FILE`)
+//! are sent; tabs restored at start-up are not sent again (they were
+//! sent when first opened), nor are `--diff` sides and large files shown
+//! in the log viewer (not in Open Recent either). Portable mode,
+//! benchmarks, runs with their own configuration folder
+//! (`TEXT3_CONFIG_DIR`: scripts, test machines) and headless tests send
+//! nothing, leaving no trace in the user's lists (main.rs).
 //!
 //! The files wait in a queue that is handed over at the start of the
 //! next frame, never the first one (G2): the frame that opens or saves a
 //! file does not wait for the system (about 3 ms for the first file,
 //! when AppKit sets up its document controller; 0.05 ms after that).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::Shell;
 
 impl Shell {
     /// Send files the user opens or saves to the system's recent
-    /// documents from now on (off by default).
-    pub fn share_recent_with_system(&mut self) {
+    /// documents from now on (off by default), starting with the files
+    /// `named` on the command line that exist.
+    pub fn share_recent_with_system(&mut self, named: &[PathBuf]) {
         self.system_recent.get_or_insert_with(Vec::new);
+        for path in named.iter().filter(|p| p.is_file()) {
+            let path = path.canonicalize().unwrap_or_else(|_| path.clone());
+            self.queue_system_recent(path);
+        }
     }
 
-    /// Queue `path` for the system's recent documents, when shared.
-    pub(super) fn queue_system_recent(&mut self, path: &Path) {
+    /// Queue `path` (canonical, as Open Recent keeps it) for the system's
+    /// recent documents, when shared.
+    pub(super) fn queue_system_recent(&mut self, path: PathBuf) {
         if let Some(queue) = &mut self.system_recent {
-            let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
             queue.retain(|p| *p != path);
             queue.push(path);
             // Hand it over without waiting for input.
@@ -40,6 +49,11 @@ impl Shell {
     /// counts from 0).
     pub(super) fn flush_system_recent(&mut self, frame_nr: u64, send: impl FnOnce(&[PathBuf])) {
         if frame_nr == 0 {
+            // Files queued before the window existed wait for the next
+            // frame, which this asks for.
+            if self.system_recent.as_ref().is_some_and(|q| !q.is_empty()) {
+                self.ctx.request_repaint();
+            }
             return;
         }
         if let Some(queue) = self.system_recent.as_mut().filter(|q| !q.is_empty()) {
@@ -52,6 +66,7 @@ impl Shell {
 mod tests {
     use super::*;
     use crate::menu::MenuAction;
+    use std::path::Path;
     use text3_app::settings::Settings;
     use text3_app::workspace::Workspace;
     use text3_i18n::Localizer;
@@ -83,7 +98,7 @@ mod tests {
         let (a, b) = (a.canonicalize().unwrap(), b.canonicalize().unwrap());
         let ctx = eframe::egui::Context::default();
         let mut s = shell(d.path());
-        s.share_recent_with_system();
+        s.share_recent_with_system(&[]);
         s.open(&a);
         s.open(&b);
         s.open(&a);
@@ -114,10 +129,21 @@ mod tests {
         assert!(flushed(&mut s, 1).is_empty());
         // Tabs open at start-up go to Open Recent only.
         let mut s = shell(d.path());
-        s.share_recent_with_system();
+        s.share_recent_with_system(&[]);
         s.ws.open(&a).unwrap();
         s.init_recent();
         assert!(flushed(&mut s, 1).is_empty());
         assert_eq!(s.recent.existing(), [a.canonicalize().unwrap()]);
+    }
+
+    #[test]
+    fn files_named_on_the_command_line_are_sent() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a.txt");
+        std::fs::write(&a, "a").unwrap();
+        let mut s = shell(d.path());
+        s.share_recent_with_system(&[a.clone(), d.path().join("missing.txt")]);
+        assert!(flushed(&mut s, 0).is_empty(), "nothing on the first frame");
+        assert_eq!(flushed(&mut s, 1), [a.canonicalize().unwrap()]);
     }
 }
