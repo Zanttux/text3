@@ -227,7 +227,8 @@ def document_tiny():
     # The 16 px T drawing, about 70 % of the page width, below the fold.
     t = f'<g transform="translate(512 560) scale(0.80) translate(-512 -512)">{mark("16")}</g>'
     body = (f'<g transform="{fit}"><path d="{page}" fill="url(#plate)"/>'
-            f'<path d="{fold}" fill="{WHITE}"/>{t}</g>')
+            f'<path d="{fold}" fill="{WHITE}" stroke="{PAGE_EDGE}" stroke-width="40" '
+            f'stroke-linejoin="round"/>{t}</g>')
     return svg(1024, 1024, body, gradient("plate", *PLATE), "Text³ document")
 
 

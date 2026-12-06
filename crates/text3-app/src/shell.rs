@@ -106,7 +106,6 @@ enum SettingsTab {
 /// The toolbar's shown items and the setting they were worked out from.
 type ToolbarSlots = (Option<Vec<String>>, Vec<(usize, crate::toolbarview::Slot)>);
 
-/// Whether the toolbar shows command `id`: one of this build's.
 /// The About lockup: ink wordmark for light themes, light wordmark for
 /// dark ones; both transparent, never on a plate (docs/BRAND.md, #725).
 fn about_lockup_png(dark: bool) -> &'static [u8] {
@@ -117,6 +116,7 @@ fn about_lockup_png(dark: bool) -> &'static [u8] {
     }
 }
 
+/// Whether the toolbar shows command `id`: one of this build's.
 fn toolbar_knows(id: &str) -> bool {
     MenuAction::from_id(id).is_some_and(MenuAction::available)
 }
