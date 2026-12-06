@@ -60,7 +60,17 @@ window with egui; nothing in egui or winit prints. The spike compared:
   `source.rows(page)` as
   the system asks for each page. When the user picks another paper size
   the system asks again and the layout is redone: pages always fit the
-  chosen paper.
+  chosen paper. The row height is the same on every system (#677):
+  `text3_core::print::row_height`, the font's own `hhea` line height
+  rounded up to a whole point, so a document breaks into the same pages
+  on macOS, Linux and Windows; only a font without data (one the system
+  supplies by name) falls back to the system's line height, rounded the
+  same way (`whole_points`). The data's row is used only when the
+  drawn font is that data: on Linux a bundled family that is also
+  installed system-wide is drawn from the installed copy (fontconfig
+  lists it by name), so the row is Pango's line height rounded up to a
+  whole point instead; it can differ from the other systems' if the
+  installed copy's metrics differ.
 
 ### macOS: NSPrintOperation with a paginating NSView (proven in the spike)
 - `Text3PrintView` (an `NSView` subclass defined with `objc2`) answers
@@ -255,7 +265,18 @@ first choice adds no crate:
   Direct2D/XPS route hands the PDF back through `XpsPrint`'s output
   stream, which stopped copying a 24,576-page job at a MiB boundary
   (spooler reported success), and took 2.7 times as long on the VM. The
-  print dialog keeps Direct2D (its preview needs it).
+  print dialog keeps Direct2D (its preview needs it). Amended in #668
+  (2026-12-06): GDI's own text output does not join emoji ZWJ sequences
+  (👨‍👩‍👧 came out as three people spilling into the next cell), and
+  "Microsoft Print to PDF" ignores clipping, so the GDI pages draw an
+  emoji cell (a sequence, or one emoji character) as DirectWrite shapes
+  it, by glyph index in the face DirectWrite chose (GDI's own description
+  of it, `ConvertFontFaceToLOGFONT`; plain text when GDI selects another
+  face); CJK keeps GDI's text. Both routes shrink a wide cell whose glyph
+  is wider than its two columns, on its baseline. Copying and searching
+  emoji in the exported PDF (pdftotext, checked on the VM) is as before
+  #668: ❤️ comes out, characters beyond U+FFFF (👍🏽, the family) did not
+  before either; the Direct2D PDF gives ❤️ and 👍🏽 but not the family.
 - Linux: `GtkPrintOperation` with `GTK_PRINT_OPERATION_ACTION_EXPORT`
   and `export-filename` (Cairo's PDF surface), same drawing code; the
   save dialog's options as GtkFileChooser (or portal FileChooser)

@@ -83,7 +83,7 @@ impl Faces {
                 .bytes()
                 .and_then(|(data, index)| weight_class(data, index))
                 .unwrap_or(NORMAL);
-            self.families[i] = fonts::family(font).map(|f| (f, weight));
+            self.families[i] = fonts::family_and_source(font).0.map(|f| (f, weight));
         }
         self.families
             .get(i)
