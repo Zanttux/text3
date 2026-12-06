@@ -17,9 +17,17 @@
 //! - fn only on a navigation key (arrows, Home, End, Page Up/Down,
 //!   forward Delete): F1–F20 and fn+letter (the system's Globe shortcuts,
 //!   the Window menu's tiling items) go the usual way;
-//! - no menu item has it as a key equivalent without ⌘ and ⌃ (a user's
-//!   own shortcut, such as F6 or a plain Escape), and with ⇧ or ⌥ held,
-//!   no such item uses that modifier at all;
+//! - a character in the Basic Multilingual Plane (the dictation key's 🎤
+//!   and anything else above U+FFFF goes the usual way);
+//! - no menu item has it as a key equivalent without ⌘ and ⌃ (⌥↑ Move
+//!   Line Up, F6, a user's plain Escape). A function or named key (Tab,
+//!   Esc, Return, Enter, Space, Backspace, the U+F700 range) matches only
+//!   with the same ⇧ and ⌥; a printable one by its character, and with ⇧
+//!   held any printable item that uses ⇧ counts (⌥ is not compared:
+//!   `charactersIgnoringModifiers` drops it). Items whose shortcut needs
+//!   fn on a key that is not a navigation key (AppKit's fn+D Start
+//!   Dictation, fn+E Emoji & Symbols) are ignored: fn+letter takes the
+//!   usual way anyway;
 //! - it is for Text³'s editor window, that window is the key window, no
 //!   modal session runs (native panels and sheets keep their default and
 //!   cancel buttons), and no text is being composed (marked text of an
@@ -37,17 +45,19 @@ pub(crate) struct Key {
     pub function: bool,
     pub shift: bool,
     pub option: bool,
-    /// The first character of `charactersIgnoringModifiers`.
+    /// The first character of `charactersIgnoringModifiers` (`None`: none,
+    /// or not a whole character in its first UTF-16 unit).
     pub ch: Option<char>,
 }
 
-/// A menu key equivalent without ⌘ and ⌃: its key (lowercase) and
-/// whether it needs ⇧ or ⌥.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// A menu key equivalent without ⌘ and ⌃: its key and whether it needs
+/// ⇧, ⌥ or fn.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct PlainEquivalent {
     pub ch: Option<char>,
     pub shift: bool,
     pub option: bool,
+    pub function: bool,
 }
 
 /// AppKit's function-key characters (NSEvent.h) that are navigation,
@@ -60,30 +70,58 @@ fn is_navigation(c: char) -> bool {
     )
 }
 
-/// ⇧Tab arrives as a back-tab character; menus name the key as Tab.
+/// One spelling per key: ⇧Tab arrives as back-tab, Backspace as BS or
+/// DEL, Enter as ETX or Return; letters compare without case.
 fn normalize(c: char) -> char {
     match c {
         '\u{19}' => '\t',
+        '\u{8}' => '\u{7f}',
+        '\u{3}' => '\r',
         c => c.to_lowercase().next().unwrap_or(c),
     }
 }
 
-/// Whether a key down can skip the menu search: no menu item could take
-/// it (see the module comment). `composing`: the window has marked text.
-pub(crate) fn skips_menu_search(key: Key, composing: bool, plain: &[PlainEquivalent]) -> bool {
-    if composing || key.command || key.control {
+/// A function or named key (normalized): its menu item matches only with
+/// the same ⇧ and ⌥.
+fn is_named(c: char) -> bool {
+    matches!(c as u32, 0xF700..=0xF8FF) || matches!(c, '\t' | '\u{1b}' | '\r' | ' ' | '\u{7f}')
+}
+
+/// Whether `p` is a menu shortcut for `key` (whose character is `ch`,
+/// normalized).
+fn takes(p: &PlainEquivalent, key: Key, ch: char) -> bool {
+    let Some(pc) = p.ch.map(normalize) else {
+        return false;
+    };
+    if p.function && !is_navigation(pc) {
         return false;
     }
-    let Some(ch) = key.ch else {
+    if is_named(pc) {
+        pc == ch && p.shift == key.shift && p.option == key.option
+    } else {
+        pc == ch || (key.shift && p.shift)
+    }
+}
+
+/// Whether a key down can skip the menu search: no menu item could take
+/// it (see the module comment). `composing` (the window has marked text)
+/// is asked last, only for a key that could skip.
+pub(crate) fn skips_menu_search(
+    key: Key,
+    plain: &[PlainEquivalent],
+    composing: impl FnOnce() -> bool,
+) -> bool {
+    if key.command || key.control {
+        return false;
+    }
+    let Some(ch) = key.ch.filter(|&c| u32::from(c) <= 0xFFFF) else {
         return false;
     };
     if key.function && !is_navigation(ch) {
         return false;
     }
     let ch = normalize(ch);
-    !plain.iter().any(|p| {
-        p.ch.map(normalize) == Some(ch) || (key.shift && p.shift) || (key.option && p.option)
-    })
+    !plain.iter().any(|p| takes(p, key, ch)) && !composing()
 }
 
 #[cfg(target_os = "macos")]
@@ -167,6 +205,7 @@ mod macos {
                     ch: key.chars().next(),
                     shift: mask.contains(NSEventModifierFlags::Shift),
                     option: mask.contains(NSEventModifierFlags::Option),
+                    function: mask.contains(NSEventModifierFlags::Function),
                 });
             }
             if let Some(sub) = item.submenu() {
@@ -185,17 +224,26 @@ mod macos {
             return false;
         }
         let flags = event.modifierFlags();
+        let command = flags.contains(NSEventModifierFlags::Command);
+        let control = flags.contains(NSEventModifierFlags::Control);
+        if command || control {
+            return false;
+        }
+        // The first UTF-16 unit, without copying the string; a surrogate
+        // (a character above U+FFFF) is no `char` and takes the usual way.
+        let ch = event
+            .charactersIgnoringModifiers()
+            .filter(|s| s.length() > 0)
+            .and_then(|s| char::from_u32(u32::from(s.characterAtIndex(0))));
         let key = Key {
-            command: flags.contains(NSEventModifierFlags::Command),
-            control: flags.contains(NSEventModifierFlags::Control),
+            command,
+            control,
             function: flags.contains(NSEventModifierFlags::Function),
             shift: flags.contains(NSEventModifierFlags::Shift),
             option: flags.contains(NSEventModifierFlags::Option),
-            ch: event
-                .charactersIgnoringModifiers()
-                .and_then(|s| s.to_string().chars().next()),
+            ch,
         };
-        let skip = PLAIN.with_borrow(|plain| skips_menu_search(key, composing(&window), plain));
+        let skip = PLAIN.with_borrow(|plain| skips_menu_search(key, plain, || composing(&window)));
         if skip {
             window.sendEvent(event);
         }
@@ -239,9 +287,12 @@ mod macos {
 mod tests {
     use super::*;
 
-    const PAGE_DOWN: char = '\u{F72D}';
+    const UP: char = '\u{F700}';
     const DOWN: char = '\u{F701}';
+    const F2: char = '\u{F705}';
     const F6: char = '\u{F709}';
+    const F11: char = '\u{F70E}';
+    const PAGE_DOWN: char = '\u{F72D}';
 
     fn plain(c: char) -> Key {
         Key {
@@ -250,143 +301,182 @@ mod tests {
         }
     }
 
-    /// Typing and navigation keys skip the search.
-    #[test]
-    fn plain_typing_and_navigation_skip_the_menu_search() {
-        for c in ['a', 'Z', 'ä', ' ', '\r', '\t', '\u{1b}', '\u{7f}'] {
-            assert!(skips_menu_search(plain(c), false, &[]), "{c:?}");
+    fn eq(c: char, shift: bool, option: bool, function: bool) -> PlainEquivalent {
+        PlainEquivalent {
+            ch: Some(c),
+            shift,
+            option,
+            function,
         }
-        for c in [
-            PAGE_DOWN, DOWN, '\u{F729}', '\u{F72B}', '\u{F72C}', '\u{F728}',
-        ] {
-            let k = Key {
-                function: true,
-                ..plain(c)
-            };
-            assert!(skips_menu_search(k, false, &[]), "{c:?}");
-        }
-        // ⇧ and ⌥ alone (capitals, ⌥ characters, selection by ⇧arrows).
-        let k = Key {
-            shift: true,
-            function: true,
-            ..plain(DOWN)
-        };
-        assert!(skips_menu_search(k, false, &[]));
-        let k = Key {
-            option: true,
-            ..plain('e')
-        };
-        assert!(skips_menu_search(k, false, &[]));
     }
 
-    /// ⌘ and ⌃ shortcuts, F-keys and fn+letter (Globe shortcuts, the
-    /// Window menu's tiling items) still reach the menu; so do the ⌃
-    /// keys of keyboard navigation and VoiceOver (⌃F2, ⌃⌥ …).
+    /// The menu's items without ⌘ and ⌃ with the default macOS keymap:
+    /// Move Line Up/Down (⌥↑ ⌥↓), Duplicate Line (⌥⇧↓), bookmarks (F2,
+    /// ⇧F2), regions (F6, ⇧F6), Distraction-Free (F11), and what AppKit
+    /// adds to an Edit menu: Start Dictation (fn D), Emoji & Symbols
+    /// (fn E).
+    fn defaults() -> Vec<PlainEquivalent> {
+        vec![
+            eq(UP, false, true, false),
+            eq(DOWN, false, true, false),
+            eq(DOWN, true, true, false),
+            eq(F2, false, false, false),
+            eq(F2, true, false, false),
+            eq(F6, false, false, false),
+            eq(F6, true, false, false),
+            eq(F11, false, false, false),
+            eq('d', false, false, true),
+            eq('e', false, false, true),
+        ]
+    }
+
+    fn fast(key: Key, plain: &[PlainEquivalent]) -> bool {
+        skips_menu_search(key, plain, || false)
+    }
+
+    /// Typing, ⇧ and ⌥ characters and navigation (also ⇧ for selecting)
+    /// skip the search with the default menu; the defaults' own keys and
+    /// F-keys do not.
+    #[test]
+    fn default_keymap_leaves_typing_and_navigation_fast() {
+        let d = defaults();
+        let with = |c: char, shift: bool, option: bool, function: bool| Key {
+            shift,
+            option,
+            function,
+            ..plain(c)
+        };
+        for c in ['a', 'd', 'e', 'Z', 'ä', ' ', '\r', '\t', '\u{1b}', '\u{7f}'] {
+            assert!(fast(plain(c), &d), "{c:?}");
+        }
+        for c in [
+            UP, DOWN, PAGE_DOWN, '\u{F729}', '\u{F72B}', '\u{F72C}', '\u{F728}',
+        ] {
+            assert!(fast(with(c, false, false, true), &d), "{c:?}");
+        }
+        assert!(fast(with(DOWN, true, false, true), &d), "⇧↓");
+        assert!(fast(with('A', true, false, false), &d), "⇧A");
+        assert!(fast(with('!', true, false, false), &d), "⇧1");
+        assert!(fast(with('2', false, true, false), &d), "⌥2");
+        assert!(fast(with('e', false, true, false), &d), "⌥E dead key");
+        // The defaults' own keys go to the menu.
+        assert!(!fast(with(UP, false, true, true), &d), "⌥↑");
+        assert!(!fast(with(DOWN, false, true, true), &d), "⌥↓");
+        assert!(!fast(with(DOWN, true, true, true), &d), "⌥⇧↓");
+        for (c, shift) in [
+            (F2, false),
+            (F2, true),
+            (F6, false),
+            (F6, true),
+            (F11, false),
+        ] {
+            assert!(!fast(with(c, shift, false, true), &d), "{c:?} {shift}");
+        }
+        // fn+D, fn+E: the usual way, for the fn, not for every d or e.
+        assert!(!fast(with('d', false, false, true), &d));
+        assert!(!fast(with('e', false, false, true), &d));
+    }
+
+    /// ⌘ and ⌃ shortcuts and fn on other keys still reach the menu; so do
+    /// the ⌃ keys of keyboard navigation and VoiceOver (⌃F2, ⌃⌥ …), keys
+    /// above U+FFFF (the dictation key's 🎤) and keys without a character.
     #[test]
     fn shortcuts_and_function_keys_reach_the_menu() {
+        let d = defaults();
         let cmd = Key {
             command: true,
             ..plain('n')
         };
-        assert!(!skips_menu_search(cmd, false, &[]));
+        assert!(!fast(cmd, &[]));
         let ctrl_f2 = Key {
             control: true,
             function: true,
-            ..plain('\u{F705}')
+            ..plain(F2)
         };
-        assert!(!skips_menu_search(ctrl_f2, false, &[]));
+        assert!(!fast(ctrl_f2, &[]));
         let vo = Key {
             control: true,
             option: true,
             ..plain(DOWN)
         };
-        assert!(!skips_menu_search(vo, false, &[]));
-        let f6 = Key {
-            function: true,
-            ..plain(F6)
-        };
-        assert!(!skips_menu_search(f6, false, &[]));
+        assert!(!fast(vo, &d));
         let globe_f = Key {
             function: true,
             ..plain('f')
         };
-        assert!(!skips_menu_search(globe_f, false, &[]));
-        // No character to judge by: the usual way.
-        assert!(!skips_menu_search(Key::default(), false, &[]));
+        assert!(!fast(globe_f, &[]));
+        assert!(!fast(plain('🎤'), &[]));
+        assert!(!fast(Key::default(), &[]));
     }
 
-    /// A user's shortcut without ⌘ or ⌃ is a menu key: it, and with ⇧ or
-    /// ⌥ every key of that modifier, take the usual way.
+    /// A user's shortcut without ⌘ or ⌃: a named key matches with exactly
+    /// its ⇧ and ⌥, a printable one by its character, and with ⇧ held a
+    /// printable ⇧ shortcut sends every ⇧ key the usual way.
     #[test]
     fn plain_menu_shortcuts_reach_the_menu() {
-        let esc = PlainEquivalent {
-            ch: Some('\u{1b}'),
-            shift: false,
-            option: false,
-        };
-        assert!(!skips_menu_search(
-            plain('\u{1b}'),
-            false,
-            std::slice::from_ref(&esc)
-        ));
-        assert!(skips_menu_search(plain('a'), false, &[esc]));
-        let shift_tab = PlainEquivalent {
-            ch: Some('\t'),
+        let esc = [eq('\u{1b}', false, false, false)];
+        assert!(!fast(plain('\u{1b}'), &esc));
+        let shift_esc = Key {
             shift: true,
-            option: false,
+            ..plain('\u{1b}')
         };
+        assert!(fast(shift_esc, &esc), "⇧Esc is not Esc");
+        assert!(fast(plain('a'), &esc));
+        let shift_tab = [eq('\t', true, false, false)];
         let backtab = Key {
             shift: true,
             ..plain('\u{19}')
         };
-        assert!(!skips_menu_search(
-            backtab,
-            false,
-            std::slice::from_ref(&shift_tab)
-        ));
+        assert!(!fast(backtab, &shift_tab));
+        assert!(fast(plain('\t'), &shift_tab), "Tab is not ⇧Tab");
         let capital = Key {
             shift: true,
             ..plain('A')
         };
-        assert!(!skips_menu_search(
-            capital,
-            false,
-            std::slice::from_ref(&shift_tab)
-        ));
-        assert!(skips_menu_search(plain('a'), false, &[shift_tab]));
-        let opt_x = PlainEquivalent {
-            ch: Some('x'),
-            shift: false,
+        assert!(fast(capital, &shift_tab), "a named ⇧ key is no blanket");
+        // Backspace and Enter in either spelling.
+        assert!(!fast(plain('\u{8}'), &[eq('\u{7f}', false, false, false)]));
+        assert!(!fast(plain('\r'), &[eq('\u{3}', false, false, false)]));
+        // Printable: by character, case aside; ⌥ keeps the character.
+        let q = [eq('q', false, false, false)];
+        assert!(!fast(plain('Q'), &q));
+        let opt_q = Key {
             option: true,
+            ..plain('q')
         };
+        assert!(!fast(opt_q, &q));
+        assert!(fast(plain('w'), &q));
+        // A printable ⇧ shortcut: every ⇧ key the usual way.
+        let shift_bang = [eq('!', true, false, false)];
+        assert!(!fast(capital, &shift_bang));
+        assert!(fast(plain('a'), &shift_bang));
+        // No blanket ⌥.
+        let opt_x = [eq('x', false, true, false)];
         let opt_e = Key {
             option: true,
             ..plain('e')
         };
-        assert!(!skips_menu_search(opt_e, false, &[opt_x]));
-        // Letters compare without case.
-        let p = PlainEquivalent {
-            ch: Some('q'),
-            shift: false,
-            option: false,
-        };
-        assert!(!skips_menu_search(plain('Q'), false, &[p]));
+        assert!(fast(opt_e, &opt_x));
     }
 
     /// While an input method composes (Japanese, Chinese) or after a dead
     /// key (⌥E), every key goes the usual way, so the composition sees
-    /// exactly what it saw before.
+    /// exactly what it saw before; the window is only asked for keys that
+    /// could skip.
     #[test]
     fn composition_gets_every_key_the_usual_way() {
         for c in ['a', 'e', ' ', '\r', '\u{1b}', DOWN] {
-            assert!(!skips_menu_search(plain(c), true, &[]), "{c:?}");
+            assert!(!skips_menu_search(plain(c), &[], || true), "{c:?}");
         }
-        // The dead key itself starts no composition yet: ⌥E is a plain
-        // key down for the menu and goes to the window as before.
-        let dead = Key {
-            option: true,
-            ..plain('e')
+        let cmd = Key {
+            command: true,
+            ..plain('a')
         };
-        assert!(skips_menu_search(dead, false, &[]));
+        let asked = std::cell::Cell::new(false);
+        assert!(!skips_menu_search(cmd, &[], || {
+            asked.set(true);
+            true
+        }));
+        assert!(!asked.get(), "⌘ keys never ask");
     }
 }
