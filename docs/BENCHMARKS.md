@@ -877,24 +877,37 @@ fast path off ("before" = main's behaviour). Variants alternated run by
 run, 3 runs each per display. Apple M5, macOS 27.2.1, Mac idle, load
 1.6–2.3. "Screen" is the drawable's `presentedTime`.
 
-Median (p95), pooled over the runs, ms:
+Median (p95), pooled over the runs, ms; final code (exact modifier
+matching for named keys, review of #651), Page Down:
 
 | Step | ProMotion before | ProMotion after | LG 4K 60 Hz before | LG 4K 60 Hz after |
 |---|---|---|---|---|
-| `sendEvent:` → view `keyDown:` | 3.38 (5.18) | **0.12** (0.15) | 3.31 (5.30) | **0.16** (0.20) |
-| key posted → `keyDown:` | 6.35 (11.49) | 2.86 (8.38) | 6.79 (12.63) | 3.66 (6.68) |
-| key posted → on screen | 13.2 (21.6) | **10.2** (21.2) | 24.8 (41.3) | 23.7 (55.4) |
-| run medians, posted → on screen | 14.3, 13.1, 13.2 | 10.2, 10.1, 10.1 | 29.9, 21.4, 21.0 | 27.2, 20.9, 20.2 |
+| `sendEvent:` → view `keyDown:` | 3.45 (5.93) | **0.12** (0.14) | 3.42 (4.78) | **0.15** (0.18) |
+| key posted → `keyDown:` | 6.62 (10.77) | 2.94 (6.39) | 6.92 (11.22) | 3.71 (8.63) |
+| key posted → on screen | 14.2 (18.9) | **10.0** (18.3) | 23.0 (39.4) | 23.0 (33.1) |
+| run medians, posted → on screen | 14.2, 14.2, 14.1 | 10.2, 9.6, 10.4 | 23.0, 22.5, 23.0 | 19.2, 23.0, 25.6 |
 
-The key reaches the editor about 3.2 ms sooner on both displays. On the
-60 Hz display most of that is absorbed by the wait for the next
-refresh; its p95 after is one key that waited a further refresh (1 of
-66 input frames not shown). Typing was not measured: posted letter keys
-reach the window but go through AppKit's text input (`insertText:`),
-which this trace does not mark (as in #492). Letters, Tab, Return and
-the Finnish dead acute (´ then e) typed through the same posting reach
-the document the same with the fast path on and off (`ab\t\né\n` both
-times, saved with ⌘S through the menu).
+↓ (Down arrow) on ProMotion, 3 runs each: `sendEvent:` → `keyDown:`
+0.51 → **0.12** ms (p95 0.60 → 0.15); posted → on screen 8.6 → 8.1 ms
+(p95 12.4 → 12.7). The menu search is much cheaper for the arrows than
+for Page Down (it did not rebuild the Window menu here), so the gain is
+smaller. The first version of the fast path (blanket ⇧/⌥ checks) gave
+the same Page Down figures (3.38 → 0.12 ms, 13.2 → 10.2 ms on screen).
+
+The key reaches the editor about 3.3 ms sooner. On the 60 Hz display
+the wait for the next refresh absorbs it in the median (only the p95
+moves). Typing was not measured: posted letter keys reach the window
+but go through AppKit's text input (`insertText:`), which this trace
+does not mark (as in #492). Letters, Tab, Return and the Finnish dead
+acute (´ then e) typed through the same posting reach the document the
+same with the fast path on and off (`ab\t\né\n` both times, saved with
+⌘S through the menu).
+
+Pitfall: a key posted at the HID tap with a modifier flag (⌘S here)
+leaves that modifier set in the HID system state until a flags-changed
+event clears it; later posted keys then carry ⌘ (and fn after Page
+Down) and take the menu path in both variants. The driver now posts a
+flags-changed key-up with no flags after each run.
 
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
