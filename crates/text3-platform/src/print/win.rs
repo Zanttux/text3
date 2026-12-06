@@ -1857,6 +1857,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 line_numbers: on(0),
                 syntax_colors: on(1),
                 header_footer: on(2),
+                preview: false,
             },
             selection_only: d.selection.is_some() && on(3),
         })
@@ -2532,6 +2533,7 @@ mod tests {
                 line_numbers: false,
                 syntax_colors: false,
                 header_footer: false,
+                preview: false,
             }
         );
         assert_eq!(set_option(&mut o, "Copies", true), None);

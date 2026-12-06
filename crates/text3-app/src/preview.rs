@@ -32,6 +32,44 @@ pub struct Style<'a> {
     /// Changes when something else that sizes blocks changes: the
     /// interface language (the image notes) and the installed fonts.
     pub generation: u64,
+    /// Laid out for paper (#532), not for the screen.
+    pub print: Option<Print>,
+}
+
+/// How the preview differs on paper (G1 on #532): code blocks wrap,
+/// links print their address after the text, tables fit the width, notes
+/// about images are boxed, and nothing scrolls or reacts to the pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Print {
+    /// Code blocks in syntax colours (else the text colour).
+    pub syntax: bool,
+}
+
+thread_local! {
+    /// While printing: the link targets of each text drawn, by its galley,
+    /// so the page can make them clickable.
+    static PRINT_LINKS: std::cell::RefCell<PrintLinks> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    /// While printing: the vertical span of each row of the last table
+    /// drawn, the header first, so pages break between rows (#532).
+    static TABLE_ROWS: std::cell::RefCell<Vec<egui::Rangef>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The link targets recorded while printing since the last call.
+pub fn take_print_links() -> PrintLinks {
+    PRINT_LINKS.with(|l| std::mem::take(&mut *l.borrow_mut()))
+}
+
+/// The rows of the last table drawn for paper, header first.
+pub fn take_table_rows() -> Vec<egui::Rangef> {
+    TABLE_ROWS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+fn record_links(galley: &Arc<egui::Galley>, links: Links) {
+    if !links.is_empty() {
+        PRINT_LINKS.with(|l| l.borrow_mut().push((galley.clone(), links)));
+    }
 }
 
 /// What the user did in the preview this frame.
@@ -43,7 +81,10 @@ pub enum Event {
 }
 
 /// Byte ranges in a layout job's text that belong to a link target.
-type Links = Vec<(Range<usize>, String)>;
+pub type Links = Vec<(Range<usize>, String)>;
+
+/// The link targets of each text drawn for paper, by its galley.
+pub type PrintLinks = Vec<(Arc<egui::Galley>, Links)>;
 
 /// Time a frame may spend measuring blocks below the view, so the
 /// scroll bar settles soon after opening without a long frame (#387).
@@ -1151,6 +1192,11 @@ pub fn slug(text: &str) -> String {
 /// Show block `b`. Returns the screen span of its first line of text when
 /// it starts with one (a paragraph or heading), for a task box to centre
 /// on (#460).
+/// One top-level block as the preview draws it (printing, #532).
+pub fn print_block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>) {
+    block(ui, b, st, 0, &mut None);
+}
+
 fn block(
     ui: &mut egui::Ui,
     b: &Block,
@@ -1252,6 +1298,11 @@ fn block(
                 });
             }
         }
+        BlockKind::Table {
+            aligns,
+            header,
+            rows,
+        } if st.print.is_some() => print_table(ui, aligns, header, rows, st),
         BlockKind::Table {
             aligns,
             header,
@@ -1462,6 +1513,10 @@ fn text(
     let (pos, galley, response) = label.layout_in_ui(ui);
     ui.painter().galley(pos, galley.clone(), color);
     let line = first_line(pos.y, &galley);
+    if st.print.is_some() {
+        record_links(&galley, links);
+        return line;
+    }
     let Some(pointer) = response.hover_pos() else {
         return line;
     };
@@ -1522,6 +1577,24 @@ fn image(ui: &mut egui::Ui, url: &str, alt: &str, st: &Style<'_>, ev: &mut Optio
         }
         ImageView::Loading => {
             ui.spinner();
+        }
+        view @ (ImageView::Ask(_) | ImageView::Note(_)) if st.print.is_some() => {
+            // On paper: the note in a box where the image would be.
+            let id = match view {
+                ImageView::Note(id) => id,
+                _ => "image-outside",
+            };
+            let label = if alt.is_empty() { url } else { alt };
+            egui::Frame::NONE
+                .stroke(Stroke::new(1.0, st.p.border))
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.label(
+                        RichText::new(format!("[{label}] {}", (st.untranslated)(id)))
+                            .color(st.p.muted)
+                            .italics(),
+                    );
+                });
         }
         ImageView::Ask(folder) => {
             let label = if alt.is_empty() { url } else { alt };
@@ -1640,17 +1713,39 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     else {
         return code_frame(ui, code, st);
     };
+    if st.print.is_some_and(|p| !p.syntax) {
+        return code_frame(ui, code, st);
+    }
     let spans = spans_for(ui.ctx(), l, code);
     let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
-    let job = highlighted_job(code, spans, FontId::monospace(st.size * 0.92), st.p);
+    let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
     code_box(
         ui,
         code.len(),
         |ui| {
-            ui.add(egui::Label::new(job).wrap_mode(egui::TextWrapMode::Extend));
+            ui.add(egui::Label::new(job).wrap_mode(code_wrap(st)));
         },
         st,
     );
+}
+
+/// Code text size: a little smaller than the text, 9.5 pt next to 11 pt
+/// on paper (G1 on #532).
+fn code_size(st: &Style<'_>) -> f32 {
+    if st.print.is_some() {
+        st.size * 9.5 / 11.0
+    } else {
+        st.size * 0.92
+    }
+}
+
+/// Code scrolls sideways on screen and wraps on paper (G1 on #532).
+fn code_wrap(st: &Style<'_>) -> egui::TextWrapMode {
+    if st.print.is_some() {
+        egui::TextWrapMode::Wrap
+    } else {
+        egui::TextWrapMode::Extend
+    }
 }
 
 fn code_box(ui: &mut egui::Ui, salt: usize, add: impl FnOnce(&mut egui::Ui), st: &Style<'_>) {
@@ -1661,19 +1756,23 @@ fn code_box(ui: &mut egui::Ui, salt: usize, add: impl FnOnce(&mut egui::Ui), st:
         .inner_margin(egui::Margin::same(8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
+            if st.print.is_some() {
+                add(ui);
+            } else {
+                egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
+            }
         });
 }
 
 fn code_frame(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
     let text = RichText::new(code)
-        .font(FontId::monospace(st.size * 0.92))
+        .font(FontId::monospace(code_size(st)))
         .color(st.p.text);
     code_box(
         ui,
         code.len(),
         |ui| {
-            ui.add(egui::Label::new(text).wrap_mode(egui::TextWrapMode::Extend));
+            ui.add(egui::Label::new(text).wrap_mode(code_wrap(st)));
         },
         st,
     );
@@ -4089,6 +4188,19 @@ fn append(
                 f.strikethrough = Stroke::new(1.0, fmt.color);
                 append(j, links, link, c, st, &f, strong, depth + 1);
             }
+            Inline::Link { url, children } if st.print.is_some() => {
+                // On paper: underlined in the text's ink, and an address
+                // that is not the text follows it (G1 on #532).
+                let mut f = fmt.clone();
+                f.underline = Stroke::new(0.75, fmt.color);
+                append(j, links, Some(url), children, st, &f, strong, depth + 1);
+                if let Some(shown) = printed_url(url, children) {
+                    let mut f = fmt.clone();
+                    f.color = p.muted;
+                    f.font_id.size = fmt.font_id.size * 0.85;
+                    push(j, links, &format!(" ({shown})"), f);
+                }
+            }
             Inline::Link { url, children } => {
                 let mut f = fmt.clone();
                 f.color = p.accent;
@@ -4122,6 +4234,185 @@ fn body(p: &Palette) -> Color32 {
     p.text.lerp_to_gamma(p.muted, 0.3)
 }
 
+/// The address a printed link shows after its text: an absolute web or
+/// mail address that the text does not already say (G1 on #532).
+fn printed_url(url: &str, children: &[Inline]) -> Option<String> {
+    let lower = url.to_ascii_lowercase();
+    let shown = if lower.starts_with("http://") || lower.starts_with("https://") {
+        url
+    } else if lower.starts_with("mailto:") {
+        &url[7..]
+    } else {
+        return None;
+    };
+    let text = text3_markdown::inline_text(children);
+    let bare = |s: &str| {
+        s.trim()
+            .trim_start_matches("https://")
+            .trim_start_matches("http://")
+            .trim_start_matches("mailto:")
+            .trim_end_matches('/')
+            .to_owned()
+    };
+    (bare(&text) != bare(shown)).then(|| shown.to_owned())
+}
+
+/// A table on paper (G1 on #532): cell text wraps and the columns share
+/// the width by their content; a table still too wide is drawn smaller,
+/// down to 60 %, and beyond that its right-most columns are left out and
+/// each row ends in "…". The header row has a light fill and each row a
+/// rule below it. Each row's span is recorded for page breaks.
+fn print_table(
+    ui: &mut egui::Ui,
+    aligns: &[Align],
+    header: &[Vec<Inline>],
+    rows: &[Vec<Vec<Inline>>],
+    st: &Style<'_>,
+) {
+    let p = st.p;
+    let n = rows
+        .iter()
+        .map(Vec::len)
+        .chain([header.len()])
+        .max()
+        .unwrap_or(0);
+    if n == 0 {
+        return;
+    }
+    let size = st.size;
+    let gap = size * 0.8;
+    let avail = ui.available_width().max(1.0);
+    let cells = || std::iter::once((header, true)).chain(rows.iter().map(|r| (&r[..], false)));
+    // Natural width (one line) and narrowest width (the longest word) of
+    // each column, at full size.
+    let mut natural = vec![0.0_f32; n];
+    let mut narrow = vec![0.0_f32; n];
+    for (row, strong) in cells() {
+        for (c, inl) in row.iter().enumerate() {
+            let (job, _) = job(inl, st, size, body(p), strong);
+            let words = job.text.clone();
+            let g = ui.painter().layout_job(job);
+            natural[c] = natural[c].max(g.size().x);
+            for w in words.split_whitespace() {
+                let font = FontId::proportional(size);
+                let gw = ui.painter().layout_no_wrap(w.to_owned(), font, p.text);
+                narrow[c] = narrow[c].max(gw.size().x);
+            }
+        }
+    }
+    let narrow: Vec<f32> = narrow
+        .iter()
+        .zip(&natural)
+        .map(|(a, b)| a.min(*b))
+        .collect();
+    let space = |k: usize| avail - gap * k.saturating_sub(1) as f32;
+    let (sum_nat, sum_min) = (natural.iter().sum::<f32>(), narrow.iter().sum::<f32>());
+    let ellipsis = ui
+        .painter()
+        .layout_no_wrap("…".to_owned(), FontId::proportional(size), p.muted)
+        .size()
+        .x;
+    // Columns shown, the scale they are drawn at, and their widths.
+    let (shown, scale, widths) = if sum_nat <= space(n) {
+        (n, 1.0, natural.clone())
+    } else if sum_min <= space(n) {
+        let extra = space(n) - sum_min;
+        let want = (sum_nat - sum_min).max(f32::EPSILON);
+        let w = narrow
+            .iter()
+            .zip(&natural)
+            .map(|(a, b)| a + extra * (b - a) / want)
+            .collect();
+        (n, 1.0, w)
+    } else if sum_min * 0.6 <= space(n) {
+        let scale = space(n) / sum_min;
+        (n, scale, narrow.iter().map(|w| w * scale).collect())
+    } else {
+        // Scaled to 60 %, as many columns as fit beside the "…".
+        let scale = 0.6;
+        let room = avail - (gap + ellipsis) * scale;
+        let mut used = 0.0;
+        let mut k = 0;
+        while k < n && used + (narrow[k] + if k > 0 { gap } else { 0.0 }) * scale <= room {
+            used += (narrow[k] + if k > 0 { gap } else { 0.0 }) * scale;
+            k += 1;
+        }
+        let k = k.max(1);
+        (k, scale, narrow[..k].iter().map(|w| w * scale).collect())
+    };
+    let size = size * scale;
+    let gap = gap * scale;
+    let pad = (size * 0.3).round();
+    // A hair of room, so a word measured at full size never wraps when
+    // drawn smaller.
+    let widths: Vec<f32> = widths.iter().map(|w| w + 0.5).collect();
+    let total = widths.iter().sum::<f32>() + gap * (shown - 1) as f32;
+    let cut = shown < n;
+    let total = if cut {
+        total + gap + ellipsis * scale
+    } else {
+        total
+    };
+    let mut spans = Vec::new();
+    for (row, strong) in cells() {
+        let mut galleys = Vec::new();
+        for (c, width) in widths.iter().enumerate() {
+            let Some(inl) = row.get(c) else {
+                galleys.push(None);
+                continue;
+            };
+            let colour = if strong { p.text } else { body(p) };
+            let (mut job, links) = job(inl, st, size, colour, strong);
+            job.wrap.max_width = *width;
+            let g = ui.painter().layout_job(job);
+            galleys.push(Some((g, links)));
+        }
+        let text_h = galleys
+            .iter()
+            .flatten()
+            .map(|(g, _)| g.size().y)
+            .fold(size, f32::max);
+        let (rect, _) =
+            ui.allocate_exact_size(egui::vec2(total, text_h + 2.0 * pad), Sense::hover());
+        let painter = ui.painter();
+        if strong {
+            painter.rect_filled(rect, 0.0, p.surface);
+        }
+        painter.hline(
+            rect.x_range(),
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, p.border),
+        );
+        let mut x = rect.left();
+        for (c, cell) in galleys.into_iter().enumerate() {
+            if let Some((g, links)) = cell {
+                let free = widths[c] - g.size().x;
+                let dx = match aligns.get(c) {
+                    Some(Align::Right) => free,
+                    Some(Align::Center) => free / 2.0,
+                    _ => 0.0,
+                };
+                let pos = egui::pos2(x + dx.max(0.0), rect.top() + pad);
+                painter.galley(pos, g.clone(), p.text);
+                record_links(&g, links);
+            }
+            x += widths[c] + gap;
+        }
+        if cut {
+            let font = FontId::proportional(size);
+            painter.text(
+                egui::pos2(x, rect.top() + pad),
+                egui::Align2::LEFT_TOP,
+                "…",
+                font,
+                p.muted,
+            );
+        }
+        spans.push(rect.y_range());
+    }
+    TABLE_ROWS.with(|r| *r.borrow_mut() = spans);
+}
+
 #[cfg(test)]
 mod tests {
     use eframe::egui;
@@ -4151,6 +4442,7 @@ mod tests {
             format: &format,
             image: &image,
             generation: 0,
+            print: None,
         };
         let ctx = egui::Context::default();
         if accesskit {

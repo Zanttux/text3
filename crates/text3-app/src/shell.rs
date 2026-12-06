@@ -126,6 +126,7 @@ pub(crate) mod end_session;
 mod frame_bench;
 mod goto_anything;
 mod language_pick;
+mod mdprint;
 mod pacing;
 #[cfg(test)]
 mod preview_bench;
@@ -6974,6 +6975,7 @@ impl Shell {
             format: &format,
             image: &image,
             generation: self.md_generation(),
+            print: None,
         };
         // Focusable as a whole (Tab, F6), so a preview-only pane has a
         // keyboard stop; links inside follow it.

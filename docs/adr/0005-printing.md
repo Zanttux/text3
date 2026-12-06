@@ -266,11 +266,59 @@ columns: 1.87 M rows, 31,153 pages in 0.12 s (release, Apple M5; the
 spike laid out `&str` lines). The spike keeps every row (32 bytes each,
 about 60 MB for 100 MB); slice 1 stores only each page's first row and
 wraps a page's lines again when it is drawn. The snapshot (a rope clone) and the syntax spans are prepared
-off the UI thread before the dialog opens ("Preparing … for printing…"
-after 300 ms, G1); each page's rows are produced only when the system
+off the UI thread before the dialog opens ("Preparing … for printing"
+after 300 ms, G1; no "…" since the #604/#605 ruling on progress messages); each page's rows are produced only when the system
 draws that page. Syntax colours follow the highlighting limit
 (`MAX_BYTES`, 8 MB, in `crates/text3-app/src/syntax.rs`): larger files
 print black.
+
+### Markdown preview (#532, slice 1: macOS)
+G1 design: https://github.com/Zanttux/text3/issues/532#issuecomment-7448796766;
+PM decision 2026-12-06: the Markdown choice starts on what the tab shows
+(Source → Source, Preview and Split → Preview) and is not kept.
+- **The choice.** A Markdown tab (a `.md`/`.markdown` file the preview
+  shows, at most `MAX_PREVIEW_BYTES`) gets "Markdown: Source / Preview"
+  in the print panel's accessory (a pop-up above the check boxes; it is a
+  key path, so the panel's preview follows it; Line numbers is disabled
+  with Preview) and in Export as PDF's save panel (the same accessory).
+  `PrintOptions::preview` carries it; the shell drops it before saving
+  the options. With Preview, "Selection only" is ignored (a selection is
+  source text).
+- **Drawn pages.** `PrintSource` gained `lay_out_drawn(width, height,
+  options)`, `items(page)` and `fonts()`: the platform gives the text
+  area in points (the page less the header and footer rows) and draws a
+  page's items: text runs on a baseline (font index, size, colour, bold
+  as a stroked outline and italic as a slant, both keeping the measured
+  advances), rectangles, paths, images (RGBA) and links (PDF link
+  annotations on macOS). Header and footer are drawn as for the source.
+- **Layout reuses the preview.** `shell::mdprint` draws each block with
+  the preview's own code (`preview::print_block`, a print mode in its
+  `Style`) into an egui context that never reaches a screen (Light
+  theme, 11 pt, at the text width, 2 pixels per point), and turns the
+  painted shapes into items: text is measured by egui with the editor's
+  fonts, and the platform draws each word at egui's position with the
+  same font data (macOS: the file through Core Graphics, the default
+  instance of a variable font as egui reads it); a word the platform
+  draws wider is narrowed to the measured width. Print mode: code wraps,
+  links print "text (address)" with the address muted and smaller,
+  tables fit the width (wrap, then scale to ≥ 60 %, then cut with "…"),
+  image notes are boxed. The parsed blocks are the preview's when they are
+  current; images are decoded again on the job's thread with the
+  preview's folder rules and limits (the preview's cache holds only GPU
+  textures); remote images are never fetched. A CJK font is added for a
+  document with CJK text when the interface has none.
+- **Pages.** Blocks become units with "bands" (lines and marks a break
+  may not cut): a heading never ends a page (kept with two lines of what
+  follows, chained through a table's header); text breaks between lines
+  with two on each side; a code block never inside a wrapped line;
+  images and diagrams never break and are drawn smaller when taller than
+  a page; tables break between rows and repeat their header row.
+  Pages keep only where each part of a unit goes; items are made when a
+  page is drawn.
+- **Windows and Linux:** slice 2. Until then `prints_preview()` is
+  false there and Markdown prints its source, as before.
+- **Not tagged:** no system path writes a tagged (accessible) PDF; none
+  is claimed.
 
 ### Privacy and security (G6)
 Printing sends nothing over the network itself. The system print dialogs

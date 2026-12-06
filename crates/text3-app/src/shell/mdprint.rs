@@ -1,0 +1,1870 @@
+//! Printing a Markdown document's preview (#532; G1 design on the issue).
+//!
+//! The pages show what the preview shows, laid out for paper: the
+//! preview's own drawing code (`preview::print_block`, in its print mode)
+//! draws each block into an egui context that never reaches a screen, at
+//! the text area's width and in the Light theme, and the shapes it paints
+//! become the platform's page items. The text is measured by egui with the
+//! fonts the editor uses, and the platform draws it with the same font
+//! data, at the positions egui chose. Then blocks go onto pages: a heading
+//! never ends a page, code, lists and paragraphs break between lines with
+//! at least two lines on each side, images and diagrams never break (one
+//! taller than a page is drawn smaller), and a table breaks between rows
+//! with its header row repeated.
+//!
+//! Nothing here runs before the user prints; it runs on the print job's
+//! threads (never two at once), from its own copy of the document.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use eframe::egui;
+use text3_markdown::{Block, BlockKind, Inline};
+use text3_platform::print::{Area, Bitmap, Item, PrintFont, Rgba, TextRun};
+
+use crate::imagecache::ImageView;
+use crate::preview;
+
+/// Body text size on paper, in points (G1).
+pub(super) const BODY: f32 = 11.0;
+
+/// Space between top-level blocks, as in the preview at [`BODY`] (its
+/// gap and egui's item spacing).
+const GAP: f32 = 10.0;
+
+/// Points per pixel the blocks are laid out at: positions are kept to
+/// half a point, and an image's pixel is half a point (as on a Retina
+/// screen).
+const PIXELS_PER_POINT: f32 = 2.0;
+
+/// Blocks laid out in one egui pass, at most (and about this many bytes of
+/// source), so coordinates stay small.
+const CHUNK_BLOCKS: usize = 64;
+const CHUNK_BYTES: usize = 64 * 1024;
+
+/// Space left between blocks in a pass, so each shape belongs to one.
+const PASS_GAP: f32 = 40.0;
+
+/// Messages the preview shows on the page, translated when the job is
+/// taken (the localizer stays on the UI thread).
+pub(super) const SHOWN_MESSAGES: &[&str] = &[
+    "image-remote",
+    "image-blocked",
+    "image-outside",
+    "image-unreadable",
+    "image-unsupported",
+    "image-too-large",
+    "preview-mermaid-unsupported-type",
+    "preview-mermaid-unsupported-syntax",
+    "preview-mermaid-too-large",
+    "preview-mermaid-pie-ignored",
+    "preview-mermaid-gantt-excludes",
+    "number-thousand",
+];
+
+/// What is needed to print a Markdown document's preview, taken from its
+/// tab when the user prints.
+pub(super) struct MdTaken {
+    /// The preview's blocks when they are of the text printed; otherwise
+    /// the text is parsed on the job's thread.
+    pub blocks: Option<Arc<Vec<Block>>>,
+    /// The fonts the editor draws with (egui's definitions).
+    pub fonts: egui::FontDefinitions,
+    /// No CJK font among them: one is added for a document with CJK text.
+    pub add_cjk: bool,
+    /// The document's folder, and the folders the user allowed images
+    /// from this session (the preview's rules, `images::resolve`).
+    pub doc_dir: Option<std::path::PathBuf>,
+    pub allowed: Vec<std::path::PathBuf>,
+    pub messages: HashMap<String, String>,
+    /// The interface language, for the few messages with numbers in them.
+    pub locale: String,
+}
+
+/// An image as loaded for printing.
+enum Loaded {
+    Ready(egui::TextureHandle, egui::Vec2),
+    Note(&'static str),
+}
+
+/// What a part of a unit is, vertically: text, an image or a mark that is
+/// never split (`Atom`), or a frame or rule drawn behind or beside other
+/// items, which a page break splits (`Frame`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Span {
+    Atom(f32, f32),
+    Frame(f32, f32),
+}
+
+/// One block (or a table's row) as laid out, in its own coordinates: y = 0
+/// is its top.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Unit {
+    items: Vec<(Item, Span)>,
+    height: f32,
+    /// Lines (and other parts never split), top to bottom, overlapping
+    /// ones merged: a page may break between two of them.
+    bands: Vec<(f32, f32)>,
+    /// Never broken: images, diagrams, headings, rules, table rows.
+    atomic: bool,
+    /// Drawn smaller when taller than a page (images, diagrams).
+    scalable: bool,
+    /// Never last on a page: headings and table header rows.
+    keep_with_next: bool,
+    /// A table row: the unit of its header row, repeated at the top of a
+    /// page the table continues on.
+    header: Option<usize>,
+    /// Space above it, unless it starts a page.
+    gap: f32,
+}
+
+/// Part of a unit placed on a page: its `from..to` drawn at `at`, at
+/// `scale`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Placed {
+    unit: usize,
+    from: f32,
+    to: f32,
+    at: f32,
+    scale: f32,
+}
+
+/// The Markdown preview of a document as pages.
+pub(super) struct MdPrint {
+    taken: MdTaken,
+    rope: ropey::Rope,
+    ctx: Option<egui::Context>,
+    loaded: HashMap<String, Loaded>,
+    bitmaps: HashMap<egui::TextureId, Arc<Bitmap>>,
+    /// Units laid out for (width, syntax colours).
+    units: Option<((u32, bool), Vec<Unit>)>,
+    pages: Vec<Vec<Placed>>,
+}
+
+impl std::fmt::Debug for MdPrint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MdPrint")
+            .field("pages", &self.pages.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl MdPrint {
+    /// `rope` is parsed when the job is laid out if `taken` has no blocks.
+    pub(super) fn new(taken: MdTaken, rope: ropey::Rope) -> Self {
+        Self {
+            taken,
+            rope,
+            ctx: None,
+            loaded: HashMap::new(),
+            bitmaps: HashMap::new(),
+            units: None,
+            pages: Vec::new(),
+        }
+    }
+
+    /// The fonts page items name: 0 the text's, 1 the code's (egui's first
+    /// face of each family, which measured them).
+    pub(super) fn fonts(&self) -> Vec<PrintFont> {
+        [egui::FontFamily::Proportional, egui::FontFamily::Monospace]
+            .iter()
+            .map(|family| {
+                let fonts = &self.taken.fonts;
+                let data = fonts
+                    .families
+                    .get(family)
+                    .and_then(|names| names.first())
+                    .and_then(|name| fonts.font_data.get(name))
+                    .map(|d| ((*d.font).as_ref().to_vec(), d.index));
+                PrintFont {
+                    data,
+                    family: None,
+                    size: f64::from(BODY),
+                }
+            })
+            .collect()
+    }
+
+    /// Lays the preview out on pages with a text area of `width` ×
+    /// `height` points; returns the number of pages.
+    pub(super) fn lay_out(&mut self, width: f32, height: f32, syntax: bool) -> usize {
+        let key = (width.to_bits(), syntax);
+        if self.units.as_ref().is_none_or(|(k, _)| *k != key) {
+            let units = self.units_for(width, syntax);
+            self.units = Some((key, units));
+        }
+        let units = self.units.as_ref().map_or(&[][..], |(_, u)| u);
+        self.pages = paginate(units, height);
+        self.pages.len().max(1)
+    }
+
+    /// What page `page` shows, in the text area's coordinates.
+    pub(super) fn items(&self, page: usize) -> Vec<Item> {
+        let (Some(placed), Some((_, units))) = (self.pages.get(page), &self.units) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for p in placed {
+            if let Some(u) = units.get(p.unit) {
+                place_items(u, p, &mut out);
+            }
+        }
+        out
+    }
+
+    fn context(&mut self) -> egui::Context {
+        if self.ctx.is_none() && self.taken.add_cjk {
+            // The editor shows CJK only with a CJK interface; on paper it
+            // is measured with the system's CJK font whatever the language.
+            if let Some(lang) = cjk_language(&self.rope)
+                && let Some(face) = text3_app::fonts::cjk_face(lang)
+            {
+                add_cjk(&mut self.taken.fonts, face);
+            }
+            self.taken.add_cjk = false;
+        }
+        let fonts = &self.taken.fonts;
+        self.ctx
+            .get_or_insert_with(|| {
+                let ctx = egui::Context::default();
+                ctx.set_fonts(fonts.clone());
+                crate::theme::apply(&ctx, egui::Theme::Light, &crate::theme::LIGHT);
+                ctx.set_theme(egui::ThemePreference::Light);
+                ctx.options_mut(|o| o.warn_on_id_clash = false);
+                ctx
+            })
+            .clone()
+    }
+
+    /// Every block drawn at `width`, as units.
+    fn units_for(&mut self, width: f32, syntax: bool) -> Vec<Unit> {
+        let blocks = match &self.taken.blocks {
+            Some(b) => b.clone(),
+            None => {
+                let b = Arc::new(text3_markdown::parse(&self.rope.to_string()));
+                self.taken.blocks = Some(b.clone());
+                b
+            }
+        };
+        if syntax {
+            warm_grammars(&blocks);
+        }
+        let ctx = self.context();
+        let l10n = text3_i18n::Localizer::new(&[self.taken.locale.as_str()]).ok();
+        let messages = &self.taken.messages;
+        let untranslated = |id: &str| messages.get(id).cloned().unwrap_or_else(|| id.to_owned());
+        let format = |id: &str, args: &[(&str, text3_i18n::FluentValue<'_>)]| match &l10n {
+            Some(l) => {
+                let mut fa = text3_i18n::FluentArgs::new();
+                for (k, v) in args {
+                    fa.set(*k, v.clone());
+                }
+                l.format(id, Some(&fa))
+            }
+            None => id.to_owned(),
+        };
+        let mut units = Vec::new();
+        let mut start = 0;
+        while start < blocks.len() {
+            let mut end = start;
+            let mut bytes = 0;
+            while end < blocks.len() && end - start < CHUNK_BLOCKS && bytes < CHUNK_BYTES {
+                bytes += block_bytes(&blocks[end]);
+                end += 1;
+            }
+            let chunk = &blocks[start..end];
+            let laid = {
+                let images = std::cell::RefCell::new((&mut self.loaded, &mut self.bitmaps));
+                let image = |url: &str| -> ImageView {
+                    let mut guard = images.borrow_mut();
+                    let (loaded, bitmaps) = &mut *guard;
+                    let found = loaded
+                        .entry(url.to_owned())
+                        .or_insert_with(|| load_image(&ctx, &self.taken, url, bitmaps));
+                    match found {
+                        Loaded::Ready(t, n) => ImageView::Ready(t.clone(), *n),
+                        Loaded::Note(id) => ImageView::Note(id),
+                    }
+                };
+                let st = preview::Style {
+                    p: &crate::theme::LIGHT,
+                    size: BODY,
+                    untranslated: &untranslated,
+                    format: &format,
+                    image: &image,
+                    generation: 0,
+                    print: Some(preview::Print { syntax }),
+                };
+                draw_chunk(&ctx, chunk, width, &st)
+            };
+            // Each shape belongs to the block its middle is in (blocks are
+            // PASS_GAP apart in the pass).
+            let mut mine: Vec<Vec<&egui::Shape>> = vec![Vec::new(); laid.blocks.len()];
+            for shape in &laid.shapes {
+                let r = shape.visual_bounding_rect();
+                if !r.is_finite() {
+                    continue;
+                }
+                let y = r.center().y;
+                let k = laid
+                    .blocks
+                    .partition_point(|b| b.rect.bottom() + PASS_GAP / 2.0 < y);
+                if let Some(v) = mine.get_mut(k) {
+                    v.push(shape);
+                }
+            }
+            let bitmaps = &self.bitmaps;
+            for ((b, drawn), shapes) in chunk.iter().zip(laid.blocks).zip(mine) {
+                to_units(b, drawn, &shapes, &laid.links, bitmaps, &mut units);
+            }
+            start = end;
+        }
+        units
+    }
+}
+
+/// Compiles the grammars of the document's code blocks on this thread, so
+/// the preview's highlighting (which never waits for one) colours them.
+fn warm_grammars(blocks: &[Block]) {
+    fn walk(b: &Block, hl: &mut text3_language::Highlighter, depth: usize) {
+        if depth > text3_markdown::MAX_DEPTH {
+            return;
+        }
+        match &b.kind {
+            // Highlighting a block compiles its language's grammar and the
+            // grammars injected into it.
+            BlockKind::Code { lang, text } if text.len() <= 64 * 1024 => {
+                if let Some(l) = text3_language::Lang::from_fence(lang) {
+                    let _ = hl.highlight(l, text.as_bytes(), None);
+                }
+            }
+            BlockKind::Quote(children) => children.iter().for_each(|c| walk(c, hl, depth + 1)),
+            BlockKind::List { items, .. } => items
+                .iter()
+                .flat_map(|i| &i.blocks)
+                .for_each(|c| walk(c, hl, depth + 1)),
+            _ => {}
+        }
+    }
+    let mut hl = text3_language::Highlighter::new();
+    for b in blocks {
+        walk(b, &mut hl, 0);
+    }
+}
+
+/// The CJK language whose font draws `rope`'s CJK text: Japanese with
+/// kana, Korean with Hangul, else Chinese; `None` without CJK text.
+fn cjk_language(rope: &ropey::Rope) -> Option<&'static str> {
+    let mut han = false;
+    for c in rope.chars() {
+        match c as u32 {
+            0x3040..=0x30FF => return Some("ja"),
+            0xAC00..=0xD7AF | 0x1100..=0x11FF => return Some("ko"),
+            0x4E00..=0x9FFF | 0x3400..=0x4DBF => han = true,
+            _ => {}
+        }
+    }
+    han.then_some("zh-CN")
+}
+
+/// Adds a CJK face after the first face of both families, as the shell
+/// does for a CJK interface.
+fn add_cjk(fonts: &mut egui::FontDefinitions, face: text3_app::fonts::Face) {
+    let mut data = egui::FontData::from_blob(face.0, face.1);
+    data.tweak.y_offset_factor = super::CJK_Y_OFFSET;
+    fonts.font_data.insert("text3-cjk".into(), Arc::new(data));
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&family) {
+            list.insert(1.min(list.len()), "text3-cjk".into());
+        }
+    }
+}
+
+/// Bytes of source a block holds, about (for chunking).
+fn block_bytes(b: &Block) -> usize {
+    match &b.kind {
+        BlockKind::Code { text, .. } | BlockKind::Html(text) | BlockKind::FrontMatter(text) => {
+            text.len()
+        }
+        BlockKind::Paragraph(i) | BlockKind::Heading { inlines: i, .. } => inline_bytes(i),
+        _ => 256,
+    }
+}
+
+fn inline_bytes(inlines: &[Inline]) -> usize {
+    inlines
+        .iter()
+        .map(|i| match i {
+            Inline::Text(t) | Inline::Code(t) | Inline::Html(t) => t.len(),
+            Inline::Strong(c) | Inline::Emph(c) | Inline::Strike(c) => inline_bytes(c),
+            Inline::Link { url, children } => url.len() + inline_bytes(children),
+            Inline::Image { url, alt } => url.len() + alt.len(),
+            Inline::SoftBreak | Inline::LineBreak => 1,
+        })
+        .sum()
+}
+
+/// Loads an image for printing as the preview shows it (its folder rules
+/// and limits); remote images are never fetched.
+fn load_image(
+    ctx: &egui::Context,
+    taken: &MdTaken,
+    url: &str,
+    bitmaps: &mut HashMap<egui::TextureId, Arc<Bitmap>>,
+) -> Loaded {
+    use text3_app::images::ImageSource;
+    let path = match text3_app::images::resolve(url, taken.doc_dir.as_deref()) {
+        ImageSource::Local(path) => path,
+        ImageSource::Outside(path) if taken.allowed.iter().any(|d| path.starts_with(d)) => path,
+        ImageSource::Outside(_) => return Loaded::Note("image-outside"),
+        ImageSource::Remote => return Loaded::Note("image-remote"),
+        ImageSource::Blocked => return Loaded::Note("image-blocked"),
+    };
+    // Large enough for the text width at 300 dpi.
+    match text3_app::images::load(&path).map(|img| text3_app::images::fit(img, 2_500)) {
+        Ok(img) => {
+            let size = [img.width as usize, img.height as usize];
+            let colour = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
+            let tex = ctx.load_texture(url, colour, egui::TextureOptions::LINEAR);
+            bitmaps.insert(
+                tex.id(),
+                Arc::new(Bitmap {
+                    width: img.width,
+                    height: img.height,
+                    rgba: img.pixels,
+                }),
+            );
+            let [w, h] = img.natural;
+            Loaded::Ready(tex, egui::vec2(w as f32, h as f32))
+        }
+        Err(e) => Loaded::Note(e.message_id()),
+    }
+}
+
+/// One pass of blocks: what each block covers and the shapes drawn.
+struct Chunk {
+    blocks: Vec<DrawnBlock>,
+    shapes: Vec<egui::Shape>,
+    links: preview::PrintLinks,
+}
+
+struct DrawnBlock {
+    rect: egui::Rect,
+    /// A table's rows, header first.
+    rows: Vec<egui::Rangef>,
+}
+
+fn draw_chunk(ctx: &egui::Context, blocks: &[Block], width: f32, st: &preview::Style<'_>) -> Chunk {
+    let mut input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(width, 1.0e6),
+        )),
+        ..Default::default()
+    };
+    input
+        .viewports
+        .entry(egui::ViewportId::ROOT)
+        .or_default()
+        .native_pixels_per_point = Some(PIXELS_PER_POINT);
+    let mut drawn = Vec::new();
+    let mut links = Vec::new();
+    let mut out = ctx.run_ui(input, |ui| {
+        // A pass may run twice (a widget asking for a sizing pass): only
+        // the last one counts.
+        drawn.clear();
+        let _ = preview::take_print_links();
+        // Nothing is left out for being outside a screen.
+        ui.set_clip_rect(egui::Rect::EVERYTHING);
+        ui.set_max_width(width);
+        for (i, b) in blocks.iter().enumerate() {
+            let _ = preview::take_table_rows();
+            let r = ui
+                .scope_builder(egui::UiBuilder::new().id_salt(("md-print", i)), |ui| {
+                    ui.set_max_width(width);
+                    preview::print_block(ui, b, st);
+                })
+                .response;
+            drawn.push(DrawnBlock {
+                rect: r.rect,
+                rows: if matches!(b.kind, BlockKind::Table { .. }) {
+                    preview::take_table_rows()
+                } else {
+                    Vec::new()
+                },
+            });
+            ui.add_space(PASS_GAP);
+        }
+        links = preview::take_print_links();
+    });
+    out.textures_delta.clear();
+    let mut shapes = Vec::new();
+    for c in out.shapes {
+        flatten(c.shape, &mut shapes);
+    }
+    Chunk {
+        blocks: drawn,
+        shapes,
+        links,
+    }
+}
+
+fn flatten(shape: egui::Shape, out: &mut Vec<egui::Shape>) {
+    match shape {
+        egui::Shape::Vec(v) => v.into_iter().for_each(|s| flatten(s, out)),
+        egui::Shape::Noop => {}
+        s => out.push(s),
+    }
+}
+
+/// Turns a drawn block into units: one, or a table's header and rows.
+fn to_units(
+    b: &Block,
+    drawn: DrawnBlock,
+    shapes: &[&egui::Shape],
+    links: &[(Arc<egui::Galley>, preview::Links)],
+    bitmaps: &HashMap<egui::TextureId, Arc<Bitmap>>,
+    units: &mut Vec<Unit>,
+) {
+    let rect = drawn.rect;
+    let image_paragraph = matches!(&b.kind, BlockKind::Paragraph(i) if i.iter().any(|i| matches!(i, Inline::Image { .. })) && i.iter().all(|i| matches!(i, Inline::Image { .. } | Inline::SoftBreak | Inline::LineBreak) || matches!(i, Inline::Text(t) if t.trim().is_empty())));
+    let mermaid =
+        matches!(&b.kind, BlockKind::Code { lang, .. } if lang.eq_ignore_ascii_case("mermaid"));
+    let heading = matches!(b.kind, BlockKind::Heading { .. });
+    let bold = !mermaid;
+    let mut items = Vec::new();
+    for s in shapes {
+        convert(s, links, bitmaps, bold, &mut items);
+    }
+    if !drawn.rows.is_empty() {
+        // A table: a unit per row, the header first; each row's shapes
+        // are those whose middle lies in it.
+        let header = units.len();
+        for (k, row) in drawn.rows.iter().enumerate() {
+            let in_row: Vec<(Item, Span)> = items
+                .iter()
+                .filter(|(_, sp)| {
+                    let (a, z) = span_range(*sp);
+                    let mid = (a + z) / 2.0;
+                    mid >= row.min - 0.5 && mid <= row.max + 0.5
+                })
+                .cloned()
+                .collect();
+            units.push(unit(
+                in_row,
+                row.min,
+                row.max,
+                Unit {
+                    atomic: true,
+                    keep_with_next: k == 0,
+                    header: (k > 0).then_some(header),
+                    gap: if k == 0 { GAP } else { 0.0 },
+                    ..Unit::default()
+                },
+            ));
+        }
+        return;
+    }
+    let atomic = image_paragraph || mermaid || heading || matches!(b.kind, BlockKind::Rule);
+    units.push(unit(
+        items,
+        rect.top(),
+        rect.bottom(),
+        Unit {
+            atomic,
+            scalable: image_paragraph || mermaid,
+            keep_with_next: heading,
+            gap: GAP,
+            ..Unit::default()
+        },
+    ));
+}
+
+/// A unit of `items` (in pass coordinates) spanning `top..bottom`.
+fn unit(items: Vec<(Item, Span)>, top: f32, bottom: f32, base: Unit) -> Unit {
+    let items: Vec<(Item, Span)> = items
+        .into_iter()
+        .map(|(i, s)| (moved(&i, 0.0, -top, 1.0), shift(s, -top)))
+        .collect();
+    let mut atoms: Vec<(f32, f32)> = items
+        .iter()
+        .filter_map(|(_, s)| match s {
+            Span::Atom(a, z) if z > a => Some((*a, *z)),
+            _ => None,
+        })
+        .collect();
+    atoms.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut bands: Vec<(f32, f32)> = Vec::new();
+    for (a, z) in atoms {
+        match bands.last_mut() {
+            Some(last) if a < last.1 - 0.25 => last.1 = last.1.max(z),
+            _ => bands.push((a, z)),
+        }
+    }
+    Unit {
+        items,
+        height: (bottom - top).max(0.0),
+        bands,
+        ..base
+    }
+}
+
+fn span_range(s: Span) -> (f32, f32) {
+    match s {
+        Span::Atom(a, z) | Span::Frame(a, z) => (a, z),
+    }
+}
+
+fn shift(s: Span, dy: f32) -> Span {
+    match s {
+        Span::Atom(a, z) => Span::Atom(a + dy, z + dy),
+        Span::Frame(a, z) => Span::Frame(a + dy, z + dy),
+    }
+}
+
+fn rgba(c: egui::Color32) -> Option<Rgba> {
+    let [r, g, b, a] = c.to_srgba_unmultiplied();
+    (a > 0).then_some([r, g, b, a])
+}
+
+fn area(r: egui::Rect) -> Area {
+    [r.min.x, r.min.y, r.max.x, r.max.y]
+}
+
+/// Rectangles this tall or taller are frames (code blocks, diagrams'
+/// canvases), which a page break may split; smaller ones are marks.
+const FRAME_MIN: f32 = 2.5 * BODY;
+
+/// Converts one egui shape to page items with their vertical spans.
+fn convert(
+    shape: &egui::Shape,
+    links: &[(Arc<egui::Galley>, preview::Links)],
+    bitmaps: &HashMap<egui::TextureId, Arc<Bitmap>>,
+    bold: bool,
+    out: &mut Vec<(Item, Span)>,
+) {
+    use egui::Shape as S;
+    let stroke = |s: egui::Stroke| {
+        (s.width > 0.0)
+            .then(|| rgba(s.color).map(|c| (s.width, c)))
+            .flatten()
+    };
+    match shape {
+        S::Rect(r) if r.brush.is_some() => {
+            // An image: a rectangle filled with its texture.
+            if let Some(bitmap) = r
+                .brush
+                .as_ref()
+                .and_then(|b| bitmaps.get(&b.fill_texture_id))
+            {
+                out.push((
+                    Item::Image {
+                        rect: area(r.rect),
+                        image: bitmap.clone(),
+                    },
+                    Span::Atom(r.rect.top(), r.rect.bottom()),
+                ));
+            }
+        }
+        S::Rect(r) => {
+            let w = r.stroke.width;
+            let rect = match r.stroke_kind {
+                egui::StrokeKind::Inside => r.rect.shrink(w / 2.0),
+                egui::StrokeKind::Outside => r.rect.expand(w / 2.0),
+                egui::StrokeKind::Middle => r.rect,
+            };
+            let (fill, stroke) = (rgba(r.fill), stroke(r.stroke));
+            if fill.is_none() && stroke.is_none() {
+                return;
+            }
+            let radius = r.corner_radius.average();
+            let span = if rect.height() >= FRAME_MIN {
+                Span::Frame(rect.top(), rect.bottom())
+            } else {
+                Span::Atom(rect.top(), rect.bottom())
+            };
+            let item = Item::Rect {
+                rect: area(rect),
+                radius,
+                fill,
+                stroke,
+            };
+            out.push((item, span));
+        }
+        S::LineSegment { points, stroke: s } => {
+            let Some(stroke) = stroke(*s) else { return };
+            let (a, z) = (points[0].y.min(points[1].y), points[0].y.max(points[1].y));
+            // A long vertical rule (a quote's bar) runs on across a page
+            // break; other lines are marks.
+            let vertical = (points[0].x - points[1].x).abs() < 0.5;
+            let span = if vertical && z - a >= FRAME_MIN {
+                Span::Frame(a, z)
+            } else {
+                Span::Atom(a - stroke.0 / 2.0, z + stroke.0 / 2.0)
+            };
+            out.push((
+                Item::Path {
+                    points: points.iter().map(|p| [p.x, p.y]).collect(),
+                    closed: false,
+                    fill: None,
+                    stroke: Some(stroke),
+                },
+                span,
+            ));
+        }
+        S::Path(p) => {
+            let stroke = match &p.stroke.color {
+                egui::epaint::ColorMode::Solid(c) if p.stroke.width > 0.0 => {
+                    rgba(*c).map(|c| (p.stroke.width, c))
+                }
+                _ => None,
+            };
+            path(&p.points, p.closed, rgba(p.fill), stroke, out);
+        }
+        S::Circle(c) => {
+            let r = egui::Rect::from_center_size(c.center, egui::Vec2::splat(c.radius * 2.0));
+            let item = Item::Rect {
+                rect: area(r),
+                radius: c.radius,
+                fill: rgba(c.fill),
+                stroke: stroke(c.stroke),
+            };
+            out.push((item, Span::Atom(r.top(), r.bottom())));
+        }
+        S::Ellipse(e) => {
+            let n = 48;
+            let (s, c) = e.angle.sin_cos();
+            let points: Vec<egui::Pos2> = (0..n)
+                .map(|k| {
+                    let t = k as f32 / n as f32 * std::f32::consts::TAU;
+                    let (x, y) = (e.radius.x * t.cos(), e.radius.y * t.sin());
+                    e.center + egui::vec2(x * c - y * s, x * s + y * c)
+                })
+                .collect();
+            path(&points, true, rgba(e.fill), stroke(e.stroke), out);
+        }
+        S::QuadraticBezier(q) => {
+            let stroke = match &q.stroke.color {
+                egui::epaint::ColorMode::Solid(c) => rgba(*c).map(|c| (q.stroke.width, c)),
+                _ => None,
+            };
+            path(&q.flatten(Some(0.1)), q.closed, rgba(q.fill), stroke, out);
+        }
+        S::CubicBezier(q) => {
+            let stroke = match &q.stroke.color {
+                egui::epaint::ColorMode::Solid(c) => rgba(*c).map(|c| (q.stroke.width, c)),
+                _ => None,
+            };
+            path(&q.flatten(Some(0.1)), q.closed, rgba(q.fill), stroke, out);
+        }
+        S::Mesh(m) => {
+            if let Some(bitmap) = bitmaps.get(&m.texture_id) {
+                let r = m.calc_bounds();
+                out.push((
+                    Item::Image {
+                        rect: area(r),
+                        image: bitmap.clone(),
+                    },
+                    Span::Atom(r.top(), r.bottom()),
+                ));
+                return;
+            }
+            // Filled shapes egui made as triangles (pie slices).
+            for t in m.indices.as_chunks::<3>().0 {
+                let v: Vec<&egui::epaint::Vertex> = t
+                    .iter()
+                    .filter_map(|i| m.vertices.get(*i as usize))
+                    .collect();
+                if v.len() == 3 {
+                    let points: Vec<egui::Pos2> = v.iter().map(|v| v.pos).collect();
+                    path(&points, true, rgba(v[0].color), None, out);
+                }
+            }
+        }
+        S::Text(t) => text(t, links, bold, out),
+        S::Noop | S::Vec(_) | S::Band(_) | S::Callback(_) => {}
+    }
+}
+
+fn path(
+    points: &[egui::Pos2],
+    closed: bool,
+    fill: Option<Rgba>,
+    stroke: Option<(f32, Rgba)>,
+    out: &mut Vec<(Item, Span)>,
+) {
+    if points.len() < 2 || (fill.is_none() && stroke.is_none()) {
+        return;
+    }
+    let (a, z) = points
+        .iter()
+        .fold((f32::INFINITY, f32::NEG_INFINITY), |(a, z), p| {
+            (a.min(p.y), z.max(p.y))
+        });
+    let w = stroke.map_or(0.0, |s| s.0 / 2.0);
+    out.push((
+        Item::Path {
+            points: points.iter().map(|p| [p.x, p.y]).collect(),
+            closed,
+            fill: if closed { fill } else { None },
+            stroke,
+        },
+        Span::Atom(a - w, z + w),
+    ));
+}
+
+/// Whether a character is drawn on its own (the platform's fallback font
+/// for it need not keep egui's advance).
+fn alone(c: char) -> bool {
+    text3_core::print::char_width(c) > 1
+}
+
+/// A galley's text as runs: one per word (or per wide character), placed
+/// where egui placed it, plus underlines, inline backgrounds and links.
+fn text(
+    t: &egui::epaint::TextShape,
+    links: &[(Arc<egui::Galley>, preview::Links)],
+    bold_ok: bool,
+    out: &mut Vec<(Item, Span)>,
+) {
+    let g = &t.galley;
+    let job = &g.job;
+    let my_links = links
+        .iter()
+        .find(|(lg, _)| Arc::ptr_eq(lg, g))
+        .map(|(_, l)| l.as_slice())
+        .unwrap_or(&[]);
+    let (sin, cos) = t.angle.sin_cos();
+    let rotate = |v: egui::Vec2| egui::vec2(v.x * cos - v.y * sin, v.x * sin + v.y * cos);
+    let at = |v: egui::Vec2| t.pos + rotate(v);
+    let section_at = |byte: usize| {
+        job.sections
+            .iter()
+            .position(|s| s.byte_range.start.0 <= byte && byte < s.byte_range.end.0)
+            .unwrap_or(job.sections.len().saturating_sub(1))
+    };
+    let colour_of = |f: &egui::TextFormat| {
+        let c = if let Some(c) = t.override_text_color {
+            c
+        } else if f.color == egui::Color32::PLACEHOLDER {
+            t.fallback_color
+        } else {
+            f.color
+        };
+        c.gamma_multiply(t.opacity_factor)
+    };
+    let mut chars = job.text.char_indices().peekable();
+    // Code breaks between its lines, never inside a wrapped one (G1 on
+    // #532): a wrapped line's rows make one span.
+    let code = !job.sections.is_empty()
+        && job
+            .sections
+            .iter()
+            .all(|s| s.format.font_id.family == egui::FontFamily::Monospace);
+    let mut line_top = None;
+    for placed in &g.rows {
+        let row_top = placed.pos.y;
+        let row_bottom = placed.pos.y + placed.row.size.y;
+        let top = if code {
+            *line_top.get_or_insert(row_top)
+        } else {
+            row_top
+        };
+        line_top = if placed.ends_with_newline {
+            None
+        } else {
+            Some(top)
+        };
+        let span_of = |a: egui::Vec2, z: egui::Vec2| {
+            let (pa, pz) = (at(a), at(z));
+            Span::Atom(pa.y.min(pz.y), pa.y.max(pz.y))
+        };
+        let row_span = span_of(
+            egui::vec2(placed.pos.x, top),
+            egui::vec2(placed.pos.x, row_bottom),
+        );
+        // Each glyph with its byte offset in the job's text.
+        let mut glyphs = Vec::with_capacity(placed.row.glyphs.len());
+        for glyph in &placed.row.glyphs {
+            let byte = loop {
+                match chars.peek() {
+                    Some((b, c)) if *c == glyph.chr => {
+                        let b = *b;
+                        chars.next();
+                        break Some(b);
+                    }
+                    // Characters egui laid out without a glyph.
+                    Some((_, c)) if c.is_whitespace() || c.is_control() => {
+                        chars.next();
+                    }
+                    _ => break None,
+                }
+            };
+            glyphs.push((
+                glyph,
+                byte.map_or(job.sections.len().saturating_sub(1), section_at),
+                byte,
+            ));
+        }
+        if placed.ends_with_newline
+            && let Some((_, '\n')) = chars.peek()
+        {
+            chars.next();
+        }
+        // Backgrounds and underlines, per section, under the text.
+        let mut k = 0;
+        while k < glyphs.len() {
+            let sec = glyphs[k].1;
+            let mut e = k;
+            while e < glyphs.len() && glyphs[e].1 == sec {
+                e += 1;
+            }
+            if let Some(s) = job.sections.get(sec) {
+                let f = &s.format;
+                let x0 = placed.pos.x + glyphs[k].0.pos.x;
+                let last = glyphs[e - 1].0;
+                let x1 = placed.pos.x + last.pos.x + last.advance_width;
+                let base = row_top + glyphs[k].0.pos.y;
+                if let Some(c) = rgba(f.background) {
+                    rect_item(at, x0, row_top, x1, row_bottom, Some(c), row_span, out);
+                }
+                let size = f.font_id.size;
+                let mut lines = Vec::new();
+                if f.underline.width > 0.0 {
+                    lines.push((base + size * 0.12, f.underline));
+                }
+                if t.underline.width > 0.0 {
+                    lines.push((base + size * 0.12, t.underline));
+                }
+                if f.strikethrough.width > 0.0 {
+                    lines.push((base - size * 0.3, f.strikethrough));
+                }
+                for (y, s) in lines {
+                    let w = s.width.max(0.5);
+                    let c = rgba(colour_of(&egui::TextFormat {
+                        color: s.color,
+                        ..f.clone()
+                    }));
+                    rect_item(at, x0, y - w / 2.0, x1, y + w / 2.0, c, row_span, out);
+                }
+            }
+            k = e;
+        }
+        // The runs.
+        let mut k = 0;
+        while k < glyphs.len() {
+            let (glyph, sec, _) = glyphs[k];
+            if glyph.chr.is_whitespace() {
+                k += 1;
+                continue;
+            }
+            let mut e = k + 1;
+            if !alone(glyph.chr) {
+                while e < glyphs.len()
+                    && glyphs[e].1 == sec
+                    && !glyphs[e].0.chr.is_whitespace()
+                    && !alone(glyphs[e].0.chr)
+                {
+                    e += 1;
+                }
+            }
+            let Some(s) = job.sections.get(sec) else {
+                k = e;
+                continue;
+            };
+            let f = &s.format;
+            let colour = colour_of(f);
+            let Some(c) = rgba(colour) else {
+                k = e;
+                continue;
+            };
+            let mono = f.font_id.family == egui::FontFamily::Monospace;
+            let p = at(egui::vec2(
+                placed.pos.x + glyph.pos.x,
+                row_top + glyph.pos.y,
+            ));
+            let last = glyphs[e - 1].0;
+            let run = TextRun {
+                x: p.x,
+                y: p.y,
+                text: glyphs[k..e].iter().map(|(g, ..)| g.chr).collect(),
+                width: last.pos.x + last.advance_width - glyph.pos.x,
+                font: usize::from(mono),
+                size: f.font_id.size,
+                rgba: c,
+                // egui has no bold face: strong text is the full text
+                // colour (the preview's body is softer); on paper it is
+                // also heavier.
+                bold: bold_ok && !mono && colour == crate::theme::LIGHT.text,
+                italic: f.italics,
+                angle: t.angle,
+            };
+            out.push((Item::Text(run), row_span));
+            k = e;
+        }
+        // Links: one rectangle per link on this row.
+        for (range, url) in my_links {
+            let hit: Vec<&(&egui::epaint::text::Glyph, usize, Option<usize>)> = glyphs
+                .iter()
+                .filter(|(_, _, b)| b.is_some_and(|b| range.contains(&b)))
+                .collect();
+            if let (Some(first), Some(last)) = (hit.first(), hit.last()) {
+                let x0 = placed.pos.x + first.0.pos.x;
+                let x1 = placed.pos.x + last.0.pos.x + last.0.advance_width;
+                let (a, z) = (at(egui::vec2(x0, row_top)), at(egui::vec2(x1, row_bottom)));
+                out.push((
+                    Item::Link {
+                        rect: [a.x.min(z.x), a.y.min(z.y), a.x.max(z.x), a.y.max(z.y)],
+                        url: url.clone(),
+                    },
+                    row_span,
+                ));
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rect_item(
+    at: impl Fn(egui::Vec2) -> egui::Pos2,
+    x0: f32,
+    y0: f32,
+    x1: f32,
+    y1: f32,
+    fill: Option<Rgba>,
+    span: Span,
+    out: &mut Vec<(Item, Span)>,
+) {
+    let Some(fill) = fill else { return };
+    let (a, z) = (at(egui::vec2(x0, y0)), at(egui::vec2(x1, y1)));
+    out.push((
+        Item::Rect {
+            rect: [a.x.min(z.x), a.y.min(z.y), a.x.max(z.x), a.y.max(z.y)],
+            radius: 0.0,
+            fill: Some(fill),
+            stroke: None,
+        },
+        span,
+    ));
+}
+
+/// `item` moved by (`dx`, `dy`) after scaling by `scale` about the origin.
+fn moved(item: &Item, dx: f32, dy: f32, scale: f32) -> Item {
+    let a = |r: &Area| {
+        [
+            r[0] * scale + dx,
+            r[1] * scale + dy,
+            r[2] * scale + dx,
+            r[3] * scale + dy,
+        ]
+    };
+    match item {
+        Item::Text(t) => Item::Text(TextRun {
+            x: t.x * scale + dx,
+            y: t.y * scale + dy,
+            size: t.size * scale,
+            width: t.width * scale,
+            ..t.clone()
+        }),
+        Item::Rect {
+            rect,
+            radius,
+            fill,
+            stroke,
+        } => Item::Rect {
+            rect: a(rect),
+            radius: radius * scale,
+            fill: *fill,
+            stroke: stroke.map(|(w, c)| (w * scale, c)),
+        },
+        Item::Path {
+            points,
+            closed,
+            fill,
+            stroke,
+        } => Item::Path {
+            points: points
+                .iter()
+                .map(|p| [p[0] * scale + dx, p[1] * scale + dy])
+                .collect(),
+            closed: *closed,
+            fill: *fill,
+            stroke: stroke.map(|(w, c)| (w * scale, c)),
+        },
+        Item::Image { rect, image } => Item::Image {
+            rect: a(rect),
+            image: image.clone(),
+        },
+        Item::Link { rect, url } => Item::Link {
+            rect: a(rect),
+            url: url.clone(),
+        },
+    }
+}
+
+/// `item` cut to `from..to` (a frame running across a page break).
+fn clipped(item: &Item, from: f32, to: f32) -> Option<Item> {
+    match item {
+        Item::Rect {
+            rect,
+            radius,
+            fill,
+            stroke,
+        } => {
+            let (a, z) = (rect[1].max(from), rect[3].min(to));
+            (z > a).then(|| Item::Rect {
+                rect: [rect[0], a, rect[2], z],
+                radius: *radius,
+                fill: *fill,
+                stroke: *stroke,
+            })
+        }
+        Item::Path {
+            points,
+            closed: false,
+            fill,
+            stroke,
+        } if points.len() == 2 => {
+            let ys = (points[0][1].max(from), points[1][1].min(to));
+            let (a, z) = if points[0][1] <= points[1][1] {
+                ys
+            } else {
+                (points[1][1].max(from), points[0][1].min(to))
+            };
+            (z > a).then(|| Item::Path {
+                points: vec![[points[0][0], a], [points[1][0], z]],
+                closed: false,
+                fill: *fill,
+                stroke: *stroke,
+            })
+        }
+        other => Some(other.clone()),
+    }
+}
+
+/// Adds the items of `p`'s part of `u` to `out`, in page coordinates.
+fn place_items(u: &Unit, p: &Placed, out: &mut Vec<Item>) {
+    const EPS: f32 = 0.25;
+    for (item, span) in &u.items {
+        let it = match *span {
+            // An atom goes with the part its middle is in (the first part
+            // also takes what reaches above the unit, the last what reaches
+            // below it).
+            Span::Atom(a, z) => {
+                let mid = (a + z) / 2.0;
+                let first = p.from <= EPS;
+                let last = p.to >= u.height - EPS;
+                if (mid < p.from && !first) || (mid >= p.to && !last) {
+                    continue;
+                }
+                item.clone()
+            }
+            Span::Frame(a, z) => {
+                if z <= p.from || a >= p.to {
+                    continue;
+                }
+                match clipped(item, p.from, p.to) {
+                    Some(i) => i,
+                    None => continue,
+                }
+            }
+        };
+        out.push(moved(&it, 0.0, p.at - p.from * p.scale, p.scale));
+    }
+}
+
+/// Where a page may break inside `u`, after `from`: between two bands,
+/// with at least two bands on each side (between `from` and the break, and
+/// after it), at the middle of the space between them.
+fn breaks(u: &Unit, from: f32) -> impl Iterator<Item = f32> + '_ {
+    let first = u.bands.partition_point(|b| b.0 < from - 0.25);
+    let n = u.bands.len();
+    (first + 2..n.saturating_sub(1)).filter_map(move |k| {
+        let (above, below) = (u.bands[k - 1].1, u.bands[k].0);
+        (below >= above).then_some((above + below) / 2.0)
+    })
+}
+
+/// The height of the start of `u` that must go on a page with what comes
+/// before it: two lines of a text, or all of an unbreakable unit.
+fn lead(u: &Unit) -> f32 {
+    if u.atomic || u.bands.len() < 4 {
+        u.height
+    } else {
+        u.bands[1].1
+    }
+}
+
+/// The height that must start on one page with unit `i`: it, and while
+/// it is kept with the next unit (a heading, a table's header row), that
+/// one's start too.
+fn kept_with(units: &[Unit], i: usize) -> f32 {
+    let mut need = 0.0;
+    let mut k = i;
+    // A few in a row at most (headings straight after each other).
+    for _ in 0..8 {
+        let Some(u) = units.get(k) else { break };
+        match units.get(k + 1) {
+            Some(next) if u.keep_with_next => {
+                need += u.height + next.gap;
+                k += 1;
+            }
+            _ => return need + lead(u),
+        }
+    }
+    need + units.get(k).map_or(0.0, lead)
+}
+
+/// Puts `units` on pages with a text area `height` points tall.
+pub(super) fn paginate(units: &[Unit], height: f32) -> Vec<Vec<Placed>> {
+    let mut pages = Pages {
+        height: height.max(BODY),
+        done: Vec::new(),
+        page: Vec::new(),
+        y: 0.0,
+    };
+    for (i, u) in units.iter().enumerate() {
+        // A heading (or a table's header row) never ends a page: it goes
+        // on with the start of what follows it.
+        if u.keep_with_next && pages.y > 0.0 {
+            let need = kept_with(units, i);
+            if pages.y + u.gap + need > pages.height && need <= pages.height {
+                pages.turn();
+            }
+        }
+        let mut from = 0.0_f32;
+        loop {
+            // A table row starting a page has its header above it.
+            if pages.y == 0.0
+                && let Some(h) = u.header
+                && let Some(hu) = units.get(h)
+                && !pages.page.iter().any(|pl| pl.unit == h)
+            {
+                pages.put(h, 0.0, hu.height, 0.0, 1.0);
+            }
+            let gap = if pages.y > 0.0 && from == 0.0 {
+                u.gap
+            } else {
+                0.0
+            };
+            let room = pages.height - pages.y - gap;
+            let rest = u.height - from;
+            if rest <= room + 0.01 {
+                pages.put(i, from, u.height, gap, 1.0);
+                break;
+            }
+            if !u.atomic
+                && let Some(cut) = breaks(u, from).take_while(|c| c - from <= room).last()
+            {
+                pages.put(i, from, cut, gap, 1.0);
+                pages.turn();
+                from = cut;
+                continue;
+            }
+            if pages.y > 0.0 {
+                pages.turn();
+                continue;
+            }
+            // Alone on a page and still too tall.
+            if u.scalable {
+                pages.put(i, from, u.height, gap, (room / rest).min(1.0));
+                break;
+            }
+            // Cut where a band ends within the page, else at its foot.
+            let limit = from + room;
+            let cut = u
+                .bands
+                .iter()
+                .map(|b| b.1)
+                .rfind(|z| *z > from + 0.5 && *z <= limit)
+                .unwrap_or(limit);
+            pages.put(i, from, cut, gap, 1.0);
+            pages.turn();
+            from = cut;
+        }
+    }
+    pages.finish()
+}
+
+/// Pages being filled.
+struct Pages {
+    height: f32,
+    done: Vec<Vec<Placed>>,
+    page: Vec<Placed>,
+    /// Where the next part goes on `page`.
+    y: f32,
+}
+
+impl Pages {
+    /// Puts `from..to` of unit `unit` on the page, `gap` below what is
+    /// there, at `scale`.
+    fn put(&mut self, unit: usize, from: f32, to: f32, gap: f32, scale: f32) {
+        let at = self.y + gap;
+        self.page.push(Placed {
+            unit,
+            from,
+            to,
+            at,
+            scale,
+        });
+        self.y = at + (to - from) * scale;
+    }
+
+    /// Starts a new page (unless this one is still empty).
+    fn turn(&mut self) {
+        if !self.page.is_empty() {
+            self.done.push(std::mem::take(&mut self.page));
+        }
+        self.y = 0.0;
+    }
+
+    fn finish(mut self) -> Vec<Vec<Placed>> {
+        self.turn();
+        if self.done.is_empty() {
+            self.done.push(Vec::new());
+        }
+        self.done
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text_unit(lines: usize, line: f32, base: Unit) -> Unit {
+        let items = (0..lines)
+            .map(|k| {
+                let top = k as f32 * line;
+                (
+                    Item::Rect {
+                        rect: [0.0, top, 10.0, top + line - 2.0],
+                        radius: 0.0,
+                        fill: Some([0, 0, 0, 255]),
+                        stroke: None,
+                    },
+                    Span::Atom(top, top + line - 2.0),
+                )
+            })
+            .collect();
+        unit(items, 0.0, lines as f32 * line, base)
+    }
+
+    fn para(lines: usize) -> Unit {
+        text_unit(
+            lines,
+            14.0,
+            Unit {
+                gap: GAP,
+                ..Unit::default()
+            },
+        )
+    }
+
+    fn heading() -> Unit {
+        text_unit(
+            1,
+            20.0,
+            Unit {
+                atomic: true,
+                keep_with_next: true,
+                gap: GAP,
+                ..Unit::default()
+            },
+        )
+    }
+
+    fn units_on(pages: &[Vec<Placed>]) -> Vec<Vec<usize>> {
+        pages
+            .iter()
+            .map(|p| p.iter().map(|pl| pl.unit).collect())
+            .collect()
+    }
+
+    #[test]
+    fn a_heading_never_ends_a_page() {
+        // 100 pt pages: a 5-line paragraph (70 pt), then a heading that
+        // would fit (20 pt) but not with two lines after it.
+        let units = vec![para(5), heading(), para(6)];
+        let pages = paginate(&units, 100.0);
+        let on = units_on(&pages);
+        assert_eq!(on[0], vec![0], "{pages:?}");
+        assert_eq!(on[1][0], 1, "the heading starts the next page");
+        assert_eq!(on[1][1], 2);
+    }
+
+    #[test]
+    fn text_breaks_between_lines_with_two_on_each_side() {
+        // 20 lines of 14 pt on 100 pt pages: 7 lines fit per page (98 pt).
+        let units = vec![para(20)];
+        let pages = paginate(&units, 100.0);
+        assert!(pages.len() >= 3, "{pages:?}");
+        for p in &pages {
+            for pl in p {
+                let lines = units[0]
+                    .bands
+                    .iter()
+                    .filter(|b| b.0 >= pl.from - 0.3 && b.1 <= pl.to + 0.3)
+                    .count();
+                assert!(lines >= 2, "{pl:?}: {lines} lines");
+                assert!(pl.to - pl.from <= 100.0, "{pl:?}");
+            }
+        }
+        // Every line is on exactly one page.
+        let mut seen = 0;
+        for p in &pages {
+            let mut items = Vec::new();
+            for pl in p {
+                place_items(&units[0], pl, &mut items);
+            }
+            seen += items.len();
+            for i in &items {
+                if let Item::Rect { rect, .. } = i {
+                    assert!(rect[3] <= 100.0 + 0.01, "{rect:?} below the page");
+                }
+            }
+        }
+        assert_eq!(seen, 20);
+    }
+
+    #[test]
+    fn a_three_line_paragraph_moves_whole() {
+        // Room for two lines only: no break leaves two on each side.
+        let units = vec![para(5), para(3)];
+        let pages = paginate(&units, 100.0);
+        assert_eq!(units_on(&pages), vec![vec![0], vec![1]]);
+    }
+
+    #[test]
+    fn a_tall_image_is_drawn_smaller_and_never_split() {
+        let img = text_unit(
+            1,
+            300.0,
+            Unit {
+                atomic: true,
+                scalable: true,
+                gap: GAP,
+                ..Unit::default()
+            },
+        );
+        let units = vec![para(2), img];
+        let pages = paginate(&units, 100.0);
+        assert_eq!(units_on(&pages), vec![vec![0], vec![1]]);
+        let pl = pages[1][0];
+        assert!((pl.scale - 100.0 / 300.0).abs() < 0.01, "{pl:?}");
+        let mut items = Vec::new();
+        place_items(&units[1], &pl, &mut items);
+        let Item::Rect { rect, .. } = &items[0] else {
+            panic!("{items:?}")
+        };
+        assert!(rect[3] <= 100.0 + 0.01, "{rect:?}");
+    }
+
+    #[test]
+    fn table_rows_repeat_the_header_on_each_page() {
+        let row = |header: Option<usize>, keep: bool| {
+            text_unit(
+                1,
+                20.0,
+                Unit {
+                    atomic: true,
+                    keep_with_next: keep,
+                    header,
+                    gap: if keep { GAP } else { 0.0 },
+                    ..Unit::default()
+                },
+            )
+        };
+        let mut units = vec![para(2), row(None, true)];
+        for _ in 0..10 {
+            units.push(row(Some(1), false));
+        }
+        let pages = paginate(&units, 100.0);
+        assert!(pages.len() >= 3, "{pages:?}");
+        for p in &pages[1..] {
+            assert_eq!(p[0].unit, 1, "the header first: {p:?}");
+            assert_eq!(p[0].at, 0.0);
+            assert!(p[1].at >= 20.0, "{p:?}");
+        }
+        // Every row printed once.
+        let rows: usize = pages
+            .iter()
+            .map(|p| p.iter().filter(|pl| pl.unit >= 2).count())
+            .sum();
+        assert_eq!(rows, 10);
+    }
+
+    /// The G1 sample: headings, a long code block, a wide table, a long
+    /// table, an image, a Mermaid diagram, links and a task list.
+    pub(crate) fn sample() -> String {
+        let mut md = String::from(
+            "---\ntitle: Sample\n---\n\n# Printing the preview\n\n\
+             Text with **strong** and *emphasis*, `inline code`, a link to \
+             [Text³](https://zanttux.github.io/text3/) and one that says its own \
+             address: <https://example.org/>.\n\n\
+             - [x] Release notes written\n- [ ] Translations checked\n\n\
+             > A quote that is long enough to wrap onto a second line on paper, \
+             as quotes in real documents do.\n\n![Lockup](lockup.png)\n\n\
+             ![Remote](https://example.org/x.png)\n\n",
+        );
+        md.push_str("## Code\n\n```rust\n");
+        for i in 0..120 {
+            md.push_str(&format!(
+                "let value_{i} = compute({i}); // a comment that makes this line long enough to wrap on paper {i}\n"
+            ));
+        }
+        md.push_str("```\n\n## A wide table\n\n|");
+        for c in 0..14 {
+            md.push_str(&format!(" Column{c} |"));
+        }
+        md.push_str("\n|");
+        md.push_str(&"---|".repeat(14));
+        md.push_str("\n|");
+        for c in 0..14 {
+            md.push_str(&format!(" value{c}withalongword |"));
+        }
+        md.push_str("\n\n## A long table\n\n| Name | Value |\n|---|---:|\n");
+        for r in 0..80 {
+            md.push_str(&format!("| row {r} | {} |\n", r * 7));
+        }
+        md.push_str("\n## Diagram\n\n```mermaid\nflowchart LR\n  A[Start] --> B{Choice}\n  B --> C[End]\n```\n\n");
+        md.push_str("Last paragraph. 日本語のテキストと中文。\n");
+        md
+    }
+
+    pub(crate) fn sample_source(dir: &std::path::Path) -> MdPrint {
+        sample_source_with(dir, egui::FontDefinitions::default())
+    }
+
+    pub(crate) fn sample_source_with(
+        dir: &std::path::Path,
+        fonts: egui::FontDefinitions,
+    ) -> MdPrint {
+        std::fs::copy(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../assets/brand/about-lockup.png"),
+            dir.join("lockup.png"),
+        )
+        .expect("the test image");
+        let taken = MdTaken {
+            blocks: None,
+            fonts,
+            add_cjk: true,
+            doc_dir: Some(dir.to_owned()),
+            allowed: Vec::new(),
+            messages: HashMap::new(),
+            locale: "en-US".into(),
+        };
+        MdPrint::new(taken, ropey::Rope::from_str(&sample()))
+    }
+
+    fn texts(items: &[Item]) -> String {
+        items
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(t.text.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// A4 at 100 % with the header and footer: the text area Text³'s print
+    /// path gives (523 × 698 pt less the header and footer rows).
+    const AREA: (f32, f32) = (523.0, 650.0);
+
+    /// G1 golden pages (#532): the sample laid out on A4 breaks where the
+    /// design says.
+    #[test]
+    fn the_sample_breaks_where_the_design_says() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        let pages = md.lay_out(AREA.0, AREA.1, true);
+        assert!(pages >= 4, "{pages} pages");
+        let units = &md.units.as_ref().expect("laid out").1;
+        let mut code_parts = 0;
+        let mut long_rows = Vec::new();
+        for (n, page) in md.pages.iter().enumerate() {
+            // Nothing below the text area.
+            for p in page {
+                let u = &units[p.unit];
+                assert!(
+                    p.at + (p.to - p.from) * p.scale <= AREA.1 + 0.5,
+                    "page {n}: {p:?} runs off the page"
+                );
+                if !u.atomic && p.to - p.from < u.height - 0.5 {
+                    // A broken text: at least two lines on each side.
+                    let lines = u
+                        .bands
+                        .iter()
+                        .filter(|b| b.0 >= p.from - 0.3 && b.1 <= p.to + 0.3)
+                        .count();
+                    assert!(lines >= 2, "page {n}: {lines} lines of a broken block");
+                    code_parts += 1;
+                }
+            }
+            // A heading never ends a page.
+            if n + 1 < md.pages.len()
+                && let Some(last) = page.last()
+            {
+                assert!(
+                    !units[last.unit].keep_with_next,
+                    "page {n} ends with a heading or a table header"
+                );
+            }
+            let text = texts(&md.items(n));
+            if text.contains("row 79") || text.contains("row 40") {
+                long_rows.push(n);
+            }
+        }
+        assert!(code_parts >= 2, "the long code block breaks across pages");
+        // The long table goes on over a page break, its header on top.
+        let text = |n: usize| texts(&md.items(n));
+        let continued = (0..md.pages.len())
+            .find(|n| text(*n).contains("row 79"))
+            .expect("the last row");
+        assert!(
+            text(continued).starts_with("Name Value"),
+            "the header repeats: {}",
+            &text(continued)[..60.min(text(continued).len())]
+        );
+        let all: Vec<Item> = (0..md.pages.len()).flat_map(|n| md.items(n)).collect();
+        let words = texts(&all);
+        // Links: the address after the text, unless the text is the address.
+        assert!(
+            words.contains("Text³ (https://zanttux.github.io/text3/)"),
+            "{words}"
+        );
+        assert!(!words.contains("(https://example.org/)"), "{words}");
+        assert!(all.iter().any(
+            |i| matches!(i, Item::Link { url, .. } if url == "https://zanttux.github.io/text3/")
+        ));
+        // The image, whole; the remote one as its note.
+        let images: Vec<&Item> = all
+            .iter()
+            .filter(|i| matches!(i, Item::Image { .. }))
+            .collect();
+        assert_eq!(images.len(), 1, "one image");
+        if let Item::Image { rect, .. } = images[0] {
+            assert!(
+                rect[2] - rect[0] <= AREA.0 + 0.5 && rect[3] - rect[1] > 50.0,
+                "{rect:?}"
+            );
+        }
+        assert!(words.contains("[Remote] image-remote"), "{words}");
+        // Code wraps: its long lines go on, nothing is cut at the edge.
+        let right = all
+            .iter()
+            .filter_map(|i| match i {
+                Item::Text(t) => Some(t.x),
+                _ => None,
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(right < AREA.0, "text starts beyond the text area: {right}");
+        // The wide table is drawn smaller, then cut with "…".
+        let col13 = all
+            .iter()
+            .any(|i| matches!(i, Item::Text(t) if t.text == "Column13"));
+        let small = all.iter().any(
+            |i| matches!(i, Item::Text(t) if t.text.starts_with("Column") && t.size < BODY - 0.5),
+        );
+        assert!(small, "the wide table is scaled");
+        assert!(!col13 || words.contains("…") || small, "{words}");
+        // The diagram's labels and the task list's text are there.
+        assert!(
+            words.contains("Start") && words.contains("Choice"),
+            "{words}"
+        );
+        assert!(words.contains("Release"), "{words}");
+    }
+
+    /// Syntax colours off prints code in the text colour; on, in colours.
+    #[test]
+    fn syntax_colours_follow_the_option() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        let code_colours = |md: &MdPrint| {
+            let mut set = std::collections::HashSet::new();
+            for n in 0..md.pages.len() {
+                for i in md.items(n) {
+                    if let Item::Text(t) = i
+                        && t.font == 1
+                        && t.text.starts_with("compute")
+                    {
+                        set.insert(t.rgba);
+                    }
+                }
+            }
+            set
+        };
+        md.lay_out(AREA.0, AREA.1, false);
+        let plain = code_colours(&md);
+        md.lay_out(AREA.0, AREA.1, true);
+        let coloured = code_colours(&md);
+        assert_eq!(plain.len(), 1, "{plain:?}");
+        assert!(!coloured.is_empty() && coloured != plain, "{coloured:?}");
+    }
+
+    /// TEXT3_MD_PDF=<folder>: writes the sample's pages as PDFs (A4) through
+    /// the platform's drawing (macOS), for looking at; with
+    /// TEXT3_MD_FILE=<file.md> that file's instead (beside its images).
+    #[test]
+    fn sample_pdf() {
+        let Some(out) = std::env::var_os("TEXT3_MD_PDF") else {
+            return;
+        };
+        let file = std::env::var_os("TEXT3_MD_FILE").map(std::path::PathBuf::from);
+        let dir = tempfile::tempdir().expect("a folder");
+        let doc_dir = file
+            .as_ref()
+            .and_then(|f| f.parent().map(std::path::Path::to_path_buf))
+            .unwrap_or_else(|| dir.path().to_owned());
+        let text = match &file {
+            Some(f) => std::fs::read_to_string(f).expect("the Markdown file"),
+            None => sample(),
+        };
+        let stem = file
+            .as_ref()
+            .and_then(|f| f.file_stem().map(|s| s.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| "preview".into());
+        for (name, options) in [
+            (
+                "preview.pdf",
+                text3_platform::print::PrintOptions {
+                    preview: true,
+                    ..Default::default()
+                },
+            ),
+            (
+                "preview-plain.pdf",
+                text3_platform::print::PrintOptions {
+                    preview: true,
+                    syntax_colors: false,
+                    header_footer: false,
+                    ..Default::default()
+                },
+            ),
+        ] {
+            // The interface font first, as the editor installs it.
+            let mut fonts = egui::FontDefinitions::default();
+            if let Some((data, index)) = text3_app::fonts::ui_face() {
+                fonts.font_data.insert(
+                    "text3-ui".into(),
+                    Arc::new(egui::FontData::from_blob(data, index)),
+                );
+                if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+                    list.insert(0, "text3-ui".into());
+                }
+            }
+            let mut md = sample_source_with(dir.path(), fonts);
+            md.rope = ropey::Rope::from_str(&text);
+            md.taken.doc_dir = Some(doc_dir.clone());
+            let snap = text3_app::print::Snapshot {
+                rope: ropey::Rope::from_str(&text),
+                name: format!("{stem}.md"),
+                date: "2026-12-06".into(),
+                page_label: format!(
+                    "Page {} of {}",
+                    text3_app::print::PAGE_MARK,
+                    text3_app::print::PAGES_MARK
+                ),
+                tab: 4,
+                selections: Vec::new(),
+                colors: Vec::new(),
+                ink: super::super::print::ink(),
+            };
+            let source = super::super::print::JobSource::new(snap, Some(md));
+            let font = PrintFont {
+                size: 10.0,
+                ..PrintFont::default()
+            };
+            let path = std::path::Path::new(&out).join(name.replace("preview", &stem));
+            let started = std::time::Instant::now();
+            let pages = text3_platform::print::write_pdf(Box::new(source), &font, options, &path);
+            println!("{name}: {pages:?} pages in {:?}", started.elapsed());
+        }
+    }
+
+    /// G2 (#532): how long a 1 MiB Markdown document (the benchmark's
+    /// `1mb.md`) takes to lay out on A4 pages, and to draw into a PDF
+    /// (macOS). `cargo test -p text3-app --release --bin text3
+    /// print_layout_time -- --ignored --nocapture`
+    #[test]
+    #[ignore = "a measurement"]
+    fn print_layout_time() {
+        let text = super::super::preview_bench::markdown(1 << 20, false);
+        let mut fonts = egui::FontDefinitions::default();
+        if let Some((data, index)) = text3_app::fonts::ui_face() {
+            fonts.font_data.insert(
+                "text3-ui".into(),
+                Arc::new(egui::FontData::from_blob(data, index)),
+            );
+            if let Some(list) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+                list.insert(0, "text3-ui".into());
+            }
+        }
+        let taken = || MdTaken {
+            blocks: None,
+            fonts: fonts.clone(),
+            add_cjk: false,
+            doc_dir: None,
+            allowed: Vec::new(),
+            messages: HashMap::new(),
+            locale: "en-US".into(),
+        };
+        for run in 0..2 {
+            let mut md = MdPrint::new(taken(), ropey::Rope::from_str(&text));
+            let t = std::time::Instant::now();
+            let pages = md.lay_out(AREA.0, AREA.1, true);
+            let laid = t.elapsed();
+            let t = std::time::Instant::now();
+            let items: usize = (0..pages).map(|p| md.items(p).len()).sum();
+            println!(
+                "run {run}: 1 MiB: {pages} pages laid out in {laid:?}; {items} items made in {:?}",
+                t.elapsed()
+            );
+            let t = std::time::Instant::now();
+            md.lay_out(AREA.0 * 0.9, AREA.1, true);
+            println!(
+                "run {run}: laid out again for other paper in {:?}",
+                t.elapsed()
+            );
+        }
+        if let Some(out) = std::env::var_os("TEXT3_MD_PDF") {
+            let md = MdPrint::new(taken(), ropey::Rope::from_str(&text));
+            let snap = text3_app::print::Snapshot {
+                rope: ropey::Rope::from_str(&text),
+                name: "1mb.md".into(),
+                date: "2026-12-06".into(),
+                page_label: format!(
+                    "Page {} of {}",
+                    text3_app::print::PAGE_MARK,
+                    text3_app::print::PAGES_MARK
+                ),
+                tab: 4,
+                selections: Vec::new(),
+                colors: Vec::new(),
+                ink: super::super::print::ink(),
+            };
+            let source = super::super::print::JobSource::new(snap, Some(md));
+            let font = PrintFont {
+                size: 10.0,
+                ..PrintFont::default()
+            };
+            let options = text3_platform::print::PrintOptions {
+                preview: true,
+                ..Default::default()
+            };
+            let t = std::time::Instant::now();
+            let pages = text3_platform::print::write_pdf(
+                Box::new(source),
+                &font,
+                options,
+                &std::path::Path::new(&out).join("1mb.pdf"),
+            );
+            println!(
+                "1 MiB: {pages:?} pages laid out and drawn into a PDF in {:?}",
+                t.elapsed()
+            );
+        }
+    }
+}

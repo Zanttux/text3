@@ -51,6 +51,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: true,
+            markdown: false,
             labels: Labels::default(),
             prelaid,
             window: None,
@@ -87,6 +88,7 @@ fn main() {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     // Menlo 10 pt, 0.5 in margins (AppKit sets the paper's own margins when
     // the paper is set; Text³ keeps at least 0.5 in): A4 86 columns (82 of
@@ -154,6 +156,7 @@ fn main() {
             font: font.clone(),
             options: all,
             has_selection: true,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -205,7 +208,155 @@ fn main() {
         "{sel_text:?}"
     );
     println!("print_pdf: export {pages} pages, selection {sel_pages}: ok");
+    drawn_export();
     big_export_probe();
+}
+
+/// Drawn pages (the Markdown preview, #532) through the real export path:
+/// a source whose Preview choice lays out items; its text, a link and an
+/// image reach the PDF, and its pages are those laid out.
+#[cfg(target_os = "macos")]
+fn drawn_export() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use text3_platform::print::{
+        Bitmap, Decor, Destination, Item, Job, Labels, Outcome, PrintFont, PrintOptions,
+        PrintSource, Run, TextRun,
+    };
+
+    /// 120 lines of text, 40 to a page, each line a run; an image and a
+    /// link on the first page.
+    #[derive(Debug)]
+    struct Drawn {
+        per_page: usize,
+    }
+    impl PrintSource for Drawn {
+        fn layout(&mut self, _: usize, _: usize, _: PrintOptions, _: bool) -> usize {
+            1
+        }
+        fn decor(&self, page: usize, pages: usize) -> Decor {
+            Decor {
+                left: "drawn.md".into(),
+                right: String::new(),
+                footer: format!("{} / {pages}", page + 1),
+            }
+        }
+        fn rows(&self, _: usize, _: PrintOptions) -> Vec<Vec<Run>> {
+            vec![vec![Run {
+                col: 0,
+                text: "source".into(),
+                rgb: [0, 0, 0],
+            }]]
+        }
+        fn lay_out_drawn(&mut self, _: f64, height: f64, o: PrintOptions) -> Option<usize> {
+            o.preview.then(|| {
+                self.per_page = ((height / 14.0) as usize).clamp(1, 40);
+                120_usize.div_ceil(self.per_page)
+            })
+        }
+        fn items(&self, page: usize) -> Vec<Item> {
+            let mut items = Vec::new();
+            for k in 0..self.per_page {
+                let line = page * self.per_page + k;
+                if line >= 120 {
+                    break;
+                }
+                items.push(Item::Text(TextRun {
+                    x: 0.0,
+                    y: 12.0 + k as f32 * 14.0,
+                    text: format!("Drawn line {line}"),
+                    width: 200.0,
+                    font: 0,
+                    size: 11.0,
+                    rgba: [0x1f, 0x1f, 0x1c, 255],
+                    bold: line == 0,
+                    italic: line == 1,
+                    angle: 0.0,
+                }));
+            }
+            if page == 0 {
+                items.push(Item::Rect {
+                    rect: [300.0, 0.0, 400.0, 50.0],
+                    radius: 4.0,
+                    fill: Some([0xf4, 0xf4, 0xf4, 255]),
+                    stroke: Some((1.0, [0xd4, 0xd4, 0xd4, 255])),
+                });
+                items.push(Item::Image {
+                    rect: [300.0, 60.0, 340.0, 100.0],
+                    image: Arc::new(Bitmap {
+                        width: 2,
+                        height: 2,
+                        rgba: [255, 0, 0, 255].repeat(4),
+                    }),
+                });
+                items.push(Item::Link {
+                    rect: [0.0, 0.0, 120.0, 14.0],
+                    url: "https://example.org/".into(),
+                });
+            }
+            items
+        }
+        fn fonts(&self) -> Vec<PrintFont> {
+            vec![PrintFont {
+                size: 11.0,
+                ..PrintFont::default()
+            }]
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("drawn.pdf");
+    let options = PrintOptions {
+        preview: true,
+        ..PrintOptions::default()
+    };
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
+    let mut source = Drawn { per_page: 1 };
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+    let job = Job {
+        source: Box::new(source),
+        font,
+        options,
+        has_selection: false,
+        markdown: true,
+        labels: Labels {
+            job: "drawn.md".into(),
+            ..Labels::default()
+        },
+        prelaid,
+        window: None,
+    };
+    let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+    let set = got.clone();
+    let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+    let to = Destination::Export {
+        path: path.clone(),
+        selection_only: false,
+    };
+    text3_platform::print::print(job, to, done).expect("the export starts");
+    assert!(
+        text3_platform::print::wait(Duration::from_secs(60)),
+        "the export ended"
+    );
+    let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+    assert!(outcome.printed());
+    assert!(outcome.options.preview, "the choice comes back");
+    let pdf = std::fs::read(&path).expect("a PDF");
+    let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+    let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+    assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
+    assert!(pages >= 3, "{pages} pages");
+    assert!(count(b"/URI") >= 1, "the link is in the PDF");
+    let text = text3_platform::print::pdf_text(&path).expect("PDFKit reads the text");
+    for want in ["Drawn line 0", "Drawn line 1", "Drawn line 119", "drawn.md"] {
+        assert!(text.contains(want), "{want:?} in {text:?}");
+    }
+    assert!(!text.contains("source"), "the rows were not drawn");
+    println!("print_pdf: drawn export {pages} pages, text, link: ok");
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -262,6 +413,7 @@ fn big_export_probe() {
         font,
         options,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "big.log".into(),
             ..Labels::default()
@@ -346,6 +498,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: false,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -398,6 +551,7 @@ fn main() {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     let Some((a4, a4_pdf)) = print(false, all) else {
         println!("print_pdf: no \"Microsoft Print to PDF\" printer here; skipped");
@@ -421,6 +575,7 @@ fn main() {
         font: font.clone(),
         options: all,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "export.pdf".into(),
             ..Labels::default()
@@ -506,6 +661,7 @@ fn main() {
                 font: font.clone(),
                 options: all,
                 has_selection: false,
+                markdown: false,
                 labels: Labels {
                     job: "sample.rs".into(),
                     ..Labels::default()
@@ -622,6 +778,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: false,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -671,6 +828,7 @@ fn main() {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     let Some((a4, a4_pdf)) = print(file("a4.pdf", false), all) else {
         assert!(!required, "GTK could not start (TEXT3_REQUIRE_GTK=1)");
@@ -784,6 +942,7 @@ fn main() {
         font: font.clone(),
         options: all,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "long.txt".into(),
             ..Labels::default()
