@@ -6,7 +6,14 @@
 //! like removing a bunch of `unwraps`.
 
 use core::{cell::RefCell, num::NonZeroU32};
-use std::{rc::Rc, sync::Arc, time::Instant};
+use std::{
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 
 use egui_winit::ActionRequested;
 use parking_lot::Mutex;
@@ -31,6 +38,7 @@ use crate::{
     App, AppCreator, CreationContext, NativeOptions, Result, Storage,
     native::{
         epi_integration::EpiIntegration,
+        same_frame::{self, PaintedFrame},
         winit_integration::{EventResult, PassMode, sleep_if_invisible_or_minimized},
     },
 };
@@ -93,6 +101,10 @@ pub struct SharedState {
 
     /// Passed on to each [`egui_winit::State`]. See [`NativeOptions::clipboard_shortcuts`].
     clipboard_shortcuts: bool,
+
+    /// Text³ patch (#650): set when a paint did not get a surface texture,
+    /// so what it drew never reached the screen.
+    surface_failed: Arc<AtomicBool>,
 }
 
 pub type Viewports = egui::OrderedViewportIdMap<Viewport>;
@@ -117,6 +129,10 @@ pub struct Viewport {
 
     /// `window` and `egui_winit` are initialized together.
     egui_winit: Option<egui_winit::State>,
+
+    /// Text³ patch (#650): the frame presented last, while the window
+    /// still shows it; see [`same_frame`].
+    painted: Option<PaintedFrame>,
 }
 
 impl Drop for Viewport {
@@ -233,6 +249,17 @@ impl<'app> WgpuWinitApp<'app> {
             && create_new.display_handle.is_none()
         {
             create_new.display_handle = Some(Box::new(event_loop.owned_display_handle()));
+        }
+        // Text³ patch (#650): egui-wgpu asks this only when it got no
+        // surface texture to present to.
+        let surface_failed = Arc::new(AtomicBool::new(false));
+        {
+            let on_status = Arc::clone(&wgpu_options.on_surface_status);
+            let failed = Arc::clone(&surface_failed);
+            wgpu_options.on_surface_status = Arc::new(move |status| {
+                failed.store(true, Ordering::Relaxed);
+                on_status(status)
+            });
         }
         let mut painter = pollster::block_on(egui_wgpu::winit::Painter::new(
             egui_ctx.clone(),
@@ -362,6 +389,7 @@ impl<'app> WgpuWinitApp<'app> {
                 window: Some(window),
                 egui_winit: Some(egui_winit),
                 pending_delta: Default::default(),
+                painted: None,
             },
         );
 
@@ -373,6 +401,7 @@ impl<'app> WgpuWinitApp<'app> {
             focused_viewport: Some(ViewportId::ROOT),
             resized_viewport: None,
             clipboard_shortcuts: self.native_options.clipboard_shortcuts,
+            surface_failed,
         }));
 
         {
@@ -781,6 +810,7 @@ impl WgpuWinitRunning<'_> {
             viewports,
             painter,
             viewport_from_window,
+            surface_failed,
             ..
         } = &mut *shared_mut;
 
@@ -819,26 +849,51 @@ impl WgpuWinitRunning<'_> {
         egui_winit.handle_platform_output_with_event_loop(window, event_loop, platform_output);
 
         let vsync_secs = if is_visible {
-            let clipped_primitives = egui_ctx.tessellate(shapes, pixels_per_point);
+            // Text³ patch (#650): not painted again when the window already
+            // shows exactly this frame.
+            let clear_color = app.clear_color(&egui_ctx.global_style().visuals);
+            let size = physical_size(&viewport.info, window);
+            let unchanged = same_frame::ENABLED
+                && pending_deltas.is_empty()
+                && !viewport
+                    .actions_requested
+                    .iter()
+                    .any(ActionRequested::wants_paint)
+                && viewport.painted.as_ref().is_some_and(|painted| {
+                    painted.matches(&shapes, pixels_per_point, size, clear_color)
+                });
 
-            let mut screenshot_commands = vec![];
-            viewport.actions_requested.retain(|cmd| {
-                if let ActionRequested::Screenshot(callback) = cmd {
-                    screenshot_commands.push(callback.clone());
-                    false
-                } else {
-                    true
+            let vsync_secs = if unchanged {
+                0.0
+            } else {
+                viewport.painted = same_frame::ENABLED
+                    .then(|| PaintedFrame::new(&shapes, pixels_per_point, size, clear_color));
+                let clipped_primitives = egui_ctx.tessellate(shapes, pixels_per_point);
+
+                let mut screenshot_commands = vec![];
+                viewport.actions_requested.retain(|cmd| {
+                    if let ActionRequested::Screenshot(callback) = cmd {
+                        screenshot_commands.push(callback.clone());
+                        false
+                    } else {
+                        true
+                    }
+                });
+                surface_failed.store(false, Ordering::Relaxed);
+                let vsync_secs = painter.paint_and_update_textures(
+                    viewport_id,
+                    pixels_per_point,
+                    clear_color,
+                    &clipped_primitives,
+                    pending_deltas,
+                    screenshot_commands,
+                    window,
+                );
+                if surface_failed.swap(false, Ordering::Relaxed) {
+                    viewport.painted = None;
                 }
-            });
-            let vsync_secs = painter.paint_and_update_textures(
-                viewport_id,
-                pixels_per_point,
-                app.clear_color(&egui_ctx.global_style().visuals),
-                &clipped_primitives,
-                pending_deltas,
-                screenshot_commands,
-                window,
-            );
+                vsync_secs
+            };
 
             for action in viewport.actions_requested.drain(..) {
                 match action {
@@ -875,6 +930,7 @@ impl WgpuWinitRunning<'_> {
 
             vsync_secs
         } else {
+            viewport.painted = None;
             0.0
         };
 
@@ -1053,6 +1109,14 @@ impl WgpuWinitRunning<'_> {
             }
 
             _ => {}
+        }
+
+        // Text³ patch (#650): after anything but input, paint the next
+        // frame even when it equals the last.
+        if !same_frame::keeps_frame(event)
+            && let Some(viewport) = viewport_id.and_then(|id| shared.viewports.get_mut(&id))
+        {
+            viewport.painted = None;
         }
 
         let event_response = viewport_id
@@ -1390,6 +1454,22 @@ fn handle_viewport_output(
     remove_viewports_not_in(viewports, painter, viewport_from_window, viewport_output);
 }
 
+/// Text³ patch (#650): the window's inner size in pixels, from what
+/// [`egui_winit::update_viewport_info`] read at the start of the frame
+/// (asking the window again costs tens of microseconds on macOS).
+fn physical_size(info: &ViewportInfo, window: &Window) -> [u32; 2] {
+    match (info.inner_rect, info.native_pixels_per_point) {
+        (Some(rect), Some(ppp)) => {
+            let size = rect.size() * ppp;
+            [size.x.round() as u32, size.y.round() as u32]
+        }
+        _ => {
+            let size = window.inner_size();
+            [size.width, size.height]
+        }
+    }
+}
+
 fn initialize_or_update_viewport<'a>(
     viewports: &'a mut Viewports,
     ids: ViewportIdPair,
@@ -1424,6 +1504,7 @@ fn initialize_or_update_viewport<'a>(
                 window: None,
                 egui_winit: None,
                 pending_delta: Default::default(),
+                painted: None,
             })
         }
 

@@ -17,3 +17,7 @@ mod glow_integration;
 
 #[cfg(feature = "wgpu_no_default_features")]
 mod wgpu_integration;
+
+// Text³ patch (#650).
+#[cfg(feature = "wgpu_no_default_features")]
+mod same_frame;

@@ -277,8 +277,9 @@ version = "0.30.13"
 features = ["rwh_06"]
 default-features = false
 
-[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies.directories]
-version = "6.0"
+# Text³ patch (#650): the dev-dependency `directories` (used only by the
+# `persistence` tests) is removed, so that `cargo test -p eframe` runs the
+# patch's tests from the Text³ workspace.
 
 [target.'cfg(target_arch = "wasm32")'.dependencies.bytemuck]
 version = "1.25"
