@@ -56,27 +56,53 @@ const CJK_MORE: [(&str, &str); 3] = [
 ];
 
 /// The faces of the CJK languages other than `locale`'s, for a CJK
-/// interface (none otherwise): Japanese, Korean and Chinese, as found.
+/// interface that has its own CJK face (none otherwise): Japanese, Korean
+/// and Simplified Chinese, as found, never another face of the first
+/// one's file (#707 review).
 fn cjk_more(locale: &str) -> Vec<(&'static str, text3_app::fonts::Face)> {
+    let Some((first, _)) = text3_app::fonts::cjk_file(locale) else {
+        return Vec::new();
+    };
+    cjk_more_languages(locale)
+        .into_iter()
+        .filter_map(|(name, l)| {
+            text3_app::fonts::other_cjk_face(l, Some(&first)).map(|f| (name, f))
+        })
+        .collect()
+}
+
+/// Which of [`CJK_MORE`] follow `locale`'s own CJK face: the other
+/// languages' (Simplified Chinese also after Traditional, whose fonts may
+/// lack some of its characters); none for an interface in another
+/// language.
+fn cjk_more_languages(locale: &str) -> Vec<(&'static str, &'static str)> {
     let lang = locale.to_ascii_lowercase();
     if !["ja", "ko", "zh"].iter().any(|p| lang.starts_with(p)) {
         return Vec::new();
     }
-    CJK_MORE
-        .iter()
-        .filter(|(_, l)| !lang.starts_with(&l[..2]))
-        .filter_map(|&(name, l)| text3_app::fonts::cjk_face(l).map(|f| (name, f)))
-        .collect()
+    // The full tag for Chinese: zh-TW is not zh-CN.
+    let own = |l: &str| {
+        if l.starts_with("zh") {
+            ["zh-cn", "zh-sg", "zh-hans"]
+                .iter()
+                .any(|p| lang.starts_with(p))
+                || lang == "zh"
+        } else {
+            lang.starts_with(&l[..2])
+        }
+    };
+    CJK_MORE.iter().copied().filter(|(_, l)| !own(l)).collect()
 }
 
 /// Adds a CJK face as `name` after the first face of both families and the
 /// CJK faces before it, lowered onto the shared baseline; a face after
-/// `first` (the first CJK face) sized and lowered to match it (#708).
+/// the first CJK face, whose measure is `first`, sized and lowered to
+/// match it (#708).
 fn install_cjk(
     fonts: &mut egui::FontDefinitions,
     name: &str,
     face: &text3_app::fonts::Face,
-    first: Option<&text3_app::fonts::Face>,
+    first: Option<&text3_app::fonts::CjkMetrics>,
 ) {
     // CJK faces have a taller ascent than the Latin faces: lower their
     // glyphs onto the shared baseline (measured on Hiragino and Apple SD
@@ -128,8 +154,12 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     }
     if let Some(f) = &ui.cjk {
         install_cjk(&mut fonts, "text3-cjk", f, None);
+        // The first face measured once for all the others (#709 review).
+        let measured = (!ui.cjk_more.is_empty())
+            .then(|| text3_app::fonts::cjk_metrics(f))
+            .flatten();
         for (name, more) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, more, Some(f));
+            install_cjk(&mut fonts, name, more, measured.as_ref());
         }
     }
     if let Some((bytes, index)) = face {
@@ -12507,6 +12537,30 @@ mod count_tests {
         }
         // Not in other interfaces.
         assert!(cjk_more("en-US").is_empty());
+    }
+
+    /// The CJK faces after the interface's own, by interface language
+    /// (#707 review): a Traditional Chinese one is followed by the
+    /// Simplified Chinese face as well; Simplified Chinese, Japanese and
+    /// Korean by the two others.
+    #[test]
+    fn other_cjk_faces_follow_the_full_tag() {
+        let langs = |locale| -> Vec<&str> {
+            cjk_more_languages(locale)
+                .into_iter()
+                .map(|(_, l)| l)
+                .collect()
+        };
+        assert_eq!(langs("zh-TW"), ["ja", "ko", "zh-CN"]);
+        assert_eq!(langs("zh-CN"), ["ja", "ko"]);
+        assert_eq!(langs("ja"), ["ko", "zh-CN"]);
+        assert_eq!(langs("ko-KR"), ["ja", "zh-CN"]);
+        assert!(langs("fi").is_empty());
+        // No face of its own (macOS has no Traditional Chinese file in
+        // the list): no others are mapped either.
+        if text3_app::fonts::cjk_file("zh-TW").is_none() {
+            assert!(cjk_more("zh-TW").is_empty());
+        }
     }
 
     /// Headless pictures of the preview with Japanese, Korean and Chinese

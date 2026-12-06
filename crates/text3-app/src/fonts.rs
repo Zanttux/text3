@@ -245,10 +245,15 @@ pub fn cjk_face(locale: &str) -> Option<Face> {
 /// faces alike.
 const IDEOGRAPH: char = '日';
 
-/// A face's vertical metrics and an ideograph's ink, in ems: ascent, row
-/// height (ascent − descent + line gap, as egui lays out rows), and the
-/// ink's bottom and top above the baseline.
-fn cjk_em_metrics(face: &Face) -> Option<(f32, f32, f32, f32)> {
+/// A CJK face's vertical metrics and an ideograph's ink, in ems: ascent,
+/// row height (ascent − descent + line gap, as egui lays out rows), and
+/// the ink's bottom and top above the baseline. Measured once for the
+/// first face, then compared with each fallback ([`cjk_fallback_tweak`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CjkMetrics(f32, f32, f32, f32);
+
+/// See [`CjkMetrics`]; `None` for a face without an ideograph.
+pub fn cjk_metrics(face: &Face) -> Option<CjkMetrics> {
     use skrifa::MetadataProvider;
     use skrifa::instance::{LocationRef, Size};
     /// The lowest and highest point of an outline (its control points
@@ -290,7 +295,7 @@ fn cjk_em_metrics(face: &Face) -> Option<(f32, f32, f32, f32)> {
         )
         .ok()?;
     (em > 0.0 && ink.1 > ink.0).then(|| {
-        (
+        CjkMetrics(
             m.ascent / em,
             (m.ascent - m.descent + m.leading) / em,
             ink.0 / em,
@@ -301,21 +306,46 @@ fn cjk_em_metrics(face: &Face) -> Option<(f32, f32, f32, f32)> {
 
 /// egui's scale and downward offset (a fraction of the font size, as
 /// `FontTweak`'s `scale` and `y_offset_factor`) for a CJK face that only
-/// fills in after `first` (whose own offset is `first_offset`), so its
+/// fills in after the face `first` measures (whose own offset is
+/// `first_offset`), so its
 /// ideographs come out as tall as `first`'s and on the same line (#708).
 /// egui puts a face's baseline at its ascent plus half the difference
 /// between the row heights of the family's first face and this face, and
 /// draws a glyph lowered by the offset; both scale with `scale`. `None`
 /// when either face has no ideograph, or the match would be far off (a
 /// face that is not CJK).
-pub fn cjk_fallback_tweak(first: &Face, fallback: &Face, first_offset: f32) -> Option<(f32, f32)> {
-    let (ap, hp, lowp, topp) = cjk_em_metrics(first)?;
-    let (ag, hg, lowg, topg) = cjk_em_metrics(fallback)?;
+pub fn cjk_fallback_tweak(
+    first: &CjkMetrics,
+    fallback: &Face,
+    first_offset: f32,
+) -> Option<(f32, f32)> {
+    let CjkMetrics(ap, hp, lowp, topp) = *first;
+    let CjkMetrics(ag, hg, lowg, topg) = cjk_metrics(fallback)?;
     let scale = (topp - lowp) / (topg - lowg);
     // The ink tops level: first's top below the row's top (in font sizes)
     // = this one's, solved for this one's offset.
     let offset = (ap - 0.5 * hp + first_offset - topp) / scale - (ag - 0.5 * hg - topg);
     ((0.75..=1.33).contains(&scale) && (-0.5..=0.8).contains(&offset)).then_some((scale, offset))
+}
+
+/// The file (and face index) [`cjk_face`] maps for `locale`: the first
+/// candidate that is there.
+pub fn cjk_file(locale: &str) -> Option<(PathBuf, u32)> {
+    cjk_font_candidates(locale)
+        .into_iter()
+        .find(|(path, _)| path.is_file())
+}
+
+/// `locale`'s CJK face for after another CJK face from the file `first`;
+/// `None` when it is in that same file (#707 review: each face of Linux's
+/// Noto Sans CJK collection covers every script, so another face of it
+/// adds only memory) or not there.
+pub fn other_cjk_face(locale: &str, first: Option<&Path>) -> Option<Face> {
+    let (path, index) = cjk_file(locale)?;
+    if Some(path.as_path()) == first {
+        return None;
+    }
+    text3_platform::map_file(&path).ok().map(|m| (m, index))
 }
 
 #[cfg(test)]
@@ -331,7 +361,8 @@ mod tests {
         let Some(ja) = cjk_face("ja") else {
             return;
         };
-        let (scale, offset) = cjk_fallback_tweak(&ja, &ja, 0.2).unwrap();
+        let m = cjk_metrics(&ja).expect("an ideograph");
+        let (scale, offset) = cjk_fallback_tweak(&m, &ja, 0.2).unwrap();
         assert!(
             (scale - 1.0).abs() < 1e-4 && (offset - 0.2).abs() < 1e-4,
             "{scale} {offset}"
@@ -343,7 +374,9 @@ mod tests {
             ("zh-CN", "ko"),
             ("zh-CN", "ja"),
         ] {
-            let (Some(first), Some(fallback)) = (cjk_face(a), cjk_face(b)) else {
+            let (Some(first), Some(fallback)) =
+                (cjk_face(a).as_ref().and_then(cjk_metrics), cjk_face(b))
+            else {
                 continue;
             };
             let t = cjk_fallback_tweak(&first, &fallback, 0.2);
