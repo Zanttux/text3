@@ -690,6 +690,35 @@ mod tests {
         check(64, &[&long, &long[..long.len() - 5]]);
     }
 
+    /// The same injected code with a syntax error colours the same at
+    /// the start of a document and 21 lines down, relative to where it
+    /// is (#682): a C fence left open at the end of the text (`lazy`, a
+    /// type name 21 lines down before the fix) and an HTML `<script>`.
+    #[test]
+    fn injected_errors_colour_the_same_at_any_line() {
+        let fill = "text\n\n".repeat(10) + "x\n";
+        assert_eq!(fill.matches('\n').count(), 21);
+        for (block, after) in [
+            ("```h\nlazy", ""),
+            ("<script>\nx y\nlet = ;\n</script>\n", "\nend\n"),
+        ] {
+            let mut h = Highlighter::new();
+            let mut relative = |t: String| {
+                let at = t.find(block).unwrap();
+                let syn = h.analyze(Lang::Markdown, t.clone(), None, None).unwrap();
+                syn.spans()
+                    .iter()
+                    .filter(|s| s.range.start >= at && s.range.end <= at + block.len())
+                    .map(|s| (s.range.start - at..s.range.end - at, s.style))
+                    .collect::<Vec<_>>()
+            };
+            let top = relative(format!("{block}{after}"));
+            let down = relative(format!("{fill}\n{block}{after}"));
+            assert!(!top.is_empty(), "{block:?}");
+            assert_eq!(top, down, "{block:?}");
+        }
+    }
+
     #[test]
     fn edits_reach_over_chunks() {
         let a = "# A\n\ntext *em*\n\n## B\n\nmore `code`\n\n# C\n\nlast\n";

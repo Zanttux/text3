@@ -260,32 +260,41 @@ pub(crate) fn parse(
     // name, after 5: an identifier). Where a layer starts must not change
     // its colours: not after an edit before it, not in a chunk of a large
     // Markdown document (#682).
-    let at = match (ranges.first(), old) {
+    let start = match (ranges.first(), old) {
         (Some(first), None) => (first.start_byte, first.start_point),
         _ => (0, Point::new(0, 0)),
     };
-    let moved: Vec<TsRange>;
-    let ranges = if at.0 == 0 && at.1 == Point::new(0, 0) {
-        ranges
-    } else {
-        let back = |p: Point| {
-            if p.row == at.1.row {
-                Point::new(0, p.column - at.1.column)
-            } else {
-                Point::new(p.row - at.1.row, p.column)
-            }
-        };
-        moved = ranges
-            .iter()
-            .map(|r| TsRange {
-                start_byte: r.start_byte - at.0,
-                end_byte: r.end_byte - at.0,
-                start_point: back(r.start_point),
-                end_point: back(r.end_point),
-            })
-            .collect();
-        &moved
+    let back = |p: Point| {
+        if p.row == start.1.row {
+            Some(Point::new(0, p.column.checked_sub(start.1.column)?))
+        } else {
+            Some(Point::new(p.row.checked_sub(start.1.row)?, p.column))
+        }
     };
+    // `None` when there is nothing to move, or for ranges that do not all
+    // start at or after the first (never seen; the layer is then parsed
+    // where it is).
+    let moved: Option<Vec<TsRange>> = if start == (0, Point::new(0, 0)) {
+        None
+    } else {
+        ranges
+            .iter()
+            .map(|r| {
+                Some(TsRange {
+                    start_byte: r.start_byte.checked_sub(start.0)?,
+                    end_byte: r.end_byte.checked_sub(start.0)?,
+                    start_point: back(r.start_point)?,
+                    end_point: back(r.end_point)?,
+                })
+            })
+            .collect()
+    };
+    let at = if moved.is_some() {
+        start
+    } else {
+        (0, Point::new(0, 0))
+    };
+    let ranges = moved.as_deref().unwrap_or(ranges);
     if parser.set_included_ranges(ranges).is_err() {
         return Ok(None);
     }
