@@ -699,6 +699,36 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Typing in a huge wrapped line (2026-12-05, #553)
+`shell::frame_bench::long_markdown_line_frame_times` (one Markdown line
+of 10 MB, wrapped and not; 50 typed characters at the start, after 10
+Page Downs and after End), main de73fc36 against the
+branch, release, Apple M5, 2 alternating runs, load average 7–18; typing
+`ui` p50 (max), ms:
+
+| Wrapped, typing | main | branch |
+|---|---|---|
+| At the start | 33.5 / 29.8 (43.9) | 1.12 / 1.13 (22.0) |
+| After Page Downs | 33.8 / 30.9 (42.2) | 1.15 / 1.18 (27.0) |
+| After End | 33.8 / 29.4 (41.8) | 1.17 / 1.13 (3.2) |
+| At the line's true end (second round of runs) | 28.8 / 25.5 (31.0) | 1.02 / 0.98 (1.3) |
+
+`sample` of main's typing frames: `Builder::wrapped` (wrapping the whole
+edited line again in `RowMap::update`) and ropey's `Chars::next_impl`
+inside it were 98 % of the samples. The branch wraps from a fresh row
+start before the edit to the first row after it that starts where an
+old row did, and moves the rest. The max is one keystroke in 50 where
+the bench's generated words (3–5 letters, nearly periodic) do not
+realign, so the line is wrapped to its end; that path is now faster too
+(`chars_of`: `str::chars` over the rope's chunks instead of ropey's
+per-char iterator): a 10 MB line's full wrap 23–28 → 16–18 ms. Edits at
+the line's first and last char take the fast path as well (it is tried
+before the ±1-char widening that would take in the neighbouring line).
+
+Unchanged: unwrapped typing (0.72–0.90 ms p50 both), `pagedown_frame_times`
+typing 0.62–0.70 → 0.61–0.65 ms p50, `open_wrapped_ready_times` 100 MB
+ready 131.2–138.0 → 131.5–138.2 ms.
+
 ## Far jumps and typing far down a large Markdown file (2026-12-04, #519)
 After a jump to the end of a large Markdown file, frames were slow
 because of spell check's Markdown pass, not the caret follow, the wrap
