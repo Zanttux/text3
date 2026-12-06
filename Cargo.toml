@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# A patched copy of eframe (see vendor/README.md), not a member.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.2.4"
@@ -129,3 +131,9 @@ tree-sitter-cmake.opt-level = 3
 [profile.profiling]
 inherits = "release"
 strip = false
+
+# eframe 0.37.0 with Text³'s patch: damage-limited OpenGL frames and EGL
+# first on Linux (#742). vendor/README.md says what changed and how to
+# move it to a new eframe.
+[patch.crates-io]
+eframe = { path = "vendor/eframe" }
