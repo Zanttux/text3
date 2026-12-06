@@ -536,10 +536,20 @@ fn main() {
     // A font case: its name, embedded font bytes with a face index, or a
     // system family.
     type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
-    let fonts: [FontCase; 3] = [
+    let bundled = |file: &str| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        Some((std::fs::read(dir.join(file)).expect("a bundled font"), 0))
+    };
+    let fonts: [FontCase; 4] = [
         ("Hack", hack, None),
         ("Consolas", None, Some("Consolas".into())),
         ("Cascadia Mono", None, Some("Cascadia Mono".into())),
+        // A variable font, from its data (#668).
+        (
+            "Inconsolata",
+            bundled("Inconsolata-Regular.ttf"),
+            Some("Inconsolata".into()),
+        ),
     ];
     for (name, data, family) in fonts {
         let font = PrintFont {
@@ -615,6 +625,73 @@ fn main() {
             "print_pdf: {name}: {} pages through Direct2D and through GDI: ok",
             d2d.pages
         );
+    }
+
+    // The fonts that ship with Text³ print in their own face on A4 with
+    // every option (#636, #668): Inconsolata, a variable font, in its
+    // default one (its first named instance, UltraCondensed ExtraLight,
+    // took 5 pages). The pages on macOS and Linux are second: Fira Code,
+    // IBM Plex Mono and Inconsolata differ by one, as DirectWrite's row
+    // height (the font's line height rounded up to whole DIPs) fits a few
+    // rows more or fewer on a page.
+    let dir_fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let shipped = [
+        ("JetBrainsMono", "JetBrains Mono", 11, 11),
+        ("FiraCode", "Fira Code", 10, 11),
+        ("CascadiaCode", "Cascadia Code", 9, 9),
+        ("SourceCodePro", "Source Code Pro", 10, 10),
+        ("IBMPlexMono", "IBM Plex Mono", 11, 10),
+        ("Inconsolata", "Inconsolata", 7, 8),
+    ];
+    for (file, family, want, macos) in shipped {
+        let data = std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font");
+        let path = dir.path().join(format!("{file}-a4.pdf"));
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: PrintFont {
+                data: Some((data, 0)),
+                family: Some(family.into()),
+                size: 10.0,
+            },
+            options: all,
+            has_selection: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let start = Instant::now();
+        let outcome = loop {
+            if let Some(o) = got.lock().expect("not poisoned").take() {
+                break o;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "{file}: it ended"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(outcome.printed(), "{file}");
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let _ = std::fs::copy(
+                &path,
+                std::path::Path::new(&keep).join(format!("{file}-a4.pdf")),
+            );
+        }
+        assert_eq!(outcome.pages, want, "{file}: pages on A4");
+        println!("print_pdf: {file}: {want} pages on A4 (macOS {macos}): ok");
     }
     big_export_probe();
 }
