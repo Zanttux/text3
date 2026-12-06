@@ -40,52 +40,82 @@ impl LineEnding {
     /// Detect over text given in pieces (e.g. rope chunks) without
     /// joining them. Stops early once the text is known to be mixed.
     pub fn detect_chunks<'a>(chunks: impl IntoIterator<Item = &'a str>) -> Self {
-        let (mut lf, mut crlf, mut cr) = (false, false, false);
-        // A '\r' ending the previous chunk, not yet known to start "\r\n".
-        let mut pending_cr = false;
+        let mut scan = LineEndingScan::default();
         for chunk in chunks {
-            let bytes = chunk.as_bytes();
-            let mut i = 0;
-            if pending_cr && !bytes.is_empty() {
-                if bytes[0] == b'\n' {
-                    crlf = true;
-                    i = 1;
-                } else {
-                    cr = true;
-                }
-                pending_cr = false;
-            }
-            // Most chunks hold no '\r', so only '\n' can be in them: two
-            // memchr scans instead of a byte loop (the status bar asks
-            // after every keystroke, #206).
-            if !bytes[i..].contains(&b'\r') {
-                lf = lf || bytes[i..].contains(&b'\n');
-                i = bytes.len();
-            }
-            while i < bytes.len() {
-                match bytes[i] {
-                    b'\r' if i + 1 == bytes.len() => pending_cr = true,
-                    b'\r' if bytes[i + 1] == b'\n' => {
-                        crlf = true;
-                        i += 1;
-                    }
-                    b'\r' => cr = true,
-                    b'\n' => lf = true,
-                    _ => {}
-                }
-                i += 1;
-            }
-            if u8::from(lf) + u8::from(crlf) + u8::from(cr) > 1 {
+            scan.feed(chunk);
+            if scan.mixed() {
                 return Self::Mixed;
             }
         }
-        cr |= pending_cr;
-        match (lf, crlf, cr) {
-            (false, false, false) => Self::None,
-            (true, false, false) => Self::Lf,
-            (false, true, false) => Self::CrLf,
-            (false, false, true) => Self::Cr,
-            _ => Self::Mixed,
+        scan.finish()
+    }
+}
+
+/// [`LineEnding::detect_chunks`] one piece at a time, for text that passes
+/// by once, such as a file being read (#312): the same answer for the same
+/// text, however it is cut into pieces.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingScan {
+    lf: bool,
+    crlf: bool,
+    cr: bool,
+    /// A '\r' ending the previous piece, not yet known to start "\r\n".
+    pending_cr: bool,
+}
+
+impl LineEndingScan {
+    /// Read the next piece of the text.
+    pub fn feed(&mut self, chunk: &str) {
+        if self.mixed() {
+            return;
+        }
+        let bytes = chunk.as_bytes();
+        let mut i = 0;
+        if self.pending_cr && !bytes.is_empty() {
+            if bytes[0] == b'\n' {
+                self.crlf = true;
+                i = 1;
+            } else {
+                self.cr = true;
+            }
+            self.pending_cr = false;
+        }
+        // Most chunks hold no '\r', so only '\n' can be in them: two
+        // memchr scans instead of a byte loop (the status bar asks
+        // after every keystroke, #206).
+        if !bytes[i..].contains(&b'\r') {
+            self.lf = self.lf || bytes[i..].contains(&b'\n');
+            return;
+        }
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if i + 1 == bytes.len() => self.pending_cr = true,
+                b'\r' if bytes[i + 1] == b'\n' => {
+                    self.crlf = true;
+                    i += 1;
+                }
+                b'\r' => self.cr = true,
+                b'\n' => self.lf = true,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    /// More than one style was seen: nothing later changes the answer.
+    pub fn mixed(&self) -> bool {
+        u8::from(self.lf) + u8::from(self.crlf) + u8::from(self.cr) > 1
+    }
+
+    /// The style of the whole text read.
+    pub fn finish(self) -> LineEnding {
+        let cr = self.cr || self.pending_cr;
+        match (self.lf, self.crlf, cr) {
+            (false, false, false) => LineEnding::None,
+            (true, false, false) => LineEnding::Lf,
+            (false, true, false) => LineEnding::CrLf,
+            (false, false, true) => LineEnding::Cr,
+            _ => LineEnding::Mixed,
         }
     }
 }
@@ -377,6 +407,39 @@ impl Document {
 mod tests {
     use super::*;
     use crate::Change;
+
+    /// #312: the line-ending scan of a file read piece by piece gives what
+    /// detecting over the whole text gives, wherever the pieces are cut
+    /// (also between a '\r' and its '\n').
+    #[test]
+    fn a_scan_in_pieces_detects_as_the_whole_text() {
+        let parts = ["a", "\n", "\r\n", "\r", "é", "bc"];
+        let mut seed = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for _ in 0..3000 {
+            let text: String = (0..next() % 12)
+                .map(|_| parts[(next() % parts.len() as u64) as usize])
+                .collect();
+            let mut scan = LineEndingScan::default();
+            let mut rest = text.as_str();
+            while !rest.is_empty() {
+                let mut cut = 1 + (next() % 3) as usize;
+                while !rest.is_char_boundary(cut.min(rest.len())) {
+                    cut += 1;
+                }
+                let (piece, after) = rest.split_at(cut.min(rest.len()));
+                scan.feed(piece);
+                scan.feed("");
+                rest = after;
+            }
+            assert_eq!(scan.finish(), LineEnding::detect(&text), "{text:?}");
+        }
+    }
 
     #[test]
     fn positions_follow_edits_undo_and_redo() {

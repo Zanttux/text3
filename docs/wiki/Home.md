@@ -14,6 +14,7 @@ every change; see [[Install]].
 - [[Keyboard shortcuts]]: every default shortcut and the Notepad++
   preset.
 - [[Settings]]: what each setting does and where settings are stored.
+- [[Print]]: print and export as PDF, Markdown preview on paper.
 
 ## Guides
 
