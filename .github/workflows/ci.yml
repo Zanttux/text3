@@ -30,6 +30,13 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The store builds (#689): the Mac App Store app and the Microsoft
+      # Store MSIX are built with `--features store`, which hides and
+      # gates code (#687). Only text3-app has the feature, so this rebuilds
+      # text3-app alone; Linux has no store build.
+      - name: text3-app tests, store build
+        if: runner.os != 'Linux'
+        run: cargo test -p text3-app --locked --features store
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483), and is linted that
       # way with -D warnings (#658): code used only under a feature another

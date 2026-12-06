@@ -1,0 +1,2 @@
+## Status
+- CI runs text3-app's tests with `--features store` on macOS and Windows (#689, from #688): the Mac App Store and Microsoft Store builds had no tests in CI. `wiki_menu_and_settings_paths_exist` failed under `store` (Install.md names File › Check for Updates…, which store builds hide): it now checks against the regular build's menus (`menu::top_level_for(false)`), and Install.md says the store versions have neither the command nor the setting.

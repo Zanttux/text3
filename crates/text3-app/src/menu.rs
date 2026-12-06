@@ -1185,9 +1185,16 @@ fn file_items() -> Vec<Item> {
 /// The top-level menus in order, with their title ids. The File menu's
 /// tail depends on the build (store builds have no update check).
 fn top_level() -> Vec<(&'static str, Vec<Item>)> {
+    top_level_for(text3_app::STORE)
+}
+
+/// [`top_level`] for a store build or not (`store`: no Check for
+/// Updates…). The wiki is checked against the menus of the builds it
+/// describes, store-hidden items included (#689).
+fn top_level_for(store: bool) -> Vec<(&'static str, Vec<Item>)> {
     let mut file = file_items();
     file.extend([Sep, A(MenuAction::Settings)]);
-    if !text3_app::STORE {
+    if !store {
         file.push(A(MenuAction::CheckUpdates));
     }
     file.extend([Sep, A(MenuAction::Quit)]);
