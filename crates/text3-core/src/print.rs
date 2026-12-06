@@ -144,8 +144,15 @@ pub fn gutter_width(last: usize) -> usize {
 fn width(c: char, col: usize, tab: usize) -> usize {
     match c {
         '\t' => tab - col % tab,
-        c => c.width().unwrap_or(0),
+        c => char_width(c),
     }
+}
+
+/// Columns a printed character takes (tabs aside): 2 for a wide one, 0
+/// for one that combines with the character before it (accents, ZWJ,
+/// variation selectors), else 1. Drawing code places characters by it.
+pub fn char_width(c: char) -> usize {
+    c.width().unwrap_or(0)
 }
 
 /// Char ranges of the printed rows of one line, at most `limit` of them.

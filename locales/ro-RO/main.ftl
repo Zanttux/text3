@@ -857,12 +857,15 @@ pdf-export-selection = Doar selecția
 pdf-exporting = Se exportă { $pdf }. Apăsați Esc pentru a opri.
 pdf-exported = { $pdf } a fost exportat
 pdf-export-failed = { $pdf } nu a fost salvat: { $reason }. Textul este neschimbat. Alegeți alt loc și încercați din nou.
+pdf-export-tab-closed = { $pdf } nu a fost exportat: fila sa a fost închisă.
 pdf-reason-denied = nu puteți salva în acel dosar
 pdf-reason-full = discul este plin
 pdf-reason-no-printer = imprimanta „Microsoft Print to PDF” este dezactivată în Caracteristici Windows sau nu este instalată
+pdf-reason-printer = imprimanta „Microsoft Print to PDF” a raportat o problemă cu lucrarea
 pdf-reason-other = sistemul nu a putut scrie PDF-ul
 pdf-reason-open = acel fișier este deschis în Text³
 pdf-export-in-use = { $pdf } este folosit de altă aplicație, așa că nu a fost înlocuit. Noul PDF este { $kept }.
+pdf-export-appeared = Un fișier numit { $pdf } a apărut în timpul exportului, așa că nu a fost înlocuit. Noul PDF este { $kept }.
 goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
 macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.
 

@@ -885,12 +885,15 @@ pdf-export-selection = Только выделенное
 pdf-exporting = Экспорт { $pdf }. Нажмите Esc, чтобы остановить.
 pdf-exported = { $pdf } экспортирован
 pdf-export-failed = { $pdf } не сохранён: { $reason }. Ваш текст не изменён. Выберите другое место и попробуйте снова.
+pdf-export-tab-closed = { $pdf } не экспортирован: его вкладка была закрыта.
 pdf-reason-denied = в эту папку нельзя сохранять
 pdf-reason-full = диск заполнен
 pdf-reason-no-printer = принтер «Microsoft Print to PDF» отключён в компонентах Windows или не установлен
+pdf-reason-printer = принтер «Microsoft Print to PDF» сообщил о проблеме с заданием
 pdf-reason-other = системе не удалось записать PDF
 pdf-reason-open = этот файл открыт в Text³
 pdf-export-in-use = { $pdf } используется другим приложением, поэтому он не заменён. Новый PDF — { $kept }.
+pdf-export-appeared = Во время экспорта появился файл { $pdf }, поэтому он не заменён. Новый PDF — { $kept }.
 goto-anything-moved = Это сочетание клавиш теперь печатает. «Перейти к чему угодно» — { $shortcut }.
 macos-local-network-usage = Позволяет окну печати находить принтеры в вашей локальной сети. Text³ больше ни для чего это не использует.
 

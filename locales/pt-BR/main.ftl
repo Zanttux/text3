@@ -856,12 +856,15 @@ pdf-export-selection = Somente a seleção
 pdf-exporting = Exportando { $pdf }. Pressione Esc para parar.
 pdf-exported = { $pdf } exportado
 pdf-export-failed = { $pdf } não foi salvo: { $reason }. Seu texto não foi alterado. Escolha outro local e tente novamente.
+pdf-export-tab-closed = { $pdf } não foi exportado: a aba foi fechada.
 pdf-reason-denied = você não pode salvar nessa pasta
 pdf-reason-full = o disco está cheio
 pdf-reason-no-printer = a impressora “Microsoft Print to PDF” está desativada nos Recursos do Windows ou não está instalada
+pdf-reason-printer = a impressora “Microsoft Print to PDF” relatou um problema com o trabalho
 pdf-reason-other = o sistema não conseguiu gravar o PDF
 pdf-reason-open = esse arquivo está aberto no Text³
 pdf-export-in-use = { $pdf } está em uso por outro app, por isso não foi substituído. O novo PDF é { $kept }.
+pdf-export-appeared = Um arquivo chamado { $pdf } apareceu durante a exportação, por isso não foi substituído. O novo PDF é { $kept }.
 goto-anything-moved = Este atalho agora imprime. Ir para qualquer coisa é { $shortcut }.
 macos-local-network-usage = Permite que a janela de impressão encontre impressoras na sua rede local. O Text³ não usa isso para mais nada.
 

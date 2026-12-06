@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
+mod chunked;
 mod folds;
 mod incremental;
 mod layers;
@@ -1084,6 +1085,10 @@ pub struct Highlighter {
     /// Grammars wanted but not compiled yet, while only compiled ones are
     /// used (`Some`, see [`Self::highlight_loaded`]).
     missing: Option<Vec<Grammar>>,
+    /// Markdown documents from this many bytes are analysed in chunks of
+    /// about the second number of bytes, at most the third (`chunked`,
+    /// #575).
+    md_chunks: (usize, usize, usize),
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -1105,7 +1110,16 @@ impl Highlighter {
             parser: tree_sitter::Parser::new(),
             cursor: tree_sitter::QueryCursor::new(),
             missing: None,
+            md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
         }
+    }
+
+    /// Analyse Markdown documents from `from` bytes in chunks of about
+    /// `target` bytes, at most `max` (tests: small ones, to exercise the
+    /// chunks).
+    #[cfg(test)]
+    pub(crate) fn set_markdown_chunks(&mut self, from: usize, target: usize, max: usize) {
+        self.md_chunks = (from, target, max);
     }
 
     fn config(&mut self, grammar: Grammar) -> Option<Arc<LangConfig>> {

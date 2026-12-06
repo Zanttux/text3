@@ -760,6 +760,66 @@ main, 151 ms here), so its own difference is about the 54 s above.
 Whether the highlighted state needs a limit, and what Rust syntax tree
 memory work it implies, is left to the issue's follow-up decision.
 
+## Rows after an edit wrapped later (2026-12-06, #633)
+An edit in a long wrapped line that moves every later row (minified
+JSON, a repeated sentence) wrapped the rest of the line in the keystroke's
+frame. Now it wraps 64 Ki chars past the edit and leaves the rest as the
+old rows, moved, to be wrapped 512 Ki chars a frame (once a frame,
+before its input) in frames without an edit. Against #639's branch (3160e0e), release, Apple M5, 2
+alternating runs, `ui` ms:
+
+| Bench | base | branch |
+|---|---|---|
+| `shifting_line_frame_times`, 10 MB minified JSON line, typing p50 / p95 / max | 11.33–11.34 / 11.5–11.6 / 13.4–13.6 | 1.26–1.27 / 1.5–1.7 / 1.7–2.1 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.72) |
+| 10 MB repeated sentence line, typing p50 / p95 / max | 1.09 / 11.2 / 11.9–12.3 | 1.09 / 1.2–1.3 / 1.3–1.4 |
+| Same, frames until every row is wrapped (slowest) | (in the keystroke) | 21 (0.85) |
+| `long_markdown_line_frame_times` max at the start / after Page Downs | 11.4–11.5 / 11.6 | 1.38–1.40 / 1.32 |
+| Same, after End p50 / p95 | 1.02–1.03 / 1.20–1.25 | 1.12–1.14 / 1.70–1.78 |
+| `pagedown_frame_times` Page Down / typing p50 | 0.358–0.361 / 0.615–0.616 | 0.358–0.359 / 0.60–0.66 |
+| `open_wrapped_ready_times` 100 MB ready (runs 1–4) | 143.8–167.0 | 155.9–164.7 |
+
+After End, typing sometimes wraps its 64 Ki chars ahead where the old
+rows past the last waiting point could not be used (+0.5 ms at p95).
+
+## Wrap by grapheme cluster (2026-12-06, #624)
+The editor's wrap now measures grapheme clusters (an emoji sequence is
+two columns as a whole). Against the #553 branch (wrap-typing-553,
+a9065dd) it is built on, release, Apple M5, alternating runs, load
+average 4–15.
+
+App benches (2–3 runs each):
+
+| Bench | base | branch |
+|---|---|---|
+| 10 MB wrapped Markdown line, typing `ui` p50 (start / after Page Downs / after End / line end) | 1.01–1.06 / 1.02–1.15 / 1.02–1.13 / 0.96–1.07 ms | 1.02–1.08 / 1.04–1.19 / 1.03–1.19 / 0.96–1.06 ms |
+| Same, the keystroke that wraps the rest of the line again (max) | 23.3–24.5 ms | 11.9–12.8 ms |
+| `pagedown_frame_times` Page Down / typing `ui` p50 | 0.359–0.363 / 0.62–0.63 ms | 0.358–0.370 / 0.60–0.68 ms |
+| `open_wrapped_ready_times` 100 MB, ready (runs 1–4; bimodal on both) | 131.5–166.0 ms | 131.1–167.4 ms |
+
+`RowMap::build` (`wrap::tests::build_time_probe`, committed and
+ignored; the two builds alternating, 3 runs, medians of 9; test-only
+counters removed from both): one 10 MB line at 120 columns, ASCII words
+16.8–18.7 → 8.6–8.8 ms, no whitespace 14.4–16.0 → 7.9–8.1 ms, Finnish
+(ä, ö between ASCII) 28.5–28.8 → 21.7–23.3 ms, Japanese 28.0–29.2 →
+23.5–24.3 ms; 40 MB of lines up to 80 columns at 100 columns, Cyrillic
+63.5–63.6 → 66.2–67.0 ms (+4–5 %), Greek 64.1–64.5 → 63.8–65.7 ms,
+Japanese 131.5–134.5 → 132.5–136.3 ms. (A review round found the first
+version's one-row check counting every non-ASCII char as 2 columns, so
+short Cyrillic and Greek lines all went through the wrap: 40 MB 61–76 →
+194–226 ms; now each char counts its own width, at least 1.) The app
+benches above were measured before that fix, which touches only
+non-ASCII text.
+
+How: runs of ASCII go byte by byte with the row's state in locals;
+chars of the common scripts that never join their neighbours (`simple`)
+one at a time, Latin and CJK widths without the table lookup; only
+other runs (emoji sequences, combining marks, flags, jamo) go through
+`unicode-segmentation`, about 1 KiB at a time; the row break, which
+calls back into the #553 resync check, is out of the hot loop. A first
+version that handed every char through a cluster iterator was 30 % slower
+on ASCII and 2.5× on Finnish.
+
 ## Typing in a huge wrapped line (2026-12-05, #553)
 `shell::frame_bench::long_markdown_line_frame_times` (one Markdown line
 of 10 MB, wrapped and not; 50 typed characters at the start, after 10
@@ -952,6 +1012,53 @@ neither hold applies):
 Not measured: the editor comparison (`scripts/bench/editors.py`, system
 key events and screen read-back) needs the owner's go-ahead for GUI
 automation.
+
+## macOS: keys skip the menu search (2026-12-06, #649)
+`-[NSApplication sendEvent:]` searched the main menu for a key
+equivalent on every key, and that search rebuilt the Window menu (about
+3 ms, #492). A key-down local monitor now sends keys no menu item can
+take straight to the window (`text3-platform/src/keyfast.rs`). Method
+as in #492 (the re-measure on #649): a traced release build
+(`docs/performance/present-latency-492.patch` plus a mark at the
+monitor, i.e. the start of `sendEvent:`, and one in winit's view
+`keyDown:`), Page Down posted with `CGEventPost` at the HID tap ~300 ms
+apart, key-up 70 ms later, 25 keys per run, the first 3 skipped, 960 ×
+680 pt window on a 10 MB log. One binary; `TEXT3X_KEYFAST=0` turns the
+fast path off ("before" = main's behaviour). Variants alternated run by
+run, 3 runs each per display. Apple M5, macOS 27.2.1, Mac idle, load
+1.6–2.3. "Screen" is the drawable's `presentedTime`.
+
+Median (p95), pooled over the runs, ms; final code (exact modifier
+matching for named keys, review of #651), Page Down:
+
+| Step | ProMotion before | ProMotion after | LG 4K 60 Hz before | LG 4K 60 Hz after |
+|---|---|---|---|---|
+| `sendEvent:` → view `keyDown:` | 3.45 (5.93) | **0.12** (0.14) | 3.42 (4.78) | **0.15** (0.18) |
+| key posted → `keyDown:` | 6.62 (10.77) | 2.94 (6.39) | 6.92 (11.22) | 3.71 (8.63) |
+| key posted → on screen | 14.2 (18.9) | **10.0** (18.3) | 23.0 (39.4) | 23.0 (33.1) |
+| run medians, posted → on screen | 14.2, 14.2, 14.1 | 10.2, 9.6, 10.4 | 23.0, 22.5, 23.0 | 19.2, 23.0, 25.6 |
+
+↓ (Down arrow) on ProMotion, 3 runs each: `sendEvent:` → `keyDown:`
+0.51 → **0.12** ms (p95 0.60 → 0.15); posted → on screen 8.6 → 8.1 ms
+(p95 12.4 → 12.7). The menu search is much cheaper for the arrows than
+for Page Down (it did not rebuild the Window menu here), so the gain is
+smaller. The first version of the fast path (blanket ⇧/⌥ checks) gave
+the same Page Down figures (3.38 → 0.12 ms, 13.2 → 10.2 ms on screen).
+
+The key reaches the editor about 3.3 ms sooner. On the 60 Hz display
+the wait for the next refresh absorbs it in the median (only the p95
+moves). Typing was not measured: posted letter keys reach the window
+but go through AppKit's text input (`insertText:`), which this trace
+does not mark (as in #492). Letters, Tab, Return and the Finnish dead
+acute (´ then e) typed through the same posting reach the document the
+same with the fast path on and off (`ab\t\né\n` both times, saved with
+⌘S through the menu).
+
+Pitfall: a key posted at the HID tap with a modifier flag (⌘S here)
+leaves that modifier set in the HID system state until a flags-changed
+event clears it; later posted keys then carry ⌘ (and fn after Page
+Down) and take the menu path in both variants. The driver now posts a
+flags-changed key-up with no flags after each run.
 
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
@@ -1597,6 +1704,92 @@ due (30 s after the first); typing frees no whole analyses, so nothing is
 trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
 unchanged by design (freed pages stay in RSS there, not in the
 footprint).
+
+## Why four grammars' incremental results differed (2026-12-06, #626)
+The release stress test's cases for PowerShell, R, Diff and Tsx, replayed
+with Tree-sitter alone and compared node by node with bounds (`to_sexp`
+hides unnamed nodes and bounds): R was our re-highlighting (a change
+reaching over several statements did not widen to them; fixed, R trusted
+again), the others are Tree-sitter's (PowerShell and Diff: node bounds,
+Tsx: JavaScript's comment placement) and stay always settled. All 29
+grammars now pass the stress test with no tolerance for unexplained
+differences. The wider re-highlight costs nothing measurable
+(`bench_one_char_edit`, 6 alternating runs, load 2–4, edit median, base
+= #621 d28aaee → branch): Markdown 2 MiB 64.7 → 65.1 ms, 512 KiB 13.3 →
+13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
+runs alternate between 5.49 and 5.77 on both).
+
+## Large Markdown in chunks without trees (2026-12-06, #575)
+Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
+32 KiB) that start where a block starts at the top level, and keeps no
+syntax trees; an edit parses the chunks it reaches again (design in
+`crates/text3-language/src/chunked.rs`). Base = the #634 branch
+(6d6dcb7, with #586 and #621), branch = it with this change; release,
+Apple M5, both builds side by side and run in turns.
+
+Memory, `source_memory` (one tab, source only, idle; heap identical in
+every run, RSS three and two runs):
+
+| Case | Heap MiB | RSS MiB |
+|---|---|---|
+| 2 MiB .md | 214.7 → 25.8 (26.0 after the review fixes) | 380.6–381.1 → 63.5–64.8 |
+| 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
+| 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
+
+Typing (`syntax::bench::bench_one_char_edit`, median of 30 edits per
+run, six runs each in turns, load 3–18; median of the runs, ms): Markdown
+2 MiB 69.1 → 7.3 (p95 of the runs' medians 100 → 8), 512 KiB 14.6 →
+4.8; first analysis unchanged (about 1000 and 280 ms). In the language
+crate (`chunked::tests::bench_markdown_chunks`, whole document with
+trees against chunks, three runs, edit median ms): 128 KiB 3.0 → 3.8
+(not chunked in the app: below 256 KiB), 256 KiB 6.0 → 3.9, 512 KiB
+13.6 → 4.0, 2 MiB 65 → 5.3; first analysis equal. Pasting 1.1 MiB into
+1 MiB (`bench_paste_half_markdown`, three runs, median): 657–870 →
+536–583 ms. Settling after a pause (`bench_settle_cpu`): 0 ms at 2 MiB
+on both (chunked results equal a fresh analysis, nothing to settle).
+
+The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
+about 8–11 ms, slower than the whole document with trees at 256 KiB
+(6 ms); 8 KiB is faster than it from 256 KiB up. A document keeps its
+trees, as smaller Markdown does, when a chunk cannot be made: a stretch
+longer than 32 KiB with no place a block may start (a long list or
+table; found by a byte scan before any parsing, so it costs nothing),
+a chunk that would still grow past 32 KiB (a fence left open while
+typing), or a syntax error in a chunk (Tree-sitter's recovery can end a
+heading's section well before the error; a missing line break at the
+very end is not one). It goes back to chunks at its next analysis from
+scratch (usually the worker settling after the pause). The repository's
+own docs concatenated (390 KB) are analysed in chunks; with docs/STATUS.md
+(an 87 KB list) they keep their trees.
+
+Colours and folds equal a fresh analysis of the whole document:
+- the release stress test runs every third Markdown seed in 48-byte
+  chunks (every other one of those with a 160-byte limit, so it switches
+  to trees and back) and checks every chunked result against the whole
+  document (920 chunked results, all equal;
+  `stress_incremental_equals_fresh`);
+- 34 adversarial documents (setext headings, the seven HTML block kinds,
+  link reference definitions, lazy and list continuation, indented and
+  tab code, fences with headings inside or left open, tables,
+  footnotes, YAML and TOML front matter, a thematic break first,
+  `$$`, CRLF, emphasis over blank lines, indented headings after a list,
+  no final line break), each and all together, at 1- to 512-byte
+  targets (`adversarial_documents_in_tiny_chunks`);
+- an edit fuzz builds documents from pieces of those and makes 1500
+  random edits (pieces in and out, characters, the final line break
+  removed), comparing each chunked result with the whole document
+  (`edit_fuzz_in_tiny_chunks`; a one-off run of 75 000 edits: 73 356
+  chunked results, all equal).
+
+Heading sections, which reach over chunks, are folded from the heading
+list: levels, whether a heading is indented (the section before it then
+ends on its line), and where a section is seen to end inside its chunk
+(`markdown_sections_from_headings_equal_the_section_nodes`).
+
+Left for #575: a document that falls back to trees returns to chunks
+only at its next analysis from scratch; long lists and tables are not
+cut (a list's fold reaches over its items); front matter left open keeps
+the whole document one chunk.
 
 ## Earlier informal observations
 Single runs, not baselines:

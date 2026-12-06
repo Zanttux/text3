@@ -877,18 +877,24 @@ pdf-exporting = Exporting { $pdf }. Press Esc to stop.
 pdf-exported = Exported { $pdf }
 # Status bar error. $pdf is a file name, $reason one of the pdf-reason-… messages below. Says what is kept and what to do next.
 pdf-export-failed = { $pdf } was not saved: { $reason }. Your text is unchanged. Choose another place and try again.
+# Status bar: Export as PDF's save dialog was answered after the tab it was opened for had been closed. $pdf is the chosen file name.
+pdf-export-tab-closed = { $pdf } was not exported: its tab was closed.
 # Reason in pdf-export-failed, lowercase, no full stop: the folder cannot be written to.
 pdf-reason-denied = you may not save in that folder
 # Reason in pdf-export-failed, lowercase, no full stop.
 pdf-reason-full = the disk is full
 # Reason in pdf-export-failed, lowercase, no full stop: Windows writes PDFs through its built-in “Microsoft Print to PDF” printer, an optional Windows feature. Keep the printer's name in English, as Windows shows it.
 pdf-reason-no-printer = the “Microsoft Print to PDF” printer is turned off in Windows Features or not installed
+# Reason in pdf-export-failed, lowercase, no full stop: the Windows PDF printer reported an error, went offline or needs attention; the job was removed. Keep the printer's name in English.
+pdf-reason-printer = the “Microsoft Print to PDF” printer reported a problem with the job
 # Reason in pdf-export-failed, lowercase, no full stop.
 pdf-reason-other = the system could not write the PDF
 # Reason in pdf-export-failed, lowercase, no full stop: the chosen PDF name is a document open in a tab.
 pdf-reason-open = that file is open in Text³
 # Status bar error on Windows: another program holds the PDF, so the new one was saved beside it. $pdf and $kept are file names.
 pdf-export-in-use = { $pdf } is in use by another app, so it was not replaced. The new PDF is { $kept }.
+# Status bar error: a file with the chosen PDF name appeared while the PDF was being written, so the new one was saved beside it. $pdf and $kept are file names.
+pdf-export-appeared = A file named { $pdf } appeared during the export, so it was not replaced. The new PDF is { $kept }.
 # Status bar, shown once to people who upgraded, the first time they press the Print shortcut.
 # $shortcut is Go to Anything’s new shortcut as the app writes it (for example ⌘T); keep it as is.
 goto-anything-moved = This shortcut now prints. Go to Anything is { $shortcut }.

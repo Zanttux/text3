@@ -102,7 +102,7 @@ Also liked and present: macro recording, encoding detection and conversion [S7][
 | 5 | Spelling and grammar as you type, autocorrect, word completion [S26][S30] | Partly — spell check (macOS spell checker); no grammar, autocorrect or completion (#465) |
 | 6 | Autosave and Versions [S29] | Partly — hot exit keeps unsaved text, Local History keeps saved versions; no automatic save to the file |
 | 7 | HTML editing and preview [S26] | Partly — HTML highlighting; preview for Markdown only |
-| 8 | Printing with headers and footers [S26] | Partly — macOS and Windows: File › Print… (Cmd/Ctrl+P) with header, footer, line numbers and syntax colours in the system print dialog (#535, #536), and File › Export as PDF… with the same options (#537); Linux next (#538) |
+| 8 | Printing with headers and footers [S26] | Yes — macOS, Windows and Linux (GTK 3): File › Print… (Cmd/Ctrl+P) with header, footer, line numbers and syntax colours in the system print dialog (#535, #536, #538), and File › Export as PDF… with the same options (#537, #538) |
 
 ### Gaps
 Ranked by how many of the five have the feature, how strong the evidence is that users value it, and fit with Text³'s mission:

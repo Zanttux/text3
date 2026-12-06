@@ -834,12 +834,15 @@ pdf-export-selection = Vain valinta
 pdf-exporting = Viedään { $pdf }. Pysäytä painamalla Esc.
 pdf-exported = { $pdf } vietiin
 pdf-export-failed = Tiedostoa { $pdf } ei tallennettu: { $reason }. Tekstisi on ennallaan. Valitse toinen paikka ja yritä uudelleen.
+pdf-export-tab-closed = { $pdf } jäi viemättä: sen välilehti suljettiin.
 pdf-reason-denied = kansioon ei saa tallentaa
 pdf-reason-full = levy on täynnä
 pdf-reason-no-printer = tulostin ”Microsoft Print to PDF” on poistettu käytöstä Windowsin ominaisuuksista tai sitä ei ole asennettu
+pdf-reason-printer = tulostin ”Microsoft Print to PDF” ilmoitti ongelmasta tulostustyössä
 pdf-reason-other = järjestelmä ei voinut kirjoittaa PDF-tiedostoa
 pdf-reason-open = tiedosto on auki Text³:ssa
 pdf-export-in-use = { $pdf } on toisen sovelluksen käytössä, joten sitä ei korvattu. Uusi PDF on { $kept }.
+pdf-export-appeared = Tiedosto { $pdf } ilmestyi viennin aikana, joten sitä ei korvattu. Uusi PDF on { $kept }.
 goto-anything-moved = Tämä pikanäppäin tulostaa nyt. Siirry mihin tahansa on { $shortcut }.
 macos-local-network-usage = Antaa tulostusikkunan löytää tulostimet lähiverkostasi. Text³ ei käytä tätä mihinkään muuhun.
 

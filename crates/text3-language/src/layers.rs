@@ -590,6 +590,11 @@ pub(crate) fn whole_lines(text: &[u8], range: Range<usize>) -> Range<usize> {
 
 /// `spot` widened to the node there and [`CONTEXT`] ancestors (not the
 /// whole tree).
+/// Also the first and last children of the node covering `spot` that
+/// overlap it: a spot reaching over several statements is covered by the
+/// root, and a pattern rooted at one of those statements (R's
+/// `lhs: (identifier) @function … rhs: (function_definition)`, the name
+/// before the spot) can change with it (#626).
 fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     let root = tree.root_node();
     let end = spot.end.min(len);
@@ -597,8 +602,18 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
     let Some(mut node) = root.descendant_for_byte_range(start, end) else {
         return start..end;
     };
+    let mut out = start..end;
+    {
+        let mut walk = node.walk();
+        for child in node.children(&mut walk) {
+            if child.start_byte() <= end && child.end_byte() >= start {
+                out.start = out.start.min(child.start_byte());
+                out.end = out.end.max(child.end_byte().min(len));
+            }
+        }
+    }
     if node == root {
-        return start..end;
+        return out;
     }
     for _ in 0..CONTEXT {
         match node.parent() {
@@ -606,7 +621,7 @@ fn widen(tree: &Tree, spot: Range<usize>, len: usize) -> Range<usize> {
             _ => break,
         }
     }
-    start.min(node.start_byte())..end.max(node.end_byte().min(len))
+    out.start.min(node.start_byte())..out.end.max(node.end_byte().min(len))
 }
 
 fn cancelled(cancel: Option<&AtomicUsize>) -> bool {
@@ -1219,22 +1234,16 @@ pub(crate) fn highlight(
     Ok(merge(&streams, region))
 }
 
-/// Grammars whose incremental results the stress test has found with
-/// other colours or folds than a fresh analysis, causes not yet known
-/// (#626). The stress test tolerates their differences (flagged).
-pub(crate) fn unexplained(grammar: Grammar) -> bool {
+/// Grammars whose results are always settled (#577 review): Tree-sitter
+/// quirks can give their incremental results other colours or folds than
+/// a fresh analysis. JavaScript and Tsx: a comment's placement (#594,
+/// #626) and, in JavaScript, a `<!--` line; PowerShell and Diff: a node's
+/// bounds (#626). The stress test fails on any other difference.
+fn untrusted(grammar: Grammar) -> bool {
     matches!(
         grammar,
-        Grammar::Lang(Lang::PowerShell | Lang::R | Lang::Diff | Lang::Tsx)
+        Grammar::Lang(Lang::JavaScript | Lang::Tsx | Lang::PowerShell | Lang::Diff)
     )
-}
-
-/// Grammars whose results are always settled (#577 review): the
-/// [`unexplained`] ones, and JavaScript, whose comment quirk (#594) can
-/// change colours or folds. The stress test still fails on any other
-/// JavaScript difference.
-fn untrusted(grammar: Grammar) -> bool {
-    unexplained(grammar) || grammar == Grammar::Lang(Lang::JavaScript)
 }
 
 /// Forget that `layer` and what is injected into it were updated from
@@ -1432,6 +1441,24 @@ fn merge(layers: &[(usize, Vec<Candidate>)], region: Range<usize>) -> (Vec<Span>
     (out.spans, extent)
 }
 
+/// A node's kind and byte range.
+#[cfg(test)]
+pub(crate) type RangedNode = (String, usize, usize);
+
+/// A layer's grammar and its nodes ([`ranged_nodes`]).
+#[cfg(test)]
+pub(crate) type RangedLayer = (Grammar, Vec<RangedNode>);
+
+/// Every node under `node`, named or not: kind and byte range.
+#[cfg(test)]
+pub(crate) fn ranged_nodes(node: Node<'_>, out: &mut Vec<RangedNode>) {
+    out.push((node.kind().to_owned(), node.start_byte(), node.end_byte()));
+    let mut walk = node.walk();
+    for child in node.children(&mut walk) {
+        ranged_nodes(child, out);
+    }
+}
+
 #[cfg(test)]
 impl Layer {
     /// Each layer's grammar, ranges, tree and whether it has syntax
@@ -1512,14 +1539,22 @@ impl Layer {
         out
     }
 
-    /// Whether a layer has an [`unexplained`] grammar.
-    pub(crate) fn has_unexplained(&self) -> bool {
-        unexplained(self.grammar)
-            || self.injections.iter().any(|i| i.layer.has_unexplained())
-            || self
-                .combined
-                .iter()
-                .any(|c| c.layer.as_ref().is_some_and(|l| l.has_unexplained()))
+    /// Each layer's grammar and every node, named or not, with its kind
+    /// and byte range, outer layers first; a layer without a tree is
+    /// parsed from `source`.
+    pub(crate) fn ranged_dump(&self, source: &[u8]) -> Vec<RangedLayer> {
+        let mut nodes = Vec::new();
+        ranged_nodes(self.tree_or_parsed(source).root_node(), &mut nodes);
+        let mut out = vec![(self.grammar, nodes)];
+        for c in &self.combined {
+            if let Some(l) = &c.layer {
+                out.extend(l.ranged_dump(source));
+            }
+        }
+        for i in &self.injections {
+            out.extend(i.layer.ranged_dump(source));
+        }
+        out
     }
 
     /// The number of layers and of those without a tree.

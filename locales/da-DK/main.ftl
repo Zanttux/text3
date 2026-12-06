@@ -831,12 +831,15 @@ pdf-export-selection = Kun markering
 pdf-exporting = Eksporterer { $pdf }. Tryk på Esc for at stoppe.
 pdf-exported = { $pdf } er eksporteret
 pdf-export-failed = { $pdf } blev ikke gemt: { $reason }. Din tekst er uændret. Vælg et andet sted, og prøv igen.
+pdf-export-tab-closed = { $pdf } blev ikke eksporteret: fanen blev lukket.
 pdf-reason-denied = du må ikke gemme i den mappe
 pdf-reason-full = disken er fuld
 pdf-reason-no-printer = printeren “Microsoft Print to PDF” er slået fra i Windows-funktioner eller ikke installeret
+pdf-reason-printer = printeren “Microsoft Print to PDF” meldte et problem med jobbet
 pdf-reason-other = systemet kunne ikke skrive PDF-filen
 pdf-reason-open = den fil er åben i Text³
 pdf-export-in-use = { $pdf } bruges af en anden app, så den blev ikke erstattet. Den nye PDF er { $kept }.
+pdf-export-appeared = En fil med navnet { $pdf } dukkede op under eksporten, så den blev ikke erstattet. Den nye PDF er { $kept }.
 goto-anything-moved = Denne genvej udskriver nu. Gå til hvad som helst er { $shortcut }.
 macos-local-network-usage = Lader udskriftsdialogen finde printere på dit lokale netværk. Text³ bruger det ikke til andet.
 

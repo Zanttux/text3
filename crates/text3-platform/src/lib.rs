@@ -48,6 +48,9 @@ mod free_memory;
 pub use free_memory::release_free_memory;
 #[cfg(windows)]
 mod gl_warm;
+// The decision is plain Rust and tested everywhere; the monitor is macOS.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod keyfast;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
 #[cfg(windows)]
@@ -57,6 +60,8 @@ pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+#[cfg(unix)]
+mod signals;
 mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
@@ -510,6 +515,22 @@ pub fn trim_drawables_when_idle(
     let _ = (idle, setup);
 }
 
+/// macOS: key downs that no menu item can take (no ⌘ or ⌃, fn only on a
+/// navigation key, not one of the menu's own key equivalents, not while
+/// text is being composed) go straight to the editor window, skipping
+/// AppKit's menu key-equivalent search, which re-populates the Window
+/// menu on every key, about 3 ms on an Apple M5 (#649). `content_view`
+/// is the editor window's content NSView as an address (only compared,
+/// never used); 0 only re-reads the menu. Call on the main thread after
+/// the menu is built and after every rebuild (the menu's key
+/// equivalents are read then). Does nothing elsewhere.
+pub fn skip_menu_search_for_plain_keys(content_view: usize) {
+    #[cfg(target_os = "macos")]
+    keyfast::install(content_view);
+    #[cfg(not(target_os = "macos"))]
+    let _ = content_view;
+}
+
 /// Hide Text³'s main window at once, before an exit that may wait for
 /// writes (#604): no frozen, "Not Responding" or beachballing window stays
 /// on screen while the process finishes. `window` is the window's handle
@@ -582,6 +603,36 @@ fn hide_macos_window(content_view: usize) {
                 let _: () = msg_send![&*window, orderOut: nil];
             }
         }
+    }
+}
+
+/// Unix: from now on, SIGTERM and SIGHUP do not end the process at once
+/// but are noted ([`terminate_requested`]) and `wake` is called on a
+/// thread of its own, so the app can quit as for any outside quit: hide
+/// the window, then do its exit work (#616). A second one of the same
+/// signal ends the process as before. Returns whether the handlers are
+/// in place; only the first call installs them. Elsewhere: false.
+pub fn on_terminate(wake: impl Fn() + Send + 'static) -> bool {
+    #[cfg(unix)]
+    {
+        signals::install(Box::new(wake))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = wake;
+        false
+    }
+}
+
+/// Whether SIGTERM or SIGHUP asked Text³ to quit (see [`on_terminate`]).
+pub fn terminate_requested() -> bool {
+    #[cfg(unix)]
+    {
+        signals::requested()
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 

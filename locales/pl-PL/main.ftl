@@ -885,12 +885,15 @@ pdf-export-selection = Tylko zaznaczenie
 pdf-exporting = Eksportowanie { $pdf }. Naciśnij Esc, aby zatrzymać.
 pdf-exported = Wyeksportowano { $pdf }
 pdf-export-failed = Nie zapisano { $pdf }: { $reason }. Tekst się nie zmienił. Wybierz inne miejsce i spróbuj ponownie.
+pdf-export-tab-closed = { $pdf } nie został wyeksportowany: jego karta została zamknięta.
 pdf-reason-denied = nie możesz zapisywać w tym folderze
 pdf-reason-full = dysk jest pełny
 pdf-reason-no-printer = drukarka „Microsoft Print to PDF” jest wyłączona w Funkcjach systemu Windows lub nie jest zainstalowana
+pdf-reason-printer = drukarka „Microsoft Print to PDF” zgłosiła problem z zadaniem
 pdf-reason-other = system nie mógł zapisać pliku PDF
 pdf-reason-open = ten plik jest otwarty w Text³
 pdf-export-in-use = { $pdf } jest używany przez inną aplikację, więc nie został zastąpiony. Nowy PDF to { $kept }.
+pdf-export-appeared = Podczas eksportu pojawił się plik o nazwie { $pdf }, więc nie został zastąpiony. Nowy PDF to { $kept }.
 goto-anything-moved = Ten skrót teraz drukuje. Przejdź do dowolnego miejsca to { $shortcut }.
 macos-local-network-usage = Pozwala oknu drukowania znaleźć drukarki w sieci lokalnej. Text³ nie używa tego do niczego innego.
 

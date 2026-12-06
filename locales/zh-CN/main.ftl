@@ -803,12 +803,15 @@ pdf-export-selection = 仅所选内容
 pdf-exporting = 正在导出 { $pdf }。按 Esc 停止。
 pdf-exported = 已导出 { $pdf }
 pdf-export-failed = 未保存 { $pdf }：{ $reason }。你的文本未更改。请选择其他位置后重试。
+pdf-export-tab-closed = { $pdf } 未导出：其标签页已关闭。
 pdf-reason-denied = 无法保存到该文件夹
 pdf-reason-full = 磁盘已满
 pdf-reason-no-printer = “Microsoft Print to PDF”打印机已在 Windows 功能中关闭或未安装
+pdf-reason-printer = “Microsoft Print to PDF”打印机报告了作业问题
 pdf-reason-other = 系统无法写入 PDF
 pdf-reason-open = 该文件已在 Text³ 中打开
 pdf-export-in-use = { $pdf } 正被其他应用使用，因此未被替换。新的 PDF 为 { $kept }。
+pdf-export-appeared = 导出期间出现了名为 { $pdf } 的文件，因此未被替换。新的 PDF 为 { $kept }。
 goto-anything-moved = 此快捷键现在用于打印。转到任意位置为 { $shortcut }。
 macos-local-network-usage = 让打印对话框找到你本地网络上的打印机。Text³ 不会将其用于其他任何用途。
 

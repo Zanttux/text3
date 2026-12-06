@@ -831,12 +831,15 @@ pdf-export-selection = Yalnızca seçim
 pdf-exporting = { $pdf } dışa aktarılıyor. Durdurmak için Esc tuşuna basın.
 pdf-exported = { $pdf } dışa aktarıldı
 pdf-export-failed = { $pdf } kaydedilmedi: { $reason }. Metniniz değişmedi. Başka bir yer seçip yeniden deneyin.
+pdf-export-tab-closed = { $pdf } dışa aktarılmadı: sekmesi kapatıldı.
 pdf-reason-denied = bu klasöre kaydedemezsiniz
 pdf-reason-full = disk dolu
 pdf-reason-no-printer = “Microsoft Print to PDF” yazıcısı Windows Özellikleri’nde kapalı ya da yüklü değil
+pdf-reason-printer = “Microsoft Print to PDF” yazıcısı işte bir sorun bildirdi
 pdf-reason-other = sistem PDF dosyasını yazamadı
 pdf-reason-open = bu dosya Text³’te açık
 pdf-export-in-use = { $pdf } başka bir uygulama tarafından kullanıldığı için değiştirilmedi. Yeni PDF { $kept }.
+pdf-export-appeared = Dışa aktarma sırasında { $pdf } adlı bir dosya belirdiği için değiştirilmedi. Yeni PDF { $kept }.
 goto-anything-moved = Bu kısayol artık yazdırıyor. Herhangi Bir Yere Git: { $shortcut }.
 macos-local-network-usage = Yazdırma penceresinin yerel ağınızdaki yazıcıları bulmasını sağlar. Text³ bunu başka hiçbir şey için kullanmaz.
 

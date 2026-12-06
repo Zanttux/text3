@@ -376,6 +376,9 @@ fn main() -> eframe::Result {
             shell.start_user_languages(&cc.egui_ctx);
             let wake = cc.egui_ctx.clone();
             text3_platform::on_opened_files(move || wake.request_repaint());
+            // SIGTERM/SIGHUP quit as an outside quit (Unix, #616).
+            let wake = cc.egui_ctx.clone();
+            text3_platform::on_terminate(move || wake.request_repaint());
             shell.init_recent();
             if migrated > 0 {
                 shell.notify(shell.tr("migration-copied"));
