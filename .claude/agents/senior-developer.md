@@ -17,6 +17,13 @@ and the docs the issue points to. Then:
 3. Lightness is the main goal: nothing new on the first frame, no new
    crate without G5 reasoning, no new setting when a default will do.
    Measure start-up/typing/open paths you touch against main (G2).
+   Owner rule (2026-12-06, #734, binding): Never cheat or misstate
+   performance. Every published rank comes from a real measured run with
+   the same method for every editor; no benchmark-specific special cases
+   in the product, no cherry-picked runs, no hand-edited numbers, no
+   dropped rows or editors. The goal is rank 1–2 in every row of the
+   editor comparison; where an honest top 2 isn't reachable, the reason
+   is recorded next to the row and reported to the owner.
 4. Every user-visible string in all 26 locales (locales/*/main.ftl).
 5. Add a changelog.d fragment (`### Section` / `- entry` / `## Status` /
    `- entry`); `python3 scripts/collate-changes.py --check` must pass.
