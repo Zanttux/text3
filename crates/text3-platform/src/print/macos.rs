@@ -1581,16 +1581,18 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
     std::io::Error::new(kind, text)
 }
 
-/// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes);
-/// a new target is moved in. The replacement folder goes afterwards.
+/// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
+/// a target that existed and still does; otherwise the new file is moved
+/// in exclusively ([`move_new`]). The replacement folder goes afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> std::io::Result<()> {
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = if target.exists() {
+    let done = if existed && target.exists() {
         NSFileManager::defaultManager()
             .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
                 &url(target),
@@ -1601,7 +1603,7 @@ pub(super) fn replace_file(
             )
             .map_err(|e| io_error(&e))
     } else {
-        std::fs::rename(partial, target)
+        move_new(partial, target)
     };
     // The replacement folder, now empty (never the target's own folder,
     // and never anything that is not empty).
@@ -1612,6 +1614,31 @@ pub(super) fn replace_file(
         let _ = std::fs::remove_dir(dir);
     }
     done
+}
+
+/// Moves `partial` to the new `target`, never over a file that appeared
+/// there meanwhile (#618): `renamex_np` with `RENAME_EXCL` fails with
+/// `AlreadyExists`. A volume that cannot do that (FAT, some network
+/// shares) gets a hard link and unlink, which is exclusive too, and
+/// without hard links one more look and a plain rename.
+fn move_new(partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &std::path::Path| {
+        std::ffi::CString::new(p.as_os_str().as_bytes())
+            .map_err(|_| std::io::Error::from(std::io::ErrorKind::InvalidInput))
+    };
+    let (from, to) = (c(partial)?, c(target)?);
+    // SAFETY: two NUL-terminated paths that live through the call.
+    #[allow(unsafe_code)]
+    let r = unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) };
+    if r == 0 {
+        return Ok(());
+    }
+    let e = std::io::Error::last_os_error();
+    if !matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) {
+        return Err(e);
+    }
+    super::link_new(partial, target)
 }
 
 /// The PDF's Title attribute, from PDFKit (tests of Export as PDF).
@@ -1773,5 +1800,48 @@ pub(super) fn pdf_text_box(path: &std::path::Path) -> Option<super::PdfTextBox> 
             glyph_height: heights.get(heights.len() / 2).copied().unwrap_or(0.0),
             inside,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// #618: a new PDF is moved in, but never over a file that appeared
+    /// at its name; then both files stay as they were.
+    #[test]
+    fn move_new_never_replaces() {
+        let dir = std::env::temp_dir().join(format!("text3-move-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::move_new(&partial, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::move_new(&partial, &target).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #618 review: the fallback for volumes without `RENAME_EXCL` (a hard
+    /// link, then the partial name goes) is exclusive too.
+    #[test]
+    fn link_new_never_replaces() {
+        let dir = std::env::temp_dir().join(format!("text3-link-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::super::link_new(&partial, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::super::link_new(&partial, &target).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

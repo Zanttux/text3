@@ -843,6 +843,7 @@ pdf-reason-printer = de printer ‘Microsoft Print to PDF’ meldde een probleem
 pdf-reason-other = het systeem kon de PDF niet schrijven
 pdf-reason-open = dat bestand is geopend in Text³
 pdf-export-in-use = { $pdf } wordt door een andere app gebruikt en is daarom niet vervangen. De nieuwe PDF is { $kept }.
+pdf-export-appeared = Tijdens de export verscheen een bestand met de naam { $pdf }, dat daarom niet is vervangen. De nieuwe PDF is { $kept }.
 goto-anything-moved = Deze sneltoets drukt nu af. Ga naar alles is { $shortcut }.
 macos-local-network-usage = Hiermee vindt het afdrukvenster printers op je lokale netwerk. Text³ gebruikt dit nergens anders voor.
 

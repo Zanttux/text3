@@ -868,7 +868,10 @@ fn path(
 /// Whether a character is drawn on its own (the platform's fallback font
 /// for it need not keep egui's advance).
 fn alone(c: char) -> bool {
-    text3_core::print::char_width(c) > 1
+    let mut buf = [0; 4];
+    text3_core::print::char_advances(c.encode_utf8(&mut buf))
+        .first()
+        .is_some_and(|w| *w > 1)
 }
 
 /// A galley's text as runs: one per word (or per wide character), placed

@@ -1,21 +1,23 @@
-//! Unix: quit like any outside quit on SIGTERM or SIGHUP (#616).
+//! Unix: quit like any outside quit on SIGTERM, SIGHUP or SIGINT (#616,
+//! #628).
 //!
 //! Without a handler these signals end the process at once: no hot exit,
 //! no session, no local-history wait (systemd and logind send SIGTERM
 //! when a session ends or a unit stops; SIGHUP comes when the terminal
-//! Text³ was started from goes away). The handler only notes the signal
+//! Text³ was started from goes away; SIGINT is Ctrl+C in that terminal). The handler only notes the signal
 //! and writes one byte to a pipe (both async-signal-safe). A thread of its
 //! own reads the pipe and calls the app's `wake`, which asks for a frame;
 //! that frame hides the window and closes it, so `on_exit` runs the usual
 //! exit work while nothing frozen is on screen.
 //!
-//! - SIGTERM's handler is installed with `SA_RESETHAND`: a second SIGTERM
-//!   while Text³ is still finishing ends it at once, as before.
+//! - SIGTERM's and SIGINT's handlers are installed with `SA_RESETHAND`: a
+//!   second SIGTERM, or a second Ctrl+C, while Text³ is still finishing
+//!   ends it at once, as before.
 //! - SIGHUP's stays: closing a terminal sends two SIGHUPs about 0.5 ms
 //!   apart, and the second must not end Text³ before it has kept the
-//!   text. After a SIGHUP, standard output and error are pointed at
-//!   `/dev/null` first, so a message written on the way out cannot fail
-//!   (EIO) on the terminal that is gone.
+//!   text. The handler itself points standard output and error at
+//!   `/dev/null` (open and dup2 are async-signal-safe), so no message
+//!   written on the way out can fail (EIO) on the terminal that is gone.
 //! - A signal the process was started with ignored (`nohup`) stays
 //!   ignored.
 //! - SIGKILL cannot be caught; the periodic checkpoints cover it.
@@ -33,17 +35,47 @@ static PIPE_WRITE: AtomicI32 = AtomicI32::new(-1);
 static INSTALLED: OnceLock<bool> = OnceLock::new();
 
 /// The signals that quit Text³, with the flags of their handlers.
-const SIGNALS: [(libc::c_int, libc::c_int); 2] = [
+const SIGNALS: [(libc::c_int, libc::c_int); 3] = [
     (libc::SIGTERM, libc::SA_RESETHAND | libc::SA_RESTART),
     (libc::SIGHUP, libc::SA_RESTART),
+    (libc::SIGINT, libc::SA_RESETHAND | libc::SA_RESTART),
 ];
 
 /// The signal thread needs little: a read loop and `wake`.
 const STACK: usize = 64 * 1024;
 
+/// The calling thread's `errno`, which a handler must leave as it was.
+fn errno_location() -> *mut libc::c_int {
+    // SAFETY: returns the thread's errno address; async-signal-safe.
+    #[allow(unsafe_code)]
+    unsafe {
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        return libc::__errno_location();
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "freebsd"))]
+        return libc::__error();
+        #[cfg(any(target_os = "openbsd", target_os = "netbsd"))]
+        return libc::__errno();
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "ios",
+            target_os = "freebsd",
+            target_os = "openbsd",
+            target_os = "netbsd"
+        )))]
+        return std::ptr::null_mut();
+    }
+}
+
 extern "C" fn on_signal(sig: libc::c_int) {
-    if sig == libc::SIGHUP {
-        HANGUP.store(true, Ordering::SeqCst);
+    let errno = errno_location();
+    // SAFETY: the thread's own errno (or none), read here and put back at
+    // the end.
+    #[allow(unsafe_code)]
+    let saved = (!errno.is_null()).then(|| unsafe { *errno });
+    if sig == libc::SIGHUP && !HANGUP.swap(true, Ordering::SeqCst) {
+        silence_output();
     }
     REQUESTED.store(true, Ordering::SeqCst);
     let fd = PIPE_WRITE.load(Ordering::SeqCst);
@@ -55,6 +87,13 @@ extern "C" fn on_signal(sig: libc::c_int) {
         #[allow(unsafe_code)]
         unsafe {
             libc::write(fd, (&raw const byte).cast(), 1);
+        }
+    }
+    if let Some(saved) = saved {
+        // SAFETY: as above.
+        #[allow(unsafe_code)]
+        unsafe {
+            *errno = saved;
         }
     }
 }
@@ -180,7 +219,6 @@ fn install_once(wake: Box<dyn Fn() + Send>) -> bool {
 
 /// The signal thread: wait for a byte, then let the app know.
 fn watch(read: libc::c_int, wake: Box<dyn Fn() + Send>) {
-    let mut silenced = false;
     loop {
         let mut pfd = libc::pollfd {
             fd: read,
@@ -210,10 +248,6 @@ fn watch(read: libc::c_int, wake: Box<dyn Fn() + Send>) {
             }
             break;
         }
-        if !silenced && HANGUP.load(Ordering::SeqCst) {
-            silenced = true;
-            silence_output();
-        }
         wake();
     }
     close(read);
@@ -221,7 +255,9 @@ fn watch(read: libc::c_int, wake: Box<dyn Fn() + Send>) {
 
 /// Point standard output and error at `/dev/null` (after SIGHUP: writing
 /// to a terminal that is gone fails with EIO, and `eprintln!` panics on
-/// that). Tests keep theirs: the test harness reports through them.
+/// that). Called from the signal handler: open(2), dup2(2) and close(2)
+/// are async-signal-safe. Tests keep theirs: the test harness reports
+/// through them.
 fn silence_output() {
     #[cfg(not(test))]
     {
@@ -275,6 +311,8 @@ mod tests {
         assert!(HANGUP.load(Ordering::SeqCst));
         let hup = current(libc::SIGHUP).unwrap();
         assert_ne!(hup.sa_sigaction, libc::SIG_DFL, "SIGHUP stays handled");
+        // Ctrl+C: handled once (or left ignored when started so).
+        assert_ne!(current(libc::SIGINT).unwrap().sa_sigaction, libc::SIG_DFL);
         let term = current(libc::SIGTERM).unwrap();
         assert_eq!(
             term.sa_sigaction,

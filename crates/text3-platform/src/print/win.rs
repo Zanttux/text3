@@ -191,6 +191,7 @@ impl Geom {
 pub(super) const A4: (f32, f32) = (793.7, 1122.5);
 pub(super) const LETTER: (f32, f32) = (816.0, 1056.0);
 
+#[cfg(feature = "test-support")]
 pub(super) fn default_paper_is_letter() -> bool {
     us_measure()
 }
@@ -1108,7 +1109,7 @@ fn text_of(job: &mut Job) -> Result<Text, PrintError> {
 fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     let hwnd = job
         .window
-        .filter(|h| *h != 0)
+        .and_then(super::Window::handle)
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let text = text_of(&mut job)?;
@@ -1127,9 +1128,9 @@ fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     Ok(())
 }
 
-pub(super) fn retry_classic(window: Option<isize>, done: Finish) -> Result<(), PrintError> {
+pub(super) fn retry_classic(window: Option<super::Window>, done: Finish) -> Result<(), PrintError> {
     let hwnd = window
-        .filter(|h| *h != 0)
+        .and_then(super::Window::handle)
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let doc = lock(&RETRY).take().ok_or(PrintError::Unavailable)?;
@@ -1705,43 +1706,96 @@ mod watched {
 }
 
 /// `ReplaceFileW` for an existing target (keeps its ACL and attributes),
-/// else `MoveFileExW`. If Windows removed the target but could not move
-/// the new file in (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`), it is moved in.
+/// else `MoveFileExW`, never over a file that appeared meanwhile (a
+/// target that did not exist when planned is always moved in this way).
+/// If Windows removed the target but could not move the new file in
+/// (1176/1177), it is moved in. The steps and
+/// their checks are in [`super::swap`] (#618).
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> std::io::Result<()> {
+    super::swap::swap(&WinOps, partial, target, existed)
+}
+
+/// [`super::swap::Ops`] with the Windows calls.
+pub(super) struct WinOps;
+
+/// A NUL-terminated wide path for the Windows calls.
+fn wide_path(p: &std::path::Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
-    };
-    const ERROR_UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
-    let wide =
-        |p: &std::path::Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
-    let (from, to) = (wide(partial), wide(target));
-    // The new file on disk before it replaces anything, and no longer
-    // hidden (partial files are hidden while they are written, #613).
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(partial)?
-        .sync_all()?;
-    {
-        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+    p.as_os_str().encode_wide().chain([0]).collect()
+}
+
+impl super::swap::Ops for WinOps {
+    fn sync(&self, path: &std::path::Path) -> std::io::Result<()> {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(path)?
+            .sync_all()
+    }
+
+    fn hidden(&self, path: &std::path::Path) -> Option<bool> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+        std::fs::metadata(path)
+            .ok()
+            .map(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+    }
+
+    fn set_hidden(&self, path: &std::path::Path, hidden: bool) -> std::io::Result<()> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+            FILE_ATTRIBUTE_NOT_CONTENT_INDEXED, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY,
+            FILE_ATTRIBUTE_SYSTEM, FILE_ATTRIBUTE_TEMPORARY, SetFileAttributesW,
+        };
+        let now = std::fs::metadata(path)?.file_attributes();
+        let mut attrs = if hidden {
+            now | FILE_ATTRIBUTE_HIDDEN
+        } else {
+            now & !FILE_ATTRIBUTE_HIDDEN
+        };
+        // Only the attributes SetFileAttributesW may set; none at all is
+        // written as FILE_ATTRIBUTE_NORMAL.
+        attrs &= FILE_ATTRIBUTE_READONLY
+            | FILE_ATTRIBUTE_HIDDEN
+            | FILE_ATTRIBUTE_SYSTEM
+            | FILE_ATTRIBUTE_ARCHIVE
+            | FILE_ATTRIBUTE_TEMPORARY
+            | FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+        if attrs == 0 {
+            attrs = FILE_ATTRIBUTE_NORMAL;
+        }
+        let path = wide_path(path);
         // SAFETY: a NUL-terminated path.
         #[allow(unsafe_code)]
-        unsafe {
-            SetFileAttributesW(from.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+        let ok = unsafe { SetFileAttributesW(path.as_ptr(), attrs) };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
         }
     }
-    let move_in = || {
-        // SAFETY: two NUL-terminated paths.
+
+    fn replace(&self, partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+        };
+        let (from, to) = (wide_path(partial), wide_path(target));
+        // SAFETY: two NUL-terminated paths; no backup file, no reserved
+        // arguments.
         #[allow(unsafe_code)]
         let ok = unsafe {
-            MoveFileExW(
-                from.as_ptr(),
+            ReplaceFileW(
                 to.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                from.as_ptr(),
+                std::ptr::null(),
+                REPLACEFILE_IGNORE_MERGE_ERRORS,
+                std::ptr::null(),
+                std::ptr::null(),
             )
         };
         if ok == 0 {
@@ -1749,31 +1803,21 @@ pub(super) fn replace_file(
         } else {
             Ok(())
         }
-    };
-    if !target.exists() {
-        return move_in();
     }
-    // SAFETY: two NUL-terminated paths; no backup file, no reserved
-    // arguments.
-    #[allow(unsafe_code)]
-    let ok = unsafe {
-        ReplaceFileW(
-            to.as_ptr(),
-            from.as_ptr(),
-            std::ptr::null(),
-            REPLACEFILE_IGNORE_MERGE_ERRORS,
-            std::ptr::null(),
-            std::ptr::null(),
-        )
-    };
-    if ok != 0 {
-        return Ok(());
+
+    fn move_new(&self, partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+        let (from, to) = (wide_path(partial), wide_path(target));
+        // SAFETY: two NUL-terminated paths. No MOVEFILE_REPLACE_EXISTING:
+        // a file that appeared at the target's name is never replaced.
+        #[allow(unsafe_code)]
+        let ok = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
     }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT) {
-        return move_in();
-    }
-    Err(e)
 }
 
 /// The Export as PDF save dialog: the common file dialog with Text³'s
@@ -1831,7 +1875,10 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
                 .ok()?;
         }
-        let owner = d.window.filter(|h| *h != 0).map(|h| HWND(h as *mut _));
+        let owner = d
+            .window
+            .and_then(super::Window::handle)
+            .map(|h| HWND(h as *mut _));
         // Cancelling returns an error too.
         dlg.Show(owner).ok()?;
         let name = dlg
@@ -1944,13 +1991,13 @@ mod classic {
     use std::sync::Arc;
 
     use windows::Win32::Foundation::HWND;
-    use windows_sys::Win32::Foundation::{GlobalFree, SIZE};
+    use windows_sys::Win32::Foundation::{GlobalFree, RECT, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-        DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps,
-        GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
-        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx, SelectObject,
-        SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
+        DeleteDC, DeleteObject, ETO_CLIPPED, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL,
+        GetDeviceCaps, GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS,
+        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx,
+        SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -2050,8 +2097,11 @@ mod classic {
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
         // SAFETY: GDI calls on a valid printer DC; every string is a live
-        // UTF-16 buffer with its length passed next to it; the font is
-        // deselected and deleted, and the memory font removed, at the end.
+        // UTF-16 buffer with its length passed next to it, and its `dx`
+        // (ExtTextOutW reads one advance per UTF-16 unit) is exactly that
+        // long; a clipping rectangle outlives the call that reads it; the
+        // font is deselected and deleted, and the memory font removed, at
+        // the end.
         #[allow(unsafe_code)]
         unsafe {
             let caps = |i| GetDeviceCaps(dc, i as _) as f32;
@@ -2122,15 +2172,29 @@ mod classic {
             let text = |x: f32, y: f32, s: &str, rgb: [u8; 3]| {
                 let u = wide(s);
                 // Each character as many columns on as the layout counts
-                // it (`char_width`: a combining mark, ZWJ or variation
-                // selector none, so it stays on its base; a wide one two),
+                // it (`char_advances`: a cluster's width on its first
+                // character, so an emoji sequence takes two and an accent,
+                // ZWJ or variation selector none, staying on its base),
                 // from rounded positions so rounding never adds up; the
                 // second half of a surrogate pair takes none.
                 let mut dx = Vec::with_capacity(u.len());
                 let mut col = 0usize;
                 let mut last = x_of(x);
-                for c in s.chars() {
-                    col += text3_core::print::char_width(c);
+                let advances = text3_core::print::char_advances(s);
+                // An emoji sequence (one wide cluster of several chars) is
+                // clipped to its two columns, where the printer clips: a
+                // joined glyph wider than that (Segoe UI Emoji's family)
+                // would reach into the next cell. "Microsoft Print to PDF"
+                // ignores the clip, and a clip region too (checked, #623).
+                let sequence = advances.len() > 1 && advances[0] == 2;
+                let clip = RECT {
+                    left: x_of(x),
+                    top: y_of(y),
+                    right: x_of(x + 2.0 * m.advance),
+                    bottom: y_of(y + m.line),
+                };
+                for (c, a) in s.chars().zip(advances) {
+                    col += a;
                     let next = x_of(x + col as f32 * m.advance);
                     dx.push(next - last);
                     if c.len_utf16() == 2 {
@@ -2138,14 +2202,22 @@ mod classic {
                     }
                     last = next;
                 }
+                // One advance per UTF-16 unit, as ExtTextOutW reads them.
+                debug_assert_eq!(dx.len(), u.len());
+                dx.resize(u.len(), 0);
                 let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
                 SetTextColor(dc, c);
+                let (options, rect) = if sequence {
+                    (ETO_CLIPPED, &clip as *const RECT)
+                } else {
+                    (0, std::ptr::null())
+                };
                 ExtTextOutW(
                     dc,
                     x_of(x),
                     y_of(y + m.baseline),
-                    0,
-                    std::ptr::null(),
+                    options,
+                    rect,
                     u.as_ptr(),
                     u.len() as u32,
                     dx.as_ptr(),

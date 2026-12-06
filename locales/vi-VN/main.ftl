@@ -815,6 +815,7 @@ pdf-reason-printer = máy in “Microsoft Print to PDF” báo lỗi với lện
 pdf-reason-other = hệ thống không ghi được tệp PDF
 pdf-reason-open = tệp đó đang mở trong Text³
 pdf-export-in-use = { $pdf } đang được ứng dụng khác dùng nên không bị thay thế. PDF mới là { $kept }.
+pdf-export-appeared = Một tệp tên { $pdf } xuất hiện trong lúc xuất nên không bị thay thế. PDF mới là { $kept }.
 goto-anything-moved = Phím tắt này giờ dùng để in. Đi tới bất cứ đâu là { $shortcut }.
 macos-local-network-usage = Cho phép hộp thoại in tìm máy in trong mạng cục bộ của bạn. Text³ không dùng việc này cho mục đích nào khác.
 

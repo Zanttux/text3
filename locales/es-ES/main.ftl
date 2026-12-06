@@ -844,6 +844,7 @@ pdf-reason-printer = la impresora «Microsoft Print to PDF» informó de un prob
 pdf-reason-other = el sistema no pudo escribir el PDF
 pdf-reason-open = ese archivo está abierto en Text³
 pdf-export-in-use = { $pdf } lo está usando otra aplicación, así que no se ha reemplazado. El nuevo PDF es { $kept }.
+pdf-export-appeared = Apareció un archivo llamado { $pdf } durante la exportación, así que no se ha reemplazado. El nuevo PDF es { $kept }.
 goto-anything-moved = Este atajo ahora imprime. Ir a cualquier cosa es { $shortcut }.
 macos-local-network-usage = Permite que el diálogo de impresión encuentre impresoras en tu red local. Text³ no lo usa para nada más.
 

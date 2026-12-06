@@ -20,6 +20,8 @@ fn main() {
         text.push_str(&format!("\tline {i}: {}\n", "word ".repeat(i % 40)));
     }
     text.push_str("// 日本語のコメント、中文注释，한국어 주석\n");
+    // Emoji sequences take two columns each (#620).
+    text.push_str("// \u{2764}\u{fe0f} a 👍🏽 b 👨\u{200d}👩\u{200d}👧 c 1\u{fe0f}\u{20e3} d\n");
     let snap = Snapshot {
         rope: ropey::Rope::from_str(&text),
         name: "sample.rs".into(),
@@ -84,6 +86,37 @@ fn main() {
         (pages, path)
     };
     let all = PrintOptions::default();
+    // The emoji line as drawn: each sequence a cell of its own, the text
+    // after it two columns on (#620).
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(snap.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        let cells: Vec<(usize, &str)> = row
+            .iter()
+            .skip(1) // the line number
+            .map(|r| (r.col, r.text.as_str()))
+            .collect();
+        let at = cells[0].0;
+        assert_eq!(
+            cells,
+            [
+                (at, "// "),
+                (at + 3, "\u{2764}\u{fe0f}"),
+                (at + 5, " a "),
+                (at + 8, "👍🏽"),
+                (at + 10, " b "),
+                (at + 13, "👨\u{200d}👩\u{200d}👧"),
+                (at + 15, " c "),
+                (at + 18, "1\u{fe0f}\u{20e3}"),
+                (at + 20, " d"),
+            ]
+        );
+    }
     let bare = PrintOptions {
         line_numbers: false,
         syntax_colors: false,
@@ -632,12 +665,32 @@ fn main() {
         let data = &defs.font_data[&name];
         Some(((*data.font).as_ref().to_vec(), data.index))
     };
-    // Combining marks, an emoji with VS16 and a CJK page label too (#619
-    // review): they take the columns the layout counts.
+    // Combining marks, emoji sequences and a CJK page label too (#619
+    // review, #620): they take the columns the layout counts.
     let mut parity = snap.clone();
     let mut text = parity.rope.to_string();
-    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} ok\n");
+    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok\n");
     parity.rope = ropey::Rope::from_str(&text);
+    // GDI places each character by `char_advances`: across a row they add
+    // up to where the next cell starts, an emoji sequence two columns.
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(parity.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        for (a, b) in row.iter().skip(1).zip(row.iter().skip(2)) {
+            let advance: usize = text3_core::print::char_advances(&a.text).iter().sum();
+            assert_eq!(a.col + advance, b.col, "{:?}", a.text);
+        }
+        let heart = row
+            .iter()
+            .find(|r| r.text.contains('\u{2764}'))
+            .expect("the heart");
+        assert_eq!(text3_core::print::char_advances(&heart.text), [2, 0]);
+    }
     parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
     // A font case: its name, embedded font bytes with a face index, or a
     // system family.
