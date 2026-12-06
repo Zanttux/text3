@@ -134,10 +134,60 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle for the dialog: Win32 `HWND`
-    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
-    /// made transient for it); macOS finds its window itself.
-    pub window: Option<isize>,
+    /// The editor window, for the dialog: Windows needs it; the Linux
+    /// dialog is made transient for it; macOS finds its window itself.
+    pub window: Option<Window>,
+}
+
+/// The editor window the print and save dialogs belong to. Made only
+/// from the window library's borrowed handles ([`Self::new`]); the
+/// addresses inside are only handed back to the system library they came
+/// from: as a dialog's owner (HWND, X11 window id), and on Wayland once,
+/// to export the window for GTK ([`parenting`] keeps Quit waiting until
+/// that is done, so the window is still open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window(WindowKind);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowKind {
+    /// A Win32 `HWND` or an X11 window id.
+    Handle(isize),
+    /// A Wayland window: the window library's `wl_display *` and the
+    /// window's `wl_surface *` (an xdg_toplevel).
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Wayland { display: usize, surface: usize },
+}
+
+impl Window {
+    /// The window and display the window library lends (e.g. eframe's
+    /// `Frame::window_handle` and `display_handle`); `None` for a kind of
+    /// window the dialogs do not need (macOS finds its window itself).
+    pub fn new(
+        window: raw_window_handle::WindowHandle<'_>,
+        display: raw_window_handle::DisplayHandle<'_>,
+    ) -> Option<Self> {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+        let kind = match (window.as_raw(), display.as_raw()) {
+            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get()),
+            (RawWindowHandle::Xlib(h), _) if h.window != 0 => WindowKind::Handle(h.window as isize),
+            (RawWindowHandle::Xcb(h), _) => WindowKind::Handle(h.window.get() as isize),
+            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: w.surface.as_ptr() as usize,
+            },
+            _ => return None,
+        };
+        Some(Self(kind))
+    }
+
+    /// The `HWND` or X11 window id, if it is one.
+    #[cfg(windows)]
+    fn handle(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -192,8 +242,8 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
-    pub window: Option<isize>,
+    /// The editor window (see [`Job::window`]).
+    pub window: Option<Window>,
 }
 
 /// What the save dialog returned: where to write, and the options as the
@@ -253,21 +303,49 @@ pub fn partial_for(target: &std::path::Path) -> Option<std::io::Result<PathBuf>>
 /// Swaps the finished `partial` in for `target` (the file it resolves to)
 /// with the system's own call, which keeps the target's attributes and
 /// permissions: macOS `replaceItemAtURL:`, Windows `ReplaceFileW` (ACL,
-/// attributes) or `MoveFileExW` for a new file. `None` where there is
-/// none (the caller renames). On failure the target is unchanged and
-/// `partial` stays.
+/// attributes). A target that did not exist when the export was planned
+/// (`existed` false), or is gone now, is moved in exclusively: never over
+/// a file that appeared meanwhile (`AlreadyExists`; #618). `None` where
+/// there is no system call for an existing target (the caller renames).
+/// On failure the target is unchanged and `partial` stays.
 pub fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> Option<std::io::Result<()>> {
     #[cfg(target_os = "macos")]
-    return Some(macos::replace_file(partial, target));
+    return Some(macos::replace_file(partial, target, existed));
     #[cfg(windows)]
-    return Some(win::replace_file(partial, target));
-    #[cfg(not(any(target_os = "macos", windows)))]
+    return Some(win::replace_file(partial, target, existed));
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return (!existed).then(|| link_new(partial, target));
+    #[cfg(not(any(unix, windows)))]
     {
-        let _ = (partial, target);
+        let _ = (partial, target, existed);
         None
+    }
+}
+
+/// Moves `partial` to the new `target` without ever replacing a file
+/// there (#618): a hard link (which fails with `AlreadyExists`), then the
+/// partial name goes. A volume without hard links (FAT, some shares) gets
+/// one more look and a plain rename.
+#[cfg(unix)]
+fn link_new(partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+    match std::fs::hard_link(partial, target) {
+        Ok(()) => {
+            // The PDF is in place; a partial name that cannot go is only a
+            // second name for it.
+            let _ = std::fs::remove_file(partial);
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(e),
+        Err(_) => {
+            if std::fs::symlink_metadata(target).is_ok() {
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            std::fs::rename(partial, target)
+        }
     }
 }
 
@@ -282,6 +360,8 @@ pub fn abort_export() {
 }
 
 /// Whether US Letter is this machine's default paper (Windows; tests).
+/// Only with the `test-support` feature (#658).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn default_paper_is_letter() -> bool {
     #[cfg(windows)]
@@ -379,7 +459,7 @@ pub fn print(
 /// classic print dialog, on the UI thread, for `window`. `done` runs as
 /// for [`print`].
 pub fn retry_classic(
-    window: Option<isize>,
+    window: Option<Window>,
     done: Box<dyn FnOnce(Outcome) + Send>,
 ) -> Result<(), PrintError> {
     #[cfg(windows)]
@@ -401,6 +481,18 @@ pub fn making() -> bool {
     return gtk::MAKING.load(std::sync::atomic::Ordering::Acquire);
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     busy()
+}
+
+/// Whether Quit must wait a moment (Linux on Wayland): the GTK thread is
+/// about to export, or is exporting, the editor window for a dialog's
+/// parent, which uses the window and its display connection; the window
+/// library must not close them meanwhile. Once per process, usually
+/// about a millisecond (#637). False elsewhere.
+pub fn parenting() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::PARENTING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    false
 }
 
 /// Lays `source` out for the default paper (the system's page setup with
@@ -524,5 +616,7 @@ pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 mod gtk;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod swap;
 #[cfg(windows)]
 mod win;

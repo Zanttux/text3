@@ -839,6 +839,7 @@ pdf-reason-printer = skriveren «Microsoft Print to PDF» meldte et problem med 
 pdf-reason-other = systemet kunne ikke skrive PDF-en
 pdf-reason-open = den filen er åpen i Text³
 pdf-export-in-use = { $pdf } brukes av en annen app, så den ble ikke erstattet. Den nye PDF-en er { $kept }.
+pdf-export-appeared = En fil med navnet { $pdf } dukket opp under eksporten, så den ble ikke erstattet. Den nye PDF-en er { $kept }.
 goto-anything-moved = Denne snarveien skriver nå ut. Gå til hva som helst er { $shortcut }.
 macos-local-network-usage = Lar utskriftsdialogen finne skrivere på det lokale nettverket ditt. Text³ bruker dette til ingenting annet.
 

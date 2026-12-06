@@ -183,8 +183,12 @@ window with egui; nothing in egui or winit prints. The spike compared:
   follows the locale, without changing the process's locale (threads GTK
   and GLib start themselves, such as print backends' workers, keep the
   process's C locale); the program name is `text3`. On X11 both dialogs are transient for the Text³ window
-  (`gdk_x11_window_foreign_new_for_display` with the window's XID);
-  Wayland parenting is #637. The Xlib error handler is put back after
+  (`gdk_x11_window_foreign_new_for_display` with the window's XID); on
+  Wayland the Text³ toplevel is exported once with xdg-foreign v1 on the
+  window library's connection (Quit waits until that export is done)
+  and the dialogs are parented with
+  `gdk_wayland_window_set_transient_for_exported` (#637; GTK 3 imports
+  only v1, so on KWin and weston they stay unparented). The Xlib error handler is put back after
   `gtk_init` (read by swapping in a no-op handler for a moment).
   `GTK_MODULES` is not cleared (changing the environment from a thread
   is unsafe), so such modules can load at the first print. A running job
@@ -209,7 +213,13 @@ window with egui; nothing in egui or winit prints. The spike compared:
   copy (fontconfig prefers the newer version). Measured on the Ubuntu
   24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
   first print dialog (+36 MB, GTK 3 stays loaded; PM decision on #635:
-  accepted, nothing is loaded before the first print). The deb recommends
+  accepted, nothing is loaded before the first print). #638 broke it
+  down (126.6 → 160.2 MB): 27 MB are shared, clean library pages and
+  6.4 MB private heap and thread stacks; `malloc_trim` after each GTK
+  task gives 1.2 MB back (0.3–0.8 ms with a 100 MB file open). A print helper process or the print portal
+  (which needs a PDF writer in Text³) would win back about 5 MB of
+  private memory at the cost of a process and GTK start per print:
+  rejected, GTK stays in-process. The deb recommends
   `libgtk-3-0`.
 - Risks noted before slice 4:
   - GTK and GLib stay loaded after the first print (a library cannot be
@@ -226,7 +236,8 @@ window with egui; nothing in egui or winit prints. The spike compared:
     the GLib main loop (Wayland compositors ping the dialog's surface and
     mark it unresponsive otherwise); GTK is only ever called there.
   - The dialog is not transient for the Text³ window (winit does not
-    hand out an exportable surface handle).
+    hand out an exportable surface handle). Solved in #637 by exporting
+    winit's surface on its own connection (xdg-foreign).
 
 ### Export as PDF (separate slice)
 Each platform already writes PDF through the print path above, so the
