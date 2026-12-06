@@ -311,9 +311,9 @@ fn em_metrics(face: &Face, ch: char) -> Option<CjkMetrics> {
 
 /// Where the first CJK face's ideographs sit beside Latin text (#711): the
 /// centre of 日's ink this far below the centre of H's ink, in font sizes
-/// (negative: above). Hiragino Sans after SF Pro with the 0.2 offset they
-/// were tuned with in the status bar.
-const IDEOGRAPH_CENTRE: f32 = -0.055;
+/// (negative: above): where Hiragino Sans after SF Pro sits with the 0.2
+/// offset they were tuned with in the status bar (0.2 to 1e-4).
+const IDEOGRAPH_CENTRE: f32 = -0.054_635;
 
 /// egui's downward offset (as `FontTweak`'s `y_offset_factor`) for the
 /// first CJK face, whose measure is `cjk`, in a family whose first face is
@@ -342,11 +342,11 @@ pub fn cjk_first_offset(latin: &Face, cjk: &CjkMetrics) -> Option<f32> {
 /// face that is not CJK).
 pub fn cjk_fallback_tweak(
     first: &CjkMetrics,
-    fallback: &Face,
+    fallback: &CjkMetrics,
     first_offset: f32,
 ) -> Option<(f32, f32)> {
     let CjkMetrics(ap, hp, lowp, topp) = *first;
-    let CjkMetrics(ag, hg, lowg, topg) = cjk_metrics(fallback)?;
+    let CjkMetrics(ag, hg, lowg, topg) = *fallback;
     let scale = (topp - lowp) / (topg - lowg);
     // The ink tops level: first's top below the row's top (in font sizes)
     // = this one's, solved for this one's offset.
@@ -394,7 +394,7 @@ mod tests {
             println!("{lang}: {offset:?}");
             assert!(offset.is_some(), "{lang}");
             if cfg!(target_os = "macos") && lang == "ja" {
-                assert!((offset.unwrap_or(0.0) - 0.2).abs() < 0.01, "{offset:?}");
+                assert!((offset.unwrap_or(0.0) - 0.2).abs() < 1e-3, "{offset:?}");
             }
         }
     }
@@ -409,7 +409,7 @@ mod tests {
             return;
         };
         let m = cjk_metrics(&ja).expect("an ideograph");
-        let (scale, offset) = cjk_fallback_tweak(&m, &ja, 0.2).unwrap();
+        let (scale, offset) = cjk_fallback_tweak(&m, &m, 0.2).unwrap();
         assert!(
             (scale - 1.0).abs() < 1e-4 && (offset - 0.2).abs() < 1e-4,
             "{scale} {offset}"
@@ -426,7 +426,7 @@ mod tests {
             else {
                 continue;
             };
-            let t = cjk_fallback_tweak(&first, &fallback, 0.2);
+            let t = cjk_metrics(&fallback).and_then(|f| cjk_fallback_tweak(&first, &f, 0.2));
             println!("{b} after {a}: {t:?}");
             assert!(t.is_some(), "{b} after {a}");
         }

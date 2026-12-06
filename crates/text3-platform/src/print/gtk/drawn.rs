@@ -115,6 +115,7 @@ fn weight_class(data: &[u8], index: u32) -> Option<c_int> {
             .flatten()
             .map(c_int::from)
             .filter(|w| (1..=1000).contains(w))
+            .map(usable_weight)
     })
 }
 
@@ -130,30 +131,31 @@ pub(super) fn draw_items(
     top: f64,
     pdf: bool,
 ) {
-    let mut descs: HashMap<(usize, u32), Ptr> = HashMap::new();
+    // Each font and size's description and bold stroke, made once a page.
+    let mut descs: HashMap<(usize, u32), (Ptr, f64)> = HashMap::new();
     for item in items {
         match item {
             Item::Text(run) => {
-                let desc = *descs
-                    .entry((run.font, run.size.to_bits()))
-                    .or_insert_with(|| {
-                        let (family, weight) = faces.family(run.font);
-                        // SAFETY: a new description, given a NUL-terminated
-                        // family (copied) and a size in Pango units; freed
-                        // below.
-                        #[allow(unsafe_code)]
-                        unsafe {
-                            let d = (api.pango_font_description_new)();
-                            (api.pango_font_description_set_family)(d, family.as_ptr());
-                            (api.pango_font_description_set_weight)(d, weight);
-                            (api.pango_font_description_set_size)(
-                                d,
-                                (f64::from(run.size.max(0.5)) * PANGO_SCALE) as c_int,
-                            );
-                            d
-                        }
-                    });
-                let stroke = bold_stroke(faces.family(run.font).1);
+                let (desc, stroke) =
+                    *descs
+                        .entry((run.font, run.size.to_bits()))
+                        .or_insert_with(|| {
+                            let (family, weight) = faces.family(run.font);
+                            // SAFETY: a new description, given a NUL-terminated
+                            // family (copied) and a size in Pango units; freed
+                            // below.
+                            #[allow(unsafe_code)]
+                            unsafe {
+                                let d = (api.pango_font_description_new)();
+                                (api.pango_font_description_set_family)(d, family.as_ptr());
+                                (api.pango_font_description_set_weight)(d, weight);
+                                (api.pango_font_description_set_size)(
+                                    d,
+                                    (f64::from(run.size.max(0.5)) * PANGO_SCALE) as c_int,
+                                );
+                                (d, bold_stroke(weight))
+                            }
+                        });
                 text(api, cr, l, desc, run, top, stroke);
             }
             Item::Rect {
@@ -197,7 +199,7 @@ pub(super) fn draw_items(
             Item::Link { .. } => {}
         }
     }
-    for d in descs.into_values() {
+    for (d, _) in descs.into_values() {
         // SAFETY: the descriptions made above; the layout keeps its own
         // copy.
         #[allow(unsafe_code)]
@@ -221,7 +223,17 @@ fn source(api: &Api, cr: Ptr, c: Rgba) {
 /// (#713: Ubuntu Light's headings looked regular), 0.02 em per 100 below
 /// 400.
 fn bold_stroke(weight: c_int) -> f64 {
-    0.04 + 0.0002 * f64::from((400 - weight).max(0))
+    0.04 + 0.0002 * f64::from((400 - usable_weight(weight)).max(0))
+}
+
+/// An OS/2 weight class as Pango and [`bold_stroke`] take it: 100 to 900;
+/// below 100 is not a weight (old fonts put 1 to 9 there), so normal.
+fn usable_weight(weight: c_int) -> c_int {
+    if weight < 100 {
+        NORMAL
+    } else {
+        weight.min(900)
+    }
 }
 
 /// Draws a run with its baseline starting at its (x, y).
@@ -506,6 +518,12 @@ mod tests {
         assert!((bold_stroke(400) - 0.04).abs() < 1e-9);
         assert!((bold_stroke(700) - 0.04).abs() < 1e-9);
         assert!((bold_stroke(300) - 0.06).abs() < 1e-9);
+        // Below 100 is no weight: normal; the stroke is never above
+        // 100's.
+        assert!((bold_stroke(1) - 0.04).abs() < 1e-9);
+        assert!((bold_stroke(100) - 0.1).abs() < 1e-9);
+        assert!((bold_stroke(50) - 0.04).abs() < 1e-9);
+        assert_eq!(usable_weight(1000), 900);
     }
 
     /// Pixels beyond the image's rows are left alone (#712 review).

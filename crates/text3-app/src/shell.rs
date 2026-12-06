@@ -106,17 +106,15 @@ pub(super) fn mono_name(name: &str) -> String {
 /// ideographs centre on that family's first face's capitals (#711; 0.2
 /// when either cannot be measured, as tuned on Hiragino and SF Pro), a
 /// later face, whose first face's measure is `first`, sized and lowered
-/// to match the first (#708). The bytes are shared, not copied.
+/// to match the first (#708). The bytes are shared, not copied. Returns
+/// the face's measure (once per face, #717 review), for the faces after it.
 fn install_cjk(
     fonts: &mut egui::FontDefinitions,
     name: &str,
     face: &text3_app::fonts::Face,
     first: Option<&text3_app::fonts::CjkMetrics>,
-) {
-    let measured = first
-        .is_none()
-        .then(|| text3_app::fonts::cjk_metrics(face))
-        .flatten();
+) -> Option<text3_app::fonts::CjkMetrics> {
+    let measured = text3_app::fonts::cjk_metrics(face);
     for (family, key) in [
         (egui::FontFamily::Proportional, name.to_owned()),
         (egui::FontFamily::Monospace, mono_name(name)),
@@ -146,8 +144,9 @@ fn install_cjk(
         };
         let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
         data.tweak.y_offset_factor = first_offset;
-        if let Some((scale, offset)) =
-            first.and_then(|f| text3_app::fonts::cjk_fallback_tweak(f, face, first_offset))
+        if let Some((scale, offset)) = first
+            .zip(measured.as_ref())
+            .and_then(|(f, m)| text3_app::fonts::cjk_fallback_tweak(f, m, first_offset))
         {
             data.tweak.scale = scale;
             data.tweak.y_offset_factor = offset;
@@ -166,6 +165,7 @@ fn install_cjk(
             list.insert(at.min(list.len()), key);
         }
     }
+    measured
 }
 
 /// See [`apply_editor_font`].
@@ -200,11 +200,8 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     if let Some(f) = &ui.cjk {
-        install_cjk(&mut fonts, "text3-cjk", f, None);
         // The first face measured once for all the others (#709 review).
-        let measured = (!ui.cjk_more.is_empty())
-            .then(|| text3_app::fonts::cjk_metrics(f))
-            .flatten();
+        let measured = install_cjk(&mut fonts, "text3-cjk", f, None);
         for (name, more) in &ui.cjk_more {
             install_cjk(&mut fonts, name, more, measured.as_ref());
         }
@@ -12596,7 +12593,7 @@ mod count_tests {
         if let Some(p) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
             p.insert(0, "text3-ui".into());
         }
-        install_cjk(&mut fonts, "text3-cjk", &cjk, None);
+        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None);
         let offset = |name: &str| fonts.font_data[name].tweak.y_offset_factor;
         let first = |family| {
             let name = fonts.families[&family][0].clone();
@@ -12661,7 +12658,8 @@ mod count_tests {
         let md = "日本語のテキスト `コード` とテキスト。\n\n\
                   한국어 `코드` 텍스트와 日本語。\n\n\
                   正文里的行内代码 `代码` 和 `打印预览` 应保持完整宽度，`mixed 中文 code` 也一样。\n\n\
-                  Latin before `code` after text.\n";
+                  Latin before `code` after text.\n\n\
+                  ```\nlet 名前 = \"日本語\"; // コメント HJ\nfn main() { println!(\"你好 世界\"); } // 中文\n```\n";
         let blocks = text3_markdown::parse(md);
         let untranslated = |s: &str| s.to_owned();
         let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
@@ -12688,7 +12686,7 @@ mod count_tests {
                     cjk_more: more,
                 };
                 apply_editor_font(&ctx, None, &fonts);
-                let size = egui::vec2(620.0, 200.0);
+                let size = egui::vec2(620.0, 260.0);
                 let mut last = None;
                 for i in 0..3 {
                     let input = egui::RawInput {

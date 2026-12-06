@@ -222,8 +222,7 @@ impl MdPrint {
             if let Some(lang) = lang
                 && let Some(face) = text3_app::fonts::cjk_face(lang)
             {
-                super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face, None);
-                let measured = text3_app::fonts::cjk_metrics(&face);
+                let measured = super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face, None);
                 let first = text3_app::fonts::cjk_file(lang).map(|(path, _)| path);
                 let other = |l| text3_app::fonts::other_cjk_face(l, first.as_deref());
                 if hangul
@@ -2027,8 +2026,8 @@ mod tests {
                 .as_ref()
                 .and_then(text3_app::fonts::cjk_metrics),
             text3_app::fonts::cjk_face("ko"),
-        ) && let Some((scale, _)) =
-            text3_app::fonts::cjk_fallback_tweak(&ja, &kof, super::super::CJK_Y_OFFSET)
+        ) && let Some((scale, _)) = text3_app::fonts::cjk_metrics(&kof)
+            .and_then(|k| text3_app::fonts::cjk_fallback_tweak(&ja, &k, super::super::CJK_Y_OFFSET))
         {
             assert!((size("한국어") / size("日本語のテキスト") - scale).abs() < 1e-3);
         }
