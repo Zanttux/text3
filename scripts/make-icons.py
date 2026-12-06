@@ -10,7 +10,7 @@ so the font is never needed or shipped. docs/BRAND.md has the rules.
 Needs resvg on PATH or in ~/.cargo/bin (`cargo install resvg`, MPL-2.0).
 On macOS it also writes the .icns files (iconutil) and the DMG background
 (tiffutil), compiles the macOS 26 icon into
-Assets.car (Xcode 26 or later: actool) and renders its appearance previews
+Assets.car (Xcode 26 or later: actool; stops if that fails) and renders its appearance previews
 (Icon Composer's ictool); with the font installed it outlines the wordmark
 again (scripts/outline-text.swift). No Python packages beyond the
 standard library.
@@ -18,16 +18,17 @@ standard library.
 Outputs:
   assets/brand/text3-*.svg               vector masters (icon, small sizes,
                                          dark plate, document, lockups)
-  assets/brand/about-lockup.png          About dialog artwork (embedded)
+  assets/brand/about-lockup(-dark).png   About dialog artwork, light and dark (embedded)
   assets/brand/social-preview.png        GitHub social preview (1280x640)
   assets/brand/macos-appearances/*.png   macOS 26 renditions (previews)
   packaging/icons/text3-N.png, text3.svg app icon tile (Linux hicolor, window)
   packaging/icons/text3.ico              Windows program and installer icon
   packaging/icons/text3-document.ico     Windows file icon (second resource)
-  packaging/icons/text3.icns             macOS 11-15 icon and fallback
+  packaging/icons/text3.icns             CFBundleIconFile fallback (Assets.car wins)
   packaging/icons/text3-document.icns    macOS document icon
   packaging/macos/Text3.icon/            macOS 26 Icon Composer source
-  packaging/macos/Assets.car             ... compiled (CFBundleIconName Text3)
+  packaging/macos/Assets.car             ... compiled (CFBundleIconName Text3; layered
+                                         on macOS 26, flattened images before)
   packaging/macos/dmg-background.tiff    DMG window background (1x + 2x)
   packaging/windows/wizard-*.bmp         Inno Setup wizard artwork
   packaging/windows/msix/Assets/*.png    Microsoft Store package logos
@@ -58,6 +59,8 @@ MACOS = os.path.join(ROOT, "packaging", "macos")
 WINDOWS = os.path.join(ROOT, "packaging", "windows")
 WEB = os.path.join(ROOT, "website")
 APP_ID = "io.github.zanttux.text3"
+# The icon's name in Assets.car: CFBundleIconName in packaging/macos/Info.plist.
+APP_ICON_NAME = "Text3"
 
 # Colours (assets/brand/tokens.json has their roles and contrast).
 INK = "#25251F"
@@ -211,7 +214,27 @@ def document_icon(size="full"):
     return svg(1024, 1024, body, defs, "Text³ document")
 
 
+def document_tiny():
+    """File icon up to 24 px: the page itself in the ochre plate gradient,
+    a white fold and the ink T alone (no inner tile, no three), so it
+    still reads as a page and as Text³ where the full drawing is a speck."""
+    page = ('M232,72 H640 L840,272 V900 a52,52 0 0 1 -52,52 H232 a52,52 0 0 1 -52,-52 '
+            'V124 a52,52 0 0 1 52,-52 Z')
+    fold = 'M640,72 V232 a40,40 0 0 0 40,40 H840 Z'
+    # The page (180..840 x 72..952) scaled to fill the height.
+    k = 1000 / 880
+    fit = f"translate(512 512) scale({k:.6f}) translate(-510 -512)"
+    # The 16 px T drawing, about 70 % of the page width, below the fold.
+    t = f'<g transform="translate(512 560) scale(0.80) translate(-512 -512)">{mark("16")}</g>'
+    body = (f'<g transform="{fit}"><path d="{page}" fill="url(#plate)"/>'
+            f'<path d="{fold}" fill="{WHITE}"/>{t}</g>')
+    return svg(1024, 1024, body, gradient("plate", *PLATE), "Text³ document")
+
+
 def document(n):
+    """The file icon drawn for n px."""
+    if n <= 24:
+        return document_tiny()
     return document_icon("small" if n <= 64 else "full")
 
 
@@ -262,6 +285,7 @@ def masters(refresh=False):
         "text3-icon-dark.svg": icon("apple", plate=PLATE_DARK, title="Text³ (dark appearance)"),
         "text3-document.svg": document_icon(),
         "text3-document-small.svg": document_icon("small"),
+        "text3-document-16.svg": document_tiny(),
         "text3-lockup.svg": lockup(refresh=refresh),
         "text3-lockup-dark.svg": lockup("#F4F4F4"),
     }
@@ -490,13 +514,13 @@ def icon_composer(tmp):
     car = os.path.join(tmp, "car")
     os.makedirs(car)
     res = subprocess.run(["xcrun", "actool", base, "--compile", car, "--platform", "macosx",
-                          "--minimum-deployment-target", "11.0", "--app-icon", "Text3",
+                          "--minimum-deployment-target", "11.0", "--app-icon", APP_ICON_NAME,
                           "--output-partial-info-plist", os.path.join(tmp, "partial.plist")],
                          capture_output=True, text=True)
     if res.returncode != 0 or not os.path.exists(os.path.join(car, "Assets.car")):
-        print("actool (Xcode 26 or later) failed: Assets.car not updated\n" + res.stderr, file=sys.stderr)
-    else:
-        shutil.copy(os.path.join(car, "Assets.car"), os.path.join(MACOS, "Assets.car"))
+        # A stale Assets.car would ship an icon that no longer matches.
+        sys.exit("actool (Xcode 26 or later) failed: Assets.car not updated\n" + res.stdout + res.stderr)
+    shutil.copy(os.path.join(car, "Assets.car"), os.path.join(MACOS, "Assets.car"))
 
     ictool = "/Applications/Xcode.app/Contents/Applications/Icon Composer.app/Contents/Executables/ictool"
     if not os.path.exists(ictool):
@@ -548,8 +572,10 @@ def main():
         # macOS 26 icon.
         icon_composer(tmp)
 
-        # About dialog (640 px wide, shown at 280 pt) and social preview.
+        # About dialog (640 px wide, shown at 280 pt; transparent, the
+        # dark lockup for dark themes) and social preview.
         render(lock, os.path.join(BRAND, "about-lockup.png"), 640)
+        render(m["text3-lockup-dark.svg"], os.path.join(BRAND, "about-lockup-dark.png"), 640)
         sw = 760
         render(svg(1280, 640, f'<rect width="1280" height="640" fill="{WHITE}"/>'
                    + nested(lock, (1280 - sw) / 2, (640 - sw * lh / lw) / 2, sw, sw * lh / lw)),

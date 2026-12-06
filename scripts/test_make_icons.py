@@ -6,6 +6,7 @@ are needed."""
 
 import importlib.util
 import os
+import plistlib
 import struct
 import tempfile
 import unittest
@@ -82,6 +83,25 @@ class Sizes(unittest.TestCase):
         self.assertEqual(package.LINUX_ICON_SIZES, mi.LINUX_SIZES)
         for n in mi.LINUX_SIZES:
             self.assertTrue(os.path.isfile(os.path.join(mi.ICONS, f"text3-{n}.png")), n)
+
+
+class MacIcon(unittest.TestCase):
+    def test_bundle_names_the_icon_that_assets_car_holds(self):
+        """CFBundleIconName must name the icon actool compiled (--app-icon)."""
+        with open(os.path.join(mi.MACOS, "Info.plist"), "rb") as f:
+            # @VERSION@ placeholders are plain strings; the plist parses.
+            plist = plistlib.load(f)
+        self.assertEqual(plist["CFBundleIconName"], mi.APP_ICON_NAME)
+        self.assertEqual(plist["CFBundleIconFile"], "text3")
+        with open(os.path.join(mi.MACOS, "Assets.car"), "rb") as f:
+            car = f.read()
+        self.assertTrue(car.startswith(b"BOMStore"), "a compiled asset catalog")
+        self.assertIn(mi.APP_ICON_NAME.encode(), car)
+        self.assertTrue(os.path.isdir(os.path.join(mi.MACOS, "Text3.icon")))
+
+    def test_bundle_script_ships_assets_car(self):
+        with open(os.path.join(ROOT, "scripts", "macos-bundle.sh"), encoding="utf-8") as f:
+            self.assertIn("packaging/macos/Assets.car", f.read())
 
 
 class Ico(unittest.TestCase):

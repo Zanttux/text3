@@ -7,7 +7,7 @@
   <key>CFBundleIdentifier</key><string>io.github.zanttux.sanain</string>
   <!-- Kept from earlier versions so upgrades keep Launch Services and privacy grants (docs/COMPATIBILITY.md). -->
   <key>CFBundleExecutable</key><string>text3</string>
-  <!-- macOS 26 and later: the layered icon in Resources/Assets.car; macOS 11 to 15: text3.icns. -->
+  <!-- Resources/Assets.car: the layered icon on macOS 26, its flattened images before; text3.icns is the fallback. -->
   <key>CFBundleIconName</key><string>Text3</string>
   <key>CFBundleIconFile</key><string>text3</string>
   <key>CFBundlePackageType</key><string>APPL</string>

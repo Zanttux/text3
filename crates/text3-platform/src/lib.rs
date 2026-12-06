@@ -1676,6 +1676,26 @@ pub mod registry {
         imp::key_exists(key)
     }
 
+    /// Tell the shell that file associations changed
+    /// (`SHChangeNotify(SHCNE_ASSOCCHANGED)`), so Explorer shows the new
+    /// file icons and Open with entries at once instead of after a
+    /// restart (#725). Does nothing on other systems.
+    pub fn associations_changed() {
+        #[cfg(windows)]
+        #[allow(unsafe_code)]
+        // SAFETY: SHCNE_ASSOCCHANGED with SHCNF_IDLIST takes no items; both
+        // item pointers must be null, as they are.
+        unsafe {
+            use windows_sys::Win32::UI::Shell::{SHCNE_ASSOCCHANGED, SHCNF_IDLIST, SHChangeNotify};
+            SHChangeNotify(
+                SHCNE_ASSOCCHANGED as i32,
+                SHCNF_IDLIST,
+                std::ptr::null(),
+                std::ptr::null(),
+            );
+        }
+    }
+
     #[cfg(windows)]
     mod imp {
         use super::Value;

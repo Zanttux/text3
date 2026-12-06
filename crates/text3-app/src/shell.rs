@@ -107,6 +107,16 @@ enum SettingsTab {
 type ToolbarSlots = (Option<Vec<String>>, Vec<(usize, crate::toolbarview::Slot)>);
 
 /// Whether the toolbar shows command `id`: one of this build's.
+/// The About lockup: ink wordmark for light themes, light wordmark for
+/// dark ones; both transparent, never on a plate (docs/BRAND.md, #725).
+fn about_lockup_png(dark: bool) -> &'static [u8] {
+    if dark {
+        include_bytes!("../../../assets/brand/about-lockup-dark.png")
+    } else {
+        include_bytes!("../../../assets/brand/about-lockup.png")
+    }
+}
+
 fn toolbar_knows(id: &str) -> bool {
     MenuAction::from_id(id).is_some_and(MenuAction::available)
 }
@@ -656,8 +666,9 @@ pub struct Shell {
     saved_macros: MacroStore,
     replace_preview: Option<ReplacePreview>,
     about_open: bool,
-    /// The Text³ lockup shown in About (decoded on first open).
-    about_logo: Option<egui::TextureHandle>,
+    /// The Text³ lockups shown in About, light and dark (each decoded the
+    /// first time About shows it).
+    about_logo: [Option<egui::TextureHandle>; 2],
     /// Markdown headings for Go to Heading, per tab and revision.
     headings: Option<HeadingCache>,
     /// Goto Anything's file listing and caches.
@@ -1291,7 +1302,7 @@ impl Shell {
             saved_macros,
             replace_preview: None,
             about_open: false,
-            about_logo: None,
+            about_logo: [None, None],
             headings: None,
             goto: Default::default(),
             default_apps: None,
@@ -5103,11 +5114,12 @@ impl Shell {
             "about-version",
             &[("version", env!("CARGO_PKG_VERSION").into())],
         );
-        let logo = self
-            .about_logo
+        // The dark lockup (light wordmark) in dark and high-contrast dark
+        // themes, without a plate (docs/BRAND.md).
+        let dark = ctx.global_style().visuals.dark_mode;
+        let logo = self.about_logo[usize::from(dark)]
             .get_or_insert_with(|| {
-                let png = include_bytes!("../../../assets/brand/about-lockup.png");
-                let color = image::load_from_memory(png).map_or_else(
+                let color = image::load_from_memory(about_lockup_png(dark)).map_or_else(
                     |_| egui::ColorImage::new([1, 1], vec![egui::Color32::TRANSPARENT]),
                     |i| {
                         let rgba = i.into_rgba8();
@@ -5115,7 +5127,12 @@ impl Shell {
                         egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw())
                     },
                 );
-                ctx.load_texture("text3-about-logo", color, egui::TextureOptions::LINEAR)
+                let name = if dark {
+                    "text3-about-logo-dark"
+                } else {
+                    "text3-about-logo"
+                };
+                ctx.load_texture(name, color, egui::TextureOptions::LINEAR)
             })
             .clone();
         let (license, ai, notices, repo_l, privacy_l) = (
@@ -5140,23 +5157,15 @@ impl Shell {
             true,
             |ui| {
                 ui.vertical_centered(|ui| {
-                    ui.add_space(8.0);
-                    // The lockup sits on a white plate, also in dark themes
-                    // (docs/BRAND.md: never recolour the artwork).
-                    egui::Frame::new()
-                        .fill(egui::Color32::WHITE)
-                        .corner_radius(8.0)
-                        .inner_margin(12.0)
-                        .show(ui, |ui| {
-                            let [w, h] = logo.size();
-                            let width = 280.0;
-                            let size = egui::vec2(width, width * h as f32 / w.max(1) as f32);
-                            let resp = ui.add(egui::Image::new((logo.id(), size)));
-                            resp.widget_info(|| {
-                                egui::WidgetInfo::labeled(egui::Role::Image, true, "Text³")
-                            });
-                        });
-                    ui.add_space(8.0);
+                    ui.add_space(20.0);
+                    let [w, h] = logo.size();
+                    let width = 280.0;
+                    let size = egui::vec2(width, width * h as f32 / w.max(1) as f32);
+                    let resp = ui.add(egui::Image::new((logo.id(), size)));
+                    resp.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Image, true, "Text³")
+                    });
+                    ui.add_space(20.0);
                     ui.label(version);
                     ui.add_space(12.0);
                     ui.label(license);
@@ -12783,6 +12792,51 @@ mod about_tests {
                 Some(Dialog::OpenLink(u)) => assert_eq!(u, url),
                 other => panic!("{label:?}: expected the link confirmation, got {other:?}"),
             }
+        }
+    }
+
+    /// About shows the light wordmark in dark themes and the ink one in
+    /// light themes, each transparent (no white plate, #725).
+    #[test]
+    fn about_lockup_follows_the_theme() {
+        // Mean brightness of the opaque wordmark pixels (right of the icon).
+        let wordmark = |dark: bool| {
+            let img = image::load_from_memory(about_lockup_png(dark))
+                .unwrap()
+                .into_rgba8();
+            assert_eq!(img.get_pixel(0, 0)[3], 0, "transparent corner");
+            let (mut sum, mut n) = (0u64, 0u64);
+            for (x, _, p) in img.enumerate_pixels() {
+                if x > img.width() / 2 && p[3] == 255 && p[0].abs_diff(p[2]) < 8 {
+                    sum += u64::from(p[0]);
+                    n += 1;
+                }
+            }
+            sum / n.max(1)
+        };
+        assert!(wordmark(true) > 200, "light wordmark on dark");
+        assert!(wordmark(false) < 60, "ink wordmark on light");
+        for dark in [false, true] {
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            shell.about_open = true;
+            let ctx = egui::Context::default();
+            ctx.set_visuals(if dark {
+                egui::Visuals::dark()
+            } else {
+                egui::Visuals::light()
+            });
+            let mut time = 0.0;
+            frame(&mut shell, &ctx, &mut time, Vec::new());
+            assert!(shell.about_logo[usize::from(dark)].is_some(), "{dark}");
+            assert!(shell.about_logo[usize::from(!dark)].is_none(), "{dark}");
         }
     }
 }
