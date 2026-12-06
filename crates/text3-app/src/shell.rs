@@ -98,7 +98,22 @@ enum SettingsTab {
     General,
     Editor,
     Appearance,
+    /// The toolbar's items (#548).
+    Toolbar,
     Shortcuts,
+}
+
+/// The toolbar's shown items and the setting they were worked out from.
+type ToolbarSlots = (Option<Vec<String>>, Vec<(usize, crate::toolbarview::Slot)>);
+
+/// Whether the toolbar shows command `id`: one of this build's.
+fn toolbar_knows(id: &str) -> bool {
+    MenuAction::from_id(id).is_some_and(MenuAction::available)
+}
+
+/// The default toolbar of this build: with Print where it prints.
+fn toolbar_defaults() -> Vec<String> {
+    text3_app::toolbar::default_items(toolbar_knows("file.print"))
 }
 
 /// Upper bound for Play Macro Multiple Times.
@@ -119,7 +134,11 @@ mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
+#[cfg(test)]
+mod test_render;
 mod theme_errors;
+#[cfg(test)]
+mod toolbar_tests;
 mod user_languages;
 mod user_themes;
 mod words;
@@ -410,10 +429,12 @@ const MIN_PANE_PX: f32 = 120.0;
 /// Largest Markdown document that opens with the preview beside the
 /// source (#364); larger files open as the source, and the preview is a
 /// menu choice away (up to `preview::MAX_PREVIEW_BYTES`). The preview lays
-/// out only the blocks in view (#387), but it parses the whole document
-/// again after each edit, about 20 ms per keystroke at 1 MiB on an M-class
-/// Mac.
-const DEFAULT_SPLIT_MAX_BYTES: usize = 64 * 1024;
+/// out only the blocks in view (#387), so frames do not limit this; what
+/// does is the preview's memory (about 21 MiB more than the source alone
+/// at 256 KiB, about 60 MiB per MiB) and how soon an edit shows, the
+/// whole document parsed again on a worker (about 6 ms at 256 KiB, 22 ms
+/// at 1 MiB on an M-class Mac). Raised from 64 KiB in #436.
+const DEFAULT_SPLIT_MAX_BYTES: usize = 256 * 1024;
 
 /// Narrowest width a Markdown source or preview column is readable at.
 const MIN_MD_COLUMN: f32 = 320.0;
@@ -517,6 +538,75 @@ enum Dialog {
     ConfirmPurge,
 }
 
+/// The tab scroll arrows (#550) as last laid out: they come before the
+/// tabs in the strip, but whether the tabs overflow and where the strip
+/// is scrolled are known only after the tabs are laid out.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct TabScroll {
+    /// Shown: the setting is on and the tabs do not fit.
+    arrows: bool,
+    /// Scrolled to the start (‹ disabled) and to the end (› disabled).
+    at_start: bool,
+    at_end: bool,
+    /// The strip's height.
+    height: f32,
+}
+
+/// Each tab scroll arrow's width: a 24 px target, as tall as the strip.
+const TAB_ARROW_W: f32 = 24.0;
+/// Holding a tab scroll arrow repeats after this delay, then at this
+/// interval (seconds).
+const TAB_ARROW_DELAY: f64 = 0.4;
+const TAB_ARROW_REPEAT: f64 = 0.15;
+
+/// Where one press of a tab scroll arrow scrolls the strip (#550): ‹
+/// brings the tab before the first fully visible one to the strip's
+/// start, › brings the first tab cut off on the right fully into view
+/// (a tab wider than the view: its start). `tabs` are the tabs' and
+/// `view` the visible part's horizontal extents, on screen; `offset` is
+/// the strip's scroll offset and `max` its largest. Returns the new
+/// offset.
+fn tab_scroll_step(
+    tabs: &[egui::Rangef],
+    view: egui::Rangef,
+    offset: f32,
+    max: f32,
+    right: bool,
+) -> f32 {
+    const EPS: f32 = 0.5;
+    let delta = if right {
+        tabs.iter()
+            .find(|t| t.max > view.max + EPS)
+            .map_or(max - offset, |t| {
+                let to_start = t.min - view.min;
+                if t.span() > view.span() && to_start > EPS {
+                    to_start
+                } else {
+                    t.max - view.max
+                }
+            })
+    } else {
+        let first = tabs.iter().position(|t| t.min >= view.min - EPS);
+        let target = match first {
+            Some(i) => i.checked_sub(1),
+            None => tabs.iter().rposition(|t| t.min < view.min - EPS),
+        };
+        target.map_or(-offset, |i| tabs[i].min - view.min)
+    };
+    (offset + delta).clamp(0.0, max.max(0.0))
+}
+
+/// A 16 px chevron pointing left or right, centred on `c`.
+fn paint_chevron(painter: &egui::Painter, c: egui::Pos2, right: bool, stroke: egui::Stroke) {
+    let s = if right { 1.0 } else { -1.0 };
+    let pts = vec![
+        c + egui::vec2(-2.5 * s, -5.0),
+        c + egui::vec2(2.5 * s, 0.0),
+        c + egui::vec2(-2.5 * s, 5.0),
+    ];
+    painter.add(egui::Shape::line(pts, stroke));
+}
+
 pub struct Shell {
     ws: Workspace,
     views: HashMap<TabId, EditorView>,
@@ -585,6 +675,17 @@ pub struct Shell {
     indent_override: HashMap<TabId, text3_app::editorconfig::Indent>,
     /// Section shown in Settings.
     settings_tab: SettingsTab,
+    /// The toolbar row's state (#548).
+    toolbar: crate::toolbarview::Bar,
+    /// Settings › Toolbar's list.
+    toolbar_page: crate::toolbarview::Page,
+    /// The toolbar's shown items, worked out from the setting they were
+    /// made from only while the toolbar is shown (#548): nothing about
+    /// the toolbar runs while it is hidden.
+    toolbar_slots: Option<ToolbarSlots>,
+    /// While a press or click on the toolbar is handled, egui's rule for
+    /// giving up the focus, to put back at the end of the frame (#548).
+    toolbar_surrender: Option<egui::SurrenderFocusOn>,
     /// Give the selected section tab keyboard focus (Settings opened).
     settings_focus: bool,
     /// Filter text of the shortcut list in Settings.
@@ -604,6 +705,10 @@ pub struct Shell {
     /// `.editorconfig` indentation per tab and the indentation guessed
     /// from its text (#563), keyed by the file they were read for.
     tab_indent: HashMap<TabId, TabIndent>,
+    /// Per tab, the history entry of its last Convert Indentation and
+    /// whether it was applied when the indentation was last guessed: Undo
+    /// or Redo over it guesses again (#568).
+    indent_converts: HashMap<TabId, (u64, bool)>,
     /// The status bar's caret position (tab, text revision, caret, line,
     /// column): counting the grapheme clusters before a caret deep in a
     /// long line is not free, so it is done when the caret or text moves,
@@ -745,6 +850,13 @@ pub struct Shell {
     /// The tab the strip last scrolled into view (a new or switched-to
     /// tab past the edge of an overflowing strip is brought into view).
     tab_in_view: Option<TabId>,
+    /// The tab scroll arrows' state as last laid out (#550).
+    tab_scroll: TabScroll,
+    /// A tab scroll arrow held down: its direction (true: right) and when
+    /// it scrolls again.
+    tab_arrow_hold: Option<(bool, f64)>,
+    /// Where a tab scroll arrow scrolls the strip to, from the next pass.
+    tab_scroll_to: Option<f32>,
     /// Keyboard focus between regions (F6, Tab at region edges).
     focus: crate::focus::FocusCycle,
     #[cfg(target_os = "macos")]
@@ -810,6 +922,19 @@ impl Shell {
     fn tab_indent(&mut self, id: TabId) -> (String, usize) {
         let pos = self.ws.position(id);
         let path = pos.and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
+        // Undo or Redo stepped over a Convert Indentation: guess again.
+        if let Some(&(edit, was)) = self.indent_converts.get(&id) {
+            match pos.and_then(|i| self.ws.tabs()[i].editor.document().is_applied(edit)) {
+                Some(now) if now != was => {
+                    self.indent_converts.insert(id, (edit, now));
+                    self.tab_indent.remove(&id);
+                }
+                Some(_) => {}
+                None => {
+                    self.indent_converts.remove(&id);
+                }
+            }
+        }
         let fresh = self.tab_indent.get(&id).is_some_and(|(p, ..)| *p == path);
         if !fresh {
             let makefile = path
@@ -923,6 +1048,7 @@ impl Shell {
         let i = self.ws.open_as(path, encoding)?;
         let id = self.ws.tabs()[i].id;
         self.tab_indent.remove(&id);
+        self.indent_converts.remove(&id);
         Ok(i)
     }
 
@@ -1164,6 +1290,10 @@ impl Shell {
             user_langs: Default::default(),
             indent_override: HashMap::new(),
             settings_tab: SettingsTab::General,
+            toolbar: Default::default(),
+            toolbar_page: Default::default(),
+            toolbar_slots: None,
+            toolbar_surrender: None,
             settings_focus: false,
             shortcut_filter: String::new(),
             font_families: None,
@@ -1173,6 +1303,7 @@ impl Shell {
             outline_follow: false,
             recent: Default::default(),
             tab_indent: HashMap::new(),
+            indent_converts: HashMap::new(),
             position: std::cell::Cell::new(None),
             split: None,
             window: WindowPlace::default(),
@@ -1234,6 +1365,9 @@ impl Shell {
             hot_exited: Vec::new(),
             owner: None,
             tab_in_view: None,
+            tab_scroll: TabScroll::default(),
+            tab_arrow_hold: None,
+            tab_scroll_to: None,
             focus: Default::default(),
             #[cfg(target_os = "macos")]
             native_menu: None,
@@ -1607,6 +1741,7 @@ impl Shell {
             | A::CommandPalette
             | A::GotoAnything
             | A::FindInFolder
+            | A::Toolbar
             | A::FolderSidebar
             | A::OpenFolder
             | A::CheckUpdates
@@ -2005,6 +2140,7 @@ impl Shell {
                     self.logs.remove(&id);
                     self.compares.remove(&id);
                     self.indent_override.remove(&id);
+                    self.indent_converts.remove(&id);
                     // Comparisons of this tab close with it (#187).
                     let gone: Vec<TabId> = self
                         .compares
@@ -2431,11 +2567,14 @@ impl Shell {
         let was_recording = recording.is_some();
         let mut focus_search = false;
         let focus_tab = std::mem::take(&mut self.settings_focus);
+        let toolbar_page = &mut self.toolbar_page;
+        let mut add_to_toolbar = false;
         let close_l = l("window-close");
-        const SECTIONS: [(SettingsTab, &str); 4] = [
+        const SECTIONS: [(SettingsTab, &str); 5] = [
             (SettingsTab::General, "settings-tab-general"),
             (SettingsTab::Editor, "settings-tab-editor"),
             (SettingsTab::Appearance, "settings-tab-appearance"),
+            (SettingsTab::Toolbar, "settings-tab-toolbar"),
             (SettingsTab::Shortcuts, "settings-shortcuts"),
         ];
         let list_w = settings_list_width(ctx, SECTIONS.iter().map(|(_, id)| l(id)));
@@ -2884,6 +3023,15 @@ impl Shell {
                                                 }
                                             });
                                             ui.end_row();
+                                            ui.label("");
+                                            let r = setting_check(
+                                                ui,
+                                                &mut s.tab_scroll_arrows,
+                                                l("settings-tab-scroll-arrows"),
+                                            );
+                                            ui.end_row();
+                                            let detail = l("settings-tab-scroll-arrows-detail");
+                                            setting_detail(ui, &r, &detail);
                                             let name = l("settings-font");
                                             ui.label(&name);
                                             let default_name = l("settings-font-default");
@@ -2941,6 +3089,53 @@ impl Shell {
                                             font_preview(ui, s.font_size);
                                             ui.end_row();
                                         });
+                                });
+                            }
+                            SettingsTab::Toolbar => {
+                                settings_page(ui, "settings-toolbar", |ui| {
+                                    use crate::toolbarview::{PageEvent, PageStrings, plain_label};
+                                    let defaults = toolbar_defaults();
+                                    let moved_l = |command: &str, position: usize, count: usize| {
+                                        tr(
+                                            l10n,
+                                            "settings-toolbar-moved",
+                                            &[
+                                                ("command", command.to_owned().into()),
+                                                ("position", (position as i64).into()),
+                                                ("count", (count as i64).into()),
+                                            ],
+                                        )
+                                    };
+                                    let strings = PageStrings {
+                                        show: l("settings-toolbar-show"),
+                                        items: l("settings-toolbar-items"),
+                                        move_up: l("settings-toolbar-move-up"),
+                                        move_down: l("settings-toolbar-move-down"),
+                                        remove: l("settings-toolbar-remove"),
+                                        add_command: l("settings-toolbar-add-command"),
+                                        add_separator: l("settings-toolbar-add-separator"),
+                                        reset: l("settings-toolbar-reset"),
+                                        hint: l("settings-toolbar-hint"),
+                                        separator: l("settings-toolbar-separator"),
+                                        empty: l("settings-toolbar-empty"),
+                                        moved: &moved_l,
+                                    };
+                                    let describe = |id: &str| match MenuAction::from_id(id) {
+                                        Some(a) => (plain_label(&l(a.label_id())), Some(a)),
+                                        None => (id.to_owned(), None),
+                                    };
+                                    let event = toolbar_page.show(
+                                        ui,
+                                        &mut s.toolbar_visible,
+                                        &mut s.toolbar_items,
+                                        &defaults,
+                                        &toolbar_knows,
+                                        &describe,
+                                        &strings,
+                                    );
+                                    if event == Some(PageEvent::AddCommand) {
+                                        add_to_toolbar = true;
+                                    }
                                 });
                             }
                             SettingsTab::Shortcuts => {
@@ -3025,6 +3220,9 @@ impl Shell {
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
                                             .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                                            .filter(|a| {
+                                                menu::EXPORTS || *a != MenuAction::ExportPdf
+                                            })
                                             .map(|a| {
                                                 let label = l(a.label_id())
                                                     .trim_end_matches('…')
@@ -3197,6 +3395,9 @@ impl Shell {
         );
         if open_default_apps {
             self.open_default_apps();
+        }
+        if add_to_toolbar {
+            self.palette.open(crate::palette::Mode::AddToToolbar);
         }
         if open_themes && let Some(dir) = themes_dir {
             self.open_settings_folder(&dir, "settings-theme-folder-failed");
@@ -4195,6 +4396,10 @@ impl Shell {
             }
             Mode::Language => {
                 self.language_palette(ctx);
+                None
+            }
+            Mode::AddToToolbar => {
+                self.toolbar_add_palette(ctx);
                 None
             }
             Mode::Commands => None,
@@ -6271,6 +6476,8 @@ impl Shell {
                 FocusEntry::Last => d.status.last().copied(),
                 FocusEntry::First | FocusEntry::Main => d.status.first().copied(),
             },
+            // One Tab stop, the button last moved to (#548).
+            Region::Toolbar => d.toolbar_current.or_else(|| d.toolbar.first().copied()),
             Region::Pane(n) => {
                 let Some(pane) = d.panes.get(n).copied() else {
                     return;
@@ -6338,7 +6545,25 @@ impl Shell {
             return;
         }
         let focused = ctx.memory(|m| m.focused());
-        if let (Some(forward), Some(f)) = (tab, focused) {
+        // The toolbar is one Tab stop (#548): Tab leaves it.
+        if let (Some(forward), Some(f)) = (tab, focused)
+            && self.focus.last.toolbar.contains(&f)
+        {
+            ctx.memory_mut(|m| m.move_focus(egui::FocusDirection::None));
+            ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::SHIFT, egui::Key::Tab)
+                    || i.consume_key(egui::Modifiers::NONE, egui::Key::Tab)
+            });
+            let order = self.focus.order();
+            if let Some(next) = crate::focus::step(&order, Some(Region::Toolbar), forward) {
+                let entry = if forward {
+                    FocusEntry::First
+                } else {
+                    FocusEntry::Last
+                };
+                self.go_region(next, entry);
+            }
+        } else if let (Some(forward), Some(f)) = (tab, focused) {
             let d = &self.focus.last;
             let found = [(Region::Tabs, &d.tabs), (Region::Status, &d.status)]
                 .into_iter()
@@ -6375,7 +6600,7 @@ impl Shell {
         let d = &self.focus.last;
         if let Some(f) = self.focus.prev_focus
             && escape
-            && (d.status.contains(&f) || d.tabs.contains(&f))
+            && (d.status.contains(&f) || d.tabs.contains(&f) || d.toolbar.contains(&f))
         {
             if self.focus.popup_was_open {
                 // Escape closed the button's menu: stay on the button.
@@ -7189,6 +7414,175 @@ impl Shell {
         self.requested.remove(&id);
     }
 
+    /// The toolbar row (#548), when shown: above the sidebar and the tabs,
+    /// under the menu bar (the title bar on macOS). Hidden, it costs one
+    /// check: its items are worked out only while it is shown.
+    fn toolbar_row(&mut self, ui: &mut egui::Ui) {
+        use crate::toolbarview::{Event, Slot, Strings};
+        if !self.settings.toolbar_visible {
+            return;
+        }
+        let fresh = self
+            .toolbar_slots
+            .as_ref()
+            .is_some_and(|(from, _)| *from == self.settings.toolbar_items);
+        if !fresh {
+            let list = self
+                .settings
+                .toolbar_items
+                .clone()
+                .unwrap_or_else(toolbar_defaults);
+            let slots = text3_app::toolbar::bar(&list, toolbar_knows)
+                .into_iter()
+                .map(|i| {
+                    let slot = match MenuAction::from_id(&list[i]) {
+                        Some(a) => Slot::Command(a),
+                        None => Slot::Separator,
+                    };
+                    (i, slot)
+                })
+                .collect();
+            self.toolbar_slots = Some((self.settings.toolbar_items.clone(), slots));
+        }
+        let slots = self
+            .toolbar_slots
+            .as_ref()
+            .map(|(_, s)| s.clone())
+            .unwrap_or_default();
+        // Hidden while it has nothing to show.
+        if slots.is_empty() {
+            return;
+        }
+        let strings = Strings {
+            name: self.t("a11y-toolbar", &[]),
+            more: self.t("toolbar-more", &[]),
+            customize: self.t("toolbar-customize", &[]),
+            hide: self.t("toolbar-hide", &[]),
+            remove: self.t("toolbar-remove-item", &[]),
+        };
+        // A press or click on the row leaves the keyboard focus where it
+        // is (the editor, typically), so typing goes on after a click and
+        // a command sees the focus a menu would: nothing gives it up this
+        // frame. Judged by the row's place in the last frame.
+        let last = self
+            .focus
+            .last
+            .rects
+            .iter()
+            .find(|(r, _)| *r == Region::Toolbar);
+        let ours = last.is_some_and(|(_, rect)| {
+            ui.input(|i| {
+                let inside = |p: Option<egui::Pos2>| p.is_some_and(|p| rect.contains(p));
+                (i.pointer.any_pressed() && inside(i.pointer.press_origin()))
+                    || (i.pointer.any_released() && inside(i.pointer.latest_pos()))
+            })
+        });
+        if ours && self.toolbar_surrender.is_none() {
+            let rule = ui.ctx().options(|o| o.input_options.surrender_focus_on);
+            self.toolbar_surrender = Some(rule);
+            ui.ctx().options_mut(|o| {
+                o.input_options.surrender_focus_on = egui::SurrenderFocusOn::Never
+            });
+        }
+        let mut bar = std::mem::take(&mut self.toolbar);
+        let (mut event, mut drawn) = (None, Default::default());
+        let r = egui::Panel::top("toolbar")
+            .frame(egui::Frame::NONE)
+            .show(ui, |ui| {
+                let label = |id: &str| self.t(id, &[]);
+                let state = |a| self.item_state(a);
+                (event, drawn) =
+                    bar.show(ui, &slots, &strings, &label, &state, &self.settings.keymap);
+            });
+        self.toolbar = bar;
+        let drawn: crate::toolbarview::Drawn = drawn;
+        let rect = r.response.rect;
+        self.focus.now.layout.toolbar = true;
+        self.focus.now.toolbar = drawn.stops;
+        self.focus.now.toolbar_current = drawn.current;
+        self.focus.now.rects.push((Region::Toolbar, rect));
+        let ctx = ui.ctx().clone();
+        // Waiting to quit (#615): commands are gated in `dispatch` (and
+        // shown disabled); the toolbar's own changes wait too.
+        if self.quit_wait.is_some() && !matches!(event, Some(Event::Run(_))) {
+            event = None;
+        }
+        match event {
+            // From More (⋯) the focus went to the menu: back to the
+            // document unless the command moved it (as from the palette).
+            Some(Event::Run(action)) => {
+                self.dispatch(action, &ctx);
+                self.refocus = true;
+            }
+            Some(Event::Customize) => {
+                self.settings_open = true;
+                self.settings_tab = SettingsTab::Toolbar;
+                self.settings_focus = true;
+            }
+            Some(Event::Hide) => {
+                self.settings.toolbar_visible = false;
+                self.save_settings();
+                self.refocus = true;
+            }
+            Some(Event::Remove(i)) => {
+                let list = self
+                    .settings
+                    .toolbar_items
+                    .get_or_insert_with(toolbar_defaults);
+                if i < list.len() {
+                    list.remove(i);
+                }
+                self.save_settings();
+                self.refocus = true;
+            }
+            None => {}
+        }
+    }
+
+    /// Add to toolbar (#548): every command in the palette; the chosen
+    /// one goes after the selected row of Settings › Toolbar, or its row
+    /// is selected when it is already there.
+    fn toolbar_add_palette(&mut self, ctx: &egui::Context) {
+        let items = self
+            .settings
+            .toolbar_items
+            .clone()
+            .unwrap_or_else(toolbar_defaults);
+        let on = self.t("palette-on-toolbar", &[]);
+        let entries: Vec<Entry> = MenuAction::ALL
+            .into_iter()
+            .filter(|a| a.available())
+            .map(|a| Entry {
+                action: a,
+                label: crate::toolbarview::plain_label(&self.t(a.label_id(), &[])),
+                shortcut: if text3_app::toolbar::contains(&items, a.command_id()) {
+                    on.clone()
+                } else {
+                    a.shortcut(&self.settings.keymap)
+                        .map(|s| ctx.format_shortcut(&s))
+                        .unwrap_or_default()
+                },
+                enabled: true,
+            })
+            .collect();
+        let hint = self.t("palette-add-to-toolbar", &[]);
+        self.palette.notes = true;
+        let chosen = self.palette.show(ctx, &entries, &hint);
+        self.palette.notes = false;
+        if let Some(a) = chosen {
+            let defaults = toolbar_defaults();
+            self.toolbar_page.add(
+                &mut self.settings.toolbar_items,
+                &defaults,
+                &toolbar_knows,
+                a.command_id(),
+            );
+            self.save_settings();
+        } else if !self.palette.open {
+            self.toolbar_page.focus_list = true;
+        }
+    }
+
     /// Whether tab `id` shows the finished highlighting of its current
     /// text: the result of the latest request, made at this revision, is
     /// in. The workload driver waits for it (#600); nothing else reads it.
@@ -7217,6 +7611,7 @@ impl Shell {
             MenuAction::WordWrap => self.settings.word_wrap,
             MenuAction::CheckSpelling => self.spell_enabled(id),
             MenuAction::Minimap => self.settings.minimap,
+            MenuAction::Toolbar => self.settings.toolbar_visible,
             MenuAction::Outline => self.outline_open,
             MenuAction::FolderSidebar => self.settings.sidebar_open,
             MenuAction::StructuredView => {
@@ -7328,7 +7723,10 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
-                MenuAction::Print => menu::PRINTS && !self.printing(),
+                MenuAction::Print => menu::PRINTS && !self.printing() && !self.ws.active().viewer,
+                MenuAction::ExportPdf => {
+                    menu::EXPORTS && !self.printing() && !self.ws.active().viewer
+                }
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
                 }
@@ -7352,6 +7750,25 @@ impl Shell {
             view.end_column_mode();
         }
         if self.dialog.is_some() {
+            return;
+        }
+        // Settings › Toolbar's list has the focus: its keys are its own,
+        // also when a native menu's key equivalent brings them here (macOS
+        // Option+Up would move a line in the document). Handed to the list.
+        if ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id())
+            && let Some(s) = action
+                .shortcut(&self.settings.keymap)
+                .filter(|s| crate::toolbarview::is_list_key(s.logical_key))
+        {
+            ctx.input_mut(|i| {
+                i.events.push(egui::Event::Key {
+                    key: s.logical_key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: s.modifiers,
+                })
+            });
             return;
         }
         if self.quit_wait.is_some() && !quit_wait::allowed_while_quitting(action) {
@@ -7551,7 +7968,8 @@ impl Shell {
                 return;
             }
             MenuAction::Fold => {
-                let tab = usize::from(self.settings.tab_width);
+                // The width tabs are drawn at, as the gutter's fold uses.
+                let tab = self.tab_width_of(self.ws.active().id);
                 self.editor_mut().fold_at_caret(tab);
                 None
             }
@@ -7661,17 +8079,24 @@ impl Shell {
                 return;
             }
             MenuAction::IndentToSpaces | MenuAction::IndentToTabs => {
-                let (_, width) = self.indent_of(self.ws.active().id);
+                let id = self.ws.active().id;
+                let (_, width) = self.indent_of(id);
+                // Tabs in the text count as wide as they are drawn (#568).
+                let tab = self.tab_width_of(id);
                 let to_tabs = action == MenuAction::IndentToTabs;
                 let result = self.editor_mut().transform(|t| {
                     Ok::<_, std::convert::Infallible>(text3_tools::convert_indentation(
-                        t, to_tabs, width,
+                        t, to_tabs, width, tab,
                     ))
                 });
                 let changed = matches!(result, Ok(true));
                 if changed {
-                    // Guess the indentation again from the converted text.
-                    self.tab_indent.remove(&self.ws.active().id);
+                    // Guess the indentation again from the converted text,
+                    // and again when Undo or Redo steps over the conversion.
+                    self.tab_indent.remove(&id);
+                    if let Some(edit) = self.editor().document().last_edit() {
+                        self.indent_converts.insert(id, (edit, true));
+                    }
                 }
                 let msg = self.t(
                     if changed {
@@ -7721,6 +8146,10 @@ impl Shell {
             MenuAction::Reveal => {
                 let id = self.ws.active().id;
                 self.reveal(id);
+                return;
+            }
+            MenuAction::ExportPdf => {
+                self.start_export(ctx);
                 return;
             }
             MenuAction::Print => {
@@ -8045,6 +8474,11 @@ impl Shell {
                 self.save_settings();
                 return;
             }
+            MenuAction::Toolbar => {
+                self.settings.toolbar_visible = !self.settings.toolbar_visible;
+                self.save_settings();
+                return;
+            }
             MenuAction::WordWrap => {
                 self.settings.word_wrap = !self.settings.word_wrap;
                 self.save_settings();
@@ -8209,254 +8643,421 @@ impl Shell {
         // The "+" button follows the last tab; when the tabs overflow, the
         // scrolling part stops short of it so it stays at the strip's end.
         const NEW_TAB_W: f32 = 28.0;
+        // Tab scroll arrows (#550): drawn from the last pass's layout, only
+        // with the setting on and the tabs overflowing.
+        let arrows_on = self.settings.tab_scroll_arrows;
+        let drawn = self.tab_scroll;
+        let arrows = arrows_on && drawn.arrows;
+        let arrow_names = arrows.then(|| {
+            [
+                self.t("tabs-scroll-left", &[]),
+                self.t("tabs-scroll-right", &[]),
+            ]
+        });
+        let prev_hold = self.tab_arrow_hold;
+        let mut held: Option<bool> = None;
+        let mut step: Option<bool> = None;
+        let scroll_to = self.tab_scroll_to.take();
         let outer = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
-            let scroll = egui::ScrollArea::horizontal()
-                .max_width((ui.available_width() - NEW_TAB_W).max(0.0))
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden)
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
-                            n.set_role(egui::accesskit::Role::TabList);
-                            n.set_label(strip_l.as_str());
+            // The scrolling part's width without the arrows.
+            let fit_w = (ui.available_width() - NEW_TAB_W).max(0.0);
+            if let Some(names) = &arrow_names {
+                // Not keyboard stops (G1 #550): the tabs are reached with
+                // the strip's arrow keys and Ctrl+Tab, and the focused tab
+                // scrolls into view. Named buttons for screen readers and
+                // voice control; Sense::CLICK without FOCUSABLE.
+                let h = drawn.height;
+                for (right, name) in [(false, &names[0]), (true, &names[1])] {
+                    let enabled = if right {
+                        !drawn.at_end
+                    } else {
+                        !drawn.at_start
+                    };
+                    let (rect, _) =
+                        ui.allocate_exact_size(egui::vec2(TAB_ARROW_W, h), egui::Sense::hover());
+                    let id = egui::Id::unique(("text3-tab-scroll", right));
+                    let sense = if enabled {
+                        egui::Sense::CLICK
+                    } else {
+                        egui::Sense::hover()
+                    };
+                    let r = ui.interact(rect, id, sense);
+                    let r = r.on_hover_text(name.as_str());
+                    // Role, name, bounds, Click and the disabled state.
+                    r.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::Role::Button, enabled, name.as_str())
+                    });
+                    // Pressed here and still held over it; egui's own
+                    // pressed state ends when a press outlasts a click.
+                    let down = enabled
+                        && r.contains_pointer()
+                        && ui.input(|i| {
+                            i.pointer.primary_down()
+                                && i.pointer.press_origin().is_some_and(|o| rect.contains(o))
                         });
-                        ui.spacing_mut().item_spacing.x = 0.0;
-                        let active = self.ws.active_index();
-                        for (i, tab) in self.ws.tabs().iter().enumerate() {
-                            let is_active = i == active;
-                            let dirty = tab.editor.document().is_dirty();
-                            let name = self.tab_title(tab);
-                            let missing = tab.editor.is_missing();
-                            let is_log = self.logs.contains_key(&tab.id);
-                            let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
-                                let (l, r) = self.compare_names(c);
-                                self.t(
-                                    "a11y-tab-compare",
-                                    &[("left", l.into()), ("right", r.into())],
-                                )
-                            } else if is_log {
-                                self.t("a11y-tab-log", &[("name", name.as_str().into())])
-                            } else if dirty {
-                                self.t("a11y-tab-unsaved", &[("name", name.as_str().into())])
-                            } else {
-                                name.clone()
-                            };
-                            if missing {
-                                ax_name = format!("{ax_name}, {missing_l}");
-                            }
-                            let frame = egui::Frame::NONE
-                                .fill(if is_active { p.canvas } else { p.surface })
-                                // A 24×24 close target (WCAG 2.5.8) in the
-                                // same tab height (#195).
-                                .inner_margin(egui::Margin {
-                                    left: 12,
-                                    right: 2,
-                                    top: 3,
-                                    bottom: 3,
-                                });
-                            // Where the close button is: the tab-wide click/drag
-                            // area below is registered later and wins egui's hit
-                            // test, so clicks on × are matched by position.
-                            let mut close_rect: Option<egui::Rect> = None;
-                            let mut close_id = None;
-                            let r = frame.show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
-                                    let color = if is_active { p.text } else { p.muted };
-                                    if is_log {
-                                        // Read-only: a padlock (a pin marks
-                                        // pinned tabs).
-                                        let (r, painter) = ui.allocate_painter(
-                                            egui::vec2(12.0, 16.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let c = r.rect.center() + egui::vec2(0.0, 2.0);
-                                        let body =
-                                            egui::Rect::from_center_size(c, egui::vec2(9.0, 7.0));
-                                        painter.rect_filled(body, 1.5, p.muted);
-                                        let stroke = egui::Stroke::new(1.5, p.muted);
-                                        let top = body.top();
-                                        let arch = [
-                                            egui::pos2(c.x - 2.5, top),
-                                            egui::pos2(c.x - 2.5, top - 3.0),
-                                            egui::pos2(c.x - 1.0, top - 4.5),
-                                            egui::pos2(c.x + 1.0, top - 4.5),
-                                            egui::pos2(c.x + 2.5, top - 3.0),
-                                            egui::pos2(c.x + 2.5, top),
-                                        ];
-                                        painter.add(egui::Shape::line(arch.to_vec(), stroke));
-                                        r.on_hover_text(read_only_l.as_str());
-                                    }
-                                    // Clicks go to the whole tab (below). A file
-                                    // that is gone is struck through.
-                                    let mut text = egui::RichText::new(&name).color(color);
-                                    if missing {
-                                        text = text.strikethrough();
-                                    }
-                                    let label = ui.add(egui::Label::new(text).selectable(false));
-                                    if missing {
-                                        label.on_hover_text(missing_l.as_str());
-                                    }
-                                    if tab.pinned && !dirty {
-                                        // Pinned tabs show a pin, not a close
-                                        // button (closing stays in the menus).
-                                        let (r, painter) = ui.allocate_painter(
-                                            egui::vec2(24.0, 24.0),
-                                            egui::Sense::hover(),
-                                        );
-                                        let c = r.rect.center();
-                                        let stroke = egui::Stroke::new(1.5, p.muted);
-                                        painter.circle_filled(
-                                            c - egui::vec2(0.0, 3.0),
-                                            3.0,
-                                            p.muted,
-                                        );
-                                        painter.line_segment([c, c + egui::vec2(0.0, 6.0)], stroke);
-                                        return;
-                                    }
-                                    // Unsaved marker doubles as the close button,
-                                    // as in most native editors.
-                                    let glyph = if dirty { "●" } else { "×" };
-                                    let btn = ui
-                                        .add(
-                                            egui::Button::new(
-                                                egui::RichText::new(glyph).color(p.muted),
-                                            )
-                                            .frame(false)
-                                            .min_size(egui::vec2(24.0, 24.0)),
-                                        )
-                                        .on_hover_text(close_tab_l.as_str());
-                                    if btn.hovered() {
-                                        ui.painter().rect_filled(
-                                            btn.rect.shrink(2.0),
-                                            4.0,
-                                            p.border.gamma_multiply(0.6),
-                                        );
-                                        ui.painter().text(
-                                            btn.rect.center(),
-                                            egui::Align2::CENTER_CENTER,
-                                            glyph,
-                                            egui::TextStyle::Button.resolve(ui.style()),
-                                            p.text,
-                                        );
-                                    }
-                                    ui.ctx().accesskit_node_builder(btn.id, |n| {
-                                        n.set_label(close_tab_l.as_str());
-                                    });
-                                    theme::focus_ring_at(ui.ctx(), btn.id, theme::RingAt::Inside);
-                                    close_rect = Some(btn.rect);
-                                    close_id = Some(btn.id);
-                                    if btn.clicked() {
-                                        close = Some(tab.id);
-                                    }
-                                });
+                    if down {
+                        held = Some(right);
+                    }
+                    // A click from the keyboard or a screen reader (a
+                    // pointer press already scrolled).
+                    if enabled && r.clicked() && prev_hold.is_none() && held.is_none() {
+                        step = Some(right);
+                    }
+                    if ui.is_rect_visible(rect) {
+                        let painter = ui.painter();
+                        if enabled && (down || r.hovered()) {
+                            crate::barwidgets::paint_hover(painter, rect, 0.0, p, down);
+                        }
+                        let color = if !enabled {
+                            p.muted.gamma_multiply(0.4)
+                        } else if r.hovered() {
+                            p.text
+                        } else {
+                            p.muted
+                        };
+                        let width = if p.high_contrast { 2.0 } else { 1.5 };
+                        paint_chevron(
+                            painter,
+                            rect.center(),
+                            right,
+                            egui::Stroke::new(width, color),
+                        );
+                        painter.hline(
+                            rect.x_range(),
+                            rect.bottom() - 0.5,
+                            egui::Stroke::new(1.0, p.border),
+                        );
+                    }
+                }
+                // A divider between the arrows and the tabs.
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(1.0, h), egui::Sense::hover());
+                ui.painter().vline(
+                    rect.center().x,
+                    rect.y_range(),
+                    egui::Stroke::new(1.0, p.border),
+                );
+            }
+            let arrows_w = if arrows { 2.0 * TAB_ARROW_W + 1.0 } else { 0.0 };
+            // An id of its own: ids inside (the close buttons') never
+            // depend on what comes before, so the arrows coming or going
+            // keep the keyboard focus.
+            let strip = egui::UiBuilder::new().scope_id(egui::Id::unique("text3-tab-strip"));
+            let scroll = ui
+                .scope_builder(strip, |ui| {
+                    let mut area = egui::ScrollArea::horizontal()
+                        .max_width((fit_w - arrows_w).max(0.0))
+                        .scroll_bar_visibility(
+                            egui::scroll_area::ScrollBarVisibility::AlwaysHidden,
+                        );
+                    // An arrow's step, applied before the tabs are laid out.
+                    if let Some(x) = scroll_to {
+                        area = area.horizontal_scroll_offset(x);
+                    }
+                    area.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
+                                n.set_role(egui::accesskit::Role::TabList);
+                                n.set_label(strip_l.as_str());
                             });
-                            let rect = r.response.rect;
-                            let painter = ui.painter();
-                            painter.vline(
-                                rect.right(),
-                                rect.y_range(),
-                                egui::Stroke::new(1.0, p.border),
-                            );
-                            if is_active {
-                                let top = egui::Rect::from_min_size(
-                                    rect.min,
-                                    egui::vec2(rect.width(), 2.0),
-                                );
-                                painter.rect_filled(top, 0.0, p.accent);
-                            } else {
-                                painter.hline(
-                                    rect.x_range(),
-                                    rect.bottom() - 0.5,
+                            ui.spacing_mut().item_spacing.x = 0.0;
+                            let active = self.ws.active_index();
+                            for (i, tab) in self.ws.tabs().iter().enumerate() {
+                                let is_active = i == active;
+                                let dirty = tab.editor.document().is_dirty();
+                                let name = self.tab_title(tab);
+                                let missing = tab.editor.is_missing();
+                                let is_log = self.logs.contains_key(&tab.id);
+                                let mut ax_name = if let Some(c) = self.compares.get(&tab.id) {
+                                    let (l, r) = self.compare_names(c);
+                                    self.t(
+                                        "a11y-tab-compare",
+                                        &[("left", l.into()), ("right", r.into())],
+                                    )
+                                } else if is_log {
+                                    self.t("a11y-tab-log", &[("name", name.as_str().into())])
+                                } else if dirty {
+                                    self.t("a11y-tab-unsaved", &[("name", name.as_str().into())])
+                                } else {
+                                    name.clone()
+                                };
+                                if missing {
+                                    ax_name = format!("{ax_name}, {missing_l}");
+                                }
+                                let frame = egui::Frame::NONE
+                                    .fill(if is_active { p.canvas } else { p.surface })
+                                    // A 24×24 close target (WCAG 2.5.8) in the
+                                    // same tab height (#195).
+                                    .inner_margin(egui::Margin {
+                                        left: 12,
+                                        right: 2,
+                                        top: 3,
+                                        bottom: 3,
+                                    });
+                                // Where the close button is: the tab-wide click/drag
+                                // area below is registered later and wins egui's hit
+                                // test, so clicks on × are matched by position.
+                                let mut close_rect: Option<egui::Rect> = None;
+                                let mut close_id = None;
+                                let r = frame.show(ui, |ui| {
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 6.0;
+                                        let color = if is_active { p.text } else { p.muted };
+                                        if is_log {
+                                            // Read-only: a padlock (a pin marks
+                                            // pinned tabs).
+                                            let (r, painter) = ui.allocate_painter(
+                                                egui::vec2(12.0, 16.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            let c = r.rect.center() + egui::vec2(0.0, 2.0);
+                                            let body = egui::Rect::from_center_size(
+                                                c,
+                                                egui::vec2(9.0, 7.0),
+                                            );
+                                            painter.rect_filled(body, 1.5, p.muted);
+                                            let stroke = egui::Stroke::new(1.5, p.muted);
+                                            let top = body.top();
+                                            let arch = [
+                                                egui::pos2(c.x - 2.5, top),
+                                                egui::pos2(c.x - 2.5, top - 3.0),
+                                                egui::pos2(c.x - 1.0, top - 4.5),
+                                                egui::pos2(c.x + 1.0, top - 4.5),
+                                                egui::pos2(c.x + 2.5, top - 3.0),
+                                                egui::pos2(c.x + 2.5, top),
+                                            ];
+                                            painter.add(egui::Shape::line(arch.to_vec(), stroke));
+                                            r.on_hover_text(read_only_l.as_str());
+                                        }
+                                        // Clicks go to the whole tab (below). A file
+                                        // that is gone is struck through.
+                                        let mut text = egui::RichText::new(&name).color(color);
+                                        if missing {
+                                            text = text.strikethrough();
+                                        }
+                                        let label =
+                                            ui.add(egui::Label::new(text).selectable(false));
+                                        if missing {
+                                            label.on_hover_text(missing_l.as_str());
+                                        }
+                                        if tab.pinned && !dirty {
+                                            // Pinned tabs show a pin, not a close
+                                            // button (closing stays in the menus).
+                                            let (r, painter) = ui.allocate_painter(
+                                                egui::vec2(24.0, 24.0),
+                                                egui::Sense::hover(),
+                                            );
+                                            let c = r.rect.center();
+                                            let stroke = egui::Stroke::new(1.5, p.muted);
+                                            painter.circle_filled(
+                                                c - egui::vec2(0.0, 3.0),
+                                                3.0,
+                                                p.muted,
+                                            );
+                                            painter.line_segment(
+                                                [c, c + egui::vec2(0.0, 6.0)],
+                                                stroke,
+                                            );
+                                            return;
+                                        }
+                                        // Unsaved marker doubles as the close button,
+                                        // as in most native editors.
+                                        let glyph = if dirty { "●" } else { "×" };
+                                        let btn = ui
+                                            .add(
+                                                egui::Button::new(
+                                                    egui::RichText::new(glyph).color(p.muted),
+                                                )
+                                                .frame(false)
+                                                .min_size(egui::vec2(24.0, 24.0)),
+                                            )
+                                            .on_hover_text(close_tab_l.as_str());
+                                        if btn.hovered() {
+                                            crate::barwidgets::paint_hover(
+                                                ui.painter(),
+                                                btn.rect.shrink(2.0),
+                                                4.0,
+                                                p,
+                                                false,
+                                            );
+                                            ui.painter().text(
+                                                btn.rect.center(),
+                                                egui::Align2::CENTER_CENTER,
+                                                glyph,
+                                                egui::TextStyle::Button.resolve(ui.style()),
+                                                p.text,
+                                            );
+                                        }
+                                        ui.ctx().accesskit_node_builder(btn.id, |n| {
+                                            n.set_label(close_tab_l.as_str());
+                                        });
+                                        theme::focus_ring_at(
+                                            ui.ctx(),
+                                            btn.id,
+                                            theme::RingAt::Inside,
+                                        );
+                                        close_rect = Some(btn.rect);
+                                        close_id = Some(btn.id);
+                                        if btn.clicked() {
+                                            close = Some(tab.id);
+                                        }
+                                    });
+                                });
+                                let rect = r.response.rect;
+                                let painter = ui.painter();
+                                painter.vline(
+                                    rect.right(),
+                                    rect.y_range(),
                                     egui::Stroke::new(1.0, p.border),
                                 );
-                            }
-                            rects.push(rect);
-                            if is_active && in_view != Some(tab.id) {
-                                ui.scroll_to_rect(rect, None);
-                                in_view = Some(tab.id);
-                            }
-                            // A widget of its own over the tab: the frame's id is
-                            // re-registered without focus every frame, which
-                            // would drop keyboard focus.
-                            let r = ui.interact(
-                                rect,
-                                egui::Id::unique(("text3-tab", tab.id)),
-                                egui::Sense::click_and_drag(),
-                            );
-                            ui.ctx().accesskit_node_builder(r.id, |n| {
-                                n.set_role(egui::accesskit::Role::Tab);
-                                n.set_label(ax_name.as_str());
-                                n.set_selected(is_active);
-                                n.add_action(egui::accesskit::Action::Click);
-                            });
-                            theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
-                            tab_stops.push((r.id, close_id));
-                            if is_active {
-                                active_stop = Some(r.id);
-                            }
-                            if r.clicked() {
-                                let on_close = close_rect.is_some_and(|c| {
-                                    r.interact_pointer_pos().is_some_and(|p| c.contains(p))
+                                if is_active {
+                                    let top = egui::Rect::from_min_size(
+                                        rect.min,
+                                        egui::vec2(rect.width(), 2.0),
+                                    );
+                                    painter.rect_filled(top, 0.0, p.accent);
+                                } else {
+                                    painter.hline(
+                                        rect.x_range(),
+                                        rect.bottom() - 0.5,
+                                        egui::Stroke::new(1.0, p.border),
+                                    );
+                                }
+                                rects.push(rect);
+                                if is_active && in_view != Some(tab.id) {
+                                    ui.scroll_to_rect(rect, None);
+                                    in_view = Some(tab.id);
+                                }
+                                // A widget of its own over the tab: the frame's id is
+                                // re-registered without focus every frame, which
+                                // would drop keyboard focus.
+                                let r = ui.interact(
+                                    rect,
+                                    egui::Id::unique(("text3-tab", tab.id)),
+                                    egui::Sense::click_and_drag(),
+                                );
+                                ui.ctx().accesskit_node_builder(r.id, |n| {
+                                    n.set_role(egui::accesskit::Role::Tab);
+                                    n.set_label(ax_name.as_str());
+                                    n.set_selected(is_active);
+                                    n.add_action(egui::accesskit::Action::Click);
                                 });
-                                if on_close {
-                                    close = Some(tab.id);
-                                } else {
-                                    activate = Some(i);
+                                theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
+                                tab_stops.push((r.id, close_id));
+                                if is_active {
+                                    active_stop = Some(r.id);
                                 }
-                            }
-                            if r.middle_clicked() {
-                                close = Some(tab.id);
-                            }
-                            if r.dragged() {
-                                dragging = Some(i);
-                            }
-                            if r.drag_stopped() {
-                                dropped = Some(i);
-                            }
-                            r.context_menu(|ui| {
-                                let (label, on) = if tab.pinned {
-                                    (&unpin_l, false)
-                                } else {
-                                    (&pin_l, true)
-                                };
-                                // Viewer tabs are not pinned (#187).
-                                if ui
-                                    .add_enabled(!tab.viewer, egui::Button::new(label))
-                                    .clicked()
-                                {
-                                    pin = Some((i, on));
-                                    ui.close();
-                                }
-                                if ui.button(&close_l).clicked() {
-                                    close = Some(tab.id);
-                                    ui.close();
-                                }
-                                if ui.button(&close_others_l).clicked() {
-                                    tab_cmd = Some((tab.id, MenuAction::CloseOthers));
-                                    ui.close();
-                                }
-                                if ui.button(&close_all_l).clicked() {
-                                    tab_cmd = Some((tab.id, MenuAction::CloseAll));
-                                    ui.close();
-                                }
-                                if tab.editor.file().is_some() || is_log {
-                                    ui.separator();
-                                    if ui.button(&copy_path_l).clicked() {
-                                        tab_cmd = Some((tab.id, MenuAction::CopyPath));
-                                        ui.close();
-                                    }
-                                    if ui.button(&reveal_l).clicked() {
-                                        tab_cmd = Some((tab.id, MenuAction::Reveal));
-                                        ui.close();
+                                if r.clicked() {
+                                    let on_close = close_rect.is_some_and(|c| {
+                                        r.interact_pointer_pos().is_some_and(|p| c.contains(p))
+                                    });
+                                    if on_close {
+                                        close = Some(tab.id);
+                                    } else {
+                                        activate = Some(i);
                                     }
                                 }
-                            });
-                        }
-                    });
-                });
+                                if r.middle_clicked() {
+                                    close = Some(tab.id);
+                                }
+                                if r.dragged() {
+                                    dragging = Some(i);
+                                }
+                                if r.drag_stopped() {
+                                    dropped = Some(i);
+                                }
+                                r.context_menu(|ui| {
+                                    let (label, on) = if tab.pinned {
+                                        (&unpin_l, false)
+                                    } else {
+                                        (&pin_l, true)
+                                    };
+                                    // Viewer tabs are not pinned (#187).
+                                    if ui
+                                        .add_enabled(!tab.viewer, egui::Button::new(label))
+                                        .clicked()
+                                    {
+                                        pin = Some((i, on));
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_l).clicked() {
+                                        close = Some(tab.id);
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_others_l).clicked() {
+                                        tab_cmd = Some((tab.id, MenuAction::CloseOthers));
+                                        ui.close();
+                                    }
+                                    if ui.button(&close_all_l).clicked() {
+                                        tab_cmd = Some((tab.id, MenuAction::CloseAll));
+                                        ui.close();
+                                    }
+                                    if tab.editor.file().is_some() || is_log {
+                                        ui.separator();
+                                        if ui.button(&copy_path_l).clicked() {
+                                            tab_cmd = Some((tab.id, MenuAction::CopyPath));
+                                            ui.close();
+                                        }
+                                        if ui.button(&reveal_l).clicked() {
+                                            tab_cmd = Some((tab.id, MenuAction::Reveal));
+                                            ui.close();
+                                        }
+                                    }
+                                });
+                            }
+                        });
+                    })
+                })
+                .inner;
             let h = scroll.content_size.y.max(ui.spacing().interact_size.y);
-            let (rect, r) = ui.allocate_exact_size(egui::vec2(NEW_TAB_W, h), egui::Sense::click());
+            if arrows_on {
+                // Hold to repeat, from the press on.
+                let now = ui.input(|i| i.time);
+                self.tab_arrow_hold = held.map(|right| match prev_hold {
+                    Some((d, next)) if d == right => {
+                        if now < next {
+                            return (d, next);
+                        }
+                        step = Some(right);
+                        (d, (next + TAB_ARROW_REPEAT).max(now))
+                    }
+                    _ => {
+                        step = Some(right);
+                        (right, now + TAB_ARROW_DELAY)
+                    }
+                });
+                if let Some((_, next)) = self.tab_arrow_hold {
+                    ui.ctx()
+                        .request_repaint_after(std::time::Duration::from_secs_f64(
+                            (next - now).max(0.0),
+                        ));
+                }
+                let offset = scroll.state.clamped_offset().x;
+                let view = scroll.inner_rect.x_range();
+                let max = (scroll.content_size.x - view.span()).max(0.0);
+                if let Some(right) = step {
+                    let tabs: Vec<egui::Rangef> = rects.iter().map(|r| r.x_range()).collect();
+                    self.tab_scroll_to = Some(tab_scroll_step(&tabs, view, offset, max, right));
+                    ui.ctx().request_repaint();
+                }
+                self.tab_scroll = TabScroll {
+                    arrows: scroll.content_size.x > fit_w + 0.5,
+                    at_start: offset <= 0.5,
+                    at_end: offset >= max - 0.5,
+                    height: h,
+                };
+            } else {
+                self.tab_scroll = TabScroll::default();
+                self.tab_arrow_hold = None;
+            }
+            // An explicit id: the arrows before it would change an
+            // automatic one, and with it the keyboard focus.
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(NEW_TAB_W, h), egui::Sense::hover());
+            let r = ui.interact(
+                rect,
+                egui::Id::unique("text3-new-tab"),
+                egui::Sense::click(),
+            );
             let r = r.on_hover_ui(|ui| {
                 ui.set_max_width(ui.spacing().tooltip_width);
                 let tip = match &new_tab_key {
@@ -8474,11 +9075,11 @@ impl Shell {
             });
             if ui.is_rect_visible(rect) {
                 let painter = ui.painter();
-                if r.is_pointer_button_down_on() {
-                    painter.rect_filled(rect, 0.0, p.border);
-                } else if r.hovered() {
-                    // Visible on the neutral surface (#191).
-                    painter.rect_filled(rect, 0.0, p.border.gamma_multiply(0.6));
+                if r.hovered() || r.is_pointer_button_down_on() {
+                    // Visible on the neutral surface (#191); an outline in
+                    // high contrast (#549).
+                    let pressed = r.is_pointer_button_down_on();
+                    crate::barwidgets::paint_hover(painter, rect, 0.0, p, pressed);
                 }
                 painter.hline(
                     rect.x_range(),
@@ -8519,6 +9120,21 @@ impl Shell {
             }
         }
         self.tab_in_view = in_view;
+        let now = self.tab_scroll;
+        if arrows_on && arrows != now.arrows {
+            // The arrows appear or go: lay out again at once rather than
+            // show a pass with the strip at the wrong width, and keep the
+            // active tab in the new view.
+            self.tab_in_view = None;
+            ctx.request_discard("tab scroll arrows");
+            if !ctx.will_discard() {
+                ctx.request_repaint();
+            }
+        } else if arrows && now != drawn {
+            // An arrow's enabled state (or the height) changed, as after a
+            // wheel scroll: the next frame shows it; no extra pass.
+            ctx.request_repaint();
+        }
         self.focus.now.tabs = crate::focus::tab_strip_stops(tab_stops, Some(new_tab_id));
         self.focus.now.active_tab = active_stop;
         // Drag to reorder: the drop position is the gap nearest the pointer.
@@ -8596,6 +9212,24 @@ impl Shell {
         (label, spoken)
     }
 
+    /// The counts in their wider form (the selection's of the document's,
+    /// with the document's numbers), for the room the bar keeps for them.
+    fn count_widest_label(&self, v: &text3_app::counts::View) -> String {
+        let num = |n: Option<u64>| n.map_or_else(|| "—".to_owned(), |n| self.l10n.number(n));
+        let doc = v.doc.map(|s| s.counts);
+        let chars = num(doc.map(|c| c.chars));
+        let words = num(doc.map(|c| c.words));
+        self.t(
+            "count-status-selection",
+            &[
+                ("chars", chars.clone().into()),
+                ("total-chars", chars.into()),
+                ("words", words.clone().into()),
+                ("total-words", words.into()),
+            ],
+        )
+    }
+
     /// The counts summary: characters with and without spaces, words,
     /// lines and bytes, for the selection and the document.
     fn count_summary(&self, ui: &mut egui::Ui, v: &text3_app::counts::View, enc: TextEncoding) {
@@ -8656,7 +9290,30 @@ impl Shell {
         }
     }
 
+    /// The status bar (#549): one 24 px row of flat segments on the
+    /// surface, a border line above it, 4 px side margins.
+    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Response {
+        let p = theme::palette(ui.ctx());
+        // The size includes the border line above (the frame's outer
+        // margin).
+        egui::Panel::bottom("status")
+            .exact_size(crate::barwidgets::STATUS_HEIGHT + 1.0)
+            .frame(
+                egui::Frame::NONE
+                    .fill(p.surface)
+                    .inner_margin(egui::Margin::symmetric(4, 0)),
+            )
+            .show(ui, |ui| self.status_bar(ui))
+            .response
+    }
+
+    /// The status bar's segments (#549), left to right: [macro recording]
+    /// Ln/Col, selections, counts, the message and the update notice;
+    /// at the right indentation, encoding, line endings and language. In
+    /// a narrow window the message elides, then the counts, the
+    /// selections and the indentation hide ([`barwidgets::fit_status`]).
     fn status_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::barwidgets::{self as bw, Segment};
         if self.ws.active().viewer {
             self.viewer_status_bar(ui);
             return;
@@ -8678,7 +9335,11 @@ impl Shell {
         };
         let goto_tip = self.t("status-position-choose", &[]);
         let plain_l = self.t("language-plain", &[]);
-        let tip = self.t("language-choose", &[]);
+        let lang_tip = self.t("language-choose", &[]);
+        let enc_tip = self.t("status-encoding-choose", &[]);
+        let indent_tip = self.t("status-indent-choose", &[]);
+        let le_tip = self.t("status-line-ending-choose", &[]);
+        let count_tip = self.t("count-choose", &[]);
         // The menu's first shown frame: scroll to the current choice.
         let reveal_lang = !self.user_langs.menu_open || self.user_langs.reveal;
         let mut revealed = false;
@@ -8705,214 +9366,323 @@ impl Shell {
         });
         let mut counts_open = false;
         let editor = self.editor();
-        // Keyboard stops, created right to left (absent ones `None`).
+        // The texts, left to right.
+        let recording = editor
+            .is_recording()
+            .then(|| self.t("macro-recording", &[]));
+        let sels = editor.selections();
+        // Columns are characters as the caret steps over them: an emoji
+        // sequence is one (#624).
+        let (line, col) = self.caret_line_column();
+        let pos = self.t(
+            "status-position",
+            &[
+                ("line", (line as i64 + 1).into()),
+                ("column", (col as i64 + 1).into()),
+            ],
+        );
+        let selections = (sels.len() > 1).then(|| {
+            self.t(
+                "status-selections",
+                &[("count", (sels.len() as i64).into())],
+            )
+        });
+        let counts = count_view.as_ref().map(|v| self.count_label(v));
+        let notice = self.update_notice_text();
+        let indent = if indent_tabs {
+            self.t("status-indent-tabs", &[])
+        } else {
+            self.t(
+                "status-indent-spaces",
+                &[("count", (indent_width as i64).into())],
+            )
+        };
+        let encoding = editor.encoding().name().to_owned();
+        let current_le = editor.line_ending();
+        let le = self.t(
+            match current_le {
+                LineEnding::CrLf => "line-ending-crlf",
+                LineEnding::Cr => "line-ending-cr",
+                LineEnding::Mixed => "line-ending-mixed",
+                LineEnding::Lf | LineEnding::None => "line-ending-lf",
+            },
+            &[],
+        );
+        let lang = match (self.language(id, editor), data_label) {
+            (Some(l), _) => l.name().to_owned(),
+            (None, Some(d)) => d.to_owned(),
+            (None, None) => plain_l.clone(),
+        };
+        // Their widths, and what fits.
+        let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
+        let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
+        // Macro recording: "● Recording macro", or only the "●" for
+        // lack of room.
+        let recording = recording.map(|name| {
+            let font = egui::TextStyle::Body.resolve(ui.style());
+            let mut job = egui::text::LayoutJob::default();
+            job.append("●", 0.0, egui::TextFormat::simple(font.clone(), p.error));
+            let dot = bw::status_text(ui, job.clone(), None);
+            job.append(&name, 4.0, egui::TextFormat::simple(font, p.text));
+            (bw::status_text(ui, job, None), dot, name)
+        });
+        let pos_g = text(&pos);
+        let selections = selections.map(|s| (text(&s), s));
+        // The counts' room at the wider of their two forms, so the bar
+        // does not change as a selection starts and ends.
+        let counts_w = count_view.as_ref().map_or(0.0, |v| {
+            width(&text(&self.count_label(v).0)).max(width(&text(&self.count_widest_label(v))))
+        });
+        let counts = counts.map(|(label, spoken)| (text(&label), spoken));
+        let message = self.status.clone();
+        let message_w = message.as_ref().map_or(0.0, |(m, _)| width(&text(m)));
+        let notice_w = notice.as_ref().map_or(0.0, |n| width(&text(n)));
+        let [indent_g, enc_g, le_g, lang_g] = [&indent, &encoding, &le, &lang].map(|t| text(t));
+        let fit = bw::fit_status(
+            ui.available_width(),
+            bw::StatusWidths {
+                fixed: width(&pos_g),
+                recording: recording.as_ref().map_or(0.0, |(g, _, _)| width(g)),
+                recording_dot: recording.as_ref().map_or(0.0, |(_, d, _)| width(d)),
+                message: message_w,
+                counts: counts.as_ref().map_or(0.0, |_| counts_w),
+                selections: selections.as_ref().map_or(0.0, |(g, _)| width(g)),
+                notice: notice_w,
+                indent: width(&indent_g),
+                encoding: width(&enc_g),
+                line_ending: width(&le_g),
+                language: width(&lang_g),
+            },
+        );
+        // Encoding, line endings and language, elided as a last resort.
+        let fitted = |g: std::sync::Arc<egui::Galley>, t: &str, w: f32| {
+            if w.is_finite() {
+                bw::status_text(ui, bw::status_job(ui, t), Some(w))
+            } else {
+                g
+            }
+        };
+        let enc_g = fitted(enc_g, &encoding, fit.encoding);
+        let le_g = fitted(le_g, &le, fit.line_ending);
+        let lang_g = fitted(lang_g, &lang, fit.language);
+        let right = width(&enc_g)
+            + width(&le_g)
+            + width(&lang_g)
+            + if fit.indent { width(&indent_g) } else { 0.0 };
+        // Keyboard stops, left to right (absent ones `None`).
         let mut stops: Vec<Option<egui::Id>> = Vec::new();
-        let mut notice_stop = None;
         let mut open_notice = false;
-        ui.horizontal(|ui| {
-            if editor.is_recording() {
-                ui.colored_label(p.error, "●");
-                ui.colored_label(p.text, self.t("macro-recording", &[]));
-            }
-            if let Some((msg, is_error)) = &self.status {
-                let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
-                // Spoken when it appears or changes (saved, refused, ...).
-                crate::structured::announce(ui, r.id);
-            }
-            notice_stop = self.update_notice_button(ui, &mut open_notice);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let muted = |t: String| egui::RichText::new(t).color(p.muted);
-                // Encoding: reopen or save with another one.
-                let r = ui
-                    .menu_button(muted(editor.encoding().name().to_owned()), |ui| {
-                        for (a, enabled) in [
-                            (MenuAction::ReopenWithEncoding, can_reopen),
-                            (MenuAction::SaveWithEncoding, true),
-                        ] {
-                            if ui
-                                .add_enabled(enabled, egui::Button::new(self.t(a.label_id(), &[])))
-                                .clicked()
-                            {
-                                action = Some(a);
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-encoding-choose", &[]));
-                stops.push(Some(r.id));
-                let label = if indent_tabs {
-                    self.t("status-indent-tabs", &[])
+        bw::status_row(ui, |ui| {
+            // A stop only when wholly in the bar (#549): never a clipped
+            // one in a window narrower than the bar's minimum.
+            let row = ui.max_rect();
+            let stop = |r: &egui::Response| (r.rect.right() <= row.right() + 0.5).then_some(r.id);
+            if let Some((g, dot, name)) = recording {
+                // Collapsed: still named in full, and in the tooltip.
+                let (g, tip) = if fit.recording_label {
+                    (g, None)
                 } else {
-                    self.t(
-                        "status-indent-spaces",
-                        &[("count", (indent_width as i64).into())],
-                    )
+                    (dot, Some(name.as_str()))
                 };
-                // Indentation of this tab; the same items as Tools ›
-                // Indentation.
-                let r = ui
-                    .menu_button(muted(label), |ui| {
-                        for item in menu::INDENT_ITEMS {
-                            match item {
-                                menu::Item::A(a) => {
-                                    let st = self.item_state(*a);
-                                    let text = self.t(st.label_id, &[]);
-                                    let clicked = if a.check().is_some() {
-                                        ui.selectable_label(st.checked, text).clicked()
-                                    } else {
-                                        ui.add_enabled(st.enabled, egui::Button::new(text))
-                                            .clicked()
-                                    };
-                                    if clicked {
-                                        action = Some(*a);
-                                        ui.close();
-                                    }
-                                }
-                                menu::Item::Sep => {
-                                    ui.separator();
-                                }
-                                menu::Item::Sub(..) => {}
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-indent-choose", &[]));
-                let indent_stop = Some(r.id);
-                stops.push(indent_stop);
-                let current_le = editor.line_ending();
-                let le = match current_le {
-                    LineEnding::CrLf => "line-ending-crlf",
-                    LineEnding::Cr => "line-ending-cr",
-                    LineEnding::Mixed => "line-ending-mixed",
-                    LineEnding::Lf | LineEnding::None => "line-ending-lf",
-                };
-                // Line endings: convert the document.
-                let r = ui
-                    .menu_button(muted(self.t(le, &[])), |ui| {
-                        for (a, label, on) in [
-                            (
-                                MenuAction::ToLf,
-                                "line-ending-lf",
-                                matches!(current_le, LineEnding::Lf | LineEnding::None),
-                            ),
-                            (
-                                MenuAction::ToCrLf,
-                                "line-ending-crlf",
-                                current_le == LineEnding::CrLf,
-                            ),
-                        ] {
-                            if ui.selectable_label(on, self.t(label, &[])).clicked() {
-                                action = Some(a);
-                                ui.close();
-                            }
-                        }
-                    })
-                    .response
-                    .on_hover_text(self.t("status-line-ending-choose", &[]));
-                stops.push(Some(r.id));
-                let lang = match (self.language(id, editor), data_label) {
-                    (Some(l), _) => l.name().to_owned(),
-                    (None, Some(d)) => d.to_owned(),
-                    (None, None) => plain_l.clone(),
-                };
-                // Click the language to choose another one for this tab.
-                let r = ui
-                    .menu_button(muted(lang), |ui| {
-                        lang_menu_open = true;
-                        // The palette's Choose Syntax Language… list has
-                        // the same rows (#479): Detect automatically and
-                        // Plain Text, then bundled and user languages in
-                        // one list by name (#467).
-                        let rows = self.language_rows();
-                        let current = self.language_row(id, &rows);
-                        let (fixed, langs) = rows.split_at(2);
-                        for (i, (label, c)) in fixed.iter().enumerate() {
-                            if ui.selectable_label(i == current, label).clicked() {
-                                choice = Some(c.clone());
-                                ui.close();
-                            }
-                        }
-                        ui.separator();
-                        let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
-                        // The current choice in view as the menu opens
-                        // (#481); not in the invisible sizing pass of its
-                        // first frame, whose scrolling is not kept.
-                        if reveal_lang && !ui.is_sizing_pass() {
-                            revealed = true;
-                            if let Some(row) = current.checked_sub(2) {
-                                let s = ui.spacing();
-                                let text = ui.text_style_height(&egui::TextStyle::Button);
-                                let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
-                                    + s.item_spacing.y;
-                                let offset =
-                                    crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
-                                list = list.vertical_scroll_offset(offset);
-                            }
-                        }
-                        list.show(ui, |ui| {
-                            for (i, (label, c)) in langs.iter().enumerate() {
-                                let on = i + 2 == current;
-                                let r = ui.selectable_label(on, label);
-                                if r.clicked() {
-                                    choice = Some(c.clone());
+                bw::status_segment(ui, "recording", g, p.text, Segment::Static, &name, tip);
+            }
+            // Click for Go to Line.
+            let r = bw::status_segment(
+                ui,
+                "position",
+                pos_g,
+                p.muted,
+                Segment::Button,
+                &pos,
+                Some(&goto_tip),
+            );
+            if r.clicked() {
+                action = Some(MenuAction::GoToLine);
+            }
+            stops.push(stop(&r));
+            if let Some((g, name)) = selections.filter(|_| fit.selections) {
+                bw::status_segment(ui, "selections", g, p.muted, Segment::Static, &name, None);
+            }
+            // Characters and words: click for the full summary.
+            let mut count_stop = None;
+            if let (Some(v), Some((g, spoken))) = (&count_view, counts.filter(|_| fit.counts)) {
+                let r = bw::status_segment(
+                    ui,
+                    "counts",
+                    g,
+                    p.muted,
+                    Segment::Menu,
+                    &spoken,
+                    Some(&count_tip),
+                );
+                bw::status_menu(ui, &r, |ui| {
+                    counts_open = true;
+                    self.count_summary(ui, v, editor.encoding());
+                });
+                count_stop = stop(&r);
+            }
+            stops.push(count_stop);
+            if let Some((msg, is_error)) = &message {
+                let color = if *is_error { p.error } else { p.muted };
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
+            }
+            let notice_stop = notice.and_then(|text| {
+                let r = self.notice_segment(ui, &text, fit.notice);
+                open_notice = r.clicked();
+                fit.notice.and(stop(&r))
+            });
+            stops.push(notice_stop);
+            ui.add_space((ui.available_width() - right).max(0.0));
+            // Indentation of this tab; the same items as Tools ›
+            // Indentation.
+            let mut indent_stop = None;
+            if fit.indent {
+                let r = bw::status_segment(
+                    ui,
+                    "indentation",
+                    indent_g,
+                    p.muted,
+                    Segment::Menu,
+                    &indent,
+                    Some(&indent_tip),
+                );
+                bw::status_menu(ui, &r, |ui| {
+                    for item in menu::INDENT_ITEMS {
+                        match item {
+                            menu::Item::A(a) => {
+                                let st = self.item_state(*a);
+                                let text = self.t(st.label_id, &[]);
+                                let clicked = if a.check().is_some() {
+                                    ui.selectable_label(st.checked, text).clicked()
+                                } else {
+                                    ui.add_enabled(st.enabled, egui::Button::new(text))
+                                        .clicked()
+                                };
+                                if clicked {
+                                    action = Some(*a);
                                     ui.close();
                                 }
                             }
-                        });
-                        self.language_menu_footer(ui, &mut action);
-                    })
-                    .response
-                    .on_hover_text(&tip);
-                stops.push(Some(r.id));
-                // Characters and words: click for the full summary.
-                let mut count_stop = None;
-                if let Some(v) = &count_view {
-                    let (label, spoken) = self.count_label(v);
-                    let r = ui
-                        .menu_button(muted(label), |ui| {
-                            counts_open = true;
-                            self.count_summary(ui, v, editor.encoding());
-                        })
-                        .response
-                        .on_hover_text(self.t("count-choose", &[]));
-                    ui.ctx()
-                        .accesskit_node_builder(r.id, |n| n.set_label(spoken));
-                    count_stop = Some(r.id);
+                            menu::Item::Sep => {
+                                ui.separator();
+                            }
+                            menu::Item::Sub(..) => {}
+                        }
+                    }
+                });
+                indent_stop = stop(&r);
+            }
+            stops.push(indent_stop);
+            // Encoding: reopen or save with another one.
+            let r = bw::status_segment(
+                ui,
+                "encoding",
+                enc_g,
+                p.muted,
+                Segment::Menu,
+                &encoding,
+                Some(&enc_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                for (a, enabled) in [
+                    (MenuAction::ReopenWithEncoding, can_reopen),
+                    (MenuAction::SaveWithEncoding, true),
+                ] {
+                    if ui
+                        .add_enabled(enabled, egui::Button::new(self.t(a.label_id(), &[])))
+                        .clicked()
+                    {
+                        action = Some(a);
+                        ui.close();
+                    }
                 }
-                stops.push(count_stop);
-                let sels = editor.selections();
-                if sels.len() > 1 {
-                    let n = sels.len() as i64;
-                    ui.colored_label(p.muted, self.t("status-selections", &[("count", n.into())]));
-                }
-                // Columns are characters as the caret steps over them: an
-                // emoji sequence is one (#624).
-                let (line, col) = self.caret_line_column();
-                let pos = self.t(
-                    "status-position",
-                    &[
-                        ("line", (line as i64 + 1).into()),
-                        ("column", (col as i64 + 1).into()),
-                    ],
-                );
-                // Click for Go to Line.
-                let r = ui
-                    .add(egui::Button::new(muted(pos.clone())))
-                    .on_hover_text(&goto_tip);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &pos));
-                if r.clicked() {
-                    action = Some(MenuAction::GoToLine);
-                }
-                stops.push(Some(r.id));
             });
+            stops.push(stop(&r));
+            // Line endings: convert the document.
+            let r = bw::status_segment(
+                ui,
+                "line-endings",
+                le_g,
+                p.muted,
+                Segment::Menu,
+                &le,
+                Some(&le_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                for (a, label, on) in [
+                    (
+                        MenuAction::ToLf,
+                        "line-ending-lf",
+                        matches!(current_le, LineEnding::Lf | LineEnding::None),
+                    ),
+                    (
+                        MenuAction::ToCrLf,
+                        "line-ending-crlf",
+                        current_le == LineEnding::CrLf,
+                    ),
+                ] {
+                    if ui.selectable_label(on, self.t(label, &[])).clicked() {
+                        action = Some(a);
+                        ui.close();
+                    }
+                }
+            });
+            stops.push(stop(&r));
+            // Click the language to choose another one for this tab.
+            let r = bw::status_segment(
+                ui,
+                "language",
+                lang_g,
+                p.muted,
+                Segment::Menu,
+                &lang,
+                Some(&lang_tip),
+            );
+            bw::status_menu(ui, &r, |ui| {
+                lang_menu_open = true;
+                // The palette's Choose Syntax Language… list has the
+                // same rows (#479): Detect automatically and Plain Text,
+                // then bundled and user languages in one list by name
+                // (#467).
+                let rows = self.language_rows();
+                let current = self.language_row(id, &rows);
+                let (fixed, langs) = rows.split_at(2);
+                for (i, (label, c)) in fixed.iter().enumerate() {
+                    if ui.selectable_label(i == current, label).clicked() {
+                        choice = Some(c.clone());
+                        ui.close();
+                    }
+                }
+                ui.separator();
+                let mut list = egui::ScrollArea::vertical().max_height(LANG_LIST_HEIGHT);
+                // The current choice in view as the menu opens (#481);
+                // not in the invisible sizing pass of its first frame,
+                // whose scrolling is not kept.
+                if reveal_lang && !ui.is_sizing_pass() {
+                    revealed = true;
+                    if let Some(row) = current.checked_sub(2) {
+                        let s = ui.spacing();
+                        let text = ui.text_style_height(&egui::TextStyle::Button);
+                        let step = s.interact_size.y.max(text + 2.0 * s.button_padding.y)
+                            + s.item_spacing.y;
+                        let offset = crate::palette::centred_offset(row, step, LANG_LIST_HEIGHT);
+                        list = list.vertical_scroll_offset(offset);
+                    }
+                }
+                list.show(ui, |ui| {
+                    for (i, (label, c)) in langs.iter().enumerate() {
+                        let on = i + 2 == current;
+                        let r = ui.selectable_label(on, label);
+                        if r.clicked() {
+                            choice = Some(c.clone());
+                            ui.close();
+                        }
+                    }
+                });
+                self.language_menu_footer(ui, &mut action);
+            });
+            stops.push(stop(&r));
         });
-        // The update notice is the leftmost stop.
-        stops.push(notice_stop);
-        // Status-bar items fill the bar's row: their rings go inside.
-        for id in stops.iter().flatten() {
-            theme::focus_ring_at(ui.ctx(), *id, theme::RingAt::Inside);
-        }
         self.focus.now.status = crate::focus::status_bar_stops(stops);
         self.counts_open = counts_open;
         // The language menu opened: pick up edited `.language` files.
@@ -8933,15 +9703,18 @@ impl Shell {
         }
     }
 
-    /// The status bar of a viewer tab (#187): the log's encoding and line
-    /// count, or the comparison's number of changes.
+    /// The status bar of a viewer tab (#187): the message and the update
+    /// notice, and at the right the log's line count and encoding, or the
+    /// comparison's number of changes, in the same segments (#549).
     fn viewer_status_bar(&mut self, ui: &mut egui::Ui) {
+        use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
         let id = self.ws.active().id;
+        // Left to right.
         let items: Vec<String> = if let Some(log) = self.logs.get(&id) {
             vec![
-                self.log_encoding_label(log),
                 self.t("log-lines", &[("count", (log.line_count() as i64).into())]),
+                self.log_encoding_label(log),
             ]
         } else if let Some(c) = self.compares.get(&id) {
             vec![self.t(
@@ -8951,19 +9724,38 @@ impl Shell {
         } else {
             Vec::new()
         };
+        let text = |t: &str| bw::status_text(ui, bw::status_job(ui, t), None);
+        let width = |g: &std::sync::Arc<egui::Galley>| g.size().x + 2.0 * bw::STATUS_PAD;
+        let items: Vec<_> = items.into_iter().map(|t| (text(&t), t)).collect();
+        let notice = self.update_notice_text();
+        let message = self.status.clone();
+        let right: f32 = items.iter().map(|(g, _)| width(g)).sum();
+        let fit = bw::fit_status(
+            ui.available_width(),
+            bw::StatusWidths {
+                fixed: right,
+                message: message.as_ref().map_or(0.0, |(m, _)| width(&text(m))),
+                notice: notice.as_ref().map_or(0.0, |n| width(&text(n))),
+                ..Default::default()
+            },
+        );
         let mut open_notice = false;
         let mut notice_stop = None;
-        ui.horizontal(|ui| {
-            if let Some((msg, is_error)) = &self.status {
-                let r = ui.colored_label(if *is_error { p.error } else { p.muted }, msg);
-                crate::structured::announce(ui, r.id);
+        bw::status_row(ui, |ui| {
+            if let Some((msg, is_error)) = &message {
+                let color = if *is_error { p.error } else { p.muted };
+                bw::status_elastic(ui, "message", msg, color, Segment::Static, fit.message);
             }
-            notice_stop = self.update_notice_button(ui, &mut open_notice);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                for item in &items {
-                    ui.colored_label(p.muted, item);
-                }
-            });
+            if let Some(text) = notice {
+                let r = self.notice_segment(ui, &text, fit.notice);
+                open_notice = r.clicked();
+                notice_stop = fit.notice.map(|_| r.id);
+            }
+            ui.add_space((ui.available_width() - right).max(0.0));
+            for (i, (g, item)) in items.into_iter().enumerate() {
+                let key = format!("viewer-{i}");
+                bw::status_segment(ui, &key, g, p.muted, Segment::Static, &item, None);
+            }
         });
         self.focus.now.status = notice_stop.into_iter().collect();
         if open_notice {
@@ -8971,12 +9763,9 @@ impl Shell {
         }
     }
 
-    /// The update notice in the status bar (#295): a button that opens the
-    /// Update dialog, announced politely when it appears. Returns its
-    /// keyboard stop.
-    fn update_notice_button(&self, ui: &mut egui::Ui, clicked: &mut bool) -> Option<egui::Id> {
-        let found = self.update_notice.as_ref()?;
-        let text = match found {
+    /// The update notice's text (#295), if an automatic check found one.
+    fn update_notice_text(&self) -> Option<String> {
+        Some(match self.update_notice.as_ref()? {
             FoundUpdate::Release(version, _) => self.t(
                 "update-status-available",
                 &[("version", version.clone().into())],
@@ -8984,15 +9773,28 @@ impl Shell {
             FoundUpdate::Nightly(date, _) => {
                 self.t("update-status-nightly", &[("date", date.clone().into())])
             }
-        };
+        })
+    }
+
+    /// The update notice in the status bar (#295, #549): a flat segment
+    /// in the accent (the text colour where a theme's accent is below
+    /// 4.5:1 on the bar) that opens the Update dialog, announced politely
+    /// when it appears; elided (or, `fit` `None`, hidden) for lack of
+    /// room.
+    fn notice_segment(
+        &self,
+        ui: &mut egui::Ui,
+        text: &str,
+        fit: crate::barwidgets::Shown,
+    ) -> egui::Response {
+        use crate::barwidgets::{self as bw, Segment};
         let p = theme::palette(ui.ctx());
-        let r = ui.add(egui::Button::new(egui::RichText::new(&text).color(p.text)));
-        r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, &text));
-        crate::structured::announce(ui, r.id);
-        if r.clicked() {
-            *clicked = true;
-        }
-        Some(r.id)
+        let color = if crate::dialogbuttons::contrast(p.accent, p.surface) >= 4.5 {
+            p.accent
+        } else {
+            p.text
+        };
+        bw::status_elastic(ui, "notice", text, color, Segment::Button, fit)
     }
 
     /// Clicking the notice: the Update dialog, and the notice is gone.
@@ -9349,12 +10151,17 @@ impl eframe::App for Shell {
         // here; editing shortcuts arrive as key events in the view.
         if !self.has_native_menu() && self.dialog.is_none() && self.recording.is_none() {
             let text_field = self.text_field_focused(&ctx);
+            // Settings › Toolbar's list moves items with Alt+Up/Down (#548).
+            let toolbar_list = ctx.memory(|m| m.focused()) == Some(crate::toolbarview::list_id());
             for a in MenuAction::ALL {
                 // Clipboard shortcuts arrive as clipboard events; editing
                 // commands belong to the focused text field if it is not
                 // the editor.
                 let skip = matches!(a, MenuAction::Cut | MenuAction::Copy | MenuAction::Paste)
-                    || (text_field && a.edits_text());
+                    || (text_field && a.edits_text())
+                    || (toolbar_list
+                        && a.shortcut(&self.settings.keymap)
+                            .is_some_and(|s| crate::toolbarview::is_list_key(s.logical_key)));
                 if skip {
                     continue;
                 }
@@ -9438,10 +10245,12 @@ impl eframe::App for Shell {
             });
         }
 
+        self.export_escape(&ctx);
         self.focus_mode_escape(&ctx);
         let p = theme::palette(&ctx);
         let focus_mode = self.focus_mode.is_some();
         if !focus_mode {
+            self.toolbar_row(ui);
             self.sidebar_panel(ui);
             egui::Panel::top("tabs")
                 .frame(egui::Frame::NONE.fill(p.surface))
@@ -9485,8 +10294,8 @@ impl eframe::App for Shell {
         if focus_mode {
             self.status_chip(&ctx);
         } else {
-            let r = egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-            self.focus.now.rects.push((Region::Status, r.response.rect));
+            let r = self.status_panel(ui);
+            self.focus.now.rects.push((Region::Status, r.rect));
         }
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
@@ -9587,6 +10396,9 @@ impl eframe::App for Shell {
                 });
             });
         self.take_focus_go();
+        if let Some(rule) = self.toolbar_surrender.take() {
+            ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
+        }
 
         self.poll_update();
         self.poll_purge();
@@ -9623,8 +10435,7 @@ impl eframe::App for Shell {
             let entries: Vec<Entry> = MenuAction::ALL
                 .into_iter()
                 .filter(|a| *a != MenuAction::CommandPalette)
-                .filter(|a| !(text3_app::STORE && *a == MenuAction::CheckUpdates))
-                .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                .filter(|a| a.available())
                 .map(|a| Entry {
                     action: a,
                     label: self.t(a.label_id(), &[]).trim_end_matches('…').to_owned(),
@@ -10032,6 +10843,9 @@ mod tests {
     fn large_markdown_opens_as_source() {
         // Never a "too large to preview" pane on open.
         const { assert!(DEFAULT_SPLIT_MAX_BYTES <= MAX_PREVIEW_BYTES) };
+        // Documents near the limit normally parse edits on the worker
+        // (#435, #436).
+        const { assert!(DEFAULT_SPLIT_MAX_BYTES > crate::mdparse::BACKGROUND_FROM) };
         assert_eq!(md_mode(None, true, Some(1200.0)), MdMode::Source);
         assert_eq!(md_mode(None, true, None), MdMode::Source);
     }
@@ -10111,10 +10925,17 @@ mod tab_strip_tests {
         ctx: egui::Context,
         time: f64,
         width: f32,
+        /// Textures kept for pictures ([`shoot`]); dropped otherwise.
+        textures: Option<test_render::Textures>,
     }
 
     impl Harness {
         fn new(width: f32) -> Self {
+            Self::with(width, false)
+        }
+
+        /// `pictures`: keep egui's textures, for [`shoot`].
+        fn with(width: f32, pictures: bool) -> Self {
             let shell = Shell::new(
                 Workspace::new(None),
                 Localizer::new(&["en-US"]).unwrap(),
@@ -10135,12 +10956,14 @@ mod tab_strip_tests {
                 ctx,
                 time: 0.0,
                 width,
+                textures: pictures.then(test_render::Textures::default),
             };
             h.frame(Vec::new());
             h
         }
 
-        fn frame(&mut self, events: Vec<egui::Event>) {
+        /// One frame; the AccessKit update when AccessKit is on.
+        fn frame(&mut self, events: Vec<egui::Event>) -> Option<egui::accesskit::TreeUpdate> {
             self.time += 0.05;
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
@@ -10157,7 +10980,11 @@ mod tab_strip_tests {
                 egui::Panel::top("tabs").show(ui, |ui| shell.tab_bar(ui, &ctx));
                 shell.focus.end_frame(&ctx);
             });
-            out.textures_delta.clear();
+            match &mut self.textures {
+                Some(t) => t.apply(&mut out.textures_delta),
+                None => out.textures_delta.clear(),
+            }
+            out.platform_output.accesskit_update
         }
 
         fn button(&self, pos: egui::Pos2, pressed: bool) -> egui::Event {
@@ -10246,6 +11073,504 @@ mod tab_strip_tests {
         assert!(tab.left() >= 0.0, "{tab:?}");
     }
 
+    /// The step rule alone (#550), with 100 px tabs and a 250 px view.
+    #[test]
+    fn tab_scroll_step_moves_by_one_tab() {
+        let tabs_at = |offset: f32| -> Vec<egui::Rangef> {
+            (0..6)
+                .map(|i| {
+                    let x = i as f32 * 100.0 - offset;
+                    egui::Rangef::new(x, x + 100.0)
+                })
+                .collect()
+        };
+        let view = egui::Rangef::new(0.0, 250.0);
+        let max = 600.0 - 250.0;
+        // ›: tab 2 (200–300) is cut; its end comes to the view's end.
+        assert_eq!(tab_scroll_step(&tabs_at(0.0), view, 0.0, max, true), 50.0);
+        assert_eq!(
+            tab_scroll_step(&tabs_at(50.0), view, 50.0, max, true),
+            150.0
+        );
+        // At the end it stays.
+        assert_eq!(tab_scroll_step(&tabs_at(max), view, max, max, true), max);
+        // ‹: the first fully visible tab at 150 is tab 2; tab 1 to the start.
+        assert_eq!(
+            tab_scroll_step(&tabs_at(150.0), view, 150.0, max, false),
+            100.0
+        );
+        // Tab 0 partly hidden: it comes to the start.
+        assert_eq!(tab_scroll_step(&tabs_at(50.0), view, 50.0, max, false), 0.0);
+        assert_eq!(tab_scroll_step(&tabs_at(0.0), view, 0.0, max, false), 0.0);
+        // A tab wider than the view: › shows its start first, then its end.
+        let wide = [
+            egui::Rangef::new(0.0, 100.0),
+            egui::Rangef::new(100.0, 500.0),
+        ];
+        assert_eq!(tab_scroll_step(&wide, view, 0.0, 250.0, true), 100.0);
+        let wide = [
+            egui::Rangef::new(-100.0, 0.0),
+            egui::Rangef::new(0.0, 400.0),
+        ];
+        assert_eq!(tab_scroll_step(&wide, view, 100.0, 250.0, true), 250.0);
+    }
+
+    /// The step rule with tabs of mixed widths (80, 150, 60, 200, 90 and
+    /// 120 px) in a 250 px view (#550 review), including ‹ with a tab
+    /// partly hidden on the left.
+    #[test]
+    fn tab_scroll_step_with_mixed_widths() {
+        let widths = [80.0, 150.0, 60.0, 200.0, 90.0, 120.0];
+        let tabs_at = |offset: f32| -> Vec<egui::Rangef> {
+            let mut x = -offset;
+            widths
+                .iter()
+                .map(|w| {
+                    let t = egui::Rangef::new(x, x + w);
+                    x += w;
+                    t
+                })
+                .collect()
+        };
+        let view = egui::Rangef::new(0.0, 250.0);
+        let max = 700.0 - 250.0;
+        let step =
+            |offset: f32, right: bool| tab_scroll_step(&tabs_at(offset), view, offset, max, right);
+        // ›: each cut-off tab in turn ends at the view's end.
+        assert_eq!(step(0.0, true), 40.0, "the 60 px tab");
+        assert_eq!(step(40.0, true), 240.0, "the 200 px tab");
+        assert_eq!(step(240.0, true), 330.0, "the 90 px tab");
+        assert_eq!(step(330.0, true), max, "the last tab");
+        assert_eq!(step(max, true), max, "at the end");
+        // ‹ at 240: the 60 px tab is at −10…50, partly hidden; the first
+        // fully visible is the 200 px tab, so the 60 px tab comes to the
+        // start.
+        assert_eq!(step(240.0, false), 230.0);
+        // Then the 150 px tab, then the first.
+        assert_eq!(step(230.0, false), 80.0);
+        assert_eq!(step(80.0, false), 0.0);
+        // A partly hidden first tab comes fully into view.
+        assert_eq!(step(30.0, false), 0.0);
+    }
+
+    /// A strip with the tab scroll arrows' setting `on` and `tabs` tabs,
+    /// the first active (scrolled to the start), with AccessKit.
+    fn arrows(width: f32, tabs: usize, on: bool) -> Harness {
+        arrows_with(width, tabs, on, false)
+    }
+
+    /// [`arrows`], keeping textures for pictures when `pictures`.
+    fn arrows_with(width: f32, tabs: usize, on: bool, pictures: bool) -> Harness {
+        let mut h = Harness::with(width, pictures);
+        h.ctx.enable_accesskit();
+        h.shell.settings.tab_scroll_arrows = on;
+        for _ in 1..tabs {
+            h.shell.ws.new_tab();
+        }
+        h.shell.ws.activate(0);
+        for _ in 0..4 {
+            h.frame(Vec::new());
+        }
+        h
+    }
+
+    /// What a frame shows of the strip: the arrows' AccessKit nodes by
+    /// name (id, node) and the tabs' horizontal extents.
+    struct Strip {
+        left: Option<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+        right: Option<(egui::accesskit::NodeId, egui::accesskit::Node)>,
+        tabs: Vec<egui::Rangef>,
+    }
+
+    impl Harness {
+        fn strip(&mut self) -> Strip {
+            let update = self.frame(Vec::new()).expect("AccessKit is on");
+            let (left_l, right_l) = (
+                self.shell.t("tabs-scroll-left", &[]),
+                self.shell.t("tabs-scroll-right", &[]),
+            );
+            let find = |label: &str| {
+                update
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .map(|(id, n)| (*id, n.clone()))
+            };
+            // Each tab's stop is followed by its close button's.
+            let stops = &self.shell.focus.last.tabs;
+            let tabs: Vec<egui::Rangef> = stops[..stops.len() - 1]
+                .iter()
+                .step_by(2)
+                .map(|id| self.ctx.read_response(*id).unwrap().rect.x_range())
+                .collect();
+            Strip {
+                left: find(&left_l),
+                right: find(&right_l),
+                tabs,
+            }
+        }
+
+        fn bounds(node: &egui::accesskit::Node) -> egui::Rect {
+            let b = node.bounds().expect("laid out");
+            egui::Rect::from_min_max(
+                egui::pos2(b.x0 as f32, b.y0 as f32),
+                egui::pos2(b.x1 as f32, b.y1 as f32),
+            )
+        }
+
+        /// The strip's visible part for tabs: after the arrows, before +.
+        fn view(&mut self) -> egui::Rangef {
+            let s = self.strip();
+            let start = s
+                .right
+                .as_ref()
+                .map_or(0.0, |(_, n)| Self::bounds(n).right() + 1.0);
+            egui::Rangef::new(start, self.plus().left())
+        }
+    }
+
+    /// The arrows show only with the setting on and the tabs overflowing,
+    /// and reserve no space otherwise (#550).
+    #[test]
+    fn tab_scroll_arrows_show_only_when_on_and_overflowing() {
+        let mut off = arrows(400.0, 30, false);
+        let s = off.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "setting off");
+        // The strip's start (the panel's margin).
+        let start = s.tabs[0].min;
+        let mut fits = arrows(800.0, 2, true);
+        let s = fits.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "everything fits");
+        assert_eq!(s.tabs[0].min, start, "no space reserved");
+        let mut over = arrows(400.0, 30, true);
+        let s = over.strip();
+        let (_, left) = s.left.expect("‹ by its name");
+        let (_, right) = s.right.expect("› by its name");
+        assert_eq!(left.role(), egui::accesskit::Role::Button);
+        assert_eq!(right.role(), egui::accesskit::Role::Button);
+        let (l, r) = (Harness::bounds(&left), Harness::bounds(&right));
+        assert_eq!(l.left(), start, "at the strip's left end");
+        assert_eq!((l.width(), r.width()), (24.0, 24.0));
+        assert_eq!(l.height(), over.plus().height(), "the strip's height");
+        assert!(r.left() >= l.right() - 0.5);
+        assert!(
+            s.tabs[0].min >= r.right() + 0.5,
+            "the tabs follow the arrows"
+        );
+        // The + stays at the strip's end.
+        let plus = over.plus();
+        assert!(plus.right() <= 400.5 && plus.left() > 300.0, "{plus:?}");
+        // Closing tabs until they fit hides the arrows again.
+        while over.shell.ws.len() > 2 {
+            over.shell.ws.close(over.shell.ws.len() - 1);
+        }
+        // Rectangles read back are a pass behind.
+        over.frame(Vec::new());
+        let s = over.strip();
+        assert!(s.left.is_none() && s.right.is_none(), "fits again");
+        assert_eq!(s.tabs[0].min, start);
+    }
+
+    /// Each arrow is disabled at its end; neither is a keyboard stop, and
+    /// the strip's focus cycle is unchanged (#550).
+    #[test]
+    fn tab_scroll_arrows_disabled_at_their_ends_and_not_tab_stops() {
+        let mut h = arrows(400.0, 30, true);
+        let s = h.strip();
+        let (_, left) = s.left.unwrap();
+        let (_, right) = s.right.unwrap();
+        assert!(left.is_disabled(), "‹ at the start");
+        assert!(!right.is_disabled());
+        assert!(right.supports_action(egui::accesskit::Action::Click));
+        assert!(!right.supports_action(egui::accesskit::Action::Focus));
+        // Each tab and its close button, then +: nothing for the arrows.
+        assert_eq!(h.shell.focus.last.tabs.len(), 2 * 30 + 1);
+        h.shell.ws.activate(29);
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        let s = h.strip();
+        assert!(!s.left.unwrap().1.is_disabled());
+        assert!(s.right.unwrap().1.is_disabled(), "› at the end");
+    }
+
+    /// One click scrolls by one tab and never switches tabs (#550): ›
+    /// brings the first cut-off tab fully into view, ‹ brings the tab
+    /// before the first fully visible one to the start.
+    #[test]
+    fn tab_scroll_arrows_scroll_by_one_tab() {
+        let mut h = arrows(400.0, 30, true);
+        let view = h.view();
+        let before = h.strip().tabs;
+        let cut = before
+            .iter()
+            .position(|t| t.max > view.max + 0.5)
+            .expect("a tab cut off");
+        let (_, right) = h.strip().right.unwrap();
+        h.click(Harness::bounds(&right).center());
+        assert_eq!(h.shell.ws.active_index(), 0, "the active tab stays");
+        let after = h.strip().tabs;
+        assert!(
+            (after[cut].max - view.max).abs() < 0.5,
+            "tab {cut} ends at the view's end: {:?} {view:?}",
+            after[cut]
+        );
+        let shift = before[cut].max - after[cut].max;
+        assert!(shift > 0.0 && shift < before[cut].span() + 1.0, "{shift}");
+        // ‹: the tab before the first fully visible one, at the start.
+        let first = after.iter().position(|t| t.min >= view.min - 0.5).unwrap();
+        assert!(first > 0);
+        let (_, left) = h.strip().left.unwrap();
+        assert!(!left.is_disabled());
+        h.click(Harness::bounds(&left).center());
+        let back = h.strip().tabs;
+        assert!(
+            (back[first - 1].min - view.min).abs() < 0.5,
+            "{:?} {view:?}",
+            back[first - 1]
+        );
+        assert_eq!(h.shell.ws.active_index(), 0);
+        // From a screen reader or voice control: Click by its name.
+        let (id, _) = h.strip().right.unwrap();
+        let before = h.strip().tabs;
+        h.frame(vec![egui::Event::AccessKitActionRequest(
+            egui::accesskit::ActionRequest {
+                action: egui::accesskit::Action::Click,
+                target_tree: egui::accesskit::TreeId::ROOT,
+                target_node: id,
+                data: None,
+            },
+        )]);
+        h.frame(Vec::new());
+        h.frame(Vec::new());
+        let after = h.strip().tabs;
+        assert!(after[0].min < before[0].min - 1.0, "scrolled right");
+        assert_eq!(h.shell.ws.active_index(), 0);
+    }
+
+    /// A new tab that makes the strip overflow, and with it brings in the
+    /// arrows, is still scrolled fully into view (#550).
+    #[test]
+    fn new_tab_stays_in_view_when_the_arrows_appear() {
+        let mut h = arrows(400.0, 1, true);
+        for _ in 0..30 {
+            let plus = h.plus();
+            h.click(plus.center());
+            let view = h.view();
+            let s = h.strip();
+            let active = s.tabs[h.shell.ws.active_index()];
+            // Within a pixel: egui rounds the scroll target (as without
+            // the arrows).
+            assert!(
+                active.min >= view.min - 1.0 && active.max <= view.max + 1.0,
+                "tab {}: {active:?} in {view:?}",
+                h.shell.ws.len()
+            );
+        }
+        assert!(h.strip().right.is_some(), "the arrows are shown");
+    }
+
+    /// A focused close button keeps the keyboard focus when the arrows
+    /// appear or go before it (#550 review): ids in the strip do not
+    /// depend on what comes before the scrolling part.
+    #[test]
+    fn focus_stays_on_a_close_button_when_the_arrows_toggle() {
+        let mut h = arrows(400.0, 9, true);
+        // Tab 0's close button, focused; the arrows are shown.
+        let close = h.shell.focus.last.tabs[1];
+        h.ctx.memory_mut(|m| m.request_focus(close));
+        h.frame(Vec::new());
+        assert!(h.strip().right.is_some(), "overflowing");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close));
+        // Wider: everything fits and the arrows go.
+        h.width = 1600.0;
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        assert!(h.strip().right.is_none(), "fits");
+        assert_eq!(h.shell.focus.last.tabs[1], close, "the same id");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close), "focus kept");
+        // Narrower again: the arrows come back.
+        h.width = 400.0;
+        for _ in 0..3 {
+            h.frame(Vec::new());
+        }
+        assert!(h.strip().right.is_some(), "overflowing again");
+        assert_eq!(h.shell.focus.last.tabs[1], close, "the same id");
+        assert_eq!(h.ctx.memory(|m| m.focused()), Some(close), "focus kept");
+    }
+
+    /// Holding an arrow repeats (after 0.4 s, every 0.15 s) until its end,
+    /// where it is disabled (#550).
+    #[test]
+    fn holding_a_tab_scroll_arrow_repeats_to_the_end() {
+        let mut h = arrows(400.0, 30, true);
+        let view = h.view();
+        let (_, right) = h.strip().right.unwrap();
+        let at = Harness::bounds(&right).center();
+        let hidden = |tabs: &[egui::Rangef]| tabs.iter().filter(|t| t.min < view.min - 0.5).count();
+        h.frame(vec![egui::Event::PointerMoved(at)]);
+        h.frame(vec![h.button(at, true)]);
+        // 0.3 s held: only the press has scrolled.
+        for _ in 0..5 {
+            h.frame(Vec::new());
+        }
+        let one = hidden(&h.strip().tabs);
+        assert!((1..=2).contains(&one), "{one}");
+        // 1 s more: about six repeats.
+        for _ in 0..20 {
+            h.frame(Vec::new());
+        }
+        let more = hidden(&h.strip().tabs);
+        assert!(more >= one + 4, "{one} → {more}");
+        // Held long enough, it reaches the end and is disabled.
+        for _ in 0..200 {
+            h.frame(Vec::new());
+        }
+        let s = h.strip();
+        assert!(s.right.unwrap().1.is_disabled(), "at the end");
+        let last = *s.tabs.last().unwrap();
+        assert!((last.max - view.max).abs() < 0.5, "{last:?} {view:?}");
+        h.frame(vec![h.button(at, false)]);
+        h.frame(Vec::new());
+        assert_eq!(h.shell.ws.active_index(), 0);
+    }
+
+    /// Headless pictures of the tab scroll arrows for the G1 review
+    /// (#550): the strip drawn by egui's tessellator and a small software
+    /// rasterizer, in each built-in theme, at the start (› hovered) and
+    /// scrolled (‹ hovered), at 100 % and 200 %, with the setting off for
+    /// reference. Not a check; run alone, as the theme is global:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// tab_scroll_arrow_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn tab_scroll_arrow_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let themes: [(&str, &'static theme::Palette); 4] = [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("hc-dark", &theme::HIGH_CONTRAST),
+            ("hc-light", &theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (name, palette) in themes {
+            for ppp in [1.0, 2.0] {
+                if ppp == 2.0 && name != "light" && name != "hc-dark" {
+                    continue;
+                }
+                for on in [true, false] {
+                    if !on && (ppp != 1.0 || name != "light") {
+                        continue;
+                    }
+                    let mut h = arrows_with(520.0, 30, on, true);
+                    theme::set_override(&h.ctx, Some(palette));
+                    h.ctx.set_pixels_per_point(ppp);
+                    for _ in 0..4 {
+                        h.frame(Vec::new());
+                    }
+                    let tag = format!("{name}-{}x", ppp as u32);
+                    if !on {
+                        shoot(&mut h, None, &dir.join(format!("{tag}-setting-off.png")));
+                        continue;
+                    }
+                    let s = h.strip();
+                    let right = Harness::bounds(&s.right.unwrap().1).center();
+                    shoot(&mut h, Some(right), &dir.join(format!("{tag}-start.png")));
+                    for _ in 0..3 {
+                        h.click(right);
+                    }
+                    let left = Harness::bounds(&h.strip().left.unwrap().1).center();
+                    shoot(&mut h, Some(left), &dir.join(format!("{tag}-scrolled.png")));
+                }
+            }
+        }
+        let mut fits = arrows_with(520.0, 2, true, true);
+        theme::set_override(&fits.ctx, Some(&theme::LIGHT));
+        shoot(&mut fits, None, &dir.join("light-1x-fits.png"));
+        theme::set_override(&fits.ctx, None);
+        // Settings › Appearance with the check box and its wrapped detail
+        // line, in two long languages.
+        for locale in ["de-DE", "fi-FI"] {
+            let ctx = egui::Context::default();
+            let mut textures = test_render::Textures::default();
+            theme::install(&ctx);
+            theme::set_override(&ctx, Some(&theme::LIGHT));
+            let mut shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&[locale]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings {
+                    tab_scroll_arrows: true,
+                    ..Settings::default()
+                },
+                None,
+            );
+            shell.settings_open = true;
+            shell.settings_tab = SettingsTab::Appearance;
+            shell.font_families = Some(text3_app::fonts::FontList {
+                recommended: vec!["Menlo".into()],
+                others: Vec::new(),
+            });
+            let size = egui::vec2(900.0, 640.0);
+            let mut last = None;
+            for i in 0..5 {
+                let input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                    time: Some(i as f64 * 0.05),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx().clone();
+                    shell.settings_window(&ctx);
+                });
+                textures.apply(&mut out.textures_delta);
+                last = Some(out);
+            }
+            let path = dir.join(format!("settings-appearance-{locale}.png"));
+            let bg = theme::LIGHT.canvas;
+            test_render::save(&ctx, last.unwrap(), size, bg, &textures, &path);
+            theme::set_override(&ctx, None);
+        }
+    }
+
+    /// One frame of `h` with the pointer at `hover`, as the window draws
+    /// the strip, rasterized to `path` (see [`test_render`]).
+    fn shoot(h: &mut Harness, hover: Option<egui::Pos2>, path: &std::path::Path) {
+        let at = hover.unwrap_or(egui::pos2(-10.0, -10.0));
+        let size = egui::vec2(h.width, 46.0);
+        // Hover settles over a few frames.
+        let mut last = None;
+        for _ in 0..4 {
+            h.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                time: Some(h.time),
+                events: vec![egui::Event::PointerMoved(at)],
+                ..Default::default()
+            };
+            let shell = &mut h.shell;
+            let mut out = h.ctx.run_ui(input, |ui| {
+                let ctx = ui.ctx().clone();
+                let fill = theme::palette(&ctx).surface;
+                egui::Panel::top("tabs")
+                    .frame(egui::Frame::NONE.fill(fill))
+                    .show(ui, |ui| shell.tab_bar(ui, &ctx));
+                shell.focus.end_frame(&ctx);
+            });
+            h.textures.as_mut().unwrap().apply(&mut out.textures_delta);
+            last = Some(out);
+        }
+        let bg = theme::palette(&h.ctx).surface;
+        let textures = h.textures.as_ref().unwrap();
+        test_render::save(&h.ctx, last.unwrap(), size, bg, textures, path);
+    }
+
     #[test]
     fn double_click_on_the_empty_strip_opens_a_new_tab() {
         let mut h = Harness::new(800.0);
@@ -10271,13 +11596,20 @@ mod count_tests {
         shell: Shell,
         ctx: egui::Context,
         time: f64,
+        width: f32,
+        /// The status bar's rectangle in the last frame.
+        panel: egui::Rect,
     }
 
     impl Harness {
         fn new(settings: Settings) -> Self {
+            Self::with_locale(settings, "en-US")
+        }
+
+        fn with_locale(settings: Settings, locale: &str) -> Self {
             let shell = Shell::new(
                 Workspace::new(None),
-                Localizer::new(&["en-US"]).unwrap(),
+                Localizer::new(&[locale]).unwrap(),
                 Vec::new(),
                 0,
                 None,
@@ -10290,6 +11622,8 @@ mod count_tests {
                 shell,
                 ctx,
                 time: 0.0,
+                width: 1000.0,
+                panel: egui::Rect::NOTHING,
             }
         }
 
@@ -10299,16 +11633,17 @@ mod count_tests {
             let input = egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(1000.0, 300.0),
+                    egui::vec2(self.width, 300.0),
                 )),
                 time: Some(self.time),
                 events,
                 ..Default::default()
             };
             let shell = &mut self.shell;
+            let panel = &mut self.panel;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                egui::Panel::bottom("status").show(ui, |ui| shell.status_bar(ui));
+                *panel = shell.status_panel(ui).rect;
                 shell.focus.end_frame(&ctx);
             });
             out.textures_delta.clear();
@@ -10318,6 +11653,10 @@ mod count_tests {
         /// Frames until the counts arrive; the count item's spoken label.
         fn settle(&mut self) -> String {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            // In the harness's language: the Finnish tests waited for
+            // nothing, and the count's name changed later (#562 on
+            // Windows CI).
+            let pending = self.shell.t("count-a11y-pending", &[]);
             loop {
                 let update = self.frame(Vec::new());
                 // Left to right: Ln/Col, then the count.
@@ -10330,9 +11669,7 @@ mod count_tests {
                             .and_then(|(_, node)| node.label().map(str::to_owned))
                     })
                     .unwrap_or_default();
-                if !label.is_empty() && !label.contains("not counted")
-                    || std::time::Instant::now() > deadline
-                {
+                if !label.is_empty() && label != pending || std::time::Instant::now() > deadline {
                     return label;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -10612,7 +11949,7 @@ mod count_tests {
     }
 
     /// An automatic check that finds a newer build shows a status-bar
-    /// notice, not a dialog (#295): the first keyboard stop, a button
+    /// notice, not a dialog (#295): the last stop on the left, a button
     /// announced politely, naming the nightly's date; clicking it opens
     /// the Update dialog and removes it.
     #[test]
@@ -10621,7 +11958,8 @@ mod count_tests {
         h.shell.update_found(nightly_found(), false);
         assert!(h.shell.dialog.is_none(), "no dialog at start-up");
         h.frame(Vec::new());
-        let id = h.shell.focus.last.status[0];
+        // After Ln/Col and the count, before the right-hand group (#549).
+        let id = h.shell.focus.last.status[2];
         let node = h.frame(Vec::new()).and_then(|u| {
             u.nodes
                 .into_iter()
@@ -10695,6 +12033,444 @@ mod count_tests {
         assert_eq!(h.shell.check_channel(), UpdateChannel::Stable);
     }
 
+    /// The status bar's nodes in the AccessKit tree, left to right:
+    /// (name, description, x, width, height).
+    fn segments(h: &mut Harness) -> Vec<(String, Option<String>, f64, f64, f64)> {
+        let update = h.frame(Vec::new()).expect("an AccessKit update");
+        let mut out: Vec<_> = update
+            .nodes
+            .iter()
+            .filter(|(_, n)| {
+                matches!(
+                    n.role(),
+                    egui::accesskit::Role::Button | egui::accesskit::Role::Label
+                )
+            })
+            .filter_map(|(_, n)| {
+                let b = n.bounds()?;
+                // egui names a label by its value.
+                Some((
+                    n.label().or(n.value())?.to_owned(),
+                    n.description().map(str::to_owned),
+                    b.x0,
+                    b.x1 - b.x0,
+                    b.y1 - b.y0,
+                ))
+            })
+            .collect();
+        out.sort_by(|a, b| a.2.total_cmp(&b.2));
+        out
+    }
+
+    /// #549: one row of flat 24 px segments, left to right: Ln/Col,
+    /// selections, counts, the message and the update notice; then
+    /// indentation, encoding, line endings and language, each menu named
+    /// by its text with its tooltip as the description. Tab walks them
+    /// in that order.
+    #[test]
+    fn status_bar_segments_follow_the_visual_order() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.update_found(nightly_found(), false);
+        h.shell.editor_mut().replace_range(0..0, "one two\nthree");
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        h.shell.status = Some(("Saved notes.txt".into(), false));
+        h.settle();
+        let all = segments(&mut h);
+        // 24 px of segments under a 1 px border line.
+        let pos = h.ctx.read_response(h.shell.focus.last.status[0]);
+        let pos = pos.unwrap().rect;
+        assert_eq!(h.panel.y_range(), egui::Rangef::new(275.0, 300.0));
+        assert_eq!(pos.y_range(), egui::Rangef::new(276.0, 300.0));
+        let names: Vec<String> = all.iter().map(|s| s.0.clone()).collect();
+        let t = |id: &str| h.shell.t(id, &[]);
+        let tab = h.shell.ws.active().id;
+        let indent = match h.shell.indent_of(tab) {
+            (true, _) => t("status-indent-tabs"),
+            (false, n) => h
+                .shell
+                .t("status-indent-spaces", &[("count", (n as i64).into())]),
+        };
+        assert_eq!(
+            names,
+            [
+                "Ln 1, Col 4".to_owned(),
+                "2 selections".into(),
+                "Characters: 12 · Words: 3".into(),
+                "Saved notes.txt".into(),
+                "A newer nightly build is available (2026-12-01)".into(),
+                indent.clone(),
+                "UTF-8".into(),
+                "LF".into(),
+                t("language-plain"),
+            ]
+        );
+        for (name, desc, _, _, height) in &all {
+            assert_eq!(*height, 24.0, "{name} fills the bar");
+            let tip = match name.as_str() {
+                "UTF-8" => Some(t("status-encoding-choose")),
+                "LF" => Some(t("status-line-ending-choose")),
+                "Ln 1, Col 4" => Some(t("status-position-choose")),
+                n if n == indent => Some(t("status-indent-choose")),
+                n if n == t("language-plain") => Some(t("language-choose")),
+                n if n.starts_with("Characters") => Some(t("count-choose")),
+                _ => None,
+            };
+            assert_eq!(desc, &tip, "{name}");
+        }
+        // No gaps: each segment ends where the next begins, on the left.
+        for pair in all[..5].windows(2) {
+            assert_eq!(
+                pair[0].2 + pair[0].3,
+                pair[1].2,
+                "{} | {}",
+                pair[0].0,
+                pair[1].0
+            );
+        }
+        // The right-hand group ends 4 px from the window's edge.
+        let last = all.last().unwrap();
+        assert_eq!(last.2 + last.3, f64::from(h.width) - 4.0);
+        // Tab: Ln/Col, count, notice, indentation, encoding, line endings,
+        // language.
+        let stops = h.shell.focus.last.status.clone();
+        let x = |id: egui::Id| h.ctx.read_response(id).unwrap().rect.left();
+        assert_eq!(stops.len(), 7);
+        assert!(stops.windows(2).all(|w| x(w[0]) < x(w[1])), "left to right");
+    }
+
+    /// #549: the menus say whether they are open.
+    #[test]
+    fn status_bar_menus_expose_expanded() {
+        let mut h = Harness::new(Settings::default());
+        h.frame(Vec::new());
+        // Ln/Col, count, indentation, encoding.
+        let enc = h.shell.focus.last.status[3];
+        let node = |h: &mut Harness| {
+            h.frame(Vec::new()).and_then(|u| {
+                u.nodes
+                    .into_iter()
+                    .find(|(n, _)| *n == enc.accesskit_id())
+                    .map(|(_, n)| n)
+            })
+        };
+        let n = node(&mut h).expect("the encoding segment");
+        assert_eq!(n.label(), Some("UTF-8"));
+        assert_eq!(n.has_popup(), Some(egui::accesskit::HasPopup::Menu));
+        assert_eq!(n.is_expanded(), Some(false));
+        click(&mut h, enc);
+        assert_eq!(node(&mut h).unwrap().is_expanded(), Some(true));
+    }
+
+    /// #549: in a narrow window the message elides first (its whole text
+    /// stays its name), then hides; then the counts, the
+    /// selections and the indentation give way. Position, encoding, line
+    /// endings and language stay, on one row.
+    #[test]
+    fn narrow_status_bar_gives_way_in_order() {
+        let mut h = Harness::with_locale(Settings::default(), "fi");
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "yksi kaksi\nkolme");
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        let msg = "Tallennettu muistiinpanot-joulukuu-2026.txt".to_owned();
+        h.shell.status = Some((msg.clone(), false));
+        h.settle();
+        let wide = segments(&mut h);
+        // Counted before narrowing: the count keeps its name below.
+        let pending = h.shell.t("count-a11y-pending", &[]);
+        assert!(wide.iter().all(|s| s.0 != pending), "{wide:?}");
+        let full = wide.iter().find(|s| s.0 == msg).unwrap().3;
+        let has = |s: &[(String, Option<String>, f64, f64, f64)], name: &str| {
+            s.iter().any(|x| x.0 == name && x.3 > 0.0)
+        };
+        // Narrow it until the message is elided: same (whole) name,
+        // narrower, the name again in the tooltip but not as a
+        // description.
+        let mut width = h.width;
+        let elided = loop {
+            width -= 10.0;
+            h.width = width;
+            let s = segments(&mut h);
+            let m = s.iter().find(|x| x.0 == msg).cloned().unwrap();
+            if m.3 < full {
+                break (s, m);
+            }
+        };
+        assert_eq!(elided.1.1, None);
+        assert_eq!(elided.0.len(), wide.len(), "only the message gave way");
+        // Order of giving way, width by width.
+        let mut gone: Vec<String> = Vec::new();
+        let before: Vec<String> = wide.iter().map(|s| s.0.clone()).collect();
+        while width > 150.0 {
+            width -= 10.0;
+            h.width = width;
+            let s = segments(&mut h);
+            for name in &before {
+                if !has(&s, name) && !gone.contains(name) {
+                    gone.push(name.clone());
+                }
+            }
+            // Never a second row.
+            assert!(s.iter().all(|x| x.4 == 24.0));
+        }
+        // Left to right: Ln/Col, selections, counts, message, then
+        // indentation, encoding, line endings, language.
+        assert_eq!(before.len(), 8, "{before:?}");
+        assert_eq!(
+            gone,
+            [
+                msg.clone(),
+                before[2].clone(),
+                before[1].clone(),
+                before[4].clone()
+            ],
+            "position, encoding, line endings and language stay"
+        );
+        // The message is still read out while hidden.
+        let update = h.frame(Vec::new()).unwrap();
+        assert!(
+            update
+                .nodes
+                .iter()
+                .any(|(_, n)| n.value() == Some(msg.as_str()))
+        );
+    }
+
+    /// The status bar fits the window (#549 review): its last segment ends
+    /// 4 px from the right edge, and every keyboard stop lies wholly in
+    /// the bar. Returns the stops' names.
+    fn assert_fits(h: &mut Harness, what: &str) -> Vec<String> {
+        let all = segments(h);
+        let right = all
+            .iter()
+            .filter(|s| s.3 > 0.0)
+            .map(|s| s.2 + s.3)
+            .fold(0.0, f64::max);
+        let edge = f64::from(h.width) - 4.0;
+        assert!(
+            right <= edge + 0.01,
+            "{what}: ends at {right} > {edge}: {all:?}"
+        );
+        let names: Vec<String> = h
+            .shell
+            .focus
+            .last
+            .status
+            .iter()
+            .map(|id| {
+                let rect = h.ctx.read_response(*id).unwrap().rect;
+                assert!(
+                    h.panel.contains_rect(rect) && rect.width() > 0.0,
+                    "{what}: stop {rect:?} outside {:?}",
+                    h.panel
+                );
+                let x = f64::from(rect.left());
+                all.iter()
+                    .find(|s| s.2 == x)
+                    .map_or_else(String::new, |s| s.0.clone())
+            })
+            .collect();
+        names
+    }
+
+    /// #549 review: with a nightly's notice, long labels, macro recording
+    /// and narrow windows nothing is pushed off the bar: the notice elides
+    /// or hides after the message and the optional items, recording
+    /// collapses to its "●", then the language and encoding elide. Encoding, line endings and language stay stops.
+    #[test]
+    fn long_labels_and_the_notice_stay_in_the_bar() {
+        for locale in ["fi-FI", "de-DE", "fr-FR"] {
+            for width in [360.0, 420.0, 500.0] {
+                let mut h = Harness::with_locale(Settings::default(), locale);
+                h.width = width;
+                h.shell.update_found(nightly_found(), false);
+                h.shell.editor_mut().replace_range(0..0, "yksi kaksi");
+                h.shell.status = Some(("Tallennettu muistiinpanot.txt".into(), false));
+                h.settle();
+                let stops = assert_fits(&mut h, &format!("{locale} at {width}"));
+                assert!(stops.len() >= 4, "{locale} at {width}: {stops:?}");
+                let enc = stops[stops.len() - 3].clone();
+                assert!(enc.starts_with("UTF-8"), "{locale} at {width}: {stops:?}");
+            }
+        }
+        // Recording a macro, on a five-digit line: the label collapses to
+        // its "●" (still named in full) before any label elides.
+        for (locale, width) in [
+            ("en-US", 360.0),
+            ("fi-FI", 360.0),
+            ("el-GR", 360.0),
+            ("ru-RU", 420.0),
+        ] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = width;
+            h.shell.update_found(nightly_found(), false);
+            let text = "x\n".repeat(12_344);
+            h.shell.editor_mut().replace_range(0..0, &text);
+            h.shell
+                .editor_mut()
+                .execute(text3_app::Command::PlaceCaret {
+                    at: text.len(),
+                    extend: false,
+                });
+            h.shell.editor_mut().start_recording();
+            h.settle();
+            let what = format!("recording, {locale} at {width}");
+            let stops = assert_fits(&mut h, &what);
+            assert!(stops[0].contains("12"), "{what}: {stops:?}");
+            assert!(stops.len() >= 4, "{what}: {stops:?}");
+            let recording = h.shell.t("macro-recording", &[]);
+            let shown = segments(&mut h);
+            let node = shown.iter().find(|s| s.0 == recording);
+            assert!(node.is_some_and(|s| s.3 > 0.0), "{what}: {shown:?}");
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("vanha.txt");
+        std::fs::write(&path, b"caf\xe9\r\nna\xefve\nfin\r\n").unwrap();
+        for locale in ["pl-PL", "fi-FI"] {
+            let mut h = Harness::with_locale(Settings::default(), locale);
+            h.width = 360.0;
+            h.shell.update_found(nightly_found(), false);
+            let legacy = text3_io::TextEncoding::Legacy(encoding_rs::WINDOWS_1252);
+            h.shell.ws.open_as(&path, legacy).unwrap();
+            assert_eq!(h.shell.editor().line_ending(), LineEnding::Mixed);
+            h.settle();
+            let stops = assert_fits(&mut h, locale);
+            // Encoding, line endings and language: still stops, named in
+            // full.
+            let n = stops.len();
+            assert!(n >= 4, "{locale}: {stops:?}");
+            let ids = h.shell.focus.last.status.clone();
+            let names: Vec<String> = h
+                .frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .filter(|(id, _)| ids[n - 3..].iter().any(|s| s.accesskit_id() == *id))
+                .filter_map(|(_, node)| node.label().map(str::to_owned))
+                .collect();
+            let mixed = h.shell.t("line-ending-mixed", &[]);
+            assert!(
+                names.contains(&"windows-1252".to_owned()),
+                "{locale}: {names:?}"
+            );
+            assert!(names.contains(&mixed), "{locale}: {names:?}");
+        }
+    }
+
+    /// #549 review: segments keep their ids as others appear, so the
+    /// message (a live region) is not read out again when a second
+    /// cursor shows the selections count, and an open menu stays open.
+    #[test]
+    fn status_segment_ids_are_stable() {
+        let mut h = Harness::new(Settings::default());
+        h.shell.editor_mut().replace_range(0..0, "one two\nthree");
+        h.shell.status = Some(("Saved notes.txt".into(), false));
+        h.settle();
+        let id_of = |h: &mut Harness, name: &str| {
+            h.frame(Vec::new())
+                .unwrap()
+                .nodes
+                .into_iter()
+                .find(|(_, n)| n.label().or(n.value()) == Some(name))
+                .map(|(id, _)| id)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let message = id_of(&mut h, "Saved notes.txt");
+        let enc = *h.shell.focus.last.status.iter().rev().nth(2).unwrap();
+        click(&mut h, enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+        h.shell
+            .editor_mut()
+            .execute(text3_app::editor::Command::AddCaret { at: 3 });
+        h.settle();
+        assert_eq!(id_of(&mut h, "Saved notes.txt"), message);
+        assert!(segments(&mut h).iter().any(|s| s.0 == "2 selections"));
+        assert_eq!(*h.shell.focus.last.status.iter().rev().nth(2).unwrap(), enc);
+        assert!(egui::Popup::is_id_open(
+            &h.ctx,
+            egui::Popup::default_response_id(&h.ctx.read_response(enc).unwrap())
+        ));
+    }
+
+    /// #549 review: the "…" of an elided status text has a glyph with the
+    /// fonts a Chinese interface installs (the system UI and CJK fonts,
+    /// egui's own fonts after them), so it never shows as a box.
+    #[test]
+    fn the_ellipsis_has_a_glyph_in_chinese() {
+        let ctx = egui::Context::default();
+        let fonts = UiFonts {
+            ui: text3_app::fonts::ui_face(),
+            cjk: text3_app::fonts::cjk_face("zh-CN"),
+        };
+        apply_editor_font(&ctx, None, &fonts);
+        let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+        out.textures_delta.clear();
+        let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+        assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '…')));
+        let wrap = egui::text::TextWrapping::truncate_at_width(48.0);
+        assert_eq!(wrap.overflow_character, Some('…'));
+    }
+
+    /// #549 review: a log tab's status bar: the message and the notice at
+    /// the left, the line count and the encoding at the right; the notice
+    /// is its only keyboard stop; a long message elides, with its whole
+    /// text as its name and tooltip and no separate description.
+    #[test]
+    fn viewer_status_bar_uses_the_same_segments() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.log");
+        std::fs::write(&path, "one\ntwo\nthree\n").unwrap();
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        h.shell.open_log(&path, &ctx);
+        assert!(h.shell.active_log().is_some());
+        h.shell.update_found(nightly_found(), false);
+        let msg = "Reading the whole of a very long log file name takes a while.log".to_owned();
+        h.shell.status = Some((msg.clone(), false));
+        let mut names = Vec::new();
+        for _ in 0..200 {
+            names = segments(&mut h)
+                .into_iter()
+                .map(|s| s.0)
+                .collect::<Vec<_>>();
+            if names.iter().any(|n| n.contains("lines")) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let lines = names.iter().find(|n| n.contains("lines")).cloned().unwrap();
+        assert_eq!(
+            names,
+            [
+                msg.clone(),
+                "A newer nightly build is available (2026-12-01)".to_owned(),
+                lines,
+                "UTF-8".into(),
+            ]
+        );
+        let stops = h.shell.focus.last.status.clone();
+        assert_eq!(stops.len(), 1, "the notice only");
+        let notice = h.ctx.read_response(stops[0]).unwrap().rect;
+        let all = segments(&mut h);
+        assert_eq!(f64::from(notice.left()), all[1].2);
+        // Narrow: the message elides first.
+        let full = all[0].3;
+        h.width = 560.0;
+        let all = segments(&mut h);
+        let m = all.iter().find(|s| s.0 == msg).unwrap();
+        assert!(m.3 > 0.0 && m.3 < full, "{} < {full}", m.3);
+        assert_eq!(m.1, None, "the tooltip says no more than the name");
+        assert_eq!(all.len(), 4);
+        assert_fits(&mut h, "log at 560");
+    }
+
     #[test]
     fn indentation_menu_overrides_this_tab_only() {
         let mut h = Harness::new(Settings::default());
@@ -10731,11 +12507,13 @@ mod count_tests {
             text3_core::indent::guess(&ropey::Rope::from_str(&make_list)),
             Some(text3_core::indent::IndentGuess::Spaces(_))
         ));
-        let samples: [(&str, &[u8], (bool, usize)); 6] = [
+        let samples: [(&str, &[u8], (bool, usize)); 7] = [
             ("main.rs", b"fn main() {\r\n    let x = 1;\r\n    if x > 0 {\r\n        go();\r\n    }\r\n}\r\n", (false, 4)),
             ("app.py", b"def f(x):\n    if x:\n        return 1\n    return 2\n", (false, 4)),
             ("ci.yml", b"jobs:\n  build:\n    steps:\n      - run: make\n", (false, 2)),
             ("Makefile", b"all: app\n\napp: main.o\n\t$(CC) -o $@ $^\n", (true, 3)),
+            // Automake and configure templates too (#568).
+            ("Makefile.am", make_list.as_bytes(), (true, 3)),
             // Makefiles: always tabs.
             ("rules.mk", make_list.as_bytes(), (true, 3)),
             ("main.go", b"package main\n\nfunc main() {\n\tfor {\n\t\tbreak\n\t}\n}\n", (true, 3)),
@@ -10805,12 +12583,103 @@ mod count_tests {
         assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
     }
 
+    /// Convert to Spaces counts tabs at the width they are drawn, not at
+    /// the indentation width guessed from the file's spaces (#568): a
+    /// stray tab keeps its place. Only leading whitespace changes, line
+    /// breaks stay, and Undo restores every byte.
+    #[test]
+    fn convert_to_spaces_keeps_tabs_where_they_are_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("conf.yml");
+        let bytes = "a:\r\n  b: 1\r\n  c:\r\n    d: 2\r\n\te: 3\r\n";
+        std::fs::write(&path, bytes).unwrap();
+        let mut h = Harness::new(Settings {
+            tab_width: 8,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        let tab = h.shell.ws.active().id;
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
+        assert_eq!(h.shell.tab_width_of(tab), 8);
+        h.shell.dispatch(MenuAction::IndentToSpaces, &ctx);
+        assert_eq!(
+            h.shell.editor().document().text(),
+            "a:\r\n  b: 1\r\n  c:\r\n    d: 2\r\n        e: 3\r\n"
+        );
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), bytes);
+        h.shell.dispatch(MenuAction::Save, &ctx);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes.as_bytes());
+    }
+
+    /// View › Fold measures tabs at the width they are drawn, as the
+    /// gutter's fold does (#568), not the settings' width.
+    #[test]
+    fn menu_fold_uses_the_drawn_tab_width() {
+        let mut h = Harness::new(Settings {
+            tab_width: 8,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        // Drawn 4 wide, line 1 (one tab) opens a fold over line 2 (six
+        // spaces); at the settings' 8 it would not.
+        h.shell.dispatch(MenuAction::IndentWidth4, &ctx);
+        let tab = h.shell.ws.active().id;
+        assert_eq!(h.shell.tab_width_of(tab), 4);
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "a\n\tb\n      c\n\td\ne\n");
+        h.shell.editor_mut().go_to(1, 1);
+        assert!(h.shell.editor().is_fold_start(1, 4));
+        assert!(!h.shell.editor().is_fold_start(1, 8));
+        h.shell.dispatch(MenuAction::Fold, &ctx);
+        assert!(h.shell.editor().is_folded(1), "line 1 not folded");
+        assert!(!h.shell.editor().is_folded(0));
+    }
+
+    /// Undo and Redo over Convert Indentation guess the file's indentation
+    /// again, so the status bar and the Tab key follow the text (#568).
+    #[test]
+    fn undo_over_convert_indentation_guesses_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("conv.py");
+        std::fs::write(&path, "if x:\n    y()\n").unwrap();
+        let mut h = Harness::new(Settings {
+            insert_spaces: true,
+            tab_width: 3,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        let spaces = expected_label(&h, (false, 4));
+        let tabs = expected_label(&h, (true, 3));
+        assert_eq!(indent_label(&mut h), spaces);
+        h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n    y()\n");
+        assert_eq!(indent_label(&mut h), spaces);
+        h.shell.dispatch(MenuAction::Redo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n\ty()\n");
+        assert_eq!(indent_label(&mut h), tabs);
+        // An edit after it: the conversion stays and so does its guess.
+        let end = h.shell.editor().document().rope().len_chars();
+        h.shell.editor_mut().replace_range(end..end, "z\n");
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(indent_label(&mut h), spaces);
+    }
+
     /// The status bar's indentation label after one frame.
     fn indent_label(h: &mut Harness) -> String {
         let update = h.frame(Vec::new()).unwrap();
-        // Right to left: encoding, then indentation.
+        // Left to right (#549): indentation, encoding, line endings,
+        // language at the end.
         let stops = &h.shell.focus.last.status;
-        let id = stops[stops.len() - 2];
+        let id = stops[stops.len() - 4];
         update
             .nodes
             .into_iter()
@@ -13731,6 +15600,7 @@ mod settings_tests {
             (SettingsTab::General, "settings-check-updates-detail"),
             (SettingsTab::Editor, "settings-suggest-words-detail"),
             (SettingsTab::Appearance, "settings-theme-system-detail"),
+            (SettingsTab::Appearance, "settings-tab-scroll-arrows-detail"),
         ];
         for locale in ["en-US", "fi-FI", "de-DE"] {
             let mut wrapped = false;
@@ -13941,7 +15811,7 @@ mod settings_tests {
                     (label, b)
                 })
                 .collect();
-            assert_eq!(tabs.len(), 4, "{locale}: four sections");
+            assert_eq!(tabs.len(), 5, "{locale}: five sections");
             for (label, b) in &tabs {
                 assert!(
                     (b.x0 - tabs[0].1.x0).abs() < 0.5,
@@ -14094,7 +15964,8 @@ mod settings_tests {
         }
     }
 
-    /// Settings › Appearance (#362): Theme, Font and Font size are found by
+    /// Settings › Appearance (#362): Theme, the tab scroll arrows' check
+    /// box (#550), Font and Font size are found by
     /// their names in that focus order after the section tabs, Match
     /// system's explanation is the Theme picker's description, and Dark
     /// is chosen with Down and Return; browsing alone changes nothing.
@@ -14144,6 +16015,7 @@ mod settings_tests {
         let names = [
             theme_l.clone(),
             shell.t("settings-theme-open-folder", &[]),
+            shell.t("settings-tab-scroll-arrows", &[]),
             shell.t("settings-font", &[]),
             shell.t("settings-font-size", &[]),
         ];
@@ -14152,13 +16024,18 @@ mod settings_tests {
             .map(|n| find(&update, n).unwrap_or_else(|| panic!("{n} by its name")))
             .collect();
         assert_eq!(ids[0].1.role(), egui::accesskit::Role::ComboBox);
-        assert_eq!(ids[2].1.role(), egui::accesskit::Role::ComboBox);
+        assert_eq!(ids[2].1.role(), egui::accesskit::Role::CheckBox);
+        assert_eq!(
+            ids[2].1.description(),
+            Some(shell.t("settings-tab-scroll-arrows-detail", &[]).as_str())
+        );
+        assert_eq!(ids[3].1.role(), egui::accesskit::Role::ComboBox);
         assert_eq!(
             ids[0].1.description(),
             Some(shell.t("settings-theme-system-detail", &[]).as_str())
         );
         // Tab order: the selected section tab, Theme, Open Themes Folder,
-        // Font, Font size.
+        // Show arrows to scroll the tabs, Font, Font size.
         shell.settings_focus = true;
         run(&mut shell, Vec::new());
         for (n, (id, _)) in names.iter().zip(&ids) {
@@ -14234,6 +16111,7 @@ mod settings_tests {
             SettingsTab::General,
             SettingsTab::Editor,
             SettingsTab::Appearance,
+            SettingsTab::Toolbar,
         ];
         // Settings opened on the first page, then each next page shown.
         let visit = |locale: &str, pages: &[SettingsTab]| {
@@ -14533,6 +16411,7 @@ mod settings_tests {
                     SettingsTab::General,
                     SettingsTab::Editor,
                     SettingsTab::Appearance,
+                    SettingsTab::Toolbar,
                     SettingsTab::Shortcuts,
                 ] {
                     let ctx = egui::Context::default();
@@ -14888,6 +16767,7 @@ mod settings_tests {
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
                             .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                            .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
@@ -15854,6 +17734,72 @@ mod markdown_command_tests {
         assert!(!s.enabled(MenuAction::MdBold));
         s.dispatch(MenuAction::MdBold, &ctx);
         assert_eq!(s.editor().document().rope().to_string(), "a word\n");
+    }
+
+    /// A 200 KiB Markdown file, above the old 64 KiB limit, opens with the
+    /// preview beside it; one of 300 KiB opens as the source (#436).
+    #[test]
+    fn markdown_up_to_256_kib_opens_split() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for (kib, split) in [(200, true), (300, false)] {
+            let path = dir.path().join(format!("{kib}.md"));
+            std::fs::write(&path, "word ".repeat(kib * 1024 / 5)).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            let want = if split {
+                PaneContent::EditorAndPreview
+            } else {
+                PaneContent::Editor
+            };
+            assert_eq!(s.pane_mode(id, Some(1200.0)), want, "{kib} KiB");
+        }
+    }
+
+    /// Files in the new default range (#436) open in Split and their edits
+    /// are parsed on the worker: the frame of an edit still shows the last
+    /// model, a later one the edit.
+    #[test]
+    fn split_markdown_up_to_the_limit_parses_edits_in_the_background() {
+        let ctx = egui::Context::default();
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = md_shell();
+        for kib in [100, 200, 250] {
+            let path = dir.path().join(format!("{kib}.md"));
+            let section = "## Section\n\nSome *text* and a [link](https://example.org).\n\n";
+            let text = section.repeat(kib * 1024 / section.len());
+            assert!(text.len() <= DEFAULT_SPLIT_MAX_BYTES);
+            std::fs::write(&path, &text).unwrap();
+            s.open(&path);
+            let id = s.ws.active().id;
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+            let current = |s: &Shell| {
+                let rev = s.ws.active().editor.document().revision();
+                s.md_cache.get(&id).is_some_and(|m| m.0 == rev)
+            };
+            let until_current = |s: &mut Shell| {
+                let start = std::time::Instant::now();
+                while !current(s) {
+                    assert!(start.elapsed().as_secs() < 20, "{kib} KiB: no model");
+                    draw_pane(s, &ctx, 1200.0);
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                draw_pane(s, &ctx, 1200.0);
+            };
+            until_current(&mut s);
+            s.editor_mut().replace_range(0..0, "# Edited\n\n");
+            draw_pane(&mut s, &ctx, 1200.0);
+            assert!(!current(&s), "{kib} KiB: parsed on the UI thread");
+            until_current(&mut s);
+            assert!(
+                matches!(
+                    &s.md_cache[&id].1[0].kind,
+                    text3_markdown::BlockKind::Heading { level: 1, .. }
+                ),
+                "{kib} KiB: the edit is not in the model"
+            );
+            assert_eq!(s.pane_mode(id, Some(1200.0)), PaneContent::EditorAndPreview);
+        }
     }
 
     /// Markdown opens with source and preview side by side (#364); other

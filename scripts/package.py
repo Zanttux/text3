@@ -124,9 +124,12 @@ def hdiutil_mounts(images):
     return devices
 
 
-def hdiutil_cleanup(images=(), outputs=()):
-    """After a failed hdiutil call: log `hdiutil info`, flush writes,
-    force-detach `images` (only ours) and remove partial `outputs`."""
+def hdiutil_cleanup(images=(), outputs=(), with_diskutil=False):
+    """After a failed hdiutil (or `diskutil image`) call: log `hdiutil
+    info`, flush writes, force-detach `images` (only ours; with
+    `diskutil eject force` where diskutil makes the DMG, #515) and remove
+    partial `outputs`. `hdiutil info` lists images either tool attached,
+    and prints no deprecation warning."""
     print("hdiutil info after the failure:", file=sys.stderr, flush=True)
     info = run_quietly(["hdiutil", "info"], capture=True)
     if info is not None:
@@ -134,7 +137,10 @@ def hdiutil_cleanup(images=(), outputs=()):
         print(text, file=sys.stderr, flush=True)
     subprocess.run(["sync"], check=False)
     for device in hdiutil_mounts(images) if images else []:
-        run_quietly(["hdiutil", "detach", device, "-force"])
+        if with_diskutil:
+            run_quietly(["diskutil", "eject", "force", device])
+        else:
+            run_quietly(["hdiutil", "detach", device, "-force"])
     for path in outputs:
         if os.path.exists(path):
             os.remove(path)
@@ -146,6 +152,26 @@ def hdiutil(*args, images=(), outputs=(), capture=False):
     return run_retrying(
         "hdiutil", *args, capture=capture,
         cleanup=lambda: hdiutil_cleanup(images, outputs),
+    )
+
+
+def use_diskutil():
+    """Whether to make the DMG with `diskutil image` (#515): on macOS 27
+    hdiutil prints deprecation warnings and points to it. Systems without
+    it (older GitHub runners) keep hdiutil; TEXT3_DMG_TOOL=hdiutil or
+    =diskutil chooses."""
+    choice = os.environ.get("TEXT3_DMG_TOOL", "")
+    if choice in ("hdiutil", "diskutil"):
+        return choice == "diskutil"
+    out = run_quietly(["diskutil", "image", "create", "from", "--help"], capture=True)
+    return out is not None and out.returncode == 0 and b"ULMO" in out.stdout
+
+
+def diskutil(*args, images=(), outputs=(), capture=False):
+    """`diskutil args` with the same retries and cleanup as hdiutil's."""
+    return run_retrying(
+        "diskutil", *args, capture=capture,
+        cleanup=lambda: hdiutil_cleanup(images, outputs, with_diskutil=True),
     )
 
 
@@ -310,9 +336,10 @@ def notarize(path):
         raise SystemExit(f"notarization of {path} failed: {result.get('status')}")
 
 
-def detach_image(image):
+def detach_image(image, with_diskutil=False):
     """Detach `image`, looking its disk up again right before every try:
-    once it is gone, macOS can give the same /dev/diskN to another disk."""
+    once it is gone, macOS can give the same /dev/diskN to another disk.
+    With `with_diskutil`, `diskutil eject` detaches (#515)."""
     for wait in (0,) + RETRY_DELAYS:
         if wait:
             if not hdiutil_mounts([image]):
@@ -321,20 +348,26 @@ def detach_image(image):
         devices = hdiutil_mounts([image])
         if not devices:
             return
-        run_quietly(["hdiutil", "detach", devices[0], "-quiet"])
+        if with_diskutil:
+            run_quietly(["diskutil", "eject", devices[0]], capture=True)
+        else:
+            run_quietly(["hdiutil", "detach", devices[0], "-quiet"])
     if hdiutil_mounts([image]):
         print(f"{image} is still attached; forcing the detach", file=sys.stderr, flush=True)
-        hdiutil_cleanup(images=(image,))
+        hdiutil_cleanup(images=(image,), with_diskutil=with_diskutil)
 
 
-def dmg_layout(rw):
+def dmg_layout(rw, with_diskutil=False):
     """Apply the window layout to the read-write image `rw`. Needs Finder
     (a logged-in session); on failure the DMG keeps Finder's default
     layout, which still works."""
     # Captured to keep the mount listing out of the log.
-    hdiutil(
-        "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
-    )
+    if with_diskutil:
+        diskutil("image", "attach", rw, images=(rw,), capture=True)
+    else:
+        hdiutil(
+            "attach", "-readwrite", "-noverify", "-noautoopen", rw, images=(rw,), capture=True
+        )
     try:
         # 400 pt of content plus the 32 pt title bar (bounds include it).
         bottom = 120 + 432
@@ -346,7 +379,7 @@ def dmg_layout(rw):
         return False
     finally:
         subprocess.run(["sync"], check=False)
-        detach_image(rw)
+        detach_image(rw, with_diskutil)
 
 
 def macos_dmg(stage_app, dist, name, notices):
@@ -373,17 +406,36 @@ def macos_dmg(stage_app, dist, name, notices):
     for f in (dmg, rw):
         if os.path.exists(f):
             os.remove(f)
-    hdiutil(
-        "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw,
-        images=(rw,), outputs=(rw,),
-    )
+    # The same steps with either tool: a read-write image of the folder,
+    # the window layout, then the compressed image. `diskutil image`
+    # (macOS 27 and later, #515) makes an APFS volume, hdiutil HFS+; both
+    # open on macOS 11, which Text³ needs.
+    with_diskutil = use_diskutil()
+    print(f"DMG made with {'diskutil image' if with_diskutil else 'hdiutil'}", flush=True)
+    if with_diskutil:
+        # Output captured (the progress on standard error stays).
+        diskutil(
+            "image", "create", "from", "--format", "RAW", "--volumeName", VOLUME, tmp, rw,
+            images=(rw,), outputs=(rw,), capture=True,
+        )
+    else:
+        hdiutil(
+            "create", "-volname", VOLUME, "-srcfolder", tmp, "-ov", "-format", "UDRW", rw,
+            images=(rw,), outputs=(rw,),
+        )
     if os.environ.get("TEXT3_DMG_LAYOUT", "1") != "0":
-        dmg_layout(rw)
+        dmg_layout(rw, with_diskutil)
     # LZMA (ULMO, macOS 10.15 and later): about a third smaller than zlib
     # (UDZO); Text³ needs macOS 11 (#310).
-    hdiutil(
-        "convert", rw, "-format", "ULMO", "-o", dmg, "-ov", images=(rw, dmg), outputs=(dmg,)
-    )
+    if with_diskutil:
+        diskutil(
+            "image", "create", "from", "--format", "ULMO", rw, dmg,
+            images=(rw, dmg), outputs=(dmg,), capture=True,
+        )
+    else:
+        hdiutil(
+            "convert", rw, "-format", "ULMO", "-o", dmg, "-ov", images=(rw, dmg), outputs=(dmg,)
+        )
     os.remove(rw)
     shutil.rmtree(tmp)
     identity = os.environ.get("TEXT3_SIGN_IDENTITY")

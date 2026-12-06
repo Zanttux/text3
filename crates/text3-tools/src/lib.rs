@@ -111,22 +111,23 @@ pub fn convert_newlines(text: &str, to: Newline) -> String {
 }
 
 /// Rewrite the leading spaces and tabs of every line as tabs (`to_tabs`)
-/// or spaces, keeping each line's visual indentation at `width` columns
-/// per tab. Columns that do not fill a whole tab stay spaces.
-pub fn convert_indentation(text: &str, to_tabs: bool, width: usize) -> String {
-    let width = width.clamp(1, 16);
+/// or spaces. A tab in the old indentation counts to the next stop of
+/// `tab` columns, as it is drawn (#568), so converting to spaces keeps
+/// each line where it was; converting to tabs makes every `indent`
+/// columns one tab. Columns that do not fill a whole indent stay spaces.
+pub fn convert_indentation(text: &str, to_tabs: bool, indent: usize, tab: usize) -> String {
+    let (width, tab) = (indent.clamp(1, 16), tab.clamp(1, 16));
     lines_with_breaks(text)
         .into_iter()
         .map(|(l, b)| {
             let rest = l.trim_start_matches([' ', '\t']);
             let lead = &l[..l.len() - rest.len()];
-            let cols = lead.chars().fold(0, |c, ch| {
-                if ch == '\t' {
-                    c + width - c % width
-                } else {
-                    c + 1
-                }
-            });
+            let cols = lead.chars().fold(
+                0,
+                |c, ch| {
+                    if ch == '\t' { c + tab - c % tab } else { c + 1 }
+                },
+            );
             let new = if to_tabs {
                 format!("{}{}", "\t".repeat(cols / width), " ".repeat(cols % width))
             } else {
@@ -152,12 +153,20 @@ mod tests {
         use super::convert_indentation as c;
         let spaces = "fn a() {\n    if x {\n        y\n      }\r\n}";
         let tabs = "fn a() {\n\tif x {\n\t\ty\n\t  }\r\n}";
-        assert_eq!(c(spaces, true, 4), tabs);
-        assert_eq!(c(tabs, false, 4), spaces);
+        assert_eq!(c(spaces, true, 4, 4), tabs);
+        assert_eq!(c(tabs, false, 4, 4), spaces);
         // A tab after spaces only fills up to the next stop.
-        assert_eq!(c("  \tx", false, 4), "    x");
+        assert_eq!(c("  \tx", false, 4, 4), "    x");
         // Text after the indentation, blank lines and breaks are kept.
-        assert_eq!(c("a  \t b\n\n", true, 2), "a  \t b\n\n");
+        assert_eq!(c("a  \t b\n\n", true, 2, 2), "a  \t b\n\n");
+        // Tabs count at the width they are drawn, not the indent width
+        // (#568): a stray tab in a file indented by 2 spaces, drawn 8
+        // wide, stays 8 columns.
+        let mixed = "a:\n  b\n\tc\n  \td\n";
+        assert_eq!(c(mixed, false, 2, 8), "a:\n  b\n        c\n        d\n");
+        // To tabs: every indent's columns are one tab.
+        assert_eq!(c(mixed, true, 2, 8), "a:\n\tb\n\t\t\t\tc\n\t\t\t\td\n");
+        assert_eq!(c("\tx\n", true, 4, 4), "\tx\n", "unchanged");
     }
 
     use super::*;

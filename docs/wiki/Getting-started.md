@@ -24,7 +24,7 @@ unchanged.
   with `:` for a line (`:120`), `@` for a symbol such as a function,
   or `#` for text in the current file.
 - **File › Open Folder…** shows a folder in the sidebar
-  (**View › Folder Sidebar**, Ctrl+Shift+B).
+  (**View › Show › Folder Sidebar**, Ctrl+Shift+B).
 - From a terminal: `text3 FILE…`. `text3 --help` lists all options.
 
 Text³ opens UTF-8 and UTF-16 files directly. For other encodings, such

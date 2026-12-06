@@ -689,6 +689,69 @@ fn resolve_symlink(path: &Path) -> io::Result<PathBuf> {
     Err(io::Error::other("too many levels of symbolic links"))
 }
 
+/// The file a symlink chain at `path` ends in (`path` itself when it is
+/// not a symlink), so that writing replaces the file and keeps the link.
+pub fn resolve_target(path: &Path) -> io::Result<PathBuf> {
+    resolve_symlink(path)
+}
+
+/// A new, empty partial file for another writer to fill (Export as PDF,
+/// #537), hidden beside the file `target` ends in: its name is unique to
+/// this process and is created with `create_new`, so it never replaces
+/// anything. Errors (no permission, read-only folder) come out here,
+/// before any work is done.
+pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
+    static COUNTER: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let target = resolve_symlink(target)?;
+    let name = target
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let pid = std::process::id();
+    loop {
+        let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let path = target.with_file_name(format!(".{name}.text3-partial-{pid}-{n}{suffix}"));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Hidden on Windows too (the leading dot hides it elsewhere), so a
+        // partial file the print spooler still holds stays out of sight
+        // until it can be removed (#613).
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::attributes(&mut options, 0x2);
+        match options.open(&path) {
+            Ok(_) => return Ok(path),
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e),
+        }
+    }
+}
+
+/// Replace the file `target` ends in (through symlinks, which stay) with
+/// the finished file `temp`, written beside it by another writer (Export
+/// as PDF, #537): `temp` gets the target's permissions, is synced and is
+/// renamed over the target atomically, so the target is either its old
+/// contents or the whole new file. A read-only target is refused, as
+/// [`save`] refuses it. On failure `temp` stays for the caller to remove
+/// and the target is unchanged.
+pub fn replace_with(temp: &Path, target: &Path) -> io::Result<()> {
+    let target = resolve_symlink(target)?;
+    if let Ok(meta) = fs::metadata(&target) {
+        if meta.permissions().readonly() {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "the file is read-only",
+            ));
+        }
+        fs::set_permissions(temp, meta.permissions())?;
+    }
+    fs::OpenOptions::new().write(true).open(temp)?.sync_all()?;
+    fs::rename(temp, &target)?;
+    if let Some(dir) = target.parent().filter(|p| !p.as_os_str().is_empty()) {
+        sync_dir(dir);
+    }
+    Ok(())
+}
+
 /// Make the rename durable. Best effort: not all platforms or filesystems
 /// support syncing a directory handle.
 fn sync_dir(dir: &Path) {
@@ -705,6 +768,70 @@ mod tests {
     use super::*;
     use crate::encoding::STREAM_HEAD;
     use proptest::prelude::*;
+
+    /// #537: a finished file replaces the target whole, keeping the
+    /// target's permissions; a missing file leaves the target as it was,
+    /// partial names never collide, and a read-only target is refused.
+    #[test]
+    fn replace_with_swaps_a_finished_file_in() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        fs::write(&target, b"old").unwrap();
+        let temp = new_partial(&target, ".pdf").unwrap();
+        assert_eq!(temp.parent(), target.parent());
+        fs::write(&temp, b"%PDF new").unwrap();
+        replace_with(&temp, &target).unwrap();
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        assert!(!temp.exists());
+        assert!(replace_with(&temp, &target).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
+        // A new target is created.
+        let fresh = d.path().join("new.pdf");
+        let temp = new_partial(&fresh, ".pdf").unwrap();
+        fs::write(&temp, b"%PDF").unwrap();
+        replace_with(&temp, &fresh).unwrap();
+        assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
+        let a = new_partial(&fresh, ".pdf").unwrap();
+        let b = new_partial(&fresh, ".pdf").unwrap();
+        assert_ne!(a, b);
+        let mut perms = fs::metadata(&fresh).unwrap().permissions();
+        perms.set_readonly(true);
+        fs::set_permissions(&fresh, perms.clone()).unwrap();
+        fs::write(&a, b"%PDF 2").unwrap();
+        let e = replace_with(&a, &fresh).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        fs::set_permissions(&fresh, perms).unwrap();
+    }
+
+    /// #537: through a symlink the real file is replaced, the link stays,
+    /// and the file keeps its mode.
+    #[cfg(unix)]
+    #[test]
+    fn replace_with_keeps_mode_and_symlink() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real.pdf");
+        fs::write(&real, b"old").unwrap();
+        fs::set_permissions(&real, fs::Permissions::from_mode(0o640)).unwrap();
+        let link = d.path().join("link.pdf");
+        symlink(&real, &link).unwrap();
+        let temp = new_partial(&link, ".pdf").unwrap();
+        assert_eq!(temp.parent(), real.parent());
+        fs::write(&temp, b"%PDF new").unwrap();
+        replace_with(&temp, &link).unwrap();
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read(&real).unwrap(), b"%PDF new");
+        let mode = fs::metadata(&real).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o640);
+    }
 
     /// The pre-#220 whole-file path: read everything, then decode.
     fn reference(path: &Path) -> Result<(String, TextEncoding, Fingerprint), String> {
