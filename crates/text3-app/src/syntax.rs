@@ -647,7 +647,12 @@ fn settle(
                 // Same result: below `frees_from`, the incremental state is
                 // kept for its faster updates, and counts as fresh from now
                 // on (no settling again for layers it confirmed, #577).
-                k.syntax.confirm_settled();
+                // A tree that had a syntax error since its last fresh
+                // parse cannot be confirmed (#626): keep the fresh trees
+                // so the next edit is not settled again for it.
+                if !k.syntax.confirm_settled() {
+                    k.syntax = fresh;
+                }
             }
             k.settled = true;
             // One of the two analyses was freed.
@@ -947,6 +952,49 @@ mod tests {
             assert!(k.settled && !k.syntax.trees_dropped());
             assert_eq!(k.syntax.is_fresh(), fresh, "frees from {frees_from}");
         }
+    }
+
+    /// A small file whose trees had a syntax error since their last fresh
+    /// parse keeps the fresh analysis when settling finds the same
+    /// colours: the incremental trees can still differ where colours do
+    /// not yet, and the next edit is not settled again for them (#626).
+    #[test]
+    fn settling_after_a_fixed_error_keeps_the_fresh_trees() {
+        let mut hl = Highlighter::new();
+        let (out, _rx) = channel();
+        let text = "function F { Write-Output 'a' }\n".repeat(20);
+        let first = hl
+            .analyze(Lang::PowerShell, text.clone(), None, None)
+            .unwrap();
+        let broken = text.replacen("'a' }", "'a'", 1);
+        let broken = hl
+            .analyze(Lang::PowerShell, broken, Some(&first), None)
+            .unwrap();
+        let fixed = text.replacen("'a'", "'b'", 1);
+        let syntax = hl
+            .analyze(Lang::PowerShell, fixed, Some(&broken), None)
+            .unwrap();
+        assert!(syntax.may_differ_from_fresh());
+        let mut kept = HashMap::from([(
+            1,
+            Kept {
+                revision: Revision(3),
+                seq: 3,
+                syntax,
+                folds_apply: true,
+                settled: false,
+                used: 1,
+            },
+        )]);
+        let go = AtomicUsize::new(0);
+        assert_eq!(
+            settle(&mut hl, &mut kept, 1, &out, &go, usize::MAX, analyze),
+            Some((false, text.len())),
+            "same colours: nothing sent"
+        );
+        let k = &kept[&1];
+        assert!(k.settled && k.syntax.is_fresh());
+        assert!(!k.syntax.may_differ_from_fresh());
     }
 
     /// Closing a tab stops the from-scratch analysis of its dropped

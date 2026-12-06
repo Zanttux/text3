@@ -1646,6 +1646,22 @@ differences. The wider re-highlight costs nothing measurable
 13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
 runs alternate between 5.49 and 5.77 on both).
 
+Follow-up (2026-12-06, #626): the PowerShell, Diff and Tsx cases,
+minimised to 6–58 bytes, all need a syntax error that a later edit fixes
+(Tree-sitter keeps what its error recovery built). Those grammars are now
+settled only after a syntax error, until a fresh parse; JavaScript stays
+always settled. CPU in a typing pause after five keystrokes
+(`bench_settle_cpu` with temporary 512 KiB cases, base = #634 9003d55,
+Apple M5, load 5–14, 1/3/6 s pauses, two runs each): PowerShell 100–110 →
+0 ms, Diff 60–80 → 0–10 ms; Tsx 80–100 → 30–120 ms because that
+benchmark's keystroke lands in JSX and makes a syntax error (settled on
+both). Typing (`bench_one_char_edit`, same runs, edit median, base →
+branch): JSON 512 KiB 3.36 → 3.05 ms, Markdown 2 MiB 71.1 → 67.0 ms,
+HTML 2.74 → 2.77 ms, PHP 6.09 → 5.50 ms, PowerShell 5.48 → 5.18 ms; a
+third pair of runs at load 55–63 (other builds) was dropped. The
+keystroke after a pause (12 per language, load 25–65) was within the
+noise of that load.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
