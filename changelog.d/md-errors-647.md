@@ -1,0 +1,8 @@
+### Changed
+- Typing a table into a large Markdown file no longer makes it take ten times the memory while a row is half typed (2 MiB: 17 instead of 200 MiB).
+
+### Fixed
+- Large Markdown files: heading sections inside block quotes fold again, and front matter whose first line is indented is recognised.
+
+## Status
+- Markdown in chunks (#647): a syntax error inside a block (a table row while it is typed, the only kind typing common Markdown makes; measured one character at a time for tables, inline code, emphasis, links, HTML, fences, lists, quotes, setext headings, link references, footnotes and math) stays in its chunk instead of sending the whole document back to full syntax trees. An error in the document itself or a heading's section still does, until the next analysis from scratch: Tree-sitter recovers from those differently with the text around them (a broken table takes in the rest of the document; recovery can pop finished sections, even making the root an error node), so no chunk boundary can be proven equal to the whole-document analysis there (a tail-with-trees design was tried and failed the edit fuzz on section folds). Also fixed, found by the longer fuzz: sections inside a heading section inside a block quote were left out of the folds; front matter opened by ` ---` (an indented line) was not recognised, so a chunk could end inside it. Tests: 39 adversarial documents, `typing_a_table_stays_in_chunks`, and an edit fuzz that counts chunked results with syntax errors (ten 75 000-edit runs, about 5 000 chunked results with errors each, all equal to the whole document).

@@ -1740,6 +1740,39 @@ only at its next analysis from scratch; long lists and tables are not
 cut (a list's fold reaches over its items); front matter left open keeps
 the whole document one chunk.
 
+## Syntax errors in large Markdown (2026-12-06, #647)
+Until now one syntax error in any chunk sent a whole large Markdown file
+back to full syntax trees until its next analysis from scratch. Typing
+common Markdown one character at a time (tables, inline code, emphasis,
+links, HTML, fences, lists, quotes, setext headings, link references,
+footnotes, math) makes errors in one place only: inside a table row
+while it is typed. Such an error stays in its block, and the chunk now
+keeps it. An error in the document itself or in a heading's section
+(a broken table, for example) still keeps the trees. Tree-sitter's
+recovery from those depends on the text around them: it can take in the
+rest of the document or pop finished sections, in 21 of 20 000 random
+documents making the root an error node. A design that parsed the rest
+of the document from such a chunk on with trees ("tail") failed the
+edit fuzz on section folds, so it was dropped.
+
+`chunked::tests::bench_markdown_syntax_error`: 2 MiB of Markdown, text
+typed one character at a time into the middle, each version analysed
+from the one before. Heap held with the analysis (`/usr/bin/heap`),
+release, Apple M5, main 27f8186 and the branch in turns, load 10–14:
+
+| Typed | main | branch |
+|---|---|---|
+| a table (48 keys) | 83.1 ms median, 1007 ms max; heap 14.9 → 199.6 MiB | 6.2 ms median, 7.0 ms max; heap 14.9 → 16.9 MiB |
+| a broken table (19 keys) | 253.4 ms median; heap → 163.7 MiB | 235.4 ms median; heap → 164.1 MiB (unchanged, trees) |
+
+The edit fuzz (`edit_fuzz_in_tiny_chunks`) now counts chunked results
+with syntax errors. Ten one-off runs of 75 000 edits with different
+seeds gave 71 330–71 924 chunked results each, 4 600–5 208 of them with
+syntax errors, all equal to the whole document. Two older bugs it found
+are fixed: a heading section in a section inside a block quote was left
+out of the folds, and front matter opened by an indented ` ---` was not
+recognised, so a chunk could end inside it.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
