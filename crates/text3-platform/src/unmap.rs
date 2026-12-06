@@ -27,7 +27,7 @@ const WL_SURFACE_COMMIT: u32 = 6;
 
 pub(crate) fn hide(window: WindowKind) {
     match window {
-        WindowKind::Xlib { display, window } if display != 0 && window != 0 => {
+        WindowKind::X11 { display, window } if display != 0 && window != 0 => {
             unmap_x11(display, window);
         }
         WindowKind::Wayland { display, surface } if display != 0 && surface != 0 => {
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn unknown_or_unloaded_does_nothing() {
         hide(WindowKind::Unknown);
-        hide(WindowKind::Xlib {
+        hide(WindowKind::X11 {
             display: 0,
             window: 1,
         });
@@ -303,7 +303,7 @@ mod tests {
             map(display, window);
             assert!(wait_for(check, sync, display, window, MAP_NOTIFY), "mapped");
 
-            hide(WindowKind::Xlib {
+            hide(WindowKind::X11 {
                 display: display as usize,
                 window,
             });
@@ -311,6 +311,322 @@ mod tests {
             destroy(display, window);
             close(display);
             assert!(unmapped, "hide_window unmapped the window");
+        }
+    }
+
+    /// Wayland (#656): a mapped `xdg_toplevel` is unmapped by
+    /// `hide_window`, as the compositor reports it.
+    mod wayland {
+        use std::os::fd::{FromRawFd, OwnedFd};
+        use std::ptr::NonNull;
+        use std::time::{Duration, Instant};
+
+        use raw_window_handle::{
+            DisplayHandle, RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle,
+            WaylandWindowHandle, WindowHandle,
+        };
+        use wayland_client::protocol::wl_buffer::WlBuffer;
+        use wayland_client::protocol::wl_compositor::WlCompositor;
+        use wayland_client::protocol::wl_output::WlOutput;
+        use wayland_client::protocol::wl_registry::{self, WlRegistry};
+        use wayland_client::protocol::wl_shm::{self, WlShm};
+        use wayland_client::protocol::wl_shm_pool::WlShmPool;
+        use wayland_client::protocol::wl_surface::{self, WlSurface};
+        use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
+        use wayland_protocols::xdg::shell::client::xdg_surface::{self, XdgSurface};
+        use wayland_protocols::xdg::shell::client::xdg_toplevel::{self, XdgToplevel};
+        use wayland_protocols::xdg::shell::client::xdg_wm_base::{self, XdgWmBase};
+
+        use crate::{NativeWindow, hide_window};
+
+        #[derive(Default)]
+        struct State {
+            compositor: Option<WlCompositor>,
+            shm: Option<WlShm>,
+            shell: Option<XdgWmBase>,
+            outputs: Vec<WlOutput>,
+            /// `xdg_surface.configure` events so far.
+            configures: usize,
+            /// Whether the last `xdg_toplevel.configure` listed the
+            /// `activated` state.
+            activated: bool,
+            /// Outputs the surface is on, as `wl_surface.enter` and
+            /// `leave` report them.
+            on_outputs: usize,
+            left: bool,
+        }
+
+        impl Dispatch<WlRegistry, ()> for State {
+            fn event(
+                state: &mut Self,
+                registry: &WlRegistry,
+                event: wl_registry::Event,
+                _: &(),
+                _: &Connection,
+                qh: &QueueHandle<Self>,
+            ) {
+                if let wl_registry::Event::Global {
+                    name,
+                    interface,
+                    version,
+                } = event
+                {
+                    match interface.as_str() {
+                        "wl_compositor" => {
+                            state.compositor = Some(registry.bind(name, 4, qh, ()));
+                        }
+                        "wl_shm" => state.shm = Some(registry.bind(name, 1, qh, ())),
+                        "xdg_wm_base" => state.shell = Some(registry.bind(name, 1, qh, ())),
+                        // wl_surface.enter and leave name only outputs
+                        // the client has bound.
+                        "wl_output" => {
+                            let output = registry.bind(name, version.min(2), qh, ());
+                            state.outputs.push(output);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+
+        impl Dispatch<XdgWmBase, ()> for State {
+            fn event(
+                _: &mut Self,
+                shell: &XdgWmBase,
+                event: xdg_wm_base::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_wm_base::Event::Ping { serial } = event {
+                    shell.pong(serial);
+                }
+            }
+        }
+
+        impl Dispatch<XdgSurface, ()> for State {
+            fn event(
+                state: &mut Self,
+                surface: &XdgSurface,
+                event: xdg_surface::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_surface::Event::Configure { serial } = event {
+                    surface.ack_configure(serial);
+                    state.configures += 1;
+                }
+            }
+        }
+
+        impl Dispatch<WlSurface, ()> for State {
+            fn event(
+                state: &mut Self,
+                _: &WlSurface,
+                event: wl_surface::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                match event {
+                    wl_surface::Event::Enter { .. } => state.on_outputs += 1,
+                    wl_surface::Event::Leave { .. } => {
+                        state.on_outputs = state.on_outputs.saturating_sub(1);
+                        state.left = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        wayland_client::delegate_noop!(State: ignore WlCompositor);
+        wayland_client::delegate_noop!(State: ignore WlShm);
+        wayland_client::delegate_noop!(State: ignore WlShmPool);
+        wayland_client::delegate_noop!(State: ignore WlBuffer);
+        wayland_client::delegate_noop!(State: ignore WlOutput);
+        impl Dispatch<XdgToplevel, ()> for State {
+            fn event(
+                state: &mut Self,
+                _: &XdgToplevel,
+                event: xdg_toplevel::Event,
+                _: &(),
+                _: &Connection,
+                _: &QueueHandle<Self>,
+            ) {
+                if let xdg_toplevel::Event::Configure { states, .. } = event {
+                    // An array of native-endian u32 state values.
+                    state.activated =
+                        states.as_chunks::<4>().0.iter().any(|b| {
+                            u32::from_ne_bytes(*b) == xdg_toplevel::State::Activated as u32
+                        });
+                }
+            }
+        }
+
+        /// Round trips until no `xdg_surface.configure` has come for
+        /// `quiet`, for up to 5 s; then later configures (activation,
+        /// size) cannot be mistaken for the one an unmap brings.
+        fn settle(queue: &mut EventQueue<State>, state: &mut State, quiet: Duration) {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                let seen = state.configures;
+                wait(queue, state, quiet, |s| s.configures != seen);
+                if state.configures == seen {
+                    return;
+                }
+                assert!(Instant::now() < until, "configures kept coming for 5 s");
+            }
+        }
+
+        /// Round trips until `done` holds, for up to `limit` (the
+        /// compositor sends `enter` after its next repaint). A protocol
+        /// error fails the test.
+        fn wait(
+            queue: &mut EventQueue<State>,
+            state: &mut State,
+            limit: Duration,
+            done: impl Fn(&State) -> bool,
+        ) {
+            let until = Instant::now() + limit;
+            while !done(state) && Instant::now() < until {
+                queue.roundtrip(state).expect("no protocol error");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+
+        /// A toplevel with a buffer is shown on an output; after
+        /// `hide_window` (made as the app makes it, from the borrowed
+        /// handles) the compositor reports it unmapped, each in its own
+        /// way: weston (13) takes it off its output (`wl_surface.leave`);
+        /// mutter (46) sends no `leave`, but answers the next empty
+        /// commit, which is the initial commit again for an unmapped
+        /// toplevel (xdg-shell: "a newly-unmapped surface ... must
+        /// perform the initial commit again"), with a new
+        /// `xdg_surface.configure`, whose `xdg_toplevel.configure` no
+        /// longer lists `activated`. Before `hide_window` the test waits
+        /// until configures stop for 500 ms, and an empty commit on the
+        /// mapped toplevel must bring none (the control); without
+        /// `hide_window` the test fails on both. The connection
+        /// has no protocol error. Needs a Wayland compositor
+        /// (`WAYLAND_DISPLAY`); skipped without, unless
+        /// `TEXT3_REQUIRE_WAYLAND=1` (CI).
+        #[test]
+        fn wayland_window_is_unmapped() {
+            let required = std::env::var_os("TEXT3_REQUIRE_WAYLAND").is_some_and(|v| v == "1");
+            let Ok(conn) = Connection::connect_to_env() else {
+                assert!(!required, "no Wayland compositor (TEXT3_REQUIRE_WAYLAND=1)");
+                println!("no Wayland compositor; skipped");
+                return;
+            };
+            let mut queue = conn.new_event_queue();
+            let qh = queue.handle();
+            let mut state = State::default();
+            conn.display().get_registry(&qh, ());
+            queue.roundtrip(&mut state).unwrap();
+            let (Some(compositor), Some(shm), Some(shell)) = (
+                state.compositor.clone(),
+                state.shm.clone(),
+                state.shell.clone(),
+            ) else {
+                panic!("the compositor has no wl_compositor, wl_shm or xdg_wm_base");
+            };
+            assert!(!state.outputs.is_empty(), "the compositor has no output");
+
+            let surface = compositor.create_surface(&qh, ());
+            let xdg = shell.get_xdg_surface(&surface, &qh, ());
+            let toplevel = xdg.get_toplevel(&qh, ());
+            toplevel.set_title("text3 #656".into());
+            surface.commit();
+            let limit = Duration::from_secs(5);
+            wait(&mut queue, &mut state, limit, |s| s.configures > 0);
+            assert!(state.configures > 0, "the toplevel was configured");
+
+            // A 64 x 64 XRGB buffer (all black) maps the toplevel.
+            let (width, height) = (64, 64);
+            let size = width * height * 4;
+            // SAFETY: memfd_create takes a NUL-terminated name; a valid
+            // descriptor is owned from here on, and resized below.
+            #[allow(unsafe_code)]
+            let fd = unsafe {
+                let fd = libc::memfd_create(c"text3-656".as_ptr(), libc::MFD_CLOEXEC);
+                assert!(fd >= 0, "memfd_create");
+                OwnedFd::from_raw_fd(fd)
+            };
+            let file = std::fs::File::from(fd);
+            file.set_len(size as u64).unwrap();
+            let pool = shm.create_pool(std::os::fd::AsFd::as_fd(&file), size, &qh, ());
+            let buffer = pool.create_buffer(
+                0,
+                width,
+                height,
+                width * 4,
+                wl_shm::Format::Xrgb8888,
+                &qh,
+                (),
+            );
+            surface.attach(Some(&buffer), 0, 0);
+            surface.damage(0, 0, width, height);
+            surface.commit();
+            wait(&mut queue, &mut state, limit, |s| s.on_outputs > 0);
+            assert!(state.on_outputs > 0, "the mapped toplevel is on an output");
+            // Later configures for the mapped window (activation, size)
+            // arrive now, not after hide_window.
+            let quiet = Duration::from_millis(500);
+            settle(&mut queue, &mut state, quiet);
+            // The control: an empty commit on the mapped toplevel brings
+            // no configure (else the check below would prove nothing).
+            let before = state.configures;
+            surface.commit();
+            wait(&mut queue, &mut state, quiet, |s| s.configures > before);
+            assert_eq!(
+                state.configures, before,
+                "an empty commit on a mapped toplevel brought a configure"
+            );
+            let activated_before = state.activated;
+
+            let display = NonNull::new(conn.backend().display_ptr().cast()).unwrap();
+            let surface_ptr = NonNull::new(surface.id().as_ptr().cast()).unwrap();
+            // SAFETY: this connection's live display and surface, which
+            // outlive the borrowed handles (dropped at the end of the
+            // statement).
+            #[allow(unsafe_code)]
+            let window = unsafe {
+                NativeWindow::new(
+                    WindowHandle::borrow_raw(RawWindowHandle::Wayland(WaylandWindowHandle::new(
+                        surface_ptr,
+                    ))),
+                    DisplayHandle::borrow_raw(RawDisplayHandle::Wayland(
+                        WaylandDisplayHandle::new(display),
+                    )),
+                )
+            };
+            hide_window(window);
+            surface.commit();
+            let unmapped = |s: &State| s.left || s.configures > before;
+            wait(&mut queue, &mut state, limit, unmapped);
+            assert!(
+                unmapped(&state),
+                "hide_window unmapped the toplevel (wl_surface.leave or a new initial configure)"
+            );
+            let (left, configured) = (state.left, state.configures > before);
+            if configured {
+                assert!(
+                    !state.activated,
+                    "the configure after hide_window still lists activated"
+                );
+            }
+
+            toplevel.destroy();
+            xdg.destroy();
+            surface.destroy();
+            buffer.destroy();
+            pool.destroy();
+            queue.roundtrip(&mut state).expect("no protocol error");
+            println!(
+                "wayland: unmapped (wl_surface.leave: {left}, new configure: {configured}, \
+                 activated before: {activated_before})"
+            );
         }
     }
 }
