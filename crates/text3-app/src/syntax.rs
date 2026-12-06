@@ -29,7 +29,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use text3_core::Revision;
 use text3_language::{HighlightError, Highlighter, Language, Span, Style, Syntax};
@@ -58,8 +58,31 @@ const KEEP_OTHERS_BYTES: usize = 1 << 20;
 /// the settling, the next analysis parses from scratch.
 const SETTLE_FREES_FROM: usize = 1 << 20;
 
-/// Idle time after which incremental results are replaced by fresh ones.
+/// Idle time after which incremental results that may differ from fresh
+/// ones are replaced by fresh ones; longer for large files
+/// ([`settle_delay`]).
 pub const SETTLE_AFTER: Duration = Duration::from_millis(300);
+
+/// The idle time before settling an analysis of `len` bytes: at least
+/// [`SETTLE_AFTER`], 2 s a MiB above that, at most 10 s. A fresh analysis
+/// takes about 0.5 s a MiB of Markdown, so in a large file the pauses of
+/// ordinary typing no longer cost one each (1 s of CPU at 2 MiB, #577).
+fn settle_delay(len: usize) -> Duration {
+    let scaled = Duration::from_secs_f64(2.0 * len as f64 / f64::from(1u32 << 20));
+    scaled.clamp(SETTLE_AFTER, Duration::from_secs(10))
+}
+
+/// Once this much text's analyses were freed (a tab closed, an analysis
+/// evicted, trees dropped for settling, a failed analysis; not one
+/// replaced by its update, which shares most of its trees), the worker
+/// asks the allocator to give the memory back when it is next idle
+/// (`text3_platform::release_free_memory`, glibc: RSS otherwise stays at
+/// its peak, #577).
+const RELEASE_FROM: usize = 1 << 20;
+
+/// At most one such release in this long: `malloc_trim` walks the whole
+/// heap (#577 review).
+const RELEASE_EVERY: Duration = Duration::from_secs(30);
 
 /// A highlight in chars. 12 bytes: a 2 MiB Markdown file has about
 /// 300 000 of them, kept per tab (#570). Highlighted text is at most
@@ -334,66 +357,96 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
     // Tabs whose analysis the budget dropped, until a new one is in.
     let mut evicted: HashSet<TabId> = HashSet::new();
     let mut clock = 0u64;
+    // Text of the analyses freed since memory was last given back.
+    let mut freed = 0usize;
+    // When memory was last given back.
+    let mut released: Option<Instant> = None;
+    // Bytes of analyses the message freed.
     let take = |msg: Msg,
                 pending: &mut HashMap<TabId, Request>,
                 kept: &mut HashMap<TabId, Kept>,
                 shown: &mut HashSet<TabId>,
-                evicted: &mut HashSet<TabId>| {
+                evicted: &mut HashSet<TabId>|
+     -> usize {
         match msg {
             Msg::Highlight(r) => {
                 pending.insert(r.tab, r);
+                0
             }
             Msg::Forget(tab) => {
                 pending.remove(&tab);
-                kept.remove(&tab);
                 evicted.remove(&tab);
+                kept.remove(&tab).map_or(0, |k| k.syntax.text().len())
             }
             Msg::Shown(tabs) => {
                 *shown = tabs.into_iter().collect();
+                0
             }
         }
     };
     loop {
         loop {
             match jobs.try_recv() {
-                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
+                Ok(m) => freed += take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return,
             }
         }
         if pending.is_empty() {
             // Idle: wait for work; after a pause, settle an incremental
-            // result.
+            // result that may differ from a fresh one, and give freed
+            // memory back.
             let unsettled = kept
                 .iter()
                 .filter(|(_, k)| !k.settled)
                 .max_by_key(|(_, k)| k.used)
-                .map(|(&tab, _)| tab);
-            let Some(tab) = unsettled else {
-                match jobs.recv() {
-                    Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
-                    Err(_) => return,
-                }
-                continue;
+                .map(|(&tab, k)| (tab, k.syntax.text().len()));
+            let settle_in = unsettled.map(|(_, len)| settle_delay(len));
+            // Giving memory back waits for a pause too, and for
+            // `RELEASE_EVERY` after the last time.
+            let release_in = (freed >= RELEASE_FROM).then(|| {
+                released.map_or(SETTLE_AFTER, |t| {
+                    RELEASE_EVERY.saturating_sub(t.elapsed()).max(SETTLE_AFTER)
+                })
+            });
+            let wait = match (settle_in, release_in) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
             };
-            match jobs.recv_timeout(SETTLE_AFTER) {
-                Ok(m) => take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
+            // The timeout counts from the latest message: every request,
+            // and every keystroke with it, starts the pause over.
+            let got = match wait {
+                Some(d) => jobs.recv_timeout(d),
+                None => jobs.recv().map_err(|_| RecvTimeoutError::Disconnected),
+            };
+            match got {
+                Ok(m) => freed += take(m, &mut pending, &mut kept, &mut shown, &mut evicted),
                 Err(RecvTimeoutError::Timeout) => {
-                    cancel.store(0, Ordering::Release);
-                    match settle(
-                        &mut highlighter,
-                        &mut kept,
-                        tab,
-                        &out,
-                        &cancel,
-                        SETTLE_FREES_FROM,
-                        analyze,
-                    ) {
-                        Some(true) => wake(),
-                        Some(false) => {}
-                        None => return,
+                    if let Some((tab, _)) = unsettled.filter(|_| settle_in == wait) {
+                        cancel.store(0, Ordering::Release);
+                        let Some((sent, f)) = settle(
+                            &mut highlighter,
+                            &mut kept,
+                            tab,
+                            &out,
+                            &cancel,
+                            SETTLE_FREES_FROM,
+                            analyze,
+                        ) else {
+                            return;
+                        };
+                        if sent {
+                            wake();
+                        }
+                        freed += f;
+                        freed += evict_marking(&mut kept, budget, &shown, &mut evicted);
                     }
-                    evict_marking(&mut kept, budget, &shown, &mut evicted);
+                    let due = released.is_none_or(|t| t.elapsed() >= RELEASE_EVERY);
+                    if freed >= RELEASE_FROM && due {
+                        text3_platform::release_free_memory();
+                        released = Some(Instant::now());
+                        freed = 0;
+                    }
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             }
@@ -448,19 +501,23 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
                 }
                 wake();
                 clock += 1;
+                // Settled unless a fresh analysis could differ (#577).
+                let settled = !syntax.may_differ_from_fresh();
+                // The replaced analysis shares most of its trees with this
+                // one: not counted as freed.
                 kept.insert(
                     req.tab,
                     Kept {
                         revision: req.revision,
                         seq: req.seq,
-                        settled: syntax.is_fresh(),
+                        settled,
                         syntax,
                         folds_apply,
                         used: clock,
                     },
                 );
                 evicted.remove(&req.tab);
-                evict_marking(&mut kept, budget, &shown, &mut evicted);
+                freed += evict_marking(&mut kept, budget, &shown, &mut evicted);
             }
             // Interrupted by a newer submission: retry unless superseded.
             Err(HighlightError::Cancelled) => {
@@ -470,7 +527,7 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
             // indentation) instead of waiting for one that never comes.
             Err(HighlightError::Failed(e)) => {
                 eprintln!("text3: highlighting failed: {e}");
-                kept.remove(&req.tab);
+                freed += kept.remove(&req.tab).map_or(0, |k| k.syntax.text().len());
                 let result = Highlighted {
                     tab: req.tab,
                     revision: req.revision,
@@ -487,16 +544,27 @@ fn run(w: Worker, wake: &dyn Fn(), analyze: Analyze) {
     }
 }
 
-/// [`evict`], noting the tabs whose analyses went in `evicted`.
+/// [`evict`], noting the tabs whose analyses went in `evicted`; the bytes
+/// of text whose analyses went.
 fn evict_marking(
     kept: &mut HashMap<TabId, Kept>,
     budget: usize,
     shown: &HashSet<TabId>,
     evicted: &mut HashSet<TabId>,
-) {
-    let before: Vec<TabId> = kept.keys().copied().collect();
+) -> usize {
+    let before: Vec<(TabId, usize)> = kept
+        .iter()
+        .map(|(&t, k)| (t, k.syntax.text().len()))
+        .collect();
     evict(kept, budget, shown);
-    evicted.extend(before.into_iter().filter(|t| !kept.contains_key(t)));
+    let mut gone = 0;
+    for (t, len) in before {
+        if !kept.contains_key(&t) {
+            evicted.insert(t);
+            gone += len;
+        }
+    }
+    gone
 }
 
 /// Drop analyses of tabs neither `shown` nor analysed last: the least
@@ -539,7 +607,8 @@ fn evict(kept: &mut HashMap<TabId, Kept>, budget: usize, shown: &HashSet<TabId>)
 /// differs from the incremental one. From `frees_from` bytes of text the
 /// incremental trees are freed first and the fresh analysis is kept
 /// ([`SETTLE_FREES_FROM`]). Returns `None` when the receiving side is
-/// gone, else whether a result was sent.
+/// gone, else whether a result was sent and the bytes of text whose
+/// analysis was freed.
 fn settle(
     highlighter: &mut Highlighter,
     kept: &mut HashMap<TabId, Kept>,
@@ -548,12 +617,13 @@ fn settle(
     cancel: &AtomicUsize,
     frees_from: usize,
     analyze: Analyze,
-) -> Option<bool> {
+) -> Option<(bool, usize)> {
     let Some(k) = kept.get_mut(&tab) else {
-        return Some(false);
+        return Some((false, 0));
     };
     let lang = k.syntax.lang().clone();
-    let large = k.syntax.text().len() >= frees_from;
+    let len = k.syntax.text().len();
+    let large = len >= frees_from;
     if large {
         k.syntax.drop_trees();
     }
@@ -573,20 +643,25 @@ fn settle(
                 k.syntax = fresh;
             } else if large {
                 k.syntax = fresh;
+            } else {
+                // Same result: below `frees_from`, the incremental state is
+                // kept for its faster updates, and counts as fresh from now
+                // on (no settling again for layers it confirmed, #577).
+                k.syntax.confirm_settled();
             }
-            // Same result: below `frees_from`, the incremental state is
-            // kept for its faster updates.
             k.settled = true;
+            // One of the two analyses was freed.
+            Some((sent, len))
         }
         // A request came in; it is served first (from scratch when the
         // trees were freed) and settling starts over.
-        Err(HighlightError::Cancelled) => {}
+        Err(HighlightError::Cancelled) => Some((false, if large { len } else { 0 })),
         Err(HighlightError::Failed(e)) => {
             eprintln!("text3: highlighting failed: {e}");
             kept.remove(&tab);
+            Some((false, len))
         }
     }
-    Some(sent)
 }
 
 /// Lines as Tree-sitter counts them.
@@ -1020,6 +1095,17 @@ mod tests {
         assert_eq!(woken.load(Ordering::SeqCst), 1);
     }
 
+    /// Large files settle after longer pauses: ordinary typing pauses no
+    /// longer cost a fresh analysis each (#577).
+    #[test]
+    fn large_files_settle_after_longer_pauses() {
+        assert_eq!(settle_delay(10 * 1024), SETTLE_AFTER);
+        assert_eq!(settle_delay(150 * 1024), SETTLE_AFTER);
+        assert_eq!(settle_delay(1 << 20), Duration::from_secs(2));
+        assert_eq!(settle_delay(2 << 20), Duration::from_secs(4));
+        assert_eq!(settle_delay(8 << 20), Duration::from_secs(10));
+    }
+
     /// Spans are 12 bytes (char offsets as `u32`), so a large file's
     /// highlights take half of what `usize` ranges did (#570).
     #[test]
@@ -1265,6 +1351,60 @@ mod bench {
             times.len(),
             ms(paused)
         );
+    }
+
+    /// CPU time of this process in seconds (`ps`, 10 ms steps).
+    fn cpu_secs() -> f64 {
+        let out = std::process::Command::new("/bin/ps")
+            .args(["-o", "time=", "-p", &std::process::id().to_string()])
+            .output()
+            .unwrap();
+        // "[[dd-]hh:]mm:ss.cc"
+        let t = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+        t.split(':').fold(0.0, |acc, part| {
+            acc * 60.0 + part.parse::<f64>().unwrap_or(0.0)
+        })
+    }
+
+    /// CPU spent while typing pauses (#577): five keystrokes 100 ms apart,
+    /// each waited for, then a pause; the CPU used during the pause (the
+    /// worker settling). `cargo test --release -p text3-app --lib --
+    /// --ignored --nocapture bench_settle_cpu`
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_settle_cpu() {
+        let cases: [(&str, Lang, String); 3] = [
+            ("markdown 2 MiB", Lang::Markdown, markdown_source(2 << 20)),
+            (
+                "markdown 256 KiB",
+                Lang::Markdown,
+                markdown_source(256 << 10),
+            ),
+            ("rust 1 MiB", Lang::Rust, rust_source(1 << 20)),
+        ];
+        for (name, lang, text) in cases {
+            let mut w = SyntaxWorker::start(|| {});
+            let mut rope = ropey::Rope::from_str(&text);
+            w.submit(1, Revision(0), lang, rope.clone());
+            wait_for(&mut w, Revision(0));
+            let mut rev = 0u64;
+            let mut line = format!("{name}:");
+            for pause in [1.0f64, 3.0, 6.0] {
+                for _ in 0..5 {
+                    rev += 1;
+                    rope.insert(rope.len_chars() / 2, "x");
+                    w.submit(1, Revision(rev), lang, rope.clone());
+                    wait_for(&mut w, Revision(rev));
+                    thread::sleep(Duration::from_millis(100));
+                }
+                let c0 = cpu_secs();
+                thread::sleep(Duration::from_secs_f64(pause));
+                let used = cpu_secs() - c0;
+                let _ = w.poll();
+                line.push_str(&format!(" pause {pause:.0} s: {:.0} ms CPU,", used * 1e3));
+            }
+            println!("{}", line.trim_end_matches(','));
+        }
     }
 
     #[test]
