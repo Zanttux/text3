@@ -24,7 +24,11 @@ unchanged.
   none in portable mode). On Windows, right-click Text³ on the taskbar
   or in Start: the Jump List's Recent lists them when Text³ is set up
   for their file types (the installer's "Open with" task, Default apps,
-  or the Microsoft Store version), not in the portable zip.
+  or the Microsoft Store version), not in the portable zip. On Linux
+  they are added to the desktop's recent files (Files › Recent and the
+  Recent list of file dialogs), unless File History is off in GNOME's
+  Privacy settings; GNOME's dash and Ubuntu's dock have no recent-files
+  menu.
 - **Edit › Go To › Go to Anything…** (Ctrl+T; Cmd+T on macOS; Ctrl+P on Linux for now) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
   with `:` for a line (`:120`), `@` for a symbol such as a function,

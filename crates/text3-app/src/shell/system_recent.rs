@@ -1,6 +1,6 @@
 //! Files the user opened or saved go to the system's recent documents
 //! too, so the app icon's menu lists them (#722: the macOS Dock,
-//! the Windows Jump List).
+//! the Windows Jump List, Linux's recently-used.xbel).
 //!
 //! Open Recent's own list (`recent.rs`) stays the single source inside
 //! Text³; the system only gets each file as it is opened or saved, never

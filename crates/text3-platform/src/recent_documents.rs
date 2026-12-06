@@ -22,7 +22,14 @@
 //!   (`text3.exe "%1"`). Windows honours "Show recently opened items in
 //!   Start, Jump Lists and File Explorer" and its policies itself. The
 //!   shell writes a shortcut per file, so this runs on a helper thread.
-//! - Linux: nothing yet (a later slice of #722).
+//! - Linux and other freedesktop systems: `recently-used.xbel`, written
+//!   directly (`xbel.rs`, no GTK) on the same helper thread. GTK's file
+//!   chooser, Files (Recent) and other programs that read the list show
+//!   the files; GNOME's File History switch, GTK's `settings.ini` and a
+//!   list made read-only or linked to `/dev/null` turn it off. GNOME's
+//!   dash and Ubuntu's dock have no per-app recent files; KDE Plasma's
+//!   task manager lists recent files from its own activity database,
+//!   which can import this list (not checked).
 
 use std::path::Path;
 
@@ -33,22 +40,25 @@ use std::path::Path;
 pub fn note(paths: &[impl AsRef<Path>]) {
     #[cfg(target_os = "macos")]
     macos::note(paths);
-    #[cfg(windows)]
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     in_background(
         paths
             .iter()
             .map(|p| p.as_ref().to_owned())
             .filter(|p| p.is_absolute())
             .collect(),
+        #[cfg(windows)]
         windows::note,
+        #[cfg(all(unix, not(target_os = "macos")))]
+        crate::xbel::note,
     );
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(unix, windows)))]
     let _ = paths;
 }
 
 /// Run `work` with `paths` on the one helper thread, started at the
 /// first call, so the batches keep their order.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 fn in_background(paths: Vec<std::path::PathBuf>, work: fn(Vec<std::path::PathBuf>)) {
     use std::sync::Mutex;
     use std::sync::mpsc::{Sender, channel};
