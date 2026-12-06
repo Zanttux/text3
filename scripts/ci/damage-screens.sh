@@ -79,6 +79,7 @@ for a in "$OUT"/whole/s*.png; do
   n=$((n + 1))
   if [ ! -f "$b" ]; then echo "missing $b"; rc=1; continue; fi
   d=$(compare -metric AE "$a" "$b" "$OUT/diff-$(basename "$a")" 2>&1 || true)
+  d=${d%% *} # ImageMagick 7 prints "N (normalized)"
   if [ "$d" != 0 ]; then echo "$(basename "$a"): $d pixels differ"; rc=1; else rm -f "$OUT/diff-$(basename "$a")"; fi
 done
 [ "$n" -ge 15 ] || { echo "only $n captures"; rc=1; }
