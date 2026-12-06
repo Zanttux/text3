@@ -19,6 +19,9 @@ unchanged.
 - **File › Open…** (Ctrl+O), or drag files onto the window.
 - **File › Open Recent…** (Ctrl+Shift+E) lists the files you opened
   before. Type a few letters to filter.
+- On macOS, right-click Text³ in the Dock for the files you opened or
+  saved lately (as many as the recent items set in System Settings;
+  none in portable mode).
 - **Edit › Go To › Go to Anything…** (Ctrl+T; Cmd+T on macOS; Ctrl+P on Linux for now) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
   with `:` for a line (`:120`), `@` for a symbol such as a function,
