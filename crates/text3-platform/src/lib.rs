@@ -469,9 +469,10 @@ pub fn high_contrast_is_light() -> Option<bool> {
 /// come for `idle` and another app is active (or the window is minimized or
 /// covered), the drawable that waits in the window's Metal layer for the
 /// next frame is freed; the one on screen stays, so nothing visible changes
-/// (#326). While the window is in front this happens only as long as no
-/// frame since start-up has had `input` (keys, clicks, scrolling; not
-/// pointer moves or focus changes), and after 30 s with no frame (#526). The window's next frame (when it is shown or focused
+/// (#326). While the window is in front this happens after 5 s with no
+/// frame as long as no frame since start-up has had `input` (keys, clicks,
+/// scrolling; not pointer moves or focus changes), and later after 30 s
+/// with no frame (#526). The window's next frame (when it is shown or focused
 /// again, or the next key) makes a new one. Saves width × height × 4 bytes of the window's content
 /// in pixels: 10 MiB for a window of 960 × 712 pt (content 960 × 680) on a
 /// 2× display. `setup` is called once, on the first frame, and gives the

@@ -20,12 +20,13 @@
 //! hidden: the window draws again when it comes back (focus, unminimize),
 //! before the first key, and that frame pays for the new drawable instead.
 //!
-//! In front the pool is emptied only when a slower first key is rare
-//! ([`in_front_due`], #526): after start-up has settled, as long as nobody
-//! has typed or clicked since launch (a frame of the start-up that comes
-//! after the first check, such as the one when the app becomes active, is
-//! covered too), and after [`FOREGROUND_IDLE`] with no frame. Not again
-//! until the window draws a new frame.
+//! In front the pool is emptied only when the first key after it is not
+//! slower ([`in_front_due`], #526): [`START_IDLE`] after the last frame as
+//! long as nobody has typed or clicked since launch, and after
+//! [`FOREGROUND_IDLE`] with no frame later on. Not again until the window
+//! draws a new frame. A key 1.5 s or more after a trim reached the screen
+//! as soon as without it; a key 0.2 s after one was about 2 ms slower
+//! (p95 +18 ms on ProMotion), so the trim waits for a longer pause (#526).
 //!
 //! Coming back draws a few frames within a few milliseconds. When the
 //! second one asks for a drawable before the window server has let go of
@@ -49,9 +50,12 @@ use objc2_foundation::{NSArray, NSSize};
 type App = (usize, Box<dyn Fn()>);
 
 /// How long a window in front goes without a frame before its spare
-/// drawable is freed (#526): rare enough that the first key's extra
-/// refresh after it seldom counts.
+/// drawable is freed, once somebody has typed or clicked (#526).
 pub(crate) const FOREGROUND_IDLE: Duration = Duration::from_secs(30);
+
+/// The same before anybody has typed or clicked since launch: the window
+/// keeps one drawable after start-up (#526).
+pub(crate) const START_IDLE: Duration = Duration::from_secs(5);
 
 thread_local! {
     /// When the window last drew and how long it must then stay idle.
@@ -160,12 +164,13 @@ extern "C" fn check(token: *mut c_void) {
         return;
     }
     let since = now.saturating_duration_since(last);
-    let in_front = in_front_due(INPUT.get(), since);
+    let input = INPUT.get();
+    let in_front = in_front_due(input, since);
     // The main queue drains no autorelease pool of its own for a plain
     // function; the AppKit and Core Animation objects the check touches go
     // with this one.
     let in_use = objc2::rc::autoreleasepool(|_| look_after_windows(in_front));
-    match long_wait_left(in_use, since) {
+    match long_wait_left(in_use, input, since) {
         Some(left) => queue(left),
         None => LAST.set(None),
     }
@@ -177,21 +182,35 @@ pub(crate) fn wait_left(now: Instant, last: Instant, idle: Duration) -> Option<D
     (!left.is_zero()).then_some(left)
 }
 
+/// How long a window in front goes without a frame before its spare
+/// drawable is freed: [`START_IDLE`] until somebody gives input after
+/// launch, then [`FOREGROUND_IDLE`].
+pub(crate) fn front_idle(input_since_launch: bool) -> Duration {
+    if input_since_launch {
+        FOREGROUND_IDLE
+    } else {
+        START_IDLE
+    }
+}
+
 /// Whether to free the spare drawable of a window in front too, at a check
-/// `since` after the last frame: while nobody has given input since launch
-/// (start-up has settled), or after [`FOREGROUND_IDLE`].
+/// `since` after the last frame.
 pub(crate) fn in_front_due(input_since_launch: bool, since: Duration) -> bool {
-    !input_since_launch || since >= FOREGROUND_IDLE
+    since >= front_idle(input_since_launch)
 }
 
 /// After a check `since` the last frame that left `in_use` Metal layers in
-/// windows in use untrimmed: how long until the check for the long idle.
-/// `None` when nothing is left to trim until the next frame.
-pub(crate) fn long_wait_left(in_use: usize, since: Duration) -> Option<Duration> {
+/// windows in use untrimmed: how long until the check for the trim in
+/// front. `None` when nothing is left to trim until the next frame.
+pub(crate) fn long_wait_left(
+    in_use: usize,
+    input_since_launch: bool,
+    since: Duration,
+) -> Option<Duration> {
     if in_use == 0 {
         return None;
     }
-    FOREGROUND_IDLE
+    front_idle(input_since_launch)
         .checked_sub(since)
         .filter(|left| !left.is_zero())
 }
@@ -451,31 +470,33 @@ mod tests {
     }
 
     #[test]
-    fn in_front_only_after_start_up_without_input_or_after_a_long_idle() {
+    fn in_front_after_a_pause_long_enough_that_the_next_key_is_not_slower() {
         let s = Duration::from_secs;
-        // Start-up has settled and nobody has typed or clicked yet.
-        assert!(in_front_due(false, s(1)));
-        // Somebody has: the drawable stays for the next key ...
-        assert!(!in_front_due(true, s(1)));
-        assert!(!in_front_due(
-            true,
-            FOREGROUND_IDLE - Duration::from_millis(1)
-        ));
-        // ... until the long idle.
+        let ms = Duration::from_millis;
+        // Nobody has typed or clicked since launch: once start-up has
+        // been still for a few seconds.
+        assert!(!in_front_due(false, s(1)));
+        assert!(!in_front_due(false, START_IDLE - ms(1)));
+        assert!(in_front_due(false, START_IDLE));
+        // Somebody has: only after the long idle.
+        assert!(!in_front_due(true, START_IDLE));
+        assert!(!in_front_due(true, FOREGROUND_IDLE - ms(1)));
         assert!(in_front_due(true, FOREGROUND_IDLE));
         assert!(in_front_due(true, s(600)));
     }
 
     #[test]
-    fn a_window_left_in_use_is_checked_again_after_the_long_idle() {
+    fn a_window_left_in_use_is_checked_again_when_the_pause_is_long_enough() {
         let s = Duration::from_secs;
         // Nothing left in use (trimmed, or no window): not again until
         // a new frame.
-        assert_eq!(long_wait_left(0, s(1)), None);
-        assert_eq!(long_wait_left(0, s(40)), None);
-        // In front and untrimmed: the rest of the long idle.
-        assert_eq!(long_wait_left(1, s(1)), Some(FOREGROUND_IDLE - s(1)));
-        assert_eq!(long_wait_left(1, FOREGROUND_IDLE), None);
+        assert_eq!(long_wait_left(0, false, s(1)), None);
+        assert_eq!(long_wait_left(0, true, s(1)), None);
+        assert_eq!(long_wait_left(0, true, s(40)), None);
+        // In front and untrimmed: the rest of the pause.
+        assert_eq!(long_wait_left(1, false, s(1)), Some(START_IDLE - s(1)));
+        assert_eq!(long_wait_left(1, true, s(1)), Some(FOREGROUND_IDLE - s(1)));
+        assert_eq!(long_wait_left(1, true, FOREGROUND_IDLE), None);
     }
 
     #[test]

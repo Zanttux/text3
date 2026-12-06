@@ -111,11 +111,57 @@ after it is back. Switch-away-and-back test (Finder and back, 2.5 s each,
 Text³ 20 MiB in 60 of 60 returns on the LG 4K (60 Hz) and 60 of 60 on
 the built-in ProMotion panel, in the other app 10 MiB in all 120.
 
+In front (#526, D48 proposed): the spare drawable is also freed while
+Text³ is the active app, 5 s after the last frame as long as nobody has
+typed or clicked since launch, and later after 30 s with no frame.
+Apple M5, macOS 27.2.1, release bundles of main `e919487` and the
+branch, scratch profile, empty window, `footprint -p` (IOSurface row),
+alternating launches, load average 4–45 (other work on the machine):
+
+| 8 s after launch, no input | main | branch |
+|---|---|---|
+| Executable started directly, 20 launches | 20.2 MiB in 18, 10.1 in 2; footprint 54.1 MiB | 10.1 MiB in 20 of 20; footprint 43.9 MiB |
+| `open -n -a`, 20 launches | 10.1 MiB in 18, 20.2 in 2; 43.6 MiB | 10.1 MiB in 20 of 20; 43.7 MiB |
+
+With one key (8 runs): 20.2 MiB on both 2 s after the key, 34 s after it
+main 20.2 MiB (footprint 51.3) and the branch 10.1 MiB (41.3), and 20.2
+MiB on both again after the next key. 2 s after a key that follows a
+trim the footprint is about 125 MiB against 55: the window's follow-up
+frame a second after the key keeps the GPU driver's command pools
+(#527, 74 MiB) a second longer; they go 1 s after it.
+
+Key to screen (Page Down at the HID tap, 10 MB log; traced build with the
+trim switchable, `docs/performance/present-latency-492.patch`):
+
+- Keys 300 ms apart, no trim in between (drawable `presentedTime`, 5 runs
+  × 22 keys per case): ProMotion 8.6 → 8.0 ms median (p95 23.6 → 20.9),
+  LG 4K 60 Hz 27.1 → 27.7 ms (p95 52.4 → 49.4). Unchanged.
+- After an idle, `presentedTime` cannot be used: the presented handler
+  reports 0 ("not shown") for the key's frames in almost every case even
+  though ScreenCaptureKit sees the window change 20–45 ms after the key.
+  These rows use ScreenCaptureKit (`displayTime` of the first captured
+  frame that changed, key-up 300 ms after key-down).
+- Key 4 s after the previous one, 1.5 s after a trim (3 runs × 7 keys):
+  ProMotion 28.0 → 12.9 ms median (p95 46.2 → 28.9), LG 20.5 → 20.7 ms
+  (p95 60.7 → 37.9). No cost.
+- Key 0.2 s after a trim, 1.5 s after the previous key (3 runs × 10
+  keys): ProMotion 10.8 → 12.8 ms (p95 28.2 → 46.1), LG 18.3 → 20.6 ms
+  (p95 28.6 → 29.1). This is why the start-up trim waits 5 s, not 1 s.
+- First key after launch, about 3.6 s after the start-up trim (5 runs per
+  case): ProMotion 92.4 → 89.7 ms, LG 80.6 → 73.3 ms; the first key of a
+  process is slow either way.
+
+60 cycles of key → trim (long idle shortened to 1.5 s, LG, load 25–82):
+20.2 MiB after the key and 10.1 MiB after the trim in 59; in one the key
+made a third drawable (30.3 MiB), the trim then left 20.2, and the next
+key was back to 20.2 / 10.1. `screencapture -l` before and after a trim:
+identical files in 6 of 6.
+
 Fix candidates, ranked by expected saving on the target systems:
 
 | # | Candidate | Saving | Risk |
 |---|---|---|---|
-| #326 | macOS: the spare Metal drawable is freed while Text³ is in the background (done); two stay while it is in front; footprint breakdown still open | measured −10 MiB in the background at the default size (width × height × 4 B: 56 MiB full screen on 5K); none in front | low: one extra frame a second after each return |
+| #326, #526 | macOS: the spare Metal drawable is freed while Text³ is in the background (done), and in front 5 s after start-up until the first input and after 30 s idle (#526, D48 proposed); footprint breakdown still open | measured −10 MiB in the background and when idle in front at the default size (width × height × 4 B: 56 MiB full screen on 5K) | low: one extra frame a second after each return |
 | #327 | Windows PC: working set by module, OpenGL against Direct3D 12 | unknown; the OpenGL driver DLL is the likely bulk of the 20 MiB above the VM | medium: renderer default (#95 flicker) |
 | #324 | Cap the glyph atlas at 2048–4096 px wide | measured −3.5 MiB Linux, −1.9/−2.5 MiB Windows; est. −3 to −7 MiB macOS | low: more atlas rows, overflow with many glyphs |
 | #325 | Load the spell checker only when a tab has words | measured −4.2 MiB Linux, −1.4 MiB Windows, empty window only | low: first word marked a moment later |
