@@ -838,7 +838,7 @@ pdf-reason-printer = a „Microsoft Print to PDF” nyomtató hibát jelzett a f
 pdf-reason-other = a rendszer nem tudta megírni a PDF-et
 pdf-reason-open = ez a fájl meg van nyitva a Text³-ban
 pdf-export-in-use = A(z) { $pdf } fájlt egy másik alkalmazás használja, ezért nem lett lecserélve. Az új PDF: { $kept }.
-pdf-export-appeared = A(z) { $pdf } fájl az exportálás közben jött létre, ezért nem lett lecserélve. Az új PDF: { $kept }.
+pdf-export-appeared = Az exportálás közben megjelent egy { $pdf } nevű fájl, ezért nem lett lecserélve. Az új PDF: { $kept }.
 goto-anything-moved = Ez a billentyűparancs most nyomtat. Az Ugrás bárhová: { $shortcut }.
 macos-local-network-usage = Lehetővé teszi, hogy a nyomtatási párbeszédablak megtalálja a helyi hálózat nyomtatóit. A Text³ semmi másra nem használja.
 

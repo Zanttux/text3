@@ -810,7 +810,7 @@ pdf-reason-printer = “Microsoft Print to PDF” 프린터가 작업에 문제�
 pdf-reason-other = 시스템이 PDF를 쓸 수 없습니다
 pdf-reason-open = 그 파일은 Text³에서 열려 있습니다
 pdf-export-in-use = { $pdf }을(를) 다른 앱이 사용 중이어서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.
-pdf-export-appeared = { $pdf }이(가) 내보내는 동안 만들어져서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.
+pdf-export-appeared = 내보내는 동안 { $pdf } 파일이 나타나서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.
 goto-anything-moved = 이 단축키는 이제 프린트합니다. 어디로든 이동은 { $shortcut }입니다.
 macos-local-network-usage = 프린트 대화상자가 로컬 네트워크의 프린터를 찾을 수 있게 합니다. Text³는 다른 용도로 사용하지 않습니다.
 

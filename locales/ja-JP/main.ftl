@@ -810,7 +810,7 @@ pdf-reason-printer = 「Microsoft Print to PDF」プリンターがジョブの�
 pdf-reason-other = システムが PDF を書き込めませんでした
 pdf-reason-open = そのファイルは Text³ で開いています
 pdf-export-in-use = { $pdf } は別のアプリで使用中のため置き換えませんでした。新しい PDF は { $kept } です。
-pdf-export-appeared = { $pdf } は書き出し中に作成されたため置き換えませんでした。新しい PDF は { $kept } です。
+pdf-export-appeared = 書き出し中に { $pdf } という名前のファイルが現れたため、置き換えませんでした。新しい PDF は { $kept } です。
 goto-anything-moved = このショートカットはプリントになりました。どこへでも移動は { $shortcut } です。
 macos-local-network-usage = プリントダイアログがローカルネットワーク上のプリンタを見つけるために使います。Text³ はほかの目的には使いません。
 

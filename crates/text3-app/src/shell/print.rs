@@ -84,15 +84,26 @@ fn new_partial(target: &std::path::Path) -> std::io::Result<std::path::PathBuf> 
     }
 }
 
-/// How a finished partial file is swapped in for a target
-/// ([`swap_in`]; tests give one that fails).
-pub(super) type Swap<'a> = &'a dyn Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()>;
+/// How a finished partial file is swapped in for a target, which existed
+/// when planned or not ([`swap_in`]; tests give one that fails).
+pub(super) type Swap<'a> =
+    &'a dyn Fn(&std::path::Path, &std::path::Path, bool) -> std::io::Result<()>;
+
+/// How many "name (n).pdf" a finished PDF that cannot replace its target
+/// tries before it gives up.
+const KEPT_NAMES: u32 = 100;
 
 /// Swaps the finished partial file in for `target` with the system's own
 /// call where there is one (it keeps the target's attributes and ACL),
-/// else an atomic rename (text3-io, which keeps permissions).
-fn swap_in(partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
-    match text3_platform::print::replace_file(partial, target) {
+/// else an atomic rename (text3-io, which keeps permissions). A target
+/// that did not exist when planned (`existed` false) is moved in
+/// exclusively: a file that appeared there gives `AlreadyExists` (#618).
+fn swap_in(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+    existed: bool,
+) -> std::io::Result<()> {
+    match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
         None => text3_io::replace_with(partial, target),
     }
@@ -117,19 +128,6 @@ fn pdf_complete(path: &std::path::Path) -> bool {
 /// and lock violations, a mapped file).
 fn in_use(err: &std::io::Error) -> bool {
     cfg!(windows) && matches!(err.raw_os_error(), Some(32 | 33 | 1175 | 1224))
-}
-
-/// A free name beside `target` for a finished PDF that could not replace
-/// it: "notes (2).pdf", "notes (3).pdf", …
-fn kept_name(target: &std::path::Path) -> std::path::PathBuf {
-    let stem = target
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    (2..1000)
-        .map(|n| target.with_file_name(format!("{stem} ({n}).pdf")))
-        .find(|p| std::fs::symlink_metadata(p).is_err())
-        .unwrap_or_else(|| target.with_file_name(format!("{stem} (new).pdf")))
 }
 
 /// How long Quit waits for an export to finish before it quits anyway.
@@ -667,14 +665,15 @@ impl Shell {
         if present && std::fs::metadata(&plan.target).is_ok_and(|m| m.permissions().readonly()) {
             return self.export_failed_with(plan, "pdf-reason-denied");
         }
-        match swap(&plan.temp, &plan.target) {
+        match swap(&plan.temp, &plan.target, plan.existed) {
             Ok(()) => {
                 let msg = self.t("pdf-exported", &[("pdf", plan.pdf().into())]);
                 self.status = Some((msg, false));
             }
-            // A new file that appeared between the check and the swap
-            // (the swap never replaces a file that was not there).
-            Err(e) if !plan.existed && e.kind() == std::io::ErrorKind::AlreadyExists => {
+            // A file that appeared between the check and the swap, or
+            // after Windows removed the target (1176/1177): the swap never
+            // replaces a file that was not there when planned.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
                 self.keep_finished_with(plan, Some(&e), "pdf-export-appeared", swap);
             }
             // Another program holds the target, or Windows removed it but
@@ -690,9 +689,11 @@ impl Shell {
     }
 
     /// A finished PDF that could not replace the target: moved to the
-    /// target's name when the target is gone, else kept beside it under a
-    /// free name; if even that fails it stays where it is (it may be the
-    /// only copy), and the message says the PDF was not saved.
+    /// target's name when the target is gone, else kept beside it under the
+    /// first free "name (n).pdf" (each tried with the exclusive swap, at
+    /// most [`KEPT_NAMES`]). If even that fails, the partial file goes
+    /// while the target is still there; with the target gone it stays (it
+    /// may be the only copy). The message then says the PDF was not saved.
     #[cfg(test)]
     pub(super) fn keep_finished(&mut self, plan: &Export, err: &std::io::Error) {
         self.keep_finished_with(plan, Some(err), "pdf-export-in-use", &swap_in);
@@ -708,23 +709,34 @@ impl Shell {
         swap: Swap<'_>,
     ) {
         let gone = std::fs::symlink_metadata(&plan.target).is_err();
-        if gone && swap(&plan.temp, &plan.target).is_ok() {
+        if gone && swap(&plan.temp, &plan.target, false).is_ok() {
             let msg = self.t("pdf-exported", &[("pdf", plan.pdf().into())]);
             self.status = Some((msg, false));
             return;
         }
-        let kept = kept_name(&plan.target);
-        if swap(&plan.temp, &kept).is_ok() {
-            let name = kept
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let msg = self.t(
-                kept_id,
-                &[("pdf", plan.pdf().into()), ("kept", name.into())],
-            );
-            self.status = Some((msg, true));
-            return;
+        let stem = plan
+            .target
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        for n in 2..2 + KEPT_NAMES {
+            let name = format!("{stem} ({n}).pdf");
+            match swap(&plan.temp, &plan.target.with_file_name(&name), false) {
+                Ok(()) => {
+                    let msg = self.t(
+                        kept_id,
+                        &[("pdf", plan.pdf().into()), ("kept", name.into())],
+                    );
+                    self.status = Some((msg, true));
+                    return;
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(_) => break,
+            }
+        }
+        // Not the only copy while the target is there: it goes (#618).
+        if std::fs::symlink_metadata(&plan.target).is_ok() {
+            self.drop_partial(plan);
         }
         let kind = err.map_or(std::io::ErrorKind::Other, std::io::Error::kind);
         let reason = self.t(pdf_reason(PrintError::Io(kind)), &[]);
@@ -1220,8 +1232,10 @@ mod tests {
     }
 
     /// A failing swap: `code` as the OS error.
-    fn failing(code: i32) -> impl Fn(&std::path::Path, &std::path::Path) -> std::io::Result<()> {
-        move |_, _| Err(std::io::Error::from_raw_os_error(code))
+    fn failing(
+        code: i32,
+    ) -> impl Fn(&std::path::Path, &std::path::Path, bool) -> std::io::Result<()> {
+        move |_, _, _| Err(std::io::Error::from_raw_os_error(code))
     }
 
     /// #618: a finished PDF that cannot become a new file (no permission,
@@ -1308,17 +1322,95 @@ mod tests {
             .plan_export(target.clone(), false, PrintOptions::default())
             .expect("a plan");
         std::fs::write(&plan.temp, b"%PDF-1.7 newer %%EOF\n").unwrap();
-        let racing = |p: &std::path::Path, t: &std::path::Path| {
+        let racing = |p: &std::path::Path, t: &std::path::Path, existed: bool| {
             if t == target {
                 std::fs::write(t, b"theirs").unwrap();
                 return Err(std::io::ErrorKind::AlreadyExists.into());
             }
-            swap_in(p, t)
+            swap_in(p, t, existed)
         };
         s.export_ended_with(&plan, End::Printed, &racing);
         assert_eq!(std::fs::read(&target).unwrap(), b"theirs");
         let kept = d.path().join("other (2).pdf");
         assert_eq!(std::fs::read(&kept).unwrap(), b"%PDF-1.7 newer %%EOF\n");
+    }
+
+    /// #618 review: a finished PDF that cannot be kept beside a target
+    /// that is still there goes with its partial file; with the target
+    /// gone it stays (the only copy). Taken names are skipped through the
+    /// swap's own `AlreadyExists`.
+    #[test]
+    fn a_pdf_that_cannot_be_kept_goes_only_while_the_target_is_there() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(d.path().join("notes (2).pdf"), b"taken").unwrap();
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        let tried = std::cell::RefCell::new(Vec::new());
+        let no_kept = |p: &std::path::Path, t: &std::path::Path, existed: bool| {
+            tried.borrow_mut().push(t.to_owned());
+            if t.ends_with("notes (2).pdf") {
+                return swap_in(p, t, existed);
+            }
+            Err(std::io::Error::from_raw_os_error(13))
+        };
+        let held = std::io::Error::from_raw_os_error(32);
+        s.keep_finished_with(&plan, Some(&held), "pdf-export-in-use", &no_kept);
+        assert_eq!(
+            *tried.borrow(),
+            [
+                d.path().join("notes (2).pdf"),
+                d.path().join("notes (3).pdf")
+            ]
+        );
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(d.path().join("notes (2).pdf")).unwrap(),
+            b"taken"
+        );
+        assert!(!plan.temp.exists(), "not the only copy: it goes");
+        assert!(s.status.clone().unwrap().1);
+
+        std::fs::remove_file(&target).unwrap();
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        s.keep_finished_with(&plan, Some(&held), "pdf-export-in-use", &failing(13));
+        assert!(plan.temp.exists(), "the only copy stays");
+        assert!(!target.exists());
+        let _ = std::fs::remove_file(&plan.temp);
+    }
+
+    /// #618 review: after Windows removed the target (1176) a file that
+    /// took its name is never replaced; the PDF is kept beside it.
+    #[test]
+    fn a_file_that_took_a_removed_targets_name_is_kept() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        std::fs::write(&target, b"old").unwrap();
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        let first = std::cell::Cell::new(true);
+        let swap = |p: &std::path::Path, t: &std::path::Path, existed: bool| {
+            if first.replace(false) {
+                std::fs::write(t, b"theirs").unwrap();
+                return Err(std::io::ErrorKind::AlreadyExists.into());
+            }
+            swap_in(p, t, existed)
+        };
+        s.export_ended_with(&plan, End::Printed, &swap);
+        assert_eq!(std::fs::read(&target).unwrap(), b"theirs");
+        let kept = d.path().join("notes (2).pdf");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"%PDF-1.7 new %%EOF\n");
+        assert!(s.status.clone().unwrap().1);
     }
 
     /// #618: a target made read-only during the export is refused, as at

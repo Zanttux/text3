@@ -11,9 +11,21 @@
 use std::io;
 use std::path::Path;
 
+/// `ERROR_UNABLE_TO_REMOVE_REPLACED`: `ReplaceFileW` could not remove the
+/// target (another program holds it); both files keep their names, the
+/// target is unchanged. Returned as is: the caller keeps the PDF beside
+/// the target (`in_use`).
+pub(super) const UNABLE_TO_REMOVE_REPLACED: i32 = 1175;
+
 /// `ERROR_UNABLE_TO_MOVE_REPLACEMENT`: `ReplaceFileW` removed the target
 /// but could not move the new file in; the new file keeps its own name.
 pub(super) const UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
+
+/// `ERROR_UNABLE_TO_MOVE_REPLACEMENT_2`: the new file could not be moved
+/// in; it is still under its own name, and the target is no longer under
+/// its name (moved aside). Handled as 1176: the new file is moved in,
+/// exclusively, so whatever has the name by then is never replaced.
+pub(super) const UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
 
 /// The file-system calls the swap needs.
 pub(super) trait Ops {
@@ -30,22 +42,35 @@ pub(super) trait Ops {
     fn move_new(&self, partial: &Path, target: &Path) -> io::Result<()>;
 }
 
-/// Swaps the finished `partial` in for `target`. On failure the target is
-/// as it was (or, after `ReplaceFileW`'s 1176 and a failed move, gone)
-/// and `partial` stays for the caller.
-pub(super) fn swap(ops: &impl Ops, partial: &Path, target: &Path) -> io::Result<()> {
+/// Swaps the finished `partial` in for `target`. A target that did not
+/// exist when the export was planned (`existed` false), or is gone now,
+/// is moved in exclusively and never replaces a file that appeared
+/// meanwhile. On failure the target is as it was (or, after
+/// `ReplaceFileW`'s 1176/1177 and a failed move, gone) and `partial`
+/// stays for the caller.
+pub(super) fn swap(ops: &impl Ops, partial: &Path, target: &Path, existed: bool) -> io::Result<()> {
     ops.sync(partial)?;
     // Shown before it can take the target's place (#618: checked, so a
     // PDF never ends up hidden under the chosen name unnoticed).
     ops.set_hidden(partial, false)?;
-    let was_hidden = ops.hidden(target);
+    let was_hidden = if existed { ops.hidden(target) } else { None };
     match was_hidden {
         None => ops.move_new(partial, target)?,
         Some(_) => match ops.replace(partial, target) {
             Ok(()) => {}
-            Err(e) if e.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT) => {
+            Err(e)
+                if matches!(
+                    e.raw_os_error(),
+                    Some(UNABLE_TO_MOVE_REPLACEMENT | UNABLE_TO_MOVE_REPLACEMENT_2)
+                ) =>
+            {
                 ops.move_new(partial, target)?;
             }
+            // Windows could not remove the target (held): it is unchanged
+            // and the new file keeps its own name; the caller keeps it
+            // beside the target.
+            Err(e) if e.raw_os_error() == Some(UNABLE_TO_REMOVE_REPLACED) => return Err(e),
+            // Anything else: the target is unchanged.
             Err(e) => return Err(e),
         },
     }
@@ -131,7 +156,10 @@ mod tests {
         fn replace(&self, partial: &Path, target: &Path) -> io::Result<()> {
             let mut files = self.files.borrow_mut();
             if let Err(e) = self.check("replace") {
-                if e.raw_os_error() == Some(UNABLE_TO_MOVE_REPLACEMENT) {
+                if matches!(
+                    e.raw_os_error(),
+                    Some(UNABLE_TO_MOVE_REPLACEMENT | UNABLE_TO_MOVE_REPLACEMENT_2)
+                ) {
                     files.remove(target);
                 }
                 return Err(e);
@@ -158,8 +186,11 @@ mod tests {
     const P: &str = ".t.pdf.partial";
     const T: &str = "t.pdf";
 
+    /// The swap of `P` for `T`, which existed when planned when the fake
+    /// has it.
     fn run(f: &Fake) -> io::Result<()> {
-        swap(f, Path::new(P), Path::new(T))
+        let existed = f.get(T).is_some();
+        swap(f, Path::new(P), Path::new(T), existed)
     }
 
     #[test]
@@ -226,12 +257,12 @@ mod tests {
                 self.0.move_new(p, t)
             }
         }
-        swap(&Rehide(&f), Path::new(P), Path::new(T)).unwrap();
+        swap(&Rehide(&f), Path::new(P), Path::new(T), true).unwrap();
         assert_eq!(f.get(T), Some(("new", false)));
 
         let mut f = Fake::with(&[(P, "new", true)]);
         f.stuck_hidden = true;
-        swap(&Rehide(&f), Path::new(P), Path::new(T)).expect("still exported");
+        swap(&Rehide(&f), Path::new(P), Path::new(T), false).expect("still exported");
         assert_eq!(f.get(T), Some(("new", true)));
     }
 
@@ -293,7 +324,7 @@ mod tests {
             }
         }
         let f = Fake::with(&[(P, "new", true)]);
-        let e = swap(&Appear(&f), Path::new(P), Path::new(T)).unwrap_err();
+        let e = swap(&Appear(&f), Path::new(P), Path::new(T), false).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(f.get(T), Some(("theirs", false)));
         assert_eq!(f.get(P), Some(("new", false)));
@@ -319,19 +350,48 @@ mod tests {
         let ops = super::super::win::WinOps;
         let p = hidden_partial(b"new");
         assert_eq!(ops.hidden(&p), Some(true));
-        super::super::win::replace_file(&p, &target).unwrap();
+        super::super::win::replace_file(&p, &target, false).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert_eq!(ops.hidden(&target), Some(false));
 
         let p = hidden_partial(b"newer");
-        super::super::win::replace_file(&p, &target).unwrap();
+        super::super::win::replace_file(&p, &target, true).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"newer");
         assert_eq!(ops.hidden(&target), Some(false));
 
         let p = hidden_partial(b"newest");
-        let e = ops.move_new(&p, &target).unwrap_err();
+        let e = super::super::win::replace_file(&p, &target, false).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"newer");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #618: a file that appeared at a new target's name before the swap
+    /// looks is never replaced: the plan said new, so there is no
+    /// `ReplaceFileW`, only the exclusive move.
+    #[test]
+    fn a_file_there_before_the_swap_of_a_new_target_is_not_replaced() {
+        let f = Fake::with(&[(P, "new", true), (T, "theirs", false)]);
+        let e = swap(&f, Path::new(P), Path::new(T), false).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(f.get(T), Some(("theirs", false)));
+        assert_eq!(f.get(P), Some(("new", false)));
+    }
+
+    /// ReplaceFileW 1177 is handled as 1176 (the new file moved in); 1175
+    /// leaves the target unchanged and is returned for the caller.
+    #[test]
+    fn replace_1177_moves_in_and_1175_leaves_the_target() {
+        let f = Fake::with(&[(P, "new", true), (T, "old", false)])
+            .failing("replace", UNABLE_TO_MOVE_REPLACEMENT_2);
+        run(&f).unwrap();
+        assert_eq!(f.get(T), Some(("new", false)));
+
+        let f = Fake::with(&[(P, "new", true), (T, "old", false)])
+            .failing("replace", UNABLE_TO_REMOVE_REPLACED);
+        let e = run(&f).unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(UNABLE_TO_REMOVE_REPLACED));
+        assert_eq!(f.get(T), Some(("old", false)));
+        assert_eq!(f.get(P), Some(("new", false)));
     }
 }

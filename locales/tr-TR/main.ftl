@@ -838,7 +838,7 @@ pdf-reason-printer = “Microsoft Print to PDF” yazıcısı işte bir sorun bi
 pdf-reason-other = sistem PDF dosyasını yazamadı
 pdf-reason-open = bu dosya Text³’te açık
 pdf-export-in-use = { $pdf } başka bir uygulama tarafından kullanıldığı için değiştirilmedi. Yeni PDF { $kept }.
-pdf-export-appeared = { $pdf } dışa aktarma sırasında oluşturulduğu için değiştirilmedi. Yeni PDF { $kept }.
+pdf-export-appeared = Dışa aktarma sırasında { $pdf } adlı bir dosya belirdiği için değiştirilmedi. Yeni PDF { $kept }.
 goto-anything-moved = Bu kısayol artık yazdırıyor. Herhangi Bir Yere Git: { $shortcut }.
 macos-local-network-usage = Yazdırma penceresinin yerel ağınızdaki yazıcıları bulmasını sağlar. Text³ bunu başka hiçbir şey için kullanmaz.
 

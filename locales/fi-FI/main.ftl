@@ -841,7 +841,7 @@ pdf-reason-printer = tulostin ”Microsoft Print to PDF” ilmoitti ongelmasta t
 pdf-reason-other = järjestelmä ei voinut kirjoittaa PDF-tiedostoa
 pdf-reason-open = tiedosto on auki Text³:ssa
 pdf-export-in-use = { $pdf } on toisen sovelluksen käytössä, joten sitä ei korvattu. Uusi PDF on { $kept }.
-pdf-export-appeared = { $pdf } luotiin viennin aikana, joten sitä ei korvattu. Uusi PDF on { $kept }.
+pdf-export-appeared = Tiedosto { $pdf } ilmestyi viennin aikana, joten sitä ei korvattu. Uusi PDF on { $kept }.
 goto-anything-moved = Tämä pikanäppäin tulostaa nyt. Siirry mihin tahansa on { $shortcut }.
 macos-local-network-usage = Antaa tulostusikkunan löytää tulostimet lähiverkostasi. Text³ ei käytä tätä mihinkään muuhun.
 

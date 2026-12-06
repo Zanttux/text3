@@ -1004,17 +1004,18 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
     std::io::Error::new(kind, text)
 }
 
-/// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes);
-/// a new target is moved in ([`move_new`]). The replacement folder goes
-/// afterwards.
+/// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
+/// a target that existed and still does; otherwise the new file is moved
+/// in exclusively ([`move_new`]). The replacement folder goes afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> std::io::Result<()> {
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = if target.exists() {
+    let done = if existed && target.exists() {
         NSFileManager::defaultManager()
             .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
                 &url(target),
@@ -1041,7 +1042,8 @@ pub(super) fn replace_file(
 /// Moves `partial` to the new `target`, never over a file that appeared
 /// there meanwhile (#618): `renamex_np` with `RENAME_EXCL` fails with
 /// `AlreadyExists`. A volume that cannot do that (FAT, some network
-/// shares) gets one more look and a plain rename.
+/// shares) gets a hard link and unlink, which is exclusive too, and
+/// without hard links one more look and a plain rename.
 fn move_new(partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
     use std::os::unix::ffi::OsStrExt;
     let c = |p: &std::path::Path| {
@@ -1059,10 +1061,7 @@ fn move_new(partial: &std::path::Path, target: &std::path::Path) -> std::io::Res
     if !matches!(e.raw_os_error(), Some(libc::ENOTSUP | libc::EINVAL)) {
         return Err(e);
     }
-    if std::fs::symlink_metadata(target).is_ok() {
-        return Err(std::io::ErrorKind::AlreadyExists.into());
-    }
-    std::fs::rename(partial, target)
+    super::link_new(partial, target)
 }
 
 /// The PDF's Title attribute, from PDFKit (tests of Export as PDF).
@@ -1240,6 +1239,26 @@ mod tests {
 
         std::fs::write(&partial, b"newer").unwrap();
         let e = super::move_new(&partial, &target).unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #618 review: the fallback for volumes without `RENAME_EXCL` (a hard
+    /// link, then the partial name goes) is exclusive too.
+    #[test]
+    fn link_new_never_replaces() {
+        let dir = std::env::temp_dir().join(format!("text3-link-new-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::super::link_new(&partial, &target).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::super::link_new(&partial, &target).unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert_eq!(std::fs::read(&partial).unwrap(), b"newer");

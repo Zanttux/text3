@@ -892,7 +892,7 @@ pdf-reason-printer = tiskárna „Microsoft Print to PDF“ ohlásila problém s
 pdf-reason-other = systém nemohl PDF zapsat
 pdf-reason-open = tento soubor je otevřený v Text³
 pdf-export-in-use = { $pdf } používá jiná aplikace, proto nebyl nahrazen. Nové PDF je { $kept }.
-pdf-export-appeared = { $pdf } vznikl během exportu, proto nebyl nahrazen. Nové PDF je { $kept }.
+pdf-export-appeared = Během exportu se objevil soubor { $pdf }, proto nebyl nahrazen. Nové PDF je { $kept }.
 goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.
 macos-local-network-usage = Umožňuje dialogu tisku najít tiskárny ve vaší místní síti. Text³ to k ničemu jinému nepoužívá.
 

@@ -1705,15 +1705,17 @@ mod watched {
 }
 
 /// `ReplaceFileW` for an existing target (keeps its ACL and attributes),
-/// else `MoveFileExW`, never over a file that appeared meanwhile. If
-/// Windows removed the target but could not move the new file in
-/// (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`), it is moved in. The steps and
+/// else `MoveFileExW`, never over a file that appeared meanwhile (a
+/// target that did not exist when planned is always moved in this way).
+/// If Windows removed the target but could not move the new file in
+/// (1176/1177), it is moved in. The steps and
 /// their checks are in [`super::swap`] (#618).
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> std::io::Result<()> {
-    super::swap::swap(&WinOps, partial, target)
+    super::swap::swap(&WinOps, partial, target, existed)
 }
 
 /// [`super::swap::Ops`] with the Windows calls.
