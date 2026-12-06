@@ -57,6 +57,9 @@ Artwork palette (sampled, used only inside the artwork): ink #221E13,
 cream #FBF1E1, ochre #EC9C31, tan #E6C595, line #737D51, check #72674E,
 green #6F811B. Implementation tokens (`assets/brand/tokens.json`): paper
 #FFF7E5, ink #25251F, ochre #E5A13B, green #788B53, meadow #D4E4B4.
+The performance scoreboard ranks with ochre, not green: rank 1 an ochre
+#E5A13B disc with an ink #25251F numeral (7.0:1), rank 2 a ring in
+#865410, ochre darkened for white (6.4:1; #E5A13B on dark).
 
 Website and UI surfaces are neutral white #FFFFFF or light gray #F4F4F4
 with #D4D4D4 borders. Paper #FFF7E5 is restricted to the mascot and

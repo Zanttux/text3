@@ -207,6 +207,14 @@ jobs:
       # (#490).
       - name: bench script tests
         run: python3 -m unittest discover -s scripts/bench -p 'test_*.py'
+      # The performance page, its row notes and every result built from
+      # parts are what report.py and compose.py write (#733).
+      - name: performance page and composed results are current
+        run: |
+          python3 scripts/bench/report.py --check
+          for m in bench/results/parts/*/manifest.json; do
+            python3 scripts/bench/compose.py "$m" --check
+          done
       # Script tests: change fragments (#487), packaging (#513).
       - name: script tests
         run: python3 -m unittest discover -s scripts -p 'test_*.py'

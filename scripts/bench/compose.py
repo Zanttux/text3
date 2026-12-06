@@ -20,7 +20,8 @@ manifest.json: {"out": "<file in bench/results>", "parts": ["a.json", ...],
 "host_load": "<log, relative to the manifest>" or null, "reading": "reading.txt"}
 
 Usage: scripts/bench/compose.py bench/results/parts/<run>/manifest.json [--check]
-(--check: fail if the committed result differs from what would be written)
+(--check: fail if the committed result differs from what would be written;
+the bench tests run it for every manifest in CI)
 """
 
 import json
@@ -75,14 +76,17 @@ def compose(manifest):
 
 
 def main():
-    args = sys.argv[1:]
-    if not args or len(args) > 2 or (len(args) == 2 and args[1] != "--check"):
-        print("usage: scripts/bench/compose.py <manifest.json> [--check]", file=sys.stderr)
-        sys.exit(2)
-    out, text = compose(Path(args[0]))
-    if len(args) == 2:
+    import argparse
+    ap = argparse.ArgumentParser(
+        description="Write an editor-comparison result from its parts (bench/results/parts/).")
+    ap.add_argument("manifest", type=Path, help="bench/results/parts/<run>/manifest.json")
+    ap.add_argument("--check", action="store_true",
+                    help="write nothing; fail if the committed result differs")
+    a = ap.parse_args()
+    out, text = compose(a.manifest)
+    if a.check:
         if not out.is_file() or out.read_text(encoding="utf-8") != text:
-            print(f"{out.name} is not what compose.py writes from {args[0]}")
+            print(f"{out.name} is not what compose.py writes from {a.manifest}")
             sys.exit(1)
         print(f"{out.name} matches its parts")
         return
