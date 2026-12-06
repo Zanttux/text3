@@ -830,7 +830,250 @@ pub enum HighlightError {
     Failed(String),
 }
 
-/// Reusable highlighter. Not `Sync`; keep one per worker thread.
+/// A grammar's compiled queries, made once per process and shared by
+/// every [`Highlighter`] (#573): compiling them takes milliseconds (about
+/// 9 ms for Rust), and each thread kept its own copy. The lock is held only
+/// to find a grammar's cell, never while one is compiled.
+type Shared = Arc<std::sync::OnceLock<Option<Arc<LangConfig>>>>;
+static CONFIGS: std::sync::LazyLock<std::sync::Mutex<HashMap<Grammar, Shared>>> =
+    std::sync::LazyLock::new(Default::default);
+
+/// Callers to tell once a grammar is compiled.
+type Waiting = Vec<Box<dyn FnOnce() + Send>>;
+
+/// Grammars waiting for the grammar thread, most urgent first, and who to
+/// tell once each is compiled (#573).
+#[derive(Default)]
+struct Queue {
+    order: std::collections::VecDeque<Grammar>,
+    /// Grammars queued or being compiled, with the callers to tell. At
+    /// most [`MAX_WAITING`] each: the preview asks for a grammar once per
+    /// block per frame, all with the same repaint, so more would only
+    /// repeat it.
+    waiting: HashMap<Grammar, Waiting>,
+    /// The grammar thread was started (with the first request).
+    started: bool,
+}
+
+const MAX_WAITING: usize = 8;
+
+impl Queue {
+    /// Queue `grammars` in their order: before everything else when
+    /// `urgent` (also those already queued), else after it.
+    fn enqueue(&mut self, grammars: &[Grammar], urgent: bool) {
+        if urgent {
+            // Pushed to the front last to first, so the first is first.
+            for &g in grammars.iter().rev() {
+                match self.order.iter().position(|&o| o == g) {
+                    Some(at) => {
+                        self.order.remove(at);
+                    }
+                    // Being compiled now.
+                    None if self.waiting.contains_key(&g) => continue,
+                    None => {
+                        self.waiting.insert(g, Vec::new());
+                    }
+                }
+                self.order.push_front(g);
+            }
+        } else {
+            for &g in grammars {
+                if let std::collections::hash_map::Entry::Vacant(e) = self.waiting.entry(g) {
+                    e.insert(Vec::new());
+                    self.order.push_back(g);
+                }
+            }
+        }
+    }
+}
+
+static QUEUE: std::sync::LazyLock<(std::sync::Mutex<Queue>, std::sync::Condvar)> =
+    std::sync::LazyLock::new(Default::default);
+
+fn queue() -> std::sync::MutexGuard<'static, Queue> {
+    QUEUE
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn shared_cell(grammar: Grammar) -> Shared {
+    CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .entry(grammar)
+        .or_default()
+        .clone()
+}
+
+/// `grammar`'s compiled queries, compiled first if no thread has yet
+/// (another thread compiling them is waited for).
+fn shared_config(grammar: Grammar) -> Option<Arc<LangConfig>> {
+    shared_cell(grammar)
+        .get_or_init(|| LangConfig::load(grammar).map(Arc::new))
+        .clone()
+}
+
+/// `grammar`'s compiled queries if some thread has compiled them; never
+/// waits for a compile.
+fn loaded_config(grammar: Grammar) -> Option<Option<Arc<LangConfig>>> {
+    let cell = CONFIGS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&grammar)
+        .cloned()?;
+    cell.get().cloned()
+}
+
+/// The grammars `grammar`'s injection query names by a fixed name (HTML
+/// names JavaScript and CSS, PHP names HTML, Markdown its inline grammar
+/// and HTML), and theirs, `grammar` first. Languages the text names (a
+/// Markdown fence's) are not known before the text is.
+fn with_injections(grammar: Grammar) -> Vec<Grammar> {
+    let mut out = vec![grammar];
+    let mut i = 0;
+    while i < out.len() {
+        let query = match out[i] {
+            Grammar::Lang(l) => l.injections_query(),
+            Grammar::MdInline => MARKDOWN_INLINE_INJECTIONS.as_str(),
+        };
+        let mut rest = query;
+        while let Some(at) = rest.find("injection.language") {
+            rest = &rest[at + "injection.language".len()..];
+            let Some(quoted) = rest.trim_start().strip_prefix('"') else {
+                continue;
+            };
+            let Some(name) = quoted.split('"').next() else {
+                continue;
+            };
+            let named = if name == MARKDOWN_INLINE {
+                Some(Grammar::MdInline)
+            } else {
+                Lang::from_fence(name)
+                    .filter(|l| l.lexer().is_none())
+                    .map(Grammar::Lang)
+            };
+            if let Some(g) = named
+                && !out.contains(&g)
+            {
+                out.push(g);
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Compile `grammar` if no thread has, then tell who waits for it. A
+/// panic while compiling marks the grammar as failed (no colours), so
+/// its waiters are told and nobody asks for it again.
+fn compile_and_tell(grammar: Grammar) {
+    let cell = shared_cell(grammar);
+    let compiled = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cell.get_or_init(|| LangConfig::load(grammar).map(Arc::new));
+    }));
+    if compiled.is_err() {
+        let _ = cell.set(None);
+    }
+    let told = queue().waiting.remove(&grammar).unwrap_or_default();
+    for f in told {
+        // A panicking caller must not end the grammar thread for good.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    }
+}
+
+/// The grammar thread: compiles queued grammars one at a time.
+fn grammar_thread() {
+    loop {
+        let grammar = {
+            let mut q = queue();
+            loop {
+                if let Some(g) = q.order.pop_front() {
+                    break g;
+                }
+                q = QUEUE
+                    .1
+                    .wait(q)
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+            }
+        };
+        compile_and_tell(grammar);
+    }
+}
+
+/// Queue `grammars` (and the grammars their injections name) for the
+/// grammar thread, `urgent` ones before the others; `ready` is called once
+/// the first of them is compiled (at once if it is).
+fn request(grammars: &[Grammar], urgent: bool, ready: Option<Box<dyn FnOnce() + Send>>) {
+    let mut all: Vec<Grammar> = Vec::new();
+    for &g in grammars {
+        for g in with_injections(g) {
+            if !all.contains(&g) && loaded_config(g).is_none() {
+                all.push(g);
+            }
+        }
+    }
+    let mut q = queue();
+    q.enqueue(&all, urgent);
+    let mut ready = ready;
+    if let Some(first) = all.first()
+        && let Some(w) = q.waiting.get_mut(first)
+        && let Some(f) = ready.take()
+        && w.len() < MAX_WAITING
+    {
+        w.push(f);
+    }
+    let start = !q.started && !q.order.is_empty();
+    q.started |= start;
+    drop(q);
+    QUEUE.1.notify_one();
+    if start
+        && std::thread::Builder::new()
+            .name("text3-grammars".into())
+            .spawn(grammar_thread)
+            .is_err()
+    {
+        // No thread: compile here rather than never.
+        queue().started = false;
+        loop {
+            let Some(g) = queue().order.pop_front() else {
+                break;
+            };
+            compile_and_tell(g);
+        }
+    }
+    if all.is_empty()
+        && let Some(f) = ready
+    {
+        f();
+    }
+}
+
+/// Have `langs`' grammars, and those their injections name, compiled on
+/// the grammar thread, after anything a highlighter is waiting for: for a
+/// thread that knows which languages are coming (#573). Returns at once.
+pub fn prepare(langs: &[Lang]) {
+    let grammars: Vec<Grammar> = langs
+        .iter()
+        .filter(|l| l.lexer().is_none())
+        .map(|&l| Grammar::Lang(l))
+        .collect();
+    if !grammars.is_empty() {
+        request(&grammars, false, None);
+    }
+}
+
+/// Whether `lang`'s grammar and the grammars its injections name are
+/// compiled (never waits; always for the languages without a grammar).
+pub fn compiled(lang: Lang) -> bool {
+    lang.lexer().is_some()
+        || with_injections(Grammar::Lang(lang))
+            .into_iter()
+            .all(|g| loaded_config(g).is_some())
+}
+
+/// Reusable highlighter. Not `Sync`; keep one per worker thread. The
+/// grammars' compiled queries are shared by all highlighters.
 pub struct Highlighter {
     /// Grammars and queries, loaded when first needed.
     configs: HashMap<Grammar, Option<Arc<LangConfig>>>,
@@ -838,6 +1081,9 @@ pub struct Highlighter {
     parser: tree_sitter::Parser,
     /// Query cursor for highlighting and [`Self::analyze`].
     cursor: tree_sitter::QueryCursor,
+    /// Grammars wanted but not compiled yet, while only compiled ones are
+    /// used (`Some`, see [`Self::highlight_loaded`]).
+    missing: Option<Vec<Grammar>>,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -858,14 +1104,50 @@ impl Highlighter {
             configs: HashMap::new(),
             parser: tree_sitter::Parser::new(),
             cursor: tree_sitter::QueryCursor::new(),
+            missing: None,
         }
     }
 
     fn config(&mut self, grammar: Grammar) -> Option<Arc<LangConfig>> {
-        self.configs
-            .entry(grammar)
-            .or_insert_with(|| LangConfig::load(grammar).map(Arc::new))
-            .clone()
+        if let Some(c) = self.configs.get(&grammar) {
+            return c.clone();
+        }
+        let c = match &mut self.missing {
+            Some(missing) => match loaded_config(grammar) {
+                Some(c) => c,
+                None => {
+                    if !missing.contains(&grammar) {
+                        missing.push(grammar);
+                    }
+                    return None;
+                }
+            },
+            None => shared_config(grammar),
+        };
+        self.configs.insert(grammar, c.clone());
+        c
+    }
+
+    /// Like [`Self::highlight`] (not cancellable), but only with grammars
+    /// some thread has already compiled, so it never spends milliseconds
+    /// compiling one: on a UI thread (#573). `None` when `lang`'s grammar
+    /// or one injected into `source` is not compiled yet; it is then
+    /// compiled on a background thread, which calls `ready` once done (ask
+    /// again then). Languages without a grammar are always highlighted.
+    pub fn highlight_loaded(
+        &mut self,
+        lang: Lang,
+        source: &[u8],
+        ready: impl FnOnce() + Send + 'static,
+    ) -> Option<Vec<Span>> {
+        self.missing = Some(Vec::new());
+        let spans = self.highlight(lang, source, None);
+        let missing = self.missing.take().unwrap_or_default();
+        if missing.is_empty() {
+            return Some(spans.unwrap_or_default());
+        }
+        request(&missing, true, Some(Box::new(ready)));
+        None
     }
 
     /// The grammar an injection names: Markdown's inline grammar, or a
@@ -1008,6 +1290,31 @@ impl Highlighter {
 
 #[cfg(test)]
 mod tests {
+    /// Prepared languages are compiled in the order asked for; a
+    /// highlighter's grammars go before them, also when already queued
+    /// (#573).
+    #[test]
+    fn grammar_queue_order() {
+        use super::{Grammar, Lang, Queue};
+        let (zig, html, rust) = (
+            Grammar::Lang(Lang::Zig),
+            Grammar::Lang(Lang::Html),
+            Grammar::Lang(Lang::Rust),
+        );
+        let mut q = Queue::default();
+        q.enqueue(&[zig, html], false);
+        q.enqueue(&[zig], false);
+        assert_eq!(q.order, [zig, html]);
+        q.enqueue(&[rust, html], true);
+        assert_eq!(q.order, [rust, html, zig]);
+        // One being compiled (taken from the queue) is not queued again.
+        let taken = q.order.pop_front();
+        assert_eq!(taken, Some(rust));
+        q.enqueue(&[rust], true);
+        q.enqueue(&[rust], false);
+        assert_eq!(q.order, [html, zig]);
+    }
+
     #[test]
     fn by_name_lists_every_language_in_name_order() {
         assert!(Lang::BY_NAME.is_sorted_by(|a, b| name_order(a.name(), b.name()).is_lt()));
