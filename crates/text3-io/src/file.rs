@@ -727,15 +727,25 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
 }
 
 /// Replace the file `target` ends in (through symlinks, which stay) with
-/// the finished file `temp`, written beside it by another writer (Export
-/// as PDF, #537): `temp` gets the target's permissions and is renamed
-/// over the target atomically, so the target is either its old contents
-/// or the whole new file; the folder is synced after. The caller has
-/// flushed `temp` to the disk first (Export as PDF does it off the UI
-/// thread, #660), so that the rename never lands before its data. A
-/// read-only target is refused, as [`save`] refuses it. On failure `temp`
-/// stays for the caller to remove and the target is unchanged.
-pub fn replace_with(temp: &Path, target: &Path) -> io::Result<()> {
+/// the finished partial file `temp` **that the caller has already flushed
+/// to the disk**. Only for Export as PDF (#537), whose job writes `temp`
+/// and whose shell flushes it off the UI thread before the swap
+/// (`text3_platform::print::flush_file`, #660).
+///
+/// # Contract
+/// This function does **not** flush `temp` (#681). A caller that has not
+/// flushed it can, after a power loss or crash, leave an empty or cut-off
+/// file under the target's name: the rename may reach the disk before
+/// the data. Never use it to save a document: [`save`], [`write_atomic`]
+/// and [`write_new`] flush their own data. The test
+/// `replace_with_flushed_callers_flush_first` lists every caller.
+///
+/// `temp` gets the target's permissions and is renamed over the target
+/// atomically, so the target is either its old contents or the whole new
+/// file; the folder is synced after. A read-only target is refused, as
+/// [`save`] refuses it. On failure `temp` stays for the caller to remove
+/// and the target is unchanged.
+pub fn replace_with_flushed(temp: &Path, target: &Path) -> io::Result<()> {
     let target = resolve_symlink(target)?;
     if let Ok(meta) = fs::metadata(&target) {
         if meta.permissions().readonly() {
@@ -770,27 +780,81 @@ mod tests {
     use crate::encoding::STREAM_HEAD;
     use proptest::prelude::*;
 
+    /// Writes a finished partial file and flushes it, as Export as PDF
+    /// does before [`replace_with_flushed`] (#660, #681).
+    fn write_flushed(path: &Path, bytes: &[u8]) {
+        let mut f = fs::OpenOptions::new().write(true).open(path).unwrap();
+        f.write_all(bytes).unwrap();
+        f.sync_all().unwrap();
+    }
+
+    /// #681: [`replace_with_flushed`] does not flush its `temp`, so each
+    /// caller must have flushed it first (a save would lose its data after
+    /// a power loss). These are the callers, checked to do that: the
+    /// Export as PDF swap (flushed by the shell's `flushing` or in
+    /// `export_ended_with`), its PDF tests (`flush_file` first) and this
+    /// file's tests (`write_flushed`). A new caller fails here until it
+    /// flushes first and is added.
+    #[test]
+    fn replace_with_flushed_callers_flush_first() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let call = ["replace_with_flushed", "("].concat();
+        let mut found = Vec::new();
+        let mut dirs = vec![root.join("crates")];
+        while let Some(dir) = dirs.pop() {
+            for entry in fs::read_dir(&dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path.file_name().is_some_and(|n| n != "target") {
+                        dirs.push(path);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs") {
+                    let text = fs::read_to_string(&path).unwrap();
+                    let calls = text
+                        .lines()
+                        .map(str::trim_start)
+                        .filter(|l| !l.starts_with("//") && !l.starts_with("pub fn "))
+                        .any(|l| l.contains(&call));
+                    if calls {
+                        let rel = path.strip_prefix(&root).unwrap();
+                        found.push(rel.to_string_lossy().replace('\\', "/"));
+                    }
+                }
+            }
+        }
+        found.sort();
+        assert_eq!(
+            found,
+            [
+                "crates/text3-app/src/shell/print.rs",
+                "crates/text3-app/tests/print_pdf.rs",
+                "crates/text3-io/src/file.rs",
+            ],
+            "replace_with_flushed does not flush its file: flush it before the call (#681)"
+        );
+    }
+
     /// #537: a finished file replaces the target whole, keeping the
     /// target's permissions; a missing file leaves the target as it was,
     /// partial names never collide, and a read-only target is refused.
     #[test]
-    fn replace_with_swaps_a_finished_file_in() {
+    fn replace_with_flushed_swaps_a_finished_file_in() {
         let d = tempfile::tempdir().unwrap();
         let target = d.path().join("notes.pdf");
         fs::write(&target, b"old").unwrap();
         let temp = new_partial(&target, ".pdf").unwrap();
         assert_eq!(temp.parent(), target.parent());
-        fs::write(&temp, b"%PDF new").unwrap();
-        replace_with(&temp, &target).unwrap();
+        write_flushed(&temp, b"%PDF new");
+        replace_with_flushed(&temp, &target).unwrap();
         assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
         assert!(!temp.exists());
-        assert!(replace_with(&temp, &target).is_err());
+        assert!(replace_with_flushed(&temp, &target).is_err());
         assert_eq!(fs::read(&target).unwrap(), b"%PDF new");
         // A new target is created.
         let fresh = d.path().join("new.pdf");
         let temp = new_partial(&fresh, ".pdf").unwrap();
-        fs::write(&temp, b"%PDF").unwrap();
-        replace_with(&temp, &fresh).unwrap();
+        write_flushed(&temp, b"%PDF");
+        replace_with_flushed(&temp, &fresh).unwrap();
         assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
         let a = new_partial(&fresh, ".pdf").unwrap();
         let b = new_partial(&fresh, ".pdf").unwrap();
@@ -798,8 +862,8 @@ mod tests {
         let mut perms = fs::metadata(&fresh).unwrap().permissions();
         perms.set_readonly(true);
         fs::set_permissions(&fresh, perms.clone()).unwrap();
-        fs::write(&a, b"%PDF 2").unwrap();
-        let e = replace_with(&a, &fresh).unwrap_err();
+        write_flushed(&a, b"%PDF 2");
+        let e = replace_with_flushed(&a, &fresh).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::PermissionDenied);
         assert_eq!(fs::read(&fresh).unwrap(), b"%PDF");
         #[allow(clippy::permissions_set_readonly_false)]
@@ -811,7 +875,7 @@ mod tests {
     /// and the file keeps its mode.
     #[cfg(unix)]
     #[test]
-    fn replace_with_keeps_mode_and_symlink() {
+    fn replace_with_flushed_keeps_mode_and_symlink() {
         use std::os::unix::fs::{PermissionsExt, symlink};
         let d = tempfile::tempdir().unwrap();
         let real = d.path().join("real.pdf");
@@ -821,8 +885,8 @@ mod tests {
         symlink(&real, &link).unwrap();
         let temp = new_partial(&link, ".pdf").unwrap();
         assert_eq!(temp.parent(), real.parent());
-        fs::write(&temp, b"%PDF new").unwrap();
-        replace_with(&temp, &link).unwrap();
+        write_flushed(&temp, b"%PDF new");
+        replace_with_flushed(&temp, &link).unwrap();
         assert!(
             fs::symlink_metadata(&link)
                 .unwrap()

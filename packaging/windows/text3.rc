@@ -1,5 +1,9 @@
-// Windows resources: application icon and application manifest.
+// Windows resources: application icon, document icon and application manifest.
+// Explorer shows the first icon group (1) for the program; the document icon
+// (2) is what files opened with Text³ show (DefaultIcon "text3.exe",-2,
+// crates/text3-app/src/defaults.rs).
 1 ICON "../icons/text3.ico"
+2 ICON "../icons/text3-document.ico"
 
 // Application manifest (#533), CREATEPROCESS_MANIFEST_RESOURCE_ID (1),
 // RT_MANIFEST (24). The portable build, the installer and the MSIX ship

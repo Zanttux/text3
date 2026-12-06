@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Tests of the application manifest check in check-windows-icon.py (#533):
+"""Tests of the application manifest check (#533) and the document icon
+check (#725) in check-windows-icon.py:
 python3 -m unittest discover -s scripts -p 'test_*.py'."""
 
 import importlib.util
 import os
+import struct
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -12,6 +14,7 @@ check = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(check)
 
 MANIFEST = os.path.join(os.path.dirname(HERE), "packaging", "windows", "text3.exe.manifest")
+DOCUMENT_ICO = os.path.join(os.path.dirname(HERE), "packaging", "icons", "text3-document.ico")
 
 
 def manifest():
@@ -100,6 +103,42 @@ class ManifestTest(unittest.TestCase):
         problems = check.manifest_problems(b"<assembly", "m")
         self.assertEqual(len(problems), 1)
         self.assertIn("not well-formed", problems[0])
+
+
+def resources_with(group_id, ico_path):
+    """PE resources as pe_resources returns them, holding the .ico at
+    `ico_path` as icon group `group_id` (images numbered from 100)."""
+    with open(ico_path, "rb") as f:
+        images = check.ico_images(f.read())
+    res = {}
+    grp = struct.pack("<HHH", 0, 1, len(images))
+    for i, (n, data) in enumerate(images):
+        res[(check.RT_ICON, 100 + i)] = data
+        grp += struct.pack("<BBBBHHIH", n % 256, n % 256, 0, 0, 1, 32, len(data), 100 + i)
+    res[(check.RT_GROUP_ICON, group_id)] = grp
+    return res
+
+
+class DocumentIconTest(unittest.TestCase):
+    def test_shipped_document_icon_passes(self):
+        res = resources_with(check.DOCUMENT_ICON_ID, DOCUMENT_ICO)
+        self.assertEqual(check.document_icon_problems(res, "text3.exe"), [])
+
+    def test_missing_document_group_is_reported(self):
+        res = resources_with(1, DOCUMENT_ICO)
+        problems = check.document_icon_problems(res, "text3.exe")
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("no document icon", problems[0])
+
+    def test_missing_size_is_reported(self):
+        res = resources_with(check.DOCUMENT_ICON_ID, DOCUMENT_ICO)
+        grp = res[(check.RT_GROUP_ICON, check.DOCUMENT_ICON_ID)]
+        # Drop the last entry (256 px) from the group.
+        count = struct.unpack_from("<H", grp, 4)[0]
+        res[(check.RT_GROUP_ICON, check.DOCUMENT_ICON_ID)] = (
+            grp[:4] + struct.pack("<H", count - 1) + grp[6:6 + 14 * (count - 1)])
+        problems = check.document_icon_problems(res, "text3.exe")
+        self.assertEqual(problems, ["text3.exe document icon: no 256 px image"])
 
 
 if __name__ == "__main__":

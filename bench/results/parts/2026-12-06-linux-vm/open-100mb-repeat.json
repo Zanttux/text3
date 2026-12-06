@@ -1,0 +1,450 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe",
+ "commit": "998952d",
+ "date": "2026-12-06",
+ "settle_s": 5,
+ "platform": "linux",
+ "os": "Linux-6.8.0-147-generic-aarch64-with-glibc2.39",
+ "machine": "aarch64",
+ "cpus": 4,
+ "display": ":104",
+ "screen": "1280x900",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.4",
+   "size_mib": 43.7,
+   "size_note": "binary"
+  },
+  {
+   "app": "Sublime Text",
+   "version": "4215",
+   "size_mib": 69.0,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.148.0-1795525917",
+   "size_mib": 1011.8,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "gedit",
+   "version": "46.2-2",
+   "size_mib": 1.7,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "GNOME Text Editor",
+   "version": "46.3-0ubuntu2",
+   "size_mib": 1.5,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Mousepad",
+   "version": "0.6.1-1build2",
+   "size_mib": 2.0,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Geany",
+   "version": "2.0-1build2",
+   "size_mib": 3.9,
+   "size_note": "package, without shared system libraries"
+  },
+  {
+   "app": "Kate",
+   "version": "4:23.08.5-0ubuntu3",
+   "size_mib": 8.9,
+   "size_note": "package, without shared system libraries"
+  }
+ ],
+ "skipped": [],
+ "workloads": {
+  "open-100mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 198.2,
+     "window_ms_p95": 201.3146070530638,
+     "ready_ms_median": 365.6,
+     "ready_ms_p95": 382.2122470010072,
+     "rss_mib_median": 281.0,
+     "marks_ms_median": {
+      "settings": 0.3,
+      "files": 1.5,
+      "options": 3.0,
+      "window": 61.5,
+      "app": 134.5,
+      "first_ui": 141.9,
+      "first_frame": 187.1,
+      "text_frame": 187.1
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 179.31169702205807,
+      "ready_ms": 358.90368500258774,
+      "rss_mib": 281.2,
+      "marks_ms": {
+       "settings": 0.253,
+       "files": 1.421,
+       "options": 2.696,
+       "window": 54.092,
+       "app": 123.964,
+       "first_ui": 132.373,
+       "first_frame": 177.558,
+       "text_frame": 177.558
+      }
+     },
+     {
+      "window_ms": 200.44135302305222,
+      "ready_ms": 365.6448849942535,
+      "rss_mib": 280.8,
+      "marks_ms": {
+       "settings": 0.351,
+       "files": 1.836,
+       "options": 3.422,
+       "window": 61.742,
+       "app": 134.383,
+       "first_ui": 141.697,
+       "first_frame": 186.765,
+       "text_frame": 186.765
+      }
+     },
+     {
+      "window_ms": 198.20464495569468,
+      "ready_ms": 382.2122470010072,
+      "rss_mib": 281.0,
+      "marks_ms": {
+       "settings": 0.236,
+       "files": 1.481,
+       "options": 3.012,
+       "window": 61.509,
+       "app": 135.143,
+       "first_ui": 142.532,
+       "first_frame": 187.117,
+       "text_frame": 187.117
+      }
+     },
+     {
+      "window_ms": 201.3146070530638,
+      "ready_ms": 381.00715598557144,
+      "rss_mib": 281.1,
+      "marks_ms": {
+       "settings": 0.647,
+       "files": 2.45,
+       "options": 4.127,
+       "window": 59.492,
+       "app": 135.846,
+       "first_ui": 143.794,
+       "first_frame": 188.167,
+       "text_frame": 188.167
+      }
+     },
+     {
+      "window_ms": 191.74290401861072,
+      "ready_ms": 362.9888630239293,
+      "rss_mib": 280.8,
+      "marks_ms": {
+       "settings": 0.263,
+       "files": 1.448,
+       "options": 2.483,
+       "window": 62.828,
+       "app": 134.5,
+       "first_ui": 141.923,
+       "first_frame": 190.208,
+       "text_frame": 190.208
+      }
+     }
+    ]
+   },
+   "Sublime Text": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 186.5,
+     "window_ms_p95": 191.8318789685145,
+     "ready_ms_median": 1492.9,
+     "ready_ms_p95": 1500.9769120952114,
+     "rss_mib_median": 362.1
+    },
+    "raw": [
+     {
+      "window_ms": 191.8318789685145,
+      "ready_ms": 1481.4642140408978,
+      "rss_mib": 362.1
+     },
+     {
+      "window_ms": 175.93479505740106,
+      "ready_ms": 1498.6151841003448,
+      "rss_mib": 362.7
+     },
+     {
+      "window_ms": 186.48889800533652,
+      "ready_ms": 1484.2265610350296,
+      "rss_mib": 361.8
+     },
+     {
+      "window_ms": 181.49399699177593,
+      "ready_ms": 1492.88814002648,
+      "rss_mib": 360.0
+     },
+     {
+      "window_ms": 188.91210202127695,
+      "ready_ms": 1500.9769120952114,
+      "rss_mib": 362.2
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 897.6,
+     "window_ms_p95": 964.6047180285677,
+     "ready_ms_median": 1944.0,
+     "ready_ms_p95": 2036.3217609701678,
+     "rss_mib_median": 1710.2
+    },
+    "raw": [
+     {
+      "window_ms": 905.7960120262578,
+      "ready_ms": 1949.0591200301424,
+      "rss_mib": 1811.4
+     },
+     {
+      "window_ms": 896.5766950277612,
+      "ready_ms": 1837.861240026541,
+      "rss_mib": 1660.0
+     },
+     {
+      "window_ms": 894.7216259548441,
+      "ready_ms": 2036.3217609701678,
+      "rss_mib": 1811.4
+     },
+     {
+      "window_ms": 964.6047180285677,
+      "ready_ms": 1943.9859499689192,
+      "rss_mib": 1710.2
+     },
+     {
+      "window_ms": 897.5834290031344,
+      "ready_ms": 1851.8795740092173,
+      "rss_mib": 1706.4
+     }
+    ]
+   },
+   "gedit": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 163.7,
+     "window_ms_p95": 164.7530240006745,
+     "ready_ms_median": 27775.0,
+     "ready_ms_p95": 28025.53609700408,
+     "rss_mib_median": 443.9
+    },
+    "raw": [
+     {
+      "window_ms": 163.67348295170814,
+      "ready_ms": 27493.725843029097,
+      "rss_mib": 443.9
+     },
+     {
+      "window_ms": 160.31786298844963,
+      "ready_ms": 28003.204419044778,
+      "rss_mib": 443.8
+     },
+     {
+      "window_ms": 163.9907209901139,
+      "ready_ms": 28025.53609700408,
+      "rss_mib": 443.9
+     },
+     {
+      "window_ms": 164.7530240006745,
+      "ready_ms": 27634.490116965026,
+      "rss_mib": 443.9
+     },
+     {
+      "window_ms": 161.90072998870164,
+      "ready_ms": 27775.01427801326,
+      "rss_mib": 428.7
+     }
+    ]
+   },
+   "GNOME Text Editor": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 441.1,
+     "window_ms_p95": 457.1828779298812,
+     "ready_ms_median": 49983.4,
+     "ready_ms_p95": 68382.02507502865,
+     "rss_mib_median": 705.9
+    },
+    "raw": [
+     {
+      "window_ms": 437.3049009591341,
+      "ready_ms": 49156.03943599854,
+      "rss_mib": 704.8
+     },
+     {
+      "window_ms": 415.2558429632336,
+      "ready_ms": 49983.40845096391,
+      "rss_mib": 705.6
+     },
+     {
+      "window_ms": 444.6944360388443,
+      "ready_ms": 68382.02507502865,
+      "rss_mib": 707.1
+     },
+     {
+      "window_ms": 457.1828779298812,
+      "ready_ms": 50728.98693603929,
+      "rss_mib": 705.9
+     },
+     {
+      "window_ms": 441.1143200704828,
+      "ready_ms": 49954.247257090174,
+      "rss_mib": 706.5
+     }
+    ]
+   },
+   "Mousepad": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 738.5,
+     "window_ms_p95": 802.9842060059309,
+     "ready_ms_median": 11060.1,
+     "ready_ms_p95": 11410.142958979122,
+     "rss_mib_median": 506.9
+    },
+    "raw": [
+     {
+      "window_ms": 772.2022240050137,
+      "ready_ms": 11060.099767986685,
+      "rss_mib": 506.7
+     },
+     {
+      "window_ms": 676.4284609816968,
+      "ready_ms": 10919.85854099039,
+      "rss_mib": 506.9
+     },
+     {
+      "window_ms": 738.5000940412283,
+      "ready_ms": 11012.335362029262,
+      "rss_mib": 506.9
+     },
+     {
+      "window_ms": 723.1046539964154,
+      "ready_ms": 11175.54279603064,
+      "rss_mib": 507.0
+     },
+     {
+      "window_ms": 802.9842060059309,
+      "ready_ms": 11410.142958979122,
+      "rss_mib": 507.0
+     }
+    ]
+   },
+   "Geany": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 334.8,
+     "window_ms_p95": 344.355161068961,
+     "ready_ms_median": 520.1,
+     "ready_ms_p95": 521.4166130172089,
+     "rss_mib_median": 298.4
+    },
+    "raw": [
+     {
+      "window_ms": 322.1787189831957,
+      "ready_ms": 491.55395408160985,
+      "rss_mib": 298.4
+     },
+     {
+      "window_ms": 344.355161068961,
+      "ready_ms": 520.1418430078775,
+      "rss_mib": 298.4
+     },
+     {
+      "window_ms": 315.49714400898665,
+      "ready_ms": 484.5903270179406,
+      "rss_mib": 298.4
+     },
+     {
+      "window_ms": 342.45799004565924,
+      "ready_ms": 520.1684449566528,
+      "rss_mib": 298.4
+     },
+     {
+      "window_ms": 334.83223302755505,
+      "ready_ms": 521.4166130172089,
+      "rss_mib": 298.4
+     }
+    ]
+   },
+   "Kate": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 570.4,
+     "window_ms_p95": 658.7614830350503,
+     "ready_ms_median": 570.4,
+     "ready_ms_p95": 658.7627740809694,
+     "rss_mib_median": 486.1
+    },
+    "raw": [
+     {
+      "window_ms": 570.4162809997797,
+      "ready_ms": 570.4179479507729,
+      "rss_mib": 486.1
+     },
+     {
+      "window_ms": 568.1608460145071,
+      "ready_ms": 568.1629290338606,
+      "rss_mib": 486.1
+     },
+     {
+      "window_ms": 658.7614830350503,
+      "ready_ms": 658.7627740809694,
+      "rss_mib": 486.1
+     },
+     {
+      "window_ms": 578.880631015636,
+      "ready_ms": 578.8824639748782,
+      "rss_mib": 486.1
+     },
+     {
+      "window_ms": 568.2610950898379,
+      "ready_ms": 568.2628450449556,
+      "rss_mib": 486.1
+     }
+    ]
+   }
+  }
+ },
+ "load": {
+  "open-100mb": {
+   "before": [
+    0.37,
+    0.4,
+    0.47
+   ],
+   "after": [
+    0.93,
+    0.92,
+    0.73
+   ],
+   "start": 1796586417,
+   "end": 1796587003
+  }
+ }
+}

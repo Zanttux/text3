@@ -54,10 +54,11 @@ USB and already-added printers working.
   added to the system's list of recent files. On macOS that is the list
   macOS keeps for Text³, which the Dock menu shows; macOS keeps as many as its recent items setting allows;
   Apple menu › Recent Items › Clear Menu clears them. On Windows they go
-  to the recent files Windows keeps (the Jump List's Recent and File
-  Explorer), unless "Show recently opened items in Start, Jump Lists and
-  File Explorer" is off; right-click an item in the Jump List to remove
-  it. On Linux they go to the desktop's recent files
+  to the recent files Windows keeps: the Jump List's Recent and File
+  Explorer's Recent (Home), unless "Show recently opened items in Start,
+  Jump Lists and File Explorer" is off. Right-click an item in the Jump
+  List to remove it; File Explorer › Options › Clear clears them all.
+  On Linux they go to the desktop's recent files
   (`~/.local/share/recently-used.xbel`), unless File History is off in
   GNOME's Privacy settings (or `gtk-recent-files-enabled=false` in GTK's
   `settings.ini`); Files › Recent or Settings › Privacy › File History
