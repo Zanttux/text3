@@ -96,11 +96,11 @@ pub struct Preload {
 
 impl Preload {
     /// Start loading `paths` in order. Without a thread they are loaded
-    /// when added. The store build loads them there too: its access to
-    /// remembered files comes back (`bookmarks::restore`) only after
-    /// this, before they are added.
-    pub fn start(paths: Vec<PathBuf>, store_build: bool) -> Self {
-        let job = if !Self::on_thread(&paths, store_build) {
+    /// when added. The Mac App Store build (`sandboxed`) loads them there
+    /// too: its access to remembered files comes back
+    /// (`bookmarks::restore`) only after this, before they are added.
+    pub fn start(paths: Vec<PathBuf>, sandboxed: bool) -> Self {
+        let job = if !Self::on_thread(&paths, sandboxed) {
             None
         } else {
             let todo = paths.clone();
@@ -113,8 +113,8 @@ impl Preload {
     }
 
     /// Whether `paths` load on a thread of their own.
-    fn on_thread(paths: &[PathBuf], store_build: bool) -> bool {
-        !paths.is_empty() && !store_build
+    fn on_thread(paths: &[PathBuf], sandboxed: bool) -> bool {
+        !paths.is_empty() && !sandboxed
     }
 }
 
@@ -1214,22 +1214,39 @@ mod tests {
 
     /// Writers that do not answer (a stuck disk) keep hot exit and the
     /// flush no longer than their deadline, for all tabs together (#603).
+    /// Eight stuck tabs and a 200 ms deadline: a deadline per tab would
+    /// take at least 1.6 s, one for all about 200 ms. The limit is half
+    /// way, 800 ms, so 600 ms of runner delay cannot fail it (#701: it
+    /// was 390 ms for two tabs, 190 ms of slack).
     #[test]
     fn hot_exit_and_flush_end_by_the_deadline_with_stuck_writers() {
+        const TABS: u32 = 8;
+        const DEADLINE: Duration = Duration::from_millis(200);
+        let limit = DEADLINE * TABS / 2;
         let dir = tempfile::tempdir().unwrap();
         let store = RecoveryStore::open(dir.path().join("r")).unwrap();
-        let mut ws = two_unsaved(&store);
-        let _held = stall_all(&ws);
+        let mut ws = Workspace::new(Some(store.clone()));
+        for i in 0..TABS {
+            if i > 0 {
+                ws.new_tab();
+            }
+            ws.active_mut()
+                .editor
+                .execute(Command::Insert(format!("tab {i}")));
+        }
+        let held = stall_all(&ws);
+        assert_eq!(held.len(), TABS as usize, "every tab's writer is stuck");
         let start = Instant::now();
-        let r = ws.hot_exit_by(usize::MAX, start + Duration::from_millis(200));
+        let r = ws.hot_exit_by(usize::MAX, start + DEADLINE);
         let took = start.elapsed();
         assert!(r.kept.is_empty());
-        assert_eq!(r.failed.len(), 2);
-        // One deadline for both: not 200 ms per tab.
-        assert!(took < Duration::from_millis(390), "{took:?}");
+        assert_eq!(r.failed.len(), TABS as usize);
+        // One deadline for all: not 200 ms per tab.
+        assert!(took < limit, "{took:?}");
         let start = Instant::now();
-        ws.flush_by(Some(start + Duration::from_millis(100)));
-        assert!(start.elapsed() < Duration::from_millis(500));
+        ws.flush_by(Some(start + DEADLINE));
+        let took = start.elapsed();
+        assert!(took < limit, "{took:?}");
     }
 
     /// Every tab's text is sent before hot exit waits: writers that answer

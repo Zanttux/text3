@@ -822,7 +822,7 @@ mod tests {
 
     #[test]
     fn other_builds_never_ask_for_folder_access() {
-        if text3_app::STORE {
+        if text3_app::MAC_STORE {
             return;
         }
         let d = project();
