@@ -206,6 +206,14 @@ class RowsBehind(unittest.TestCase):
         self.assertNotIn("Machine load", md)
         self.assertIn("10 ms / 20 ms (7 of 120 keys not seen)", md)
 
+    def test_key_method_named(self):
+        r = self.result()
+        self.assertEqual(report.key_method(r), "")
+        r["workloads"]["type"] = {"Text³": {"raw": [{"latency_ms": [9.0]}]}}
+        self.assertIn("method before #750", report.key_method(r))
+        r["workloads"]["type"]["Text³"]["raw"][0]["masked"] = 12
+        self.assertIn("content area only", report.key_method(r))
+
     def test_ordinal(self):
         self.assertEqual([report.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111)],
                          ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd",

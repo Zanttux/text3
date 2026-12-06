@@ -325,6 +325,20 @@ def note_problems(editors):
     return bad
 
 
+def key_method(e):
+    """Which screen comparison the result's key latencies used (#750)."""
+    runs = [r for wl in ("type", "type-10mb", "pagedown-10mb")
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    if any("masked" in r for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle.")
+    if runs:
+        return ("Key latency compares the whole grab against the largest idle change "
+                "in 0.7 s, the method before #750 (docs/BENCHMARKS.md).")
+    return ""
+
+
 def measured_build(e):
     """Text³'s commit, or its version when the commit was not recorded."""
     if e.get("commit"):
@@ -384,7 +398,7 @@ def editors_section(e, charts_dir):
         "asks for one more frame after the first to learn when that was shown; every "
         "time here is measured from outside, as for the other editors. A key that "
         "never changed the window within 2 s is counted as not seen and left out "
-        "of the latency.",
+        f"of the latency. {key_method(e)}",
         "",
     ]
     charts = [
