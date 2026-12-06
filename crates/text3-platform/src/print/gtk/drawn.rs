@@ -10,6 +10,7 @@
 
 use std::collections::HashMap;
 use std::ffi::{CString, c_int};
+use std::sync::Arc;
 
 use super::{Api, PANGO_SCALE, Ptr, fonts, set_text};
 use crate::print::{Area, Bitmap, Item, PrintFont, Rgba, TextRun};
@@ -29,6 +30,10 @@ pub(super) struct Faces {
     fonts: Vec<PrintFont>,
     families: Vec<Option<(CString, c_int)>>,
     looked_up: Vec<bool>,
+    /// Each image's Cairo surface, made once per job and painted wherever
+    /// the image is (#712 review: the PDF then holds it once), by the
+    /// image's address; the image is kept so the address stays its own.
+    images: HashMap<usize, (Arc<Bitmap>, Ptr)>,
 }
 
 impl Faces {
@@ -38,7 +43,31 @@ impl Faces {
             fonts,
             families: vec![None; n],
             looked_up: vec![false; n],
+            images: HashMap::new(),
         }
+    }
+
+    /// Releases the image surfaces (Cairo keeps those a PDF still needs).
+    pub(super) fn release(&mut self, api: &Api) {
+        for (_, (_, s)) in self.images.drain() {
+            // SAFETY: surfaces made by `surface`, released once.
+            #[allow(unsafe_code)]
+            unsafe {
+                (api.cairo_surface_destroy)(s);
+            }
+        }
+    }
+
+    /// The Cairo surface for `image`, made the first time; `None` for an
+    /// image Cairo cannot hold.
+    fn surface(&mut self, api: &Api, image: &Arc<Bitmap>) -> Option<Ptr> {
+        let key = Arc::as_ptr(image) as usize;
+        if let Some((_, s)) = self.images.get(&key) {
+            return Some(*s);
+        }
+        let s = image_surface(api, image)?;
+        self.images.insert(key, (image.clone(), s));
+        Some(s)
     }
 
     /// The family and weight for font `i` (the first font for an unknown
@@ -158,7 +187,11 @@ pub(super) fn draw_items(
                 }
                 paint(api, cr, if *closed { *fill } else { None }, *stroke);
             }
-            Item::Image { rect, image } => draw_image(api, cr, image, rect, top),
+            Item::Image { rect, image } => {
+                if let Some(s) = faces.surface(api, image) {
+                    draw_image(api, cr, s, image, rect, top);
+                }
+            }
             Item::Link { rect, url } if pdf => link(api, cr, url, rect, top),
             Item::Link { .. } => {}
         }
@@ -297,7 +330,8 @@ fn paint(api: &Api, cr: Ptr, fill: Option<Rgba>, stroke: Option<(f32, Rgba)>) {
 fn argb32(image: &Bitmap, stride: usize) -> Vec<u8> {
     let w = image.width as usize;
     let mut out = vec![0; stride * image.height as usize];
-    for (y, row) in image.rgba.chunks_exact(w * 4).enumerate() {
+    let rows = image.rgba.chunks_exact(w * 4).take(image.height as usize);
+    for (y, row) in rows.enumerate() {
         let line = &mut out[y * stride..y * stride + w * 4];
         for (px, dst) in row
             .as_chunks::<4>()
@@ -314,48 +348,60 @@ fn argb32(image: &Bitmap, stride: usize) -> Vec<u8> {
     out
 }
 
-/// Draws `image` into `r`. Cairo keeps the surface (its own copy of the
-/// pixels) for as long as the PDF needs it.
-fn draw_image(api: &Api, cr: Ptr, image: &Bitmap, r: &Area, top: f64) {
+/// A Cairo image surface holding `image`'s pixels; `None` for an image
+/// whose pixels do not match its size or that Cairo cannot hold.
+fn image_surface(api: &Api, image: &Bitmap) -> Option<Ptr> {
     let (w, h) = (image.width as usize, image.height as usize);
-    if w == 0 || h == 0 || image.rgba.len() < w * h * 4 || w > 32_767 || h > 32_767 {
-        return;
-    }
-    let (rw, rh) = (f64::from(r[2] - r[0]), f64::from(r[3] - r[1]));
-    if rw <= 0.0 || rh <= 0.0 {
-        return;
+    if w == 0 || h == 0 || image.rgba.len() != w * h * 4 || w > 32_767 || h > 32_767 {
+        return None;
     }
     // SAFETY: a new image surface of w × h (checked against Cairo's
     // limit), whose data is `stride` × h bytes, written whole between
-    // flush and mark_dirty; painted on the page's context and released.
+    // flush and mark_dirty.
     #[allow(unsafe_code)]
     unsafe {
         let s = (api.cairo_image_surface_create)(FORMAT_ARGB32, w as c_int, h as c_int);
         if s.is_null() {
-            return;
+            return None;
         }
         let data = (api.cairo_image_surface_get_data)(s);
         let stride = usize::try_from((api.cairo_image_surface_get_stride)(s)).unwrap_or(0);
         if (api.cairo_surface_status)(s) != 0 || data.is_null() || stride < w * 4 {
             (api.cairo_surface_destroy)(s);
-            return;
+            return None;
         }
         (api.cairo_surface_flush)(s);
         let pixels = argb32(image, stride);
         std::ptr::copy_nonoverlapping(pixels.as_ptr(), data, pixels.len());
         (api.cairo_surface_mark_dirty)(s);
-        (api.cairo_save)(cr);
-        (api.cairo_translate)(cr, f64::from(r[0]), top + f64::from(r[1]));
-        (api.cairo_scale)(cr, rw / w as f64, rh / h as f64);
-        (api.cairo_set_source_surface)(cr, s, 0.0, 0.0);
-        (api.cairo_paint)(cr);
-        (api.cairo_restore)(cr);
-        (api.cairo_surface_destroy)(s);
+        Some(s)
     }
 }
 
-/// The attributes of a Cairo link tag to `url` over `r` (user space).
-fn link_attributes(url: &str, r: &Area, top: f64) -> Option<CString> {
+/// Paints the surface `s` of `image` into `r`.
+fn draw_image(api: &Api, cr: Ptr, s: Ptr, image: &Bitmap, r: &Area, top: f64) {
+    let (rw, rh) = (f64::from(r[2] - r[0]), f64::from(r[3] - r[1]));
+    if rw <= 0.0 || rh <= 0.0 {
+        return;
+    }
+    let (w, h) = (f64::from(image.width), f64::from(image.height));
+    // SAFETY: the page's context and a live image surface; save and
+    // restore pair.
+    #[allow(unsafe_code)]
+    unsafe {
+        (api.cairo_save)(cr);
+        (api.cairo_translate)(cr, f64::from(r[0]), top + f64::from(r[1]));
+        (api.cairo_scale)(cr, rw / w, rh / h);
+        (api.cairo_set_source_surface)(cr, s, 0.0, 0.0);
+        (api.cairo_paint)(cr);
+        (api.cairo_restore)(cr);
+    }
+}
+
+/// The attributes of a Cairo link tag to `url` over the rectangle `r`
+/// (x, y, width, height in the PDF page's own space, which Cairo's link
+/// rectangles are in: device space, not the print context's).
+fn link_attributes(url: &str, r: [f64; 4]) -> Option<CString> {
     let url: String = url
         .chars()
         .filter(|c| *c != '\0')
@@ -364,8 +410,7 @@ fn link_attributes(url: &str, r: &Area, top: f64) -> Option<CString> {
             c => vec![c],
         })
         .collect();
-    let (x, y) = (f64::from(r[0]), top + f64::from(r[1]));
-    let (w, h) = (f64::from(r[2] - r[0]), f64::from(r[3] - r[1]));
+    let [x, y, w, h] = r;
     CString::new(format!("uri='{url}' rect=[{x:.2} {y:.2} {w:.2} {h:.2}]")).ok()
 }
 
@@ -374,7 +419,25 @@ fn link(api: &Api, cr: Ptr, url: &str, r: &Area, top: f64) {
     let (Some(begin), Some(end)) = (api.cairo_tag_begin, api.cairo_tag_end) else {
         return;
     };
-    let Some(attributes) = link_attributes(url, r, top) else {
+    // The corners in the page's space: the print context's user space is
+    // moved to the margins (#712 review: links were 36 pt off).
+    let corner = |x: f32, y: f32| {
+        let (mut x, mut y) = (f64::from(x), top + f64::from(y));
+        // SAFETY: the page's context; two live f64s.
+        #[allow(unsafe_code)]
+        unsafe {
+            (api.cairo_user_to_device)(cr, &mut x, &mut y);
+        }
+        (x, y)
+    };
+    let (a, b) = (corner(r[0], r[1]), corner(r[2], r[3]));
+    let rect = [
+        a.0.min(b.0),
+        a.1.min(b.1),
+        (a.0 - b.0).abs(),
+        (a.1 - b.1).abs(),
+    ];
+    let Some(attributes) = link_attributes(url, rect) else {
         return;
     };
     // SAFETY: a PDF target's context; NUL-terminated tag name and
@@ -428,10 +491,21 @@ mod tests {
         assert_eq!(weight_class(&[], 0), None);
     }
 
+    /// Pixels beyond the image's rows are left alone (#712 review).
+    #[test]
+    fn extra_pixels_are_not_read() {
+        let image = Bitmap {
+            width: 1,
+            height: 1,
+            rgba: vec![0, 0, 0, 255, 1, 2, 3, 4],
+        };
+        assert_eq!(argb32(&image, 4).len(), 4);
+    }
+
     #[test]
     fn link_attributes_escape_quotes() {
-        let a = link_attributes("https://e.org/it's\\x", &[1.0, 2.0, 11.0, 7.0], 10.0)
-            .expect("attributes");
+        let a =
+            link_attributes("https://e.org/it's\\x", [1.0, 12.0, 10.0, 5.0]).expect("attributes");
         assert_eq!(
             a.to_str().unwrap(),
             "uri='https://e.org/it\\'s\\\\x' rect=[1.00 12.00 10.00 5.00]"

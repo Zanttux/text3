@@ -348,6 +348,8 @@ fn drawn_export() {
     #[derive(Debug)]
     struct Drawn {
         per_page: usize,
+        /// Shown on the first two pages: one image in the PDF.
+        image: Arc<Bitmap>,
     }
     impl PrintSource for Drawn {
         fn layout(&mut self, _: usize, _: usize, _: PrintOptions, _: bool) -> usize {
@@ -413,17 +415,15 @@ fn drawn_export() {
                     fill: Some([0xf4, 0xf4, 0xf4, 255]),
                     stroke: Some((1.0, [0xd4, 0xd4, 0xd4, 255])),
                 });
-                items.push(Item::Image {
-                    rect: [300.0, 60.0, 340.0, 100.0],
-                    image: Arc::new(Bitmap {
-                        width: 2,
-                        height: 2,
-                        rgba: [255, 0, 0, 255].repeat(4),
-                    }),
-                });
                 items.push(Item::Link {
                     rect: [0.0, 0.0, 120.0, 14.0],
                     url: "https://example.org/".into(),
+                });
+            }
+            if page < 2 {
+                items.push(Item::Image {
+                    rect: [300.0, 60.0, 340.0, 100.0],
+                    image: self.image.clone(),
                 });
             }
             items
@@ -451,7 +451,14 @@ fn drawn_export() {
         size: 10.0,
         ..PrintFont::default()
     };
-    let mut source = Drawn { per_page: 1 };
+    let mut source = Drawn {
+        per_page: 1,
+        image: Arc::new(Bitmap {
+            width: 2,
+            height: 2,
+            rgba: [255, 0, 0, 255].repeat(4),
+        }),
+    };
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let job = Job {
         source: Box::new(source),
@@ -532,6 +539,38 @@ fn drawn_export() {
         // Links: Cairo 1.16 and later (pdfinfo -url: poppler 21.10).
         if let Some(urls) = poppler(&["pdfinfo", "-url"]) {
             assert!(urls.contains("https://example.org/"), "the link: {urls}");
+            // The link's rectangle lies over its text (#712 review: it was
+            // the margin's width off), and the image shown on two pages is
+            // in the PDF once. The PDF's objects are read with Python's
+            // zlib (Cairo compresses them), where there is one.
+            let height: f64 = info
+                .lines()
+                .find_map(|l| l.strip_prefix("Page size:"))
+                .and_then(|v| v.split_whitespace().nth(2)?.parse().ok())
+                .expect("the page height");
+            if let Some((rects, images)) = pdf_objects(&path) {
+                assert_eq!(images, 1, "the image once");
+                let bbox = poppler(&["pdftotext", "-bbox"]).expect("words and boxes");
+                let word = bbox
+                    .lines()
+                    .find(|l| l.contains(">Drawn</word>"))
+                    .expect("the first line's first word");
+                let at = |k: &str| -> f64 {
+                    let from = word.find(&format!("{k}=\"")).expect(k) + k.len() + 2;
+                    word[from..]
+                        .split('"')
+                        .next()
+                        .and_then(|v| v.parse().ok())
+                        .expect("a number")
+                };
+                let (x0, y0, x1, y1) = (at("xMin"), at("yMin"), at("xMax"), at("yMax"));
+                let over = rects.iter().any(|r| {
+                    // PDF rectangles count up from the page's bottom.
+                    let (top, bottom) = (height - r[3].max(r[1]), height - r[3].min(r[1]));
+                    r[0].min(r[2]) < x1 && r[0].max(r[2]) > x0 && top < y1 && bottom > y0
+                });
+                assert!(over, "a link over {word}: {rects:?}");
+            }
         }
         poppler(&["pdftotext"]).expect("pdftotext reads the text")
     };
@@ -557,6 +596,51 @@ fn drawn_export() {
         "print_pdf: drawn export {} pages, text, link: ok",
         outcome.pages
     );
+}
+
+/// The link rectangles and the number of images in the PDF at `path`,
+/// from its objects as Python's zlib reads them (`None` without Python).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize)> {
+    const SCRIPT: &str = r#"
+import re, sys, zlib
+d = open(sys.argv[1], 'rb').read()
+parts = [d]
+for m in re.finditer(rb'stream\r?\n', d):
+    e = d.find(b'endstream', m.end())
+    try:
+        parts.append(zlib.decompress(d[m.end():e]))
+    except Exception:
+        pass
+t = b'\n'.join(parts)
+for m in re.finditer(rb'/Rect\s*\[([^\]]*)\]', t):
+    if b'/Link' in t[max(0, m.start() - 300):m.end() + 300]:
+        print('rect', m.group(1).decode())
+print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
+"#;
+    let out = std::process::Command::new("python3")
+        .args(["-I", "-c", SCRIPT])
+        .arg(path)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let mut rects = Vec::new();
+    let mut images = 0;
+    for line in text.lines() {
+        if let Some(r) = line.strip_prefix("rect ") {
+            let v: Vec<f64> = r
+                .split_whitespace()
+                .filter_map(|n| n.parse().ok())
+                .collect();
+            if let [a, b, c, d] = v[..] {
+                rects.push([a, b, c, d]);
+            }
+        } else if let Some(n) = line.strip_prefix("images ") {
+            images = n.trim().parse().ok()?;
+        }
+    }
+    Some((rects, images))
 }
 
 #[cfg(any(target_os = "macos", windows))]

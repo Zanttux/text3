@@ -65,6 +65,7 @@ const RESULT_CANCEL: c_int = 2;
 const PRINT_PAGES_ALL: c_int = 0;
 const PRINT_PAGES_SELECTION: c_int = 3;
 const ORIENTATION_HORIZONTAL: c_int = 0;
+const SHADOW_NONE: c_int = 0;
 const ORIENTATION_VERTICAL: c_int = 1;
 const FILE_CHOOSER_ACTION_SAVE: c_int = 1;
 const RESPONSE_ACCEPT: c_int = -3;
@@ -217,7 +218,9 @@ api! {
         // Drawn pages (#532).
         gtk_radio_button_new_with_label: fn(Ptr, *const c_char) -> Ptr;
         gtk_radio_button_new_with_label_from_widget: fn(Ptr, *const c_char) -> Ptr;
-        gtk_label_new: fn(*const c_char) -> Ptr;
+        gtk_frame_new: fn(*const c_char) -> Ptr;
+        gtk_frame_set_shadow_type: fn(Ptr, c_int);
+        gtk_container_add: fn(Ptr, Ptr);
         gtk_widget_set_sensitive: fn(Ptr, c_int);
         pango_layout_get_baseline: fn(Ptr) -> c_int;
         pango_cairo_layout_path: fn(Ptr, Ptr);
@@ -247,6 +250,7 @@ api! {
         cairo_surface_flush: fn(Ptr);
         cairo_surface_mark_dirty: fn(Ptr);
         cairo_surface_destroy: fn(Ptr);
+        cairo_user_to_device: fn(Ptr, *mut f64, *mut f64);
     }
     optional {
         // GDK built with X11 (dialogs transient for the Text³ window).
@@ -871,8 +875,8 @@ extern "C" fn create_custom_widget(_operation: Ptr, data: Ptr) -> Ptr {
     })
 }
 
-/// The Markdown choice (#532): "Markdown:" and two radio buttons, Source
-/// and Preview, in a row; Preview's button is kept in the Op.
+/// The Markdown choice (#532): two radio buttons, Source and Preview, in a
+/// row in a frame named "Markdown"; Preview's button is kept in the Op.
 ///
 /// # Safety
 /// On the GTK thread inside `create_custom_widget`; `data` is the Op.
@@ -880,14 +884,19 @@ extern "C" fn create_custom_widget(_operation: Ptr, data: Ptr) -> Ptr {
 unsafe fn markdown_choice(op: &mut Op, data: Ptr) -> Ptr {
     let api = op.api;
     let c = |s: &str| CString::new(s.replace('\0', "")).unwrap_or_default();
-    let [label, _, source, preview] = &op.job.labels.markdown;
-    let (label, source, preview) = (c(label), c(source), c(preview));
+    let [_, name, source, preview] = &op.job.labels.markdown;
+    let (name, source, preview) = (c(name), c(source), c(preview));
     // SAFETY: GTK widget calls on the GTK thread with NUL-terminated
-    // labels (copied); the row owns its children once packed; the
-    // handler's data is the Op, alive for the run.
+    // labels (copied); the frame and row own their children once added;
+    // the handler's data is the Op, alive for the run.
     unsafe {
+        // A frame names the radio buttons' group for screen readers
+        // (#712 review); without a border it is a heading above them.
+        let frame = (api.gtk_frame_new)(name.as_ptr());
+        (api.gtk_frame_set_shadow_type)(frame, SHADOW_NONE);
         let row = (api.gtk_box_new)(ORIENTATION_HORIZONTAL, 12);
-        (api.gtk_box_pack_start)(row, (api.gtk_label_new)(label.as_ptr()), 0, 0, 0);
+        (api.gtk_container_set_border_width)(row, 6);
+        (api.gtk_container_add)(frame, row);
         let first = (api.gtk_radio_button_new_with_label)(std::ptr::null_mut(), source.as_ptr());
         let second = (api.gtk_radio_button_new_with_label_from_widget)(first, preview.as_ptr());
         (api.gtk_toggle_button_set_active)(if op.options.preview { second } else { first }, 1);
@@ -902,7 +911,7 @@ unsafe fn markdown_choice(op: &mut Op, data: Ptr) -> Ptr {
             0,
         );
         op.preview_button = second;
-        row
+        frame
     }
 }
 
@@ -1348,6 +1357,9 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
         (api.g_object_unref)(setup);
         (api.g_object_unref)(o);
         (api.pango_font_description_free)(op.font);
+        if let Some(faces) = op.faces.as_mut() {
+            faces.release(api);
+        }
         (result, settings)
     };
     if !settings.is_null()
