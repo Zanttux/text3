@@ -162,11 +162,22 @@ struct Metrics {
 }
 
 fn descriptor(f: &PrintFont) -> Desc {
+    described(f).0
+}
+
+/// [`descriptor`], and whether it is the font's data (not a font Core Text
+/// found by name or substituted): only then are the data's metrics the
+/// drawn font's (#677).
+fn described(f: &PrintFont) -> (Desc, bool) {
     if let (Some(data), Some((_, index))) = (shared_data(f), f.bytes())
         && let Some(d) = descriptor_from_data(&data, index)
     {
-        return Desc(d);
+        return (Desc(d), true);
     }
+    (by_name_or_default(f), false)
+}
+
+fn by_name_or_default(f: &PrintFont) -> Desc {
     if let Some(name) = f.family.as_deref() {
         let cf = CFString::from_str(name);
         // SAFETY: a valid CFString; the size is ignored for matching.
@@ -252,7 +263,8 @@ fn ns_font(f: &CTFont) -> &NSFont {
     }
 }
 
-fn metrics(d: &Desc, size: f64) -> Metrics {
+fn metrics(d: &Desc, print_font: &PrintFont, from_data: bool) -> Metrics {
+    let size = print_font.size;
     let font = ct_font(d, size);
     let zero: u16 = u16::from(b'0');
     let mut glyph: u16 = 0;
@@ -274,7 +286,11 @@ fn metrics(d: &Desc, size: f64) -> Metrics {
         (font.ascent(), font.descent(), font.leading())
     };
     let natural = ascent + descent + leading;
-    let line = natural.ceil().max(1.0);
+    // The row every system prints with (#677).
+    let line = from_data
+        .then(|| super::row_points(print_font))
+        .flatten()
+        .unwrap_or_else(|| text3_core::print::whole_points(natural));
     Metrics {
         advance: if adv.width > 0.0 {
             adv.width
@@ -412,8 +428,8 @@ pub(super) fn lay_out_for_default_paper(
     font: &PrintFont,
     options: PrintOptions,
 ) -> Prelaid {
-    let d = descriptor(font);
-    let m = metrics(&d, font.size);
+    let (d, from_data) = described(font);
+    let m = metrics(&d, font, from_data);
     let info: Retained<NSPrintInfo> = NSPrintInfo::sharedPrintInfo().copy();
     apply_margins(&info);
     info.setScalingFactor(1.0);
@@ -647,8 +663,8 @@ pub(super) fn write_pdf(
     let (paper_w, paper_h) = (595.28, 841.89);
     // NSPrintInfo's default top and bottom margins, Text³'s sides.
     let (side, top_margin) = (SIDE, 72.0);
-    let desc = descriptor(font);
-    let m = metrics(&desc, font.size);
+    let (desc, from_data) = described(font);
+    let m = metrics(&desc, font, from_data);
     let page = NSSize::new(paper_w - 2.0 * side, paper_h - 2.0 * top_margin);
     let decor = if options.header_footer { DECOR_ROWS } else { 0 };
     let g = Grid {
@@ -1344,8 +1360,8 @@ pub(super) fn print(
     if BUSY.swap(true, Ordering::AcqRel) {
         return Err(PrintError::Busy);
     }
-    let desc = descriptor(&job.font);
-    let m = metrics(&desc, job.font.size);
+    let (desc, from_data) = described(&job.font);
+    let m = metrics(&desc, &job.font, from_data);
     let options: Shared<PrintOptions> = Arc::new(Mutex::new(job.options));
     let state = Arc::new(Mutex::new(State {
         source: job.source,
@@ -1644,7 +1660,10 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
 
 /// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
 /// a target that existed and still does; otherwise the new file is moved
-/// in exclusively ([`move_new`]). The replacement folder goes afterwards.
+/// in exclusively ([`move_new`]). The caller has flushed the partial
+/// ([`super::flush_file`]); the target's folder is flushed after the swap
+/// ([`super::then_flush_folder`], #660). The replacement folder goes
+/// afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
@@ -1653,19 +1672,21 @@ pub(super) fn replace_file(
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = if existed && target.exists() {
-        NSFileManager::defaultManager()
-            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
-                &url(target),
-                &url(partial),
-                None,
-                NSFileManagerItemReplacementOptions(0),
-                None,
-            )
-            .map_err(|e| io_error(&e))
-    } else {
-        move_new(partial, target)
-    };
+    let done = super::then_flush_folder(target, || {
+        if existed && target.exists() {
+            NSFileManager::defaultManager()
+                .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                    &url(target),
+                    &url(partial),
+                    None,
+                    NSFileManagerItemReplacementOptions(0),
+                    None,
+                )
+                .map_err(|e| io_error(&e))
+        } else {
+            move_new(partial, target)
+        }
+    });
     // The replacement folder, now empty (never the target's own folder,
     // and never anything that is not empty).
     if done.is_ok()
@@ -1883,6 +1904,24 @@ mod tests {
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: `replaceItemAtURL:` swaps a finished PDF in over an existing
+    /// one, and a new one is moved in; a failed swap leaves the old PDF.
+    #[test]
+    fn replace_file_swaps_over_an_existing_pdf() {
+        let dir = std::env::temp_dir().join(format!("text3-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, true).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        let e = super::replace_file(&partial, &target, true).unwrap_err();
+        assert_ne!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
