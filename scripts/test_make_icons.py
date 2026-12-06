@@ -37,9 +37,9 @@ class SmallMarks(unittest.TestCase):
         for p in small:
             self.assertIn(f'fill="{mi.INK}"', p)
 
-    def test_16_to_24_px_leave_out_only_the_small_marks(self):
+    def test_16_to_28_px_leave_out_only_the_small_marks(self):
         small = {re.search(r'd="([^"]*)"', p).group(1) for p in PATHS if mi.is_detail(p)}
-        for n in (16, 20, 24):
+        for n in (16, 20, 24, 28):
             drawn = shapes(mi.app_icon(MASCOT, n))
             self.assertFalse(small & set(drawn), n)
             self.assertEqual(len(drawn), len(PATHS) - mi.DETAIL_MARKS, n)
@@ -55,7 +55,7 @@ class SmallMarks(unittest.TestCase):
 class HeavierInk(unittest.TestCase):
     def test_30_to_48_px_stroke_ink_half_a_pixel(self):
         ink = sum(f'fill="{mi.INK}"' in p for p in PATHS)
-        for n in (30, 32, 36, 40, 48):
+        for n in (30, 32, 36, 40, 42, 48):
             svg = mi.app_icon(MASCOT, n)
             self.assertEqual(len(shapes(svg)), len(PATHS), n)
             got = strokes(svg)
@@ -72,6 +72,29 @@ class HeavierInk(unittest.TestCase):
                    [mi.mac_icon(MASCOT, n) for n in (16, 32, 64, 1024)]:
             self.assertEqual(strokes(svg), [])
             self.assertEqual(len(shapes(svg)), len(PATHS))
+
+
+class Bands(unittest.TestCase):
+    def view(self, n):
+        return tuple(float(v) for v in re.search(
+            r'<svg x="[^"]*" y="[^"]*" width="[^"]*" height="[^"]*" viewBox="([^"]*)"',
+            mi.app_icon(MASCOT, n)).group(1).split())
+
+    def test_crops_per_size(self):
+        """#598: 28 px (175 % title bar) shows the face, 42 px (175 %
+        taskbar) the head, 48 px and up the bust."""
+        for n, crop in ((16, mi.FACE), (24, mi.FACE), (28, mi.FACE), (30, mi.HEAD),
+                        (40, mi.HEAD), (42, mi.HEAD), (48, mi.BUST), (60, mi.BUST), (72, mi.BUST)):
+            self.assertEqual(self.view(n), tuple(map(float, crop)), n)
+
+    def test_ico_has_every_size_the_check_wants(self):
+        spec = importlib.util.spec_from_file_location(
+            "check_windows_icon", os.path.join(HERE, "check-windows-icon.py"))
+        check = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(check)
+        self.assertLessEqual(set(check.SIZES), set(mi.ICO_SIZES))
+        for n in (28, 42, 60, 72):
+            self.assertIn(n, mi.ICO_SIZES)
 
 
 if __name__ == "__main__":
