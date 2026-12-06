@@ -220,13 +220,12 @@ impl Fc {
     }
 }
 
-/// A font given to fontconfig: which job font it is, its family name and
-/// the in-memory file that holds it (kept open for the process's life).
+/// A font given to fontconfig: which job font it is, and its family name
+/// and the in-memory file that holds it (kept open for the process's
+/// life), or `None` when it could not be registered (not tried again).
 struct Registered {
     key: (usize, u64, u32),
-    family: CString,
-    path: CString,
-    _file: std::fs::File,
+    font: Option<(CString, CString, std::fs::File)>,
 }
 
 static REGISTERED: Mutex<Vec<Registered>> = Mutex::new(Vec::new());
@@ -240,8 +239,8 @@ fn key(data: &[u8], index: u32) -> (usize, u64, u32) {
     (data.len(), h.finish(), index)
 }
 
-/// An anonymous in-memory file holding `data`, and the path through which
-/// other code in this process opens it.
+/// An anonymous in-memory file holding `data`, sealed against changes,
+/// and the path through which other code in this process opens it.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 fn memory_file(data: &[u8]) -> Option<(std::fs::File, CString)> {
     use std::io::Write;
@@ -250,13 +249,29 @@ fn memory_file(data: &[u8]) -> Option<(std::fs::File, CString)> {
     // descriptor (or -1), owned from here by the `File`.
     #[allow(unsafe_code)]
     let mut file = unsafe {
-        let fd = libc::memfd_create(c"text3-print-font".as_ptr(), libc::MFD_CLOEXEC);
+        let fd = libc::memfd_create(
+            c"text3-print-font".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        );
         if fd < 0 {
             return None;
         }
         std::fs::File::from_raw_fd(fd)
     };
     file.write_all(data).ok()?;
+    // SAFETY: fcntl on the descriptor the `File` owns; the seals keep the
+    // font's bytes as written for everyone who opens it.
+    #[allow(unsafe_code)]
+    let sealed = unsafe {
+        libc::fcntl(
+            file.as_raw_fd(),
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_SHRINK | libc::F_SEAL_GROW | libc::F_SEAL_WRITE,
+        )
+    } == 0;
+    if !sealed {
+        return None;
+    }
     let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd())).ok()?;
     Some((file, path))
 }
@@ -269,7 +284,8 @@ fn memory_file(_data: &[u8]) -> Option<(std::fs::File, CString)> {
 /// The family Pango should draw `font` with, on the GTK thread before the
 /// job's layout: the job's family when fontconfig lists it; otherwise the
 /// font's data is given to fontconfig (once) and its family name is
-/// returned. `None` means the system's monospaced font.
+/// returned. `None` means the system's monospaced font. A font that
+/// cannot be registered is logged once and not tried again.
 pub(super) fn family(font: &PrintFont) -> Option<CString> {
     let named = font
         .family
@@ -294,29 +310,29 @@ pub(super) fn family(font: &PrintFont) -> Option<CString> {
     let i = match registered.iter().position(|r| r.key == k) {
         Some(i) => i,
         None => {
-            let Some((file, path)) = memory_file(data) else {
-                return named;
-            };
-            let Some(family) = fc.family_of(&path, *index) else {
-                return named;
-            };
-            registered.push(Registered {
-                key: k,
-                family,
-                path,
-                _file: file,
+            let font = memory_file(data).and_then(|(file, path)| {
+                let family = fc.family_of(&path, *index)?;
+                Some((family, path, file))
             });
+            if font.is_none() {
+                eprintln!("text3: the print font could not be given to fontconfig");
+            }
+            registered.push(Registered { key: k, font });
             registered.len() - 1
         }
     };
-    let r = &registered[i];
+    let r = &mut registered[i];
+    let Some((family, path, _)) = &r.font else {
+        return named;
+    };
     // Added at the first print, and again if fontconfig has reloaded its
     // configuration since (which drops application fonts).
-    if !fc.lists(&r.family) && !fc.add(&r.path) {
+    if !fc.lists(family) && !fc.add(path) {
         eprintln!("text3: the print font could not be given to fontconfig");
+        r.font = None;
         return named;
     }
-    Some(r.family.clone())
+    Some(family.clone())
 }
 
 /// Pango's switch for rounded glyph positions (Pango 1.44 and later).

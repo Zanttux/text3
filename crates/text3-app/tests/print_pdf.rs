@@ -883,9 +883,14 @@ fn main() {
             .recv_timeout(Duration::from_secs(120))
             .expect("the job ended");
         assert!(outcome.printed(), "{name}: {outcome:?}");
-        if let Ok(out) = std::process::Command::new("pdffonts").arg(&path).output() {
-            let fonts = String::from_utf8_lossy(&out.stdout);
-            assert!(fonts.contains(name), "{name} is embedded: {fonts}");
+        match std::process::Command::new("pdffonts").arg(&path).output() {
+            Ok(out) => {
+                let fonts = String::from_utf8_lossy(&out.stdout);
+                assert!(fonts.contains(name), "{name} is embedded: {fonts}");
+            }
+            // CI (TEXT3_REQUIRE_GTK=1) has poppler-utils: the font check
+            // must run there.
+            Err(e) => assert!(!required, "pdffonts (poppler-utils) is required: {e}"),
         }
         if let Some(p) = pages_in(&std::fs::read(&path).expect("a PDF")) {
             assert_eq!(outcome.pages, p, "{name}: pages in the PDF");
