@@ -43,7 +43,7 @@ from the latest runs. Method, machines, versions and all numbers:
   (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).
-- **Print and Export as PDF** (macOS and Windows so far): File › Print…
+- **Print and Export as PDF** (macOS, Windows, and Linux with GTK 3): File › Print…
   through the system print dialog, and File › Export as PDF… through the
   system save dialog, with line numbers, syntax colours, the file name and
   page numbers; long lines wrap at the page width.

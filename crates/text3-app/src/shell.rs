@@ -158,6 +158,9 @@ type MdModel = (
 
 /// Markdown outline (level, title, line) for a tab at a revision.
 type HeadingCache = ((TabId, Revision), Vec<(u8, String, usize)>);
+/// A caret's place for the status bar: tab, text revision, caret, line
+/// and column ([`Shell::caret_line_column`]).
+type CaretPosition = (TabId, Revision, usize, usize, usize);
 
 /// A replace-all waiting for confirmation.
 struct ReplacePreview {
@@ -707,6 +710,12 @@ pub struct Shell {
     /// whether it was applied when the indentation was last guessed: Undo
     /// or Redo over it guesses again (#568).
     indent_converts: HashMap<TabId, (u64, bool)>,
+    /// The status bar's caret position (tab, text revision, caret, line,
+    /// column): counting the grapheme clusters before a caret deep in a
+    /// long line is not free, so it is done when the caret or text moves,
+    /// and a caret move along the same line counts only what it passed
+    /// (#624).
+    position: std::cell::Cell<Option<CaretPosition>>,
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
@@ -986,6 +995,48 @@ impl Shell {
     /// Columns a tab character takes: the status-bar choice, else
     /// `.editorconfig`, else the settings. A width guessed from the file's
     /// spaces does not change how its tabs are drawn.
+    /// The active tab's caret line and column, columns counted as the
+    /// caret steps (grapheme clusters, #624); see [`Shell::position`].
+    fn caret_line_column(&self) -> (usize, usize) {
+        let tab = self.ws.active();
+        let doc = tab.editor.document();
+        let (rope, rev) = (doc.rope(), doc.revision());
+        let head = tab.editor.selections().primary().head.min(rope.len_chars());
+        if let Some((id, r, h, line, col)) = self.position.get()
+            && id == tab.id
+            && r == rev
+        {
+            if h == head {
+                return (line, col);
+            }
+            // Along the same line, nearby, from one cluster edge to another:
+            // count only the clusters passed. (A caret Find or a parser
+            // error put inside a cluster is counted in full. Deeper than
+            // 256 Ki chars into a line that is not all ASCII, this count
+            // and a full one may differ: see `wrap::line_column`.)
+            let (a, b) = (h.min(head), h.max(head));
+            if b - a <= 4096
+                && h <= rope.len_chars()
+                && rope.char_to_line(head) == line
+                && rope.char_to_line(h) == line
+                && text3_core::grapheme::is_boundary(rope, h)
+                && text3_core::grapheme::is_boundary(rope, head)
+            {
+                let passed = text3_core::wrap::clusters_in(rope.slice(a..b));
+                let col = if head > h {
+                    col + passed
+                } else {
+                    col.saturating_sub(passed)
+                };
+                self.position.set(Some((id, rev, head, line, col)));
+                return (line, col);
+            }
+        }
+        let (line, col) = text3_core::wrap::line_column(rope, head);
+        self.position.set(Some((tab.id, rev, head, line, col)));
+        (line, col)
+    }
+
     fn tab_width_of(&self, id: TabId) -> usize {
         let config = self.tab_indent.get(&id).map(|(_, c, _)| c.size);
         self.indent_override
@@ -1258,6 +1309,7 @@ impl Shell {
             recent: Default::default(),
             tab_indent: HashMap::new(),
             indent_converts: HashMap::new(),
+            position: std::cell::Cell::new(None),
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
@@ -3174,9 +3226,9 @@ impl Shell {
                                         let rows = MenuAction::ALL
                                             .into_iter()
                                             .filter(|a| a.command_id().split('.').next() == Some(g))
-                                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
+                                            .filter(|a| menu::prints() || *a != MenuAction::Print)
                                             .filter(|a| {
-                                                menu::EXPORTS || *a != MenuAction::ExportPdf
+                                                menu::exports() || *a != MenuAction::ExportPdf
                                             })
                                             .map(|a| {
                                                 let label = l(a.label_id())
@@ -3459,13 +3511,16 @@ impl Shell {
                 let text: String = self.editor().document().rope().slice(range.clone()).into();
                 let at = range.start + text[..e.offset.min(text.len())].chars().count();
                 self.editor_mut().select(at..at);
+                // Where the caret now is, columns as the status bar counts
+                // them (#624).
+                let (line, column) = self.caret_line_column();
                 let id = self.ws.active().id;
                 self.active_view(id).reveal();
                 let msg = self.t(
                     "tools-json-error",
                     &[
-                        ("line", (e.line as i64).into()),
-                        ("column", (e.column as i64).into()),
+                        ("line", ((line + 1) as i64).into()),
+                        ("column", ((column + 1) as i64).into()),
                         ("reason", self.t(&json_reason_id(e.message), &[]).into()),
                     ],
                 );
@@ -4362,7 +4417,12 @@ impl Shell {
         {
             log.jump = Some(line);
         } else if let Some((line, col)) = target {
-            self.editor_mut().go_to(line, col);
+            if self.palette.mode == Mode::GoToLine {
+                // The column as the status bar counts it (#624).
+                self.go_to_line_column(line, col);
+            } else {
+                self.editor_mut().go_to(line, col);
+            }
             let id = self.ws.active().id;
             self.active_view(id).reveal();
         }
@@ -7670,9 +7730,9 @@ impl Shell {
                     self.spell_enabled(self.ws.active().id)
                 }
                 MenuAction::LogFollow => self.active_log().is_some(),
-                MenuAction::Print => menu::PRINTS && !self.printing() && !self.ws.active().viewer,
+                MenuAction::Print => menu::prints() && !self.printing() && !self.ws.active().viewer,
                 MenuAction::ExportPdf => {
-                    menu::EXPORTS && !self.printing() && !self.ws.active().viewer
+                    menu::exports() && !self.printing() && !self.ws.active().viewer
                 }
                 MenuAction::CompareIgnoreWhitespace => {
                     self.compares.contains_key(&self.ws.active().id)
@@ -8139,17 +8199,20 @@ impl Shell {
                         self.status = Some((msg, false));
                     }
                     Err(e) => {
-                        // Put the caret on the problem.
+                        // Put the caret on the problem (the parser counts
+                        // chars; the message counts columns as the status
+                        // bar does, #624).
                         self.editor_mut()
                             .go_to(e.line.saturating_sub(1), e.column.saturating_sub(1));
+                        let (line, column) = self.caret_line_column();
                         let id = self.ws.active().id;
                         self.active_view(id).reveal();
                         let msg = self.t(
                             "tools-tree-error",
                             &[
                                 ("format", format.into()),
-                                ("line", (e.line as i64).into()),
-                                ("column", (e.column as i64).into()),
+                                ("line", ((line + 1) as i64).into()),
+                                ("column", ((column + 1) as i64).into()),
                                 ("reason", e.message.into()),
                             ],
                         );
@@ -8183,6 +8246,7 @@ impl Shell {
                             column += range.start - rope.line_to_char(first);
                         }
                         self.editor_mut().go_to(line, column);
+                        let (line, column) = self.caret_line_column();
                         let id = self.ws.active().id;
                         self.active_view(id).reveal();
                         let format = self.t("format-xml", &[]);
@@ -8753,23 +8817,13 @@ impl Shell {
                                                 egui::vec2(12.0, 16.0),
                                                 egui::Sense::hover(),
                                             );
-                                            let c = r.rect.center() + egui::vec2(0.0, 2.0);
-                                            let body = egui::Rect::from_center_size(
-                                                c,
-                                                egui::vec2(9.0, 7.0),
+                                            crate::icons::paint(
+                                                &painter,
+                                                r.rect,
+                                                crate::icons::PADLOCK,
+                                                p.muted,
+                                                crate::icons::stroke_width(p.high_contrast),
                                             );
-                                            painter.rect_filled(body, 1.5, p.muted);
-                                            let stroke = egui::Stroke::new(1.5, p.muted);
-                                            let top = body.top();
-                                            let arch = [
-                                                egui::pos2(c.x - 2.5, top),
-                                                egui::pos2(c.x - 2.5, top - 3.0),
-                                                egui::pos2(c.x - 1.0, top - 4.5),
-                                                egui::pos2(c.x + 1.0, top - 4.5),
-                                                egui::pos2(c.x + 2.5, top - 3.0),
-                                                egui::pos2(c.x + 2.5, top),
-                                            ];
-                                            painter.add(egui::Shape::line(arch.to_vec(), stroke));
                                             r.on_hover_text(read_only_l.as_str());
                                         }
                                         // Clicks go to the whole tab (below). A file
@@ -8790,16 +8844,12 @@ impl Shell {
                                                 egui::vec2(24.0, 24.0),
                                                 egui::Sense::hover(),
                                             );
-                                            let c = r.rect.center();
-                                            let stroke = egui::Stroke::new(1.5, p.muted);
-                                            painter.circle_filled(
-                                                c - egui::vec2(0.0, 3.0),
-                                                3.0,
+                                            crate::icons::paint(
+                                                &painter,
+                                                r.rect,
+                                                crate::icons::PIN,
                                                 p.muted,
-                                            );
-                                            painter.line_segment(
-                                                [c, c + egui::vec2(0.0, 6.0)],
-                                                stroke,
+                                                crate::icons::stroke_width(p.high_contrast),
                                             );
                                             return;
                                         }
@@ -9034,11 +9084,8 @@ impl Shell {
                 } else {
                     p.muted
                 };
-                let stroke = egui::Stroke::new(1.5, color);
-                let c = rect.center();
-                let arm = 5.0;
-                painter.line_segment([c - egui::vec2(arm, 0.0), c + egui::vec2(arm, 0.0)], stroke);
-                painter.line_segment([c - egui::vec2(0.0, arm), c + egui::vec2(0.0, arm)], stroke);
+                let width = crate::icons::stroke_width(p.high_contrast);
+                crate::icons::paint(painter, rect, crate::icons::PLUS, color, width);
             }
             // A strip widget: the ring goes inside (#438).
             theme::focus_ring_at(ui.ctx(), r.id, theme::RingAt::Inside);
@@ -9314,8 +9361,9 @@ impl Shell {
             .is_recording()
             .then(|| self.t("macro-recording", &[]));
         let sels = editor.selections();
-        let (line, col) =
-            text3_core::selection::line_col(editor.document().rope(), sels.primary().head);
+        // Columns are characters as the caret steps over them: an emoji
+        // sequence is one (#624).
+        let (line, col) = self.caret_line_column();
         let pos = self.t(
             "status-position",
             &[
@@ -10037,7 +10085,7 @@ impl eframe::App for Shell {
         self.poll_fonts(&ctx);
         self.poll_user_languages();
         self.poll_themes();
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         if self.print.window.is_none() {
             self.print.window = print::native_window(frame);
         }
@@ -11651,6 +11699,177 @@ mod count_tests {
         h.shell.editor_mut().select(0..5);
         let label = h.settle();
         assert_eq!(label, "Characters: 5 of 30 · Words: 1 of 6");
+    }
+
+    /// Col counts characters as the caret steps over them: an emoji
+    /// sequence or a letter with an accent is one (#624); Go to Line with
+    /// a column lands on the same place.
+    #[test]
+    fn status_column_counts_emoji_sequences_as_one() {
+        let mut h = Harness::new(Settings::default());
+        let line = "a\u{2764}\u{fe0f}b👨\u{200d}👩\u{200d}👧e\u{301}c";
+        h.shell.editor_mut().replace_range(0..0, line);
+        h.settle();
+        let id = h.shell.focus.last.status[0];
+        let label = |h: &mut Harness| {
+            h.frame(Vec::new())
+                .and_then(|u| {
+                    u.nodes
+                        .into_iter()
+                        .find(|(n, _)| *n == id.accesskit_id())
+                        .and_then(|(_, node)| node.label().map(str::to_owned))
+                })
+                .unwrap_or_default()
+        };
+        let expect = |h: &Harness, col: i64| {
+            h.shell.t(
+                "status-position",
+                &[("line", 1.into()), ("column", col.into())],
+            )
+        };
+        // a, ❤️, b, the family, é, c: the end is column 7.
+        let end = line.chars().count();
+        h.shell.editor_mut().select(end..end);
+        assert!(
+            label(&mut h).starts_with(&expect(&h, 7)),
+            "{}",
+            label(&mut h)
+        );
+        h.shell.editor_mut().select(3..3);
+        assert!(label(&mut h).starts_with(&expect(&h, 3)), "after b");
+        // Go to Line 1, column 5 (1-based): just after the family.
+        h.shell.go_to_line_column(0, 4);
+        assert_eq!(h.shell.editor().selections().primary().head, 9);
+    }
+
+    /// The Go to Line dialog takes the column as the status bar counts
+    /// it, and a line past the end keeps its column on the last line
+    /// (#624).
+    #[test]
+    fn go_to_line_dialog_counts_columns_as_the_status_bar() {
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        let text = "x\na\u{2764}\u{fe0f}b👨\u{200d}👩\u{200d}👧c\nlast line";
+        h.shell.editor_mut().replace_range(0..0, text);
+        let enter = egui::Event::Key {
+            key: egui::Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let line2 = h.shell.editor().document().rope().line_to_char(1);
+        let line3 = h.shell.editor().document().rope().line_to_char(2);
+        for (query, head) in [
+            // Column 4 on line 2: after a, ❤️ and b (four chars).
+            ("2:4", line2 + 4),
+            // Column 5: after the family (five chars more).
+            ("2:5", line2 + 9),
+            ("99:5", line3 + 4),
+        ] {
+            h.shell.dispatch(MenuAction::GoToLine, &ctx);
+            h.shell.palette.set_query(query);
+            // A frame of the dialog itself, Enter pressed.
+            let input = egui::RawInput {
+                events: vec![enter.clone()],
+                ..Default::default()
+            };
+            let shell = &mut h.shell;
+            let mut out = ctx.run_ui(input, |ui| shell.goto_palette(&ui.ctx().clone()));
+            out.textures_delta.clear();
+            assert_eq!(
+                h.shell.editor().selections().primary().head,
+                head,
+                "{query}"
+            );
+        }
+    }
+
+    /// The status bar's column follows caret moves along a long line by
+    /// counting only what the caret passed, and agrees with a full count
+    /// (#624).
+    #[test]
+    fn status_column_follows_caret_moves() {
+        let mut h = Harness::new(Settings::default());
+        let line = "ab\u{2764}\u{fe0f}cd e\u{301} ".repeat(500);
+        h.shell.editor_mut().replace_range(0..0, &line);
+        let rope = h.shell.editor().document().rope().clone();
+        let mut at = 0;
+        for step in [7usize, 3, 900, 1, 40] {
+            at = text3_core::grapheme::next_boundary(&rope, (at + step).min(rope.len_chars()));
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at)
+            );
+        }
+        for step in [5usize, 300, 2] {
+            at = text3_core::grapheme::prev_boundary(&rope, at.saturating_sub(step) + 1);
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at)
+            );
+        }
+    }
+
+    /// A caret placed inside a cluster (Find selects raw chars) and then
+    /// moved: the column is counted in full, not from the odd place.
+    #[test]
+    fn status_column_after_a_caret_inside_a_cluster() {
+        let mut h = Harness::new(Settings::default());
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "e\u{301}x e\u{301}y");
+        let rope = h.shell.editor().document().rope().clone();
+        // Find "e": the match ends inside "é".
+        h.shell.editor_mut().select(0..1);
+        assert_eq!(
+            h.shell.caret_line_column(),
+            text3_core::wrap::line_column(&rope, 1)
+        );
+        h.shell
+            .editor_mut()
+            .execute(text3_app::Command::Right { extend: false });
+        let head = h.shell.editor().selections().primary().head;
+        assert_eq!(
+            h.shell.caret_line_column(),
+            text3_core::wrap::line_column(&rope, head)
+        );
+        for at in [5usize, 6, 7, 2] {
+            h.shell.editor_mut().select(at..at);
+            assert_eq!(
+                h.shell.caret_line_column(),
+                text3_core::wrap::line_column(&rope, at),
+                "at {at}"
+            );
+        }
+    }
+
+    /// Validating JSON names the column as the status bar counts it and
+    /// puts the caret there (#624).
+    #[test]
+    fn parser_errors_name_columns_as_the_status_bar() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("bad.json");
+        std::fs::write(&path, "{\"\u{2764}\u{fe0f}\u{2764}\u{fe0f}\": 1,, }\n").unwrap();
+        let mut h = Harness::new(Settings::default());
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        h.shell.dispatch(MenuAction::JsonValidate, &ctx);
+        let (msg, error) = h.shell.status.clone().expect("a message");
+        assert!(error);
+        let (line, col) = h.shell.caret_line_column();
+        assert_eq!(line, 0);
+        assert!(
+            msg.contains(&format!("{}", col + 1)),
+            "{msg} (column {})",
+            col + 1
+        );
+        // The parser's char column is two more than the clusters before.
+        let head = h.shell.editor().selections().primary().head;
+        let (_, chars) = text3_core::selection::line_col(h.shell.editor().document().rope(), head);
+        assert_eq!(chars, col + 2, "{msg}");
     }
 
     #[test]
@@ -16556,8 +16775,8 @@ mod settings_tests {
                         MenuAction::ALL
                             .into_iter()
                             .filter(move |a| a.command_id().split('.').next() == Some(g))
-                            .filter(|a| menu::PRINTS || *a != MenuAction::Print)
-                            .filter(|a| menu::EXPORTS || *a != MenuAction::ExportPdf)
+                            .filter(|a| menu::prints() || *a != MenuAction::Print)
+                            .filter(|a| menu::exports() || *a != MenuAction::ExportPdf)
                     });
                 let rows: Vec<MenuAction> = rows.collect();
                 let last_action = *rows.last().unwrap();
@@ -19081,5 +19300,185 @@ mod native_dialog_tests {
             "file dialog made outside native_dialog: lines {outside:?}"
         );
         assert_eq!(src[start..end].matches(&needle).count(), 2);
+    }
+}
+
+#[cfg(test)]
+mod toolbar_picture_tests {
+    use super::*;
+
+    /// Headless pictures of the toolbar for the G1 review and for
+    /// refactors that must not change it (#572, #567): a hovered button
+    /// and the overflow menu open, in each built-in theme at 100 % and
+    /// 200 %. Not a check; run alone, as the theme is global:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// toolbar_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn toolbar_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let themes: [(&str, &'static theme::Palette); 4] = [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("hc-dark", &theme::HIGH_CONTRAST),
+            ("hc-light", &theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (name, palette) in themes {
+            for ppp in [1.0f32, 2.0] {
+                for (state, at, click) in [
+                    ("hover", egui::pos2(22.0, 12.0), false),
+                    ("more-open", egui::pos2(256.0, 12.0), true),
+                ] {
+                    let ctx = egui::Context::default();
+                    let mut textures = test_render::Textures::default();
+                    theme::install(&ctx);
+                    theme::set_override(&ctx, Some(palette));
+                    ctx.set_pixels_per_point(ppp);
+                    let mut shell = Shell::new(
+                        Workspace::new(None),
+                        Localizer::new(&["en-US"]).unwrap(),
+                        Vec::new(),
+                        0,
+                        None,
+                        Settings {
+                            toolbar_visible: true,
+                            ..Settings::default()
+                        },
+                        None,
+                    );
+                    let size = egui::vec2(300.0, 260.0);
+                    let mut last = None;
+                    for i in 0..8 {
+                        let mut events = vec![egui::Event::PointerMoved(at)];
+                        if click && i == 3 {
+                            for pressed in [true, false] {
+                                events.push(egui::Event::PointerButton {
+                                    pos: at,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                });
+                            }
+                        }
+                        let input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            time: Some(i as f64 * 0.05),
+                            events,
+                            ..Default::default()
+                        };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            let ctx = ui.ctx().clone();
+                            let fill = theme::palette(&ctx).surface;
+                            egui::Panel::top("toolbar")
+                                .frame(egui::Frame::NONE.fill(fill))
+                                .show(ui, |ui| shell.toolbar_row(ui));
+                            shell.focus.end_frame(&ctx);
+                        });
+                        textures.apply(&mut out.textures_delta);
+                        last = Some(out);
+                    }
+                    let path = dir.join(format!("{name}-{}x-{state}.png", ppp as u32));
+                    let bg = palette.canvas;
+                    test_render::save(&ctx, last.unwrap(), size, bg, &textures, &path);
+                    theme::set_override(&ctx, None);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tab_glyph_picture_tests {
+    use super::*;
+
+    /// Headless pictures of the tab strip's own glyphs for the G1 review
+    /// (#567): a log tab's padlock, a pinned tab's pin and the + button
+    /// (plain and hovered), in each built-in theme at 100 % and 200 %.
+    /// Not a check; run alone, as the theme is global:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// tab_glyph_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn tab_glyph_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let files = tempfile::tempdir().unwrap();
+        let log = files.path().join("app.log");
+        std::fs::write(&log, "2026-12-06 INFO started\n").unwrap();
+        let notes = files.path().join("notes.txt");
+        std::fs::write(&notes, "pinned\n").unwrap();
+        let themes: [(&str, &'static theme::Palette); 4] = [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("hc-dark", &theme::HIGH_CONTRAST),
+            ("hc-light", &theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (name, palette) in themes {
+            for ppp in [1.0f32, 2.0] {
+                for (state, hover_plus) in [("plain", false), ("plus-hovered", true)] {
+                    let ctx = egui::Context::default();
+                    let mut textures = test_render::Textures::default();
+                    theme::install(&ctx);
+                    theme::set_override(&ctx, Some(palette));
+                    ctx.set_pixels_per_point(ppp);
+                    let mut shell = Shell::new(
+                        Workspace::new(None),
+                        Localizer::new(&["en-US"]).unwrap(),
+                        Vec::new(),
+                        0,
+                        None,
+                        Settings::default(),
+                        None,
+                    );
+                    shell.open_log(&log, &ctx);
+                    shell.open(&notes);
+                    let i = shell.ws.active_index();
+                    shell.ws.set_pinned(i, true);
+                    let size = egui::vec2(420.0, 46.0);
+                    let mut plus = egui::pos2(-10.0, -10.0);
+                    let mut last = None;
+                    for i in 0..8 {
+                        let pointer = if hover_plus && i > 3 {
+                            plus
+                        } else {
+                            egui::pos2(-10.0, -10.0)
+                        };
+                        let input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            time: Some(i as f64 * 0.05),
+                            events: vec![egui::Event::PointerMoved(pointer)],
+                            ..Default::default()
+                        };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            let ctx = ui.ctx().clone();
+                            let fill = theme::palette(&ctx).surface;
+                            egui::Panel::top("tabs")
+                                .frame(egui::Frame::NONE.fill(fill))
+                                .show(ui, |ui| shell.tab_bar(ui, &ctx));
+                            shell.focus.end_frame(&ctx);
+                        });
+                        textures.apply(&mut out.textures_delta);
+                        last = Some(out);
+                        // The + button: the strip's last stop.
+                        if let Some(id) = shell.focus.last.tabs.last()
+                            && let Some(r) = ctx.read_response(*id)
+                        {
+                            plus = r.rect.center();
+                        }
+                    }
+                    let path = dir.join(format!("{name}-{}x-{state}.png", ppp as u32));
+                    let bg = palette.surface;
+                    test_render::save(&ctx, last.unwrap(), size, bg, &textures, &path);
+                    theme::set_override(&ctx, None);
+                }
+            }
+        }
     }
 }

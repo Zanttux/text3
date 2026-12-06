@@ -162,7 +162,40 @@ window with egui; nothing in egui or winit prints. The spike compared:
   fallback through the XDG Print portal with a PDF that Text³ writes
   would reverse owner decision 1, so it needs an owner decision, not
   only G1.
-- **Not run yet.** Risks for slice 4:
+- **Slice 4 as built (#538, 2026-12-06):** GTK 3 only (`libgtk-3.so.0`;
+  it draws with Cairo and brings up no GL); a system with only GTK 4 has
+  no Print… yet. The library is opened with `dlopen` from `libc`, already
+  a dependency of text3-platform, instead of `libloading` (no new direct
+  crate); `dlsym` on GTK's handle also finds GLib, GObject, Pango and Cairo.
+  `available()` is a run-time check on Linux: whether a `libgtk-3.so.0`
+  of this build's architecture (ELF class and machine checked) is in the
+  loader's usual folders (a few `stat` calls and one 20-byte read,
+  nothing loaded), so Ctrl+P prints and Go to Anything moves to Ctrl+T
+  only where GTK 3 is installed. A `text3-gtk` thread, started at the
+  first print, runs `gtk_main` for the rest of the process's life (AT-SPI,
+  display events and dconf are serviced between prints); work reaches it
+  with `g_idle_add`: the dialog (`gtk_print_operation_run`), an export,
+  or the save dialog (a `GtkFileChooserDialog` with the options as
+  choices and a PDF filter), whose choice the frame loop polls, so the
+  editor keeps drawing while it is open. The thread takes the user's
+  locale for itself (`uselocale` with LC_CTYPE, LC_MESSAGES, LC_PAPER and
+  LC_MEASUREMENT), so GTK's dialogs are translated and the default paper
+  follows the locale, without changing the process's locale (threads GTK
+  and GLib start themselves, such as print backends' workers, keep the
+  process's C locale); the program name is `text3`. On X11 both dialogs are transient for the Text³ window
+  (`gdk_x11_window_foreign_new_for_display` with the window's XID);
+  Wayland parenting is #637. The Xlib error handler is put back after
+  `gtk_init` (read by swapping in a no-op handler for a moment).
+  `GTK_MODULES` is not cleared (changing the environment from a thread
+  is unsafe), so such modules can load at the first print. A running job
+  sets `making()` from `begin-print` until it ends; `cancel()` (Esc during
+  an export) stops it at the next page. Exported PDFs get the document name as Title through
+  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Measured on the Ubuntu
+  24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
+  first print dialog (+36 MB, GTK 3 stays loaded; PM decision on #635:
+  accepted, nothing is loaded before the first print). The deb recommends
+  `libgtk-3-0`.
+- Risks noted before slice 4:
   - GTK and GLib stay loaded after the first print (a library cannot be
     unloaded safely once GLib has started its threads). Measure idle
     memory after one print with GTK 4 and with GTK 3, and consider GTK 3
