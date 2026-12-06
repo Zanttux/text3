@@ -381,6 +381,11 @@ fn main() -> eframe::Result {
             let wake = cc.egui_ctx.clone();
             text3_platform::on_terminate(move || wake.request_repaint());
             shell.init_recent();
+            // Portable mode leaves no trace in the system's recent
+            // documents (#722).
+            if text3_app::settings::portable_root().is_none() {
+                shell.share_recent_with_system();
+            }
             if migrated > 0 {
                 shell.notify(shell.tr("migration-copied"));
             }
