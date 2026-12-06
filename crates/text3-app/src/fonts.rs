@@ -257,6 +257,11 @@ pub fn cjk_metrics(face: &Face) -> Option<CjkMetrics> {
     em_metrics(face, IDEOGRAPH)
 }
 
+/// The characters a CJK face's weight is measured by, the first it has:
+/// 日, else the Hangul 한 (Malgun Gothic Semilight has no Chinese
+/// characters).
+const MEASURED: [char; 2] = [IDEOGRAPH, '한'];
+
 /// A face's vertical metrics, as [`CjkMetrics`], with the ink of `ch`.
 fn em_metrics(face: &Face, ch: char) -> Option<CjkMetrics> {
     use skrifa::MetadataProvider;
@@ -362,21 +367,197 @@ pub fn cjk_file(locale: &str) -> Option<(PathBuf, u32)> {
         .find(|(path, _)| path.is_file())
 }
 
-/// `locale`'s CJK face for after another CJK face from the file `first`;
-/// `None` when it is in that same file (#707 review: each face of Linux's
-/// Noto Sans CJK collection covers every script, so another face of it
-/// adds only memory) or not there.
-pub fn other_cjk_face(locale: &str, first: Option<&Path>) -> Option<Face> {
+/// `locale`'s CJK face for after another CJK face, `first` (its file and
+/// face); `None` when it is in that same file (#707 review: each face of
+/// Linux's Noto Sans CJK collection covers every script, so another face
+/// of it adds only memory) or not there. Where the font comes in several
+/// weights (Windows), the one whose ideographs are as dark as the first
+/// face's (#718: Malgun Gothic and Microsoft YaHei beside Yu Gothic looked
+/// bold). With the face, its measure for sizing it to the first one
+/// (#708): a lighter file without 日 (Malgun Gothic Semilight) has its
+/// regular face's ideograph, the same design, with its own line metrics.
+pub fn other_cjk_face(
+    locale: &str,
+    first: Option<(&Path, &Face)>,
+) -> Option<(Face, Option<CjkMetrics>)> {
     let (path, index) = cjk_file(locale)?;
-    if Some(path.as_path()) == first {
+    if Some(path.as_path()) == first.map(|f| f.0) {
         return None;
     }
-    text3_platform::map_file(&path).ok().map(|m| (m, index))
+    let regular = text3_platform::map_file(&path).ok().map(|m| (m, index))?;
+    let regular_measure = cjk_metrics(&regular);
+    let Some(target) = first.and_then(|f| darkness(f.1)) else {
+        return Some((regular, regular_measure));
+    };
+    let weights = weight_variants(locale)
+        .into_iter()
+        .filter(|(p, _)| *p != path && p.is_file())
+        .filter_map(|(p, i)| text3_platform::map_file(&p).ok().map(|m| (m, i)));
+    let chosen = std::iter::once(regular)
+        .chain(weights)
+        .filter_map(|f| darkness(&f).map(|d| ((d - target).abs(), f)))
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, f)| f)?;
+    let measure = cjk_metrics(&chosen).or_else(|| {
+        let CjkMetrics(_, _, low, top) = regular_measure?;
+        let CjkMetrics(ascent, height, ..) = em_metrics(&chosen, MEASURED[1])?;
+        Some(CjkMetrics(ascent, height, low, top))
+    });
+    Some((chosen, measure))
+}
+
+/// `locale`'s CJK font in its other weights, where the system has them
+/// as files of their own: Windows' Yu Gothic Light and Medium, Malgun
+/// Gothic Semilight, Microsoft YaHei and JhengHei Light.
+fn weight_variants(locale: &str) -> Vec<(PathBuf, u32)> {
+    if !cfg!(windows) {
+        return Vec::new();
+    }
+    let lang = locale.to_ascii_lowercase();
+    let names: &[&str] = if lang.starts_with("ja") {
+        &["YuGothL.ttc", "YuGothM.ttc"]
+    } else if lang.starts_with("ko") {
+        &["malgunsl.ttf"]
+    } else if lang == "zh-tw" || lang == "zh-hk" || lang.starts_with("zh-hant") {
+        &["msjhl.ttc"]
+    } else if lang.starts_with("zh") {
+        &["msyhl.ttc"]
+    } else {
+        &[]
+    };
+    let f = windows_fonts();
+    names.iter().map(|n| (f.join(n), 0)).collect()
+}
+
+/// How heavy a face's ideographs are: the mean stroke width of 日 or 한 (twice
+/// its ink area over its outline's length) over its ink height, so faces
+/// drawn at the same ideograph height (#708) compare stroke for stroke,
+/// however wide their 日 is.
+pub fn darkness(face: &Face) -> Option<f32> {
+    use skrifa::MetadataProvider;
+    use skrifa::instance::{LocationRef, Size};
+    /// The outline's signed area (shoelace) and length, curves as short
+    /// lines, and its lowest and highest point.
+    #[derive(Default)]
+    struct Area {
+        start: (f32, f32),
+        at: (f32, f32),
+        sum: f32,
+        length: f32,
+        low: f32,
+        top: f32,
+    }
+    impl Area {
+        fn to(&mut self, x: f32, y: f32) {
+            self.sum += self.at.0 * y - x * self.at.1;
+            self.length += (x - self.at.0).hypot(y - self.at.1);
+            self.at = (x, y);
+            self.low = self.low.min(y);
+            self.top = self.top.max(y);
+        }
+    }
+    impl skrifa::outline::OutlinePen for Area {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.start = (x, y);
+            self.at = (x, y);
+            self.low = self.low.min(y);
+            self.top = self.top.max(y);
+        }
+        fn line_to(&mut self, x: f32, y: f32) {
+            self.to(x, y);
+        }
+        fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+            let (x0, y0) = self.at;
+            for k in 1..=8 {
+                let t = k as f32 / 8.0;
+                let u = 1.0 - t;
+                self.to(
+                    u * u * x0 + 2.0 * u * t * cx + t * t * x,
+                    u * u * y0 + 2.0 * u * t * cy + t * t * y,
+                );
+            }
+        }
+        fn curve_to(&mut self, cx0: f32, cy0: f32, cx1: f32, cy1: f32, x: f32, y: f32) {
+            let (x0, y0) = self.at;
+            for k in 1..=8 {
+                let t = k as f32 / 8.0;
+                let u = 1.0 - t;
+                let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t);
+                self.to(
+                    a * x0 + b * cx0 + c * cx1 + d * x,
+                    a * y0 + b * cy0 + c * cy1 + d * y,
+                );
+            }
+        }
+        fn close(&mut self) {
+            let (x, y) = self.start;
+            self.to(x, y);
+        }
+    }
+    let font = skrifa::FontRef::from_index((*face.0).as_ref(), face.1).ok()?;
+    let charmap = font.charmap();
+    let glyph = font
+        .outline_glyphs()
+        .get(MEASURED.iter().find_map(|&c| charmap.map(c))?)?;
+    let mut area = Area {
+        low: f32::INFINITY,
+        top: f32::NEG_INFINITY,
+        ..Area::default()
+    };
+    glyph
+        .draw(
+            skrifa::outline::DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+            &mut area,
+        )
+        .ok()?;
+    let height = area.top - area.low;
+    (height > 0.0 && area.length > 0.0).then(|| (area.sum / 2.0).abs() * 2.0 / area.length / height)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Darker faces measure darker (#718): a CJK face is darker than
+    /// nothing, and where Windows has Yu Gothic in several weights, the
+    /// heavier ones measure darker, and the face chosen after Yu Gothic
+    /// Regular is the lighter Malgun Gothic and YaHei.
+    #[test]
+    fn darkness_follows_weight() {
+        let Some(first) = cjk_face("ja") else {
+            return;
+        };
+        let d = darkness(&first).expect("an ideograph");
+        println!("ja: {d}");
+        assert!(d > 0.02 && d < 0.3, "{d}");
+        let path = |n: &str| windows_fonts().join(n);
+        let weights: Vec<f32> = ["YuGothL.ttc", "YuGothR.ttc", "YuGothM.ttc", "YuGothB.ttc"]
+            .iter()
+            .filter_map(|n| text3_platform::map_file(&path(n)).ok())
+            .filter_map(|m| darkness(&(m, 0)))
+            .collect();
+        println!("Yu Gothic L R M B: {weights:?}");
+        assert!(weights.windows(2).all(|w| w[0] < w[1]), "{weights:?}");
+        let (file, _) = cjk_file("ja").expect("its file");
+        for (l, light) in [("ko", "malgunsl.ttf"), ("zh-CN", "msyhl.ttc")] {
+            let Some((f, measure)) = other_cjk_face(l, Some((&file, &first))) else {
+                continue;
+            };
+            assert!(measure.is_some(), "{l}: measured for its size");
+            let light_d = text3_platform::map_file(&path(light))
+                .ok()
+                .and_then(|m| darkness(&(m, 0)));
+            let regular = cjk_face(l).as_ref().and_then(darkness);
+            println!(
+                "{l}: chosen {:?}, light {light_d:?}, regular {regular:?}",
+                darkness(&f)
+            );
+            if path(light).is_file() {
+                let light = text3_platform::map_file(&path(light)).expect("mapped");
+                assert_eq!(darkness(&f), darkness(&(light, 0)), "{l}");
+            }
+        }
+    }
 
     /// The first CJK face's offset centres its ideographs on the Latin
     /// capitals (#711): on macOS, Hiragino Sans after SF Pro keeps the 0.2

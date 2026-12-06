@@ -44,7 +44,9 @@ struct UiFonts {
     /// Korean in a Japanese or Chinese interface draws with a Korean face,
     /// kana in a Korean or Chinese one with a Japanese face, simplified
     /// Chinese characters a Japanese face lacks with a Chinese one (#703).
-    cjk_more: Vec<(&'static str, text3_app::fonts::Face)>,
+    /// With each face its measure, where it has one (see
+    /// [`text3_app::fonts::other_cjk_face`]).
+    cjk_more: Vec<CjkMore>,
 }
 
 /// Names of the faces for CJK text after the first one (`text3-cjk`), by
@@ -59,14 +61,25 @@ const CJK_MORE: [(&str, &str); 3] = [
 /// interface that has its own CJK face (none otherwise): Japanese, Korean
 /// and Simplified Chinese, as found, never another face of the first
 /// one's file (#707 review).
-fn cjk_more(locale: &str) -> Vec<(&'static str, text3_app::fonts::Face)> {
+/// A CJK face after the first: its name, face and measure.
+type CjkMore = (
+    &'static str,
+    text3_app::fonts::Face,
+    Option<text3_app::fonts::CjkMetrics>,
+);
+
+fn cjk_more(locale: &str) -> Vec<CjkMore> {
     let Some((first, _)) = text3_app::fonts::cjk_file(locale) else {
+        return Vec::new();
+    };
+    let Some(face) = text3_app::fonts::cjk_face(locale) else {
         return Vec::new();
     };
     cjk_more_languages(locale)
         .into_iter()
         .filter_map(|(name, l)| {
-            text3_app::fonts::other_cjk_face(l, Some(&first)).map(|f| (name, f))
+            text3_app::fonts::other_cjk_face(l, Some((&first, &face)))
+                .map(|(f, measure)| (name, f, measure))
         })
         .collect()
 }
@@ -113,8 +126,11 @@ fn install_cjk(
     name: &str,
     face: &text3_app::fonts::Face,
     first: Option<&text3_app::fonts::CjkMetrics>,
+    own: Option<text3_app::fonts::CjkMetrics>,
 ) -> Option<text3_app::fonts::CjkMetrics> {
-    let measured = text3_app::fonts::cjk_metrics(face);
+    // The face's own measure, unless given (a lighter weight without 日,
+    // #718).
+    let measured = own.or_else(|| text3_app::fonts::cjk_metrics(face));
     for (family, key) in [
         (egui::FontFamily::Proportional, name.to_owned()),
         (egui::FontFamily::Monospace, mono_name(name)),
@@ -201,9 +217,9 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     }
     if let Some(f) = &ui.cjk {
         // The first face measured once for all the others (#709 review).
-        let measured = install_cjk(&mut fonts, "text3-cjk", f, None);
-        for (name, more) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, more, measured.as_ref());
+        let measured = install_cjk(&mut fonts, "text3-cjk", f, None, None);
+        for (name, more, own) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, measured.as_ref(), *own);
         }
     }
     ctx.set_fonts(fonts);
@@ -12593,7 +12609,7 @@ mod count_tests {
         if let Some(p) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
             p.insert(0, "text3-ui".into());
         }
-        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None);
+        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None, None);
         let offset = |name: &str| fonts.font_data[name].tweak.y_offset_factor;
         let first = |family| {
             let name = fonts.families[&family][0].clone();

@@ -222,29 +222,35 @@ impl MdPrint {
             if let Some(lang) = lang
                 && let Some(face) = text3_app::fonts::cjk_face(lang)
             {
-                let measured = super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face, None);
+                let measured =
+                    super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face, None, None);
                 let first = text3_app::fonts::cjk_file(lang).map(|(path, _)| path);
-                let other = |l| text3_app::fonts::other_cjk_face(l, first.as_deref());
+                let other = |l| {
+                    let first = first.as_deref().map(|p| (p, &face));
+                    text3_app::fonts::other_cjk_face(l, first)
+                };
                 if hangul
                     && lang != "ko"
-                    && let Some(ko) = other("ko")
+                    && let Some((ko, own)) = other("ko")
                 {
                     super::install_cjk(
                         &mut self.taken.fonts,
                         "text3-cjk-ko",
                         &ko,
                         measured.as_ref(),
+                        own,
                     );
                 }
                 if han
                     && lang != "zh-CN"
-                    && let Some(zh) = other("zh-CN")
+                    && let Some((zh, own)) = other("zh-CN")
                 {
                     super::install_cjk(
                         &mut self.taken.fonts,
                         "text3-cjk-zh",
                         &zh,
                         measured.as_ref(),
+                        own,
                     );
                 }
             }
@@ -2019,15 +2025,18 @@ mod tests {
             assert_eq!(font(t), ko, "{t}");
         }
         // Drawn at the size egui measured the Korean face with: scaled to
-        // the Japanese face's ideographs (#708).
+        // the Japanese face's ideographs (#708). The job's Korean face,
+        // which may be a lighter weight than the system's regular (#718).
         let size = |t: &str| found.iter().find(|r| r.text == t).map(|r| r.size).unwrap();
-        if let (Some(ja), Some(kof)) = (
-            text3_app::fonts::cjk_face("ja")
-                .as_ref()
-                .and_then(text3_app::fonts::cjk_metrics),
-            text3_app::fonts::cjk_face("ko"),
-        ) && let Some((scale, _)) = text3_app::fonts::cjk_metrics(&kof)
-            .and_then(|k| text3_app::fonts::cjk_fallback_tweak(&ja, &k, super::super::CJK_Y_OFFSET))
+        let measure = |i: usize| {
+            fonts[i]
+                .data
+                .clone()
+                .and_then(|f| text3_app::fonts::cjk_metrics(&f))
+        };
+        if let (Some(ja), Some(k)) = (measure(CJK_FONT), measure(ko))
+            && let Some((scale, _)) =
+                text3_app::fonts::cjk_fallback_tweak(&ja, &k, super::super::CJK_Y_OFFSET)
         {
             assert!((size("한국어") / size("日本語のテキスト") - scale).abs() < 1e-3);
         }
@@ -2115,7 +2124,7 @@ mod tests {
         let Some(face) = text3_app::fonts::cjk_face("zh-CN") else {
             return;
         };
-        super::super::install_cjk(&mut fonts, CJK_FACE, &face, None);
+        super::super::install_cjk(&mut fonts, CJK_FACE, &face, None, None);
         let mut md = sample_source_with(dir.path(), fonts);
         md.taken.add_cjk = false;
         md.rope = ropey::Rope::from_str("Price ５０％ off 〈x〉 ＡＢ\n");
