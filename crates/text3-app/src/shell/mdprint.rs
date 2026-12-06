@@ -474,7 +474,13 @@ fn cjk_language(rope: &ropey::Rope) -> (Option<&'static str>, bool, bool) {
 const CJK_FACE: &str = "text3-cjk";
 
 /// The CJK faces, in the order they are tried (see `shell::CJK_MORE`).
-const CJK_FACES: [&str; 4] = [CJK_FACE, "text3-cjk-ja", "text3-cjk-ko", "text3-cjk-zh"];
+const CJK_FACES: [&str; 5] = [
+    CJK_FACE,
+    "text3-cjk-ja",
+    "text3-cjk-ko",
+    "text3-cjk-zh",
+    super::CJK_KANA,
+];
 
 /// The font index of runs in the first CJK face (see [`MdPrint::fonts`]).
 const CJK_FONT: usize = 2;
@@ -497,7 +503,10 @@ struct CjkFaces {
 
 impl CjkFaces {
     fn new(ctx: &egui::Context, fonts: &egui::FontDefinitions) -> Option<Self> {
-        let present: Vec<usize> = (0..CJK_FACES.len())
+        // In egui's order: the kana face comes before the others (#720).
+        let kana = CJK_FACES.len() - 1;
+        let present: Vec<usize> = std::iter::once(kana)
+            .chain(0..kana)
             .filter(|&i| fonts.font_data.contains_key(CJK_FACES[i]))
             .collect();
         let tweak = |name: &str| {

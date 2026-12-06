@@ -1,0 +1,5 @@
+### Fixed
+- Windows: in a Korean or Chinese interface, Japanese kana are drawn with the Japanese font instead of the interface font's small, widely spaced kana, on screen and in Markdown prints.
+
+## Status
+- #720: egui takes each character from the first face that has it, and Malgun Gothic (and Microsoft YaHei) have kana. In a Korean or Chinese interface a face of only the Japanese face's kana (hiragana, katakana, their marks and half-width forms) now comes first among the CJK faces (`shell::kana_face`, `CJK_KANA`), cut from the Japanese face as a small TrueType font of its own (`fonts::subset`: the kana glyphs and their components, without hinting or layout tables, with the parent's vertical metrics and names); Hanja, punctuation and symbols stay the interface face's. It is sized and lowered like the Japanese face (#708, #711). Markdown print finds kana in it first. A CFF face cannot be cut (macOS: Hiragino after Apple SD Gothic Neo, whose kana already match), and Linux's Noto Sans CJK is one file whose faces share their kana: nothing changes there.
