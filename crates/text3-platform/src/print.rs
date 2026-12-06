@@ -268,12 +268,80 @@ pub fn replace_file(
     #[cfg(windows)]
     return Some(win::replace_file(partial, target, existed));
     #[cfg(all(unix, not(target_os = "macos")))]
-    return (!existed).then(|| link_new(partial, target));
+    return (!existed).then(|| synced(partial, target, &sync_file, || link_new(partial, target)));
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (partial, target, existed);
         None
     }
+}
+
+/// Flushes the finished `partial` to the disk (`sync`), then swaps it in
+/// (`swap`), then makes the new name durable by flushing `target`'s
+/// folder (#660). Without the first flush a power loss soon after could
+/// leave the rename on disk but not the PDF's data: an empty or truncated
+/// file under the chosen name, and the old one gone. A failed flush
+/// returns before the swap, so the target is as it was and `partial`
+/// stays for the caller. The folder flush comes after the target is
+/// replaced and is best effort: it never turns a finished export into a
+/// failed one.
+#[cfg(unix)]
+fn synced(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+    sync: &dyn Fn(&std::path::Path) -> std::io::Result<()>,
+    swap: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    sync(partial)?;
+    swap()?;
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = sync_file(dir);
+    }
+    Ok(())
+}
+
+/// Flushes the file or folder at `path` to the disk: on macOS with
+/// `F_FULLFSYNC`, which also empties the drive's own cache (as `std`'s
+/// `sync_all` there and so `text3_io`'s save do), falling back to `fsync`
+/// on a volume that does not support it (some network and FUSE file
+/// systems); elsewhere `fsync`. A read-only handle is enough for both.
+#[cfg(unix)]
+fn sync_file(path: &std::path::Path) -> std::io::Result<()> {
+    let file = std::fs::File::open(path)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        let fd = file.as_raw_fd();
+        loop {
+            // SAFETY: `fd` is an open descriptor owned by `file`, which
+            // lives through the call; F_FULLFSYNC takes no argument.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fcntl(fd, libc::F_FULLFSYNC) };
+            if r != -1 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::EINTR) => continue,
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL | libc::ENOTTY) => break,
+                _ => return Err(e),
+            }
+        }
+        loop {
+            // SAFETY: as above; plain fsync(2) on the same descriptor.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fsync(fd) };
+            if r == 0 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EINTR) {
+                return Err(e);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
 }
 
 /// Moves `partial` to the new `target` without ever replacing a file
@@ -556,3 +624,62 @@ mod macos;
 mod swap;
 #[cfg(windows)]
 mod win;
+
+#[cfg(all(test, unix))]
+mod tests {
+    /// #660: the partial is flushed before the swap; a flush that fails
+    /// leaves the target as it was, never calls the swap and keeps the
+    /// partial for the caller to remove.
+    #[test]
+    fn a_failed_flush_comes_before_the_swap() {
+        let dir = std::env::temp_dir().join(format!("text3-synced-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(&partial, b"new").unwrap();
+        let swapped = std::cell::Cell::new(false);
+        let eio = |_: &std::path::Path| Err(std::io::Error::from_raw_os_error(libc::EIO));
+        let e = super::synced(&partial, &target, &eio, || {
+            swapped.set(true);
+            std::fs::rename(&partial, &target)
+        })
+        .unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::EIO));
+        assert!(!swapped.get());
+        assert_eq!(std::fs::read(&target).unwrap(), b"old");
+        assert_eq!(std::fs::read(&partial).unwrap(), b"new");
+
+        // The real flush, then the swap.
+        super::synced(&partial, &target, &super::sync_file, || {
+            std::fs::rename(&partial, &target)
+        })
+        .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: a new PDF (Linux: no system call for an existing target) is
+    /// flushed and moved in, never over a file that is there.
+    #[test]
+    fn a_new_pdf_is_flushed_and_moved_in() {
+        let dir = std::env::temp_dir().join(format!("text3-new-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        // A folder can be flushed too (the step after the swap).
+        super::sync_file(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}

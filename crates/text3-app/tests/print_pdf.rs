@@ -220,13 +220,14 @@ fn big_export_probe() {
 
     let Some(mb) = std::env::var("TEXT3_PRINT_BIG_MB")
         .ok()
-        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|v| v.parse::<f64>().ok())
     else {
         return;
     };
-    let mut text = String::with_capacity(mb << 20);
+    let bytes = (mb * 1048576.0) as usize;
+    let mut text = String::with_capacity(bytes);
     let mut i = 0usize;
-    while text.len() < mb << 20 {
+    while text.len() < bytes {
         text.push_str(&format!(
             "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7\n"
         ));
@@ -287,14 +288,24 @@ fn big_export_probe() {
             "the big export ended"
         );
     };
+    let total = start.elapsed();
     let size = std::fs::metadata(&temp).map_or(0, |m| m.len());
+    // The swap over an existing PDF, as the shell does it at the end
+    // (with the flush before it and the folder's after, #660).
+    let target = dir.path().join("old.pdf");
+    std::fs::write(&target, b"old").expect("an old PDF");
+    let swap = Instant::now();
+    let swapped = text3_platform::print::replace_file(&temp, &target, true);
+    let swap = swap.elapsed();
+    assert!(matches!(swapped, Some(Ok(()))), "{swapped:?}");
     println!(
-        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB",
+        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB, swap {:.1} ms",
         outcome.end,
         outcome.pages,
         laid_out.as_secs_f64(),
-        start.elapsed().as_secs_f64(),
-        size as f64 / 1048576.0
+        total.as_secs_f64(),
+        size as f64 / 1048576.0,
+        swap.as_secs_f64() * 1000.0
     );
 }
 

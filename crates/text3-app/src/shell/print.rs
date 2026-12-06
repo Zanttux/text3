@@ -1399,6 +1399,40 @@ mod tests {
         assert!(error && msg.contains(&s.t("pdf-reason-full", &[])), "{msg}");
     }
 
+    /// #660: a flush that fails before the swap (EIO from `F_FULLFSYNC` or
+    /// `fsync`) is a failed export: the user's old PDF stays, a new name
+    /// gets no file, the partial goes and the message says it was not
+    /// saved.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_flush_keeps_the_old_pdf() {
+        for existed in [true, false] {
+            let d = tempfile::tempdir().unwrap();
+            let target = d.path().join("notes.pdf");
+            if existed {
+                std::fs::write(&target, b"old").unwrap();
+            }
+            let mut s = shell(upgraded());
+            let plan = s
+                .plan_export(target.clone(), false, PrintOptions::default())
+                .expect("a plan");
+            assert_eq!(plan.existed, existed);
+            std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+            s.export_ended_with(&plan, End::Printed, &failing(libc::EIO));
+            assert!(!plan.temp.exists(), "no partial file is left");
+            if existed {
+                assert_eq!(std::fs::read(&target).unwrap(), b"old");
+            } else {
+                assert!(!target.exists());
+            }
+            let (msg, error) = s.status.clone().unwrap();
+            assert!(
+                error && msg.contains(&s.t("pdf-reason-other", &[])),
+                "{msg}"
+            );
+        }
+    }
+
     /// #618: a file that appears at a new PDF's name during the export is
     /// never replaced, whether it is there at the end or appears during
     /// the swap; the PDF is kept beside it.
