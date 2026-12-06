@@ -94,9 +94,10 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
 
 /// How long after the first frame the allocator's free memory is given
 /// back (#309): start-up's transient allocations (glyph rasterizing, first
-/// layouts, file decoding) are freed by then. Linux (glibc) keeps them
-/// resident otherwise: −0.4 MiB empty window, −0.75 MiB with a 2000-line
-/// file in the Linux VM. macOS and Windows give them back themselves
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
 /// (`text3_platform::release_free_memory`, #577).
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
 const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
@@ -10115,11 +10116,12 @@ impl eframe::App for Shell {
             self.fit_to_screen(&ctx);
         }
         // Once start-up has settled, the allocator gives back the free
-        // memory start-up left behind (#309). A thread of its own, started
-        // after the first frame, so the first frame waits for nothing.
-        // Only glibc keeps it (`release_free_memory` does nothing elsewhere).
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
         #[cfg(all(target_os = "linux", target_env = "gnu"))]
-        if ctx.cumulative_frame_nr() == 1 {
+        if ctx.cumulative_frame_nr() == 0 {
             release_free_memory_later();
         }
         self.track_window(&ctx);

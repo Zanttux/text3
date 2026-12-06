@@ -132,8 +132,10 @@ Issue #309 again, after #324, #325, #577 and #673 (in review). Text³ main
 `35866c7` unless noted. The question: how much of the idle memory is
 Text³'s own, and what is left to win in Text³'s code.
 
-**Text³'s own heap is 2.5–3 MiB on every system; the rest is the system's
-and the graphics driver's.**
+**Text³'s own heap is 2.5–3 MiB before the spell checker, measured on
+Linux and macOS (Windows has no heap breakdown); the spell checker adds
+4.15 MiB on Linux once a tab has words. The rest is the system's and the
+graphics driver's.**
 
 Linux VM (Ubuntu 24.04 ARM64, Xvfb, glow on Mesa llvmpipe, profiling
 build with line tables): `valgrind --tool=massif` detailed snapshot 75 s
@@ -206,7 +208,7 @@ What is left in Text³'s own code, by measured size:
 
 | Candidate | Saving | Status |
 |---|---|---|
-| Give glibc's free heap back once start-up has settled (`release_free_memory` 5 s after the first frame) | Linux VM RSS −0.4 MiB empty (123.7 → 123.3 MB, 5 runs), −0.8 MiB with 2000 lines (132.0 → 131.2, 3 runs) | **done** (this change) |
+| Give glibc's free heap back once start-up has settled (`release_free_memory` 5 s after the first frame) | marginal: Linux VM RSS 120.82 → 120.45 MiB empty (spread 120.72–120.94 → 120.40–120.51, 5 runs; anonymous 36.51 → 36.07), 128.92 → 128.10 MiB with 2000 lines (128.78–128.93 → 128.06–128.14, 3 runs) | **done** (#706) |
 | Window icon decoded at 128 px instead of 256 px (Linux; Windows and the macOS bundle use the program's own icon) | −0.19 MiB | proposed; needs a look at the title bar and dock (G1) |
 | Defer shell32, windows.storage, explorerframe, UIAutomationCore and DirectWrite until first use (Windows) | up to 2.9 MiB of working set, shareable | proposed; first find who loads them at start (a loader trace) |
 | Spell checker dictionary (Linux, spellbook) | 4.15 MiB once a tab has words | none: macOS and Windows use the system's checker |
