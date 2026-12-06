@@ -5,9 +5,12 @@ See changelog.d/README.md for the fragment format. Fragments are applied
 oldest first (by the time of the commit that added them, else name), so the
 newest entries end up on top, as when they were written by hand.
 
-Usage: scripts/collate-changes.py [--check]
---check only validates the fragments (CI).
+Usage: scripts/collate-changes.py (--check | --dry-run | --write)
+--check only validates the fragments (CI); --dry-run also lists what
+--write would collate; --write moves them (release). Without one of them,
+or with any other argument, nothing is read or written (#696).
 """
+import argparse
 import re
 import subprocess
 import sys
@@ -45,14 +48,39 @@ def parse(path):
     return m.group(1).strip(), changes[m.end():].strip("\n"), status.strip("\n")
 
 
-def main():
+def arguments(argv):
+    parser = argparse.ArgumentParser(
+        prog="collate-changes.py",
+        # No abbreviations: "--writ" or "--dry" must not pick a mode.
+        allow_abbrev=False,
+        description="Move changelog.d/*.md fragments into CHANGELOG.md and "
+        "docs/STATUS.md (see changelog.d/README.md).",
+    )
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--check", action="store_true",
+                      help="only validate the fragments; change nothing (CI)")
+    mode.add_argument("--dry-run", action="store_true",
+                      help="validate and list what --write would collate; change nothing")
+    mode.add_argument("--write", action="store_true",
+                      help="move the fragments into CHANGELOG.md and docs/STATUS.md "
+                      "and delete them (release)")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = arguments(sys.argv[1:] if argv is None else argv)
     files = sorted(
         (p for p in FRAGMENTS.glob("*.md") if p.name != "README.md"),
         key=lambda p: (added_at(p), p.name),
     )
     parsed = [(p, *parse(p)) for p in files]
-    if "--check" in sys.argv[1:]:
+    if args.check:
         print(f"{len(parsed)} fragments ok")
+        return
+    if args.dry_run:
+        for path, section, _, _ in parsed:
+            print(f"{path.name}: {section or 'Status only'}")
+        print(f"would collate {len(parsed)} fragments")
         return
     log = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     status = (ROOT / "docs" / "STATUS.md").read_text(encoding="utf-8")
