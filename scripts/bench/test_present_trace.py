@@ -64,6 +64,22 @@ class Join(unittest.TestCase):
         self.assertAlmostEqual(row.screen_ms, 16.9)
         self.assertEqual(pt.summary([row])["input_frame_without_time"], 1)
 
+    def test_burst_first_drawable_untimed_handler_after_follow_up(self):
+        # Key frame and follow-up 8 ms apart after idle; the key frame's
+        # handler (presentedTime 0) runs after the follow-up's present:
+        # notime, the input takes the follow-up's (untimed) handler time.
+        tr = trace((0, "inject"), (3, "hal_present 1"), (11, "hal_present 2"),
+                   (12, "shown 1 0"), (20, "shown 2 0"))
+        st = pt.status(tr)
+        self.assertEqual((st[1], st[2]), (("notime", None), ("untimed", 20 * MS)))
+        (row,) = pt.join(tr, pt.inputs(tr))
+        self.assertEqual((row.clock, row.screen_ms, row.skipped), ("untimed", 20.0, 1))
+
+    def test_garbled_drive_post_is_skipped(self):
+        tr = trace((1, "hal_present 1"), (5, f"shown 1 {4 * MS}"))
+        drive = ["post 0 0", "post 12x34sck 0", "post"]
+        self.assertEqual(pt.inputs(tr, drive), [0])
+
     def test_drive_posts_and_skip(self):
         tr = trace((1, "hal_present 1"), (5, f"shown 1 {4 * MS}"),
                    (101, "hal_present 2"), (106, f"shown 2 {105 * MS}"))

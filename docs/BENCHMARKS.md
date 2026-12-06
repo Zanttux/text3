@@ -896,9 +896,10 @@ of main b147e47 (`docs/performance/present-latency-492.patch`, not
 shipped) logs each drawable's `presentedTime` (when it reached the
 display, `-[MTLDrawable addPresentedHandler:]`) and the GPU times.
 (`presentedTime` is 0 for frames after about a second of idle even when
-they were shown, #674; with inputs 300 ms apart and closer this does not
-apply, and re-reading these traces with `scripts/bench/present_trace.py`
-gives the same medians and the same "not shown" counts.)
+they were shown, #674. Re-reading the round 2 traces with
+`scripts/bench/present_trace.py` found 0 untimed of 675 in these traces
+and gives the same medians and the same "not shown" counts; the #674
+probe saw some untimed drawables at 300 ms gaps too, so check each run.)
 `scripts/bench/workloads.py --quick --runs 1 --only <workload>` drives
 the input through the window's own code, one input every 300 ms (keys
 pressed by a person, display idle in between), every 33 ms (key repeat)

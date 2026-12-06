@@ -20,9 +20,13 @@ call. Each drawable gets a status:
             ScreenCaptureKit's displayTime), about 12-15 ms EARLIER than a
             presentedTime would read. A different clock: reported
             separately, never pooled with timed rows.
-  notime    presentedTime 0 and the handler came later (the drawable was
-            replaced, or it stayed on screen and was only released by the
-            next frame). No screen time.
+  notime    presentedTime 0 and the handler came after the next present
+            (the drawable was replaced, or it stayed on screen and was only
+            released by the next frame). No screen time. This includes the
+            first drawable of a burst (key frame + egui's follow-up) whose
+            handler runs after the follow-up was presented: the input then
+            takes the follow-up's time and counts in
+            input_frame_without_time.
   lost      no handler line (trace line lost, or the run ended first).
 
 usage: present_trace.py <trace> [--drive <drive log>] [--skip N] [--json]
@@ -102,7 +106,10 @@ def inputs(tr: Trace, drive_lines=None) -> list[int]:
         for ln in drive_lines:
             p = ln.split()
             if len(p) >= 2 and p[0] == "post":
-                posts.append(int(p[1]))
+                try:
+                    posts.append(int(p[1]))
+                except ValueError:
+                    continue  # garbled line
         return posts
     return tr.marks.get("inject") or tr.marks.get("key") or []
 
