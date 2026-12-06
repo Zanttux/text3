@@ -1244,8 +1244,13 @@ Standing order: no questions to the owner (D19).
   manifests. Only the check-and-notify part is implemented.
 - Trademark and domain clearance for "Text³"/"text3" (EUIPO, PRH, USPTO,
   WIPO) before any launch announcement (D27).
-- Final visual sign-off of the traced artwork and icons (D27); the
-  repository is already renamed to Zanttux/text3.
+- The lynx is retired; the T³ mark is the identity (D49, #725). Uploads
+  only the owner can make once #725 is merged: the GitHub social preview
+  (Settings › General › Social preview: `assets/brand/social-preview.png`),
+  the Microsoft Store listing's screenshots (their title bars show the
+  old icon; retake from the next build, docs/TESTING.md #408) and any
+  store logo entered by hand in Partner Center or App Store Connect (the
+  app icons themselves ship inside the packages).
 
 ## Repository settings (verified 2026-11-25)
 Squash merge only, branches deleted on merge, wiki off, discussions on.
