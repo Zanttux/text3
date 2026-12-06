@@ -1743,6 +1743,10 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     );
 }
 
+/// How far a wrapped code line continues indented on paper, in the code's
+/// em (G1 on #666, #670): about two characters.
+pub const CODE_HANG_EM: f32 = 1.2;
+
 /// Code text size: a little smaller than the text, 9.5 pt next to 11 pt
 /// on paper (G1 on #532).
 fn code_size(st: &Style<'_>) -> f32 {
@@ -1771,7 +1775,14 @@ fn code_box(ui: &mut egui::Ui, salt: usize, add: impl FnOnce(&mut egui::Ui), st:
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             if st.print.is_some() {
-                add(ui);
+                // Narrower by the hanging indent its wrapped lines continue
+                // at (the page moves those rows right, #670).
+                let width = ui.available_width();
+                let hang = CODE_HANG_EM * code_size(st);
+                ui.scope(|ui| {
+                    ui.set_max_width((width - hang).max(width / 2.0));
+                    add(ui);
+                });
             } else {
                 egui::ScrollArea::horizontal().id_salt(salt).show(ui, add);
             }
