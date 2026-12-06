@@ -860,6 +860,7 @@ pdf-export-tab-closed = { $pdf } n’a pas été exporté : son onglet a été f
 pdf-reason-denied = vous ne pouvez pas enregistrer dans ce dossier
 pdf-reason-full = le disque est plein
 pdf-reason-no-printer = l’imprimante « Microsoft Print to PDF » est désactivée dans les fonctionnalités de Windows ou n’est pas installée
+pdf-reason-printer = l’imprimante « Microsoft Print to PDF » a signalé un problème avec la tâche
 pdf-reason-other = le système n’a pas pu écrire le PDF
 pdf-reason-open = ce fichier est ouvert dans Text³
 pdf-export-in-use = { $pdf } est utilisé par une autre app et n’a donc pas été remplacé. Le nouveau PDF est { $kept }.

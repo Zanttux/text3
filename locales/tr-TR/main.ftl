@@ -835,6 +835,7 @@ pdf-export-tab-closed = { $pdf } dışa aktarılmadı: sekmesi kapatıldı.
 pdf-reason-denied = bu klasöre kaydedemezsiniz
 pdf-reason-full = disk dolu
 pdf-reason-no-printer = “Microsoft Print to PDF” yazıcısı Windows Özellikleri’nde kapalı ya da yüklü değil
+pdf-reason-printer = “Microsoft Print to PDF” yazıcısı işte bir sorun bildirdi
 pdf-reason-other = sistem PDF dosyasını yazamadı
 pdf-reason-open = bu dosya Text³’te açık
 pdf-export-in-use = { $pdf } başka bir uygulama tarafından kullanıldığı için değiştirilmedi. Yeni PDF { $kept }.

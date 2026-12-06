@@ -191,6 +191,10 @@ impl Geom {
 pub(super) const A4: (f32, f32) = (793.7, 1122.5);
 pub(super) const LETTER: (f32, f32) = (816.0, 1056.0);
 
+pub(super) fn default_paper_is_letter() -> bool {
+    us_measure()
+}
+
 fn us_measure() -> bool {
     use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IMEASURE};
     let mut buf = [0u16; 4];
@@ -529,6 +533,19 @@ pub(super) static MAKING: AtomicBool = AtomicBool::new(false);
 
 /// [`super::cancel`]: stop the export that is being made.
 pub(super) static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// The spooler job of the export being written (0: none), so a forced
+/// Quit can delete it ([`abort_export`]).
+pub(super) static EXPORT_JOB: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Stops the export at once and deletes its spooler job (a forced Quit).
+pub(super) fn abort_export() {
+    CANCEL.store(true, Ordering::Release);
+    let job = EXPORT_JOB.swap(0, Ordering::AcqRel);
+    if job > 0 {
+        classic::delete_job(job);
+    }
+}
 
 /// The paper and margins the print dialog last laid out for, which Export
 /// as PDF uses too (G1: the paper last chosen in this session).
@@ -1393,10 +1410,13 @@ fn option_changed(
 /// the same Direct2D pages, no dialog (tests): the job is handed to the
 /// spooler, which writes the file a moment later.
 /// Writes the job as a PDF at `path` through the "Microsoft Print to PDF"
-/// printer with the dialog's Direct2D pages, on a thread of its own with
-/// `background` (Export as PDF), else here (tests). `done` runs once the
-/// spooler has written the whole file: it lets go of the file's stream
-/// then, and the file ends in `%%EOF`.
+/// printer, on a thread of its own with `background` (Export as PDF), else
+/// here (tests). The pages go through GDI with the file as the job's
+/// output, so the spooler writes the PDF itself (#612): the Direct2D/XPS
+/// route hands the output over through `XpsPrint`, which stopped copying a
+/// big job (24,576 pages) at a MiB boundary, twice, and took 2.7 times as
+/// long. `done` runs once the job has left the queue and the file ends in
+/// `%%EOF`.
 fn to_pdf(
     mut job: Job,
     path: std::path::PathBuf,
@@ -1424,18 +1444,26 @@ fn to_pdf(
     let doc = Arc::new(Doc::new(job, text, 96.0, done));
     *lock(&doc.selection) = selection_only;
     let run = move || {
-        // SAFETY: joins this thread's COM apartment (or finds it joined),
-        // and leaves it again below when it joined here.
-        #[allow(unsafe_code)]
-        let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        let end = write_pdf(&doc, &path, geom);
-        if joined {
-            // SAFETY: balances the CoInitializeEx that succeeded above.
+        let end = if background {
+            // Export as PDF: GDI into the file (#612).
+            classic::export_into(&doc, &path, geom.paper)
+        } else {
+            // Tests (`Destination::File`): the print dialog's Direct2D
+            // pages, end to end through XpsPrint.
+            // SAFETY: joins this thread's COM apartment (or finds it
+            // joined), and leaves it again below when it joined here.
             #[allow(unsafe_code)]
-            unsafe {
-                CoUninitialize();
+            let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+            let end = write_pdf(&doc, &path, geom);
+            if joined {
+                // SAFETY: balances the CoInitializeEx that succeeded above.
+                #[allow(unsafe_code)]
+                unsafe {
+                    CoUninitialize();
+                }
             }
-        }
+            end
+        };
         doc.finish(end);
     };
     if background {
@@ -1449,9 +1477,8 @@ fn to_pdf(
     Ok(())
 }
 
-/// How long the spooler may write nothing to the PDF before the export
-/// counts as failed (it writes as it goes; a 100 MB document keeps it busy
-/// for minutes, but never silent for this long).
+/// How long the spooler may write nothing to the PDF while its job is
+/// still queued before the export counts as failed.
 const SPOOL_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a cancelled job may take to let go of the file.
@@ -1920,9 +1947,9 @@ mod classic {
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
         DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps,
-        GetTextExtentPoint32W, GetTextMetricsW, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS,
-        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx,
-        SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
+        GetTextExtentPoint32W, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS, PHYSICALHEIGHT,
+        PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx, SelectObject,
+        SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE, TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -2011,6 +2038,13 @@ mod classic {
     /// Prints every page on `dc` with GDI; returns how the job ended (a
     /// file-saving printer's own dialog can still cancel it).
     fn print_on(dc: HDC, doc: &Doc) -> End {
+        print_into(dc, doc, None).0
+    }
+
+    /// Prints every page on `dc` with GDI, into the file `output` when
+    /// given (the printer's port otherwise); [`super::cancel`] stops it
+    /// between pages. Returns how the job ended and the spooler's job id.
+    fn print_into(dc: HDC, doc: &Doc, output: Option<&std::path::Path>) -> (End, i32) {
         let _making = Making::start();
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
@@ -2065,16 +2099,11 @@ mod classic {
                 face.as_ptr(),
             );
             let old = SelectObject(dc, hfont);
-            let digits = wide("0000000000");
-            let mut size = SIZE { cx: 0, cy: 0 };
-            GetTextExtentPoint32W(dc, digits.as_ptr(), 10, &mut size);
-            let mut tm: TEXTMETRICW = std::mem::zeroed();
-            GetTextMetricsW(dc, &mut tm);
-            let m = Metrics {
-                advance: (size.cx as f32 / 10.0).max(1.0) * sx,
-                line: ((tm.tmHeight + tm.tmExternalLeading).max(1) as f32 * sy).ceil(),
-                baseline: 0.0,
-            };
+            // The same columns, rows and baseline as the Direct2D pages
+            // (DirectWrite's measurement in DIPs, scaled to the device), so
+            // both routes lay a document out alike (#612 review); GDI only
+            // draws, each character at its column (`lpDx`).
+            let m: Metrics = doc.text.m;
             let pages = {
                 let mut s = lock(&doc.state);
                 let (cols, rows) = grid(&geom, &m, options.header_footer);
@@ -2087,14 +2116,52 @@ mod classic {
             // DIPs on the paper → device pixels from the printable origin.
             let x_of = |x: f32| ((x / sx) - ox).round() as i32;
             let y_of = |y: f32| ((y / sy) - oy).round() as i32;
+            SetTextAlign(dc, TA_BASELINE | TA_LEFT);
+            // A row's top at `y`: its baseline, as DirectWrite puts it.
             let text = |x: f32, y: f32, s: &str, rgb: [u8; 3]| {
                 let u = wide(s);
+                // Each character as many columns on as the layout counts
+                // it (`char_width`: a combining mark, ZWJ or variation
+                // selector none, so it stays on its base; a wide one two),
+                // from rounded positions so rounding never adds up; the
+                // second half of a surrogate pair takes none.
+                let mut dx = Vec::with_capacity(u.len());
+                let mut col = 0usize;
+                let mut last = x_of(x);
+                for c in s.chars() {
+                    col += text3_core::print::char_width(c);
+                    let next = x_of(x + col as f32 * m.advance);
+                    dx.push(next - last);
+                    if c.len_utf16() == 2 {
+                        dx.push(0);
+                    }
+                    last = next;
+                }
                 let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
                 SetTextColor(dc, c);
                 ExtTextOutW(
                     dc,
                     x_of(x),
-                    y_of(y),
+                    y_of(y + m.baseline),
+                    0,
+                    std::ptr::null(),
+                    u.as_ptr(),
+                    u.len() as u32,
+                    dx.as_ptr(),
+                );
+            };
+            // Header and footer: natural advances (any script, any font
+            // the system falls back to), measured as drawn.
+            let decor = |x: f32, y: f32, s: &str| {
+                let u = wide(s);
+                let c = u32::from(DECOR_RGB[0])
+                    | u32::from(DECOR_RGB[1]) << 8
+                    | u32::from(DECOR_RGB[2]) << 16;
+                SetTextColor(dc, c);
+                ExtTextOutW(
+                    dc,
+                    x_of(x),
+                    y_of(y + m.baseline),
                     0,
                     std::ptr::null(),
                     u.as_ptr(),
@@ -2113,14 +2180,23 @@ mod classic {
                 n.push(0);
                 n
             };
+            let output_w: Option<Vec<u16>> = output.map(|p| {
+                use std::os::windows::ffi::OsStrExt;
+                p.as_os_str().encode_wide().chain([0]).collect()
+            });
             let info = DOCINFOW {
                 cbSize: std::mem::size_of::<DOCINFOW>() as i32,
                 lpszDocName: name.as_ptr(),
-                lpszOutput: std::ptr::null(),
+                lpszOutput: output_w.as_ref().map_or(std::ptr::null(), |o| o.as_ptr()),
                 lpszDatatype: std::ptr::null(),
                 fwType: 0,
             };
-            let started = StartDocW(dc, &info) > 0;
+            let job = StartDocW(dc, &info);
+            let started = job > 0;
+            if started && output.is_some() {
+                super::EXPORT_JOB.store(job, std::sync::atomic::Ordering::Release);
+            }
+            let mut hidden = false;
             // Microsoft Print to PDF asks for a file here; cancelling it
             // cancels the job.
             let cancelled = !started
@@ -2128,7 +2204,21 @@ mod classic {
                     == windows_sys::Win32::Foundation::ERROR_CANCELLED;
             let mut ok = started;
             let s = lock(&doc.state);
+            let mut stopped = false;
             for page in 0..pages {
+                if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                    stopped = true;
+                    ok = false;
+                    break;
+                }
+                // The spooler's file, hidden as soon as it exists (#613).
+                if let Some(path) = output
+                    && !hidden
+                    && page % 100 == 0
+                    && path.exists()
+                {
+                    hidden = hide(path);
+                }
                 if !ok || StartPage(dc) <= 0 {
                     ok = false;
                     break;
@@ -2137,15 +2227,10 @@ mod classic {
                 let mut first_row = 0;
                 if options.header_footer {
                     let d = s.source.decor(page, pages);
-                    text(g.left, g.top, &d.left, DECOR_RGB);
-                    text(
-                        g.left + g.width - width(&d.right),
-                        g.top,
-                        &d.right,
-                        DECOR_RGB,
-                    );
+                    decor(g.left, g.top, &d.left);
+                    decor(g.left + g.width - width(&d.right), g.top, &d.right);
                     let fx = g.left + (g.width - width(&d.footer)) / 2.0;
-                    text(fx, g.top + g.height - m.line, &d.footer, DECOR_RGB);
+                    decor(fx, g.top + g.height - m.line, &d.footer);
                     first_row = DECOR_ROWS / 2;
                 }
                 for (i, row) in s.source.rows(page, options).iter().enumerate() {
@@ -2167,13 +2252,261 @@ mod classic {
             if !memory_font.is_null() {
                 RemoveFontMemResourceEx(memory_font);
             }
-            if ok {
+            let end = if ok {
                 End::Printed
-            } else if cancelled {
+            } else if cancelled || stopped {
                 End::Cancelled
             } else {
                 End::Failed
+            };
+            (end, job)
+        }
+    }
+
+    /// Paper sizes "Microsoft Print to PDF" knows by number (portrait,
+    /// DIPs): A4, Letter, Legal, A3, A5, B5 (JIS), Tabloid, Executive.
+    const PAPERS: [((f32, f32), u32); 8] = [
+        (super::A4, 9),
+        (super::LETTER, 1),
+        ((816.0, 1344.0), 5),
+        ((1122.5, 1587.4), 8),
+        ((559.4, 793.7), 11),
+        ((687.9, 971.3), 13),
+        ((1056.0, 1632.0), 3),
+        ((696.0, 960.0), 7),
+    ];
+
+    /// The `DMPAPER_*` number for `paper` (DIPs, either way round).
+    pub(super) fn paper_number(paper: (f32, f32)) -> Option<u32> {
+        let (w, h) = (paper.0.min(paper.1), paper.0.max(paper.1));
+        PAPERS
+            .iter()
+            .find(|((pw, ph), _)| (w - pw).abs() < 3.0 && (h - ph).abs() < 3.0)
+            .map(|(_, n)| *n)
+    }
+
+    /// Export as PDF (#612): the pages through GDI into `path` with the
+    /// "Microsoft Print to PDF" printer on `paper` (DIPs), then waits until
+    /// the job has left the queue. A job that fails or is cancelled is
+    /// deleted from the queue, never left behind.
+    pub(super) fn export_into(doc: &Doc, path: &std::path::Path, paper: (f32, f32)) -> End {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateDCW, DEVMODEW, DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
+            DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT,
+        };
+        let printer = printer_name();
+        // The paper in tenths of a millimetre, portrait.
+        let tenth_mm = |dips: f32| (dips / 96.0 * 254.0).round() as i16;
+        let (w, h) = (paper.0.min(paper.1), paper.0.max(paper.1));
+        let landscape = paper.0 > paper.1;
+        // SAFETY: DEVMODEW is plain data, zeroed then filled; the DC is
+        // made for a NUL-terminated printer name and deleted below.
+        #[allow(unsafe_code)]
+        let dc = unsafe {
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            let fields = &mut dm.Anonymous1.Anonymous1;
+            fields.dmOrientation = if landscape {
+                DMORIENT_LANDSCAPE
+            } else {
+                DMORIENT_PORTRAIT
+            } as i16;
+            dm.dmFields = DM_ORIENTATION;
+            if let Some(n) = paper_number(paper) {
+                fields.dmPaperSize = n as i16;
+                dm.dmFields |= DM_PAPERSIZE;
+            } else {
+                fields.dmPaperWidth = tenth_mm(w);
+                fields.dmPaperLength = tenth_mm(h);
+                dm.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
             }
+            CreateDCW(std::ptr::null(), printer.as_ptr(), std::ptr::null(), &dm)
+        };
+        if dc.is_null() {
+            return End::Failed;
+        }
+        // The spooler makes the file itself; it cannot re-create a hidden
+        // one (the empty partial file only reserved the name).
+        let _ = std::fs::remove_file(path);
+        let (end, job) = print_into(dc, doc, Some(path));
+        // SAFETY: the DC made above, no longer used.
+        #[allow(unsafe_code)]
+        unsafe {
+            DeleteDC(dc);
+        }
+        if job > 0 {
+            super::EXPORT_JOB.store(job, std::sync::atomic::Ordering::Release);
+        }
+        let end = match end {
+            End::Printed => wait_for(job, path),
+            other => other,
+        };
+        let end = if end == End::Printed && !super::pdf_complete(path) {
+            End::Failed
+        } else {
+            end
+        };
+        if end != End::Printed && job > 0 {
+            delete_job(job);
+        }
+        super::EXPORT_JOB.store(0, std::sync::atomic::Ordering::Release);
+        end
+    }
+
+    fn printer_name() -> Vec<u16> {
+        let mut n = wide(super::PDF_PRINTER);
+        n.push(0);
+        n
+    }
+
+    /// Where a spooler job is.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Job {
+        /// Gone from the queue (`GetJobW` says `ERROR_INVALID_PARAMETER`).
+        Gone,
+        /// Queued, with its `JOB_STATUS_*` bits.
+        Queued(u32),
+        /// `GetJobW` failed otherwise: not known to be finished.
+        Unknown,
+    }
+
+    fn job_state(printer: windows_sys::Win32::Foundation::HANDLE, job: i32) -> Job {
+        use windows_sys::Win32::Foundation::{
+            ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, GetLastError,
+        };
+        use windows_sys::Win32::Graphics::Printing::{GetJobW, JOB_INFO_1W};
+        let mut needed = 0u32;
+        // SAFETY: a printer handle; first a size query with no buffer, then
+        // a buffer of the size asked for (u64s keep JOB_INFO_1W aligned),
+        // read as the JOB_INFO_1W the call wrote at its start.
+        #[allow(unsafe_code)]
+        unsafe {
+            if GetJobW(printer, job as u32, 1, std::ptr::null_mut(), 0, &mut needed) == 0 {
+                match GetLastError() {
+                    ERROR_INVALID_PARAMETER => return Job::Gone,
+                    ERROR_INSUFFICIENT_BUFFER => {}
+                    _ => return Job::Unknown,
+                }
+            }
+            let mut buf = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+            if GetJobW(
+                printer,
+                job as u32,
+                1,
+                buf.as_mut_ptr().cast(),
+                needed,
+                &mut needed,
+            ) == 0
+            {
+                return match GetLastError() {
+                    ERROR_INVALID_PARAMETER => Job::Gone,
+                    _ => Job::Unknown,
+                };
+            }
+            let info = &*buf.as_ptr().cast::<JOB_INFO_1W>();
+            Job::Queued(info.Status)
+        }
+    }
+
+    /// Waits until `job` has left the queue: the PDF is then written. Esc
+    /// cancels; while the job prints, 60 s with nothing written fails it;
+    /// 60 s of unknown state fails it too. The new file is hidden while
+    /// it is written (`replace_file` shows it).
+    fn wait_for(job: i32, path: &std::path::Path) -> End {
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, JOB_STATUS_PRINTING, OpenPrinterW,
+        };
+        let name = printer_name();
+        let mut printer = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a live out-pointer.
+        #[allow(unsafe_code)]
+        if unsafe { OpenPrinterW(name.as_ptr(), &mut printer, std::ptr::null()) } == 0 {
+            return End::Failed;
+        }
+        let (mut size, mut since, mut unknown) = (0u64, std::time::Instant::now(), None);
+        let mut hidden = false;
+        let end = loop {
+            if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                break End::Cancelled;
+            }
+            if !hidden && path.exists() {
+                hidden = hide(path);
+            }
+            match job_state(printer, job) {
+                Job::Gone => break End::Printed,
+                Job::Unknown => {
+                    let first = *unknown.get_or_insert_with(std::time::Instant::now);
+                    if first.elapsed() > super::SPOOL_SILENCE {
+                        break End::Failed;
+                    }
+                }
+                Job::Queued(status) if status & JOB_PROBLEM != 0 => {
+                    break End::PrinterProblem;
+                }
+                Job::Queued(status) => {
+                    unknown = None;
+                    let now = std::fs::metadata(path).map_or(0, |m| m.len());
+                    if status & JOB_STATUS_PRINTING == 0 || now != size {
+                        // Silence counts only while the job prints.
+                        (size, since) = (now, std::time::Instant::now());
+                    } else if since.elapsed() > super::SPOOL_SILENCE {
+                        break End::Failed;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        // SAFETY: the handle opened above.
+        #[allow(unsafe_code)]
+        unsafe {
+            ClosePrinter(printer);
+        }
+        end
+    }
+
+    /// Job states that end an export: an error, the printer offline or out
+    /// of paper, the user asked to step in, or the queue blocked (paused
+    /// is not one).
+    const JOB_PROBLEM: u32 = windows_sys::Win32::Graphics::Printing::JOB_STATUS_ERROR
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_OFFLINE
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_PAPEROUT
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_USER_INTERVENTION
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_BLOCKED_DEVQ;
+
+    /// Hides the partial file the spooler made (#613).
+    fn hide(path: &std::path::Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
+        let w: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a NUL-terminated path.
+        #[allow(unsafe_code)]
+        let ok = unsafe { SetFileAttributesW(w.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
+        ok != 0
+    }
+
+    /// Deletes `job` from the queue and waits (at most 5 s) until the
+    /// spooler says it is gone.
+    pub(super) fn delete_job(job: i32) {
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, JOB_CONTROL_DELETE, OpenPrinterW, SetJobW,
+        };
+        let name = printer_name();
+        let mut printer = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name, a live out-pointer; the job is
+        // deleted and the handle closed.
+        #[allow(unsafe_code)]
+        unsafe {
+            if OpenPrinterW(name.as_ptr(), &mut printer, std::ptr::null()) == 0 {
+                return;
+            }
+            SetJobW(printer, job as u32, 0, std::ptr::null(), JOB_CONTROL_DELETE);
+            let start = std::time::Instant::now();
+            while job_state(printer, job) != Job::Gone
+                && start.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            ClosePrinter(printer);
         }
     }
 }
@@ -2278,6 +2611,18 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(fired.load(Ordering::SeqCst), 1, "asked in time");
+    }
+
+    /// #612 review: paper sizes the PDF printer knows by number, either
+    /// way round; others are custom.
+    #[test]
+    fn paper_numbers() {
+        use super::classic::paper_number;
+        assert_eq!(paper_number(A4), Some(9));
+        assert_eq!(paper_number(LETTER), Some(1));
+        assert_eq!(paper_number((1344.0, 816.0)), Some(5), "Legal, landscape");
+        assert_eq!(paper_number((1122.0, 1587.0)), Some(8), "A3");
+        assert_eq!(paper_number((500.0, 700.0)), None);
     }
 
     /// #536: margins are 0.5 in, or the printer's unprintable edge where it

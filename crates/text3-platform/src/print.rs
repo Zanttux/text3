@@ -271,6 +271,25 @@ pub fn replace_file(
     }
 }
 
+/// Stops a running export now (a forced Quit), before its partial file is
+/// removed: on Windows its spooler job is deleted too; elsewhere it is
+/// [`cancel`].
+pub fn abort_export() {
+    #[cfg(windows)]
+    win::abort_export();
+    #[cfg(not(windows))]
+    cancel();
+}
+
+/// Whether US Letter is this machine's default paper (Windows; tests).
+#[doc(hidden)]
+pub fn default_paper_is_letter() -> bool {
+    #[cfg(windows)]
+    return win::default_paper_is_letter();
+    #[cfg(not(windows))]
+    false
+}
+
 /// Stops a running export (Windows, Linux; macOS has its progress
 /// panel's Stop). Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
@@ -305,6 +324,10 @@ pub enum End {
     Cancelled,
     /// The system could not print it.
     Failed,
+    /// Windows: the printer reported a problem with the job (error,
+    /// offline, out of paper, needs the user, queue blocked); the job was
+    /// removed from the queue.
+    PrinterProblem,
     /// Windows: the modern dialog could not be shown; the caller retries
     /// on the UI thread with [`retry_classic`], which keeps the job.
     RetryClassic,
