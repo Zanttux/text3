@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::AtomicUsize;
 
+mod chunked;
 mod folds;
 mod incremental;
 mod layers;
@@ -1084,6 +1085,13 @@ pub struct Highlighter {
     /// Grammars wanted but not compiled yet, while only compiled ones are
     /// used (`Some`, see [`Self::highlight_loaded`]).
     missing: Option<Vec<Grammar>>,
+    /// Markdown documents from this many bytes are analysed in chunks of
+    /// about the second number of bytes, at most the third (`chunked`,
+    /// #575).
+    md_chunks: (usize, usize, usize),
+    /// Trees nested deeper than this are compared after an edit without
+    /// Tree-sitter's changed ranges (`layers::DEEP`, #692).
+    deep: usize,
 }
 
 impl std::fmt::Debug for Highlighter {
@@ -1105,7 +1113,24 @@ impl Highlighter {
             parser: tree_sitter::Parser::new(),
             cursor: tree_sitter::QueryCursor::new(),
             missing: None,
+            md_chunks: (chunked::FROM, chunked::TARGET, chunked::MAX),
+            deep: layers::DEEP,
         }
+    }
+
+    /// Analyse Markdown documents from `from` bytes in chunks of about
+    /// `target` bytes, at most `max` (tests: small ones, to exercise the
+    /// chunks).
+    #[cfg(test)]
+    pub(crate) fn set_markdown_chunks(&mut self, from: usize, target: usize, max: usize) {
+        self.md_chunks = (from, target, max);
+    }
+
+    /// Compare trees nested deeper than `deep` without Tree-sitter's
+    /// changed ranges (tests: 0, to exercise that).
+    #[cfg(test)]
+    pub(crate) fn set_deep(&mut self, deep: usize) {
+        self.deep = deep;
     }
 
     fn config(&mut self, grammar: Grammar) -> Option<Arc<LangConfig>> {

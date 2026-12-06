@@ -7,6 +7,50 @@
 //! that printer is missing the test says so and skips. Platforms that
 //! cannot print yet skip it.
 
+/// The fonts that ship with Text³, for prints that match across
+/// platforms (#636): the name the PDF embeds, the font as the shell passes
+/// it, and the pages the sample takes in it on A4 with every option, as
+/// macOS and Linux print them. Hack is egui's built-in font (the editor's
+/// default, no family name); the others are the bundled files.
+#[cfg(unix)]
+fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize)> {
+    use text3_platform::print::PrintFont;
+    let hack = {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        ((*data.font).as_ref().to_vec(), data.index)
+    };
+    let mut fonts = vec![(
+        "Hack",
+        PrintFont {
+            data: Some(hack),
+            family: None,
+            size: 10.0,
+        },
+        10,
+    )];
+    let bundled = [
+        ("JetBrainsMono", "JetBrains Mono", 11),
+        ("FiraCode", "Fira Code", 11),
+        ("CascadiaCode", "Cascadia Code", 9),
+        ("SourceCodePro", "Source Code Pro", 10),
+        ("IBMPlexMono", "IBM Plex Mono", 10),
+        ("Inconsolata", "Inconsolata", 8),
+    ];
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    for (file, family, pages) in bundled {
+        let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).expect("a bundled font");
+        let font = PrintFont {
+            data: Some((data, 0)),
+            family: Some(family.into()),
+            size: 10.0,
+        };
+        fonts.push((file, font, pages));
+    }
+    fonts
+}
+
 #[cfg(target_os = "macos")]
 fn main() {
     use std::sync::{Arc, Mutex};
@@ -20,6 +64,8 @@ fn main() {
         text.push_str(&format!("\tline {i}: {}\n", "word ".repeat(i % 40)));
     }
     text.push_str("// 日本語のコメント、中文注释，한국어 주석\n");
+    // Emoji sequences take two columns each (#620).
+    text.push_str("// \u{2764}\u{fe0f} a 👍🏽 b 👨\u{200d}👩\u{200d}👧 c 1\u{fe0f}\u{20e3} d\n");
     let snap = Snapshot {
         rope: ropey::Rope::from_str(&text),
         name: "sample.rs".into(),
@@ -51,6 +97,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: true,
+            markdown: false,
             labels: Labels::default(),
             prelaid,
             window: None,
@@ -83,10 +130,42 @@ fn main() {
         (pages, path)
     };
     let all = PrintOptions::default();
+    // The emoji line as drawn: each sequence a cell of its own, the text
+    // after it two columns on (#620).
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(snap.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        let cells: Vec<(usize, &str)> = row
+            .iter()
+            .skip(1) // the line number
+            .map(|r| (r.col, r.text.as_str()))
+            .collect();
+        let at = cells[0].0;
+        assert_eq!(
+            cells,
+            [
+                (at, "// "),
+                (at + 3, "\u{2764}\u{fe0f}"),
+                (at + 5, " a "),
+                (at + 8, "👍🏽"),
+                (at + 10, " b "),
+                (at + 13, "👨\u{200d}👩\u{200d}👧"),
+                (at + 15, " c "),
+                (at + 18, "1\u{fe0f}\u{20e3}"),
+                (at + 20, " d"),
+            ]
+        );
+    }
     let bare = PrintOptions {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     // Menlo 10 pt, 0.5 in margins (AppKit sets the paper's own margins when
     // the paper is set; Text³ keeps at least 0.5 in): A4 86 columns (82 of
@@ -154,6 +233,7 @@ fn main() {
             font: font.clone(),
             options: all,
             has_selection: true,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -205,7 +285,196 @@ fn main() {
         "{sel_text:?}"
     );
     println!("print_pdf: export {pages} pages, selection {sel_pages}: ok");
+
+    // The fonts that ship with Text³ take the same pages as on Linux
+    // (#636).
+    for (name, font, want) in shipped_fonts() {
+        let path = dir.path().join(format!("{name}.pdf"));
+        let mut source = Source::new(snap.clone());
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+        let job = Job {
+            source: Box::new(source),
+            font,
+            options: all,
+            has_selection: false,
+            markdown: false,
+            labels: Labels::default(),
+            prelaid,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(outcome.printed());
+        let pdf = std::fs::read(&path).expect("a PDF");
+        assert!(
+            pdf.windows(name.len()).any(|w| w == name.as_bytes()),
+            "{name} is embedded"
+        );
+        assert_eq!(outcome.pages, want, "{name}: pages");
+        println!("print_pdf: {name}: {want} pages: ok");
+    }
+    drawn_export();
     big_export_probe();
+}
+
+/// Drawn pages (the Markdown preview, #532) through the real export path:
+/// a source whose Preview choice lays out items; its text, a link and an
+/// image reach the PDF, and its pages are those laid out.
+#[cfg(target_os = "macos")]
+fn drawn_export() {
+    use std::sync::{Arc, Mutex};
+    use std::time::Duration;
+
+    use text3_platform::print::{
+        Bitmap, Decor, Destination, Item, Job, Labels, Outcome, PrintFont, PrintOptions,
+        PrintSource, Run, TextRun,
+    };
+
+    /// 120 lines of text, 40 to a page, each line a run; an image and a
+    /// link on the first page.
+    #[derive(Debug)]
+    struct Drawn {
+        per_page: usize,
+    }
+    impl PrintSource for Drawn {
+        fn layout(&mut self, _: usize, _: usize, _: PrintOptions, _: bool) -> usize {
+            1
+        }
+        fn decor(&self, page: usize, pages: usize) -> Decor {
+            Decor {
+                left: "drawn.md".into(),
+                right: String::new(),
+                footer: format!("{} / {pages}", page + 1),
+            }
+        }
+        fn rows(&self, _: usize, _: PrintOptions) -> Vec<Vec<Run>> {
+            vec![vec![Run {
+                col: 0,
+                text: "source".into(),
+                rgb: [0, 0, 0],
+            }]]
+        }
+        fn lay_out_drawn(&mut self, _: f64, height: f64, o: PrintOptions) -> Option<usize> {
+            o.preview.then(|| {
+                self.per_page = ((height / 14.0) as usize).clamp(1, 40);
+                120_usize.div_ceil(self.per_page)
+            })
+        }
+        fn items(&self, page: usize) -> Vec<Item> {
+            let mut items = Vec::new();
+            for k in 0..self.per_page {
+                let line = page * self.per_page + k;
+                if line >= 120 {
+                    break;
+                }
+                items.push(Item::Text(TextRun {
+                    x: 0.0,
+                    y: 12.0 + k as f32 * 14.0,
+                    text: format!("Drawn line {line}"),
+                    width: 200.0,
+                    font: 0,
+                    size: 11.0,
+                    rgba: [0x1f, 0x1f, 0x1c, 255],
+                    bold: line == 0,
+                    italic: line == 1,
+                    angle: 0.0,
+                }));
+            }
+            if page == 0 {
+                items.push(Item::Rect {
+                    rect: [300.0, 0.0, 400.0, 50.0],
+                    radius: 4.0,
+                    fill: Some([0xf4, 0xf4, 0xf4, 255]),
+                    stroke: Some((1.0, [0xd4, 0xd4, 0xd4, 255])),
+                });
+                items.push(Item::Image {
+                    rect: [300.0, 60.0, 340.0, 100.0],
+                    image: Arc::new(Bitmap {
+                        width: 2,
+                        height: 2,
+                        rgba: [255, 0, 0, 255].repeat(4),
+                    }),
+                });
+                items.push(Item::Link {
+                    rect: [0.0, 0.0, 120.0, 14.0],
+                    url: "https://example.org/".into(),
+                });
+            }
+            items
+        }
+        fn fonts(&self) -> Vec<PrintFont> {
+            vec![PrintFont {
+                size: 11.0,
+                ..PrintFont::default()
+            }]
+        }
+    }
+
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let path = dir.path().join("drawn.pdf");
+    let options = PrintOptions {
+        preview: true,
+        ..PrintOptions::default()
+    };
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
+    let mut source = Drawn { per_page: 1 };
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+    let job = Job {
+        source: Box::new(source),
+        font,
+        options,
+        has_selection: false,
+        markdown: true,
+        labels: Labels {
+            job: "drawn.md".into(),
+            ..Labels::default()
+        },
+        prelaid,
+        window: None,
+    };
+    let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+    let set = got.clone();
+    let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+    let to = Destination::Export {
+        path: path.clone(),
+        selection_only: false,
+    };
+    text3_platform::print::print(job, to, done).expect("the export starts");
+    assert!(
+        text3_platform::print::wait(Duration::from_secs(60)),
+        "the export ended"
+    );
+    let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+    assert!(outcome.printed());
+    assert!(outcome.options.preview, "the choice comes back");
+    let pdf = std::fs::read(&path).expect("a PDF");
+    let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+    let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+    assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
+    assert!(pages >= 3, "{pages} pages");
+    assert!(count(b"/URI") >= 1, "the link is in the PDF");
+    assert!(
+        count(b"(https://example.org/)") >= 1,
+        "the link keeps its https address"
+    );
+    let text = text3_platform::print::pdf_text(&path).expect("PDFKit reads the text");
+    for want in ["Drawn line 0", "Drawn line 1", "Drawn line 119", "drawn.md"] {
+        assert!(text.contains(want), "{want:?} in {text:?}");
+    }
+    assert!(!text.contains("source"), "the rows were not drawn");
+    println!("print_pdf: drawn export {pages} pages, text, link: ok");
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -220,15 +489,22 @@ fn big_export_probe() {
 
     let Some(mb) = std::env::var("TEXT3_PRINT_BIG_MB")
         .ok()
-        .and_then(|v| v.parse::<usize>().ok())
+        .and_then(|v| v.parse::<f64>().ok())
     else {
         return;
     };
-    let mut text = String::with_capacity(mb << 20);
+    // TEXT3_PRINT_BIG_EMOJI: emoji on every line (#668).
+    let emoji = if std::env::var_os("TEXT3_PRINT_BIG_EMOJI").is_some() {
+        " ✅ 👍🏽 👨\u{200d}👩\u{200d}👧 😀"
+    } else {
+        ""
+    };
+    let bytes = (mb * 1048576.0) as usize;
+    let mut text = String::with_capacity(bytes);
     let mut i = 0usize;
-    while text.len() < mb << 20 {
+    while text.len() < bytes {
         text.push_str(&format!(
-            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7\n"
+            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7{emoji}\n"
         ));
         i += 1;
     }
@@ -262,6 +538,7 @@ fn big_export_probe() {
         font,
         options,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "big.log".into(),
             ..Labels::default()
@@ -287,14 +564,28 @@ fn big_export_probe() {
             "the big export ended"
         );
     };
+    let total = start.elapsed();
     let size = std::fs::metadata(&temp).map_or(0, |m| m.len());
+    // As the shell ends it (#660): the flush off the UI thread, then the
+    // swap over an existing PDF and the folder's flush on it.
+    let flush = Instant::now();
+    text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+    let flush = flush.elapsed();
+    let target = dir.path().join("old.pdf");
+    std::fs::write(&target, b"old").expect("an old PDF");
+    let swap = Instant::now();
+    let swapped = text3_platform::print::replace_file(&temp, &target, true);
+    let swap = swap.elapsed();
+    assert!(matches!(swapped, Some(Ok(()))), "{swapped:?}");
     println!(
-        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB",
+        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB, flush {:.1} ms (worker), swap {:.1} ms (UI)",
         outcome.end,
         outcome.pages,
         laid_out.as_secs_f64(),
-        start.elapsed().as_secs_f64(),
-        size as f64 / 1048576.0
+        total.as_secs_f64(),
+        size as f64 / 1048576.0,
+        flush.as_secs_f64() * 1000.0,
+        swap.as_secs_f64() * 1000.0
     );
 }
 
@@ -346,6 +637,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: false,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -398,6 +690,7 @@ fn main() {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     let Some((a4, a4_pdf)) = print(false, all) else {
         println!("print_pdf: no \"Microsoft Print to PDF\" printer here; skipped");
@@ -421,6 +714,7 @@ fn main() {
         font: font.clone(),
         options: all,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "export.pdf".into(),
             ..Labels::default()
@@ -462,6 +756,208 @@ fn main() {
         - count(b"/Type/Pages");
     assert_eq!(outcome.pages, pages);
     println!("print_pdf: export {pages} pages: ok");
+
+    // #612 review: Export as PDF (GDI into the file) lays a document out
+    // exactly as the print path (Direct2D) does, for the editor's default
+    // font (Hack, from its data) and installed ones, CJK line included.
+    let letter = text3_platform::print::default_paper_is_letter();
+    let hack = {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        Some(((*data.font).as_ref().to_vec(), data.index))
+    };
+    // Combining marks, emoji sequences and a CJK page label too (#619
+    // review, #620): they take the columns the layout counts.
+    let mut parity = snap.clone();
+    let mut text = parity.rope.to_string();
+    text.push_str(
+        "caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok 😀 ✅ 👍 1\u{fe0f}\u{20e3} end\n",
+    );
+    parity.rope = ropey::Rope::from_str(&text);
+    // GDI places each character by `char_advances`: across a row they add
+    // up to where the next cell starts, an emoji sequence two columns.
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(parity.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        for (a, b) in row.iter().skip(1).zip(row.iter().skip(2)) {
+            let advance: usize = text3_core::print::char_advances(&a.text).iter().sum();
+            assert_eq!(a.col + advance, b.col, "{:?}", a.text);
+        }
+        let heart = row
+            .iter()
+            .find(|r| r.text.contains('\u{2764}'))
+            .expect("the heart");
+        assert_eq!(text3_core::print::char_advances(&heart.text), [2, 0]);
+    }
+    parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
+    // A font case: its name, embedded font bytes with a face index, or a
+    // system family.
+    type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
+    let bundled = |file: &str| {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        Some((std::fs::read(dir.join(file)).expect("a bundled font"), 0))
+    };
+    let fonts: [FontCase; 4] = [
+        ("Hack", hack, None),
+        ("Consolas", None, Some("Consolas".into())),
+        ("Cascadia Mono", None, Some("Cascadia Mono".into())),
+        // A variable font, from its data (#668).
+        (
+            "Inconsolata",
+            bundled("Inconsolata-Regular.ttf"),
+            Some("Inconsolata".into()),
+        ),
+    ];
+    for (name, data, family) in fonts {
+        let font = PrintFont {
+            data,
+            family,
+            size: 10.0,
+        };
+        let run = |to: Destination| -> (Outcome, std::path::PathBuf) {
+            let path = match &to {
+                Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
+                Destination::Dialog => unreachable!(),
+            };
+            let mut source = Source::new(parity.clone());
+            let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+            let job = Job {
+                source: Box::new(source),
+                font: font.clone(),
+                options: all,
+                has_selection: false,
+                markdown: false,
+                labels: Labels {
+                    job: "sample.rs".into(),
+                    ..Labels::default()
+                },
+                prelaid,
+                window: None,
+            };
+            let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+            let set = got.clone();
+            let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+            text3_platform::print::print(job, to, done).expect("printing starts");
+            let start = Instant::now();
+            loop {
+                if let Some(o) = got.lock().expect("not poisoned").take() {
+                    return (o, path);
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(120),
+                    "{name}: it ended"
+                );
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let file = dir.path().join(format!("{name}-d2d.pdf"));
+        let (d2d, _) = run(Destination::File {
+            path: file,
+            letter,
+            scale: 1.0,
+            sheet: false,
+        });
+        let gdi_path = dir.path().join(format!("{name}-gdi.pdf"));
+        let (gdi, gdi_path) = run(Destination::Export {
+            path: gdi_path,
+            selection_only: false,
+        });
+        assert!(d2d.printed() && gdi.printed(), "{name}");
+        assert_eq!(gdi.pages, d2d.pages, "{name}: the same pages either way");
+        let pdf = std::fs::read(&gdi_path).expect("a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") + count(b"/Type/Page")
+            - count(b"/Type /Pages")
+            - count(b"/Type/Pages");
+        assert_eq!(pages, gdi.pages, "{name}: pages in the exported PDF");
+        // TEXT3_PRINT_KEEP=<folder>: keep both PDFs to compare by eye.
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let keep = std::path::PathBuf::from(keep);
+            let _ = std::fs::copy(
+                dir.path().join(format!("{name}-d2d.pdf")),
+                keep.join(format!("{name}-d2d.pdf")),
+            );
+            let _ = std::fs::copy(&gdi_path, keep.join(format!("{name}-gdi.pdf")));
+        }
+        println!(
+            "print_pdf: {name}: {} pages through Direct2D and through GDI: ok",
+            d2d.pages
+        );
+    }
+
+    // The fonts that ship with Text³ print in their own face on A4 with
+    // every option (#636, #668): Inconsolata, a variable font, in its
+    // default one (its first named instance, UltraCondensed ExtraLight,
+    // took 5 pages). The pages on macOS and Linux are second: Fira Code,
+    // IBM Plex Mono and Inconsolata differ by one, as DirectWrite's row
+    // height (the font's line height rounded up to whole DIPs) fits a few
+    // rows more or fewer on a page.
+    let dir_fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let shipped = [
+        ("JetBrainsMono", "JetBrains Mono", 11, 11),
+        ("FiraCode", "Fira Code", 10, 11),
+        ("CascadiaCode", "Cascadia Code", 9, 9),
+        ("SourceCodePro", "Source Code Pro", 10, 10),
+        ("IBMPlexMono", "IBM Plex Mono", 11, 10),
+        ("Inconsolata", "Inconsolata", 7, 8),
+    ];
+    for (file, family, want, macos) in shipped {
+        let data = std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font");
+        let path = dir.path().join(format!("{file}-a4.pdf"));
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: PrintFont {
+                data: Some((data, 0)),
+                family: Some(family.into()),
+                size: 10.0,
+            },
+            options: all,
+            has_selection: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+            markdown: false,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let start = Instant::now();
+        let outcome = loop {
+            if let Some(o) = got.lock().expect("not poisoned").take() {
+                break o;
+            }
+            assert!(
+                start.elapsed() < Duration::from_secs(120),
+                "{file}: it ended"
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        assert!(outcome.printed(), "{file}");
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let _ = std::fs::copy(
+                &path,
+                std::path::Path::new(&keep).join(format!("{file}-a4.pdf")),
+            );
+        }
+        assert_eq!(outcome.pages, want, "{file}: pages on A4");
+        println!("print_pdf: {file}: {want} pages on A4 (macOS {macos}): ok");
+    }
     big_export_probe();
 }
 
@@ -521,6 +1017,7 @@ fn main() {
             font: font.clone(),
             options,
             has_selection: false,
+            markdown: false,
             labels: Labels {
                 job: "sample.rs".into(),
                 ..Labels::default()
@@ -570,6 +1067,7 @@ fn main() {
         line_numbers: false,
         syntax_colors: false,
         header_footer: false,
+        preview: false,
     };
     let Some((a4, a4_pdf)) = print(file("a4.pdf", false), all) else {
         assert!(!required, "GTK could not start (TEXT3_REQUIRE_GTK=1)");
@@ -669,6 +1167,56 @@ fn main() {
         );
     }
 
+    // The fonts that ship with Text³ print in that font, not the
+    // system's monospaced one, and take the same pages as on macOS
+    // (#636). poppler's pdffonts names the embedded fonts, where
+    // installed.
+    for (name, shipped, want) in shipped_fonts() {
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: shipped,
+            options: all,
+            has_selection: false,
+            markdown: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let path = dir.path().join(format!("{name}.pdf"));
+        let to = Destination::File {
+            path: path.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        let (tx, rx) = channel();
+        let done = Box::new(move |o| {
+            let _ = tx.send(o);
+        });
+        text3_platform::print::print(job, to, done).expect("printing starts");
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the job ended");
+        assert!(outcome.printed(), "{name}: {outcome:?}");
+        match std::process::Command::new("pdffonts").arg(&path).output() {
+            Ok(out) => {
+                let fonts = String::from_utf8_lossy(&out.stdout);
+                assert!(fonts.contains(name), "{name} is embedded: {fonts}");
+            }
+            // CI (TEXT3_REQUIRE_GTK=1) has poppler-utils: the font check
+            // must run there.
+            Err(e) => assert!(!required, "pdffonts (poppler-utils) is required: {e}"),
+        }
+        if let Some(p) = pages_in(&std::fs::read(&path).expect("a PDF")) {
+            assert_eq!(outcome.pages, p, "{name}: pages in the PDF");
+        }
+        assert_eq!(outcome.pages, want, "{name}: pages as on macOS");
+        println!("print_pdf: {name}: {want} pages: ok");
+    }
+
     // A long export: making() is true while its pages are made, and
     // cancel() stops it (Esc in the app).
     let mut long = String::new();
@@ -683,6 +1231,7 @@ fn main() {
         font: font.clone(),
         options: all,
         has_selection: false,
+        markdown: false,
         labels: Labels {
             job: "long.txt".into(),
             ..Labels::default()

@@ -50,11 +50,12 @@ use windows::Win32::Graphics::Direct3D11::{
     D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
 };
 use windows::Win32::Graphics::DirectWrite::{
-    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
-    DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS, DWRITE_LINE_SPACING_METHOD_UNIFORM,
-    DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory,
-    IDWriteFactory5, IDWriteFontCollection, IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader,
-    IDWriteLocalizedStrings, IDWriteTextFormat,
+    DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_SIMULATIONS_NONE, DWRITE_FONT_STRETCH_NORMAL,
+    DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_LINE_METRICS,
+    DWRITE_LINE_SPACING_METHOD_UNIFORM, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_NO_WRAP,
+    DWriteCreateFactory, IDWriteFactory, IDWriteFactory5, IDWriteFontCollection,
+    IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader, IDWriteLocalizedStrings,
+    IDWriteTextFormat,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{IDXGIDevice, IDXGISurface};
@@ -71,7 +72,7 @@ use windows::Win32::System::Com::{
 use windows::Win32::System::WinRT::Printing::IPrintManagerInterop;
 use windows::core::{GUID, HSTRING, IInspectable, Interface, PCWSTR};
 use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperation};
-use windows_numerics::Vector2;
+use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{
     BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
@@ -191,6 +192,11 @@ impl Geom {
 pub(super) const A4: (f32, f32) = (793.7, 1122.5);
 pub(super) const LETTER: (f32, f32) = (816.0, 1056.0);
 
+#[cfg(feature = "test-support")]
+pub(super) fn default_paper_is_letter() -> bool {
+    us_measure()
+}
+
 fn us_measure() -> bool {
     use windows::Win32::Globalization::{GetLocaleInfoEx, LOCALE_IMEASURE};
     let mut buf = [0u16; 4];
@@ -262,17 +268,69 @@ impl Drop for Text {
     }
 }
 
+/// Whether `text`, a cell from [`text3_core::print::cells`], is a wide
+/// one: a wide character or an emoji sequence, in two columns.
+fn wide_cell(text: &str) -> bool {
+    !text.is_ascii() && wide_advances(&text3_core::print::char_advances(text))
+}
+
+/// [`wide_cell`] from the cell's [`text3_core::print::char_advances`].
+fn wide_advances(advances: &[usize]) -> bool {
+    advances.first() == Some(&2) && advances.iter().sum::<usize>() == 2
+}
+
+/// Whether wide cell `text` is drawn as DirectWrite shapes it in the GDI
+/// export (#668): an emoji sequence (several characters), or one emoji
+/// character (😀, ✅: from the symbol blocks U+2300–U+2BFF or plane 1's
+/// U+1F000–U+1FFFF). Other wide characters (CJK) keep GDI's own text,
+/// so they stay text a PDF reader copies and finds.
+fn shaped_cell(text: &str) -> bool {
+    let mut chars = text.chars();
+    let first = chars.next().map_or(0, u32::from);
+    chars.next().is_some()
+        || (0x2300..0x2c00).contains(&first)
+        || (0x1_f000..0x2_0000).contains(&first)
+}
+
+/// How much a wide cell (a wide character or an emoji sequence, laid out
+/// in two columns) is shrunk to fit them, when the glyph drawn for it is
+/// wider (#668): Segoe UI Emoji's joined family is about 2¾ columns of a
+/// monospaced font. `width` measures `text` in DIPs as it is drawn;
+/// `advance` is a column. `None` for any other cell, or one that fits.
+fn wide_fit(text: &str, advance: f32, width: impl FnOnce(&str) -> f32) -> Option<f32> {
+    if !wide_cell(text) {
+        return None;
+    }
+    shrink(advance, width(text))
+}
+
+/// The scale that fits a glyph `width` DIPs wide in two columns of
+/// `advance`; `None` when it fits (half a percent over is rounding, not
+/// overlap).
+fn shrink(advance: f32, width: f32) -> Option<f32> {
+    let room = 2.0 * advance;
+    (width > room * 1.005).then(|| room / width)
+}
+
+/// The en-us string of `s`, else its first one.
 fn first_string(s: &IDWriteLocalizedStrings) -> Option<String> {
-    // SAFETY: index 0 exists when the count is positive; the buffer has
-    // room for the string and its terminating NUL.
+    // SAFETY: the index is one `s` has (found, or 0 when the count is
+    // positive); the buffer has room for the string and its NUL.
     #[allow(unsafe_code)]
     unsafe {
         if s.GetCount() == 0 {
             return None;
         }
-        let n = s.GetStringLength(0).ok()? as usize;
+        let (mut i, mut exists) = (0u32, windows::core::BOOL(0));
+        if s.FindLocaleName(windows::core::w!("en-us"), &mut i, &mut exists)
+            .is_err()
+            || !exists.as_bool()
+        {
+            i = 0;
+        }
+        let n = s.GetStringLength(i).ok()? as usize;
         let mut buf = vec![0u16; n + 1];
-        s.GetString(0, &mut buf).ok()?;
+        s.GetString(i, &mut buf).ok()?;
         Some(String::from_utf16_lossy(&buf[..n]))
     }
 }
@@ -336,18 +394,16 @@ impl Text {
                     u32::try_from(data.len()).unwrap_or(u32::MAX),
                     None,
                 )?;
+                // Face `index` of the file itself: for a variable font its
+                // default instance (Inconsolata Regular). Adding the whole
+                // file would list its named instances too, the first of
+                // them UltraCondensed ExtraLight (#636, #668).
+                let reference =
+                    f5.CreateFontFaceReference(&file, index, DWRITE_FONT_SIMULATIONS_NONE)?;
                 let builder: IDWriteFontSetBuilder1 = f5.CreateFontSetBuilder()?;
-                builder.AddFontFile(&file)?;
+                builder.AddFontFaceReference2(&reference)?;
                 let set = builder.CreateFontSet()?;
-                let count = set.GetFontCount();
-                if count == 0 {
-                    return Err(windows::core::Error::from(
-                        windows::Win32::Foundation::E_FAIL,
-                    ));
-                }
-                let face = set
-                    .GetFontFaceReference(index.min(count - 1))?
-                    .CreateFontFace()?;
+                let face = reference.CreateFontFace()?;
                 let name = first_string(&face.GetFamilyNames()?).ok_or_else(|| {
                     windows::core::Error::from(windows::Win32::Foundation::E_FAIL)
                 })?;
@@ -423,6 +479,24 @@ impl Text {
                 _ => 0.0,
             }
         }
+    }
+
+    /// `text` shaped as DirectWrite draws it (fallback fonts, joined
+    /// emoji sequences), for GDI to draw by glyph index (#668).
+    fn shape(&self, text: &str) -> Vec<shaped::Run> {
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        // SAFETY: a live UTF-16 buffer and a valid format.
+        #[allow(unsafe_code)]
+        let layout = unsafe {
+            self.factory
+                .CreateTextLayout(&wide, &self.format, 100_000.0, self.m.line)
+        };
+        // SAFETY: a valid factory.
+        #[allow(unsafe_code)]
+        let interop = unsafe { self.factory.GetGdiInterop() };
+        layout
+            .and_then(|l| shaped::runs(&l, interop?))
+            .unwrap_or_default()
     }
 }
 
@@ -529,6 +603,19 @@ pub(super) static MAKING: AtomicBool = AtomicBool::new(false);
 
 /// [`super::cancel`]: stop the export that is being made.
 pub(super) static CANCEL: AtomicBool = AtomicBool::new(false);
+
+/// The spooler job of the export being written (0: none), so a forced
+/// Quit can delete it ([`abort_export`]).
+pub(super) static EXPORT_JOB: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// Stops the export at once and deletes its spooler job (a forced Quit).
+pub(super) fn abort_export() {
+    CANCEL.store(true, Ordering::Release);
+    let job = EXPORT_JOB.swap(0, Ordering::AcqRel);
+    if job > 0 {
+        classic::delete_job(job);
+    }
+}
 
 /// The paper and margins the print dialog last laid out for, which Export
 /// as PDF uses too (G1: the paper last chosen in this session).
@@ -703,12 +790,33 @@ impl Doc {
                     100_000.0,
                     m.line,
                 )?;
+                // A wide cell whose glyph is wider than its two columns
+                // is drawn smaller, on the same baseline (#668).
+                let fit = wide_fit(text, m.advance, |_| {
+                    let mut tm = DWRITE_TEXT_METRICS::default();
+                    match layout.GetMetrics(&mut tm) {
+                        Ok(()) => tm.widthIncludingTrailingWhitespace,
+                        Err(_) => 0.0,
+                    }
+                });
+                let mut old = Matrix3x2::default();
+                if let Some(k) = fit {
+                    ctx.GetTransform(&mut old);
+                    let at = Vector2 {
+                        X: x,
+                        Y: y + m.baseline,
+                    };
+                    ctx.SetTransform(&(Matrix3x2::scale_around(k, k, at) * old));
+                }
                 ctx.DrawTextLayout(
                     Vector2 { X: x, Y: y },
                     &layout,
                     &b,
                     D2D1_DRAW_TEXT_OPTIONS_NONE,
                 );
+                if fit.is_some() {
+                    ctx.SetTransform(&old);
+                }
             }
             Ok(())
         };
@@ -883,6 +991,176 @@ impl Doc {
             pages,
             options,
         });
+    }
+}
+
+/// Glyphs as DirectWrite shapes a cell, for GDI to draw by index (#668):
+/// GDI's own text output draws a ZWJ sequence such as 👨‍👩‍👧 as its
+/// separate people. A module of its own: the `#[implement]` macro's
+/// generated COM glue is unsafe code, allowed only here.
+#[allow(unsafe_code)]
+mod shaped {
+    use std::sync::{Arc, Mutex};
+
+    use windows::Win32::Graphics::DirectWrite::{
+        DWRITE_GLYPH_RUN, DWRITE_GLYPH_RUN_DESCRIPTION, DWRITE_MATRIX, DWRITE_MEASURING_MODE,
+        DWRITE_STRIKETHROUGH, DWRITE_UNDERLINE, IDWriteFontFace3, IDWriteGdiInterop,
+        IDWriteInlineObject, IDWritePixelSnapping_Impl, IDWriteTextLayout, IDWriteTextRenderer,
+        IDWriteTextRenderer_Impl,
+    };
+    use windows::Win32::Graphics::Gdi::LOGFONTW;
+    use windows::core::{BOOL, IUnknown, Interface, Ref, Result, implement};
+
+    use super::{first_string, lock};
+
+    /// One run of glyphs in one font: the font (as GDI describes
+    /// DirectWrite's face, and its family name), its size and the glyphs'
+    /// indices and advances (DIPs), from `x` DIPs into the cell.
+    pub(super) struct Run {
+        pub(super) logfont: Option<LOGFONTW>,
+        pub(super) family: String,
+        pub(super) em: f32,
+        pub(super) x: f32,
+        pub(super) indices: Vec<u16>,
+        pub(super) advances: Vec<f32>,
+        /// Each glyph's offset from its pen position: along the run and
+        /// up from the baseline (DIPs).
+        pub(super) offsets: Vec<(f32, f32)>,
+    }
+
+    #[implement(IDWriteTextRenderer)]
+    struct Collect(Arc<Mutex<Vec<Run>>>, IDWriteGdiInterop);
+
+    /// The runs `layout` draws, in order, but any whose font has no
+    /// family name (GDI could not pick it).
+    pub(super) fn runs(layout: &IDWriteTextLayout, interop: IDWriteGdiInterop) -> Result<Vec<Run>> {
+        let runs: Arc<Mutex<Vec<Run>>> = Arc::default();
+        let renderer: IDWriteTextRenderer = Collect(runs.clone(), interop).into();
+        // SAFETY: a valid layout and renderer, on this thread.
+        unsafe { layout.Draw(None, &renderer, 0.0, 0.0)? };
+        drop(renderer);
+        Ok(std::mem::take(&mut *lock(&runs)))
+    }
+
+    impl IDWritePixelSnapping_Impl for Collect_Impl {
+        fn IsPixelSnappingDisabled(&self, _: *const core::ffi::c_void) -> Result<BOOL> {
+            Ok(true.into())
+        }
+
+        fn GetCurrentTransform(
+            &self,
+            _: *const core::ffi::c_void,
+            transform: *mut DWRITE_MATRIX,
+        ) -> Result<()> {
+            // SAFETY: DirectWrite passes a valid out-pointer.
+            unsafe {
+                *transform = DWRITE_MATRIX {
+                    m11: 1.0,
+                    m22: 1.0,
+                    ..Default::default()
+                };
+            }
+            Ok(())
+        }
+
+        fn GetPixelsPerDip(&self, _: *const core::ffi::c_void) -> Result<f32> {
+            Ok(1.0)
+        }
+    }
+
+    impl IDWriteTextRenderer_Impl for Collect_Impl {
+        fn DrawGlyphRun(
+            &self,
+            _: *const core::ffi::c_void,
+            x: f32,
+            _: f32,
+            _: DWRITE_MEASURING_MODE,
+            run: *const DWRITE_GLYPH_RUN,
+            _: *const DWRITE_GLYPH_RUN_DESCRIPTION,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            // SAFETY: DirectWrite passes a valid run whose arrays hold
+            // `glyphCount` entries for the length of this call.
+            unsafe {
+                let run = &*run;
+                let n = run.glyphCount as usize;
+                let Some(face) = run.fontFace.as_ref() else {
+                    return Ok(());
+                };
+                let family = face
+                    .cast::<IDWriteFontFace3>()
+                    .ok()
+                    .and_then(|f| f.GetFamilyNames().ok())
+                    .and_then(|names| first_string(&names));
+                let Some(family) = family else {
+                    return Ok(());
+                };
+                if n == 0 || run.glyphIndices.is_null() || run.glyphAdvances.is_null() {
+                    return Ok(());
+                }
+                let offsets = if run.glyphOffsets.is_null() {
+                    vec![(0.0, 0.0); n]
+                } else {
+                    std::slice::from_raw_parts(run.glyphOffsets, n)
+                        .iter()
+                        .map(|o| (o.advanceOffset, o.ascenderOffset))
+                        .collect()
+                };
+                // GDI's description of this very face; the family name is
+                // the fallback.
+                let mut logfont = LOGFONTW::default();
+                let logfont = self
+                    .1
+                    .ConvertFontFaceToLOGFONT(face, &mut logfont)
+                    .is_ok()
+                    .then_some(logfont);
+                lock(&self.0).push(Run {
+                    logfont,
+                    family,
+                    em: run.fontEmSize,
+                    x,
+                    indices: std::slice::from_raw_parts(run.glyphIndices, n).to_vec(),
+                    advances: std::slice::from_raw_parts(run.glyphAdvances, n).to_vec(),
+                    offsets,
+                });
+            }
+            Ok(())
+        }
+
+        fn DrawUnderline(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: *const DWRITE_UNDERLINE,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn DrawStrikethrough(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: *const DWRITE_STRIKETHROUGH,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
+
+        fn DrawInlineObject(
+            &self,
+            _: *const core::ffi::c_void,
+            _: f32,
+            _: f32,
+            _: Ref<IDWriteInlineObject>,
+            _: BOOL,
+            _: BOOL,
+            _: Ref<IUnknown>,
+        ) -> Result<()> {
+            Ok(())
+        }
     }
 }
 
@@ -1091,7 +1369,7 @@ fn text_of(job: &mut Job) -> Result<Text, PrintError> {
 fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     let hwnd = job
         .window
-        .filter(|h| *h != 0)
+        .and_then(super::Window::handle)
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let text = text_of(&mut job)?;
@@ -1110,9 +1388,9 @@ fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     Ok(())
 }
 
-pub(super) fn retry_classic(window: Option<isize>, done: Finish) -> Result<(), PrintError> {
+pub(super) fn retry_classic(window: Option<super::Window>, done: Finish) -> Result<(), PrintError> {
     let hwnd = window
-        .filter(|h| *h != 0)
+        .and_then(super::Window::handle)
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let doc = lock(&RETRY).take().ok_or(PrintError::Unavailable)?;
@@ -1393,10 +1671,13 @@ fn option_changed(
 /// the same Direct2D pages, no dialog (tests): the job is handed to the
 /// spooler, which writes the file a moment later.
 /// Writes the job as a PDF at `path` through the "Microsoft Print to PDF"
-/// printer with the dialog's Direct2D pages, on a thread of its own with
-/// `background` (Export as PDF), else here (tests). `done` runs once the
-/// spooler has written the whole file: it lets go of the file's stream
-/// then, and the file ends in `%%EOF`.
+/// printer, on a thread of its own with `background` (Export as PDF), else
+/// here (tests). The pages go through GDI with the file as the job's
+/// output, so the spooler writes the PDF itself (#612): the Direct2D/XPS
+/// route hands the output over through `XpsPrint`, which stopped copying a
+/// big job (24,576 pages) at a MiB boundary, twice, and took 2.7 times as
+/// long. `done` runs once the job has left the queue and the file ends in
+/// `%%EOF`.
 fn to_pdf(
     mut job: Job,
     path: std::path::PathBuf,
@@ -1424,18 +1705,26 @@ fn to_pdf(
     let doc = Arc::new(Doc::new(job, text, 96.0, done));
     *lock(&doc.selection) = selection_only;
     let run = move || {
-        // SAFETY: joins this thread's COM apartment (or finds it joined),
-        // and leaves it again below when it joined here.
-        #[allow(unsafe_code)]
-        let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-        let end = write_pdf(&doc, &path, geom);
-        if joined {
-            // SAFETY: balances the CoInitializeEx that succeeded above.
+        let end = if background {
+            // Export as PDF: GDI into the file (#612).
+            classic::export_into(&doc, &path, geom.paper)
+        } else {
+            // Tests (`Destination::File`): the print dialog's Direct2D
+            // pages, end to end through XpsPrint.
+            // SAFETY: joins this thread's COM apartment (or finds it
+            // joined), and leaves it again below when it joined here.
             #[allow(unsafe_code)]
-            unsafe {
-                CoUninitialize();
+            let joined = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+            let end = write_pdf(&doc, &path, geom);
+            if joined {
+                // SAFETY: balances the CoInitializeEx that succeeded above.
+                #[allow(unsafe_code)]
+                unsafe {
+                    CoUninitialize();
+                }
             }
-        }
+            end
+        };
         doc.finish(end);
     };
     if background {
@@ -1449,9 +1738,8 @@ fn to_pdf(
     Ok(())
 }
 
-/// How long the spooler may write nothing to the PDF before the export
-/// counts as failed (it writes as it goes; a 100 MB document keeps it busy
-/// for minutes, but never silent for this long).
+/// How long the spooler may write nothing to the PDF while its job is
+/// still queued before the export counts as failed.
 const SPOOL_SILENCE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a cancelled job may take to let go of the file.
@@ -1678,43 +1966,89 @@ mod watched {
 }
 
 /// `ReplaceFileW` for an existing target (keeps its ACL and attributes),
-/// else `MoveFileExW`. If Windows removed the target but could not move
-/// the new file in (`ERROR_UNABLE_TO_MOVE_REPLACEMENT`), it is moved in.
+/// else `MoveFileExW`, never over a file that appeared meanwhile (a
+/// target that did not exist when planned is always moved in this way).
+/// If Windows removed the target but could not move the new file in
+/// (1176/1177), it is moved in. The steps and
+/// their checks are in [`super::swap`] (#618).
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
+    existed: bool,
 ) -> std::io::Result<()> {
+    super::swap::swap(&WinOps, partial, target, existed)
+}
+
+/// [`super::swap::Ops`] with the Windows calls.
+pub(super) struct WinOps;
+
+/// A NUL-terminated wide path for the Windows calls.
+fn wide_path(p: &std::path::Path) -> Vec<u16> {
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Storage::FileSystem::{
-        MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH, MoveFileExW,
-        REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
-    };
-    const ERROR_UNABLE_TO_MOVE_REPLACEMENT: i32 = 1176;
-    let wide =
-        |p: &std::path::Path| -> Vec<u16> { p.as_os_str().encode_wide().chain([0]).collect() };
-    let (from, to) = (wide(partial), wide(target));
-    // The new file on disk before it replaces anything, and no longer
-    // hidden (partial files are hidden while they are written, #613).
-    std::fs::OpenOptions::new()
-        .write(true)
-        .open(partial)?
-        .sync_all()?;
-    {
-        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_NORMAL, SetFileAttributesW};
+    p.as_os_str().encode_wide().chain([0]).collect()
+}
+
+impl super::swap::Ops for WinOps {
+    fn hidden(&self, path: &std::path::Path) -> Option<bool> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_HIDDEN;
+        std::fs::metadata(path)
+            .ok()
+            .map(|m| m.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
+    }
+
+    fn set_hidden(&self, path: &std::path::Path, hidden: bool) -> std::io::Result<()> {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::{
+            FILE_ATTRIBUTE_ARCHIVE, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_NORMAL,
+            FILE_ATTRIBUTE_NOT_CONTENT_INDEXED, FILE_ATTRIBUTE_OFFLINE, FILE_ATTRIBUTE_READONLY,
+            FILE_ATTRIBUTE_SYSTEM, FILE_ATTRIBUTE_TEMPORARY, SetFileAttributesW,
+        };
+        let now = std::fs::metadata(path)?.file_attributes();
+        let mut attrs = if hidden {
+            now | FILE_ATTRIBUTE_HIDDEN
+        } else {
+            now & !FILE_ATTRIBUTE_HIDDEN
+        };
+        // Only the attributes SetFileAttributesW may set; none at all is
+        // written as FILE_ATTRIBUTE_NORMAL.
+        attrs &= FILE_ATTRIBUTE_READONLY
+            | FILE_ATTRIBUTE_HIDDEN
+            | FILE_ATTRIBUTE_SYSTEM
+            | FILE_ATTRIBUTE_ARCHIVE
+            | FILE_ATTRIBUTE_TEMPORARY
+            | FILE_ATTRIBUTE_OFFLINE
+            | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED;
+        if attrs == 0 {
+            attrs = FILE_ATTRIBUTE_NORMAL;
+        }
+        let path = wide_path(path);
         // SAFETY: a NUL-terminated path.
         #[allow(unsafe_code)]
-        unsafe {
-            SetFileAttributesW(from.as_ptr(), FILE_ATTRIBUTE_NORMAL);
+        let ok = unsafe { SetFileAttributesW(path.as_ptr(), attrs) };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
         }
     }
-    let move_in = || {
-        // SAFETY: two NUL-terminated paths.
+
+    fn replace(&self, partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{
+            REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+        };
+        let (from, to) = (wide_path(partial), wide_path(target));
+        // SAFETY: two NUL-terminated paths; no backup file, no reserved
+        // arguments.
         #[allow(unsafe_code)]
         let ok = unsafe {
-            MoveFileExW(
-                from.as_ptr(),
+            ReplaceFileW(
                 to.as_ptr(),
-                MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH,
+                from.as_ptr(),
+                std::ptr::null(),
+                REPLACEFILE_IGNORE_MERGE_ERRORS,
+                std::ptr::null(),
+                std::ptr::null(),
             )
         };
         if ok == 0 {
@@ -1722,31 +2056,21 @@ pub(super) fn replace_file(
         } else {
             Ok(())
         }
-    };
-    if !target.exists() {
-        return move_in();
     }
-    // SAFETY: two NUL-terminated paths; no backup file, no reserved
-    // arguments.
-    #[allow(unsafe_code)]
-    let ok = unsafe {
-        ReplaceFileW(
-            to.as_ptr(),
-            from.as_ptr(),
-            std::ptr::null(),
-            REPLACEFILE_IGNORE_MERGE_ERRORS,
-            std::ptr::null(),
-            std::ptr::null(),
-        )
-    };
-    if ok != 0 {
-        return Ok(());
+
+    fn move_new(&self, partial: &std::path::Path, target: &std::path::Path) -> std::io::Result<()> {
+        use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
+        let (from, to) = (wide_path(partial), wide_path(target));
+        // SAFETY: two NUL-terminated paths. No MOVEFILE_REPLACE_EXISTING:
+        // a file that appeared at the target's name is never replaced.
+        #[allow(unsafe_code)]
+        let ok = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+        if ok == 0 {
+            Err(std::io::Error::last_os_error())
+        } else {
+            Ok(())
+        }
     }
-    let e = std::io::Error::last_os_error();
-    if e.raw_os_error() == Some(ERROR_UNABLE_TO_MOVE_REPLACEMENT) {
-        return move_in();
-    }
-    Err(e)
 }
 
 /// The Export as PDF save dialog: the common file dialog with Text³'s
@@ -1804,7 +2128,10 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
                 .ok()?;
         }
-        let owner = d.window.filter(|h| *h != 0).map(|h| HWND(h as *mut _));
+        let owner = d
+            .window
+            .and_then(super::Window::handle)
+            .map(|h| HWND(h as *mut _));
         // Cancelling returns an error too.
         dlg.Show(owner).ok()?;
         let name = dlg
@@ -1830,6 +2157,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 line_numbers: on(0),
                 syntax_colors: on(1),
                 header_footer: on(2),
+                preview: false,
             },
             selection_only: d.selection.is_some() && on(3),
         })
@@ -1919,10 +2247,11 @@ mod classic {
     use windows_sys::Win32::Foundation::{GlobalFree, SIZE};
     use windows_sys::Win32::Graphics::Gdi::{
         AddFontMemResourceEx, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DEFAULT_QUALITY,
-        DeleteDC, DeleteObject, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL, GetDeviceCaps,
-        GetTextExtentPoint32W, GetTextMetricsW, HDC, LOGPIXELSX, LOGPIXELSY, OUT_DEFAULT_PRECIS,
-        PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH, RemoveFontMemResourceEx,
-        SelectObject, SetBkMode, SetTextColor, TEXTMETRICW, TRANSPARENT,
+        DeleteDC, DeleteObject, ETO_GLYPH_INDEX, ExtTextOutW, FF_MODERN, FIXED_PITCH, FW_NORMAL,
+        GetDeviceCaps, GetTextExtentPoint32W, GetTextFaceW, HDC, HFONT, LOGPIXELSX, LOGPIXELSY,
+        OUT_DEFAULT_PRECIS, PHYSICALHEIGHT, PHYSICALOFFSETX, PHYSICALOFFSETY, PHYSICALWIDTH,
+        RemoveFontMemResourceEx, SelectObject, SetBkMode, SetTextAlign, SetTextColor, TA_BASELINE,
+        TA_LEFT, TRANSPARENT,
     };
     use windows_sys::Win32::Storage::Xps::{
         AbortDoc, DOCINFOW, EndDoc, EndPage, StartDocW, StartPage,
@@ -1932,10 +2261,81 @@ mod classic {
         PD_SELECTION, PD_USEDEVMODECOPIESANDCOLLATE, PRINTDLGEXW, PrintDlgExW, START_PAGE_GENERAL,
     };
 
-    use super::{DECOR_RGB, DECOR_ROWS, Doc, End, Geom, Making, Metrics, grid, lock};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use super::shaped::Run;
+    use super::{
+        DECOR_RGB, DECOR_ROWS, Doc, End, Geom, HashMap, Making, Metrics, grid, lock, shaped_cell,
+        shrink, wide_advances,
+    };
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
+    }
+
+    /// Shaped emoji cells kept for one export, and the longest one kept
+    /// (bytes): enough for every everyday emoji, bounded for any file.
+    const SHAPES_KEPT: usize = 4096;
+    const SHAPE_KEPT_BYTES: usize = 32;
+
+    /// A GDI font by what tells faces apart: family, the face's GDI name,
+    /// weight and slant, and height.
+    type FontKey = (String, [u16; 32], i32, u8, i32);
+
+    fn font_key(r: &Run, height: i32) -> FontKey {
+        let (face, weight, italic) = r
+            .logfont
+            .map_or(([0; 32], 0, 0), |l| (l.lfFaceName, l.lfWeight, l.lfItalic));
+        (r.family.clone(), face, weight, italic, height)
+    }
+
+    /// A GDI font for the glyphs of `run`, `height` device pixels to the
+    /// em (negative, as `lfHeight`): DirectWrite's face as GDI describes
+    /// it, else its family by name. `None` (nothing kept) unless GDI
+    /// selects that very face on `dc`: glyph indices belong to one font.
+    pub(super) fn run_font(dc: HDC, run: &Run, height: i32) -> Option<HFONT> {
+        let mut lf = run.logfont.unwrap_or_else(|| {
+            let mut lf = windows::Win32::Graphics::Gdi::LOGFONTW {
+                lfWeight: FW_NORMAL as i32,
+                lfCharSet: windows::Win32::Graphics::Gdi::FONT_CHARSET(DEFAULT_CHARSET),
+                ..Default::default()
+            };
+            for (d, c) in lf
+                .lfFaceName
+                .iter_mut()
+                .zip(wide(&run.family).into_iter().take(31))
+            {
+                *d = c;
+            }
+            lf
+        });
+        lf.lfHeight = height;
+        let name_end = lf.lfFaceName.iter().position(|&c| c == 0).unwrap_or(32);
+        let want = String::from_utf16_lossy(&lf.lfFaceName[..name_end]);
+        // SAFETY: a filled LOGFONTW; the font is selected only to read
+        // its face name into a buffer of the length passed, then
+        // deselected, and deleted unless it is returned.
+        #[allow(unsafe_code)]
+        unsafe {
+            let font = windows::Win32::Graphics::Gdi::CreateFontIndirectW(&lf).0;
+            if font.is_null() {
+                return None;
+            }
+            let previous = SelectObject(dc, font);
+            let mut got = [0u16; 64];
+            let n = GetTextFaceW(dc, got.len() as i32, got.as_mut_ptr());
+            SelectObject(dc, previous);
+            let n = usize::try_from(n).unwrap_or(0).min(got.len());
+            let end = got[..n].iter().position(|&c| c == 0).unwrap_or(n);
+            let got = String::from_utf16_lossy(&got[..end]);
+            if !want.is_empty() && got.eq_ignore_ascii_case(&want) {
+                Some(font)
+            } else {
+                DeleteObject(font);
+                None
+            }
+        }
     }
 
     /// Asks for a printer (modal on the editor's window) and prints on a
@@ -2011,12 +2411,23 @@ mod classic {
     /// Prints every page on `dc` with GDI; returns how the job ended (a
     /// file-saving printer's own dialog can still cancel it).
     fn print_on(dc: HDC, doc: &Doc) -> End {
+        print_into(dc, doc, None).0
+    }
+
+    /// Prints every page on `dc` with GDI, into the file `output` when
+    /// given (the printer's port otherwise); [`super::cancel`] stops it
+    /// between pages. Returns how the job ended and the spooler's job id.
+    fn print_into(dc: HDC, doc: &Doc, output: Option<&std::path::Path>) -> (End, i32) {
         let _making = Making::start();
         let options = *lock(&doc.options);
         let selection = *lock(&doc.selection);
         // SAFETY: GDI calls on a valid printer DC; every string is a live
-        // UTF-16 buffer with its length passed next to it; the font is
-        // deselected and deleted, and the memory font removed, at the end.
+        // UTF-16 buffer with its length passed next to it, and its `dx`
+        // (ExtTextOutW reads one advance per UTF-16 unit) is exactly that
+        // long; a glyph index is drawn from a live u16, with no `dx`; an
+        // emoji's font is selected only around the calls that draw with
+        // it; the fonts are deselected and deleted, and the memory
+        // font removed, at the end.
         #[allow(unsafe_code)]
         unsafe {
             let caps = |i| GetDeviceCaps(dc, i as _) as f32;
@@ -2048,33 +2459,35 @@ mod classic {
             face.truncate(31);
             face.push(0);
             let height = -((doc.font.size * f64::from(dpi_y) / 72.0).round() as i32);
-            let hfont = CreateFontW(
-                height,
-                0,
-                0,
-                0,
-                FW_NORMAL as i32,
-                0,
-                0,
-                0,
-                DEFAULT_CHARSET as u32,
-                OUT_DEFAULT_PRECIS as u32,
-                CLIP_DEFAULT_PRECIS as u32,
-                DEFAULT_QUALITY as u32,
-                (FIXED_PITCH | FF_MODERN) as u32,
-                face.as_ptr(),
-            );
-            let old = SelectObject(dc, hfont);
-            let digits = wide("0000000000");
-            let mut size = SIZE { cx: 0, cy: 0 };
-            GetTextExtentPoint32W(dc, digits.as_ptr(), 10, &mut size);
-            let mut tm: TEXTMETRICW = std::mem::zeroed();
-            GetTextMetricsW(dc, &mut tm);
-            let m = Metrics {
-                advance: (size.cx as f32 / 10.0).max(1.0) * sx,
-                line: ((tm.tmHeight + tm.tmExternalLeading).max(1) as f32 * sy).ceil(),
-                baseline: 0.0,
+            let font_of = |face: &[u16], height: i32, pitch: u32| {
+                CreateFontW(
+                    height,
+                    0,
+                    0,
+                    0,
+                    FW_NORMAL as i32,
+                    0,
+                    0,
+                    0,
+                    DEFAULT_CHARSET as u32,
+                    OUT_DEFAULT_PRECIS as u32,
+                    CLIP_DEFAULT_PRECIS as u32,
+                    DEFAULT_QUALITY as u32,
+                    pitch,
+                    face.as_ptr(),
+                )
             };
+            let hfont = font_of(&face, height, (FIXED_PITCH | FF_MODERN) as u32);
+            // Emoji cells as DirectWrite shapes them, and their GDI fonts
+            // (`None`: GDI picks another face), for this export (#668).
+            let shapes: RefCell<HashMap<String, Rc<Vec<Run>>>> = Default::default();
+            let fonts: RefCell<HashMap<FontKey, Option<HFONT>>> = Default::default();
+            let old = SelectObject(dc, hfont);
+            // The same columns, rows and baseline as the Direct2D pages
+            // (DirectWrite's measurement in DIPs, scaled to the device), so
+            // both routes lay a document out alike (#612 review); GDI only
+            // draws, each character at its column (`lpDx`).
+            let m: Metrics = doc.text.m;
             let pages = {
                 let mut s = lock(&doc.state);
                 let (cols, rows) = grid(&geom, &m, options.header_footer);
@@ -2087,14 +2500,122 @@ mod classic {
             // DIPs on the paper → device pixels from the printable origin.
             let x_of = |x: f32| ((x / sx) - ox).round() as i32;
             let y_of = |y: f32| ((y / sy) - oy).round() as i32;
+            SetTextAlign(dc, TA_BASELINE | TA_LEFT);
+            // An emoji cell as DirectWrite shapes it (GDI's own text
+            // output draws 👨‍👩‍👧 as three people, #668), by glyph index
+            // in the face DirectWrite chose, shrunk to its two columns
+            // where wider: printers such as "Microsoft Print to PDF"
+            // ignore clipping (#623). False when there are no glyphs or GDI
+            // cannot select that face; the caller draws it as text.
+            let emoji = |x: f32, y: f32, s: &str| -> bool {
+                let cached = shapes.borrow().get(s).cloned();
+                let runs = cached.unwrap_or_else(|| {
+                    let runs = Rc::new(doc.text.shape(s));
+                    // Bounded: a crafted file (emoji with tag or combining
+                    // characters) can make every cell different.
+                    let mut shapes = shapes.borrow_mut();
+                    if shapes.len() < SHAPES_KEPT && s.len() <= SHAPE_KEPT_BYTES {
+                        shapes.insert(s.to_owned(), runs.clone());
+                    }
+                    runs
+                });
+                let end = runs
+                    .iter()
+                    .map(|r| r.x + r.advances.iter().sum::<f32>())
+                    .fold(0.0f32, f32::max);
+                if runs.is_empty() || end <= 0.0 {
+                    return false;
+                }
+                let k = shrink(m.advance, end).unwrap_or(1.0);
+                let mut chosen = Vec::with_capacity(runs.len());
+                for r in runs.iter() {
+                    let h = -((r.em * k / sy).round() as i32).max(1);
+                    let key = font_key(r, h);
+                    let font = *fonts
+                        .borrow_mut()
+                        .entry(key)
+                        .or_insert_with(|| run_font(dc, r, h));
+                    let Some(font) = font else {
+                        return false;
+                    };
+                    chosen.push(font);
+                }
+                for (r, font) in runs.iter().zip(chosen) {
+                    // Each glyph at its own place: a family's child sits
+                    // under its parents (a glyph offset), which a row of
+                    // advances cannot say.
+                    let previous = SelectObject(dc, font);
+                    let mut pen = x + r.x * k;
+                    for ((g, a), (along, up)) in r.indices.iter().zip(&r.advances).zip(&r.offsets) {
+                        ExtTextOutW(
+                            dc,
+                            x_of(pen + along * k),
+                            y_of(y + m.baseline - up * k),
+                            ETO_GLYPH_INDEX,
+                            std::ptr::null(),
+                            g,
+                            1,
+                            std::ptr::null(),
+                        );
+                        pen += a * k;
+                    }
+                    SelectObject(dc, previous);
+                }
+                true
+            };
+            // A row's top at `y`: its baseline, as DirectWrite puts it.
             let text = |x: f32, y: f32, s: &str, rgb: [u8; 3]| {
-                let u = wide(s);
                 let c = u32::from(rgb[0]) | u32::from(rgb[1]) << 8 | u32::from(rgb[2]) << 16;
+                SetTextColor(dc, c);
+                let advances = text3_core::print::char_advances(s);
+                if !s.is_ascii() && wide_advances(&advances) && shaped_cell(s) && emoji(x, y, s) {
+                    return;
+                }
+                let u = wide(s);
+                // Each character as many columns on as the layout counts
+                // it (`char_advances`: a cluster's width on its first
+                // character, so an emoji sequence takes two and an accent,
+                // ZWJ or variation selector none, staying on its base),
+                // from rounded positions so rounding never adds up; the
+                // second half of a surrogate pair takes none.
+                let mut dx = Vec::with_capacity(u.len());
+                let mut col = 0usize;
+                let mut last = x_of(x);
+                for (c, a) in s.chars().zip(advances) {
+                    col += a;
+                    let next = x_of(x + col as f32 * m.advance);
+                    dx.push(next - last);
+                    if c.len_utf16() == 2 {
+                        dx.push(0);
+                    }
+                    last = next;
+                }
+                // One advance per UTF-16 unit, as ExtTextOutW reads them.
+                debug_assert_eq!(dx.len(), u.len());
+                dx.resize(u.len(), 0);
+                ExtTextOutW(
+                    dc,
+                    x_of(x),
+                    y_of(y + m.baseline),
+                    0,
+                    std::ptr::null(),
+                    u.as_ptr(),
+                    u.len() as u32,
+                    dx.as_ptr(),
+                );
+            };
+            // Header and footer: natural advances (any script, any font
+            // the system falls back to), measured as drawn.
+            let decor = |x: f32, y: f32, s: &str| {
+                let u = wide(s);
+                let c = u32::from(DECOR_RGB[0])
+                    | u32::from(DECOR_RGB[1]) << 8
+                    | u32::from(DECOR_RGB[2]) << 16;
                 SetTextColor(dc, c);
                 ExtTextOutW(
                     dc,
                     x_of(x),
-                    y_of(y),
+                    y_of(y + m.baseline),
                     0,
                     std::ptr::null(),
                     u.as_ptr(),
@@ -2113,14 +2634,23 @@ mod classic {
                 n.push(0);
                 n
             };
+            let output_w: Option<Vec<u16>> = output.map(|p| {
+                use std::os::windows::ffi::OsStrExt;
+                p.as_os_str().encode_wide().chain([0]).collect()
+            });
             let info = DOCINFOW {
                 cbSize: std::mem::size_of::<DOCINFOW>() as i32,
                 lpszDocName: name.as_ptr(),
-                lpszOutput: std::ptr::null(),
+                lpszOutput: output_w.as_ref().map_or(std::ptr::null(), |o| o.as_ptr()),
                 lpszDatatype: std::ptr::null(),
                 fwType: 0,
             };
-            let started = StartDocW(dc, &info) > 0;
+            let job = StartDocW(dc, &info);
+            let started = job > 0;
+            if started && output.is_some() {
+                super::EXPORT_JOB.store(job, std::sync::atomic::Ordering::Release);
+            }
+            let mut hidden = false;
             // Microsoft Print to PDF asks for a file here; cancelling it
             // cancels the job.
             let cancelled = !started
@@ -2128,7 +2658,21 @@ mod classic {
                     == windows_sys::Win32::Foundation::ERROR_CANCELLED;
             let mut ok = started;
             let s = lock(&doc.state);
+            let mut stopped = false;
             for page in 0..pages {
+                if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                    stopped = true;
+                    ok = false;
+                    break;
+                }
+                // The spooler's file, hidden as soon as it exists (#613).
+                if let Some(path) = output
+                    && !hidden
+                    && page % 100 == 0
+                    && path.exists()
+                {
+                    hidden = hide(path);
+                }
                 if !ok || StartPage(dc) <= 0 {
                     ok = false;
                     break;
@@ -2137,15 +2681,10 @@ mod classic {
                 let mut first_row = 0;
                 if options.header_footer {
                     let d = s.source.decor(page, pages);
-                    text(g.left, g.top, &d.left, DECOR_RGB);
-                    text(
-                        g.left + g.width - width(&d.right),
-                        g.top,
-                        &d.right,
-                        DECOR_RGB,
-                    );
+                    decor(g.left, g.top, &d.left);
+                    decor(g.left + g.width - width(&d.right), g.top, &d.right);
                     let fx = g.left + (g.width - width(&d.footer)) / 2.0;
-                    text(fx, g.top + g.height - m.line, &d.footer, DECOR_RGB);
+                    decor(fx, g.top + g.height - m.line, &d.footer);
                     first_row = DECOR_ROWS / 2;
                 }
                 for (i, row) in s.source.rows(page, options).iter().enumerate() {
@@ -2164,16 +2703,267 @@ mod classic {
             }
             SelectObject(dc, old);
             DeleteObject(hfont);
+            for f in fonts.into_inner().into_values().flatten() {
+                DeleteObject(f);
+            }
             if !memory_font.is_null() {
                 RemoveFontMemResourceEx(memory_font);
             }
-            if ok {
+            let end = if ok {
                 End::Printed
-            } else if cancelled {
+            } else if cancelled || stopped {
                 End::Cancelled
             } else {
                 End::Failed
+            };
+            (end, job)
+        }
+    }
+
+    /// Paper sizes "Microsoft Print to PDF" knows by number (portrait,
+    /// DIPs): A4, Letter, Legal, A3, A5, B5 (JIS), Tabloid, Executive.
+    const PAPERS: [((f32, f32), u32); 8] = [
+        (super::A4, 9),
+        (super::LETTER, 1),
+        ((816.0, 1344.0), 5),
+        ((1122.5, 1587.4), 8),
+        ((559.4, 793.7), 11),
+        ((687.9, 971.3), 13),
+        ((1056.0, 1632.0), 3),
+        ((696.0, 960.0), 7),
+    ];
+
+    /// The `DMPAPER_*` number for `paper` (DIPs, either way round).
+    pub(super) fn paper_number(paper: (f32, f32)) -> Option<u32> {
+        let (w, h) = (paper.0.min(paper.1), paper.0.max(paper.1));
+        PAPERS
+            .iter()
+            .find(|((pw, ph), _)| (w - pw).abs() < 3.0 && (h - ph).abs() < 3.0)
+            .map(|(_, n)| *n)
+    }
+
+    /// Export as PDF (#612): the pages through GDI into `path` with the
+    /// "Microsoft Print to PDF" printer on `paper` (DIPs), then waits until
+    /// the job has left the queue. A job that fails or is cancelled is
+    /// deleted from the queue, never left behind.
+    pub(super) fn export_into(doc: &Doc, path: &std::path::Path, paper: (f32, f32)) -> End {
+        use windows_sys::Win32::Graphics::Gdi::{
+            CreateDCW, DEVMODEW, DM_ORIENTATION, DM_PAPERLENGTH, DM_PAPERSIZE, DM_PAPERWIDTH,
+            DMORIENT_LANDSCAPE, DMORIENT_PORTRAIT,
+        };
+        let printer = printer_name();
+        // The paper in tenths of a millimetre, portrait.
+        let tenth_mm = |dips: f32| (dips / 96.0 * 254.0).round() as i16;
+        let (w, h) = (paper.0.min(paper.1), paper.0.max(paper.1));
+        let landscape = paper.0 > paper.1;
+        // SAFETY: DEVMODEW is plain data, zeroed then filled; the DC is
+        // made for a NUL-terminated printer name and deleted below.
+        #[allow(unsafe_code)]
+        let dc = unsafe {
+            let mut dm: DEVMODEW = std::mem::zeroed();
+            dm.dmSize = std::mem::size_of::<DEVMODEW>() as u16;
+            let fields = &mut dm.Anonymous1.Anonymous1;
+            fields.dmOrientation = if landscape {
+                DMORIENT_LANDSCAPE
+            } else {
+                DMORIENT_PORTRAIT
+            } as i16;
+            dm.dmFields = DM_ORIENTATION;
+            if let Some(n) = paper_number(paper) {
+                fields.dmPaperSize = n as i16;
+                dm.dmFields |= DM_PAPERSIZE;
+            } else {
+                fields.dmPaperWidth = tenth_mm(w);
+                fields.dmPaperLength = tenth_mm(h);
+                dm.dmFields |= DM_PAPERWIDTH | DM_PAPERLENGTH;
             }
+            CreateDCW(std::ptr::null(), printer.as_ptr(), std::ptr::null(), &dm)
+        };
+        if dc.is_null() {
+            return End::Failed;
+        }
+        // The spooler makes the file itself; it cannot re-create a hidden
+        // one (the empty partial file only reserved the name).
+        let _ = std::fs::remove_file(path);
+        let (end, job) = print_into(dc, doc, Some(path));
+        // SAFETY: the DC made above, no longer used.
+        #[allow(unsafe_code)]
+        unsafe {
+            DeleteDC(dc);
+        }
+        if job > 0 {
+            super::EXPORT_JOB.store(job, std::sync::atomic::Ordering::Release);
+        }
+        let end = match end {
+            End::Printed => wait_for(job, path),
+            other => other,
+        };
+        let end = if end == End::Printed && !super::pdf_complete(path) {
+            End::Failed
+        } else {
+            end
+        };
+        if end != End::Printed && job > 0 {
+            delete_job(job);
+        }
+        super::EXPORT_JOB.store(0, std::sync::atomic::Ordering::Release);
+        end
+    }
+
+    fn printer_name() -> Vec<u16> {
+        let mut n = wide(super::PDF_PRINTER);
+        n.push(0);
+        n
+    }
+
+    /// Where a spooler job is.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Job {
+        /// Gone from the queue (`GetJobW` says `ERROR_INVALID_PARAMETER`).
+        Gone,
+        /// Queued, with its `JOB_STATUS_*` bits.
+        Queued(u32),
+        /// `GetJobW` failed otherwise: not known to be finished.
+        Unknown,
+    }
+
+    fn job_state(printer: windows_sys::Win32::Foundation::HANDLE, job: i32) -> Job {
+        use windows_sys::Win32::Foundation::{
+            ERROR_INSUFFICIENT_BUFFER, ERROR_INVALID_PARAMETER, GetLastError,
+        };
+        use windows_sys::Win32::Graphics::Printing::{GetJobW, JOB_INFO_1W};
+        let mut needed = 0u32;
+        // SAFETY: a printer handle; first a size query with no buffer, then
+        // a buffer of the size asked for (u64s keep JOB_INFO_1W aligned),
+        // read as the JOB_INFO_1W the call wrote at its start.
+        #[allow(unsafe_code)]
+        unsafe {
+            if GetJobW(printer, job as u32, 1, std::ptr::null_mut(), 0, &mut needed) == 0 {
+                match GetLastError() {
+                    ERROR_INVALID_PARAMETER => return Job::Gone,
+                    ERROR_INSUFFICIENT_BUFFER => {}
+                    _ => return Job::Unknown,
+                }
+            }
+            let mut buf = vec![0u64; (needed as usize).div_ceil(8).max(1)];
+            if GetJobW(
+                printer,
+                job as u32,
+                1,
+                buf.as_mut_ptr().cast(),
+                needed,
+                &mut needed,
+            ) == 0
+            {
+                return match GetLastError() {
+                    ERROR_INVALID_PARAMETER => Job::Gone,
+                    _ => Job::Unknown,
+                };
+            }
+            let info = &*buf.as_ptr().cast::<JOB_INFO_1W>();
+            Job::Queued(info.Status)
+        }
+    }
+
+    /// Waits until `job` has left the queue: the PDF is then written. Esc
+    /// cancels; while the job prints, 60 s with nothing written fails it;
+    /// 60 s of unknown state fails it too. The new file is hidden while
+    /// it is written (`replace_file` shows it).
+    fn wait_for(job: i32, path: &std::path::Path) -> End {
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, JOB_STATUS_PRINTING, OpenPrinterW,
+        };
+        let name = printer_name();
+        let mut printer = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name and a live out-pointer.
+        #[allow(unsafe_code)]
+        if unsafe { OpenPrinterW(name.as_ptr(), &mut printer, std::ptr::null()) } == 0 {
+            return End::Failed;
+        }
+        let (mut size, mut since, mut unknown) = (0u64, std::time::Instant::now(), None);
+        let mut hidden = false;
+        let end = loop {
+            if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
+                break End::Cancelled;
+            }
+            if !hidden && path.exists() {
+                hidden = hide(path);
+            }
+            match job_state(printer, job) {
+                Job::Gone => break End::Printed,
+                Job::Unknown => {
+                    let first = *unknown.get_or_insert_with(std::time::Instant::now);
+                    if first.elapsed() > super::SPOOL_SILENCE {
+                        break End::Failed;
+                    }
+                }
+                Job::Queued(status) if status & JOB_PROBLEM != 0 => {
+                    break End::PrinterProblem;
+                }
+                Job::Queued(status) => {
+                    unknown = None;
+                    let now = std::fs::metadata(path).map_or(0, |m| m.len());
+                    if status & JOB_STATUS_PRINTING == 0 || now != size {
+                        // Silence counts only while the job prints.
+                        (size, since) = (now, std::time::Instant::now());
+                    } else if since.elapsed() > super::SPOOL_SILENCE {
+                        break End::Failed;
+                    }
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        // SAFETY: the handle opened above.
+        #[allow(unsafe_code)]
+        unsafe {
+            ClosePrinter(printer);
+        }
+        end
+    }
+
+    /// Job states that end an export: an error, the printer offline or out
+    /// of paper, the user asked to step in, or the queue blocked (paused
+    /// is not one).
+    const JOB_PROBLEM: u32 = windows_sys::Win32::Graphics::Printing::JOB_STATUS_ERROR
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_OFFLINE
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_PAPEROUT
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_USER_INTERVENTION
+        | windows_sys::Win32::Graphics::Printing::JOB_STATUS_BLOCKED_DEVQ;
+
+    /// Hides the partial file the spooler made (#613).
+    fn hide(path: &std::path::Path) -> bool {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, SetFileAttributesW};
+        let w: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        // SAFETY: a NUL-terminated path.
+        #[allow(unsafe_code)]
+        let ok = unsafe { SetFileAttributesW(w.as_ptr(), FILE_ATTRIBUTE_HIDDEN) };
+        ok != 0
+    }
+
+    /// Deletes `job` from the queue and waits (at most 5 s) until the
+    /// spooler says it is gone.
+    pub(super) fn delete_job(job: i32) {
+        use windows_sys::Win32::Graphics::Printing::{
+            ClosePrinter, JOB_CONTROL_DELETE, OpenPrinterW, SetJobW,
+        };
+        let name = printer_name();
+        let mut printer = std::ptr::null_mut();
+        // SAFETY: a NUL-terminated name, a live out-pointer; the job is
+        // deleted and the handle closed.
+        #[allow(unsafe_code)]
+        unsafe {
+            if OpenPrinterW(name.as_ptr(), &mut printer, std::ptr::null()) == 0 {
+                return;
+            }
+            SetJobW(printer, job as u32, 0, std::ptr::null(), JOB_CONTROL_DELETE);
+            let start = std::time::Instant::now();
+            while job_state(printer, job) != Job::Gone
+                && start.elapsed() < std::time::Duration::from_secs(5)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            ClosePrinter(printer);
         }
     }
 }
@@ -2199,6 +2989,7 @@ mod tests {
                 line_numbers: false,
                 syntax_colors: false,
                 header_footer: false,
+                preview: false,
             }
         );
         assert_eq!(set_option(&mut o, "Copies", true), None);
@@ -2207,6 +2998,72 @@ mod tests {
         let mut ids = OPTION_IDS.to_vec();
         ids.dedup();
         assert_eq!(ids.len(), 3);
+    }
+
+    /// #668: only a wide cell (one wide character or emoji sequence,
+    /// two columns) wider than its two columns is shrunk, to fit them.
+    #[test]
+    fn wide_cells_fit_two_columns() {
+        let family = "👨\u{200d}👩\u{200d}👧";
+        // The scale in thousandths, for a glyph `columns` wide.
+        let fit = |text: &str, columns: f32| {
+            wide_fit(text, 6.0, |_| columns * 6.0).map(|k| (k * 1000.0).round() as u32)
+        };
+        assert_eq!(fit(family, 2.75), Some(727));
+        assert_eq!(fit("👍🏽", 2.5), Some(800));
+        assert_eq!(fit("日", 2.2), Some(909));
+        // Fits, or nearly (rounding): drawn as it is.
+        assert_eq!(fit(family, 2.0), None);
+        assert_eq!(fit("\u{2764}\u{fe0f}", 1.6), None);
+        assert_eq!(fit("日", 2.005), None);
+        // Not a wide cell: never measured.
+        let never = |text: &str| wide_fit(text, 6.0, |_| unreachable!("{text:?} measured"));
+        assert_eq!(never("abc"), None);
+        assert_eq!(never("e\u{301}"), None);
+        assert_eq!(never("日本"), None);
+        assert_eq!(never("\u{2764}\u{fe0e}"), None);
+    }
+
+    /// #668: DirectWrite joins an emoji ZWJ sequence (Segoe UI Emoji
+    /// builds the family from a few placed glyphs, narrower than three
+    /// people) and shapes a keycap; GDI selects the very face of its run.
+    #[test]
+    fn emoji_shapes_and_their_gdi_fonts() {
+        let text = Text::new(&PrintFont {
+            size: 10.0,
+            ..PrintFont::default()
+        })
+        .expect("DirectWrite");
+        let width =
+            |runs: &[shaped::Run]| -> f32 { runs.iter().flat_map(|r| r.advances.iter()).sum() };
+        let family = text.shape("👨\u{200d}👩\u{200d}👧");
+        assert_eq!(family.len(), 1, "one run");
+        assert_eq!(family[0].family, "Segoe UI Emoji");
+        assert!(family[0].indices.len() <= 3, "{:?}", family[0].indices);
+        let man = text.shape("👨");
+        assert!(width(&family) < 1.5 * width(&man), "joined");
+        assert!(!text.shape("1\u{fe0f}\u{20e3}").is_empty(), "a keycap");
+        assert!(shaped_cell("😀") && shaped_cell("✅") && shaped_cell("1\u{fe0f}\u{20e3}"));
+        assert!(!shaped_cell("日") && !shaped_cell("한") && !shaped_cell("\u{20000}"));
+        // SAFETY: a memory DC for the screen, deleted at the end; the
+        // fonts made are deleted.
+        #[allow(unsafe_code)]
+        unsafe {
+            use windows_sys::Win32::Graphics::Gdi::{CreateCompatibleDC, DeleteDC, DeleteObject};
+            let dc = CreateCompatibleDC(std::ptr::null_mut());
+            assert!(!dc.is_null());
+            let font = classic::run_font(dc, &family[0], -40).expect("GDI selects Segoe UI Emoji");
+            DeleteObject(font);
+            // By family name when DirectWrite gives no GDI description;
+            // a face GDI does not have is refused.
+            let mut by_name = text.shape("👨\u{200d}👩\u{200d}👧").remove(0);
+            by_name.logfont = None;
+            let font = classic::run_font(dc, &by_name, -40).expect("by family name");
+            DeleteObject(font);
+            by_name.family = "No Such Face 668".into();
+            assert!(classic::run_font(dc, &by_name, -40).is_none());
+            DeleteDC(dc);
+        }
     }
 
     /// #536 (PM decision): the "Text to print" items map to all text or
@@ -2278,6 +3135,18 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(fired.load(Ordering::SeqCst), 1, "asked in time");
+    }
+
+    /// #612 review: paper sizes the PDF printer knows by number, either
+    /// way round; others are custom.
+    #[test]
+    fn paper_numbers() {
+        use super::classic::paper_number;
+        assert_eq!(paper_number(A4), Some(9));
+        assert_eq!(paper_number(LETTER), Some(1));
+        assert_eq!(paper_number((1344.0, 816.0)), Some(5), "Legal, landscape");
+        assert_eq!(paper_number((1122.0, 1587.0)), Some(8), "A3");
+        assert_eq!(paper_number((500.0, 700.0)), None);
     }
 
     /// #536: margins are 0.5 in, or the printer's unprintable edge where it

@@ -35,8 +35,12 @@
 //!   tells whether the executable has them.
 //! - All systems: [`ThreadCpuClock`] reads the calling thread's CPU time,
 //!   for the workload bench only (#524).
+//! - All systems: [`hide_window`] hides the main window before an exit
+//!   that waits for writes (#604; X11 and Wayland: #616).
 //! - Windows: [`warm_opengl`] loads the OpenGL driver on a helper thread
-//!   while the main thread starts (#554).
+//!   while the main thread starts (#554); [`warm_keyboard_layout`] has
+//!   the window library build its keyboard-layout table while the main
+//!   thread waits for that driver, not on the first frame.
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -52,15 +56,23 @@ mod gl_warm;
 mod keyfast;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
+#[cfg(windows)]
+mod keys_warm;
+#[cfg(windows)]
+pub use keys_warm::{KeyboardWarm, warm_keyboard_layout};
 pub mod print;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod report_file;
+#[cfg(unix)]
+mod signals;
 mod thread_cpu;
 #[cfg(all(windows, target_pointer_width = "64"))]
 mod title_bar;
 pub use thread_cpu::ThreadCpuClock;
 #[cfg(all(windows, target_pointer_width = "64"))]
 pub use title_bar::{debug_title_bar, keep_title_bar_theme, on_end_session, repaint_caption};
+#[cfg(all(unix, not(target_os = "macos")))]
+mod unmap;
 #[cfg(any(test, all(windows, target_pointer_width = "64")))]
 mod window_icon;
 #[cfg(all(windows, target_pointer_width = "64"))]
@@ -84,6 +96,25 @@ pub fn use_program_icons(_hwnd: isize) -> bool {
 /// Only Windows loads its OpenGL driver ahead (#554): nothing to do.
 #[cfg(not(windows))]
 pub fn warm_opengl(_note: fn(&'static str)) {}
+
+/// Only Windows builds the keyboard-layout table ahead (#554).
+#[cfg(not(windows))]
+#[derive(Debug)]
+#[must_use = "the same as on Windows, where dropping it removes a hook"]
+pub struct KeyboardWarm(());
+
+#[cfg(not(windows))]
+impl KeyboardWarm {
+    /// Nothing to remove here.
+    pub fn done(self) {}
+}
+
+/// Only Windows builds the keyboard-layout table ahead (#554): nothing to
+/// do.
+#[cfg(not(windows))]
+pub fn warm_keyboard_layout(_note: fn(&'static str)) -> KeyboardWarm {
+    KeyboardWarm(())
+}
 
 /// What [`repaint_caption`] did (Windows).
 #[cfg(windows)]
@@ -498,28 +529,97 @@ pub fn trim_drawables_when_idle(
 /// navigation key, not one of the menu's own key equivalents, not while
 /// text is being composed) go straight to the editor window, skipping
 /// AppKit's menu key-equivalent search, which re-populates the Window
-/// menu on every key, about 3 ms on an Apple M5 (#649). `content_view`
-/// is the editor window's content NSView as an address (only compared,
-/// never used); 0 only re-reads the menu. Call on the main thread after
-/// the menu is built and after every rebuild (the menu's key
-/// equivalents are read then). Does nothing elsewhere.
-pub fn skip_menu_search_for_plain_keys(content_view: usize) {
+/// menu on every key, about 3 ms on an Apple M5 (#649). `window` is the
+/// editor window (its content NSView's address is only compared, never
+/// used); an unknown window only re-reads the menu. Call on the main
+/// thread after the menu is built and after every rebuild (the menu's
+/// key equivalents are read then). Does nothing elsewhere.
+pub fn skip_menu_search_for_plain_keys(window: NativeWindow) {
     #[cfg(target_os = "macos")]
-    keyfast::install(content_view);
+    keyfast::install(match window.0 {
+        WindowKind::Handle(content_view) => content_view,
+        _ => 0,
+    });
     #[cfg(not(target_os = "macos"))]
-    let _ = content_view;
+    let _ = window;
+}
+
+/// The main window as the system knows it, for [`hide_window`]. Made
+/// only from the window library's borrowed handles ([`Self::new`]); the
+/// addresses inside are never read here, only handed back to the system
+/// library they came from, and only while that window lives (see
+/// [`hide_window`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct NativeWindow(WindowKind);
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum WindowKind {
+    /// Not known: nothing is done.
+    #[default]
+    Unknown,
+    /// The HWND on Windows, the content NSView's address on macOS (only
+    /// compared with the app's windows, never dereferenced).
+    #[cfg_attr(all(unix, not(target_os = "macos")), allow(dead_code))]
+    Handle(usize),
+    /// An X11 window: Xlib's `Display *` and the window's id.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Xlib {
+        display: usize,
+        window: std::ffi::c_ulong,
+    },
+    /// A Wayland window: the `wl_display *` and its `wl_surface *`.
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Wayland { display: usize, surface: usize },
+}
+
+impl NativeWindow {
+    /// The window and display the window library lends (e.g. eframe's
+    /// `Frame::window_handle` and `display_handle`).
+    pub fn new(
+        window: raw_window_handle::WindowHandle<'_>,
+        display: raw_window_handle::DisplayHandle<'_>,
+    ) -> Self {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+        Self(match (window.as_raw(), display.as_raw()) {
+            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get() as usize),
+            (RawWindowHandle::AppKit(h), _) => WindowKind::Handle(h.ns_view.as_ptr() as usize),
+            (RawWindowHandle::Xlib(w), RawDisplayHandle::Xlib(d)) => match d.display {
+                Some(display) => WindowKind::Xlib {
+                    display: display.as_ptr() as usize,
+                    window: w.window,
+                },
+                None => WindowKind::Unknown,
+            },
+            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: w.surface.as_ptr() as usize,
+            },
+            _ => WindowKind::Unknown,
+        })
+    }
 }
 
 /// Hide Text³'s main window at once, before an exit that may wait for
 /// writes (#604): no frozen, "Not Responding" or beachballing window stays
-/// on screen while the process finishes. `window` is the window's handle
-/// as the window library gives it: the HWND on Windows, the content
-/// NSView's address on macOS (only compared with the app's windows, never
-/// dereferenced). Does nothing for 0, elsewhere (Linux: unmapping needs
-/// a frame) or off the main thread.
-pub fn hide_window(window: usize) {
-    #[cfg(not(any(windows, target_os = "macos")))]
+/// on screen while the process finishes. Windows: `ShowWindow(SW_HIDE)`;
+/// macOS: `orderOut:`; X11: an UnmapWindow request through XCB; Wayland:
+/// a null buffer committed to the surface (#616). Does nothing for an
+/// unknown window, a window of another kind than the system's, or off the
+/// main thread (macOS).
+///
+/// `window` may only be given while the window it was made from still
+/// exists: its display connection and surface are used as they are (on
+/// X11 and Wayland nothing can check them). Text³ calls this in
+/// `on_exit`, which eframe runs before it drops its windows.
+pub fn hide_window(window: NativeWindow) {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    unmap::hide(window.0);
+    #[cfg(not(any(unix, windows)))]
     let _ = window;
+    #[cfg(any(windows, target_os = "macos"))]
+    let WindowKind::Handle(window) = window.0 else {
+        return;
+    };
     #[cfg(any(windows, target_os = "macos"))]
     if window == 0 {
         return;
@@ -582,6 +682,36 @@ fn hide_macos_window(content_view: usize) {
                 let _: () = msg_send![&*window, orderOut: nil];
             }
         }
+    }
+}
+
+/// Unix: from now on, SIGTERM and SIGHUP do not end the process at once
+/// but are noted ([`terminate_requested`]) and `wake` is called on a
+/// thread of its own, so the app can quit as for any outside quit: hide
+/// the window, then do its exit work (#616). A second one of the same
+/// signal ends the process as before. Returns whether the handlers are
+/// in place; only the first call installs them. Elsewhere: false.
+pub fn on_terminate(wake: impl Fn() + Send + 'static) -> bool {
+    #[cfg(unix)]
+    {
+        signals::install(Box::new(wake))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = wake;
+        false
+    }
+}
+
+/// Whether SIGTERM or SIGHUP asked Text³ to quit (see [`on_terminate`]).
+pub fn terminate_requested() -> bool {
+    #[cfg(unix)]
+    {
+        signals::requested()
+    }
+    #[cfg(not(unix))]
+    {
+        false
     }
 }
 
@@ -1791,6 +1921,32 @@ pub fn map_file(
 mod tests {
     use super::*;
     use std::path::Path;
+
+    /// The Windows keyboard warm-up (keys_warm.rs, #554) relies on
+    /// glutin 0.32's helper window class "WglDummy Window" and winit
+    /// 0.30's window class "Window Class", and on winit building its
+    /// keyboard table on `WM_KILLFOCUS`. Runs everywhere, so any CI job
+    /// stops an upgrade that has not re-checked those.
+    #[test]
+    fn keyboard_warm_up_matches_the_locked_winit_and_glutin() {
+        // Without carriage returns, for a checkout with CRLF line ends.
+        let lock = include_str!("../../../Cargo.lock").replace('\r', "");
+        let versions = |name: &str| -> Vec<&str> {
+            let entry = format!("name = \"{name}\"\nversion = \"");
+            lock.match_indices(&entry)
+                .filter_map(|(at, _)| lock[at + entry.len()..].split('"').next())
+                .collect()
+        };
+        for (name, series) in [("winit", "0.30."), ("glutin", "0.32.")] {
+            let found = versions(name);
+            assert!(
+                !found.is_empty() && found.iter().all(|v| v.starts_with(series)),
+                "{name} is {found:?}, not {series}x: re-check \
+                 crates/text3-platform/src/keys_warm.rs (class names and \
+                 WM_KILLFOCUS handling), then update this test"
+            );
+        }
+    }
 
     #[cfg(not(windows))]
     #[test]

@@ -142,12 +142,12 @@ window with egui; nothing in egui or winit prints. The spike compared:
   titled `app-name`); selection uses `support-selection`/`has-selection`.
   Pages are drawn with Pango on the operation's Cairo context, which
   gives fontconfig fallback for CJK.
-- GTK is **not linked**. Text³ loads `libgtk-4.so.1` (else
-  `libgtk-3.so.0`) with `libloading` (already in the tree through
-  wgpu/ash) the first time the user prints and calls the few functions
-  it needs (print operation, check buttons, a box, signals, Pango
-  layout). Start-up, memory and the package's dependencies stay as they
-  are; the deb gets `Recommends: libgtk-4-1 | libgtk-3-0`.
+- GTK is **not linked**. Text³ loads GTK 3 (`libgtk-3.so.0`) with
+  `dlopen` from `libc` the first time the user prints and calls the few
+  functions it needs (print operation, check buttons, a box, signals,
+  Pango layout). Start-up, memory and the package's dependencies stay as
+  they are; the deb recommends `libgtk-3-0` (as built in slice 4 below;
+  the plan was GTK 4 first through `libloading`).
 - Rejected: the gtk-rs bindings (gtk4-rs, or gtk3-rs, whose RustSec
   "unmaintained" advisory RUSTSEC-2024-0415 was withdrawn on 2026-08-14
   when development resumed; MIT). They link GTK, GLib, Pango and Cairo
@@ -158,7 +158,7 @@ window with egui; nothing in egui or winit prints. The spike compared:
   shows the desktop's dialog without GTK, but it takes a finished
   document (PDF or PostScript), so it is option A again, and it cannot
   host the three options.
-- Without GTK 3 or 4: Print… explains that printing needs GTK. A
+- Without GTK 3: Print… explains that printing needs GTK. A
   fallback through the XDG Print portal with a PDF that Text³ writes
   would reverse owner decision 1, so it needs an owner decision, not
   only G1.
@@ -183,17 +183,43 @@ window with egui; nothing in egui or winit prints. The spike compared:
   follows the locale, without changing the process's locale (threads GTK
   and GLib start themselves, such as print backends' workers, keep the
   process's C locale); the program name is `text3`. On X11 both dialogs are transient for the Text³ window
-  (`gdk_x11_window_foreign_new_for_display` with the window's XID);
-  Wayland parenting is #637. The Xlib error handler is put back after
+  (`gdk_x11_window_foreign_new_for_display` with the window's XID); on
+  Wayland the Text³ toplevel is exported once with xdg-foreign v1 on the
+  window library's connection (Quit waits until that export is done)
+  and the dialogs are parented with
+  `gdk_wayland_window_set_transient_for_exported` (#637; GTK 3 imports
+  only v1, so on KWin and weston they stay unparented). The Xlib error handler is put back after
   `gtk_init` (read by swapping in a no-op handler for a moment).
   `GTK_MODULES` is not cleared (changing the environment from a thread
   is unsafe), so such modules can load at the first print. A running job
   sets `making()` from `begin-print` until it ends; `cancel()` (Esc during
   an export) stops it at the next page. Exported PDFs get the document name as Title through
-  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Measured on the Ubuntu
+  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Fonts (#636): a
+  job's font that fontconfig does not list (Hack, the bundled families)
+  is copied into an anonymous in-memory file (`memfd_create`) and added
+  as an application font (`FcConfigAppFontAddFile` on
+  `/proc/self/fd/N`, fontconfig found with `dlopen(RTLD_NOLOAD)`) on the
+  GTK thread before the job's first layout, once per font, and the
+  thread's Pango font map is told (`pango_fc_font_map_config_changed`).
+  Print layouts turn off Pango's rounded glyph positions (1.44+), which
+  rounded advances to whole points. Prints use the editor's font and
+  paginate as on macOS (seven shipped fonts checked by print_pdf). A font
+  that cannot be registered (no memfd or `/proc`) is remembered and
+  logged once; that job and later ones print in the system's monospaced
+  font. Limits: if fontconfig reloads its configuration while a job is
+  running (fonts installed meanwhile), application fonts are dropped and
+  that job may fall back; the next job adds them again. A font of the
+  same family installed on the system may be chosen instead of Text³'s
+  copy (fontconfig prefers the newer version). Measured on the Ubuntu
   24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
   first print dialog (+36 MB, GTK 3 stays loaded; PM decision on #635:
-  accepted, nothing is loaded before the first print). The deb recommends
+  accepted, nothing is loaded before the first print). #638 broke it
+  down (126.6 → 160.2 MB): 27 MB are shared, clean library pages and
+  6.4 MB private heap and thread stacks; `malloc_trim` after each GTK
+  task gives 1.2 MB back (0.3–0.8 ms with a 100 MB file open). A print helper process or the print portal
+  (which needs a PDF writer in Text³) would win back about 5 MB of
+  private memory at the cost of a process and GTK start per print:
+  rejected, GTK stays in-process. The deb recommends
   `libgtk-3-0`.
 - Risks noted before slice 4:
   - GTK and GLib stay loaded after the first print (a library cannot be
@@ -210,7 +236,8 @@ window with egui; nothing in egui or winit prints. The spike compared:
     the GLib main loop (Wayland compositors ping the dialog's surface and
     mark it unresponsive otherwise); GTK is only ever called there.
   - The dialog is not transient for the Text³ window (winit does not
-    hand out an exportable surface handle).
+    hand out an exportable surface handle). Solved in #637 by exporting
+    winit's surface on its own connection (xdg-foreign).
 
 ### Export as PDF (separate slice)
 Each platform already writes PDF through the print path above, so the
@@ -220,10 +247,26 @@ first choice adds no crate:
   `NSSavePanel` with the options as its accessory view. The spike's PDF
   embeds font subsets (Menlo, Hiragino Sans, PingFang SC, Apple SD Gothic
   Neo) and PDFKit extracts its text, CJK included.
-- Windows: the same Direct2D job sent to the built-in "Microsoft Print to
-  PDF" printer with an output file; the save dialog's options through
-  `IFileDialogCustomize`. Risk: that printer is an optional Windows
-  feature and can be removed.
+- Windows: the built-in "Microsoft Print to PDF" printer with an output
+  file; the save dialog's options through `IFileDialogCustomize`. Risk:
+  that printer is an optional Windows feature and can be removed.
+  Amended in #612 (2026-12-04): the pages go through GDI with the file as
+  the job's output (`DOCINFO.lpszOutput`), not the Direct2D job: the
+  Direct2D/XPS route hands the PDF back through `XpsPrint`'s output
+  stream, which stopped copying a 24,576-page job at a MiB boundary
+  (spooler reported success), and took 2.7 times as long on the VM. The
+  print dialog keeps Direct2D (its preview needs it). Amended in #668
+  (2026-12-06): GDI's own text output does not join emoji ZWJ sequences
+  (👨‍👩‍👧 came out as three people spilling into the next cell), and
+  "Microsoft Print to PDF" ignores clipping, so the GDI pages draw an
+  emoji cell (a sequence, or one emoji character) as DirectWrite shapes
+  it, by glyph index in the face DirectWrite chose (GDI's own description
+  of it, `ConvertFontFaceToLOGFONT`; plain text when GDI selects another
+  face); CJK keeps GDI's text. Both routes shrink a wide cell whose glyph
+  is wider than its two columns, on its baseline. Copying and searching
+  emoji in the exported PDF (pdftotext, checked on the VM) is as before
+  #668: ❤️ comes out, characters beyond U+FFFF (👍🏽, the family) did not
+  before either; the Direct2D PDF gives ❤️ and 👍🏽 but not the family.
 - Linux: `GtkPrintOperation` with `GTK_PRINT_OPERATION_ACTION_EXPORT`
   and `export-filename` (Cairo's PDF surface), same drawing code; the
   save dialog's options as GtkFileChooser (or portal FileChooser)
@@ -245,7 +288,7 @@ first choice adds no crate:
 ### Start-up and size
 - Nothing runs or loads before the user prints: no settings read, no
   class registered (objc2 registers `Text3PrintView` at its first use),
-  no library loaded (GTK by `libloading` at print time), no D3D/D2D
+  no library loaded (GTK 3 by `dlopen` at print time), no D3D/D2D
   device until the Windows dialog opens.
 - macOS spike, release build (D39 profile) against its merge base
   b49ff73 on main: binary 40,741,952 → 40,775,456 bytes (**+33.5 KB,
@@ -261,11 +304,63 @@ columns: 1.87 M rows, 31,153 pages in 0.12 s (release, Apple M5; the
 spike laid out `&str` lines). The spike keeps every row (32 bytes each,
 about 60 MB for 100 MB); slice 1 stores only each page's first row and
 wraps a page's lines again when it is drawn. The snapshot (a rope clone) and the syntax spans are prepared
-off the UI thread before the dialog opens ("Preparing … for printing…"
-after 300 ms, G1); each page's rows are produced only when the system
+off the UI thread before the dialog opens ("Preparing … for printing"
+after 300 ms, G1; no "…" since the #604/#605 ruling on progress messages); each page's rows are produced only when the system
 draws that page. Syntax colours follow the highlighting limit
 (`MAX_BYTES`, 8 MB, in `crates/text3-app/src/syntax.rs`): larger files
 print black.
+
+### Markdown preview (#532, slice 1: macOS)
+G1 design: https://github.com/Zanttux/text3/issues/532#issuecomment-7448796766;
+PM decision 2026-12-06: the Markdown choice starts on what the tab shows
+(Source → Source, Preview and Split → Preview) and is not kept.
+- **The choice.** A Markdown tab (a `.md`/`.markdown` file the preview
+  shows, at most `MAX_PREVIEW_BYTES`) gets "Markdown: Source / Preview"
+  in the print panel's accessory (a pop-up above the check boxes; it is a
+  key path, so the panel's preview follows it; Line numbers is disabled
+  with Preview) and in Export as PDF's save panel (the same accessory).
+  `PrintOptions::preview` carries it; the shell drops it before saving
+  the options. With Preview, "Selection only" is ignored (a selection is
+  source text).
+- **Drawn pages.** `PrintSource` gained `lay_out_drawn(width, height,
+  options)`, `items(page)` and `fonts()`: the platform gives the text
+  area in points (the page less the header and footer rows) and draws a
+  page's items: text runs on a baseline (font index, size, colour, bold
+  as a stroked outline and italic as a slant, both keeping the measured
+  advances), rectangles, paths, images (RGBA) and links (PDF link
+  annotations on macOS). Header and footer are drawn as for the source.
+- **Layout reuses the preview.** `shell::mdprint` draws each block with
+  the preview's own code (`preview::print_block`, a print mode in its
+  `Style`) into an egui context that never reaches a screen (Light
+  theme, 11 pt, at the text width, 2 pixels per point), and turns the
+  painted shapes into items: text is measured by egui with the editor's
+  fonts, and the platform draws each word at egui's position with the
+  same font data (macOS: the file through Core Graphics, the default
+  instance of a variable font as egui reads it); a word the platform
+  draws wider is narrowed to the measured width. Print mode: code wraps,
+  links print "text (address)" with the address muted and smaller,
+  tables fit the width (wrap, then scale to ≥ 60 %, then cut with "…"),
+  image notes are boxed. The parsed blocks are the preview's when they are
+  current; images are decoded again on the job's thread with the
+  preview's folder rules and limits (the preview's cache holds only GPU
+  textures); remote images are never fetched. A CJK font is added for a
+  document with CJK text when the interface has none.
+- **Pages.** Blocks become units with "bands" (lines and marks a break
+  may not cut): a heading never ends a page (kept with two lines of what
+  follows, chained through a table's header); text breaks between lines
+  with two on each side; a code block never inside a wrapped line;
+  images and diagrams never break and are drawn smaller when taller than
+  a page; tables break between rows and repeat their header row.
+  Pages keep only where each part of a unit goes; items are made when a
+  page is drawn.
+- **Measured (G2, release, Apple M5):** the generated 1 MiB `1mb.md`
+  lays out to 1,745 A4 pages in 0.44–0.55 s on the job's thread (0.40 s
+  again for another paper width); drawing every page into a PDF 8.1 s.
+  Binary +114 KB (+0.28 %). No new crate.
+- **Windows and Linux:** slice 2. Until then `prints_preview()` is
+  false there and Markdown prints its source, as before.
+- **Not tagged:** no system path writes a tagged (accessible) PDF; none
+  is claimed.
 
 ### Privacy and security (G6)
 Printing sends nothing over the network itself. The system print dialogs
@@ -324,7 +419,7 @@ prints. Slice 1 adds a line saying so to the privacy notes
   layout. Output differs slightly by platform (fonts, fallback), as it
   does for the editor itself.
 - More audited `unsafe` in text3-platform, most of it on Windows (COM)
-  and Linux (GTK through `libloading`).
+  and Linux (GTK 3 through `dlopen`).
 
 ## Reversal
 Remove File › Print… and `text3_platform::print`; the layout module has no
