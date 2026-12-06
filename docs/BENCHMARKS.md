@@ -1585,6 +1585,20 @@ trimmed there, and the 13 MiB is the settle pass not run. macOS RSS is
 unchanged by design (freed pages stay in RSS there, not in the
 footprint).
 
+## Why four grammars' incremental results differed (2026-12-06, #626)
+The release stress test's cases for PowerShell, R, Diff and Tsx, replayed
+with Tree-sitter alone and compared node by node with bounds (`to_sexp`
+hides unnamed nodes and bounds): R was our re-highlighting (a change
+reaching over several statements did not widen to them; fixed, R trusted
+again), the others are Tree-sitter's (PowerShell and Diff: node bounds,
+Tsx: JavaScript's comment placement) and stay always settled. All 29
+grammars now pass the stress test with no tolerance for unexplained
+differences. The wider re-highlight costs nothing measurable
+(`bench_one_char_edit`, 6 alternating runs, load 2–4, edit median, base
+= #621 d28aaee → branch): Markdown 2 MiB 64.7 → 65.1 ms, 512 KiB 13.3 →
+13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
+runs alternate between 5.49 and 5.77 on both).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

@@ -1,0 +1,133 @@
+--- a/f
++++ b/f
+@@ -1,3 +1,3 @@ fn} 7x0
+ context
+@@ -1,3 +1,3 @@ ] x1ntext
+-old 1
++new# z1
+#@@ -1,3 +1,3 @@ f{n x2
+; contefn ew 2
+@//@ -1,3 +1,3 @@ 7fn x3
+ zcon7t@@ -1,3 +1,3 @@ fn x10
+ 7context
+-old 2
+@//@ -71,3 +1,3 @@ 7fn x3
+d 10
+#+new 10
+@@ -1,3 +1,3 @@ fn x11
+ #c)}ont/*ext
++new z20
+-old> 11
+ +new 11
+@@ -1,3 +1,3 @@ fn x12
+ contex<(styl]{]12
++ne>w; 12
+ c[ontext ?><style>
+<<<HT7ML
+</zp3
+@@ -1,3 +1,3 @@ fn x14,old 72🙂3
+ context
+@@ -1,3 +1,3 @@ fn x15
+ contzext
+
+---
+#-ofn ld 1</p></p>5
++ew 1;-z1,3+1,3 @@ zfn xfn 16-context
+d 16
++new }16
+@@ -1,3 +1,3 @@ fn x1{7
+, context
+-7old 17
++new 0<!--
++n7e7
+@@ -1,3 +1,3 @@ }7fn x1z8
+#+new */18
+@@ -1,3 +1,3 @@x19
+--- a/f
+ conte7xt
+-old>
+@@ -1,73 +1,3 @@ 7fn x20
+ #context
++new 20
++ew 1;-1,31,z3 @@ zfn xfn 16-
+-old 2
+@@ -1,3 +1,3  @@ fn x21
+ context
+-o```ld -21
+@@ -1,3 +1,3 @@ fn x22
+ cex:zt
+-old 22
++n z22
+ c}ont/*e7xt
+@@ -1,7 +1,3 @@ fn x23
+ context
+-old 23
++#new 23
+@@ -71,3 +z1,3 @@ 
+~~~~ next version ~~~~
+--- a/f
++++ b/f
+@@ -1,3 +1,3 @@ fn} 7x0
+ context
+@@ -1,3 +1,3 @@ ] x1ntext
+-old 1
++new# z1
+#@@ -1,3 +1,3 @@ f{n x2
+; contefn ew 2
+@//@ -1,3 +1,3 @@ 7fn x3
+ zcon7t@@ -1,3 +1,3 @@ fn x10
+ 7context
+-old 2
+@//@ -71,3 +1,@@ 7fn x3
+d 10
+#+new 10
+@@ -1,3 +1,3 @@ fn x11
+ #c)}ont/*ext
++new z20
+-old> 11
+ +new 11
+@@ -1,3 +1,3 @@ fn x12
+ contex<(styl]{]12
++ne>w; 12
+ c[ontext ?><style>
+<<<HT7ML
+</zp3
+@@ -1,3 +1,3 @@ fn x14,old 72🙂3
+ context
+@@ -1,3 +1,3 @@ fn x15
+ contzext
+
+---
+#-ofn ld 1</p></p>5
++ew 1;-z1,3+1,3 @@ zfn xfn 16-context
+d 16
++new }16
+@@ -1,3 +1,3 @@ fn x1{7
+, context
+-7old 17
++new 0<!--
++n7e7
+@@ -1,3 +1,3 @@ }7fn x1z8
+#+new */18
+@@ -1,3 +1,3 @@x19
+--- a/f
+ conte7xt
+-old>
+@@ -1,73 +1,3 @@ 7fn x20
+ #context
++new 20
++ew 1;-1,31,z3 @@ zfn xfn 16-
+-old 2
+@@ -1,3 +1,3  @@ fn x21
+ context
+-o```ld -21
+@@ -1,3 +1,3 @@ fn x22
+ cex:zt
+-old 22
++n z22
+ c}ont/*e7xt
+@@ -1,7 +1,3 @@ fn x23
+ context
+-old 23
++#new 23
+@@ -71,3 +1,3 @@ 
