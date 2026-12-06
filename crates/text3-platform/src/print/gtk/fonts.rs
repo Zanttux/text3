@@ -305,18 +305,18 @@ pub(super) fn family_and_source(font: &PrintFont) -> (Option<CString>, bool) {
     {
         return (named, false);
     }
-    let Some((data, index)) = &font.data else {
+    let Some((data, index)) = font.bytes() else {
         return (named, false);
     };
     let Ok(mut registered) = REGISTERED.lock() else {
         return (named, false);
     };
-    let k = key(data, *index);
+    let k = key(data, index);
     let i = match registered.iter().position(|r| r.key == k) {
         Some(i) => i,
         None => {
             let font = memory_file(data).and_then(|(file, path)| {
-                let family = fc.family_of(&path, *index)?;
+                let family = fc.family_of(&path, index)?;
                 Some((family, path, file))
             });
             if font.is_none() {

@@ -1496,6 +1496,64 @@ measured: the owner's Windows PC with a graphics card (#306: ready
 take longer and hide more of the load; `scripts/bench/run-windows.ps1`
 measures it.
 
+## Windows VM: opening 100 MB, second look (2026-12-06, #312)
+The same 100 MB generated log file opened from the command line in the
+Windows 11 ARM64 VM (4 cores, GLOn12 on WARP), release builds for
+aarch64-pc-windows-gnullvm of main `9d4116a` and of this change. Where
+the time goes was found with a per-thread sampler (every 5 ms:
+`GetThreadTimes` and `QueryThreadCycleTime` for each thread, its name,
+and the module its start address is in) and temporary frame traces:
+
+- Before the first frame, the load (`text3-open` building the rope,
+  `text3-hash` with FNV-1a, about equally long) still ends after the
+  window: `app` waits about 45 ms for it. FNV-1a is serial (one
+  multiply per byte), so it cannot be split; moving it after the open
+  would change when a fingerprint exists (G4), so it stays.
+- In the first frame the status bar's line-ending scan over the whole
+  rope took 7–18 ms on the UI thread.
+- After it, the word-wrap row map took 43–74 ms on one thread; the
+  Windows spell checker's COM engine is made in the second frame (about
+  10 ms); the later frames are mostly WARP's painting.
+
+The change: `RowMap::build` wraps a document from 8 Mi chars without
+folds in up to 8 runs of lines on threads of their own and joins them
+(identical rows), and `Editor::open` finds the line-ending style in the
+loader's pieces while they are in the cache, so the first frame does
+not scan the rope.
+
+| VM, 15 alternating runs, median | main | branch |
+|---|---|---|
+| Word-wrap rows of the whole file (thread, traced) | 46 ms | 30 ms |
+| First frame laid out (`first_ui` − `app`) | 19.3 ms | 12.4 ms |
+| First frame with the text (`text_frame`) | 176 ms | 178 ms |
+| Text³'s own threads quiet, since launch (sampler) | 455 ms | 433 ms |
+
+The host was busy with other builds during these runs (load average
+4–40), so the editors.py *ready* times taken alongside (21 runs) moved
+by less than their spread and are not shown. On an Apple M5 (load path
+alone, release, 15 runs, median): the row map 15 → 5 ms (8 parts), the
+line-ending scan in 1 MiB pieces during the load 2.8 ms instead of
+4.1 ms over the finished rope in the first frame.
+
+Review changes (same PR): a split build uses one thread fewer than the
+cores (at most 8), only one split build runs in the process at a time
+(others scan on their own thread as before), and a wrap whose job was
+replaced (a new width during a window drag) stops within a line. Memory
+of the row map for 100 MB at 80 columns, bytes allocated above the rope
+(counting allocator, Apple M5): main peaks at +36.3 MiB and keeps it
+(one scan reserves a row per line plus one per 80 chars and never gives
+the rest back); the split build peaks at +42.5 MiB for a moment while
+the runs are joined and keeps +21.3 MiB (exact). Opening a file with
+Revert or Reopen with Encoding still finds its line endings in the
+first frame's status bar (lazily, as before).
+
+Reading: both changes take work off the path to *ready*, but in the VM
+the largest parts left are the load (FNV-1a) before the first frame and
+WARP's painting after it. The owner's PC with a graphics card paints
+much faster and has 12 cores for the row map, so the change should show
+more there; `scripts/bench/run-windows.ps1 -Only open-10mb,open-100mb`
+on the PC decides #312.
+
 ## Spell check of huge Markdown lines and Next Spelling Error (2026-12-04, #502)
 After #493 (blocks of long lines) and #519 (lines above the view), a
 Markdown file's spell check still copied a line longer than the view

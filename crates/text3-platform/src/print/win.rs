@@ -354,10 +354,8 @@ impl Text {
         #[allow(unsafe_code)]
         let factory: IDWriteFactory = unsafe { DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)? };
         let from_data = font
-            .data
-            .as_ref()
-            .filter(|(d, _)| !d.is_empty())
-            .and_then(|(d, i)| Self::from_data(&factory, d, *i, size).ok());
+            .bytes()
+            .and_then(|(d, i)| Self::from_data(&factory, d, i, size).ok());
         let (format, family, loader) = match from_data {
             Some((f, name, l)) => (f, name, Some(l)),
             None => {
@@ -1394,7 +1392,7 @@ fn text_of(job: &mut Job) -> Result<Text, PrintError> {
 fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     let hwnd = job
         .window
-        .and_then(super::Window::handle)
+        .hwnd()
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let text = text_of(&mut job)?;
@@ -1413,9 +1411,9 @@ fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     Ok(())
 }
 
-pub(super) fn retry_classic(window: Option<super::Window>, done: Finish) -> Result<(), PrintError> {
+pub(super) fn retry_classic(window: crate::NativeWindow, done: Finish) -> Result<(), PrintError> {
     let hwnd = window
-        .and_then(super::Window::handle)
+        .hwnd()
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let doc = lock(&RETRY).take().ok_or(PrintError::Unavailable)?;
@@ -2153,10 +2151,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
                 .ok()?;
         }
-        let owner = d
-            .window
-            .and_then(super::Window::handle)
-            .map(|h| HWND(h as *mut _));
+        let owner = d.window.hwnd().map(|h| HWND(h as *mut _));
         // Cancelling returns an error too.
         dlg.Show(owner).ok()?;
         let name = dlg
@@ -2471,7 +2466,7 @@ mod classic {
             let geom = Geom::new(paper, Some(imageable));
 
             let mut memory_font = std::ptr::null_mut();
-            if let Some((data, _)) = doc.font.data.as_ref().filter(|(d, _)| !d.is_empty()) {
+            if let Some((data, _)) = doc.font.bytes() {
                 let mut count = 0u32;
                 memory_font = AddFontMemResourceEx(
                     data.as_ptr().cast(),

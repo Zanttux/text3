@@ -601,7 +601,8 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
+/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
 /// which also saves decoding the PNG and a 2 MB Dock image. On Windows
