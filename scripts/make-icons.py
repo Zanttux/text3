@@ -24,9 +24,9 @@ Outputs:
 
 The app icon sits on a white rounded plate so it stays bold on dark
 desktops, taskbars and panels (#321). Small sizes are hinted, not just
-scaled: 16, 20 and 24 px show the face only, without the small ink
-marks, 30 to 40 px the head with ear tufts, 48 px and up the bust; 30 to
-48 px draw the ink lines half a pixel heavier (docs/BRAND.md).
+scaled: 16 to 28 px show the face only, without the small ink marks,
+30 to 42 px the head with ear tufts, 48 px and up the bust; 30 to 48 px
+draw the ink lines half a pixel heavier (docs/BRAND.md).
 
 Usage: python3 scripts/make-icons.py
 """
@@ -49,12 +49,16 @@ ARROW = "#9A9A9A"  # neutral; the DMG arrow must read on white
 WORDMARK = (795, 515, 690, 315)
 
 # Regions of the mascot master (reference pixel coordinates), square.
-HEAD = (228, 52, 520, 520)   # ears, tufts, face: app icon 30 to 40 px
-FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 to 24 px
+HEAD = (228, 52, 520, 520)   # ears, tufts, face: app icon 30 to 42 px
+FACE = (282, 150, 420, 420)  # ears without tuft tips, face: 16 to 28 px
 BUST = (120, 52, 682, 682)   # head, paw and document top: app icon 48 px and up
-# Largest app icon drawn as a small icon: plate edge to edge, no bust.
-SMALL = 40
-# Ink colour of the mascot master. At 16 to 24 px the ink marks whose
+# Largest app icon showing the face crop (title bar sizes up to 175 %,
+# taskbar at 100 %); the head starts above it (#598).
+FACE_MAX = 28
+# Largest app icon drawn as a small icon: plate edge to edge, no bust
+# (42 px is the taskbar at 175 %, #598).
+SMALL = 42
+# Ink colour of the mascot master. At 16 to FACE_MAX px the ink marks whose
 # bounding box is under DETAIL x DETAIL master units (about 2 px or less)
 # are left out: they came out as grey specks (three forehead stripes in
 # the face crop, five body spots mostly outside it). DETAIL_MARKS is how many the master has; a retrace that
@@ -67,10 +71,14 @@ DETAIL_MARKS = 8
 # pixels rather than grey anti-aliasing (#321).
 INK_WEIGHT = 0.5
 # Sizes in text3.ico: each size Windows 11 asks for at 100 to 200 % scale
-# (title bar, taskbar, Start, desktop). Without an exact size Windows
-# scales the next larger one down, e.g. the 48 px bust on a 150 % taskbar
-# (36 px) (#321).
-ICO_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256)
+# (title bar, taskbar, Start, desktop), 175 % (28 px title bar, 42 px
+# taskbar) and the taskbar at 250 and 300 % (60, 72 px). Without an exact
+# size Windows stretches the nearest one, e.g. the 48 px bust on a 150 %
+# taskbar (36 px) (#321, #598). The four sizes of #598 add 47 KB of
+# bitmaps to the .ico and the executable (0.1 %), about 7 KB to the
+# LZMA installer and 10 KB to the zip; Windows reads only the frame it
+# asks for.
+ICO_SIZES = (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 128, 256)
 # MSIX Square44x44Logo target sizes: the same Windows sizes up to 200 %,
 # 60/72/80/96 for 250 to 300 % and 256 (scripts/check-windows-icon.py).
 MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
@@ -98,13 +106,13 @@ def is_detail(path):
 
 
 def without_detail(art):
-    """The art without its small ink marks (16 to 24 px)."""
+    """The art without its small ink marks (16 to FACE_MAX px)."""
     vb, body = art
     paths = re.findall(r"<path [^>]*/>", body)
     small = [p for p in paths if is_detail(p)]
     if len(small) != DETAIL_MARKS:
         sys.exit(f"make-icons: the mascot has {len(small)} ink marks under {DETAIL} units, "
-                 f"expected {DETAIL_MARKS}; check what the 16 to 24 px icons leave out")
+                 f"expected {DETAIL_MARKS}; check what the 16 to {FACE_MAX} px icons leave out")
     for p in small:
         body = body.replace(p, "", 1)
     return vb, body
@@ -143,11 +151,11 @@ def render(svg, out, tmp, width=None):
 def app_icon(mascot, n):
     """App icon of n px (Windows, Linux, web): the mascot on a white rounded
     plate (#D4D4D4 rim) that fills the tile, so it stays bold on dark
-    desktops and panels without recolouring the art (#321). Up to 24 px
-    show the face, up to SMALL (40) px the head; 48 px and up the bust
-    (head, paw and document top), cut by the plate's lower edge. Up to 24
-    px leave out the small ink marks; 30 to 48 px draw the ink INK_WEIGHT
-    px heavier."""
+    desktops and panels without recolouring the art (#321). Up to FACE_MAX
+    (28) px show the face, up to SMALL (42) px the head; 48 px and up the
+    bust (head, paw and document top), cut by the plate's lower edge. Up
+    to FACE_MAX px leave out the small ink marks; from there to 48 px draw
+    the ink INK_WEIGHT px heavier."""
     k = n / 256
     inset = 0 if n <= SMALL else max(1.0, 6 * k)
     s = n - 2 * inset
@@ -155,11 +163,11 @@ def app_icon(mascot, n):
     shape = (f'x="{inset + rim / 2}" y="{inset + rim / 2}" width="{s - rim}" '
              f'height="{s - rim}" rx="{s * (0.16 if n <= SMALL else 0.18)}"')
     pad = s * (0.05 if n <= SMALL else 0.06)
-    view = FACE if n <= 24 else HEAD if n <= SMALL else BUST
+    view = FACE if n <= FACE_MAX else HEAD if n <= SMALL else BUST
     # The bust is pushed down by one padding so its cut lies under the plate edge.
     top = inset + pad * (1 if n <= SMALL else 2)
     drawn = s - 2 * pad
-    if n <= 24:
+    if n <= FACE_MAX:
         mascot = without_detail(mascot)
     elif n <= 48:
         mascot = heavier_ink(mascot, view[2] / drawn * INK_WEIGHT)

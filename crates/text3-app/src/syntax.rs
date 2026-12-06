@@ -879,43 +879,72 @@ mod tests {
     /// for it (#576 review of #578).
     #[test]
     fn closing_a_tab_stops_its_fresh_analysis() {
+        /// How often an analysis of the edit started.
+        static STARTS: AtomicUsize = AtomicUsize::new(0);
+        /// The analysis, but one of a text starting with `x` (the edit)
+        /// holds until it is cancelled (at most 60 s), so it cannot end
+        /// before the tab is closed however slow the machine (#640).
+        fn held(
+            h: &mut Highlighter,
+            lang: Language,
+            text: String,
+            prev: Option<&Syntax>,
+            cancel: &AtomicUsize,
+        ) -> Result<Syntax, HighlightError> {
+            if text.starts_with('x') {
+                STARTS.fetch_add(1, Ordering::AcqRel);
+                let t = Instant::now();
+                while cancel.load(Ordering::Acquire) == 0 && t.elapsed() < Duration::from_secs(60) {
+                    thread::sleep(Duration::from_millis(1));
+                }
+            }
+            analyze(h, lang, text, prev, cancel)
+        }
         let text = bench::markdown_source(256 * 1024);
         // Tab 1 analysed, then dropped once tab 2 is (no budget).
-        let mut w = SyntaxWorker::with_budget(|| {}, 0, analyze);
-        let wait_seq = |w: &mut SyntaxWorker, seq: u64| {
+        let mut w = SyntaxWorker::with_budget(|| {}, 0, held);
+        // Every result until the one numbered `seq`.
+        let until_seq = |w: &mut SyntaxWorker, seq: u64| {
             let t = Instant::now();
-            while !w.poll().iter().any(|h| h.seq == seq) {
+            let mut got = Vec::new();
+            while !got.iter().any(|h: &Highlighted| h.seq == seq) {
                 assert!(t.elapsed() < Duration::from_secs(60), "no result");
+                got.extend(w.poll());
                 thread::sleep(Duration::from_millis(2));
             }
+            got
         };
         let s = w
             .submit(1, Revision(0), Lang::Markdown, text.as_str().into())
             .unwrap();
-        wait_seq(&mut w, s);
+        until_seq(&mut w, s);
         let s = w
             .submit(2, Revision(0), Lang::Rust, "fn x() {}".into())
             .unwrap();
-        wait_seq(&mut w, s);
+        until_seq(&mut w, s);
         // An edit in tab 1: analysed from scratch, not interruptible by
         // tab 1's own requests.
         let edited = format!("x{text}");
         w.submit(1, Revision(1), Lang::Markdown, edited.as_str().into());
         let t = Instant::now();
         while w.fresh.load(Ordering::Acquire) != 2 {
-            assert!(t.elapsed() < Duration::from_secs(10), "analysis started");
+            assert!(t.elapsed() < Duration::from_secs(60), "analysis started");
             thread::sleep(Duration::from_micros(100));
         }
         w.forget(1);
-        // Once the worker is done with it, nothing came for the closed tab.
+        // Only the cancel can end it.
         while w.fresh.load(Ordering::Acquire) != 0 {
             assert!(t.elapsed() < Duration::from_secs(60), "analysis ended");
             thread::sleep(Duration::from_micros(100));
         }
-        thread::sleep(Duration::from_millis(100));
-        // Not taken up again after the interruption.
-        assert_eq!(w.fresh.load(Ordering::Acquire), 0, "analysed again");
-        let got = w.poll();
+        // Not taken up again: the worker reads the close before it picks
+        // its next request, and a later one for tab 2 is answered; were
+        // tab 1's taken up again, it would have started (and hold).
+        let s = w
+            .submit(2, Revision(1), Lang::Rust, "fn y() {}".into())
+            .unwrap();
+        let got = until_seq(&mut w, s);
+        assert_eq!(STARTS.load(Ordering::Acquire), 1, "analysed again");
         assert!(
             got.iter().all(|h| h.tab != 1),
             "a result for the closed tab"
