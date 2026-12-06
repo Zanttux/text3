@@ -2139,7 +2139,7 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
 ## Damage-limited frames without a GPU (2026-12-07, #742, #743, #744, #741)
 Ubuntu 24.04 ARM64 UTM VM (4 vCPU) on an Apple M5, Xvfb 1280×900 +
 openbox, Mesa 25.2.8 llvmpipe (LLVM 20, no GPU), 1000 × 700 window,
-release builds of main 998952d and of the branch, side by side.
+release builds of main 2bef74e and of the branch, side by side.
 Method as #733 (`scripts/bench/editors.py`, alternating editors per
 round, 3 runs); CPU time per key from `/proc/<pid>/stat` while 40 keys
 (30 Page Downs) are sent 150 ms apart with xdotool; frame times from an
