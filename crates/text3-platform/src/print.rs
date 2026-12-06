@@ -268,7 +268,7 @@ pub fn replace_file(
     #[cfg(windows)]
     return Some(win::replace_file(partial, target, existed));
     #[cfg(all(unix, not(target_os = "macos")))]
-    return (!existed).then(|| synced(partial, target, &sync_file, || link_new(partial, target)));
+    return (!existed).then(|| then_flush_folder(target, || link_new(partial, target)));
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (partial, target, existed);
@@ -276,28 +276,42 @@ pub fn replace_file(
     }
 }
 
-/// Flushes the finished `partial` to the disk (`sync`), then swaps it in
-/// (`swap`), then makes the new name durable by flushing `target`'s
-/// folder (#660). Without the first flush a power loss soon after could
-/// leave the rename on disk but not the PDF's data: an empty or truncated
-/// file under the chosen name, and the old one gone. A failed flush
-/// returns before the swap, so the target is as it was and `partial`
-/// stays for the caller. The folder flush comes after the target is
-/// replaced and is best effort: it never turns a finished export into a
-/// failed one.
+/// Swaps the finished partial in (`swap`), then makes the new name
+/// durable by flushing `target`'s folder (#660). The partial's own data
+/// was flushed before, off the UI thread ([`flush_file`], called by the
+/// export's caller once the job has written it). The folder flush comes
+/// after the target is replaced and is best effort: it never turns a
+/// finished export into a failed one. In the sandboxed Mac App Store
+/// build the folder itself is usually out of reach (only the chosen file
+/// is granted), so opening it fails and this step does nothing there;
+/// on APFS and HFS+ the partial's `F_FULLFSYNC` has already flushed the
+/// volume's journal up to the swap.
 #[cfg(unix)]
-fn synced(
-    partial: &std::path::Path,
+fn then_flush_folder(
     target: &std::path::Path,
-    sync: &dyn Fn(&std::path::Path) -> std::io::Result<()>,
     swap: impl FnOnce() -> std::io::Result<()>,
 ) -> std::io::Result<()> {
-    sync(partial)?;
     swap()?;
     if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
         let _ = sync_file(dir);
     }
     Ok(())
+}
+
+/// Flushes a finished export's partial file to the disk before it may
+/// replace anything (#660), so that a power loss soon after the swap
+/// cannot leave an empty or truncated PDF under the chosen name. Slow on
+/// a slow volume (USB, SMB), so the caller runs it off the UI thread. On
+/// macOS `F_FULLFSYNC` (the drive's cache too), else `fsync`; on Windows
+/// `FlushFileBuffers`.
+pub fn flush_file(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return sync_file(path);
+    #[cfg(not(unix))]
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .sync_all()
 }
 
 /// Flushes the file or folder at `path` to the disk: on macOS with
@@ -625,44 +639,28 @@ mod swap;
 #[cfg(windows)]
 mod win;
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
-    /// #660: the partial is flushed before the swap; a flush that fails
-    /// leaves the target as it was, never calls the swap and keeps the
-    /// partial for the caller to remove.
+    /// #660: a finished file, and on Unix a folder, can be flushed; a
+    /// missing one is an error, never a silent success.
     #[test]
-    fn a_failed_flush_comes_before_the_swap() {
-        let dir = std::env::temp_dir().join(format!("text3-synced-{}", std::process::id()));
+    fn flush_file_flushes_or_fails() {
+        let dir = std::env::temp_dir().join(format!("text3-flush-file-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
-        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
-        std::fs::write(&target, b"old").unwrap();
-        std::fs::write(&partial, b"new").unwrap();
-        let swapped = std::cell::Cell::new(false);
-        let eio = |_: &std::path::Path| Err(std::io::Error::from_raw_os_error(libc::EIO));
-        let e = super::synced(&partial, &target, &eio, || {
-            swapped.set(true);
-            std::fs::rename(&partial, &target)
-        })
-        .unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(libc::EIO));
-        assert!(!swapped.get());
-        assert_eq!(std::fs::read(&target).unwrap(), b"old");
-        assert_eq!(std::fs::read(&partial).unwrap(), b"new");
-
-        // The real flush, then the swap.
-        super::synced(&partial, &target, &super::sync_file, || {
-            std::fs::rename(&partial, &target)
-        })
-        .unwrap();
-        assert_eq!(std::fs::read(&target).unwrap(), b"new");
-        assert!(!partial.exists());
+        let pdf = dir.join("partial.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7 %%EOF\n").unwrap();
+        super::flush_file(&pdf).unwrap();
+        #[cfg(unix)]
+        super::flush_file(&dir).unwrap();
+        assert!(super::flush_file(&dir.join("gone.pdf")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// #660: a new PDF (Linux: no system call for an existing target) is
-    /// flushed and moved in, never over a file that is there.
+    /// moved in and its folder flushed, never over a file that is there.
+    #[cfg(unix)]
     #[test]
-    fn a_new_pdf_is_flushed_and_moved_in() {
+    fn a_new_pdf_is_moved_in_exclusively() {
         let dir = std::env::temp_dir().join(format!("text3-new-pdf-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
@@ -678,8 +676,6 @@ mod tests {
             .unwrap_err();
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
-        // A folder can be flushed too (the step after the swap).
-        super::sync_file(&dir).unwrap();
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

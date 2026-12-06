@@ -290,8 +290,11 @@ fn big_export_probe() {
     };
     let total = start.elapsed();
     let size = std::fs::metadata(&temp).map_or(0, |m| m.len());
-    // The swap over an existing PDF, as the shell does it at the end
-    // (with the flush before it and the folder's after, #660).
+    // As the shell ends it (#660): the flush off the UI thread, then the
+    // swap over an existing PDF and the folder's flush on it.
+    let flush = Instant::now();
+    text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+    let flush = flush.elapsed();
     let target = dir.path().join("old.pdf");
     std::fs::write(&target, b"old").expect("an old PDF");
     let swap = Instant::now();
@@ -299,12 +302,13 @@ fn big_export_probe() {
     let swap = swap.elapsed();
     assert!(matches!(swapped, Some(Ok(()))), "{swapped:?}");
     println!(
-        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB, swap {:.1} ms",
+        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB, flush {:.1} ms (worker), swap {:.1} ms (UI)",
         outcome.end,
         outcome.pages,
         laid_out.as_secs_f64(),
         total.as_secs_f64(),
         size as f64 / 1048576.0,
+        flush.as_secs_f64() * 1000.0,
         swap.as_secs_f64() * 1000.0
     );
 }

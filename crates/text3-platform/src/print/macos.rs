@@ -1006,28 +1006,19 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
 
 /// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
 /// a target that existed and still does; otherwise the new file is moved
-/// in exclusively ([`move_new`]). Either way the partial is flushed to
-/// the disk first and the target's folder after (#660,
-/// [`super::synced`]). The replacement folder goes afterwards.
+/// in exclusively ([`move_new`]). The caller has flushed the partial
+/// ([`super::flush_file`]); the target's folder is flushed after the swap
+/// ([`super::then_flush_folder`], #660). The replacement folder goes
+/// afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
     existed: bool,
 ) -> std::io::Result<()> {
-    replace_file_with(partial, target, existed, &super::sync_file)
-}
-
-/// [`replace_file`] with the flush given (tests inject a failing one).
-fn replace_file_with(
-    partial: &std::path::Path,
-    target: &std::path::Path,
-    existed: bool,
-    sync: &dyn Fn(&std::path::Path) -> std::io::Result<()>,
-) -> std::io::Result<()> {
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = super::synced(partial, target, sync, || {
+    let done = super::then_flush_folder(target, || {
         if existed && target.exists() {
             NSFileManager::defaultManager()
                 .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
@@ -1262,40 +1253,21 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// #660: the partial is flushed before it replaces an existing PDF
-    /// or moves in as a new one; a flush that fails leaves the old PDF
-    /// (or no file) under the name and the partial for the shell to
-    /// remove. A working flush swaps it in.
+    /// #660: `replaceItemAtURL:` swaps a finished PDF in over an existing
+    /// one, and a new one is moved in; a failed swap leaves the old PDF.
     #[test]
-    fn a_failed_flush_replaces_nothing() {
-        let dir = std::env::temp_dir().join(format!("text3-flush-{}", std::process::id()));
+    fn replace_file_swaps_over_an_existing_pdf() {
+        let dir = std::env::temp_dir().join(format!("text3-replace-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
-        let eio = |_: &std::path::Path| Err(std::io::Error::from_raw_os_error(libc::EIO));
         std::fs::write(&target, b"old").unwrap();
         std::fs::write(&partial, b"new").unwrap();
-        let e = super::replace_file_with(&partial, &target, true, &eio).unwrap_err();
-        assert_eq!(e.raw_os_error(), Some(libc::EIO));
-        assert_eq!(std::fs::read(&target).unwrap(), b"old");
-        assert_eq!(std::fs::read(&partial).unwrap(), b"new");
-
-        let fresh = dir.join("fresh.pdf");
-        super::replace_file_with(&partial, &fresh, false, &eio).unwrap_err();
-        assert!(!fresh.exists());
-        assert!(partial.exists());
-
-        let flushed = std::cell::RefCell::new(Vec::new());
-        let sync = |p: &std::path::Path| {
-            flushed.borrow_mut().push(std::fs::read(p).unwrap());
-            super::super::sync_file(p)
-        };
-        super::replace_file_with(&partial, &target, true, &sync).unwrap();
+        super::replace_file(&partial, &target, true).unwrap();
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
-        assert_eq!(*flushed.borrow(), [b"new".to_vec()]);
-        std::fs::write(&partial, b"newer").unwrap();
-        super::replace_file_with(&partial, &fresh, false, &sync).unwrap();
-        assert_eq!(std::fs::read(&fresh).unwrap(), b"newer");
-        assert_eq!(flushed.borrow().len(), 2);
+        assert!(!partial.exists());
+        let e = super::replace_file(&partial, &target, true).unwrap_err();
+        assert_ne!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
