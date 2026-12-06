@@ -1946,6 +1946,53 @@ version of this change also took `----`, `-----`, `++++`, or a tab or
 four spaces before `---`, which would have kept such files on full trees
 (#678 review).
 
+## Typing in large embedded code (2026-12-06, #685)
+
+Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)
+on a new line in the middle of 1 MiB of JavaScript embedded in another
+language re-highlighted the whole embedded block at every key: the edit
+lies inside one node of the outer grammar (HTML `raw_text`, Markdown
+`code_fence_content`, PHP `text`), and the region was widened to that
+node and its parent, and again to any highlighted node reaching past it
+(a fenced block's `@text.literal`). Now an edit is widened to its nodes
+only where a highlight pattern tests the text of a node touching it
+(`#eq?`, `#match?`, `#any-of?`; the kinds are read from each grammar's
+query when it is compiled), and a layer whose tree did not change in
+structure is not widened by its highlighted nodes. Results stay those of
+a full highlight of the same trees.
+
+`text3-language` `bench_typing_in_injected` (release, Rust 1.100.0,
+macOS 27.2, Apple M5, main abc454e3 against the branch, two runs each in
+turns, load 2–4; median / slowest key in ms, bytes highlighted again per
+key, median):
+
+| Case | main | branch |
+|---|---|---|
+| HTML, 1 MiB `<script>` | 84.7–85.1 / 185, 1 048 674 B | 12.9–13.7 / 147–151, 107 B |
+| Markdown, 1 MiB fence (trees, too large for a chunk) | 357.8–358.0 / 557, 1 048 666 B | 203.9–207.7 / 558–561, 117 B |
+| PHP, 1 MiB `<script>` | 89.4–89.6 / 188, 1 048 691 B | 16.8–17.3 / 150–160, 107 B |
+| the same JavaScript alone | 10.3–10.5 / 143 | 10.2–10.4 / 145–149 |
+
+The slowest keys are those of the JavaScript itself (an open `(` makes the
+rest of the file an error for one key, half of it highlighted again; in
+the fence one key still highlights all of it, as every key did before).
+The Markdown time left is Tree-sitter's block grammar parsing the edit
+(150 ms: it reuses little of a 1 MiB fence, 234 000 nodes) and the folds
+of that tree (22 ms), not highlighting. Typing into a comment inside one
+1 MiB JavaScript function: 85 → 10 ms a key (comments are not tested by
+text). Compiling all 30 grammar configurations on the grammar thread:
+153.9 → 156.4–157.1 ms (+2 %, off the first frame).
+
+Not changed: the release stress test gives the same counts for every
+grammar (checked, trees unlike a fresh parse, known quirks), with a few
+more partial results (JSON 507 → 514, YAML 1940 → 1978, XML 1160 → 1165,
+INI 4277 → 4278); `long_edit_fuzz` (with #682 merged in locally) seeds
+1–3 at 1000 rounds pass. Still slow and not in this change: typing into
+one 1 MiB JavaScript function highlights all of it again after edits that
+change the structure (the parent of the changed node is the function
+body), and while a `(` is open Tree-sitter's own reparse takes 5–24 s a
+key (the same on main).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
