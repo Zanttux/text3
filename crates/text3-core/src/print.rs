@@ -832,21 +832,61 @@ mod tests {
         assert_eq!(c[0].text, long);
     }
 
-    /// A megabyte-long cluster takes linear time, not quadratic (#623
-    /// review: 48,000 marks took 6 s).
-    #[test]
-    fn a_megabyte_cluster_wraps_at_once() {
-        let long = format!("a{}b", "\u{301}".repeat(500_000));
+    /// Wraps, cuts into cells and paginates one cluster of `marks`
+    /// combining marks, checking the results; returns the time it took.
+    fn one_cluster(marks: usize) -> std::time::Duration {
+        let long = format!("a{}b", "\u{301}".repeat(marks));
+        let rope = Rope::from_str(&long);
         let start = std::time::Instant::now();
         assert_eq!(
             wrap_rows(long.chars(), 1, 4, usize::MAX),
-            vec![0..500_001, 500_001..500_002]
+            vec![0..marks + 1, marks + 1..marks + 2]
         );
         assert_eq!(cells(long.chars(), 0, 0, 4, |_| ()).len(), 1);
-        let rope = Rope::from_str(&long);
         assert_eq!(paginate(&rope, Extent::All, 80, 60, 4, true).pages(), 1);
-        let took = start.elapsed();
-        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        start.elapsed()
+    }
+
+    /// A megabyte-long cluster takes linear time, not quadratic (#623
+    /// review: 48,000 marks took 6 s). Measured as scaling, not against a
+    /// wall clock (#701: a shared macOS runner took 2.2 s for what an M5
+    /// does in 0.2 s): 8 times the marks may take at most 32 times as
+    /// long (linear: about 8; quadratic: 64). Three rounds, each timing
+    /// the small and the large size one after the other; the round with
+    /// the lowest ratio counts, so a runner stall or the other tests'
+    /// load in one round cannot fail it, while a quadratic regression
+    /// shows in every round. The first small size alone must finish
+    /// within 5 s, about 200 times its usual time in a debug build, so a
+    /// quadratic regression fails there (it would take about 10 s)
+    /// instead of running for minutes.
+    #[test]
+    fn a_megabyte_cluster_wraps_at_once() {
+        const SMALL: usize = 62_500;
+        const LARGE: usize = 8 * SMALL; // 500,000 marks: 1 MB of UTF-8.
+        let mut ratios = Vec::new();
+        for round in 0..3 {
+            let small = one_cluster(SMALL);
+            if round == 0 {
+                assert!(
+                    small < std::time::Duration::from_secs(5),
+                    "{SMALL} marks took {small:?}"
+                );
+            }
+            let large = one_cluster(LARGE);
+            ratios.push((
+                large.as_secs_f64() / small.as_secs_f64().max(1e-6),
+                small,
+                large,
+            ));
+        }
+        let (ratio, small, large) = ratios
+            .into_iter()
+            .min_by(|a, b| a.0.total_cmp(&b.0))
+            .expect("three rounds");
+        assert!(
+            ratio < 32.0,
+            "8x the marks took {ratio:.1}x as long ({small:?} -> {large:?})"
+        );
     }
 
     #[test]

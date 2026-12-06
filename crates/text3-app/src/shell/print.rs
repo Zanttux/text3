@@ -144,6 +144,44 @@ pub(super) struct Export {
     existed: bool,
     selection_only: bool,
     options: PrintOptions,
+    /// How flushing the finished partial to the disk went (#660): set off
+    /// the UI thread once the job has written it ([`flushing`]), before
+    /// its outcome arrives; a failure means nothing is replaced.
+    flushed: Flushed,
+}
+
+/// The result of flushing an export's partial file, shared with the
+/// thread that does it.
+type Flushed = std::sync::Arc<std::sync::OnceLock<Result<(), std::io::ErrorKind>>>;
+
+/// How a finished partial file is flushed to the disk ([`flushing`]; tests
+/// give one that fails).
+type Flush = fn(&std::path::Path) -> std::io::Result<()>;
+
+/// Wraps an export's `done` so that a printed outcome is sent only after
+/// the partial file has been flushed to the disk (`flush`, #660), on a
+/// thread of its own: on a slow volume (USB, SMB) that can take long, and
+/// the platform may call `done` on the UI thread (macOS). The result goes
+/// to `flushed`. If no thread can be started, `done` is dropped unsent,
+/// which ends the export as failed (its partial goes, nothing is
+/// replaced).
+fn flushing(
+    partial: std::path::PathBuf,
+    flushed: Flushed,
+    flush: Flush,
+    done: Box<dyn FnOnce(Outcome) + Send>,
+) -> Box<dyn FnOnce(Outcome) + Send> {
+    Box::new(move |o: Outcome| {
+        if o.end != End::Printed {
+            return done(o);
+        }
+        let _ = std::thread::Builder::new()
+            .name("text3-pdf-flush".into())
+            .spawn(move || {
+                let _ = flushed.set(flush(&partial).map_err(|e| e.kind()));
+                done(o);
+            });
+    })
 }
 
 impl Export {
@@ -453,6 +491,7 @@ impl Shell {
             temp: std::path::PathBuf::new(),
             selection_only,
             options,
+            flushed: Flushed::default(),
         };
         if let Err(reason) = self.check_target(&plan.target) {
             self.export_failed_with(&plan, reason);
@@ -853,6 +892,12 @@ impl Shell {
         let name = job.source.name().to_owned();
         let has_selection = job.source.has_selection();
         let (done, rx) = Self::outcome_channel(ctx);
+        let done = flushing(
+            plan.temp.clone(),
+            plan.flushed.clone(),
+            text3_platform::print::flush_file,
+            done,
+        );
         let markdown = job.source.md.is_some();
         let job = Job {
             source: Box::new(job.source),
@@ -912,6 +957,16 @@ impl Shell {
                 return self.export_failed(plan, PrintError::Failed);
             }
             End::PrinterProblem => return self.export_failed_with(plan, "pdf-reason-printer"),
+        }
+        // Flushed off the UI thread before the outcome came ([`flushing`]);
+        // an export ended by hand (tests) is flushed here. A PDF that is
+        // not on the disk replaces nothing (#660).
+        let flushed = match plan.flushed.get() {
+            Some(done) => *done,
+            None => text3_platform::print::flush_file(&plan.temp).map_err(|e| e.kind()),
+        };
+        if let Err(kind) = flushed {
+            return self.export_failed(plan, PrintError::Io(kind));
         }
         let present = std::fs::symlink_metadata(&plan.target).is_ok();
         // A file of that name appeared while the PDF was written: it is
@@ -980,7 +1035,13 @@ impl Shell {
             .unwrap_or_default();
         for n in 2..2 + KEPT_NAMES {
             let name = format!("{stem} ({n}).pdf");
-            match swap(&plan.temp, &plan.target.with_file_name(&name), false) {
+            let kept = plan.target.with_file_name(&name);
+            // Taken names are passed over without trying the swap (which
+            // would still refuse them: it is exclusive).
+            if std::fs::symlink_metadata(&kept).is_ok() {
+                continue;
+            }
+            match swap(&plan.temp, &kept, false) {
                 Ok(()) => {
                     let msg = self.t(
                         kept_id,
@@ -1429,6 +1490,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         };
         let partial = text3_io::new_partial(&target, ".pdf").unwrap();
         std::fs::write(&partial, b"%PDF-1.7 pages %%EOF\n").unwrap();
@@ -1577,6 +1639,89 @@ mod tests {
         assert!(error && msg.contains(&s.t("pdf-reason-full", &[])), "{msg}");
     }
 
+    /// #660: the partial is flushed off the UI thread before a printed
+    /// outcome is sent; a flush that fails (an I/O error) is a failed export: the
+    /// user's old PDF stays, a new name gets no file, the partial goes and
+    /// the message says it was not saved. Other outcomes are not flushed.
+    #[test]
+    fn a_failed_flush_keeps_the_old_pdf() {
+        // A disk that fails the flush (EIO).
+        fn eio(_: &std::path::Path) -> std::io::Result<()> {
+            Err(std::io::Error::other("input/output error"))
+        }
+        for existed in [true, false] {
+            let d = tempfile::tempdir().unwrap();
+            let target = d.path().join("notes.pdf");
+            if existed {
+                std::fs::write(&target, b"old").unwrap();
+            }
+            let mut s = shell(upgraded());
+            let plan = s
+                .plan_export(target.clone(), false, PrintOptions::default())
+                .expect("a plan");
+            assert_eq!(plan.existed, existed);
+            std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+            let (tx, rx) = channel();
+            let done = Box::new(move |o: Outcome| tx.send(o).unwrap());
+            let done = flushing(plan.temp.clone(), plan.flushed.clone(), eio, done);
+            done(Outcome {
+                end: End::Printed,
+                pages: 1,
+                options: PrintOptions::default(),
+            });
+            let outcome = rx.recv_timeout(Duration::from_secs(10)).expect("sent");
+            assert_eq!(plan.flushed.get(), Some(&Err(std::io::ErrorKind::Other)));
+            s.export_ended(&plan, outcome.end);
+            assert!(!plan.temp.exists(), "no partial file is left");
+            if existed {
+                assert_eq!(std::fs::read(&target).unwrap(), b"old");
+            } else {
+                assert!(!target.exists());
+            }
+            let (msg, error) = s.status.clone().unwrap();
+            assert!(
+                error && msg.contains(&s.t("pdf-reason-other", &[])),
+                "{msg}"
+            );
+        }
+
+        // A working flush, then the swap; a cancel is never flushed.
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        let (tx, rx) = channel();
+        let send = tx.clone();
+        let done = Box::new(move |o: Outcome| send.send(o).unwrap());
+        let cancelled = flushing(plan.temp.clone(), plan.flushed.clone(), eio, done);
+        cancelled(Outcome {
+            end: End::Cancelled,
+            pages: 0,
+            options: PrintOptions::default(),
+        });
+        assert_eq!(rx.recv().unwrap().end, End::Cancelled);
+        assert_eq!(plan.flushed.get(), None);
+        let done = Box::new(move |o: Outcome| tx.send(o).unwrap());
+        let done = flushing(
+            plan.temp.clone(),
+            plan.flushed.clone(),
+            text3_platform::print::flush_file,
+            done,
+        );
+        done(Outcome {
+            end: End::Printed,
+            pages: 1,
+            options: PrintOptions::default(),
+        });
+        let outcome = rx.recv_timeout(Duration::from_secs(10)).expect("sent");
+        assert_eq!(plan.flushed.get(), Some(&Ok(())));
+        s.export_ended(&plan, outcome.end);
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF-1.7 new %%EOF\n");
+    }
+
     /// #618: a file that appears at a new PDF's name during the export is
     /// never replaced, whether it is there at the end or appears during
     /// the swap; the PDF is kept beside it.
@@ -1624,8 +1769,8 @@ mod tests {
 
     /// #618 review: a finished PDF that cannot be kept beside a target
     /// that is still there goes with its partial file; with the target
-    /// gone it stays (the only copy). Taken names are skipped through the
-    /// swap's own `AlreadyExists`.
+    /// gone it stays (the only copy). Taken names are passed over without
+    /// trying the swap (#660).
     #[test]
     fn a_pdf_that_cannot_be_kept_goes_only_while_the_target_is_there() {
         let d = tempfile::tempdir().unwrap();
@@ -1647,13 +1792,7 @@ mod tests {
         };
         let held = std::io::Error::from_raw_os_error(32);
         s.keep_finished_with(&plan, Some(&held), "pdf-export-in-use", &no_kept);
-        assert_eq!(
-            *tried.borrow(),
-            [
-                d.path().join("notes (2).pdf"),
-                d.path().join("notes (3).pdf")
-            ]
-        );
+        assert_eq!(*tried.borrow(), [d.path().join("notes (3).pdf")]);
         assert_eq!(std::fs::read(&target).unwrap(), b"old");
         assert_eq!(
             std::fs::read(d.path().join("notes (2).pdf")).unwrap(),
@@ -1742,6 +1881,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         });
         assert!(s.quit_waits_for_print());
         let (msg, _) = s.status.clone().unwrap();
@@ -1786,6 +1926,7 @@ mod tests {
             existed: true,
             selection_only: false,
             options: PrintOptions::default(),
+            flushed: Flushed::default(),
         });
         let esc = || egui::RawInput {
             events: vec![egui::Event::Key {

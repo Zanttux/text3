@@ -3,8 +3,9 @@
 //! failure can be tested on any system with a fake ([`Ops`]).
 //!
 //! The partial file is hidden while it is written. Before the swap it is
-//! flushed and shown again, and both are checked: a step that fails
-//! leaves the target as it was. A new target is moved in without ever
+//! shown again, and that is checked: a step that fails leaves the target
+//! as it was. (It was flushed before, off the UI thread, by
+//! [`super::flush_file`]; #660.) A new target is moved in without ever
 //! replacing a file that appeared meanwhile. After the swap the PDF is
 //! shown if it ended up hidden while the target was not.
 
@@ -29,8 +30,6 @@ pub(super) const UNABLE_TO_MOVE_REPLACEMENT_2: i32 = 1177;
 
 /// The file-system calls the swap needs.
 pub(super) trait Ops {
-    /// Flushes the file at `path` to disk.
-    fn sync(&self, path: &Path) -> io::Result<()>;
     /// Whether the file at `path` is hidden; `None` when it is not there.
     fn hidden(&self, path: &Path) -> Option<bool>;
     /// Hides or shows the file at `path`, keeping its other attributes.
@@ -49,7 +48,6 @@ pub(super) trait Ops {
 /// `ReplaceFileW`'s 1176/1177 and a failed move, gone) and `partial`
 /// stays for the caller.
 pub(super) fn swap(ops: &impl Ops, partial: &Path, target: &Path, existed: bool) -> io::Result<()> {
-    ops.sync(partial)?;
     // Shown before it can take the target's place (#618: checked, so a
     // PDF never ends up hidden under the chosen name unnoticed).
     ops.set_hidden(partial, false)?;
@@ -130,14 +128,6 @@ mod tests {
     }
 
     impl Ops for Fake {
-        fn sync(&self, path: &Path) -> io::Result<()> {
-            self.check("sync")?;
-            self.files
-                .borrow()
-                .get(path)
-                .map(|_| ())
-                .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound))
-        }
         fn hidden(&self, path: &Path) -> Option<bool> {
             self.files.borrow().get(path).map(|f| f.1)
         }
@@ -239,9 +229,6 @@ mod tests {
         f.replace_keeps_partial_attrs = true;
         struct Rehide<'a>(&'a Fake);
         impl Ops for Rehide<'_> {
-            fn sync(&self, p: &Path) -> io::Result<()> {
-                self.0.sync(p)
-            }
             fn hidden(&self, p: &Path) -> Option<bool> {
                 self.0.hidden(p)
             }
@@ -266,14 +253,9 @@ mod tests {
         assert_eq!(f.get(T), Some(("new", true)));
     }
 
-    /// A failed flush (a full disk) or replace leaves the target as it was.
+    /// A failed replace leaves the target as it was.
     #[test]
-    fn a_failed_flush_or_replace_leaves_the_target() {
-        let f = Fake::with(&[(P, "new", true), (T, "old", false)]).failing("sync", 112);
-        assert_eq!(run(&f).unwrap_err().raw_os_error(), Some(112));
-        assert_eq!(f.get(T), Some(("old", false)));
-        assert_eq!(f.get(P), Some(("new", true)));
-
+    fn a_failed_replace_leaves_the_target() {
         let f = Fake::with(&[(P, "new", true), (T, "old", false)]).failing("replace", 32);
         assert_eq!(run(&f).unwrap_err().raw_os_error(), Some(32));
         assert_eq!(f.get(T), Some(("old", false)));
@@ -303,9 +285,6 @@ mod tests {
     fn a_file_that_appeared_is_not_replaced() {
         struct Appear<'a>(&'a Fake);
         impl Ops for Appear<'_> {
-            fn sync(&self, p: &Path) -> io::Result<()> {
-                self.0.sync(p)
-            }
             fn hidden(&self, p: &Path) -> Option<bool> {
                 self.0.hidden(p)
             }
