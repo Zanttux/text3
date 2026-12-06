@@ -118,11 +118,11 @@ What the package is:
   `LocalState`) are redirected into the package's private copy, but
   only for Text³; the print spooler, which writes Export as PDF's
   partial file on Windows, runs outside the package and writes to the
-  real folder. An export into such a folder is therefore expected to
-  fail as incomplete (the old file stays) and may leave a hidden
-  `.text3-partial` file there. Saving is not affected beyond the
-  redirection itself. Not tested on an installed MSIX; documents rarely
-  live there.
+  real folder. An export into such a folder is untested; it may fail
+  (the old file stays) and leave a hidden `.text3-partial` file there,
+  or succeed if Windows merges the real and private views. Saving is
+  not affected beyond the redirection itself. Documents rarely live
+  there.
 
 What only the owner can supply (Partner Center account, annual fee):
 1. Reserve the app name in Partner Center (Apps and games › New product ›
