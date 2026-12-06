@@ -42,6 +42,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
 
+use crate::{NativeWindow, WindowKind};
+
 mod fonts;
 mod xdg_foreign;
 
@@ -644,20 +646,21 @@ fn display_is(api: &Api, ty: Option<unsafe extern "C" fn() -> usize>) -> bool {
 
 /// The parent for a dialog of `window`, when GDK runs on the same
 /// display system and can parent to it. GTK thread only.
-fn parent_of(api: &Api, window: Option<super::Window>) -> Option<Parent> {
-    let parent = parent_of_kind(api, window?.0);
+fn parent_of(api: &Api, window: NativeWindow) -> Option<Parent> {
+    let parent = parent_of_kind(api, window.0);
     // The window has been exported (or will not be): Quit need not wait.
     PARENTING.store(false, Ordering::Release);
     parent
 }
 
-fn parent_of_kind(api: &Api, window: super::WindowKind) -> Option<Parent> {
+fn parent_of_kind(api: &Api, window: WindowKind) -> Option<Parent> {
     match window {
-        super::WindowKind::Handle(xid) => (xid != 0
+        WindowKind::X11 { window: xid, .. } => (xid != 0
             && api.gdk_x11_window_foreign_new_for_display.is_some()
             && display_is(api, api.gdk_x11_display_get_type))
-        .then_some(Parent::X11(xid as c_ulong)),
-        super::WindowKind::Wayland { display, surface } => {
+        .then_some(Parent::X11(xid)),
+        WindowKind::Unknown | WindowKind::Handle(_) => None,
+        WindowKind::Wayland { display, surface } => {
             if api.gdk_wayland_window_set_transient_for_exported.is_none()
                 || !display_is(api, api.gdk_wayland_display_get_type)
             {
@@ -680,9 +683,19 @@ fn parent_of_kind(api: &Api, window: super::WindowKind) -> Option<Parent> {
 /// the window library's connection and the window's surface.
 pub(super) static PARENTING: AtomicBool = AtomicBool::new(false);
 
+/// The window a job's dialog belongs to: none for an export to a file,
+/// which shows no dialog, so it never exports the Wayland window nor holds
+/// Quit up for it (#667).
+fn dialog_owner(to: &Destination, window: NativeWindow) -> NativeWindow {
+    match to {
+        Destination::Dialog => window,
+        Destination::File { .. } | Destination::Export { .. } => NativeWindow::default(),
+    }
+}
+
 /// Sets [`PARENTING`] when `window` is a Wayland window not exported yet.
-fn mark_parenting(window: Option<super::Window>) {
-    if let Some(super::Window(super::WindowKind::Wayland { surface, .. })) = window
+fn mark_parenting(window: NativeWindow) {
+    if let NativeWindow(WindowKind::Wayland { surface, .. }) = window
         && !xdg_foreign::exported(surface)
     {
         PARENTING.store(true, Ordering::Release);
@@ -1209,6 +1222,8 @@ pub(super) fn print(
         return Err(PrintError::Busy);
     }
     CANCEL.store(false, Ordering::Release);
+    let mut job = job;
+    job.window = dialog_owner(&to, job.window);
     mark_parenting(job.window);
     let posted = post(Box::new(move |api| {
         let guard = JobGuard;
@@ -1372,7 +1387,8 @@ pub(super) fn local_date() -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Window, WindowKind};
+    use super::Destination;
+    use crate::{NativeWindow, WindowKind};
     use std::sync::atomic::Ordering;
 
     /// Quit waits only while a Wayland window still has to be exported
@@ -1380,15 +1396,43 @@ mod tests {
     #[test]
     fn quit_waits_only_for_a_wayland_export() {
         super::PARENTING.store(false, Ordering::Release);
-        super::mark_parenting(None);
-        super::mark_parenting(Some(Window(WindowKind::Handle(0x40_0003))));
+        super::mark_parenting(NativeWindow::default());
+        super::mark_parenting(NativeWindow(WindowKind::X11 {
+            display: 0,
+            window: 0x40_0003,
+        }));
         assert!(!crate::print::parenting());
-        super::mark_parenting(Some(Window(WindowKind::Wayland {
+        super::mark_parenting(NativeWindow(WindowKind::Wayland {
             display: 1,
             surface: 2,
-        })));
+        }));
         assert!(crate::print::parenting());
         super::PARENTING.store(false, Ordering::Release);
+    }
+
+    /// #667: only the print dialog uses the window; an export to a file
+    /// shows no dialog, so it never exports the Wayland window and Quit
+    /// never waits for that.
+    #[test]
+    fn only_a_dialog_uses_the_window() {
+        let wayland = NativeWindow(WindowKind::Wayland {
+            display: 1,
+            surface: 2,
+        });
+        assert_eq!(super::dialog_owner(&Destination::Dialog, wayland), wayland);
+        let export = Destination::Export {
+            path: "x.pdf".into(),
+            selection_only: false,
+        };
+        let file = Destination::File {
+            path: "x.pdf".into(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        for to in [export, file] {
+            assert_eq!(super::dialog_owner(&to, wayland), NativeWindow::default());
+        }
     }
 
     #[test]

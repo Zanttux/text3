@@ -1369,7 +1369,7 @@ fn text_of(job: &mut Job) -> Result<Text, PrintError> {
 fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     let hwnd = job
         .window
-        .and_then(super::Window::handle)
+        .hwnd()
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let text = text_of(&mut job)?;
@@ -1388,9 +1388,9 @@ fn dialog(mut job: Job, done: Finish) -> Result<(), PrintError> {
     Ok(())
 }
 
-pub(super) fn retry_classic(window: Option<super::Window>, done: Finish) -> Result<(), PrintError> {
+pub(super) fn retry_classic(window: crate::NativeWindow, done: Finish) -> Result<(), PrintError> {
     let hwnd = window
-        .and_then(super::Window::handle)
+        .hwnd()
         .map(|h| HWND(h as *mut std::ffi::c_void))
         .ok_or(PrintError::Unavailable)?;
     let doc = lock(&RETRY).take().ok_or(PrintError::Unavailable)?;
@@ -2128,10 +2128,7 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
                 .ok()?;
         }
-        let owner = d
-            .window
-            .and_then(super::Window::handle)
-            .map(|h| HWND(h as *mut _));
+        let owner = d.window.hwnd().map(|h| HWND(h as *mut _));
         // Cancelling returns an error too.
         dlg.Show(owner).ok()?;
         let name = dlg
