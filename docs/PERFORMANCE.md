@@ -270,11 +270,95 @@ after it is back. Switch-away-and-back test (Finder and back, 2.5 s each,
 Text³ 20 MiB in 60 of 60 returns on the LG 4K (60 Hz) and 60 of 60 on
 the built-in ProMotion panel, in the other app 10 MiB in all 120.
 
+In front (#526, D48): the spare drawable is also freed while Text³ is
+the active app, 4 s after the last frame during start-up (until that
+first pause or the first input) and after 30 s with no frame later on.
+Apple M5, macOS 27.2.1, release bundles of main `e919487` and the
+branch, scratch profiles, `footprint -p` (IOSurface row), alternating
+launches.
+
+`scripts/measure-startup.py --runs 10 --idle-runs 5` against main (load
+average 3–5): first frame, warm, empty window 113.7 → 117.4 ms (+3.3 %),
+with Menlo 113.8 → 113.5 ms, 1 MB text 136.9 → 136.2 ms; idle footprint
+at 30 s, empty 50.3 → 40.0 MiB, 4 KB Rust file 53.3 → 43.4, 1 MB text
+53.2 → 43.8, 16 KB Markdown 63.1 → 51.3; at 5 s, empty 53.2 → 43.2.
+
+| 8 s after launch, no input (1 s start-up rule, 20 launches each) | main | branch |
+|---|---|---|
+| Executable started directly | 20.2 MiB in 18, 10.1 in 2; footprint 54.1 MiB | 10.1 MiB in 20 of 20; 43.9 MiB |
+| `open -n -a` | 10.1 MiB in 18, 20.2 in 2; 43.6 MiB | 10.1 MiB in 20 of 20; 43.7 MiB |
+
+Full screen (one key, then the trim; long idle shortened to 1.5 s in a
+traced build, 5 cycles each): LG 4K at 2560 × 1440 pt (5120 × 2880 px)
+114.5 → 57.2 MiB of IOSurface; built-in panel 1512 × 982 pt 44.4 → 22.2
+MiB.
+
+Idle wake-ups (`proc_pid_rusage` interrupt wake-ups; package-idle
+wake-ups were 0–16 on both; 5 launches each, load 4–21), main → branch:
+
+| Phase | Wake-ups | CPU |
+|---|---|---|
+| One key after the start-up trim, then 40 s with nothing (branch trims at 30 s) | 34 → 33 | 0.2 → 0.2 ms |
+| 60 s of editing: 5 keys 150 ms apart, then 3 s pause | 494 → 494 | 10.6 → 12.0 ms |
+| Switching to Finder, first 5 s | 14 → 16 | 0.4 → 0.5 ms |
+| In the background, the 60 s after that | 34 → 34 | 0.2 → 0.2 ms |
+
+The checks run on one libdispatch timer source that frames move at
+most every 50 ms; it fires once per pause, not every second while
+frames keep coming. The two extra wake-ups on switching away are the
+one frame and check described below.
+
+The drawable on screen is no longer counted by the layer once the pool
+is emptied. When two frames then come at once (switching to another app
+draws two), the second makes another drawable while the window server
+still holds the old one, and it holds it until the window draws again.
+After a trim in front, switching away left 30.3 MiB in the background in
+1 of 3 probe runs (and 1 of 1 measured above). So the first trim in the
+background after a trim in front asks for one more frame, and the next
+check trims again. After that: start-up trim then Finder 20 of 20, key,
+trim, Finder 10 of 10, and key, trim, five keys, Finder 10 of 10 back to
+10.1 MiB within 3 s. In the wake-up runs it was 10.1 MiB in 4 of 5 and
+20.2 MiB in 1. Drawing once right after each trim in front instead was
+tried and rejected: the window server then kept the old drawable, and
+the window stayed at 20.2 MiB in front in 10 of 10.
+
+Unlike after a return (#516), a trim in front gets no extra frame of its
+own. Over 60 cycles of key → trim (long idle 1.5 s, LG, load 2–17) it
+was 20.2 MiB after the key and 10.1 after the trim in 60 of 60 without
+the frame, and the same with it (load 2–7). Switch-away-and-back test on
+the final build (Finder and back, 2.5 s each, 60 returns, load 4–21):
+10.1 MiB in Finder and 20.2 MiB back in 60 of 60. `screencapture -l`
+before and after a trim gave identical files in 6 of 6.
+
+Key to screen (Page Down at the HID tap, 10 MB log; traced build with
+the trim switchable, `docs/performance/present-latency-492.patch`):
+
+- Keys 300 ms apart, no trim in between (drawable `presentedTime`, 3
+  runs × 22 keys per case, final build): ProMotion 13.9 → 14.4 ms median
+  (p95 25.3 → 28.2), LG 4K 60 Hz 24.2 → 21.4 ms (p95 47.5 → 46.9).
+- After an idle, `presentedTime` cannot be used: the presented handler
+  reports 0 ("not shown") for the key's frames in almost every case even
+  though ScreenCaptureKit sees the window change 20–45 ms after the key.
+  These rows use ScreenCaptureKit (`displayTime` of the first captured
+  frame that changed, key-up 300 ms after key-down).
+- Key 4 s after the previous one, 1.5 s after a trim (3 runs × 7 keys):
+  ProMotion 28.0 → 12.9 ms median (p95 46.2 → 28.9), LG 20.5 → 20.7 ms
+  (p95 60.7 → 37.9). No cost.
+- The same in full screen (2 runs × 7 keys), where the key's frame makes
+  the whole new drawable: LG 4K (56 MiB) 30.8 → 34.1 ms (p95 49.4 →
+  51.2), built-in panel (22 MiB) 33.0 → 32.7 ms (p95 43.2 → 39.1).
+- Key 0.2 s after a trim, 1.5 s after the previous key (3 runs × 10
+  keys): ProMotion 10.8 → 12.8 ms (p95 28.2 → 46.1), LG 18.3 → 20.6 ms
+  (p95 28.6 → 29.1). The 4 s and 30 s pauses make this case rare.
+- First key after launch, about 3.6 s after the start-up trim (5 runs per
+  case, 5 s rule): ProMotion 92.4 → 89.7 ms, LG 80.6 → 73.3 ms; the first
+  key of a process is slow either way.
+
 Fix candidates, ranked by expected saving on the target systems:
 
 | # | Candidate | Saving | Risk |
 |---|---|---|---|
-| #326 | macOS: the spare Metal drawable is freed while Text³ is in the background (done); two stay while it is in front; footprint breakdown still open | measured −10 MiB in the background at the default size (width × height × 4 B: 56 MiB full screen on 5K); none in front | low: one extra frame a second after each return |
+| #326, #526 | macOS: the spare Metal drawable is freed while Text³ is in the background (done), and in front 4 s after start-up and after 30 s idle (#526, D48); footprint breakdown still open | measured −10 MiB in the background and when idle in front at the default size (width × height × 4 B: 56 MiB full screen on 5K) | low: one extra frame a second after each return |
 | #327 | Windows PC: working set by module, OpenGL against Direct3D 12 | unknown; the OpenGL driver DLL is the likely bulk of the 20 MiB above the VM | medium: renderer default (#95 flicker) |
 | #324 | Cap the glyph atlas at 2048–4096 px wide | measured −3.5 MiB Linux, −1.9/−2.5 MiB Windows; est. −3 to −7 MiB macOS | low: more atlas rows, overflow with many glyphs |
 | #325 | Load the spell checker only when a tab has words | measured −4.2 MiB Linux, −1.4 MiB Windows, empty window only | low: first word marked a moment later |
