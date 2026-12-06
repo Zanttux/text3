@@ -893,3 +893,27 @@ pdf-reason-open = tento soubor je otevřený v Text³
 pdf-export-in-use = { $pdf } používá jiná aplikace, proto nebyl nahrazen. Nové PDF je { $kept }.
 goto-anything-moved = Tato zkratka nyní tiskne. Přejít kamkoli je { $shortcut }.
 macos-local-network-usage = Umožňuje dialogu tisku najít tiskárny ve vaší místní síti. Text³ to k ničemu jinému nepoužívá.
+
+# Toolbar (#548)
+view-toolbar = Panel nástrojů
+menu-show = Zobrazit
+settings-tab-toolbar = Panel nástrojů
+settings-toolbar-show = Zobrazit panel nástrojů
+settings-toolbar-items = Položky panelu nástrojů
+settings-toolbar-move-up = Přesunout nahoru
+settings-toolbar-move-down = Přesunout dolů
+settings-toolbar-remove = Odebrat
+settings-toolbar-add-command = Přidat příkaz…
+settings-toolbar-add-separator = Přidat oddělovač
+settings-toolbar-reset = Obnovit výchozí
+settings-toolbar-hint = Příkazy se přidávají za vybranou položku. Pořadí změníte přetažením položek.
+settings-toolbar-separator = Oddělovač
+settings-toolbar-empty = Panel nástrojů nemá žádné položky. Přidejte příkaz nebo obnovte výchozí nastavení.
+settings-toolbar-moved = { $command }, pozice { $position } z { $count }
+toolbar-customize = Přizpůsobit panel nástrojů…
+toolbar-hide = Skrýt panel nástrojů
+toolbar-remove-item = Odebrat z panelu nástrojů
+toolbar-more = Další příkazy panelu nástrojů
+a11y-toolbar = Panel nástrojů
+palette-add-to-toolbar = Vyberte příkaz, který chcete přidat na panel nástrojů
+palette-on-toolbar = Na panelu nástrojů

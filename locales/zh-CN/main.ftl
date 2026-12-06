@@ -811,3 +811,27 @@ pdf-reason-open = 该文件已在 Text³ 中打开
 pdf-export-in-use = { $pdf } 正被其他应用使用，因此未被替换。新的 PDF 为 { $kept }。
 goto-anything-moved = 此快捷键现在用于打印。转到任意位置为 { $shortcut }。
 macos-local-network-usage = 让打印对话框找到你本地网络上的打印机。Text³ 不会将其用于其他任何用途。
+
+# Toolbar (#548)
+view-toolbar = 工具栏
+menu-show = 显示/隐藏
+settings-tab-toolbar = 工具栏
+settings-toolbar-show = 显示工具栏
+settings-toolbar-items = 工具栏项目
+settings-toolbar-move-up = 上移
+settings-toolbar-move-down = 下移
+settings-toolbar-remove = 移除
+settings-toolbar-add-command = 添加命令…
+settings-toolbar-add-separator = 添加分隔线
+settings-toolbar-reset = 恢复默认
+settings-toolbar-hint = 命令会添加到所选项目之后。拖动项目可调整顺序。
+settings-toolbar-separator = 分隔线
+settings-toolbar-empty = 工具栏没有项目。请添加命令，或恢复默认。
+settings-toolbar-moved = { $command }，第 { $position } 项，共 { $count } 项
+toolbar-customize = 自定义工具栏…
+toolbar-hide = 隐藏工具栏
+toolbar-remove-item = 从工具栏移除
+toolbar-more = 更多工具栏命令
+a11y-toolbar = 工具栏
+palette-add-to-toolbar = 选择要添加到工具栏的命令
+palette-on-toolbar = 已在工具栏上

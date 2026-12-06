@@ -864,3 +864,27 @@ pdf-reason-open = esse arquivo está aberto no Text³
 pdf-export-in-use = { $pdf } está em uso por outro app, por isso não foi substituído. O novo PDF é { $kept }.
 goto-anything-moved = Este atalho agora imprime. Ir para qualquer coisa é { $shortcut }.
 macos-local-network-usage = Permite que a janela de impressão encontre impressoras na sua rede local. O Text³ não usa isso para mais nada.
+
+# Toolbar (#548)
+view-toolbar = Barra de ferramentas
+menu-show = Mostrar
+settings-tab-toolbar = Barra de ferramentas
+settings-toolbar-show = Mostrar a barra de ferramentas
+settings-toolbar-items = Itens da barra de ferramentas
+settings-toolbar-move-up = Mover para cima
+settings-toolbar-move-down = Mover para baixo
+settings-toolbar-remove = Remover
+settings-toolbar-add-command = Adicionar comando…
+settings-toolbar-add-separator = Adicionar separador
+settings-toolbar-reset = Restaurar padrão
+settings-toolbar-hint = Os comandos são adicionados após o item selecionado. Arraste os itens para reordená-los.
+settings-toolbar-separator = Separador
+settings-toolbar-empty = A barra de ferramentas não tem itens. Adicione um comando ou restaure o padrão.
+settings-toolbar-moved = { $command }, posição { $position } de { $count }
+toolbar-customize = Personalizar barra de ferramentas…
+toolbar-hide = Ocultar barra de ferramentas
+toolbar-remove-item = Remover da barra de ferramentas
+toolbar-more = Mais comandos da barra de ferramentas
+a11y-toolbar = Barra de ferramentas
+palette-add-to-toolbar = Escolha um comando para adicionar à barra de ferramentas
+palette-on-toolbar = Na barra de ferramentas

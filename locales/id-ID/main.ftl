@@ -811,3 +811,27 @@ pdf-reason-open = file itu terbuka di Text³
 pdf-export-in-use = { $pdf } sedang dipakai aplikasi lain, jadi tidak diganti. PDF baru adalah { $kept }.
 goto-anything-moved = Pintasan ini sekarang mencetak. Ke Mana Saja ada di { $shortcut }.
 macos-local-network-usage = Memungkinkan dialog cetak menemukan printer di jaringan lokal Anda. Text³ tidak menggunakannya untuk hal lain.
+
+# Toolbar (#548)
+view-toolbar = Bilah Alat
+menu-show = Tampilkan
+settings-tab-toolbar = Bilah alat
+settings-toolbar-show = Tampilkan bilah alat
+settings-toolbar-items = Item bilah alat
+settings-toolbar-move-up = Pindah ke Atas
+settings-toolbar-move-down = Pindah ke Bawah
+settings-toolbar-remove = Hapus
+settings-toolbar-add-command = Tambah Perintah…
+settings-toolbar-add-separator = Tambah Pemisah
+settings-toolbar-reset = Atur Ulang ke Bawaan
+settings-toolbar-hint = Perintah ditambahkan setelah item yang dipilih. Seret item untuk mengubah urutan.
+settings-toolbar-separator = Pemisah
+settings-toolbar-empty = Bilah alat tidak memiliki item. Tambahkan perintah, atau atur ulang ke bawaan.
+settings-toolbar-moved = { $command }, posisi { $position } dari { $count }
+toolbar-customize = Sesuaikan Bilah Alat…
+toolbar-hide = Sembunyikan Bilah Alat
+toolbar-remove-item = Hapus dari Bilah Alat
+toolbar-more = Perintah bilah alat lainnya
+a11y-toolbar = Bilah alat
+palette-add-to-toolbar = Pilih perintah untuk ditambahkan ke bilah alat
+palette-on-toolbar = Di bilah alat

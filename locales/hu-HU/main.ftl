@@ -839,3 +839,27 @@ pdf-reason-open = ez a fájl meg van nyitva a Text³-ban
 pdf-export-in-use = A(z) { $pdf } fájlt egy másik alkalmazás használja, ezért nem lett lecserélve. Az új PDF: { $kept }.
 goto-anything-moved = Ez a billentyűparancs most nyomtat. Az Ugrás bárhová: { $shortcut }.
 macos-local-network-usage = Lehetővé teszi, hogy a nyomtatási párbeszédablak megtalálja a helyi hálózat nyomtatóit. A Text³ semmi másra nem használja.
+
+# Toolbar (#548)
+view-toolbar = Eszköztár
+menu-show = Megjelenítés
+settings-tab-toolbar = Eszköztár
+settings-toolbar-show = Eszköztár megjelenítése
+settings-toolbar-items = Az eszköztár elemei
+settings-toolbar-move-up = Mozgatás felfelé
+settings-toolbar-move-down = Mozgatás lefelé
+settings-toolbar-remove = Eltávolítás
+settings-toolbar-add-command = Parancs hozzáadása…
+settings-toolbar-add-separator = Elválasztó hozzáadása
+settings-toolbar-reset = Alapértelmezés visszaállítása
+settings-toolbar-hint = A parancsok a kijelölt elem után kerülnek. Az elemek húzásával módosíthatja a sorrendet.
+settings-toolbar-separator = Elválasztó
+settings-toolbar-empty = Az eszköztáron nincsenek elemek. Adjon hozzá egy parancsot, vagy állítsa vissza az alapértelmezést.
+settings-toolbar-moved = { $command }, { $position }. hely a(z) { $count } közül
+toolbar-customize = Eszköztár testreszabása…
+toolbar-hide = Eszköztár elrejtése
+toolbar-remove-item = Eltávolítás az eszköztárról
+toolbar-more = További eszköztár-parancsok
+a11y-toolbar = Eszköztár
+palette-add-to-toolbar = Válasszon egy parancsot az eszköztárhoz
+palette-on-toolbar = Az eszköztáron

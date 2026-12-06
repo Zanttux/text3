@@ -839,3 +839,27 @@ pdf-reason-open = diese Datei ist in Text³ geöffnet
 pdf-export-in-use = { $pdf } wird von einer anderen App verwendet und wurde daher nicht ersetzt. Das neue PDF ist { $kept }.
 goto-anything-moved = Dieses Tastenkürzel druckt jetzt. Gehe zu beliebigem Ziel ist { $shortcut }.
 macos-local-network-usage = Damit findet der Druckdialog Drucker in Ihrem lokalen Netzwerk. Text³ nutzt dies für nichts anderes.
+
+# Toolbar (#548)
+view-toolbar = Symbolleiste
+menu-show = Anzeigen
+settings-tab-toolbar = Symbolleiste
+settings-toolbar-show = Symbolleiste anzeigen
+settings-toolbar-items = Elemente der Symbolleiste
+settings-toolbar-move-up = Nach oben verschieben
+settings-toolbar-move-down = Nach unten verschieben
+settings-toolbar-remove = Entfernen
+settings-toolbar-add-command = Befehl hinzufügen…
+settings-toolbar-add-separator = Trennlinie hinzufügen
+settings-toolbar-reset = Auf Standard zurücksetzen
+settings-toolbar-hint = Befehle werden nach dem ausgewählten Element eingefügt. Elemente zum Neuordnen ziehen.
+settings-toolbar-separator = Trennlinie
+settings-toolbar-empty = Die Symbolleiste enthält keine Elemente. Fügen Sie einen Befehl hinzu oder setzen Sie sie auf den Standard zurück.
+settings-toolbar-moved = { $command }, Position { $position } von { $count }
+toolbar-customize = Symbolleiste anpassen…
+toolbar-hide = Symbolleiste ausblenden
+toolbar-remove-item = Aus Symbolleiste entfernen
+toolbar-more = Weitere Befehle der Symbolleiste
+a11y-toolbar = Symbolleiste
+palette-add-to-toolbar = Befehl zum Hinzufügen zur Symbolleiste wählen
+palette-on-toolbar = In der Symbolleiste
