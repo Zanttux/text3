@@ -78,8 +78,9 @@ It has no shortcut of its own; you can give it one in
   PDF** printer. If that printer is turned off or removed, Export as
   PDF says so: turn on "Microsoft Print to PDF" in **Turn Windows
   features on or off** in the Control Panel.
-- The **Mac App Store** version has Print… but not Export as PDF… yet.
-  Use the **PDF** button in the print panel instead.
+- The **Mac App Store** version is the only one without Export as
+  PDF… for now; use the **PDF** button in its print panel instead. The
+  Microsoft Store version has it, like every other Windows version.
 
 ## Markdown: source or preview
 
@@ -124,9 +125,10 @@ on the system. Text³ hands them to the print system in memory; nothing
 is installed or written to disk. If a font with the same name is also
 installed on the system, the system chooses between the two.
 
-The same document can take a different number of pages on macOS,
-Windows and Linux, usually one page more or less, because each system
-measures fonts in its own way.
+A document takes the same number of pages on macOS and Linux. On
+Windows, a document in Fira Code, IBM Plex Mono or Inconsolata can take
+one page more or less, because Windows rounds the line height
+differently.
 
 ## GTK 3 on Linux
 
@@ -134,8 +136,9 @@ Print… and Export as PDF… need GTK 3, which most desktops have. Without
 it, they are not in the File menu and Ctrl+P stays Go to Anything; with
 it, Ctrl+P prints and Go to Anything is Ctrl+T. A system with only
 GTK 4 has no Print… yet. To add GTK 3 on Debian or Ubuntu, install the
-`libgtk-3-0` package (the Text³ package recommends it), then start
-Text³ again.
+`libgtk-3-0t64` package (Ubuntu 24.04, Debian 13 and later) or
+`libgtk-3-0` (older releases), then start Text³ again. The Text³
+package recommends it.
 
 Text³ loads GTK the first time you print or export, not before, so
 it costs nothing until then. After that GTK stays loaded until you quit
