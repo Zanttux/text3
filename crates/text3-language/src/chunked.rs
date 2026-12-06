@@ -45,8 +45,8 @@ pub(crate) struct Chunked {
     starts: Vec<usize>,
     /// The folds inside chunks, in document lines.
     other: Vec<Range<usize>>,
-    /// The top-level heading sections: document line and level.
-    headings: Vec<(usize, u8)>,
+    /// The top-level heading sections, in document lines.
+    headings: Vec<folds::Heading>,
 }
 
 /// What is kept of a document analysed in chunks, its spans and folds.
@@ -57,7 +57,7 @@ struct Piece {
     end: usize,
     spans: Vec<Span>,
     other: Vec<Range<usize>>,
-    headings: Vec<(usize, u8)>,
+    headings: Vec<folds::Heading>,
 }
 
 /// Where the line containing `at` ends (after its line break).
@@ -124,7 +124,10 @@ fn next_boundary(text: &[u8], from: usize) -> Option<usize> {
         .take_while(|&&b| b != b'\n')
         .all(u8::is_ascii_whitespace);
     while at < text.len() {
-        if heading_line(text, at) || (blank && text[at].is_ascii_alphanumeric()) {
+        // Not on a last line without a line break: Tree-sitter parses a
+        // text of one such line on its own as an error (`# B`).
+        let last = line_end(text, at) == text.len() && text.last() != Some(&b'\n');
+        if !last && (heading_line(text, at) || (blank && text[at].is_ascii_alphanumeric())) {
             return Some(at);
         }
         let end = line_end(text, at);
@@ -136,6 +139,16 @@ fn next_boundary(text: &[u8], from: usize) -> Option<usize> {
 
 fn lines(text: &[u8]) -> usize {
     text.iter().filter(|&&b| b == b'\n').count()
+}
+
+/// Whether a document starts with a thematic break: blocks from there to
+/// another one before the first heading are YAML (the upstream injection
+/// query), so the first chunk ends at a heading only.
+fn opens_with_break(root: Node<'_>) -> bool {
+    root.named_child(0)
+        .filter(|s| s.kind() == "section")
+        .and_then(|s| s.named_child(0))
+        .is_some_and(|n| n.kind() == "thematic_break")
 }
 
 /// Whether the parse of a chunk finds a block starting at byte `at` at the
@@ -156,10 +169,38 @@ fn top_block_at(root: Node<'_>, at: usize) -> bool {
     false
 }
 
+/// Whether a parse of `len` bytes has a syntax error: an error node, or a
+/// missing one before the end (a text ending without a line break misses
+/// one there, which changes nothing before it).
+fn broken(root: Node<'_>, len: usize) -> bool {
+    if !root.has_error() {
+        return false;
+    }
+    let mut stack = vec![root];
+    while let Some(n) = stack.pop() {
+        if n.is_error() || (n.is_missing() && n.start_byte() < len) {
+            return true;
+        }
+        let mut c = n.walk();
+        stack.extend(n.children(&mut c).filter(|c| c.has_error()));
+    }
+    false
+}
+
+/// What became of a chunk's parse.
+enum Parsed {
+    Piece(Piece),
+    /// No block starts at the top level where it was to end.
+    NotHere,
+    /// A syntax error: how Tree-sitter recovers can change the tree well
+    /// before it (a heading's section ending at the error), so the
+    /// document keeps its trees.
+    Error,
+}
+
 impl Highlighter {
     /// Analyse `text[start..end]` with the line at `end` (unless `end` is
-    /// the end): `None` when no block starts there at the top level, so
-    /// the chunk cannot end there.
+    /// the end).
     fn piece(
         &mut self,
         text: &[u8],
@@ -167,7 +208,7 @@ impl Highlighter {
         end: usize,
         start_line: usize,
         cancel: Option<&AtomicUsize>,
-    ) -> Result<Option<Piece>, HighlightError> {
+    ) -> Result<Parsed, HighlightError> {
         let ahead = if end < text.len() {
             line_end(text, end)
         } else {
@@ -179,11 +220,24 @@ impl Highlighter {
             return Err(HighlightError::Failed("parsing failed".into()));
         };
         let root = tree.root_node();
-        let len = end - start;
-        if end < text.len() && (end < front_matter_end(text) || !top_block_at(root, len)) {
-            return Ok(None);
+        if broken(root, source.len()) {
+            return Ok(Parsed::Error);
         }
-        let end_line = lines(&source[..len]);
+        let len = end - start;
+        if end < text.len()
+            && (end < front_matter_end(text)
+                || !top_block_at(root, len)
+                || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
+        {
+            return Ok(Parsed::NotHere);
+        }
+        // The lines that are this chunk's (all of them for the last one,
+        // which may end without a line break).
+        let end_line = if end < text.len() {
+            lines(&source[..len])
+        } else {
+            usize::MAX
+        };
         let spans = spans
             .into_iter()
             .filter(|s| s.range.start < len)
@@ -199,12 +253,16 @@ impl Highlighter {
             .collect();
         // Text before the first heading is a section of its own only at
         // the start of the document.
-        let headings = folds::markdown_headings(root)
+        let headings = folds::markdown_headings(root, len)
             .into_iter()
-            .filter(|h| h.0 < end_line && (start == 0 || h.1 != folds::NO_HEADING))
-            .map(|(l, level)| (l + start_line, level))
+            .filter(|h| h.row < end_line && (start == 0 || h.level != folds::NO_HEADING))
+            .map(|h| folds::Heading {
+                row: h.row + start_line,
+                last: h.last.map(|l| l + start_line),
+                ..h
+            })
             .collect();
-        Ok(Some(Piece {
+        Ok(Parsed::Piece(Piece {
             end,
             spans,
             other,
@@ -217,7 +275,7 @@ impl Highlighter {
     /// `stop`, or after it at one of `later`, where old chunks start that
     /// stay, when that is near enough). A place the chunk cannot end at
     /// takes in more, twice as much each time. `None` when the chunk would
-    /// be larger than [`MAX`].
+    /// be larger than [`MAX`] or has a syntax error.
     fn chunk(
         &mut self,
         text: &[u8],
@@ -254,24 +312,53 @@ impl Highlighter {
             Some((stop, _)) if want > stop && stop > start => stop,
             _ => allowed(want),
         };
-        while end - start <= max {
-            if let Some(p) = self.piece(text, start, end, start_line, cancel)? {
-                return Ok(Some(p));
+        // Too far: the last block start within `max` (before `stop`).
+        if end - start > max {
+            let limit = (start + max).min(stop.map_or(usize::MAX, |s| s.0.max(start + 1)));
+            let mut at = start + 1;
+            while let Some(b) = next_boundary(text, at).filter(|&b| b <= limit) {
+                end = b;
+                at = b + 1;
             }
-            end = allowed(end + (end - start).max(1));
+        }
+        while end - start <= max {
+            match self.piece(text, start, end, start_line, cancel)? {
+                Parsed::Piece(p) => return Ok(Some(p)),
+                Parsed::NotHere => {
+                    let next = allowed(end + (end - start).max(1));
+                    // Near `max`, one block start at a time.
+                    end = if next - start > max {
+                        allowed(end + 1)
+                    } else {
+                        next
+                    };
+                }
+                Parsed::Error => return Ok(None),
+            }
         }
         Ok(None)
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
     /// its spans and its folds; `None` when a chunk would be larger than
-    /// [`MAX`].
+    /// [`MAX`] or has a syntax error.
     pub(crate) fn chunked_fresh(
         &mut self,
         text: &str,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<Analysis>, HighlightError> {
         let b = text.as_bytes();
+        // Without parsing: a stretch longer than `max` with no place a
+        // block may start (a long list or table) cannot be cut.
+        let max = self.md_chunks.2;
+        let mut last = 0;
+        while last < b.len() {
+            let next = next_boundary(b, last + 1).unwrap_or(b.len());
+            if next - last > max {
+                return Ok(None);
+            }
+            last = next;
+        }
         let mut kept = Chunked {
             starts: Vec::new(),
             other: Vec::new(),
@@ -300,7 +387,8 @@ impl Highlighter {
     /// `prev` (of the text before `edit`) updated for `text`: the chunks
     /// the edit reaches analysed again, and the previous chunk too when
     /// the edit is on a chunk's first line. Also the region analysed
-    /// again. `None` when a chunk would be larger than [`MAX`].
+    /// again. `None` when a chunk would be larger than [`MAX`] or has a
+    /// syntax error.
     pub(crate) fn chunked_update(
         &mut self,
         prev: &Chunked,
@@ -356,7 +444,12 @@ impl Highlighter {
             kept.starts.extend_from_slice(&later[k..]);
         }
         let old_start_line = start_line;
-        let old_end_line = lines(&old_b[..old_end]);
+        // None of the old folds and headings stay when the new chunks
+        // reach the end (its last line may have no line break).
+        let old_end_line = match reused {
+            Some(_) => lines(&old_b[..old_end]),
+            None => usize::MAX,
+        };
         let new_end_line = line;
         let moved = |l: usize| (l + new_end_line).saturating_sub(old_end_line);
         kept.other = prev
@@ -375,14 +468,18 @@ impl Highlighter {
         kept.headings = prev
             .headings
             .iter()
-            .filter(|h| h.0 < old_start_line)
+            .filter(|h| h.row < old_start_line)
             .copied()
             .chain(headings)
             .chain(
                 prev.headings
                     .iter()
-                    .filter(|h| h.0 >= old_end_line)
-                    .map(|&(l, level)| (moved(l), level)),
+                    .filter(|h| h.row >= old_end_line)
+                    .map(|h| folds::Heading {
+                        row: moved(h.row),
+                        last: h.last.map(moved),
+                        ..*h
+                    }),
             )
             .collect();
         let region = start..at;
@@ -465,6 +562,35 @@ mod tests {
         );
     }
 
+    /// Text without a final line break: the last line's heading, folds
+    /// and spans (#642 review).
+    #[test]
+    fn the_last_line_without_a_line_break() {
+        check(1, &["# A\n\ntext\n\n# B"]);
+        check(1, &["intro\n\npara\n\n## I"]);
+        check(1, &["# A\n\ntext\n\n# B\n\n- a\n- b"]);
+        check(
+            4,
+            &[
+                "# A\n\ntext\n\n# B",
+                "# A\n\ntext\n\n# Bc",
+                "# A\n\ntext\n\n# Bc\n",
+            ],
+        );
+    }
+
+    /// A thematic break on the first line (`***`, `___`, `---`) parses as
+    /// a section of its own (#642 review).
+    #[test]
+    fn a_thematic_break_on_the_first_line() {
+        check(
+            1,
+            &["___\n<span>\n\nSome `code` and [l](u)\n```rust\n```\n***\n"],
+        );
+        check(1, &["***\n\ntext\n\n# A\n\nmore\n"]);
+        check(1, &["- - -\n\ntext\n\n## A\n\nmore\n"]);
+    }
+
     #[test]
     fn edits_reach_over_chunks() {
         let a = "# A\n\ntext *em*\n\n## B\n\nmore `code`\n\n# C\n\nlast\n";
@@ -496,6 +622,159 @@ mod tests {
         }
         let edited = t.replacen("## Part 7", "Part 7", 1);
         check(64, &[&t, &edited, &t]);
+    }
+
+    /// Markdown that is easy to get wrong at a chunk's edge, one
+    /// construct per document (#642 review).
+    const ADVERSARIAL: [&str; 34] = [
+        // Setext headings, also right after a blank line.
+        "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
+        "a\n\nb\n---\nc\n\n---\n\nd\n",
+        // HTML blocks of the seven kinds.
+        "a\n\n<script>\nx\n\ny\n</script>\n\nb\n",
+        "a\n\n<!-- c\n\n# no\n-->\n\nb\n",
+        "a\n\n<?php\n\nx ?>\n\nb\n",
+        "a\n\n<!DOCTYPE html>\n\nb\n",
+        "a\n\n<![CDATA[\n\nx\n]]>\n\nb\n",
+        "a\n\n<div>\nx\n\nb\n</div>\n\nc\n",
+        "a\n\n<custom-tag>\nx\n\nb\n",
+        // Link reference definitions, used before and after.
+        "[a] and [b][c]\n\n[a]: http://x\n\nmore [a]\n\n[c]: <y> \"t\"\n",
+        // Lazy continuation in quotes and lists.
+        "> quote\nlazy\n\nafter\n\n> q\n> # h\nlazy\n",
+        "- item\nlazy\n\nafter\n",
+        // List continuation over blank lines.
+        "- a\n\n  b\n\n  c\n\nd\n\n1. x\n\n   y\n\nz\n",
+        "- a\n\n      code\n\nb\n",
+        // Indented and tab code blocks.
+        "a\n\n    code\n\n    # not\n\nb\n",
+        "a\n\n\tcode\n\n\t# not\n\nb\n",
+        // Fences with headings inside, unclosed, tildes.
+        "# A\n\n```md\n# not\n\ntext\n```\n\n# B\n",
+        "# A\n\n~~~\n# not\n\nx\n~~~~\n\n# B\n",
+        "# A\n\n```\n# never closed\n\ntext\n",
+        "# A\n\n````\n```\n# no\n````\n\nb\n",
+        // Tables.
+        "a\n\n| x | y |\n|---|---|\n| 1 | 2 |\n\nb | c\n--|--\nd | e\n\nf\n",
+        // Footnotes.
+        "text[^1]\n\n[^1]: note\n\n    more\n\nafter\n",
+        // Front matter, YAML and TOML.
+        "---\ntitle: x\n\nlist:\n  - a\n---\n\n# A\n\ntext\n",
+        "+++\ntitle = \"x\"\n\n[t]\n+++\n\n# A\n\ntext\n",
+        // A thematic break first, then YAML up to the next one.
+        "***\nkey: v\n\nmore\n***\n\ntext\n\n# A\n\nb\n",
+        "___\n<span>\n\nSome `code` and [l](u)\n```rust\n```\n***\n",
+        // Math.
+        "a\n\n$$\nx\n\ny\n$$\n\nb $c$ d\n",
+        // CRLF.
+        "# A\r\n\r\ntext\r\n\r\n## B\r\n\r\nmore *em*\r\n\r\nend\r\n",
+        // Emphasis and code over blank lines.
+        "a *b\n\nc* d\n\n`e\n\nf` g\n\n**h\n\ni**\n",
+        // Headings: closing hashes, empty, seven hashes, indented.
+        "# A #\n\n#\n\n####### no\n\n   # B\n\n# C ###\n",
+        "- a\n  - b\n # B\ntext\n\nmore\n# C\nx\n",
+        // Block quotes with headings and blank lines.
+        "> # A\n>\n> b\n\nc\n\n> d\n\n# E\n",
+        // No final line break.
+        "# A\n\ntext\n\n# B",
+        "intro\n\npara\n\n## I",
+    ];
+
+    #[test]
+    fn adversarial_documents_in_tiny_chunks() {
+        for t in ADVERSARIAL {
+            for target in [1, 8, 32] {
+                check(target, &[t]);
+            }
+        }
+        // All of them in one document.
+        let all: String = ADVERSARIAL.concat();
+        for target in [1, 64, 512] {
+            check(target, &[&all]);
+        }
+    }
+
+    /// Random documents from pieces of [`ADVERSARIAL`] and random edits
+    /// (whole pieces in or out, single characters, the last line break
+    /// gone), each analysed from the one before in tiny chunks and
+    /// checked against the whole document.
+    #[test]
+    fn edit_fuzz_in_tiny_chunks() {
+        let pieces: Vec<&str> = ADVERSARIAL
+            .iter()
+            .flat_map(|t| t.split_inclusive("\n\n"))
+            .collect();
+        let chars = [
+            "\n", "#", " ", "`", "*", "-", ">", "<", "x", "\n\n", "```\n", "# H\n",
+        ];
+        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        let mut h = Highlighter::new();
+        let mut whole = Highlighter::new();
+        let mut chunked = 0;
+        for round in 0..60 {
+            h.set_markdown_chunks(0, [1, 16, 64][round % 3], usize::MAX);
+            let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
+            let mut prev = None;
+            for step in 0..25 {
+                let at = |rng: &mut Rng, t: &str| {
+                    let mut i = rng.below(t.len() + 1);
+                    while !t.is_char_boundary(i) {
+                        i -= 1;
+                    }
+                    i
+                };
+                match rng.below(5) {
+                    0 => {
+                        let i = at(&mut rng, &text);
+                        text.insert_str(i, pieces[rng.below(pieces.len())]);
+                    }
+                    1 if !text.is_empty() => {
+                        let i = at(&mut rng, &text);
+                        let j = at(&mut rng, &text);
+                        let (i, j) = (i.min(j), i.max(j).min(i.min(j) + 40));
+                        let j = (j..=text.len())
+                            .find(|&j| text.is_char_boundary(j))
+                            .unwrap();
+                        text.replace_range(i..j, "");
+                    }
+                    2 => {
+                        while text.ends_with('\n') {
+                            text.pop();
+                        }
+                    }
+                    _ => {
+                        let i = at(&mut rng, &text);
+                        text.insert_str(i, chars[rng.below(chars.len())]);
+                    }
+                }
+                let syn = h
+                    .analyze(Lang::Markdown, text.clone(), prev.as_ref(), None)
+                    .unwrap();
+                let fresh = whole
+                    .analyze(Lang::Markdown, text.clone(), None, None)
+                    .unwrap();
+                let at = format!("round {round} step {step}: {text:?}");
+                // A syntax error keeps the trees (`Parsed::Error`).
+                if syn.is_chunked() {
+                    assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
+                    assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
+                    chunked += 1;
+                }
+                prev = Some(syn);
+            }
+        }
+        // Most results are in chunks (60 × 25 in all).
+        assert!(chunked > 1000, "{chunked} results in chunks");
+    }
+
+    struct Rng(u64);
+    impl Rng {
+        fn below(&mut self, n: usize) -> usize {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0 % n.max(1) as u64) as usize
+        }
     }
 
     /// A block larger than a chunk may be keeps the trees, as smaller

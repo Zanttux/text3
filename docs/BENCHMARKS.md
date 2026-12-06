@@ -1612,7 +1612,7 @@ every run, RSS three and two runs):
 
 | Case | Heap MiB | RSS MiB |
 |---|---|---|
-| 2 MiB .md | 214.7 → 25.8 | 380.6–381.1 → 63.5–64.8 |
+| 2 MiB .md | 214.7 → 25.8 (26.0 after the review fixes) | 380.6–381.1 → 63.5–64.8 |
 | 512 KiB .md | 56.6 → 8.8 | 129.4 → 48.9–49.1 |
 | 2 MiB .md after typing 20 characters (`outline_memory`) | 218.3 → 23.8 | 518.7 → 101.6 |
 
@@ -1630,25 +1630,46 @@ on both (chunked results equal a fresh analysis, nothing to settle).
 
 The chunk size: at 32 KiB an edit took about 16 ms and at 16 KiB
 about 8–11 ms, slower than the whole document with trees at 256 KiB
-(6 ms); 8 KiB is faster than it from 256 KiB up. A block larger than
-32 KiB (a long list or table without a top-level block start, or a
-fence left open while typing) keeps the trees, as smaller Markdown
-does, until the next analysis from scratch (usually the worker
-settling the inline layers after the pause); a document like that costs
-what it did before, plus up to one wasted pass over the chunks found
-before the large block.
+(6 ms); 8 KiB is faster than it from 256 KiB up. A document keeps its
+trees, as smaller Markdown does, when a chunk cannot be made: a stretch
+longer than 32 KiB with no place a block may start (a long list or
+table; found by a byte scan before any parsing, so it costs nothing),
+a chunk that would still grow past 32 KiB (a fence left open while
+typing), or a syntax error in a chunk (Tree-sitter's recovery can end a
+heading's section well before the error; a missing line break at the
+very end is not one). It goes back to chunks at its next analysis from
+scratch (usually the worker settling after the pause). The repository's
+own docs concatenated (390 KB) are analysed in chunks; with docs/STATUS.md
+(an 87 KB list) they keep their trees.
 
-Colours and folds equal a fresh analysis of the whole document: the
-release stress test runs every third Markdown seed in 48-byte chunks
-(every other one of those with a 160-byte limit, so it switches to trees
-and back) and checks every result against the whole document (920
-chunked results, all equal; `stress_incremental_equals_fresh`). Heading
-sections, which reach over chunks, are folded from the heading list
+Colours and folds equal a fresh analysis of the whole document:
+- the release stress test runs every third Markdown seed in 48-byte
+  chunks (every other one of those with a 160-byte limit, so it switches
+  to trees and back) and checks every chunked result against the whole
+  document (920 chunked results, all equal;
+  `stress_incremental_equals_fresh`);
+- 34 adversarial documents (setext headings, the seven HTML block kinds,
+  link reference definitions, lazy and list continuation, indented and
+  tab code, fences with headings inside or left open, tables,
+  footnotes, YAML and TOML front matter, a thematic break first,
+  `$$`, CRLF, emphasis over blank lines, indented headings after a list,
+  no final line break), each and all together, at 1- to 512-byte
+  targets (`adversarial_documents_in_tiny_chunks`);
+- an edit fuzz builds documents from pieces of those and makes 1500
+  random edits (pieces in and out, characters, the final line break
+  removed), comparing each chunked result with the whole document
+  (`edit_fuzz_in_tiny_chunks`; a one-off run of 75 000 edits: 73 356
+  chunked results, all equal).
+
+Heading sections, which reach over chunks, are folded from the heading
+list: levels, whether a heading is indented (the section before it then
+ends on its line), and where a section is seen to end inside its chunk
 (`markdown_sections_from_headings_equal_the_section_nodes`).
 
 Left for #575: a document that falls back to trees returns to chunks
-only at its next analysis from scratch; front matter left open keeps
-the whole document one chunk (so it keeps its trees).
+only at its next analysis from scratch; long lists and tables are not
+cut (a list's fold reaches over its items); front matter left open keeps
+the whole document one chunk.
 
 ## Earlier informal observations
 Single runs, not baselines:

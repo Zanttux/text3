@@ -224,11 +224,27 @@ pub(crate) fn sort_folds(out: &mut Vec<Range<usize>>) {
 /// heading ends them.
 pub(crate) const NO_HEADING: u8 = 7;
 
-/// Markdown's top-level heading sections: the line each starts on and its
-/// heading level ([`NO_HEADING`] for the section before the first
-/// heading). Their extent follows from the levels alone: a section ends
-/// where the next one of the same or a higher level starts.
-pub(crate) fn markdown_headings(root: Node<'_>) -> Vec<(usize, u8)> {
+/// A Markdown heading section at the top level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Heading {
+    /// The line it starts on.
+    pub row: usize,
+    /// Its heading level ([`NO_HEADING`] for the section before the first
+    /// heading).
+    pub level: u8,
+    /// Whether it starts after the line's start (an indented heading).
+    pub indented: bool,
+    /// Its last line, when it ends before the parsed text does (where a
+    /// syntax error ends it, or a heading of the same or a higher level).
+    pub last: Option<usize>,
+}
+
+/// Markdown's top-level heading sections in the text parsed as `root`, up
+/// to byte `until`. Their extent follows from the levels: a section ends
+/// where the next one of the same or a higher level starts (on the line
+/// before, or on that line when the next one is indented), unless it is
+/// seen to end earlier.
+pub(crate) fn markdown_headings(root: Node<'_>, until: usize) -> Vec<Heading> {
     let mut out = Vec::new();
     let mut cursor = root.walk();
     'walk: loop {
@@ -244,7 +260,17 @@ pub(crate) fn markdown_headings(root: Node<'_>) -> Vec<(usize, u8)> {
                     marker.and_then(|k| k.kind().as_bytes().get(5).map(|d| d - b'0'))
                 })
                 .unwrap_or(NO_HEADING);
-            out.push((node.start_position().row, level));
+            let (at, end) = (node.start_position(), node.end_position());
+            out.push(Heading {
+                row: at.row,
+                level,
+                indented: at.column > 0,
+                last: (node.end_byte() < until).then_some(if end.column == 0 && end.row > at.row {
+                    end.row - 1
+                } else {
+                    end.row
+                }),
+            });
         }
         // Sections are in the document and in sections only.
         if matches!(node.kind(), "document" | "section") && cursor.goto_first_child() {
@@ -265,20 +291,22 @@ pub(crate) fn markdown_headings(root: Node<'_>) -> Vec<(usize, u8)> {
 /// The folds of Markdown's top-level heading sections in `source`, from
 /// their [`markdown_headings`] (sorted by line), as [`collect`] folds the
 /// section nodes.
-pub(crate) fn markdown_sections(headings: &[(usize, u8)], source: &[u8]) -> Vec<Range<usize>> {
+pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8]) -> Vec<Range<usize>> {
     let starts = line_starts(source);
     let trimmed = |l: usize| trimmed_line(source, &starts, l);
     // Where the document ends: its last row and column.
     let end_row = starts.len() - 1;
     let end_col = source.len() - starts[end_row];
     let mut out = Vec::new();
-    for (i, &(first, level)) in headings.iter().enumerate() {
-        let next = headings[i + 1..].iter().find(|h| h.1 <= level).map(|h| h.0);
-        let last = match next {
-            Some(row) if row > first => row - 1,
-            Some(row) => row,
-            None if end_col == 0 && end_row > first => end_row - 1,
-            None => end_row,
+    for (i, h) in headings.iter().enumerate() {
+        let first = h.row;
+        let next = headings[i + 1..].iter().find(|n| n.level <= h.level);
+        let last = match (h.last, next) {
+            (Some(last), _) => last,
+            (None, Some(n)) if n.row > first && !n.indented => n.row - 1,
+            (None, Some(n)) => n.row,
+            (None, None) if end_col == 0 && end_row > first => end_row - 1,
+            (None, None) => end_row,
         };
         if last > first
             && let Some(f) = fold_of(Lang::Markdown, first, last, trimmed)
@@ -320,6 +348,12 @@ mod tests {
             "## B\ntext\n# A\n#### D\nx\n### C\ny",
             "no headings\n\nat all\n",
             "#\n#\n\n# x\n",
+            "- a\n # B\ntext\nmore\n# C\nx\n",
+            "- a\n  # B\ntext\nmore\n# C\nx\n",
+            "- a\n   ## B\ntext\nmore\n## C\nx\n",
+            "# A\n- a\n  - b\n # B\ntext\n\nmore\n# C\nx\n",
+            "> q\n # B\ntext\nmore\n# C\n",
+            "1. a\n # B\ntext\n\n## D\nx\n# C\nx\n",
         ];
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut p = tree_sitter::Parser::new();
@@ -330,7 +364,7 @@ mod tests {
             let all = super::collect(Lang::Markdown, root, t.as_bytes());
             let mut parts = super::collect_with(Lang::Markdown, root, t.as_bytes(), true);
             parts.extend(super::markdown_sections(
-                &super::markdown_headings(root),
+                &super::markdown_headings(root, t.len()),
                 t.as_bytes(),
             ));
             super::sort_folds(&mut parts);
