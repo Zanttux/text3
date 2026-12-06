@@ -758,6 +758,7 @@ impl Highlighter {
                             &mut self.cursor,
                             text,
                             part.clone(),
+                            None,
                             cancel,
                         )?;
                         append(&mut spans, s);
@@ -775,6 +776,7 @@ impl Highlighter {
                     &mut self.cursor,
                     text,
                     start..end,
+                    None,
                     cancel,
                 )?
                 .0
