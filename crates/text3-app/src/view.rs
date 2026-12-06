@@ -165,6 +165,17 @@ struct WrapJob {
     folds: text3_core::folding::FoldMap,
     cols: usize,
     rx: std::sync::mpsc::Receiver<WrapState>,
+    /// Set when the job is no longer wanted (replaced by one for another
+    /// width or folds, or the view goes): its wrap stops within a line
+    /// instead of keeping cores busy, as during a window drag (#312).
+    cancel: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Drop for WrapJob {
+    fn drop(&mut self) {
+        self.cancel
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 /// One display row: chars `start..end` (`None`: to the line end) of `line`.
@@ -723,8 +734,14 @@ impl EditorView {
             // its result above, as to any cached rows.
             let (tx, rx) = std::sync::mpsc::channel();
             let (rope, f, ctx) = (doc.rope().clone(), folds.clone(), self.wrap_ctx.clone());
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let stop = cancel.clone();
             let work = move || {
-                let map = Arc::new(text3_core::wrap::RowMap::build(&rope, &f, cols));
+                let Some(map) = text3_core::wrap::RowMap::build_unless(&rope, &f, cols, &stop)
+                else {
+                    return;
+                };
+                let map = Arc::new(map);
                 if tx
                     .send(WrapState {
                         rope,
@@ -758,6 +775,7 @@ impl EditorView {
                 folds: folds.clone(),
                 cols,
                 rx,
+                cancel,
             });
         }
         match &self.wrap_cache {
@@ -3468,6 +3486,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// #312 review: a wrap no longer wanted (the width changed while it
+    /// was running, as in a window drag) is told to stop; the one for the
+    /// new width is not.
+    #[test]
+    fn a_replaced_wrap_job_is_cancelled() {
+        let mut p = Probe::held(&large_wrapped_text());
+        p.settle();
+        let first = p.view.wrap_job.as_ref().expect("a wrap job").cancel.clone();
+        assert!(!first.load(std::sync::atomic::Ordering::Relaxed));
+        p.size.x -= 200.0;
+        p.settle();
+        let second = p.view.wrap_job.as_ref().expect("a new job").cancel.clone();
+        assert!(
+            first.load(std::sync::atomic::Ordering::Relaxed),
+            "old job told"
+        );
+        assert!(
+            !second.load(std::sync::atomic::Ordering::Relaxed),
+            "new job runs"
+        );
+        drop(finish_wrap(&mut p));
     }
 
     #[test]
