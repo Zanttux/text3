@@ -7,8 +7,10 @@
 //! GTK handle also searches the libraries it depends on). Nothing is
 //! loaded before that, so start-up, memory and the package's
 //! dependencies stay as they are; without GTK 3, Print is not offered
-//! ([`installed`]). Once loaded, GTK stays (+36 MB resident on Ubuntu
-//! 24.04; GLib cannot be unloaded once its threads run).
+//! ([`installed`]). Once loaded, GTK stays (GLib cannot be unloaded once
+//! its threads run): +34 MB resident on Ubuntu 24.04, of which about 27 MB
+//! are the libraries' shared, clean pages and 6.5 MB private heap and
+//! stacks, less the heap returned after each dialog (#638).
 //!
 //! Threads. GTK is only ever called on `text3-gtk`, started at the first
 //! print, which runs GTK's main loop for the rest of the process's life
@@ -23,14 +25,19 @@
 //! process's, GTK is told not to call `setlocale`, and the program name is
 //! set; on X11 the window library's Xlib error handler is put back after
 //! GTK has installed its own (GDK's would end the process on an X error
-//! that is not its own). On X11 the dialogs are made transient for the
-//! Text³ window; on Wayland they are not yet (#637).
+//! that is not its own). The dialogs are made transient for the Text³
+//! window: on X11 through a foreign GdkWindow of its XID, on Wayland
+//! through an xdg-foreign handle exported on the window library's
+//! connection ([`xdg_foreign`], #637). Where the compositor has no
+//! xdg-foreign v1 (weston, KWin), the dialogs stay unparented.
 
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_ulong, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
+
+mod xdg_foreign;
 
 use super::{
     BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, PrintError,
@@ -203,6 +210,9 @@ api! {
         // GDK built with X11 (dialogs transient for the Text³ window).
         gdk_x11_display_get_type: fn() -> usize;
         gdk_x11_window_foreign_new_for_display: fn(Ptr, c_ulong) -> Ptr;
+        // GDK built with Wayland, 3.22: the same through xdg-foreign.
+        gdk_wayland_display_get_type: fn() -> usize;
+        gdk_wayland_window_set_transient_for_exported: fn(Ptr, *mut c_char) -> c_int;
         // Cairo 1.16 and later: the exported PDF's Title.
         cairo_pdf_surface_set_metadata: fn(Ptr, c_int, *const c_char);
     }
@@ -335,7 +345,21 @@ extern "C" fn run_task(data: Ptr) -> c_int {
         // A panic must not unwind into GLib.
         let _ = catch_unwind(AssertUnwindSafe(move || task(api)));
     }
+    give_back_free_memory();
     0
+}
+
+/// After a dialog or an export: returns the heap GTK freed (the dialog's
+/// widgets, the printer list) to the system, which glibc otherwise keeps
+/// in the GTK thread's arena (1.2 MB on Ubuntu 24.04, #638).
+fn give_back_free_memory() {
+    #[cfg(target_env = "gnu")]
+    // SAFETY: malloc_trim only releases free memory at the top of glibc's
+    // heaps and unused whole pages inside them; nothing in use moves.
+    #[allow(unsafe_code)]
+    unsafe {
+        libc::malloc_trim(0);
+    }
 }
 
 /// The user's locale for this thread only: GTK's translations, default
@@ -499,8 +523,8 @@ struct Op {
     m: Metrics,
     pages: usize,
     laid_out: Option<LayoutKey>,
-    /// The Text³ window (X11), for the dialog's transient parent.
-    parent: Option<c_ulong>,
+    /// The Text³ window, for the dialog's transient parent.
+    parent: Option<Parent>,
     /// The dialog's realize handler is connected.
     parented: bool,
     /// A handler panicked: the job failed, whatever GTK reports.
@@ -585,30 +609,80 @@ fn cancel_operation(api: &Api, operation: Ptr) {
     }
 }
 
-/// Makes the realized toplevel `window` (a GtkWindow) transient for the
-/// Text³ window `xid` (X11 only).
-fn transient_for(api: &Api, window: Ptr, xid: c_ulong) {
-    let (Some(x11_type), Some(foreign)) = (
-        api.gdk_x11_display_get_type,
-        api.gdk_x11_window_foreign_new_for_display,
-    ) else {
-        return;
+/// The Text³ window as GDK can take it as a dialog's transient parent.
+#[derive(Debug)]
+enum Parent {
+    /// An X11 window id (GDK on X11).
+    X11(c_ulong),
+    /// An xdg-foreign handle (GDK on Wayland).
+    Wayland(CString),
+}
+
+/// Whether GDK's default display is of the GDK type `ty` (a
+/// `gdk_*_display_get_type`). GTK thread only.
+fn display_is(api: &Api, ty: Option<unsafe extern "C" fn() -> usize>) -> bool {
+    let Some(ty) = ty else {
+        return false;
     };
-    // SAFETY: GDK calls on the GTK thread; the display is checked to be
-    // an X11 one before an X11 call; the foreign window wraps Text³'s
-    // XID. GDK 3 does not reference the transient parent, so the foreign
-    // window is deliberately never released: one small object per dialog
-    // shown, kept for the process's life.
+    // SAFETY: GDK calls on the GTK thread, after gtk_init.
     #[allow(unsafe_code)]
     unsafe {
         let display = (api.gdk_display_get_default)();
-        if display.is_null() || (api.g_type_check_instance_is_a)(display, x11_type()) == 0 {
+        !display.is_null() && (api.g_type_check_instance_is_a)(display, ty()) != 0
+    }
+}
+
+/// The parent for a dialog of `window`, when GDK runs on the same
+/// display system and can parent to it. GTK thread only.
+fn parent_of(api: &Api, window: Option<super::Window>) -> Option<Parent> {
+    match window? {
+        super::Window::Handle(xid) => (xid != 0
+            && api.gdk_x11_window_foreign_new_for_display.is_some()
+            && display_is(api, api.gdk_x11_display_get_type))
+        .then_some(Parent::X11(xid as c_ulong)),
+        super::Window::Wayland { display, surface } => {
+            if api.gdk_wayland_window_set_transient_for_exported.is_none()
+                || !display_is(api, api.gdk_wayland_display_get_type)
+            {
+                return None;
+            }
+            // SAFETY: the window library's display and the Text³
+            // window's toplevel surface, which outlive the print and save
+            // dialogs (super::Window).
+            #[allow(unsafe_code)]
+            unsafe { xdg_foreign::handle(display, surface) }.map(Parent::Wayland)
+        }
+    }
+}
+
+/// Makes the realized toplevel `window` (a GtkWindow) transient for the
+/// Text³ window.
+fn transient_for(api: &Api, window: Ptr, parent: &Parent) {
+    // SAFETY: GDK calls on the GTK thread on a realized window, with a
+    // parent made by `parent_of` for this display system. GDK 3 does not
+    // reference an X11 transient parent, so the foreign window is
+    // deliberately never released: one small object per dialog shown,
+    // kept for the process's life. The xdg-foreign handle is copied.
+    #[allow(unsafe_code)]
+    unsafe {
+        let gdk = (api.gtk_widget_get_window)(window);
+        if gdk.is_null() {
             return;
         }
-        let gdk = (api.gtk_widget_get_window)(window);
-        let parent = foreign(display, xid);
-        if !gdk.is_null() && !parent.is_null() {
-            (api.gdk_window_set_transient_for)(gdk, parent);
+        match parent {
+            Parent::X11(xid) => {
+                if let Some(foreign) = api.gdk_x11_window_foreign_new_for_display {
+                    let p = foreign((api.gdk_display_get_default)(), *xid);
+                    if !p.is_null() {
+                        (api.gdk_window_set_transient_for)(gdk, p);
+                    }
+                }
+            }
+            Parent::Wayland(handle) => {
+                if let Some(set) = api.gdk_wayland_window_set_transient_for_exported {
+                    set(gdk, handle.as_ptr().cast_mut());
+                }
+            }
         }
     }
 }
@@ -618,8 +692,8 @@ extern "C" fn dialog_realized(widget: Ptr, data: Ptr) {
         // SAFETY: see `op`.
         #[allow(unsafe_code)]
         let op = unsafe { op(data) };
-        if let Some(xid) = op.parent {
-            transient_for(op.api, widget, xid);
+        if let Some(parent) = &op.parent {
+            transient_for(op.api, widget, parent);
         }
     }));
 }
@@ -645,8 +719,8 @@ extern "C" fn custom_widget_placed(widget: Ptr, _previous: Ptr, data: Ptr) {
             }
             op.parented = true;
             if (api.gtk_widget_get_realized)(top) != 0 {
-                if let Some(xid) = op.parent {
-                    transient_for(api, top, xid);
+                if let Some(parent) = &op.parent {
+                    transient_for(api, top, parent);
                 }
             } else {
                 (api.g_signal_connect_data)(
@@ -968,7 +1042,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
             Some(*selection_only),
         ),
     };
-    let parent = job.window.map(|w| w as c_ulong);
+    let parent = parent_of(api, job.window);
     let mut op = Box::new(Op {
         api,
         font: std::ptr::null_mut(),
@@ -1202,9 +1276,9 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
             );
             (api.gtk_file_chooser_set_choice)(dialog, c"selection".as_ptr(), c"false".as_ptr());
         }
-        if let Some(xid) = d.window {
+        if let Some(parent) = parent_of(api, d.window) {
             (api.gtk_widget_realize)(dialog);
-            transient_for(api, dialog, xid as c_ulong);
+            transient_for(api, dialog, &parent);
         }
         let accepted = (api.gtk_dialog_run)(dialog) == RESPONSE_ACCEPT;
         let choice = |id: &CStr| {

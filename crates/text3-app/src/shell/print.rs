@@ -171,21 +171,29 @@ pub(super) struct PrintState {
     /// Export as PDF's save dialog is open on the GTK thread (Linux): its
     /// choice arrives here, for the tab and text taken when it opened.
     choosing: Option<(Receiver<Option<SaveChoice>>, Taken)>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: the
-    /// window id), for the dialogs.
-    pub(super) window: Option<isize>,
+    /// The editor window (Windows: HWND; Linux: the X11 window id, or the
+    /// Wayland display and surface), for the dialogs.
+    pub(super) window: Option<text3_platform::print::Window>,
 }
 
-/// The editor window's native handle for the print dialogs: the Win32
-/// HWND, or on Linux the X11 window id (the GTK dialogs are made
-/// transient for it; Wayland has none to give, #637).
+/// The editor window for the print dialogs: the Win32 HWND, or on Linux
+/// the X11 window id or the Wayland display and surface (the GTK dialogs
+/// are made transient for it, #637).
 #[cfg(not(target_os = "macos"))]
-pub(super) fn native_window(frame: &eframe::Frame) -> Option<isize> {
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+pub(super) fn native_window(frame: &eframe::Frame) -> Option<text3_platform::print::Window> {
+    use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
+    use text3_platform::print::Window;
     match frame.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(h) => Some(h.hwnd.get()),
-        RawWindowHandle::Xlib(h) => Some(h.window as isize),
-        RawWindowHandle::Xcb(h) => Some(h.window.get() as isize),
+        RawWindowHandle::Win32(h) => Some(Window::Handle(h.hwnd.get())),
+        RawWindowHandle::Xlib(h) => Some(Window::Handle(h.window as isize)),
+        RawWindowHandle::Xcb(h) => Some(Window::Handle(h.window.get() as isize)),
+        RawWindowHandle::Wayland(h) => match frame.display_handle().ok()?.as_raw() {
+            RawDisplayHandle::Wayland(d) => Some(Window::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: h.surface.as_ptr() as usize,
+            }),
+            _ => None,
+        },
         _ => None,
     }
 }

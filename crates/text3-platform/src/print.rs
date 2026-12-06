@@ -134,10 +134,32 @@ pub struct Job {
     pub has_selection: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle for the dialog: Win32 `HWND`
-    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
-    /// made transient for it); macOS finds its window itself.
-    pub window: Option<isize>,
+    /// The editor window, for the dialog: Windows needs it; the Linux
+    /// dialog is made transient for it; macOS finds its window itself.
+    pub window: Option<Window>,
+}
+
+/// The editor window the print and save dialogs belong to.
+///
+/// It must stay open while a dialog it was given to is shown (Text³'s one
+/// window lives as long as the process).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Window {
+    /// A Win32 `HWND` or an X11 window id.
+    Handle(isize),
+    /// A Wayland window: the window library's `wl_display *` and the
+    /// window's `wl_surface *` (an xdg_toplevel).
+    Wayland { display: usize, surface: usize },
+}
+
+impl Window {
+    /// The `HWND` or X11 window id, if it is one.
+    pub fn handle(self) -> Option<isize> {
+        match self {
+            Self::Handle(h) if h != 0 => Some(h),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -192,8 +214,8 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
-    pub window: Option<isize>,
+    /// The editor window (see [`Job::window`]).
+    pub window: Option<Window>,
 }
 
 /// What the save dialog returned: where to write, and the options as the
@@ -356,7 +378,7 @@ pub fn print(
 /// classic print dialog, on the UI thread, for `window`. `done` runs as
 /// for [`print`].
 pub fn retry_classic(
-    window: Option<isize>,
+    window: Option<Window>,
     done: Box<dyn FnOnce(Outcome) + Send>,
 ) -> Result<(), PrintError> {
     #[cfg(windows)]
