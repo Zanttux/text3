@@ -574,10 +574,15 @@ fn drawn_export() {
         // text (#714 review), read with Python's zlib where there is one.
         for (route, pdf) in [("GDI", &path), ("Direct2D", &d2d)] {
             match pdf_objects(pdf) {
-                Some((_, images, shown)) => {
-                    assert_eq!(images, 1, "{route}: the image once");
+                Some((_, images, shown, sizes)) => {
+                    // The 2 × 2 test image; Direct2D's PDF may hold the
+                    // rocket as a picture too.
+                    let ours = sizes.iter().filter(|s| *s == "2 2").count();
+                    assert_eq!(ours, 1, "{route}: the image once: {sizes:?}");
                     assert!(shown > 0, "{route}: text in the PDF");
-                    println!("print_pdf: drawn {route}: one image, {shown} text operators: ok");
+                    println!(
+                        "print_pdf: drawn {route}: the image once ({images} images: {sizes:?}), {shown} text operators: ok"
+                    );
                 }
                 None => println!("print_pdf: drawn {route}: no Python, objects not read"),
             }
@@ -647,7 +652,7 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
                 .find_map(|l| l.strip_prefix("Page size:"))
                 .and_then(|v| v.split_whitespace().nth(2)?.parse().ok())
                 .expect("the page height");
-            if let Some((rects, images, _)) = pdf_objects(&path) {
+            if let Some((rects, images, _, _)) = pdf_objects(&path) {
                 assert_eq!(images, 1, "the image once");
                 let bbox = poppler(&["pdftotext", "-bbox"]).expect("words and boxes");
                 let word = bbox
@@ -701,7 +706,7 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
 /// operators in the PDF at `path`, from its objects as Python's zlib reads
 /// them (`None` without Python).
 #[cfg(not(target_os = "macos"))]
-fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize, usize)> {
+fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize, usize, Vec<String>)> {
     const SCRIPT: &str = r#"
 import re, sys, zlib
 d = open(sys.argv[1], 'rb').read()
@@ -718,6 +723,11 @@ for m in re.finditer(rb'/Rect\s*\[([^\]]*)\]', t):
         print('rect', m.group(1).decode())
 print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
 print('text', len(re.findall(rb'\bT[Jj]\b', t)))
+for m in re.finditer(rb'/Subtype\s*/Image', t):
+    d = t[max(0, m.start() - 400):m.end() + 400]
+    w = re.search(rb'/Width\s+(\d+)', d)
+    h = re.search(rb'/Height\s+(\d+)', d)
+    print('image', w.group(1).decode() if w else '?', h.group(1).decode() if h else '?')
 "#;
     // Windows installs Python as `python`.
     let out = ["python3", "python"].iter().find_map(|python| {
@@ -730,7 +740,7 @@ print('text', len(re.findall(rb'\bT[Jj]\b', t)))
     })?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut rects = Vec::new();
-    let (mut images, mut shown) = (0, 0);
+    let (mut images, mut shown, mut sizes) = (0, 0, Vec::new());
     for line in text.lines() {
         if let Some(r) = line.strip_prefix("rect ") {
             let v: Vec<f64> = r
@@ -744,9 +754,11 @@ print('text', len(re.findall(rb'\bT[Jj]\b', t)))
             images = n.trim().parse().ok()?;
         } else if let Some(n) = line.strip_prefix("text ") {
             shown = n.trim().parse().ok()?;
+        } else if let Some(wh) = line.strip_prefix("image ") {
+            sizes.push(wh.trim().to_owned());
         }
     }
-    Some((rects, images, shown))
+    Some((rects, images, shown, sizes))
 }
 
 #[cfg(any(target_os = "macos", windows))]
