@@ -2212,6 +2212,40 @@ File menu, scrolling, a window covering and uncovering the editor, a
 step where xdotool typed different text (characters outside the keymap).
 EGL without a vendor library falls back to GLX and draws.
 
+**After review (2026-12-07).** The hook is installed only for a software
+rasteriser (`GL_RENDERER` llvmpipe/softpipe/swrast), not with
+`TEXT3_GL_DAMAGE=0`; GLX stays first and only an X11 system without a DRM
+render node is drawn through EGL (`TEXT3_GL_API=glx` keeps GLX). Making
+the window again through EGL after GLX had found llvmpipe was tried
+first: glutin's EGL then failed to start in the same process and fell
+back to GLX, so damage tracking stayed off (age 0). Same VM, release
+builds of main 968b406 and the branch:
+
+| Per key, Text³ CPU (Xvfb) | main | branch | branch, `TEXT3_GL_DAMAGE=0` | branch, `TEXT3_GL_API=glx` |
+|---|---|---|---|---|
+| Typing, 2000 lines | 87 (3) ms | 12 (7) ms | 41 (3) ms | 43 (3) ms |
+| Typing, 10 MB | 95 (2) ms | 16 (6) ms | | |
+| Page Down, 10 MB | 96 (3) ms | 30 (5) ms | | |
+
+Without damage tracking a typed key still costs about half of main's,
+from the unfilled editor area and the underline fix. First frame
+(traced build, median): typing 1.2 ms, typing in 10 MB 4.0 ms, Page Down
+10.5 ms. Tile hashing per frame: median 0.06 ms (typing, 1000 × 700),
+0.26–0.28 ms (10 MB file); at 3840 × 2100 0.17 ms typing and 0.46 ms
+Page Down (max 1.1 ms), where a typed key costs 12 ms CPU against 365 ms
+on main (Xvfb 31 against 7 ms: EGL sends the whole 4K frame).
+
+| Key to screen (median / p95) | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 17.2 / 24.4 | **10.8 / 16.2** | 7.2 / 13.2 | 7.3 / 11.9 |
+| Typing, 10 MB | 19.8 / 25.5 | **10.6 / 16.1** | 7.3 / 12.5 | 7.1 / 12.0 |
+| Page Down, 10 MB | 21.1 / 30.3 | 19.3 / 25.6 | 8.8 / 15.0 | 9.7 / 15.1 |
+| Start, window / RSS | 109 ms / 143 MiB | 104 ms / 145 MiB | 127 ms / 119 MiB | 248 ms / 116 MiB |
+
+CI now runs `scripts/ci/damage-screens.sh` in the Linux workloads job: 15
+captures of a scripted session with and without damage tracking under
+Xvfb/llvmpipe, compared pixel for pixel (identical on the first run).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
