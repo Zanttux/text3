@@ -373,8 +373,27 @@ PM decision 2026-12-06: the Markdown choice starts on what the tab shows
   clipped to its text area. The dialog's Selection range does not apply
   with Preview (GTK reads `support-selection` only when the dialog
   opens, so it stays offered; the whole document is drawn).
-- **Windows:** slice 2b. Until then `prints_preview()` is false there and
-  Markdown prints its source, as before.
+- **Windows (slice 2b):** the modern print dialog gets a "Markdown"
+  item list (Source, Preview) before Text³'s toggles; choosing it
+  repaginates and redraws the live preview (Line numbers stays shown and
+  has no effect with Preview, as designed). The classic `PrintDlgEx`
+  fallback gets a "Text³" property page with the same two radio buttons
+  (a dialog template made in memory: there is no resource file). Export
+  as PDF's save dialog gets a "Markdown:" group with a combo box
+  (`IFileDialogCustomize`). The print dialog draws the items with
+  Direct2D and DirectWrite (`print/win/drawn.rs`): each font's data is a
+  DirectWrite collection of its own, read in place (an owner object holds
+  the shared bytes, nothing is copied), bold is the family's bold weight
+  (simulated where it has none), italic a slant matrix, colour emoji and
+  system fallback from DirectWrite, images as Direct2D bitmaps, clipped
+  to the text area. Export as PDF draws them with GDI into "Microsoft
+  Print to PDF" (#612): the same faces through `ConvertFontFaceToLOGFONT`
+  (a private memory font only when GDI does not have the face), world
+  transforms in twentieths of a point, emoji runs by glyph index as
+  DirectWrite shapes them (#668), translucent colours blended onto white,
+  and, since that printer ignores clipping (#623), items outside the text
+  area left out (rectangles cut to it). Links are not kept: neither route
+  writes PDF links on Windows.
 - **Not tagged:** no system path writes a tagged (accessible) PDF; none
   is claimed.
 

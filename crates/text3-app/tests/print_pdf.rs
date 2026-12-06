@@ -333,7 +333,7 @@ fn main() {
 /// a source whose Preview choice lays out items; its text, a link and an
 /// image reach the PDF, and its pages are those laid out. On Linux the
 /// PDF is read with poppler's tools (pdfinfo, pdftotext), where installed.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn drawn_export() {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -462,7 +462,7 @@ fn drawn_export() {
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let job = Job {
         source: Box::new(source),
-        font,
+        font: font.clone(),
         options,
         has_selection: false,
         markdown: true,
@@ -497,6 +497,79 @@ fn drawn_export() {
     assert!(outcome.printed());
     assert!(outcome.options.preview, "the choice comes back");
     assert!(outcome.pages >= 3, "{} pages", outcome.pages);
+    // Windows: the export (GDI) and the print dialog's route (Direct2D)
+    // make the pages laid out; their text is compressed, and Windows has no
+    // reader for it here.
+    #[cfg(windows)]
+    {
+        let count =
+            |pdf: &[u8], needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages_of = |pdf: &[u8]| {
+            count(pdf, b"/Type /Page") + count(pdf, b"/Type/Page")
+                - count(pdf, b"/Type /Pages")
+                - count(pdf, b"/Type/Pages")
+        };
+        let pdf = std::fs::read(&path).expect("a PDF");
+        assert_eq!(
+            outcome.pages,
+            pages_of(&pdf),
+            "pages laid out = pages in the PDF"
+        );
+        let d2d = dir.path().join("drawn-d2d.pdf");
+        let mut source = Drawn {
+            per_page: 1,
+            image: Arc::new(Bitmap {
+                width: 2,
+                height: 2,
+                rgba: [255, 0, 0, 255].repeat(4),
+            }),
+        };
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+        let job = Job {
+            source: Box::new(source),
+            font: font.clone(),
+            options,
+            has_selection: false,
+            markdown: true,
+            labels: Labels {
+                job: "drawn.md".into(),
+                ..Labels::default()
+            },
+            prelaid,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::File {
+            path: d2d.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        text3_platform::print::print(job, to, done).expect("the print starts");
+        let drawn = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(drawn.printed() && drawn.options.preview, "{drawn:?}");
+        let pdf = std::fs::read(&d2d).expect("a PDF");
+        assert_eq!(drawn.pages, pages_of(&pdf), "Direct2D: pages in the PDF");
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let _ = std::fs::copy(&path, std::path::Path::new(&keep).join("drawn-gdi.pdf"));
+            let _ = std::fs::copy(&d2d, std::path::Path::new(&keep).join("drawn-d2d.pdf"));
+        }
+        println!(
+            "print_pdf: drawn export {} pages, Direct2D {} pages: ok",
+            outcome.pages, drawn.pages
+        );
+    }
+    #[cfg(unix)]
+    drawn_text(&outcome, &path);
+}
+
+/// The drawn export's text, link and image checks (macOS: PDFKit; Linux:
+/// poppler and Python's zlib).
+#[cfg(unix)]
+fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) {
+    let path = path.to_owned();
     #[cfg(target_os = "macos")]
     let text = {
         let pdf = std::fs::read(&path).expect("a PDF");
@@ -1079,7 +1152,8 @@ fn main() {
         ("Inconsolata", "Inconsolata", 7, 8),
     ];
     for (file, family, want, macos) in shipped {
-        let data = std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font");
+        let data: text3_platform::print::FontBytes =
+            Arc::new(std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font"));
         let path = dir.path().join(format!("{file}-a4.pdf"));
         let job = Job {
             source: Box::new(Source::new(snap.clone())),
@@ -1129,6 +1203,7 @@ fn main() {
         assert_eq!(outcome.pages, want, "{file}: pages on A4");
         println!("print_pdf: {file}: {want} pages on A4 (macOS {macos}): ok");
     }
+    drawn_export();
     big_export_probe();
 }
 

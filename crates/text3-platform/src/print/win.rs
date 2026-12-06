@@ -75,9 +75,11 @@ use windows_future::{AsyncOperationCompletedHandler, AsyncStatus, IAsyncOperatio
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::{
-    BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
-    PrintFont, PrintOptions, PrintSource,
+    BUSY, DECOR_RGB, DECOR_ROWS, Destination, DrawnKey, End, Job, LayoutKey, Outcome, Prelaid,
+    PrintError, PrintFont, PrintOptions, PrintSource,
 };
+
+mod drawn;
 
 /// Text³'s margin on every side: 0.5 in, or more where the printer cannot
 /// print that close to the edge (as on macOS, #540).
@@ -124,6 +126,11 @@ pub(super) fn set_option(o: &mut PrintOptions, id: &str, on: bool) -> Option<boo
         }
     }
 }
+
+/// Id of the Markdown choice in the dialog (#532), and its items.
+pub(super) const MARKDOWN_ID: &str = "text3-markdown";
+pub(super) const MARKDOWN_SOURCE: &str = "source";
+pub(super) const MARKDOWN_PREVIEW: &str = "preview";
 
 /// Id of the "Text to print" choice in the dialog, and its items.
 pub(super) const RANGE_ID: &str = "text3-print-range";
@@ -654,6 +661,10 @@ struct Doc {
     range: Option<[String; 3]>,
     /// Print only the selection (its lines keep their numbers).
     selection: Mutex<bool>,
+    /// The Markdown choice's labels (#532), for a Markdown document.
+    markdown: Option<[String; 4]>,
+    /// The drawn pages' fonts, made at the first drawn page.
+    faces: Mutex<Option<Arc<drawn::Faces>>>,
     font: PrintFont,
     done: Mutex<Option<Finish>>,
     registration: Mutex<Option<Registration>>,
@@ -666,6 +677,61 @@ struct State {
     geom: Geom,
     pages: usize,
     laid_out: Option<LayoutKey>,
+    /// A drawn layout's key instead (#532).
+    drawn: Option<DrawnKey>,
+}
+
+impl State {
+    /// Lays the source out for `geom`, the font's metrics `m` and
+    /// `options` (the same inputs reuse the last layout): drawn pages when
+    /// the options ask for the preview and the source has them (a
+    /// selection does not apply to them), else rows. Returns the pages.
+    fn lay_out(
+        &mut self,
+        geom: Geom,
+        m: &Metrics,
+        options: PrintOptions,
+        selection: bool,
+    ) -> usize {
+        self.geom = geom;
+        if options.preview {
+            let (w, h) = text_area(&geom, m, options.header_footer).1;
+            let key = (w.to_bits(), h.to_bits(), options.syntax_colors);
+            if self.drawn == Some(key) {
+                return self.pages;
+            }
+            if let Some(pages) = self.source.lay_out_drawn(w, h, options) {
+                self.pages = pages.max(1);
+                self.drawn = Some(key);
+                self.laid_out = None;
+                return self.pages;
+            }
+        }
+        let (cols, rows) = grid(&geom, m, options.header_footer);
+        let key = (cols, rows, options.line_numbers, selection);
+        if self.laid_out != Some(key) || self.drawn.is_some() {
+            self.pages = self.source.layout(cols, rows, options, selection).max(1);
+            self.laid_out = Some(key);
+            self.drawn = None;
+        }
+        self.pages
+    }
+}
+
+/// A drawn page's text area (#532): its top-left corner on the paper in
+/// DIPs (below the header), and its size in points as the source lays
+/// pages out.
+fn text_area(g: &Geom, m: &Metrics, header_footer: bool) -> ((f32, f32), (f64, f64)) {
+    let (top, decor) = if header_footer {
+        ((DECOR_ROWS / 2) as f32 * m.line, DECOR_ROWS as f32 * m.line)
+    } else {
+        (0.0, 0.0)
+    };
+    let pt = |dips: f32| f64::from(dips / drawn::DIP_PER_PT);
+    (
+        (g.left, g.top + top),
+        (pt(g.width), pt((g.height - decor).max(m.line))),
+    )
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -680,7 +746,12 @@ impl Doc {
                 source: job.source,
                 geom,
                 pages: job.prelaid.as_ref().map_or(1, |p| p.pages),
-                laid_out: job.prelaid.as_ref().map(|p| p.key),
+                laid_out: job
+                    .prelaid
+                    .as_ref()
+                    .filter(|p| p.drawn.is_none())
+                    .map(|p| p.key),
+                drawn: job.prelaid.as_ref().and_then(|p| p.drawn),
             }),
             options: Mutex::new(job.options),
             text,
@@ -691,6 +762,8 @@ impl Doc {
             labels: job.labels.options,
             range: job.has_selection.then_some(job.labels.range),
             selection: Mutex::new(false),
+            markdown: job.markdown.then_some(job.labels.markdown),
+            faces: Mutex::new(None),
             font: job.font,
             done: Mutex::new(Some(done)),
             registration: Mutex::new(None),
@@ -703,15 +776,19 @@ impl Doc {
     fn paginate(&self, geom: Geom) -> usize {
         let options = *lock(&self.options);
         let selection = *lock(&self.selection);
-        let mut s = lock(&self.state);
-        let (cols, rows) = grid(&geom, &self.text.m, options.header_footer);
-        let key = (cols, rows, options.line_numbers, selection);
-        if s.laid_out != Some(key) {
-            s.pages = s.source.layout(cols, rows, options, selection).max(1);
-            s.laid_out = Some(key);
-        }
-        s.geom = geom;
-        s.pages
+        lock(&self.state).lay_out(geom, &self.text.m, options, selection)
+    }
+
+    /// The drawn pages' fonts (#532), made the first time.
+    fn faces(&self, s: &State) -> Arc<drawn::Faces> {
+        lock(&self.faces)
+            .get_or_insert_with(|| {
+                Arc::new(drawn::Faces::new(
+                    self.text.factory.clone(),
+                    s.source.fonts(),
+                ))
+            })
+            .clone()
     }
 
     /// Forgets the devices when Direct2D says they must be made again (a
@@ -828,6 +905,12 @@ impl Doc {
             let y = g.top + g.height - m.line;
             text_at(&d.footer, DECOR_RGB, g.left + (g.width - fw) / 2.0, y)?;
             first_row = DECOR_ROWS / 2;
+        }
+        if s.drawn.is_some() {
+            let (origin, (w, h)) = text_area(&g, &m, options.header_footer);
+            let items = s.source.items(page);
+            let faces = self.faces(&s);
+            return drawn::draw_d2d(ctx, &items, &faces, origin, (w as f32, h as f32));
         }
         for (i, row) in s.source.rows(page, options).iter().enumerate() {
             let y = g.top + (i + first_row) as f32 * m.line;
@@ -1024,6 +1107,8 @@ mod shaped {
         /// Each glyph's offset from its pen position: along the run and
         /// up from the baseline (DIPs).
         pub(super) offsets: Vec<(f32, f32)>,
+        /// DirectWrite's face, for the glyphs' outlines (#532: bold).
+        pub(super) face: windows::Win32::Graphics::DirectWrite::IDWriteFontFace,
     }
 
     #[implement(IDWriteTextRenderer)]
@@ -1120,6 +1205,7 @@ mod shaped {
                     indices: std::slice::from_raw_parts(run.glyphIndices, n).to_vec(),
                     advances: std::slice::from_raw_parts(run.glyphAdvances, n).to_vec(),
                     offsets,
+                    face: face.clone(),
                 });
             }
             Ok(())
@@ -1596,6 +1682,28 @@ fn add_options(doc: &Arc<Doc>, task: &PrintTask) -> windows::core::Result<()> {
         Ok(())
     })();
     let current = *lock(&doc.options);
+    // The Markdown choice first (#532): Source or Preview.
+    if let Some([_, name, source, preview]) = &doc.markdown {
+        let _ = (|| -> windows::core::Result<()> {
+            let id = HSTRING::from(MARKDOWN_ID);
+            let list = details.CreateItemListOption(&id, &HSTRING::from(name.as_str()))?;
+            list.AddItem(
+                &HSTRING::from(MARKDOWN_SOURCE),
+                &HSTRING::from(source.as_str()),
+            )?;
+            list.AddItem(
+                &HSTRING::from(MARKDOWN_PREVIEW),
+                &HSTRING::from(preview.as_str()),
+            )?;
+            let chosen = if current.preview {
+                MARKDOWN_PREVIEW
+            } else {
+                MARKDOWN_SOURCE
+            };
+            list.TrySetValue(&PropertyValue::CreateString(&HSTRING::from(chosen))?)?;
+            shown.Append(&id)
+        })();
+    }
     for (i, id) in OPTION_IDS.iter().enumerate() {
         let _ = (|| -> windows::core::Result<()> {
             let id = HSTRING::from(*id);
@@ -1649,6 +1757,9 @@ fn option_changed(
         if let Some(only) = selection_only(&item) {
             *lock(&doc.selection) = only;
         }
+    } else if id == MARKDOWN_ID {
+        let item = value()?.cast::<IReference<HSTRING>>()?.Value()?.to_string();
+        lock(&doc.options).preview = item == MARKDOWN_PREVIEW;
     } else if OPTION_IDS.contains(&id.as_str()) {
         let on = value()?.cast::<IReference<bool>>()?.Value()?;
         set_option(&mut lock(&doc.options), &id, on);
@@ -2074,6 +2185,11 @@ impl super::swap::Ops for WinOps {
 /// The Export as PDF save dialog: the common file dialog with Text³'s
 /// options as check boxes (`IFileDialogCustomize`). It asks before
 /// replacing a file (`FOS_OVERWRITEPROMPT`).
+/// Control ids of the save dialog's Markdown choice (the check boxes
+/// are 1 to 4).
+const SAVE_MARKDOWN_GROUP: u32 = 10;
+const SAVE_MARKDOWN: u32 = 11;
+
 pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
     use windows::Win32::System::Com::CoTaskMemFree;
     use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
@@ -2121,6 +2237,17 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
             let _ = dlg.SetFolder(&item);
         }
         let custom: IFileDialogCustomize = dlg.cast().ok()?;
+        // The Markdown choice first (#532): "Markdown:" and a combo box.
+        if let Some([label, _, source, preview]) = &d.markdown {
+            let _ = (|| -> windows::core::Result<()> {
+                custom.StartVisualGroup(SAVE_MARKDOWN_GROUP, &HSTRING::from(label.as_str()))?;
+                custom.AddComboBox(SAVE_MARKDOWN)?;
+                custom.AddControlItem(SAVE_MARKDOWN, 1, &HSTRING::from(source.as_str()))?;
+                custom.AddControlItem(SAVE_MARKDOWN, 2, &HSTRING::from(preview.as_str()))?;
+                custom.SetSelectedControlItem(SAVE_MARKDOWN, if o.preview { 2 } else { 1 })?;
+                custom.EndVisualGroup()
+            })();
+        }
         for (i, (label, on)) in boxes.iter().enumerate() {
             custom
                 .AddCheckButton(i as u32 + 1, &HSTRING::from(*label), *on)
@@ -2155,7 +2282,8 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
                 line_numbers: on(0),
                 syntax_colors: on(1),
                 header_footer: on(2),
-                preview: false,
+                preview: d.markdown.is_some()
+                    && custom.GetSelectedControlItem(SAVE_MARKDOWN).ok() == Some(2),
             },
             selection_only: d.selection.is_some() && on(3),
         })
@@ -2215,13 +2343,107 @@ pub(super) fn lay_out_for_default_paper(
     options: PrintOptions,
 ) -> Option<Prelaid> {
     let text = Text::new(font).ok()?;
-    let (cols, rows) = grid(&Geom::default_paper(), &text.m, options.header_footer);
+    let geom = Geom::default_paper();
+    if options.preview {
+        let (w, h) = text_area(&geom, &text.m, options.header_footer).1;
+        if let Some(pages) = source.lay_out_drawn(w, h, options) {
+            return Some(Prelaid {
+                key: (0, 0, false, false),
+                pages: pages.max(1),
+                drawn: Some((w.to_bits(), h.to_bits(), options.syntax_colors)),
+                text: Some(text),
+            });
+        }
+    }
+    let (cols, rows) = grid(&geom, &text.m, options.header_footer);
     let pages = source.layout(cols, rows, options, false).max(1);
     Some(Prelaid {
         key: (cols, rows, options.line_numbers, false),
         pages,
+        drawn: None,
         text: Some(text),
     })
+}
+
+/// Writes `source`'s pages on A4 into the PDF at `path` through Export
+/// as PDF's GDI route, and with the same source laid out again, through
+/// the print dialog's Direct2D route into `<path>-d2d.pdf` (tests of drawn
+/// pages, #532). Returns the GDI export's pages.
+#[cfg(feature = "test-support")]
+pub(super) fn write_pdf_for_tests(
+    source: Box<dyn PrintSource>,
+    font: &PrintFont,
+    options: PrintOptions,
+    path: &std::path::Path,
+) -> Option<usize> {
+    let shared = Arc::new(Mutex::new(source));
+    /// The one source, for one job at a time.
+    struct Shared(Arc<Mutex<Box<dyn PrintSource>>>);
+    impl PrintSource for Shared {
+        fn layout(&mut self, c: usize, r: usize, o: PrintOptions, s: bool) -> usize {
+            lock(&self.0).layout(c, r, o, s)
+        }
+        fn decor(&self, page: usize, pages: usize) -> super::Decor {
+            lock(&self.0).decor(page, pages)
+        }
+        fn rows(&self, page: usize, o: PrintOptions) -> Vec<Vec<super::Run>> {
+            lock(&self.0).rows(page, o)
+        }
+        fn lay_out_drawn(&mut self, w: f64, h: f64, o: PrintOptions) -> Option<usize> {
+            lock(&self.0).lay_out_drawn(w, h, o)
+        }
+        fn items(&self, page: usize) -> Vec<super::Item> {
+            lock(&self.0).items(page)
+        }
+        fn fonts(&self) -> Vec<PrintFont> {
+            lock(&self.0).fonts()
+        }
+    }
+    let run = |to: Destination| -> Option<Outcome> {
+        let job = Job {
+            source: Box::new(Shared(shared.clone())),
+            font: font.clone(),
+            options,
+            has_selection: false,
+            markdown: true,
+            labels: super::Labels {
+                job: path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().into_owned())
+                    .unwrap_or_default(),
+                ..super::Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let (tx, rx) = std::sync::mpsc::channel();
+        print(
+            job,
+            to,
+            Box::new(move |o| {
+                let _ = tx.send(o);
+            }),
+        )
+        .ok()?;
+        rx.recv_timeout(std::time::Duration::from_secs(600)).ok()
+    };
+    let mut d2d = path.to_owned();
+    d2d.set_file_name(format!(
+        "{}-d2d.pdf",
+        path.file_stem().unwrap_or_default().to_string_lossy()
+    ));
+    let _ = run(Destination::File {
+        path: d2d,
+        letter: false,
+        scale: 1.0,
+        sheet: false,
+    });
+    *lock(&LAST_GEOM) = Some(Geom::new(A4, None));
+    let outcome = run(Destination::Export {
+        path: path.to_owned(),
+        selection_only: false,
+    })?;
+    outcome.printed().then_some(outcome.pages)
 }
 
 pub(super) fn local_date() -> Option<String> {
@@ -2234,6 +2456,178 @@ pub(super) fn local_date() -> Option<String> {
         t
     };
     Some(format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay))
+}
+
+/// The classic print dialog's Markdown page (#532): "Markdown:" and two
+/// radio buttons, Source and Preview, from a dialog template made in
+/// memory (Text³ has no resource file).
+mod page {
+    use std::cell::Cell;
+
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, WPARAM};
+    use windows_sys::Win32::UI::Controls::{
+        BST_CHECKED, CheckRadioButton, CreatePropertySheetPageW, HPROPSHEETPAGE,
+        IsDlgButtonChecked, PROPSHEETPAGEW, PSP_DLGINDIRECT, PSP_USETITLE,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        BN_CLICKED, BS_AUTORADIOBUTTON, DLGTEMPLATE, DS_CONTROL, DS_SETFONT, GetWindowLongPtrW,
+        SetWindowLongPtrW, WM_COMMAND, WM_INITDIALOG, WS_CHILD, WS_GROUP, WS_TABSTOP, WS_VISIBLE,
+    };
+
+    const SOURCE: u16 = 101;
+    const PREVIEW: u16 = 102;
+    /// `DWLP_USER`: after the message result and the dialog procedure.
+    const DWLP_USER: i32 = 2 * std::mem::size_of::<isize>() as i32;
+
+    /// The page's dialog template: a label and two radio buttons, in
+    /// dialog units, in the dialog font. In 32-bit words, as the template
+    /// must be.
+    pub(super) fn template(label: &str, source: &str, preview: &str) -> Vec<u32> {
+        let mut t: Vec<u16> = Vec::new();
+        let dword = |t: &mut Vec<u16>, v: u32| t.extend([(v & 0xffff) as u16, (v >> 16) as u16]);
+        let text = |t: &mut Vec<u16>, s: &str| {
+            t.extend(
+                s.chars()
+                    .filter(|c| *c != '\0')
+                    .collect::<String>()
+                    .encode_utf16(),
+            );
+            t.push(0);
+        };
+        dword(&mut t, WS_CHILD | (DS_SETFONT | DS_CONTROL) as u32);
+        dword(&mut t, 0);
+        t.extend([3, 0, 0, 252, 60]);
+        // No menu, the default class, no title; 8 pt MS Shell Dlg.
+        t.extend([0, 0, 0, 8]);
+        text(&mut t, "MS Shell Dlg");
+        let items: [(u32, u16, [u16; 4], u16, &str); 3] = [
+            (0, 0x0082, [7, 7, 238, 10], 100, label),
+            (
+                BS_AUTORADIOBUTTON as u32 | WS_GROUP | WS_TABSTOP,
+                0x0080,
+                [14, 20, 224, 10],
+                SOURCE,
+                source,
+            ),
+            (
+                BS_AUTORADIOBUTTON as u32,
+                0x0080,
+                [14, 33, 224, 10],
+                PREVIEW,
+                preview,
+            ),
+        ];
+        for (style, class, [x, y, cx, cy], id, title) in items {
+            if t.len() % 2 == 1 {
+                t.push(0);
+            }
+            dword(&mut t, style | WS_CHILD | WS_VISIBLE);
+            dword(&mut t, 0);
+            t.extend([x, y, cx, cy, id, 0xffff, class]);
+            text(&mut t, title);
+            t.push(0);
+        }
+        if t.len() % 2 == 1 {
+            t.push(0);
+        }
+        t.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|w| u32::from(w[0]) | u32::from(w[1]) << 16)
+            .collect()
+    }
+
+    /// The page for `template` titled `title` (NUL-terminated), whose
+    /// choice goes into `preview`; `None` if it cannot be made. All three
+    /// must outlive the dialog.
+    pub(super) fn create(
+        template: &[u32],
+        title: &[u16],
+        preview: &Cell<bool>,
+    ) -> Option<HPROPSHEETPAGE> {
+        // SAFETY: PROPSHEETPAGEW is plain data, zeroed then filled; the
+        // template, title and state are alive for as long as the caller's
+        // modal dialog shows the page.
+        #[allow(unsafe_code)]
+        unsafe {
+            let mut psp: PROPSHEETPAGEW = std::mem::zeroed();
+            psp.dwSize = std::mem::size_of::<PROPSHEETPAGEW>() as u32;
+            psp.dwFlags = PSP_DLGINDIRECT | PSP_USETITLE;
+            psp.Anonymous1.pResource = template.as_ptr().cast::<DLGTEMPLATE>().cast_mut();
+            psp.pszTitle = title.as_ptr();
+            psp.pfnDlgProc = Some(procedure);
+            psp.lParam = std::ptr::from_ref(preview) as LPARAM;
+            let page = CreatePropertySheetPageW(&mut psp);
+            (!page.is_null()).then_some(page)
+        }
+    }
+
+    /// The page's dialog procedure: the state's address is kept in the
+    /// dialog's user data; a click on either button stores the choice.
+    #[allow(unsafe_code)]
+    unsafe extern "system" fn procedure(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> isize {
+        // SAFETY: on WM_INITDIALOG `lparam` is the page's PROPSHEETPAGEW,
+        // whose lParam is the caller's `Cell<bool>`, alive while the
+        // dialog is; it is read back from the user data on this thread.
+        #[allow(unsafe_code)]
+        unsafe {
+            match msg {
+                WM_INITDIALOG => {
+                    let psp = lparam as *const PROPSHEETPAGEW;
+                    let state = (*psp).lParam;
+                    SetWindowLongPtrW(hwnd, DWLP_USER, state);
+                    let on = (*(state as *const Cell<bool>)).get();
+                    CheckRadioButton(
+                        hwnd,
+                        i32::from(SOURCE),
+                        i32::from(PREVIEW),
+                        i32::from(if on { PREVIEW } else { SOURCE }),
+                    );
+                    1
+                }
+                WM_COMMAND if ((wparam >> 16) & 0xffff) as u32 == BN_CLICKED => {
+                    let state = GetWindowLongPtrW(hwnd, DWLP_USER) as *const Cell<bool>;
+                    if let Some(state) = state.as_ref() {
+                        state.set(IsDlgButtonChecked(hwnd, i32::from(PREVIEW)) == BST_CHECKED);
+                    }
+                    0
+                }
+                _ => 0,
+            }
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        /// The template's header and items are where Windows reads them.
+        #[test]
+        fn template_layout() {
+            let t = super::template("Markdown:", "Source", "Preview");
+            let words: Vec<u16> = t
+                .iter()
+                .flat_map(|d| [*d as u16, (*d >> 16) as u16])
+                .collect();
+            // Three items, 252 × 60 dialog units.
+            assert_eq!(&words[4..9], &[3, 0, 0, 252, 60]);
+            // No menu, class or title; 8 pt; then the face name.
+            assert_eq!(&words[9..13], &[0, 0, 0, 8]);
+            let face: Vec<u16> = "MS Shell Dlg".encode_utf16().collect();
+            assert_eq!(&words[13..13 + face.len()], &face[..]);
+            // The label's item starts on a 32-bit boundary after the face.
+            let first = (13 + face.len() + 1).div_ceil(2) * 2;
+            assert_eq!(
+                &words[first + 4..first + 11],
+                &[7, 7, 238, 10, 100, 0xffff, 0x0082]
+            );
+            let label: Vec<u16> = "Markdown:".encode_utf16().collect();
+            assert_eq!(&words[first + 11..first + 11 + label.len()], &label[..]);
+        }
+    }
 }
 
 /// The classic print dialog and GDI, when the modern dialog cannot open:
@@ -2262,10 +2656,12 @@ mod classic {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use windows_numerics::Matrix3x2;
+
     use super::shaped::Run;
     use super::{
-        DECOR_RGB, DECOR_ROWS, Doc, End, Geom, HashMap, Making, Metrics, grid, lock, shaped_cell,
-        shrink, wide_advances,
+        DECOR_RGB, DECOR_ROWS, Doc, End, Geom, HashMap, Making, Metrics, lock, shaped_cell, shrink,
+        wide_advances,
     };
 
     fn wide(s: &str) -> Vec<u16> {
@@ -2279,9 +2675,9 @@ mod classic {
 
     /// A GDI font by what tells faces apart: family, the face's GDI name,
     /// weight and slant, and height.
-    type FontKey = (String, [u16; 32], i32, u8, i32);
+    pub(super) type FontKey = (String, [u16; 32], i32, u8, i32);
 
-    fn font_key(r: &Run, height: i32) -> FontKey {
+    pub(super) fn font_key(r: &Run, height: i32) -> FontKey {
         let (face, weight, italic) = r
             .logfont
             .map_or(([0; 32], 0, 0), |l| (l.lfFaceName, l.lfWeight, l.lfItalic));
@@ -2384,8 +2780,25 @@ mod classic {
         }
         pd.nCopies = 1;
         pd.nStartPage = START_PAGE_GENERAL;
+        // The Markdown choice on a page of its own (#532), for a Markdown
+        // document; the dialog is modal, so its state lives here.
+        let preview = std::cell::Cell::new(lock(&doc.options).preview);
+        let template = doc
+            .markdown
+            .as_ref()
+            .map(|[label, _, source, preview]| super::page::template(label, source, preview));
+        let title: Vec<u16> = "Text³".encode_utf16().chain([0]).collect();
+        let mut page = template
+            .as_ref()
+            .and_then(|t| super::page::create(t, &title, &preview));
+        if let Some(p) = page.as_mut() {
+            pd.nPropertyPages = 1;
+            pd.lphPropertyPages = p;
+        }
         // SAFETY: `pd` is initialised as PrintDlgEx documents; the handles
-        // it returns are freed here (the DC by the caller).
+        // it returns are freed here (the DC by the caller); the page's
+        // template, title and state outlive the modal dialog, which
+        // destroys the page.
         #[allow(unsafe_code)]
         unsafe {
             let hr = PrintDlgExW(&mut pd);
@@ -2403,6 +2816,9 @@ mod classic {
             }
         }
         *lock(&doc.selection) = pd.Flags & PD_SELECTION != 0;
+        if page.is_some() {
+            lock(&doc.options).preview = preview.get();
+        }
         Ok(pd.hDC)
     }
 
@@ -2486,14 +2902,7 @@ mod classic {
             // both routes lay a document out alike (#612 review); GDI only
             // draws, each character at its column (`lpDx`).
             let m: Metrics = doc.text.m;
-            let pages = {
-                let mut s = lock(&doc.state);
-                let (cols, rows) = grid(&geom, &m, options.header_footer);
-                s.pages = s.source.layout(cols, rows, options, selection).max(1);
-                s.laid_out = None;
-                s.geom = geom;
-                s.pages
-            };
+            let pages = lock(&doc.state).lay_out(geom, &m, options, selection);
             SetBkMode(dc, TRANSPARENT as i32);
             // DIPs on the paper → device pixels from the printable origin.
             let x_of = |x: f32| ((x / sx) - ox).round() as i32;
@@ -2657,6 +3066,8 @@ mod classic {
             let mut ok = started;
             let s = lock(&doc.state);
             let mut stopped = false;
+            let mut drawn_fonts = super::drawn::GdiFonts::default();
+            let mut drawn_faces: Option<Arc<super::drawn::Faces>> = None;
             for page in 0..pages {
                 if super::CANCEL.load(std::sync::atomic::Ordering::Acquire) {
                     stopped = true;
@@ -2685,10 +3096,30 @@ mod classic {
                     decor(fx, g.top + g.height - m.line, &d.footer);
                     first_row = DECOR_ROWS / 2;
                 }
-                for (i, row) in s.source.rows(page, options).iter().enumerate() {
-                    let y = g.top + (i + first_row) as f32 * m.line;
-                    for run in row {
-                        text(g.left + run.col as f32 * m.advance, y, &run.text, run.rgb);
+                if s.drawn.is_some() {
+                    // Drawn pages (#532): points from the text area's
+                    // corner to device pixels from the printable origin.
+                    let ((x, y), (_, h)) = super::text_area(&g, &m, options.header_footer);
+                    let page_matrix = Matrix3x2::scale(
+                        super::drawn::DIP_PER_PT / sx,
+                        super::drawn::DIP_PER_PT / sy,
+                    ) * Matrix3x2::translation(x / sx - ox, y / sy - oy);
+                    let items = s.source.items(page);
+                    let faces = drawn_faces.get_or_insert_with(|| doc.faces(&s)).clone();
+                    super::drawn::draw_gdi(
+                        dc,
+                        &items,
+                        &faces,
+                        &mut drawn_fonts,
+                        page_matrix,
+                        h as f32,
+                    );
+                } else {
+                    for (i, row) in s.source.rows(page, options).iter().enumerate() {
+                        let y = g.top + (i + first_row) as f32 * m.line;
+                        for run in row {
+                            text(g.left + run.col as f32 * m.advance, y, &run.text, run.rgb);
+                        }
                     }
                 }
                 ok = EndPage(dc) > 0;
@@ -2701,6 +3132,7 @@ mod classic {
             }
             SelectObject(dc, old);
             DeleteObject(hfont);
+            drawn_fonts.release();
             for f in fonts.into_inner().into_values().flatten() {
                 DeleteObject(f);
             }

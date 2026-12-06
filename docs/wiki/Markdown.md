@@ -65,10 +65,10 @@ network.
 
 ## Print and export as PDF
 
-On macOS and Linux, **File › Print…** and **File › Export as PDF…** offer a
-**Markdown** choice for a Markdown file: **Source** prints the text as
-you type it (with line numbers if you like), **Preview** prints the
-formatted document. It starts on what the tab shows: Preview when you
+On macOS, Windows and Linux, **File › Print…** and
+**File › Export as PDF…** offer a **Markdown** choice for a Markdown
+file: **Source** prints the text as you type it (with line numbers if
+you like), **Preview** prints the formatted document. It starts on what the tab shows: Preview when you
 see the preview (alone or beside the source), Source otherwise.
 
 The printed preview is black text on white paper, whatever your theme.
@@ -76,10 +76,12 @@ Code blocks wrap instead of scrolling, a link prints its address after
 its text, wide tables are drawn smaller (and cut, with "…", if they are
 still too wide), and a heading is never the last line of a page. Images
 fit the page and never break across pages; images from the web print
-as their description. Windows prints the source for now.
+as their description. On Windows, links in an exported PDF are not
+clickable.
 
-On Linux, Export as PDF… cannot turn **Line numbers** off for you when
-you choose Preview; it simply has no effect there. A selection does not
+**Line numbers** does not apply to Preview. Where a dialog cannot turn
+the box off for you (Windows, and Export as PDF… on Linux), it simply
+has no effect. A selection does not
 apply to Preview either: the whole document prints.
 
 ## Spell check
