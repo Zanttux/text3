@@ -352,6 +352,7 @@ pub fn windows_apply(exe: &Path, register: bool) -> std::io::Result<()> {
             }
         }
     }
+    registry::associations_changed();
     Ok(())
 }
 
