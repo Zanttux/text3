@@ -862,6 +862,40 @@ Not measured: the editor comparison (`scripts/bench/editors.py`, system
 key events and screen read-back) needs the owner's go-ahead for GUI
 automation.
 
+## macOS: keys skip the menu search (2026-12-06, #649)
+`-[NSApplication sendEvent:]` searched the main menu for a key
+equivalent on every key, and that search rebuilt the Window menu (about
+3 ms, #492). A key-down local monitor now sends keys no menu item can
+take straight to the window (`text3-platform/src/keyfast.rs`). Method
+as in #492 (the re-measure on #649): a traced release build
+(`docs/performance/present-latency-492.patch` plus a mark at the
+monitor, i.e. the start of `sendEvent:`, and one in winit's view
+`keyDown:`), Page Down posted with `CGEventPost` at the HID tap ~300 ms
+apart, key-up 70 ms later, 25 keys per run, the first 3 skipped, 960 ×
+680 pt window on a 10 MB log. One binary; `TEXT3X_KEYFAST=0` turns the
+fast path off ("before" = main's behaviour). Variants alternated run by
+run, 3 runs each per display. Apple M5, macOS 27.2.1, Mac idle, load
+1.6–2.3. "Screen" is the drawable's `presentedTime`.
+
+Median (p95), pooled over the runs, ms:
+
+| Step | ProMotion before | ProMotion after | LG 4K 60 Hz before | LG 4K 60 Hz after |
+|---|---|---|---|---|
+| `sendEvent:` → view `keyDown:` | 3.38 (5.18) | **0.12** (0.15) | 3.31 (5.30) | **0.16** (0.20) |
+| key posted → `keyDown:` | 6.35 (11.49) | 2.86 (8.38) | 6.79 (12.63) | 3.66 (6.68) |
+| key posted → on screen | 13.2 (21.6) | **10.2** (21.2) | 24.8 (41.3) | 23.7 (55.4) |
+| run medians, posted → on screen | 14.3, 13.1, 13.2 | 10.2, 10.1, 10.1 | 29.9, 21.4, 21.0 | 27.2, 20.9, 20.2 |
+
+The key reaches the editor about 3.2 ms sooner on both displays. On the
+60 Hz display most of that is absorbed by the wait for the next
+refresh; its p95 after is one key that waited a further refresh (1 of
+66 input frames not shown). Typing was not measured: posted letter keys
+reach the window but go through AppKit's text input (`insertText:`),
+which this trace does not mark (as in #492). Letters, Tab, Return and
+the Finnish dead acute (´ then e) typed through the same posting reach
+the document the same with the fast path on and off (`ab\t\né\n` both
+times, saved with ⌘S through the menu).
+
 ## Windows VM: OpenGL (GLOn12) against wgpu (2026-12-03, #353)
 Since 2026-12-02 the Windows test VM has OpenGL through Microsoft's
 OpenCL/OpenGL Compatibility Pack (docs/TESTING.md, "Virtual machines"),
