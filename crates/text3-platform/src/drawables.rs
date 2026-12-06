@@ -21,9 +21,11 @@
 //! before the first key, and that frame pays for the new drawable instead.
 //!
 //! In front the pool is emptied only when a slower first key is rare
-//! ([`in_front_due`], #526): once after start-up, at the first check, if
-//! nobody has typed or clicked since launch, and after [`FOREGROUND_IDLE`]
-//! with no frame. Not again until the window draws a new frame.
+//! ([`in_front_due`], #526): after start-up has settled, as long as nobody
+//! has typed or clicked since launch (a frame of the start-up that comes
+//! after the first check, such as the one when the app becomes active, is
+//! covered too), and after [`FOREGROUND_IDLE`] with no frame. Not again
+//! until the window draws a new frame.
 //!
 //! Coming back draws a few frames within a few milliseconds. When the
 //! second one asks for a drawable before the window server has let go of
@@ -61,8 +63,6 @@ thread_local! {
     static TOKEN: Cell<usize> = const { Cell::new(0) };
     /// Somebody typed, clicked or scrolled since launch.
     static INPUT: Cell<bool> = const { Cell::new(false) };
-    /// The first check after start-up has run.
-    static SETTLED: Cell<bool> = const { Cell::new(false) };
     /// The app's window (its content view's address, 0 for any window)
     /// and what asks the app for one more frame; set on the first frame.
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -159,9 +159,8 @@ extern "C" fn check(token: *mut c_void) {
         queue(left);
         return;
     }
-    let first = !SETTLED.replace(true);
     let since = now.saturating_duration_since(last);
-    let in_front = in_front_due(first, INPUT.get(), since);
+    let in_front = in_front_due(INPUT.get(), since);
     // The main queue drains no autorelease pool of its own for a plain
     // function; the AppKit and Core Animation objects the check touches go
     // with this one.
@@ -179,11 +178,10 @@ pub(crate) fn wait_left(now: Instant, last: Instant, idle: Duration) -> Option<D
 }
 
 /// Whether to free the spare drawable of a window in front too, at a check
-/// `since` after the last frame: at the first check after start-up
-/// (`first`) when nobody has given input since launch, or after
-/// [`FOREGROUND_IDLE`].
-pub(crate) fn in_front_due(first: bool, input_since_launch: bool, since: Duration) -> bool {
-    (first && !input_since_launch) || since >= FOREGROUND_IDLE
+/// `since` after the last frame: while nobody has given input since launch
+/// (start-up has settled), or after [`FOREGROUND_IDLE`].
+pub(crate) fn in_front_due(input_since_launch: bool, since: Duration) -> bool {
+    !input_since_launch || since >= FOREGROUND_IDLE
 }
 
 /// After a check `since` the last frame that left `in_use` Metal layers in
@@ -455,19 +453,17 @@ mod tests {
     #[test]
     fn in_front_only_after_start_up_without_input_or_after_a_long_idle() {
         let s = Duration::from_secs;
-        // Start-up has settled and nobody has typed or clicked: once.
-        assert!(in_front_due(true, false, s(1)));
-        // Somebody has: the drawable stays for the first key.
-        assert!(!in_front_due(true, true, s(1)));
-        // Later pauses, input or not: only after the long idle.
-        assert!(!in_front_due(false, false, s(1)));
+        // Start-up has settled and nobody has typed or clicked yet.
+        assert!(in_front_due(false, s(1)));
+        // Somebody has: the drawable stays for the next key ...
+        assert!(!in_front_due(true, s(1)));
         assert!(!in_front_due(
-            false,
             true,
             FOREGROUND_IDLE - Duration::from_millis(1)
         ));
-        assert!(in_front_due(false, true, FOREGROUND_IDLE));
-        assert!(in_front_due(false, false, s(600)));
+        // ... until the long idle.
+        assert!(in_front_due(true, FOREGROUND_IDLE));
+        assert!(in_front_due(true, s(600)));
     }
 
     #[test]

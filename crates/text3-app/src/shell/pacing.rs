@@ -199,6 +199,7 @@ mod tests {
             unit: eframe::egui::MouseWheelUnit::Line,
             delta: vec2(0.0, 1.0),
             phase: eframe::egui::TouchPhase::Move,
+            source: eframe::egui::MouseWheelSource::Unknown,
             modifiers: Modifiers::NONE,
         }]));
         assert!(user_input(&[Event::Paste("x".into())]));
