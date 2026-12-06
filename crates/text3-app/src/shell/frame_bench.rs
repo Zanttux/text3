@@ -716,6 +716,53 @@ fn pagedown_profile_loop() {
     }
 }
 
+/// The toolbar's cost per frame (#548, G2): pointer moves and typed
+/// characters in a 1 MB file with the toolbar hidden (the default) and
+/// shown with the default set, ui and tessellation, interleaved runs so
+/// both see the same machine state (run with `--release --ignored
+/// --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn toolbar_frame_times() {
+    let contents = text(1 << 20);
+    let mut runs = Vec::new();
+    for shown in [false, true] {
+        let settings = Settings {
+            toolbar_visible: shown,
+            ..Settings::default()
+        };
+        runs.push((
+            shown,
+            Harness::with_file("toolbar.txt", &contents, settings),
+        ));
+    }
+    let (mut moves, mut typing) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
+    for round in 0..10 {
+        for (k, (_, h)) in runs.iter_mut().enumerate() {
+            for i in 0..20 {
+                let t = h.pointer_move(round * 20 + i);
+                moves[k].push(t.ui + t.tessellate);
+            }
+            for i in 0..20 {
+                let c = char::from(b'a' + (i % 26) as u8);
+                let t = h.frame(vec![Event::Text(c.to_string())]);
+                typing[k].push(t.ui + t.tessellate);
+            }
+        }
+    }
+    for (k, (shown, _)) in runs.iter().enumerate() {
+        let name = if *shown { "shown" } else { "hidden" };
+        report(
+            &format!("toolbar {name}: pointer move ui + tessellate"),
+            moves[k].clone(),
+        );
+        report(
+            &format!("toolbar {name}: typing ui + tessellate"),
+            typing[k].clone(),
+        );
+    }
+}
+
 /// One Markdown line of about `bytes` of different words, some of them in
 /// inline code, links and HTML tags, and a short last line.
 fn markdown_line(bytes: usize) -> String {
@@ -740,9 +787,9 @@ fn markdown_line(bytes: usize) -> String {
 
 /// #502: one Markdown line of 10 MB, unwrapped and wrapped: 50 typed
 /// characters at its start, 10 Page Downs, 50 more typed characters, End
-/// and 50 typed at the line's end (run with `--release --ignored
-/// --nocapture`). Before #502, every edit made the spell check's Markdown
-/// pass copy the whole line twice.
+/// and 50 typed there, and 50 typed at the line's true end (#553; run
+/// with `--release --ignored --nocapture`). Before #502, every edit made
+/// the spell check's Markdown pass copy the whole line twice.
 #[test]
 #[ignore = "measurement; run with --release --ignored --nocapture"]
 fn long_markdown_line_frame_times() {
@@ -779,6 +826,76 @@ fn long_markdown_line_frame_times() {
         let t = h.key(Key::End);
         h.until_idle(t, std::time::Duration::from_secs(10));
         typing(&mut h, "after End");
+        // The line's true end (End goes to the end of a display row when
+        // wrapped), just before its line break (#553).
+        h.shell.editor_mut().go_to(0, 1 << 40);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        typing(&mut h, "at the line's end");
+    }
+}
+
+/// #633: typing near the start of one wrapped line of 10 MB where every
+/// edit moves every later row: minified JSON, and one sentence repeated.
+/// 50 typed characters (`ui` per frame), then frames until idle (run
+/// with `--release --ignored --nocapture`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn shifting_line_frame_times() {
+    let mut json = String::from("[");
+    let mut n = 0;
+    while json.len() < 10 << 20 {
+        json.push_str(&format!(
+            "{{\"id\":{n},\"name\":\"item{n}\",\"tags\":[\"a\",\"b\"]}},"
+        ));
+        n += 1;
+    }
+    json.push_str("{}]\n");
+    let sentence = format!(
+        "{}\n",
+        "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(180_000)
+    );
+    for (name, file, text) in [
+        ("minified JSON", "min.json", json),
+        ("repeated sentence", "rep.txt", sentence),
+    ] {
+        let settings = Settings {
+            word_wrap: true,
+            ..Settings::default()
+        };
+        let mut h = Harness::with_file(file, &text, settings);
+        h.ctx
+            .all_styles_mut(|s| s.scroll_animation = egui::style::ScrollAnimation::none());
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        h.shell.editor_mut().go_to(0, 40);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, std::time::Duration::from_secs(10));
+        report(
+            &format!("10 MB {name} line, typing ui"),
+            (0..50)
+                .map(|i| {
+                    let c = char::from(b'a' + (i % 26) as u8);
+                    h.frame(vec![Event::Text(c.to_string())]).ui
+                })
+                .collect(),
+        );
+        // Then frames (each with a pointer move, so frame pacing does
+        // not hold them) until the rows left to wrap are wrapped.
+        let id = h.shell.ws.active().id;
+        let (mut frames, mut total, mut slowest) = (0, 0.0_f64, 0.0_f64);
+        while h.shell.views.get(&id).is_some_and(|v| v.rows_waiting()) && frames < 500 {
+            let t = h.frame(vec![Event::PointerMoved(egui::pos2(
+                300.0,
+                300.0 + (frames % 2) as f32,
+            ))]);
+            frames += 1;
+            total += t.ui;
+            slowest = slowest.max(t.ui);
+        }
+        println!(
+            "10 MB {name} line: {frames} frames ({total:.1} ms of ui) until its rows are wrapped, slowest {slowest:.2} ms"
+        );
     }
 }
 

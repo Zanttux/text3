@@ -24,7 +24,7 @@ unchanged.
   with `:` for a line (`:120`), `@` for a symbol such as a function,
   or `#` for text in the current file.
 - **File › Open Folder…** shows a folder in the sidebar
-  (**View › Folder Sidebar**, Ctrl+Shift+B).
+  (**View › Show › Folder Sidebar**, Ctrl+Shift+B).
 - From a terminal: `text3 FILE…`. `text3 --help` lists all options.
 
 Text³ opens UTF-8 and UTF-16 files directly. For other encodings, such
@@ -92,6 +92,11 @@ and word count, indentation, line endings, encoding and the file's
 language. Click an item to change it: for example click the line
 endings to convert them, or the language to choose how the file is
 highlighted.
+
+The column (Col) counts characters as you see them: an emoji such as
+❤️ or 👨‍👩‍👧, or a letter with an accent, is one column, the same as one
+press of an arrow key. **Go to Line** with a column (`12:5`) counts the
+same way.
 
 ## Save
 

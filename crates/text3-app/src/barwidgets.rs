@@ -201,8 +201,7 @@ pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>)
         )
         .on_hover_text(tip);
     if r.hovered() {
-        ui.painter()
-            .rect_filled(r.rect.shrink(2.0), 4.0, p.border.gamma_multiply(0.6));
+        paint_hover(ui.painter(), r.rect.shrink(2.0), 4.0, p, false);
         ui.painter().text(
             r.rect.center(),
             egui::Align2::CENTER_CENTER,
@@ -218,6 +217,339 @@ pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>)
             .accesskit_node_builder(r.id, |n| n.set_keyboard_shortcut(k));
     }
     r
+}
+
+/// The hover (or, `pressed`, the press and open-menu) background of a
+/// frameless chrome target: the + and tab × buttons, a bar's × and the
+/// status-bar segments, the toolbar's buttons and its list rows. A
+/// `border` fill, 60 % on hover; in high contrast a 1 px outline in the
+/// text colour instead, as any fill there puts the text below 4.5:1
+/// (#549).
+pub fn hover_shape(
+    rect: egui::Rect,
+    radius: f32,
+    p: &crate::theme::Palette,
+    pressed: bool,
+) -> egui::Shape {
+    if p.high_contrast {
+        egui::Shape::rect_stroke(
+            rect,
+            radius,
+            egui::Stroke::new(1.0, p.text),
+            egui::StrokeKind::Inside,
+        )
+    } else {
+        let fill = if pressed {
+            p.border
+        } else {
+            p.border.gamma_multiply(0.6)
+        };
+        egui::Shape::rect_filled(rect, radius, fill)
+    }
+}
+
+/// Paint [`hover_shape`].
+pub fn paint_hover(
+    painter: &egui::Painter,
+    rect: egui::Rect,
+    radius: f32,
+    p: &crate::theme::Palette,
+    pressed: bool,
+) {
+    painter.add(hover_shape(rect, radius, p, pressed));
+}
+
+/// The status bar's height (#549): one 24 px row of segments, as in
+/// Sublime Text; an owner-approved exception to the shared 30 px row.
+pub const STATUS_HEIGHT: f32 = 24.0;
+/// A status-bar segment's padding left and right of its text.
+pub const STATUS_PAD: f32 = 8.0;
+/// The narrowest an elided status-bar text gets: a message or notice
+/// below it hides; encoding, line endings and language stop there.
+pub const STATUS_ELIDE_MIN: f32 = 48.0;
+
+/// One status-bar segment's text, in the body font, on one line; elided
+/// with "…" to `max_width` when given.
+pub fn status_text(
+    ui: &Ui,
+    job: egui::text::LayoutJob,
+    max_width: Option<f32>,
+) -> std::sync::Arc<egui::Galley> {
+    let mut job = job;
+    if let Some(w) = max_width {
+        job.wrap = egui::text::TextWrapping::truncate_at_width(w);
+    }
+    ui.fonts_mut(|f| f.layout_job(job))
+}
+
+/// A one-colour [`status_text`] (`Color32::PLACEHOLDER`: the segment's).
+pub fn status_job(ui: &Ui, text: &str) -> egui::text::LayoutJob {
+    let font = egui::TextStyle::Body.resolve(ui.style());
+    egui::text::LayoutJob::simple_singleline(text.to_owned(), font, egui::Color32::PLACEHOLDER)
+}
+
+/// How a status-bar segment reacts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Segment {
+    /// Facts and messages: no hover, not a keyboard stop.
+    Static,
+    /// A button: hover fill, press fill, focus ring.
+    Button,
+    /// A button that opens a menu ([`status_menu`]): as a button, with
+    /// the press fill while the menu is open.
+    Menu,
+}
+
+/// The status bar's one row (#549): `add`'s segments left to right with
+/// no gaps, centred in [`STATUS_HEIGHT`] whatever the theme's
+/// `interact_size`.
+pub fn status_row<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
+    let size = egui::vec2(ui.available_width(), STATUS_HEIGHT);
+    let layout = egui::Layout::left_to_right(egui::Align::Center);
+    ui.allocate_ui_with_layout(size, layout, |ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().interact_size.y = STATUS_HEIGHT;
+        add(ui)
+    })
+    .inner
+}
+
+/// The id of the status-bar segment `key` in `ui`.
+pub fn status_id(ui: &Ui, key: &str) -> egui::Id {
+    ui.scope_id().with(("text3-status-segment", key))
+}
+
+/// One status-bar segment (#549): `galley` in `color` with 8 px padding
+/// on either side, the full bar height, no frame. A clickable one turns
+/// the text colour on a hover fill ([`hover_shape`]) and rings inside
+/// when focused. `name` is its accessible name (the full text of an
+/// elided message), `tip` its tooltip and (when it says more than the
+/// name) its description. `key` keeps its id the same whichever
+/// segments come before it, so live regions are not read out again and
+/// open menus stay open as others appear and go.
+pub fn status_segment(
+    ui: &mut Ui,
+    key: &str,
+    galley: std::sync::Arc<egui::Galley>,
+    color: egui::Color32,
+    kind: Segment,
+    name: &str,
+    tip: Option<&str>,
+) -> Response {
+    let size = egui::vec2(galley.size().x + 2.0 * STATUS_PAD, STATUS_HEIGHT);
+    let sense = match kind {
+        Segment::Static => egui::Sense::hover(),
+        Segment::Button | Segment::Menu => egui::Sense::click(),
+    };
+    let (_, space) = ui.allocate_space(size);
+    let rect = egui::Align2::LEFT_CENTER.align_size_within_rect(size, space);
+    let mut r = ui.interact(rect, status_id(ui, key), sense);
+    let clickable = kind != Segment::Static;
+    // The menu's state as of the last frame (opened by this click below).
+    let open = kind == Segment::Menu
+        && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&r));
+    if ui.is_rect_visible(rect) {
+        let p = crate::theme::palette(ui.ctx());
+        let pressed = open || r.is_pointer_button_down_on();
+        if clickable && (pressed || r.hovered()) {
+            paint_hover(ui.painter(), rect.shrink(2.0), 4.0, p, pressed);
+        }
+        let hot = clickable && (pressed || r.hovered() || r.has_focus());
+        let pos = egui::pos2(
+            rect.left() + STATUS_PAD,
+            rect.center().y - galley.size().y / 2.0,
+        );
+        ui.painter()
+            .galley(pos, galley, if hot { p.text } else { color });
+    }
+    let role = if clickable { Role::Button } else { Role::Label };
+    r.widget_info(|| WidgetInfo::labeled(role, true, name));
+    if kind == Segment::Menu {
+        ui.ctx().accesskit_node_builder(r.id, |n| {
+            n.set_has_popup(egui::accesskit::HasPopup::Menu);
+            n.set_expanded(open);
+        });
+    }
+    match tip {
+        // egui makes the tooltip the description too.
+        Some(tip) if tip != name => r = r.on_hover_text(tip),
+        // An elided text's tooltip: the name again, not a description.
+        Some(tip) => {
+            r = r.on_hover_ui(|ui| {
+                ui.set_max_width(ui.spacing().tooltip_width);
+                ui.label(tip);
+            })
+        }
+        None => {}
+    }
+    if clickable {
+        crate::theme::focus_ring_at(ui.ctx(), r.id, crate::theme::RingAt::Inside);
+    }
+    r
+}
+
+/// The menu of `r` (a [`Segment::Menu`] segment, the toolbar's overflow
+/// button), opened and closed by clicking it, styled and closed as egui's
+/// `menu_button` menus are.
+pub fn status_menu<R>(ui: &Ui, r: &Response, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
+    use egui::containers::menu::MenuConfig;
+    // Not in a menu bar: the default configuration.
+    let config = MenuConfig::find(ui);
+    egui::Popup::menu(r)
+        .close_behavior(config.close_behavior)
+        .style(config.style.clone())
+        .info(
+            egui::UiStackInfo::new(egui::UiKind::Menu)
+                .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config),
+        )
+        .show(content)
+        .map(|i| i.inner)
+}
+
+/// An elidable status-bar text (the message, the update notice): whole,
+/// elided to `fit` with its full text as its name and tooltip, or (`None`,
+/// no room) not shown but still in the accessibility tree under the same
+/// id. Announced when it appears or changes.
+pub fn status_elastic(
+    ui: &mut Ui,
+    key: &str,
+    text: &str,
+    color: egui::Color32,
+    kind: Segment,
+    fit: Shown,
+) -> Response {
+    let r = match fit {
+        Some(w) => {
+            let elided = w.is_finite();
+            let g = status_text(ui, status_job(ui, text), elided.then_some(w));
+            status_segment(ui, key, g, color, kind, text, elided.then_some(text))
+        }
+        None => {
+            let (_, space) = ui.allocate_space(egui::vec2(0.0, STATUS_HEIGHT));
+            let r = ui.interact(space, status_id(ui, key), egui::Sense::hover());
+            // Not shown, so not a button: read out as text.
+            r.widget_info(|| WidgetInfo::labeled(Role::Label, true, text));
+            r
+        }
+    };
+    crate::structured::announce(ui, r.id);
+    r
+}
+
+/// A status-bar text's shown width: whole (`f32::INFINITY`), elided to
+/// a smaller text width, or `None`: hidden.
+pub type Shown = Option<f32>;
+
+/// The status-bar segments' whole widths, padding included (0: absent).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct StatusWidths {
+    /// Ln/Col: always whole.
+    pub fixed: f32,
+    /// "● Recording macro", and the "●" it collapses to.
+    pub recording: f32,
+    pub recording_dot: f32,
+    pub message: f32,
+    pub counts: f32,
+    pub selections: f32,
+    pub notice: f32,
+    pub indent: f32,
+    pub encoding: f32,
+    pub line_ending: f32,
+    pub language: f32,
+}
+
+/// What fits (#549). Encoding, line endings and language always show,
+/// as text widths ([`Shown`], never `None`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StatusFit {
+    /// Macro recording shows its label (else only "●").
+    pub recording_label: bool,
+    pub message: Shown,
+    pub notice: Shown,
+    pub counts: bool,
+    pub selections: bool,
+    pub indent: bool,
+    pub encoding: f32,
+    pub line_ending: f32,
+    pub language: f32,
+}
+
+/// An elidable text of segment width `width` in `room` px.
+fn elastic(room: f32, width: f32) -> Shown {
+    if width <= 0.0 {
+        None
+    } else if room >= width {
+        Some(f32::INFINITY)
+    } else if room - 2.0 * STATUS_PAD >= STATUS_ELIDE_MIN {
+        Some(room - 2.0 * STATUS_PAD)
+    } else {
+        None
+    }
+}
+
+/// The segment width of `shown` of a segment `width` wide.
+fn shown_width(shown: Shown, width: f32) -> f32 {
+    match shown {
+        None => 0.0,
+        Some(w) if w.is_finite() => w + 2.0 * STATUS_PAD,
+        Some(_) => width,
+    }
+}
+
+/// What fits in `avail` px of status bar. Things give way in this order:
+/// the message elides, then hides below [`STATUS_ELIDE_MIN`]; the
+/// counts, the selections and the indentation hide; the update notice
+/// elides, then hides; macro recording collapses to its "●"; and last
+/// the language, line endings and encoding elide down to
+/// [`STATUS_ELIDE_MIN`]. The message, elided, takes any room the others
+/// leave. Only Ln/Col can still overflow, in a window narrower than the
+/// bar's minimum.
+pub fn fit_status(avail: f32, w: StatusWidths) -> StatusFit {
+    let mut fit = StatusFit {
+        recording_label: true,
+        message: None,
+        notice: None,
+        counts: true,
+        selections: true,
+        indent: true,
+        encoding: f32::INFINITY,
+        line_ending: f32::INFINITY,
+        language: f32::INFINITY,
+    };
+    let fixed = w.fixed + w.recording + w.encoding + w.line_ending + w.language;
+    let mut used = fixed + w.counts + w.selections + w.indent + w.notice;
+    for (width, shown) in [
+        (w.counts, &mut fit.counts),
+        (w.selections, &mut fit.selections),
+        (w.indent, &mut fit.indent),
+    ] {
+        if used > avail && width > 0.0 {
+            *shown = false;
+            used -= width;
+        }
+    }
+    used -= w.notice;
+    fit.notice = elastic(avail - used, w.notice);
+    used += shown_width(fit.notice, w.notice);
+    if used > avail && w.recording > 0.0 {
+        fit.recording_label = false;
+        used -= w.recording - w.recording_dot;
+    }
+    let mut over = used - avail;
+    for (width, shown) in [
+        (w.language, &mut fit.language),
+        (w.line_ending, &mut fit.line_ending),
+        (w.encoding, &mut fit.encoding),
+    ] {
+        let cut = over.min(width - 2.0 * STATUS_PAD - STATUS_ELIDE_MIN);
+        if cut > 0.0 {
+            *shown = width - cut - 2.0 * STATUS_PAD;
+            over -= cut;
+            used -= cut;
+        }
+    }
+    fit.message = elastic(avail - used, w.message);
+    fit
 }
 
 /// Give a text field a name of its own, so it is announced even when its
@@ -479,5 +811,159 @@ mod check_box_tests {
         assert_eq!(scaled_width(1.0, 1.1, 1.25), 1.0, "a little larger: as is");
         assert_eq!(scaled_width(1.0, 1.3, 1.25), 1.6, "2 px at 1.25×");
         assert_eq!(scaled_width(1.4, 1.25, 1.5), 2.0, "3 px, never thinner");
+    }
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+    use crate::theme::{DARK, HIGH_CONTRAST, LIGHT, LIGHT_HIGH_CONTRAST};
+
+    /// #549 (must-fix): in high contrast the hover and press are a 1 px
+    /// outline in the text colour, never a fill under the text; elsewhere
+    /// the `border` fill, 60 % on hover.
+    #[test]
+    fn high_contrast_hover_is_an_outline() {
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(40.0, 24.0));
+        for p in [HIGH_CONTRAST, LIGHT_HIGH_CONTRAST] {
+            for pressed in [false, true] {
+                let egui::Shape::Rect(r) = hover_shape(rect, 4.0, &p, pressed) else {
+                    panic!("a rectangle");
+                };
+                assert_eq!(r.fill, egui::Color32::TRANSPARENT);
+                assert_eq!(r.stroke, egui::Stroke::new(1.0, p.text));
+                assert_eq!(r.stroke_kind, egui::StrokeKind::Inside);
+            }
+        }
+        for p in [LIGHT, DARK] {
+            let egui::Shape::Rect(hover) = hover_shape(rect, 4.0, &p, false) else {
+                panic!("a rectangle");
+            };
+            assert_eq!(hover.fill, p.border.gamma_multiply(0.6));
+            assert_eq!(hover.stroke.width, 0.0);
+            let egui::Shape::Rect(press) = hover_shape(rect, 4.0, &p, true) else {
+                panic!("a rectangle");
+            };
+            assert_eq!(press.fill, p.border);
+        }
+    }
+
+    /// #549: what gives way as the status bar narrows. The fixed part is
+    /// 330 px: Ln/Col 100, encoding 90, line endings 40, language 100.
+    #[test]
+    fn status_items_give_way_in_order() {
+        let widths = StatusWidths {
+            fixed: 100.0,
+            recording: 0.0,
+            recording_dot: 0.0,
+            message: 200.0,
+            counts: 150.0,
+            selections: 100.0,
+            notice: 160.0,
+            indent: 80.0,
+            encoding: 90.0,
+            line_ending: 40.0,
+            language: 100.0,
+        };
+        let fit = |avail| fit_status(avail, widths);
+        let inf = f32::INFINITY;
+        let all = StatusFit {
+            recording_label: true,
+            message: Some(inf),
+            notice: Some(inf),
+            counts: true,
+            selections: true,
+            indent: true,
+            encoding: inf,
+            line_ending: inf,
+            language: inf,
+        };
+        // 330 fixed + 150 + 100 + 80 + 160 notice + 200 message.
+        assert_eq!(fit(1020.0), all);
+        // The message elides to the room left, less its padding, then
+        // hides below 48 px.
+        assert_eq!(fit(1019.0).message, Some(1019.0 - 820.0 - 16.0));
+        assert_eq!(fit(820.0 + 64.0).message, Some(48.0));
+        assert_eq!(
+            fit(820.0 + 63.0),
+            StatusFit {
+                message: None,
+                ..all
+            }
+        );
+        // The counts, the selections and the indentation hide in turn;
+        // the message, elided, takes the room they leave.
+        let f = fit(819.0);
+        assert!(!f.counts && f.selections && f.indent);
+        assert_eq!(f.message, Some(819.0 - 670.0 - 16.0));
+        let f = fit(669.0);
+        assert!(!f.counts && !f.selections && f.indent);
+        assert_eq!(f.message, Some(669.0 - 570.0 - 16.0));
+        let f = fit(569.0);
+        assert!(!f.counts && !f.selections && !f.indent);
+        assert_eq!(f.notice, Some(inf));
+        // Then the notice elides and hides.
+        let f = fit(489.0);
+        assert_eq!((f.notice, f.message), (Some(489.0 - 330.0 - 16.0), None));
+        assert_eq!(fit(330.0 + 64.0).notice, Some(48.0));
+        let f = fit(330.0 + 63.0);
+        assert_eq!((f.notice, f.message), (None, None));
+        // Last, the language and then the encoding elide, down to 48 px
+        // (line endings, 40 px, has nothing to give).
+        let f = fit(329.0);
+        assert_eq!(
+            (f.language, f.line_ending, f.encoding),
+            (100.0 - 1.0 - 16.0, inf, inf)
+        );
+        let f = fit(330.0 - 36.0 - 10.0);
+        assert_eq!(
+            (f.language, f.line_ending, f.encoding),
+            (48.0, inf, 90.0 - 10.0 - 16.0)
+        );
+        let f = fit(100.0);
+        assert_eq!((f.language, f.line_ending, f.encoding), (48.0, inf, 48.0));
+        assert_eq!((f.notice, f.message, f.counts), (None, None, false));
+        // Macro recording (150 px, "●" 30 px) collapses to its dot after
+        // the notice hides and before any label elides.
+        let rec = |avail| {
+            fit_status(
+                avail,
+                StatusWidths {
+                    recording: 150.0,
+                    recording_dot: 30.0,
+                    ..widths
+                },
+            )
+        };
+        // Fixed part now 480 px: the notice elides and hides first.
+        let f = rec(600.0);
+        assert!(f.recording_label);
+        assert_eq!(f.notice, Some(600.0 - 480.0 - 16.0));
+        let f = rec(480.0 + 63.0);
+        assert!(f.recording_label && f.notice.is_none());
+        // Then the label goes, the dot stays; the labels stay whole.
+        let f = rec(479.0);
+        assert!(!f.recording_label);
+        assert_eq!((f.language, f.line_ending, f.encoding), (inf, inf, inf));
+        // Then the language elides.
+        let f = rec(359.0);
+        assert!(!f.recording_label);
+        assert_eq!(f.language, 100.0 - 1.0 - 16.0);
+        // Absent items take no room and are not hidden for it.
+        let lone = fit_status(
+            200.0,
+            StatusWidths {
+                fixed: 100.0,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            lone,
+            StatusFit {
+                message: None,
+                notice: None,
+                ..all
+            }
+        );
     }
 }

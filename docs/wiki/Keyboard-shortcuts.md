@@ -15,9 +15,9 @@ below.
 
 ### File
 
-On macOS, Settings… and Quit Text³ are in the Text³ menu. File › Print… is on
-macOS and Windows so far; Linux gets it, and Ctrl+P for it, in a later
-version. Until then Go to Anything stays on Ctrl+P on Linux.
+On macOS, Settings… and Quit Text³ are in the Text³ menu. On Linux,
+File › Print… and Export as PDF… need GTK 3, which most desktops have;
+without it they are not shown and Go to Anything stays on Ctrl+P.
 
 | Command | Windows and Linux | macOS |
 |---|---|---|
@@ -29,7 +29,7 @@ version. Until then Go to Anything stays on Ctrl+P on Linux.
 | Save All | `Ctrl+Alt+S` | `Cmd+Option+S` |
 | Close Tab | `Ctrl+W` | `Cmd+W` |
 | Reopen Closed Tab | `Ctrl+Shift+T` | `Cmd+Shift+T` |
-| Print… | `Ctrl+P` (Windows) | `Cmd+P` |
+| Print… | `Ctrl+P` | `Cmd+P` |
 | Settings… | `Ctrl+,` | `Cmd+,` |
 | Quit Text³ | `Ctrl+Q` | `Cmd+Q` |
 
@@ -48,7 +48,7 @@ version. Until then Go to Anything stays on Ctrl+P on Linux.
 | Find Previous | `Ctrl+Shift+G` | `Cmd+Shift+G` |
 | Replace… | `Ctrl+H` | `Cmd+Option+F` |
 | Find in Folder… | `Ctrl+Shift+F` | `Cmd+Shift+F` |
-| Go to Anything… | `Ctrl+T` (Windows), `Ctrl+P` (Linux) | `Cmd+T` |
+| Go to Anything… | `Ctrl+T` | `Cmd+T` |
 | Go to Line… | `Ctrl+L` | `Cmd+L` |
 | Go to Heading… | `Ctrl+Shift+O` | `Cmd+Shift+O` |
 | Toggle Bookmark | `Ctrl+F2` | `Cmd+F2` |
@@ -92,7 +92,7 @@ Bold, Italic, Inline Code and Link work in Markdown files
 | Actual Size | `Ctrl+0` | `Cmd+0` |
 
 Focus Next Region moves the keyboard focus between the parts of the
-window: the tab bar, the editor panes, open panels such as the find bar
+window: the toolbar (when shown), the tab bar, the editor panes, open panels such as the find bar
 or the folder sidebar, and the status bar.
 
 ### Tools

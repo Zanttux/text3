@@ -46,6 +46,16 @@ enum Pick {
 }
 
 impl Shell {
+    /// Put the caret on 0-based `line` at column `col` as the status bar
+    /// counts columns (characters as the caret steps over them, #624).
+    pub(super) fn go_to_line_column(&mut self, line: usize, col: usize) {
+        // Past the end: the last line, at that column there.
+        let rope = self.editor().document().rope();
+        let line = line.min(rope.len_lines().saturating_sub(1));
+        let col = text3_core::wrap::char_column(rope, line, col);
+        self.editor_mut().go_to(line, col);
+    }
+
     /// The folder Goto Anything lists: the Find in Folder folder, else
     /// the active file's folder.
     fn goto_root(&self) -> Option<PathBuf> {
@@ -403,7 +413,7 @@ impl Shell {
                 if let Some(log) = self.active_log_mut() {
                     log.jump = Some(l);
                 } else {
-                    self.editor_mut().go_to(l, col);
+                    self.go_to_line_column(l, col);
                     self.active_view(id).reveal();
                 }
             }
@@ -733,7 +743,7 @@ mod tests {
         OFFER.with(|o| *o.borrow_mut() = offer.map(std::path::Path::to_path_buf));
         h.shell.folder_access = super::super::FolderAccess {
             denied: |p| !GRANTED.with(|g| g.borrow().iter().any(|d| p.starts_with(d))),
-            choose: |at, message| {
+            choose: Some(|at, message| {
                 ASKED.with(|a| {
                     a.borrow_mut()
                         .push((at.map(std::path::Path::to_path_buf), message.to_owned()))
@@ -741,7 +751,7 @@ mod tests {
                 let dir = OFFER.with(|o| o.borrow().clone())?;
                 GRANTED.with(|g| g.borrow_mut().push(dir.clone()));
                 Some(dir)
-            },
+            }),
         };
     }
 

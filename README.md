@@ -8,12 +8,14 @@ Rust for Windows, macOS and Linux. Website: https://zanttux.github.io/text3/
 
 ![Text³ in the dark theme: Markdown source on the left, the preview with a Mermaid sequence diagram on the right](docs/screenshots/markdown.webp)
 
-> **Status: pre-alpha (0.2.4).** Unsigned development builds for macOS,
-> Windows and Linux are published automatically as the
-> [nightly pre-release](https://github.com/Zanttux/text3/releases/tag/nightly)
-> (macOS builds are signed and notarized; Windows may show a SmartScreen
-> warning until Windows signing is in place). Tested by hand on macOS and Windows 11; Linux is
-> built and tested in CI but not yet tried interactively.
+> **Status: pre-alpha.** Download the latest release,
+> [0.2.4](https://github.com/Zanttux/text3/releases/tag/v0.2.4), or the
+> [nightly build](https://github.com/Zanttux/text3/releases/tag/nightly)
+> made automatically from every change. macOS builds are signed with a
+> Developer ID and notarized by Apple; Windows and Linux builds are not
+> signed yet (Windows SmartScreen may warn). Tested by hand on macOS and
+> Windows 11; Linux is built and tested in CI but not yet tried
+> interactively.
 
 ## Fast and light
 
@@ -41,9 +43,10 @@ from the latest runs. Method, machines, versions and all numbers:
   (Cmd/Ctrl+Shift+P), Goto Anything (Cmd/Ctrl+T, where Cmd/Ctrl+P prints; Ctrl+P on Linux until it can print: open a file from the
   tabs, recent files or the current folder by a few letters, or jump to
   `:line`, `@symbol` or `#text`).
-- **Print** (macOS so far): File › Print… through the system print panel,
-  with line numbers, syntax colours, the file name and page numbers;
-  long lines wrap at the page width.
+- **Print and Export as PDF** (macOS, Windows, and Linux with GTK 3): File › Print…
+  through the system print dialog, and File › Export as PDF… through the
+  system save dialog, with line numbers, syntax colours, the file name and
+  page numbers; long lines wrap at the page width.
 - **Find:** find and replace with regular expressions, a preview before
   Replace All, search across a folder, and Replace in Files (after a
   confirmation; open files change in their tab, the others keep their

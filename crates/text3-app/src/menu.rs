@@ -4,10 +4,18 @@
 use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
 use text3_app::keymap::{Binding, Chord, Keymap, Mods};
 
-/// Whether File › Print… exists on this platform (docs/adr/0005-printing.md;
-/// macOS and Windows; Linux follows in a later slice). Where it does, Mod+P prints
-/// and Go to Anything is Mod+T.
-pub const PRINTS: bool = text3_platform::print::available();
+/// Whether File › Print… exists here (docs/adr/0005-printing.md): macOS,
+/// Windows, and Linux with GTK 3 installed (#538). Where it does, Mod+P
+/// prints and Go to Anything is Mod+T.
+pub fn prints() -> bool {
+    text3_platform::print::available()
+}
+
+/// Whether File › Export as PDF… exists (#537): where Text³ prints, except
+/// the Mac App Store build until the export is checked in its sandbox.
+pub fn exports() -> bool {
+    prints() && !text3_app::STORE
+}
 
 /// Everything a menu item can do. Both menu implementations emit these.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,11 +154,13 @@ pub enum MenuAction {
     CloseAll,
     CopyPath,
     Reveal,
+    Toolbar,
     Print,
+    ExportPdf,
 }
 
 impl MenuAction {
-    pub const ALL: [MenuAction; 135] = [
+    pub const ALL: [MenuAction; 137] = [
         Self::New,
         Self::Open,
         Self::Save,
@@ -285,7 +295,9 @@ impl MenuAction {
         Self::CloseAll,
         Self::CopyPath,
         Self::Reveal,
+        Self::Toolbar,
         Self::Print,
+        Self::ExportPdf,
     ];
 
     /// Stable identifier used for native menu item ids.
@@ -426,13 +438,24 @@ impl MenuAction {
             Self::CloseAll => "file.close-all",
             Self::CopyPath => "file.copy-path",
             Self::Print => "file.print",
+            Self::ExportPdf => "file.export-pdf",
             Self::Reveal => "file.reveal",
+            Self::Toolbar => "view.toolbar",
         }
     }
 
-    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
-    fn from_id(id: &str) -> Option<Self> {
+    /// The command with stable id `id` (the keymap's and the toolbar's).
+    pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    /// Whether this build has the command: store builds have no update
+    /// check, and Print and Export as PDF only where the system can. The
+    /// palette, the toolbar and its default set ask here.
+    pub fn available(self) -> bool {
+        !(text3_app::STORE && self == Self::CheckUpdates)
+            && (prints() || self != Self::Print)
+            && (exports() || self != Self::ExportPdf)
     }
 
     /// Localization message ID for the item label.
@@ -572,7 +595,9 @@ impl MenuAction {
             Self::CloseAll => "tab-close-all",
             Self::CopyPath => "file-copy-path",
             Self::Print => "file-print",
+            Self::ExportPdf => "file-export-pdf",
             Self::Reveal => REVEAL_LABEL,
+            Self::Toolbar => "view-toolbar",
         }
     }
 
@@ -625,9 +650,9 @@ impl MenuAction {
             Self::GoToHeading => (cmd_shift, Key::O),
             // Mod+P prints and Go to Anything moves to Mod+T where Print
             // exists (D46; macOS and Windows so far).
-            Self::Print if PRINTS => (cmd, Key::P),
+            Self::Print if prints() => (cmd, Key::P),
             Self::Print => return None,
-            Self::GotoAnything if PRINTS => (cmd, Key::T),
+            Self::GotoAnything if prints() => (cmd, Key::T),
             Self::GotoAnything => (cmd, Key::P),
             Self::SelectNextOccurrence => (cmd, Key::D),
             Self::SkipOccurrence => (cmd_shift, Key::D),
@@ -680,7 +705,7 @@ impl MenuAction {
             Self::FindInFolder => (cmd_shift, Key::F),
             Self::FolderSidebar => (cmd_shift, Key::B),
             Self::MarkdownSplit => (cmd_shift, Key::V),
-            Self::MarkdownSource | Self::MarkdownPreview => return None,
+            Self::MarkdownSource | Self::MarkdownPreview | Self::ExportPdf => return None,
             Self::JsonValidate
             | Self::JsonFormat
             | Self::JsonMinify
@@ -751,6 +776,7 @@ impl MenuAction {
             | Self::ClosePane
             | Self::FocusNextPane
             | Self::FocusPrevPane
+            | Self::Toolbar
             | Self::Outline => return None,
         };
         Some(KeyboardShortcut::new(mods, key))
@@ -960,6 +986,8 @@ const FOLDING_ITEMS: &[Item] = &[
     A(MenuAction::Unfold),
     A(MenuAction::UnfoldAll),
 ];
+/// Panes, and moving focus between them and the window's other regions
+/// (#548 moved Focus Next/Previous Region here from the View menu).
 const PANES_ITEMS: &[Item] = &[
     A(MenuAction::SplitEditor),
     A(MenuAction::SplitDown),
@@ -967,12 +995,25 @@ const PANES_ITEMS: &[Item] = &[
     Sep,
     A(MenuAction::FocusNextPane),
     A(MenuAction::FocusPrevPane),
+    Sep,
+    A(MenuAction::FocusNextRegion),
+    A(MenuAction::FocusPrevRegion),
+];
+/// The parts of the window shown or hidden (#548): the toolbar, the
+/// folder sidebar, the outline and the minimap.
+const SHOW_ITEMS: &[Item] = &[
+    A(MenuAction::Toolbar),
+    A(MenuAction::FolderSidebar),
+    A(MenuAction::Outline),
+    A(MenuAction::Minimap),
 ];
 const ZOOM_ITEMS: &[Item] = &[
     A(MenuAction::ZoomIn),
     A(MenuAction::ZoomOut),
     A(MenuAction::ZoomReset),
 ];
+/// View, regrouped to 15 entries (#548): Show holds the window's parts,
+/// Panes the focus commands.
 const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::CommandPalette),
     Sep,
@@ -983,18 +1024,14 @@ const VIEW_ITEMS: &[Item] = &[
     A(MenuAction::StructuredView),
     A(MenuAction::WordWrap),
     A(MenuAction::CheckSpelling),
-    A(MenuAction::Minimap),
-    A(MenuAction::Outline),
     A(MenuAction::DistractionFree),
-    A(MenuAction::FolderSidebar),
     A(MenuAction::RevealInSidebar),
     A(MenuAction::LogFollow),
     A(MenuAction::CompareIgnoreWhitespace),
     Sub("menu-folding", FOLDING_ITEMS),
     Sep,
+    Sub("menu-show", SHOW_ITEMS),
     Sub("menu-panes", PANES_ITEMS),
-    A(MenuAction::FocusNextRegion),
-    A(MenuAction::FocusPrevRegion),
     Sep,
     Sub("menu-zoom", ZOOM_ITEMS),
 ];
@@ -1087,6 +1124,7 @@ impl MenuAction {
     pub fn check(self) -> Option<Check> {
         match self {
             Self::WordWrap
+            | Self::Toolbar
             | Self::Minimap
             | Self::Outline
             | Self::FolderSidebar
@@ -1134,8 +1172,12 @@ fn has_checks(items: &[Item]) -> bool {
 /// printing exists (macOS and Windows so far).
 fn file_items() -> Vec<Item> {
     let mut file = FILE_ITEMS.to_vec();
-    if PRINTS {
-        file.extend([Sep, A(MenuAction::Print)]);
+    if prints() {
+        file.push(Sep);
+        if exports() {
+            file.push(A(MenuAction::ExportPdf));
+        }
+        file.push(A(MenuAction::Print));
     }
     file
 }
@@ -1178,7 +1220,7 @@ fn with_check(ui: &egui::Ui, text: &str, mark: Option<bool>) -> egui::text::Layo
     job
 }
 
-fn draw_items(
+pub fn draw_items(
     ui: &mut egui::Ui,
     items: &[Item],
     label: Label<'_>,
@@ -1524,7 +1566,9 @@ mod native {
             MenuAction::FindInFolder => (cmd_shift, ch("f")),
             MenuAction::FolderSidebar => (cmd_shift, ch("b")),
             MenuAction::MarkdownSplit => (cmd_shift, ch("v")),
-            MenuAction::MarkdownSource | MenuAction::MarkdownPreview => return None,
+            MenuAction::MarkdownSource | MenuAction::MarkdownPreview | MenuAction::ExportPdf => {
+                return None;
+            }
             MenuAction::JsonValidate
             | MenuAction::JsonFormat
             | MenuAction::JsonMinify
@@ -1595,6 +1639,7 @@ mod native {
             | MenuAction::ClosePane
             | MenuAction::FocusNextPane
             | MenuAction::FocusPrevPane
+            | MenuAction::Toolbar
             | MenuAction::Outline => return None,
         };
         Some(KeyAccelerator::new(m, k))
@@ -1954,6 +1999,8 @@ mod tests {
         // regroups it; any other goes back to design review.
         let max = match (depth, menu) {
             (0, "menu-edit") => 17,
+            // Regrouped for the toolbar (#548): UX rule 3's 15.
+            (0, "menu-view") => 15,
             (0, "menu-file") => 22,
             (0, _) => 20,
             _ => 10,
@@ -1979,7 +2026,7 @@ mod tests {
                 preset,
                 ..Keymap::default()
             };
-            let (print, goto) = if PRINTS {
+            let (print, goto) = if prints() {
                 (chord("Mod+P"), chord("Mod+T"))
             } else {
                 (None, chord("Mod+P"))
@@ -2004,19 +2051,28 @@ mod tests {
     fn print_ends_the_file_menu_where_it_exists() {
         // The native macOS File menu is built from the same items.
         let native = file_items();
-        assert_eq!(
-            native.iter().any(|i| matches!(i, A(MenuAction::Print))),
-            PRINTS
-        );
+        for (a, exists) in [
+            (MenuAction::Print, prints()),
+            (MenuAction::ExportPdf, exports()),
+        ] {
+            assert_eq!(native.iter().any(|i| matches!(i, A(b) if *b == a)), exists);
+        }
         let (_, file) = top_level().into_iter().next().unwrap();
         let at = file.iter().position(|i| matches!(i, A(MenuAction::Print)));
-        if !PRINTS {
+        if !prints() {
             assert_eq!(at, None);
             return;
         }
         let at = at.expect("File › Print…");
-        assert!(matches!(file[at - 1], Sep));
-        assert!(matches!(file[at - 2], A(MenuAction::Reveal)));
+        // G1 (#468, #537): … Show in … · sep · Export as PDF… · Print… · sep.
+        let first = if exports() {
+            assert!(matches!(file[at - 1], A(MenuAction::ExportPdf)));
+            at - 1
+        } else {
+            at
+        };
+        assert!(matches!(file[first - 1], Sep));
+        assert!(matches!(file[first - 2], A(MenuAction::Reveal)));
         assert!(matches!(file[at + 1], Sep));
         assert!(matches!(file[at + 2], A(MenuAction::Settings)));
     }
@@ -2291,8 +2347,8 @@ mod in_window_tests {
             Role::MenuItemCheckBox,
             "spell check is a toggle"
         );
-        let outline = find(&nodes, "view-outline");
-        assert_eq!(outline.toggled(), Some(Toggled::False));
+        let focus_mode = find(&nodes, "view-distraction-free");
+        assert_eq!(focus_mode.toggled(), Some(Toggled::False));
         let split = find(&nodes, "view-markdown-split");
         assert_eq!(split.role(), Role::MenuItemRadio);
         assert_eq!(split.toggled(), Some(Toggled::True));
@@ -2318,6 +2374,22 @@ mod in_window_tests {
                 .any(|(_, n)| n.label().is_some_and(|l| l.ends_with("view-unfold-all"))),
             "the submenu closed on the way to it"
         );
+        // View › Show (#548): the window's parts, the toolbar first.
+        let mut bar = Bar::new();
+        let nodes = bar.frame(Vec::new());
+        let nodes = bar.click(center(find(&nodes, "menu-view")));
+        let show = find(&nodes, "menu-show");
+        assert_eq!(show.has_popup(), Some(HasPopup::Menu));
+        let title = show.bounds().unwrap();
+        let at = Pos2::new(title.x1 as f32 - 4.0, ((title.y0 + title.y1) / 2.0) as f32);
+        bar.frame(vec![Event::PointerMoved(at)]);
+        let shown = bar.frame(Vec::new());
+        let toolbar = find(&shown, "view-toolbar");
+        assert_eq!(toolbar.role(), Role::MenuItemCheckBox);
+        assert_eq!(toolbar.toggled(), Some(Toggled::False), "hidden by default");
+        let outline = find(&shown, "view-outline");
+        assert_eq!(outline.toggled(), Some(Toggled::False));
+        assert!(toolbar.bounds().unwrap().y0 < outline.bounds().unwrap().y0);
     }
 
     /// Edit › Go To (#471): a submenu that opens on hover, exposes its

@@ -1,0 +1,2 @@
+## Status
+- #572: the toolbar's own copies of the hover background (`hover_shape`) and of the click-to-open menu (`menu_popup`) are gone. The toolbar now uses `barwidgets::hover_shape` and `barwidgets::status_menu`, which the tab strip and the status bar already used, so the chrome has one hover and one menu helper. No visual change: a new ignored test, `toolbar_pictures`, renders a hovered button and the open overflow menu headlessly in light, dark, high contrast dark and high contrast light at 100 % and 200 %. Its 16 PNGs are byte-identical before and after.

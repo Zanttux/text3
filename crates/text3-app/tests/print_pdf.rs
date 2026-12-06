@@ -170,6 +170,165 @@ fn main() {
     println!(
         "print_pdf: A4 {a4}, Letter {letter}, without decor {without}, 50 % {half}, 200 % {double}, sheet {first} and {second} pages: ok"
     );
+
+    // Export as PDF (#537): the job goes into a partial file as a sheet
+    // with the progress panel, and the finished file replaces the target
+    // whole; "Selection only" exports the selection's lines.
+    let export = |selection_only: bool| -> (usize, String) {
+        let target = dir
+            .path()
+            .join(if selection_only { "sel.pdf" } else { "all.pdf" });
+        std::fs::write(&target, b"old").expect("an old target");
+        let temp = dir.path().join(".export.text3-partial.pdf");
+        let mut source = Source::new(snap.clone());
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+        let job = Job {
+            source: Box::new(source),
+            font: font.clone(),
+            options: all,
+            has_selection: true,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid,
+            window: None,
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::Export {
+            path: temp.clone(),
+            selection_only,
+        };
+        text3_platform::print::print(job, to, done).expect("the export starts");
+        assert!(
+            text3_platform::print::wait(Duration::from_secs(60)),
+            "the export ended"
+        );
+        let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(outcome.printed());
+        text3_io::replace_with(&temp, &target).expect("the target is replaced");
+        assert!(!temp.exists());
+        assert_eq!(
+            text3_platform::print::pdf_title(&target).as_deref(),
+            Some("sample.rs"),
+            "the PDF's title is the document's name"
+        );
+        let pdf = std::fs::read(&target).expect("a PDF");
+        assert!(pdf.starts_with(b"%PDF"), "not a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+        assert_eq!(outcome.pages, pages);
+        let text = text3_platform::print::pdf_text(&target).expect("PDFKit reads the text");
+        (pages, text)
+    };
+    let (pages, text) = export(false);
+    assert!(pages >= 9, "{pages} pages");
+    assert!(text.contains("line 299:"), "the last line is there");
+    assert!(text.contains("sample.rs"), "the header is there");
+    let (sel_pages, sel_text) = export(true);
+    assert_eq!(sel_pages, 1);
+    // Characters 0..20 cover lines 1 and 2 (0-based 0 and 1), which keep
+    // their numbers.
+    assert!(
+        sel_text.contains("line 0:")
+            && sel_text.contains("line 1:")
+            && !sel_text.contains("line 2:"),
+        "{sel_text:?}"
+    );
+    println!("print_pdf: export {pages} pages, selection {sel_pages}: ok");
+    big_export_probe();
+}
+
+#[cfg(any(target_os = "macos", windows))]
+/// TEXT3_PRINT_BIG_MB=100: times an export of that many MB of log lines
+/// (a measurement, not a check; #537 review).
+fn big_export_probe() {
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
+
+    use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
+    use text3_platform::print::{Destination, Job, Labels, Outcome, PrintFont, PrintOptions};
+
+    let Some(mb) = std::env::var("TEXT3_PRINT_BIG_MB")
+        .ok()
+        .and_then(|v| v.parse::<usize>().ok())
+    else {
+        return;
+    };
+    let mut text = String::with_capacity(mb << 20);
+    let mut i = 0usize;
+    while text.len() < mb << 20 {
+        text.push_str(&format!(
+            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7\n"
+        ));
+        i += 1;
+    }
+    let snap = Snapshot {
+        rope: ropey::Rope::from_str(&text),
+        name: "big.log".into(),
+        date: "2026-12-04".into(),
+        page_label: format!("Page {PAGE_MARK} of {PAGES_MARK}"),
+        tab: 4,
+        selections: Vec::new(),
+        colors: Vec::new(),
+        ink: Ink {
+            text: [0x1f, 0x1f, 0x1c],
+            number: [0x5a, 0x5a, 0x55],
+        },
+    };
+    drop(text);
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let temp = dir.path().join("big.pdf");
+    let start = Instant::now();
+    let mut source = Source::new(snap);
+    let options = PrintOptions::default();
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+    let laid_out = start.elapsed();
+    let job = Job {
+        source: Box::new(source),
+        font,
+        options,
+        has_selection: false,
+        labels: Labels {
+            job: "big.log".into(),
+            ..Labels::default()
+        },
+        prelaid,
+        window: None,
+    };
+    let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+    let set = got.clone();
+    let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+    let to = Destination::Export {
+        path: temp.clone(),
+        selection_only: false,
+    };
+    text3_platform::print::print(job, to, done).expect("the export starts");
+    let outcome = loop {
+        let _ = text3_platform::print::wait(Duration::from_millis(200));
+        if let Some(o) = got.lock().expect("not poisoned").take() {
+            break o;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(3600),
+            "the big export ended"
+        );
+    };
+    let size = std::fs::metadata(&temp).map_or(0, |m| m.len());
+    println!(
+        "print_pdf: {mb} MB export: {:?}, {} pages, laid out in {:.2} s, total {:.1} s, PDF {:.1} MB",
+        outcome.end,
+        outcome.pages,
+        laid_out.as_secs_f64(),
+        start.elapsed().as_secs_f64(),
+        size as f64 / 1048576.0
+    );
 }
 
 #[cfg(windows)]
@@ -282,9 +441,442 @@ fn main() {
     assert_eq!((a4, letter, without), (a4_pdf, letter_pdf, without_pdf));
     assert!(without < a4, "no header, footer or numbers: fewer pages");
     println!("print_pdf: A4 {a4}, Letter {letter}, without decor {without} pages: ok");
+
+    // Export as PDF (#537): on a thread of its own; `done` comes once the
+    // spooler has written the whole file, which then replaces the target.
+    let target = dir.path().join("export.pdf");
+    std::fs::write(&target, b"old").expect("an old target");
+    let temp = dir.path().join(".export.pdf.text3-partial.pdf");
+    let mut source = Source::new(snap.clone());
+    let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+    let job = Job {
+        source: Box::new(source),
+        font: font.clone(),
+        options: all,
+        has_selection: false,
+        labels: Labels {
+            job: "export.pdf".into(),
+            ..Labels::default()
+        },
+        prelaid,
+        window: None,
+    };
+    let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+    let set = got.clone();
+    let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+    let to = Destination::Export {
+        path: temp.clone(),
+        selection_only: false,
+    };
+    text3_platform::print::print(job, to, done).expect("the export starts");
+    let start = Instant::now();
+    let outcome = loop {
+        if let Some(o) = got.lock().expect("not poisoned").take() {
+            break o;
+        }
+        assert!(
+            start.elapsed() < Duration::from_secs(120),
+            "the export ended"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert!(outcome.printed());
+    text3_io::replace_with(&temp, &target).expect("the target is replaced");
+    let pdf = std::fs::read(&target).expect("a PDF");
+    assert!(pdf.starts_with(b"%PDF"), "not a PDF");
+    assert!(
+        pdf[pdf.len().saturating_sub(64)..]
+            .windows(5)
+            .any(|w| w == b"%%EOF")
+    );
+    let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+    let pages = count(b"/Type /Page") + count(b"/Type/Page")
+        - count(b"/Type /Pages")
+        - count(b"/Type/Pages");
+    assert_eq!(outcome.pages, pages);
+    println!("print_pdf: export {pages} pages: ok");
+
+    // #612 review: Export as PDF (GDI into the file) lays a document out
+    // exactly as the print path (Direct2D) does, for the editor's default
+    // font (Hack, from its data) and installed ones, CJK line included.
+    let letter = text3_platform::print::default_paper_is_letter();
+    let hack = {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        Some(((*data.font).as_ref().to_vec(), data.index))
+    };
+    // Combining marks, emoji sequences and a CJK page label too (#619
+    // review, #620): they take the columns the layout counts.
+    let mut parity = snap.clone();
+    let mut text = parity.rope.to_string();
+    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok\n");
+    parity.rope = ropey::Rope::from_str(&text);
+    // GDI places each character by `char_advances`: across a row they add
+    // up to where the next cell starts, an emoji sequence two columns.
+    {
+        use text3_platform::print::PrintSource;
+        let mut source = Source::new(parity.clone());
+        let pages = source.layout(86, 60, all, false);
+        let row = (0..pages)
+            .flat_map(|p| source.rows(p, all))
+            .find(|r| r.iter().any(|run| run.text.contains('\u{2764}')))
+            .expect("the emoji line");
+        for (a, b) in row.iter().skip(1).zip(row.iter().skip(2)) {
+            let advance: usize = text3_core::print::char_advances(&a.text).iter().sum();
+            assert_eq!(a.col + advance, b.col, "{:?}", a.text);
+        }
+        let heart = row.iter().find(|r| r.text.contains('\u{2764}')).unwrap();
+        assert_eq!(text3_core::print::char_advances(&heart.text), [2, 0]);
+    }
+    parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
+    // A font case: its name, embedded font bytes with a face index, or a
+    // system family.
+    type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
+    let fonts: [FontCase; 3] = [
+        ("Hack", hack, None),
+        ("Consolas", None, Some("Consolas".into())),
+        ("Cascadia Mono", None, Some("Cascadia Mono".into())),
+    ];
+    for (name, data, family) in fonts {
+        let font = PrintFont {
+            data,
+            family,
+            size: 10.0,
+        };
+        let run = |to: Destination| -> (Outcome, std::path::PathBuf) {
+            let path = match &to {
+                Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
+                Destination::Dialog => unreachable!(),
+            };
+            let mut source = Source::new(parity.clone());
+            let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+            let job = Job {
+                source: Box::new(source),
+                font: font.clone(),
+                options: all,
+                has_selection: false,
+                labels: Labels {
+                    job: "sample.rs".into(),
+                    ..Labels::default()
+                },
+                prelaid,
+                window: None,
+            };
+            let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+            let set = got.clone();
+            let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+            text3_platform::print::print(job, to, done).expect("printing starts");
+            let start = Instant::now();
+            loop {
+                if let Some(o) = got.lock().expect("not poisoned").take() {
+                    return (o, path);
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(120),
+                    "{name}: it ended"
+                );
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let file = dir.path().join(format!("{name}-d2d.pdf"));
+        let (d2d, _) = run(Destination::File {
+            path: file,
+            letter,
+            scale: 1.0,
+            sheet: false,
+        });
+        let gdi_path = dir.path().join(format!("{name}-gdi.pdf"));
+        let (gdi, gdi_path) = run(Destination::Export {
+            path: gdi_path,
+            selection_only: false,
+        });
+        assert!(d2d.printed() && gdi.printed(), "{name}");
+        assert_eq!(gdi.pages, d2d.pages, "{name}: the same pages either way");
+        let pdf = std::fs::read(&gdi_path).expect("a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") + count(b"/Type/Page")
+            - count(b"/Type /Pages")
+            - count(b"/Type/Pages");
+        assert_eq!(pages, gdi.pages, "{name}: pages in the exported PDF");
+        // TEXT3_PRINT_KEEP=<folder>: keep both PDFs to compare by eye.
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let keep = std::path::PathBuf::from(keep);
+            let _ = std::fs::copy(
+                dir.path().join(format!("{name}-d2d.pdf")),
+                keep.join(format!("{name}-d2d.pdf")),
+            );
+            let _ = std::fs::copy(&gdi_path, keep.join(format!("{name}-gdi.pdf")));
+        }
+        println!(
+            "print_pdf: {name}: {} pages through Direct2D and through GDI: ok",
+            d2d.pages
+        );
+    }
+    big_export_probe();
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+/// Linux (#538): GtkPrintOperation's export, under a display (Xvfb in
+/// CI); skipped where GTK 3 is not installed or cannot start.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn main() {
+    use std::sync::mpsc::channel;
+    use std::time::Duration;
+
+    use text3_app::print::{Ink, PAGE_MARK, PAGES_MARK, Snapshot, Source};
+    use text3_platform::print::{
+        Destination, Job, Labels, Outcome, PrintError, PrintFont, PrintOptions,
+    };
+
+    // CI sets TEXT3_REQUIRE_GTK=1: there a missing GTK or display fails.
+    let required = std::env::var_os("TEXT3_REQUIRE_GTK").is_some_and(|v| v == "1");
+    if !text3_platform::print::available() {
+        assert!(!required, "GTK 3 is required (TEXT3_REQUIRE_GTK=1)");
+        println!("print_pdf: GTK 3 is not installed; skipped");
+        return;
+    }
+    let mut text = String::new();
+    for i in 0..300 {
+        text.push_str(&format!("\tline {i}: {}\n", "word ".repeat(i % 40)));
+    }
+    text.push_str("// 日本語のコメント、中文注释，한국어 주석\n");
+    let snap = Snapshot {
+        rope: ropey::Rope::from_str(&text),
+        name: "sample.rs".into(),
+        date: text3_platform::print::local_date().expect("a date"),
+        page_label: format!("Page {PAGE_MARK} of {PAGES_MARK}"),
+        tab: 4,
+        selections: Vec::new(),
+        colors: vec![(1..5, [0x1d, 0x4e, 0x9e])],
+        ink: Ink {
+            text: [0x1f, 0x1f, 0x1c],
+            number: [0x5a, 0x5a, 0x55],
+        },
+    };
+    let font = PrintFont {
+        size: 10.0,
+        ..PrintFont::default()
+    };
+    let dir = tempfile::tempdir().expect("a temporary folder");
+    let mut n = 0;
+    // Pages laid out and pages in the PDF; `None` when GTK cannot start
+    // (no display).
+    let mut print = |to: Destination, options: PrintOptions| -> Option<(Outcome, Vec<u8>)> {
+        n += 1;
+        let path = match &to {
+            Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
+            Destination::Dialog => unreachable!(),
+        };
+        let job = Job {
+            source: Box::new(Source::new(snap.clone())),
+            font: font.clone(),
+            options,
+            has_selection: false,
+            labels: Labels {
+                job: "sample.rs".into(),
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let (tx, rx) = channel();
+        let done = Box::new(move |o| {
+            let _ = tx.send(o);
+        });
+        match text3_platform::print::print(job, to, done) {
+            Ok(()) => {}
+            Err(PrintError::Unavailable) => return None,
+            Err(e) => panic!("printing did not start: {e:?}"),
+        }
+        let outcome = rx
+            .recv_timeout(Duration::from_secs(120))
+            .expect("the job ended");
+        assert!(!text3_platform::print::busy(), "the guard is released");
+        let pdf = std::fs::read(&path).expect("a PDF");
+        let _ = n;
+        Some((outcome, pdf))
+    };
+    // Cairo keeps page objects in compressed object streams: the pages
+    // are counted by poppler's pdfinfo (poppler-utils), where installed.
+    let pages_in = |pdf: &[u8]| -> Option<usize> {
+        let path = dir.path().join("count.pdf");
+        std::fs::write(&path, pdf).ok()?;
+        let out = std::process::Command::new("pdfinfo")
+            .arg(&path)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("Pages:"))
+            .and_then(|n| n.trim().parse().ok())
+    };
+    let file = |name: &str, letter: bool| Destination::File {
+        path: dir.path().join(name),
+        letter,
+        scale: 1.0,
+        sheet: false,
+    };
+    let all = PrintOptions::default();
+    let bare = PrintOptions {
+        line_numbers: false,
+        syntax_colors: false,
+        header_footer: false,
+    };
+    let Some((a4, a4_pdf)) = print(file("a4.pdf", false), all) else {
+        assert!(!required, "GTK could not start (TEXT3_REQUIRE_GTK=1)");
+        println!("print_pdf: GTK could not start (no display); skipped");
+        return;
+    };
+    assert!(a4.printed(), "{a4:?}");
+    assert!(a4_pdf.starts_with(b"%PDF"), "not a PDF");
+    let (letter, letter_pdf) = print(file("letter.pdf", true), all).expect("printed");
+    let (without, without_pdf) = print(file("bare.pdf", false), bare).expect("printed");
+    // The paper chosen: A4 is 595 pt wide, US Letter 612.
+    let width = |pdf: &[u8]| -> Option<f64> {
+        let path = dir.path().join("size.pdf");
+        std::fs::write(&path, pdf).ok()?;
+        let out = std::process::Command::new("pdfinfo")
+            .arg(&path)
+            .output()
+            .ok()?;
+        String::from_utf8_lossy(&out.stdout)
+            .lines()
+            .find_map(|l| l.strip_prefix("Page size:"))
+            .and_then(|v| v.split_whitespace().next()?.parse().ok())
+    };
+    if let (Some(a), Some(l)) = (width(&a4_pdf), width(&letter_pdf)) {
+        assert!(
+            (a - 595.3).abs() < 1.0 && (l - 612.0).abs() < 1.0,
+            "{a} {l}"
+        );
+    }
+    if let (Some(a), Some(l), Some(w)) = (
+        pages_in(&a4_pdf),
+        pages_in(&letter_pdf),
+        pages_in(&without_pdf),
+    ) {
+        assert_eq!((a4.pages, letter.pages, without.pages), (a, l, w));
+    }
+    assert!(
+        without.pages < a4.pages,
+        "no header, footer or numbers: fewer pages"
+    );
+    println!(
+        "print_pdf: A4 {}, Letter {}, without decor {} pages: ok",
+        a4.pages, letter.pages, without.pages
+    );
+    // Export as PDF: the text comes back out (poppler's pdftotext, where
+    // installed), the line after the CJK comment's wrap included.
+    let export = dir.path().join("export.pdf");
+    let to = Destination::Export {
+        path: export.clone(),
+        selection_only: false,
+    };
+    let (outcome, pdf) = print(to, all).expect("exported");
+    assert!(outcome.printed());
+    if let Some(p) = pages_in(&pdf) {
+        assert_eq!(outcome.pages, p);
+    }
+    if let Ok(out) = std::process::Command::new("pdftotext")
+        .arg(&export)
+        .arg("-")
+        .output()
+    {
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(text.contains("line 299:"), "the last line is in the PDF");
+        assert!(text.contains("sample.rs"), "the header names the file");
+        // The Title is the document's name (Cairo 1.16 and later).
+        let info = std::process::Command::new("pdfinfo").arg(&export).output();
+        if let Ok(info) = info {
+            let info = String::from_utf8_lossy(&info.stdout);
+            assert!(
+                info.lines()
+                    .any(|l| l.starts_with("Title:") && l.ends_with("sample.rs")),
+                "{info}"
+            );
+        }
+        // Each wide character is placed at its column on its own, so the
+        // extracted text may have spaces between them.
+        // Only where a Japanese font is installed (fontconfig).
+        let cjk_font = std::process::Command::new("fc-list")
+            .arg(":lang=ja")
+            .output()
+            .is_ok_and(|o| !o.stdout.is_empty());
+        if cjk_font {
+            let packed: String = text.chars().filter(|c| !c.is_whitespace()).collect();
+            assert!(
+                packed.contains("日本語"),
+                "CJK from a fallback font: {text}"
+            );
+        }
+        println!(
+            "print_pdf: export {} pages, text checked: ok",
+            outcome.pages
+        );
+    } else {
+        println!(
+            "print_pdf: export {} pages (no pdftotext): ok",
+            outcome.pages
+        );
+    }
+
+    // A long export: making() is true while its pages are made, and
+    // cancel() stops it (Esc in the app).
+    let mut long = String::new();
+    for i in 0..60_000 {
+        long.push_str(&format!("line {i}: {}\n", "word ".repeat(i % 30)));
+    }
+    let job = Job {
+        source: Box::new(Source::new(Snapshot {
+            rope: ropey::Rope::from_str(&long),
+            ..snap.clone()
+        })),
+        font: font.clone(),
+        options: all,
+        has_selection: false,
+        labels: Labels {
+            job: "long.txt".into(),
+            ..Labels::default()
+        },
+        prelaid: None,
+        window: None,
+    };
+    let (tx, rx) = channel();
+    let to = Destination::Export {
+        path: dir.path().join("long.pdf"),
+        selection_only: false,
+    };
+    text3_platform::print::print(
+        job,
+        to,
+        Box::new(move |o| {
+            let _ = tx.send(o);
+        }),
+    )
+    .expect("the export starts");
+    let start = std::time::Instant::now();
+    while !text3_platform::print::making() {
+        assert!(
+            start.elapsed() < Duration::from_secs(60),
+            "never making pages"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    text3_platform::print::cancel();
+    let outcome = rx
+        .recv_timeout(Duration::from_secs(120))
+        .expect("the cancelled export ended");
+    assert_eq!(
+        outcome.end,
+        text3_platform::print::End::Cancelled,
+        "{outcome:?}"
+    );
+    assert!(!text3_platform::print::making(), "flag cleared");
+    assert!(!text3_platform::print::busy(), "guard released");
+    println!("print_pdf: making() during an export, cancel(): ok");
+}
+
+#[cfg(not(any(unix, windows)))]
 fn main() {
     assert!(!text3_platform::print::available());
     println!("print_pdf: this platform cannot print yet; skipped");
