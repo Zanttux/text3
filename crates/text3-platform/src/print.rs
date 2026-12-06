@@ -194,6 +194,15 @@ pub struct PrintFont {
     pub size: f64,
 }
 
+/// The printed row height in points for `font` from its own metrics,
+/// the same on every system (#677); `None` when only the system has the
+/// font (no data), and the backend then rounds its own line height with
+/// [`text3_core::print::whole_points`].
+pub(crate) fn row_points(font: &PrintFont) -> Option<f64> {
+    let (data, index) = font.data.as_ref()?;
+    text3_core::print::row_height(data, *index, font.size)
+}
+
 /// Localized text the print dialog shows.
 #[derive(Debug, Clone, Default)]
 pub struct Labels {
