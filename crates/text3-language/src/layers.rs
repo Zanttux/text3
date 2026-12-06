@@ -286,6 +286,12 @@ pub(crate) struct Layer {
     /// Whether the tree has a syntax error, as of its last parse (kept
     /// when the tree is dropped).
     error: bool,
+    /// Whether a tree of this layer had a syntax error since the layer
+    /// was last parsed from scratch. After the error is fixed, Tree-sitter
+    /// can keep what its error recovery built where a fresh parse differs
+    /// (#626: PowerShell, Diff and Tsx node bounds and comment placement),
+    /// so such a tree is not trusted until it is parsed from scratch.
+    errored: bool,
     /// Whether the tree was updated from an older one (an incremental
     /// parse) since the layer was last parsed from scratch; such a tree
     /// can differ from a fresh parse (#594).
@@ -718,6 +724,7 @@ impl Ctx<'_> {
             grammar,
             ranges,
             error: tree.root_node().has_error(),
+            errored: tree.root_node().has_error(),
             incremental: false,
             tree: Some(tree),
             anchor,
@@ -762,6 +769,7 @@ impl Ctx<'_> {
             self.spots.push(widen(&tree, r.start_byte..r.end_byte, len));
         }
         layer.error = tree.root_node().has_error();
+        layer.errored |= layer.error;
         layer.tree = Some(tree);
         let region = whole_lines(self.source, changed);
         self.refresh(layer, Some(region), Some(edit))
@@ -845,6 +853,7 @@ impl Ctx<'_> {
             .first()
             .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
         layer.error = tree.root_node().has_error();
+        layer.errored = layer.error || (old.is_some() && layer.errored);
         layer.incremental = old.is_some();
         layer.tree = Some(tree);
         layer.ranges = ranges;
@@ -1236,39 +1245,64 @@ pub(crate) fn highlight(
 
 /// Grammars whose results are always settled (#577 review): Tree-sitter
 /// quirks can give their incremental results other colours or folds than
-/// a fresh analysis. JavaScript and Tsx: a comment's placement (#594,
-/// #626) and, in JavaScript, a `<!--` line; PowerShell and Diff: a node's
-/// bounds (#626). The stress test fails on any other difference.
+/// a fresh analysis even in code that never had a syntax error.
+/// JavaScript: a comment's placement (#594) and a `<!--` line. The quirks
+/// of PowerShell, Diff and Tsx follow a syntax error and are covered by
+/// [`after_error_quirk`] (#626). The stress test fails on any other
+/// difference.
 fn untrusted(grammar: Grammar) -> bool {
+    grammar == Grammar::Lang(Lang::JavaScript)
+}
+
+/// Grammars whose incremental trees can keep what Tree-sitter's error
+/// recovery built after the error is fixed, with other colours or folds
+/// than a fresh parse (#626): settled while [`Layer::errored`]. Other
+/// grammars are settled only while a layer has an error now (the release
+/// stress test finds no difference after a fix), so a typo fixed in Rust
+/// costs no settling.
+fn after_error_quirk(grammar: Grammar) -> bool {
     matches!(
         grammar,
-        Grammar::Lang(Lang::JavaScript | Lang::Tsx | Lang::PowerShell | Lang::Diff)
+        Grammar::Lang(Lang::PowerShell | Lang::Diff | Lang::Tsx)
     )
+}
+
+/// Whether `layer` has an error now, or had one since its last parse from
+/// scratch in a grammar where that matters ([`after_error_quirk`]).
+fn error_may_linger(layer: &Layer) -> bool {
+    layer.error || (layer.errored && after_error_quirk(layer.grammar))
 }
 
 /// Forget that `layer` and what is injected into it were updated from
 /// older trees, after a fresh analysis found the same colours and folds.
-pub(crate) fn clear_incremental(layer: &mut Layer) {
+/// Whether nothing is left to settle for errors: no layer has one now or,
+/// in an [`after_error_quirk`] grammar, had one since its last parse from
+/// scratch ([`Layer::errored`], which this cannot clear).
+pub(crate) fn clear_incremental(layer: &mut Layer) -> bool {
     layer.incremental = false;
+    let mut clean = !error_may_linger(layer);
     for i in &mut layer.injections {
-        clear_incremental(&mut i.layer);
+        clean &= clear_incremental(&mut i.layer);
     }
     for c in &mut layer.combined {
         if let Some(l) = &mut c.layer {
-            clear_incremental(l);
+            clean &= clear_incremental(l);
         }
     }
+    clean
 }
 
 /// Whether an incremental update of `layer` (and what is injected into
 /// it) can have other colours or folds than a fresh analysis: a layer has
 /// a syntax error (Tree-sitter's changed ranges can miss changes inside
-/// error nodes), an [`untrusted`] grammar, or is a Markdown inline layer
+/// error nodes) or, in an [`after_error_quirk`] grammar, had one since its
+/// last parse from scratch (what the error recovery built can outlast the
+/// error, #626), an [`untrusted`] grammar, or is a Markdown inline layer
 /// updated from an older tree since its last fresh parse, which can find
 /// emphasis a fresh parse does not (#594). Otherwise the stress test finds
 /// the colours and folds equal to fresh ones (#577).
 pub(crate) fn may_differ_from_fresh(layer: &Layer) -> bool {
-    layer.error
+    error_may_linger(layer)
         || untrusted(layer.grammar)
         || (layer.grammar == Grammar::MdInline && layer.incremental)
         || layer
@@ -1308,6 +1342,8 @@ fn restore_trees_in(
                 .ranges
                 .first()
                 .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+            // Parsed from scratch: nothing left from an earlier error.
+            l.errored = l.error;
         }
         restore_trees_in(l, parser, source, region, cancel)?;
     }
