@@ -30,6 +30,10 @@ pub struct PrintOptions {
     pub line_numbers: bool,
     pub syntax_colors: bool,
     pub header_footer: bool,
+    /// Markdown: print the formatted preview instead of the source (#532).
+    /// Offered only for a job with [`Job::markdown`]; never kept in the
+    /// settings.
+    pub preview: bool,
 }
 
 impl Default for PrintOptions {
@@ -38,7 +42,87 @@ impl Default for PrintOptions {
             line_numbers: true,
             syntax_colors: true,
             header_footer: true,
+            preview: false,
         }
+    }
+}
+
+/// Whether this platform can print a Markdown preview's drawn pages
+/// (#532): macOS so far; Windows and Linux print the source.
+pub fn prints_preview() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// A colour with alpha, unpremultiplied sRGB.
+pub type Rgba = [u8; 4];
+
+/// A rectangle as left, top, right, bottom in points.
+pub type Area = [f32; 4];
+
+/// Something drawn on a drawn page (the Markdown preview, #532), in points
+/// from the top-left corner of the page's text area, y downwards.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Text(TextRun),
+    /// A rectangle with rounded corners, filled and/or outlined.
+    Rect {
+        rect: Area,
+        radius: f32,
+        fill: Option<Rgba>,
+        stroke: Option<(f32, Rgba)>,
+    },
+    /// A polyline, or a polygon when `closed`.
+    Path {
+        points: Vec<[f32; 2]>,
+        closed: bool,
+        fill: Option<Rgba>,
+        stroke: Option<(f32, Rgba)>,
+    },
+    Image {
+        rect: Area,
+        image: std::sync::Arc<Bitmap>,
+    },
+    /// A clickable link where the platform's PDFs keep links (macOS).
+    Link {
+        rect: Area,
+        url: String,
+    },
+}
+
+/// A run of text on one baseline. The layout placed it (the source
+/// measured it with the same font data); the platform draws it there and
+/// substitutes fonts for characters the font lacks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRun {
+    /// Start of the baseline.
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    /// The width the layout measured: a run the platform draws wider (its
+    /// font's spacing differs) is narrowed to it, so runs never overlap.
+    pub width: f32,
+    /// Index into [`PrintSource::fonts`].
+    pub font: usize,
+    pub size: f32,
+    pub rgba: Rgba,
+    /// Drawn heavier, without changing the advances it was measured with.
+    pub bold: bool,
+    pub italic: bool,
+    /// Clockwise rotation in radians about the start of the baseline.
+    pub angle: f32,
+}
+
+/// An image's pixels: unpremultiplied RGBA8, row by row.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Bitmap {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Bitmap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Bitmap({}×{})", self.width, self.height)
     }
 }
 
@@ -82,6 +166,22 @@ pub trait PrintSource: Send {
     /// Rows of page `page` (0-based) as last laid out, with `options`
     /// (syntax colours change the ink only, never the layout).
     fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>>;
+    /// Drawn pages (#532): lays the document out on pages whose text area
+    /// is `width` × `height` points and returns the number of pages (≥ 1);
+    /// `None` when this source prints rows with `options` ([`Self::layout`]).
+    fn lay_out_drawn(&mut self, width: f64, height: f64, options: PrintOptions) -> Option<usize> {
+        let _ = (width, height, options);
+        None
+    }
+    /// What page `page` (0-based) of the last drawn layout shows.
+    fn items(&self, page: usize) -> Vec<Item> {
+        let _ = page;
+        Vec::new()
+    }
+    /// The fonts [`TextRun::font`] indexes.
+    fn fonts(&self) -> Vec<PrintFont> {
+        Vec::new()
+    }
 }
 
 /// The font for the printed text: font file data (and the face's index
@@ -106,6 +206,11 @@ pub struct Labels {
     /// Windows: the "Text to print" choice and its two items (All text,
     /// Selection), offered when there is a selection (#536).
     pub range: [String; 3],
+    /// The Markdown choice (#532), offered with [`Job::markdown`]: its
+    /// label as shown ("Markdown:", punctuated for the language), its name
+    /// for screen readers ("Markdown"), and its two items (Source,
+    /// Preview).
+    pub markdown: [String; 4],
 }
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
@@ -117,6 +222,9 @@ pub struct Labels {
 pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
+    /// A drawn layout's key instead (#532).
+    #[cfg(target_os = "macos")]
+    drawn: Option<DrawnKey>,
     #[cfg(windows)]
     text: Option<win::Text>,
 }
@@ -125,6 +233,11 @@ pub struct Prelaid {
 /// only" (syntax colours change only the ink).
 type LayoutKey = (usize, usize, bool, bool);
 
+/// What a drawn layout depends on: the text area's width and height (as
+/// bits) and syntax colours.
+#[cfg(target_os = "macos")]
+type DrawnKey = (u64, u64, bool);
+
 /// A print job.
 pub struct Job {
     pub source: Box<dyn PrintSource>,
@@ -132,6 +245,9 @@ pub struct Job {
     pub options: PrintOptions,
     /// Offer "Selection only" in the dialog.
     pub has_selection: bool,
+    /// Offer the Markdown choice, Source or Preview (#532); the source
+    /// then lays out drawn pages with [`PrintOptions::preview`].
+    pub markdown: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
     /// The editor window, for the dialog: Windows needs it; the Linux
@@ -242,6 +358,10 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
+    /// The Markdown choice (label, name, Source, Preview as in
+    /// [`Labels::markdown`]) for a Markdown document, with
+    /// `options.preview` its value (#532).
+    pub markdown: Option<[String; 4]>,
     /// The editor window (see [`Job::window`]).
     pub window: Option<Window>,
 }
@@ -318,12 +438,94 @@ pub fn replace_file(
     #[cfg(windows)]
     return Some(win::replace_file(partial, target, existed));
     #[cfg(all(unix, not(target_os = "macos")))]
-    return (!existed).then(|| link_new(partial, target));
+    return (!existed).then(|| then_flush_folder(target, || link_new(partial, target)));
     #[cfg(not(any(unix, windows)))]
     {
         let _ = (partial, target, existed);
         None
     }
+}
+
+/// Swaps the finished partial in (`swap`), then makes the new name
+/// durable by flushing `target`'s folder (#660). The partial's own data
+/// was flushed before, off the UI thread ([`flush_file`], called by the
+/// export's caller once the job has written it). The folder flush comes
+/// after the target is replaced and is best effort: it never turns a
+/// finished export into a failed one. In the sandboxed Mac App Store
+/// build the folder itself is usually out of reach (only the chosen file
+/// is granted), so opening it fails and this step does nothing there;
+/// on APFS and HFS+ the partial's `F_FULLFSYNC` has already flushed the
+/// volume's journal up to the swap.
+#[cfg(unix)]
+fn then_flush_folder(
+    target: &std::path::Path,
+    swap: impl FnOnce() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    swap()?;
+    if let Some(dir) = target.parent().filter(|d| !d.as_os_str().is_empty()) {
+        let _ = sync_file(dir);
+    }
+    Ok(())
+}
+
+/// Flushes a finished export's partial file to the disk before it may
+/// replace anything (#660), so that a power loss soon after the swap
+/// cannot leave an empty or truncated PDF under the chosen name. Slow on
+/// a slow volume (USB, SMB), so the caller runs it off the UI thread. On
+/// macOS `F_FULLFSYNC` (the drive's cache too), else `fsync`; on Windows
+/// `FlushFileBuffers`.
+pub fn flush_file(path: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    return sync_file(path);
+    #[cfg(not(unix))]
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(path)?
+        .sync_all()
+}
+
+/// Flushes the file or folder at `path` to the disk: on macOS with
+/// `F_FULLFSYNC`, which also empties the drive's own cache (as `std`'s
+/// `sync_all` there and so `text3_io`'s save do), falling back to `fsync`
+/// on a volume that does not support it (some network and FUSE file
+/// systems); elsewhere `fsync`. A read-only handle is enough for both.
+#[cfg(unix)]
+fn sync_file(path: &std::path::Path) -> std::io::Result<()> {
+    let file = std::fs::File::open(path)?;
+    #[cfg(target_os = "macos")]
+    {
+        use std::os::fd::AsRawFd;
+        let fd = file.as_raw_fd();
+        loop {
+            // SAFETY: `fd` is an open descriptor owned by `file`, which
+            // lives through the call; F_FULLFSYNC takes no argument.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fcntl(fd, libc::F_FULLFSYNC) };
+            if r != -1 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            match e.raw_os_error() {
+                Some(libc::EINTR) => continue,
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EINVAL | libc::ENOTTY) => break,
+                _ => return Err(e),
+            }
+        }
+        loop {
+            // SAFETY: as above; plain fsync(2) on the same descriptor.
+            #[allow(unsafe_code)]
+            let r = unsafe { libc::fsync(fd) };
+            if r == 0 {
+                return Ok(());
+            }
+            let e = std::io::Error::last_os_error();
+            if e.raw_os_error() != Some(libc::EINTR) {
+                return Err(e);
+            }
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    file.sync_all()
 }
 
 /// Moves `partial` to the new `target` without ever replacing a file
@@ -550,6 +752,27 @@ pub struct PdfTextBox {
     pub inside: bool,
 }
 
+/// Writes `source`'s pages, as laid out for A4 with `options`, into a
+/// PDF at `path` without the print system (tests of drawn pages, #532):
+/// from any thread. Returns the number of pages; `None` where the platform
+/// has no such path or the file cannot be written.
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+pub fn write_pdf(
+    source: Box<dyn PrintSource>,
+    font: &PrintFont,
+    options: PrintOptions,
+    path: &std::path::Path,
+) -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    return macos::write_pdf(source, font, options, path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (source, font, options, path);
+        None
+    }
+}
+
 /// The Title of the PDF at `path`, from the system's PDF reader (tests of
 /// Export as PDF); `None` where there is none.
 #[cfg(feature = "test-support")]
@@ -620,3 +843,44 @@ mod macos;
 mod swap;
 #[cfg(windows)]
 mod win;
+
+#[cfg(test)]
+mod tests {
+    /// #660: a finished file, and on Unix a folder, can be flushed; a
+    /// missing one is an error, never a silent success.
+    #[test]
+    fn flush_file_flushes_or_fails() {
+        let dir = std::env::temp_dir().join(format!("text3-flush-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pdf = dir.join("partial.pdf");
+        std::fs::write(&pdf, b"%PDF-1.7 %%EOF\n").unwrap();
+        super::flush_file(&pdf).unwrap();
+        #[cfg(unix)]
+        super::flush_file(&dir).unwrap();
+        assert!(super::flush_file(&dir.join("gone.pdf")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: a new PDF (Linux: no system call for an existing target) is
+    /// moved in and its folder flushed, never over a file that is there.
+    #[cfg(unix)]
+    #[test]
+    fn a_new_pdf_is_moved_in_exclusively() {
+        let dir = std::env::temp_dir().join(format!("text3-new-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        std::fs::write(&partial, b"newer").unwrap();
+        let e = super::replace_file(&partial, &target, false)
+            .expect("a system swap")
+            .unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+}
