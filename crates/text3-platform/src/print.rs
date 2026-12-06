@@ -282,6 +282,8 @@ pub fn abort_export() {
 }
 
 /// Whether US Letter is this machine's default paper (Windows; tests).
+/// Only with the `test-support` feature (#658).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn default_paper_is_letter() -> bool {
     #[cfg(windows)]
