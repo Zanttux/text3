@@ -157,6 +157,99 @@ pub enum Destination {
         scale: f64,
         sheet: bool,
     },
+    /// File › Export as PDF… (#537): the pages, as the print dialog would
+    /// lay them out on the paper last chosen there (else the system's
+    /// default paper), straight into the PDF file `path` with no print
+    /// dialog. macOS shows its progress panel (with Stop) as a sheet;
+    /// Windows makes the pages on a thread of its own ([`cancel`] stops
+    /// it). `done` runs once the file is completely written.
+    Export { path: PathBuf, selection_only: bool },
+}
+
+/// The Export as PDF save dialog (#537): the system's own save panel with
+/// Text³'s options in it.
+#[derive(Debug, Clone, Default)]
+pub struct SaveDialog {
+    /// Title ("Export as PDF") and default button ("Export").
+    pub title: String,
+    pub button: String,
+    /// Suggested file name (with `.pdf`) and folder.
+    pub file_name: String,
+    pub folder: Option<PathBuf>,
+    /// Line numbers, Syntax colors, Header and footer, and their values.
+    pub labels: [String; 3],
+    pub options: PrintOptions,
+    /// "Selection only", offered when there is a selection.
+    pub selection: Option<String>,
+    /// The editor window's native handle (Windows).
+    pub window: Option<isize>,
+}
+
+/// What the save dialog returned: where to write, and the options as the
+/// user left them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SaveChoice {
+    pub path: PathBuf,
+    pub options: PrintOptions,
+    pub selection_only: bool,
+}
+
+/// Shows the Export as PDF save dialog, modal on the editor window (UI
+/// thread). The system dialog asks before replacing an existing file.
+/// `None` when cancelled or where it cannot be shown.
+pub fn save_dialog(d: &SaveDialog) -> Option<SaveChoice> {
+    #[cfg(target_os = "macos")]
+    return macos::save_dialog(d);
+    #[cfg(windows)]
+    return win::save_dialog(d);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = d;
+        None
+    }
+}
+
+/// A new, empty partial file for an export into `target` (the file it
+/// resolves to): on macOS in the system's item-replacement folder for
+/// `target` (inside the sandbox's reach in the Mac App Store build, and
+/// on the same volume); `None` elsewhere, where the caller puts it beside
+/// the target.
+pub fn partial_for(target: &std::path::Path) -> Option<std::io::Result<PathBuf>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::partial_for(target));
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = target;
+        None
+    }
+}
+
+/// Swaps the finished `partial` in for `target` (the file it resolves to)
+/// with the system's own call, which keeps the target's attributes and
+/// permissions: macOS `replaceItemAtURL:`, Windows `ReplaceFileW` (ACL,
+/// attributes) or `MoveFileExW` for a new file. `None` where there is
+/// none (the caller renames). On failure the target is unchanged and
+/// `partial` stays.
+pub fn replace_file(
+    partial: &std::path::Path,
+    target: &std::path::Path,
+) -> Option<std::io::Result<()>> {
+    #[cfg(target_os = "macos")]
+    return Some(macos::replace_file(partial, target));
+    #[cfg(windows)]
+    return Some(win::replace_file(partial, target));
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = (partial, target);
+        None
+    }
+}
+
+/// Stops a running export (Windows; macOS has its progress panel's Stop).
+/// Its `done` then reports [`End::Cancelled`].
+pub fn cancel() {
+    #[cfg(windows)]
+    win::CANCEL.store(true, std::sync::atomic::Ordering::Release);
 }
 
 /// How a print job ended, and the options as the user left them in the
@@ -201,6 +294,8 @@ pub enum PrintError {
     /// Printing to a file needs the "Microsoft Print to PDF" printer,
     /// which is not installed (Windows).
     NoPdfPrinter,
+    /// The file could not be written (permissions, disk full, …).
+    Io(std::io::ErrorKind),
     /// The system refused the job.
     Failed,
 }
@@ -304,6 +399,32 @@ pub struct PdfTextBox {
     pub glyph_height: f64,
     /// Every character lies within its page.
     pub inside: bool,
+}
+
+/// The Title of the PDF at `path`, from the system's PDF reader (tests of
+/// Export as PDF); `None` where there is none.
+#[doc(hidden)]
+pub fn pdf_title(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_title(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
+}
+
+/// The text of the PDF at `path`, from the system's PDF reader (tests of
+/// Export as PDF); `None` where there is none (Windows, Linux).
+#[doc(hidden)]
+pub fn pdf_text(path: &std::path::Path) -> Option<String> {
+    #[cfg(target_os = "macos")]
+    return macos::pdf_text(path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 /// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
