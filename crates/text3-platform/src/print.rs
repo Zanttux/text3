@@ -30,6 +30,10 @@ pub struct PrintOptions {
     pub line_numbers: bool,
     pub syntax_colors: bool,
     pub header_footer: bool,
+    /// Markdown: print the formatted preview instead of the source (#532).
+    /// Offered only for a job with [`Job::markdown`]; never kept in the
+    /// settings.
+    pub preview: bool,
 }
 
 impl Default for PrintOptions {
@@ -38,7 +42,87 @@ impl Default for PrintOptions {
             line_numbers: true,
             syntax_colors: true,
             header_footer: true,
+            preview: false,
         }
+    }
+}
+
+/// Whether this platform can print a Markdown preview's drawn pages
+/// (#532): macOS so far; Windows and Linux print the source.
+pub fn prints_preview() -> bool {
+    cfg!(target_os = "macos")
+}
+
+/// A colour with alpha, unpremultiplied sRGB.
+pub type Rgba = [u8; 4];
+
+/// A rectangle as left, top, right, bottom in points.
+pub type Area = [f32; 4];
+
+/// Something drawn on a drawn page (the Markdown preview, #532), in points
+/// from the top-left corner of the page's text area, y downwards.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Text(TextRun),
+    /// A rectangle with rounded corners, filled and/or outlined.
+    Rect {
+        rect: Area,
+        radius: f32,
+        fill: Option<Rgba>,
+        stroke: Option<(f32, Rgba)>,
+    },
+    /// A polyline, or a polygon when `closed`.
+    Path {
+        points: Vec<[f32; 2]>,
+        closed: bool,
+        fill: Option<Rgba>,
+        stroke: Option<(f32, Rgba)>,
+    },
+    Image {
+        rect: Area,
+        image: std::sync::Arc<Bitmap>,
+    },
+    /// A clickable link where the platform's PDFs keep links (macOS).
+    Link {
+        rect: Area,
+        url: String,
+    },
+}
+
+/// A run of text on one baseline. The layout placed it (the source
+/// measured it with the same font data); the platform draws it there and
+/// substitutes fonts for characters the font lacks.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextRun {
+    /// Start of the baseline.
+    pub x: f32,
+    pub y: f32,
+    pub text: String,
+    /// The width the layout measured: a run the platform draws wider (its
+    /// font's spacing differs) is narrowed to it, so runs never overlap.
+    pub width: f32,
+    /// Index into [`PrintSource::fonts`].
+    pub font: usize,
+    pub size: f32,
+    pub rgba: Rgba,
+    /// Drawn heavier, without changing the advances it was measured with.
+    pub bold: bool,
+    pub italic: bool,
+    /// Clockwise rotation in radians about the start of the baseline.
+    pub angle: f32,
+}
+
+/// An image's pixels: unpremultiplied RGBA8, row by row.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Bitmap {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl std::fmt::Debug for Bitmap {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Bitmap({}×{})", self.width, self.height)
     }
 }
 
@@ -82,6 +166,22 @@ pub trait PrintSource: Send {
     /// Rows of page `page` (0-based) as last laid out, with `options`
     /// (syntax colours change the ink only, never the layout).
     fn rows(&self, page: usize, options: PrintOptions) -> Vec<Vec<Run>>;
+    /// Drawn pages (#532): lays the document out on pages whose text area
+    /// is `width` × `height` points and returns the number of pages (≥ 1);
+    /// `None` when this source prints rows with `options` ([`Self::layout`]).
+    fn lay_out_drawn(&mut self, width: f64, height: f64, options: PrintOptions) -> Option<usize> {
+        let _ = (width, height, options);
+        None
+    }
+    /// What page `page` (0-based) of the last drawn layout shows.
+    fn items(&self, page: usize) -> Vec<Item> {
+        let _ = page;
+        Vec::new()
+    }
+    /// The fonts [`TextRun::font`] indexes.
+    fn fonts(&self) -> Vec<PrintFont> {
+        Vec::new()
+    }
 }
 
 /// The font for the printed text: font file data (and the face's index
@@ -106,6 +206,11 @@ pub struct Labels {
     /// Windows: the "Text to print" choice and its two items (All text,
     /// Selection), offered when there is a selection (#536).
     pub range: [String; 3],
+    /// The Markdown choice (#532), offered with [`Job::markdown`]: its
+    /// label as shown ("Markdown:", punctuated for the language), its name
+    /// for screen readers ("Markdown"), and its two items (Source,
+    /// Preview).
+    pub markdown: [String; 4],
 }
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
@@ -117,6 +222,9 @@ pub struct Labels {
 pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
+    /// A drawn layout's key instead (#532).
+    #[cfg(target_os = "macos")]
+    drawn: Option<DrawnKey>,
     #[cfg(windows)]
     text: Option<win::Text>,
 }
@@ -125,6 +233,11 @@ pub struct Prelaid {
 /// only" (syntax colours change only the ink).
 type LayoutKey = (usize, usize, bool, bool);
 
+/// What a drawn layout depends on: the text area's width and height (as
+/// bits) and syntax colours.
+#[cfg(target_os = "macos")]
+type DrawnKey = (u64, u64, bool);
+
 /// A print job.
 pub struct Job {
     pub source: Box<dyn PrintSource>,
@@ -132,12 +245,65 @@ pub struct Job {
     pub options: PrintOptions,
     /// Offer "Selection only" in the dialog.
     pub has_selection: bool,
+    /// Offer the Markdown choice, Source or Preview (#532); the source
+    /// then lays out drawn pages with [`PrintOptions::preview`].
+    pub markdown: bool,
     pub labels: Labels,
     pub prelaid: Option<Prelaid>,
-    /// The editor window's native handle for the dialog: Win32 `HWND`
-    /// (the Windows dialog needs it), X11 window id (the Linux dialog is
-    /// made transient for it); macOS finds its window itself.
-    pub window: Option<isize>,
+    /// The editor window, for the dialog: Windows needs it; the Linux
+    /// dialog is made transient for it; macOS finds its window itself.
+    pub window: Option<Window>,
+}
+
+/// The editor window the print and save dialogs belong to. Made only
+/// from the window library's borrowed handles ([`Self::new`]); the
+/// addresses inside are only handed back to the system library they came
+/// from: as a dialog's owner (HWND, X11 window id), and on Wayland once,
+/// to export the window for GTK ([`parenting`] keeps Quit waiting until
+/// that is done, so the window is still open).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Window(WindowKind);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WindowKind {
+    /// A Win32 `HWND` or an X11 window id.
+    Handle(isize),
+    /// A Wayland window: the window library's `wl_display *` and the
+    /// window's `wl_surface *` (an xdg_toplevel).
+    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    Wayland { display: usize, surface: usize },
+}
+
+impl Window {
+    /// The window and display the window library lends (e.g. eframe's
+    /// `Frame::window_handle` and `display_handle`); `None` for a kind of
+    /// window the dialogs do not need (macOS finds its window itself).
+    pub fn new(
+        window: raw_window_handle::WindowHandle<'_>,
+        display: raw_window_handle::DisplayHandle<'_>,
+    ) -> Option<Self> {
+        use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
+        let kind = match (window.as_raw(), display.as_raw()) {
+            (RawWindowHandle::Win32(h), _) => WindowKind::Handle(h.hwnd.get()),
+            (RawWindowHandle::Xlib(h), _) if h.window != 0 => WindowKind::Handle(h.window as isize),
+            (RawWindowHandle::Xcb(h), _) => WindowKind::Handle(h.window.get() as isize),
+            (RawWindowHandle::Wayland(w), RawDisplayHandle::Wayland(d)) => WindowKind::Wayland {
+                display: d.display.as_ptr() as usize,
+                surface: w.surface.as_ptr() as usize,
+            },
+            _ => return None,
+        };
+        Some(Self(kind))
+    }
+
+    /// The `HWND` or X11 window id, if it is one.
+    #[cfg(windows)]
+    fn handle(self) -> Option<isize> {
+        match self.0 {
+            WindowKind::Handle(h) if h != 0 => Some(h),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Debug for Job {
@@ -192,8 +358,12 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The editor window's native handle (Windows: HWND; Linux X11: XID).
-    pub window: Option<isize>,
+    /// The Markdown choice (label, name, Source, Preview as in
+    /// [`Labels::markdown`]) for a Markdown document, with
+    /// `options.preview` its value (#532).
+    pub markdown: Option<[String; 4]>,
+    /// The editor window (see [`Job::window`]).
+    pub window: Option<Window>,
 }
 
 /// What the save dialog returned: where to write, and the options as the
@@ -409,7 +579,7 @@ pub fn print(
 /// classic print dialog, on the UI thread, for `window`. `done` runs as
 /// for [`print`].
 pub fn retry_classic(
-    window: Option<isize>,
+    window: Option<Window>,
     done: Box<dyn FnOnce(Outcome) + Send>,
 ) -> Result<(), PrintError> {
     #[cfg(windows)]
@@ -431,6 +601,18 @@ pub fn making() -> bool {
     return gtk::MAKING.load(std::sync::atomic::Ordering::Acquire);
     #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     busy()
+}
+
+/// Whether Quit must wait a moment (Linux on Wayland): the GTK thread is
+/// about to export, or is exporting, the editor window for a dialog's
+/// parent, which uses the window and its display connection; the window
+/// library must not close them meanwhile. Once per process, usually
+/// about a millisecond (#637). False elsewhere.
+pub fn parenting() -> bool {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::PARENTING.load(std::sync::atomic::Ordering::Acquire);
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    false
 }
 
 /// Lays `source` out for the default paper (the system's page setup with
@@ -486,6 +668,27 @@ pub struct PdfTextBox {
     pub glyph_height: f64,
     /// Every character lies within its page.
     pub inside: bool,
+}
+
+/// Writes `source`'s pages, as laid out for A4 with `options`, into a
+/// PDF at `path` without the print system (tests of drawn pages, #532):
+/// from any thread. Returns the number of pages; `None` where the platform
+/// has no such path or the file cannot be written.
+#[doc(hidden)]
+#[cfg(feature = "test-support")]
+pub fn write_pdf(
+    source: Box<dyn PrintSource>,
+    font: &PrintFont,
+    options: PrintOptions,
+    path: &std::path::Path,
+) -> Option<usize> {
+    #[cfg(target_os = "macos")]
+    return macos::write_pdf(source, font, options, path);
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (source, font, options, path);
+        None
+    }
 }
 
 /// The Title of the PDF at `path`, from the system's PDF reader (tests of

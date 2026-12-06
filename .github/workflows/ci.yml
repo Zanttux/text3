@@ -30,6 +30,14 @@ jobs:
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
+      # The X11 test of hide_window (#616) needs an X server; without one
+      # it skips, so here TEXT3_REQUIRE_X11 makes a skip fail.
+      - name: X11 window test (Xvfb)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xauth libx11-6 libx11-xcb1
+          TEXT3_REQUIRE_X11=1 xvfb-run -a cargo test -p text3-platform --locked unmap -- --nocapture
       # Each library crate also builds on its own, without Cargo features
       # unified in from other workspace members (#483), and is linted that
       # way with -D warnings (#658): code used only under a feature another
@@ -71,6 +79,28 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xauth poppler-utils libgtk-3-0t64 fonts-droid-fallback
           TEXT3_REQUIRE_GTK=1 xvfb-run -a cargo test -p text3-app --test print_pdf --locked -- --nocapture
+      # Linux on Wayland (#637): the window is exported for the GTK
+      # dialogs' parent (xdg-foreign v1). Headless weston has no
+      # xdg-foreign (nothing is exported, no protocol error); headless
+      # mutter has it and must export (TEXT3_REQUIRE_XDG_FOREIGN=1). A
+      # compositor that does not start fails the step
+      # (TEXT3_REQUIRE_WAYLAND=1) instead of skipping.
+      - name: Wayland window export (headless weston and mutter)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends weston mutter dbus-daemon
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/xdg"
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+          wait_for() { for _ in $(seq 100); do [ -S "$XDG_RUNTIME_DIR/$1" ] && return 0; sleep 0.1; done; echo "::error::$1 did not start"; return 1; }
+          test_export() { cargo test -p text3-platform --locked the_window_is_exported_once -- --nocapture; }
+          cargo test -p text3-platform --locked --no-run
+          weston --backend=headless --socket=text3-weston &
+          weston=$!
+          wait_for text3-weston
+          WAYLAND_DISPLAY=text3-weston TEXT3_REQUIRE_WAYLAND=1 test_export
+          kill "$weston"
+          export -f wait_for test_export
+          dbus-run-session -- bash -c 'mutter --headless --wayland --no-x11 --virtual-monitor 1280x800 --wayland-display text3-mutter & m=$!; wait_for text3-mutter && WAYLAND_DISPLAY=text3-mutter TEXT3_REQUIRE_WAYLAND=1 TEXT3_REQUIRE_XDG_FOREIGN=1 test_export; r=$?; kill $m; exit $r'
       - name: disk-full drill (2 MiB HFS+ image)
         if: runner.os == 'macOS'
         run: |
