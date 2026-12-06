@@ -190,7 +190,16 @@ window with egui; nothing in egui or winit prints. The spike compared:
   is unsafe), so such modules can load at the first print. A running job
   sets `making()` from `begin-print` until it ends; `cancel()` (Esc during
   an export) stops it at the next page. Exported PDFs get the document name as Title through
-  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Measured on the Ubuntu
+  `cairo_pdf_surface_set_metadata` (Cairo 1.16+). Fonts (#636): a
+  job's font that fontconfig does not list (Hack, the bundled families)
+  is copied into an anonymous in-memory file (`memfd_create`) and added
+  as an application font (`FcConfigAppFontAddFile` on
+  `/proc/self/fd/N`, fontconfig found with `dlopen(RTLD_NOLOAD)`) on the
+  GTK thread before the job's first layout, once per font, and the
+  thread's Pango font map is told (`pango_fc_font_map_config_changed`).
+  Print layouts turn off Pango's rounded glyph positions (1.44+), which
+  rounded advances to whole points. Prints use the editor's font and
+  paginate as on macOS (seven shipped fonts checked by print_pdf). Measured on the Ubuntu
   24.04 VM (Xvfb): resident memory 129 MB before and 165 MB after the
   first print dialog (+36 MB, GTK 3 stays loaded; PM decision on #635:
   accepted, nothing is loaded before the first print). The deb recommends
