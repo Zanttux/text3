@@ -39,7 +39,9 @@ BSD-3-Clause and MIT dependencies require it); generate it in CI (e.g. cargo-abo
 Generate it with `scripts/third-party-notices.py THIRD_PARTY_NOTICES.md`
 (crates linked into the app, all platforms, with their license texts;
 MIT notices generated from crate authors where the package omits the
-file; Apache-2.0 and BSL-1.0 full texts appended once). CI runs it on
+file; Apache-2.0 and BSL-1.0 texts from other packages where a crate
+names the license but omits its file). Each different license text is
+written once, at the end, with the components it applies to (#310). CI runs it on
 every pull request and fails if any crate lacks license text. License,
 advisory and source policy: `deny.toml`, checked by cargo-deny in CI.
 
