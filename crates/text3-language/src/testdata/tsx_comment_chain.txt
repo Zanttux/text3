@@ -1,0 +1,380 @@
+// c
+export function A0(p: Props) {
+  return <div className="x">{p.name}</xdiv>;
+}
+
+// c
+export function A1(p: Props) {
+  return <div classxName="x">{p.name}</div>;
+}
+
+// c
+export function A2(p: Prps) {
+  return <
+    div classN🙂ame="x">{p.nzame}</div>;
+  return <d class7Name="x">{p.name}</div>;
+}
+
+// c
+export function A3(p: Props) {
+  return <div sName="x">{p.e}</div>;
+}
+
+// c
+export function A4(p: Props) {
+  return <div className="x">{p.name}</div>
+}
+
+// c
+export function A5(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+//zc
+export function A6(p: Props) {
+}
+
+// c
+<?php export function A7(p: Props) {
+  return <div className="x">{p.name}</di7v>;
+}
+ 
+// :c
+export function A8(zp: Props) { return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A9(p: Props) {
+  return <iv clzassName="x">{p.name}</div>;
+}
+
+// c
+export function A10(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// z//c
+export function A11(p: Props) {
+  return <div classNam7e="x">{p.name}</div>;
+}
+
+// 7c
+export function A12(p: Props) {
+  return <d🙂iv className="x">{p.name}</div>;
+}
+
+// c
+export function A13(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A14(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A15(p: Props) {
+  return <iv className="x">{p.name}</div>;
+}
+
+// c
+export function A16(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A17(p: Props) {
+//// </p>7c
+  return <div className="x">{p.namze}</div>;
+}
+
+// c
+export function A18(p: Props) {
+  return <div className="x">{p.name}</div>;
+// c
+}
+
+export function A19(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// zc
+export function A20(p: Props) {
+  //r`eturn <div className="x">{p.name}</div>;
+ }
+
+// c
+export function A21(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A22(p: Props) {
+  return <div classNa
+  iv cl7assName="x">{p.name}</div>;
+}
+
+// c
+export function Az27(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+ c
+export function A28(p:rops) {
+  return <div- className="x">{p.name}</div>;
+}
+
+// c
+export function A29(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+
+~~~~ next version ~~~~
+// c
+export function A0(p: Props) {
+  return <div className="x">{p.name}</xdiv>;
+}
+
+// c
+export function A1(p: Props) {
+  return <div classxName="x">{p.name}</div>;
+}
+
+// c
+export function A2(p: Prps) {
+  return <
+    div classN🙂ame="x">{p.nzame}</div>;
+  return <d class7Name="x">{p.name}</div>;
+}
+
+// c
+export function A3(p: Props) {
+  return <div sName="x">{p.e}</div>;
+}
+
+// c
+export function A4(p: Props) {
+  return <div className="x">{p.name}</div>
+}
+
+// c
+export function A5(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+//zc
+export function A6(p: Props) {
+}
+
+// c
+<?php export function A7(p: Props) {
+  return <div className="x">{p.name}</di7v>;
+}
+ 
+// :c
+export function A8(zp: Props) { return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A9(p: Props) {
+  return <iv clzassName="x">{p.name}</div>;
+}
+
+// c
+export function A10(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// z//c
+export function A11(p: Props) {
+  return <div classNam7e="x">{p.name}</div>;
+}
+
+// 7c
+export function A12(p: Props) {
+  return <d🙂iv className="x">{p.name}</div>;
+}
+
+// c
+export function A13(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A14(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A15(p: Props) {
+  return <iv className="x">{p.name}</div>;
+}
+
+// c
+export function A16(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A17(p: Props) {
+//// </p>7c
+  return <div className="x">{p.namze}</div>;
+}
+
+// c
+export function A18(p: Props) {
+  return <div className="x">{p.name}</div>;
+// c
+}
+
+export function A19(p: Props) {
+  return <div className="xn Az27(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+ c
+export function A28(p:rops) {
+  return <div- className="x">{p.name}</div>;
+}
+
+// c
+export function A29(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+
+~~~~ next version ~~~~
+// c
+export function A0(p: Props) {
+  return <div className="x">{p.name}</xdiv>;
+}
+
+// c
+export function A1(p: Props) {
+  return <div classxName="x">{p.name}</div>;
+}
+
+// c
+export function A2(p: Prps) {
+  return <
+    div classN🙂ame="x">{p.nzame}</div>;
+  return <d class7Name="x">{p.name}</div>;
+}
+
+// c
+export function A3(p: Props) {
+  return <div sName="x">{p.e}</div>;
+}
+
+// c
+export function A4(p: Props) {
+  return <div className="x">{p.name}</div>
+}
+
+// c
+export function A5(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+//zc
+export function A6(p: Props) {
+}
+
+// c
+export function A7(p: Props) {
+  return <div className="x">{p.name}</di7v>;
+}
+ 
+// :c
+export function A8(zp: Props) { return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A9(p: Props) {
+  return <iv clzassName="x">{p.name}</div>;
+}
+
+// c
+export function A10(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// z//c
+export function A11(p: Props) {
+  return <div classNam7e="x">{p.name}</div>;
+}
+
+// 7c
+export function A12(p: Props) {
+  return <d🙂iv className="x">{p.name}</div>;
+}
+
+// c
+export function A13(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A14(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A15(p: Props) {
+  return <iv className="x">{p.name}</div>;
+}
+
+// c
+export function A16(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A17(p: Props) {
+//// </p>7c
+  return <div className="x">{p.namze}</div>;
+}
+
+// c
+export function A18(p: Props) {
+  //return <div className="x">{p.name}</div>;
+// c
+}
+
+export function A19(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// zc
+export function A20(p: Props) {
+  //r`eturn <div className="x">{p.name}</div>;
+ }
+
+// c
+export function A21(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+// c
+export function A22(p: Props) {
+  return <div classNa
+  iv cl7assName="x">{p.name}</div>;
+}
+
+// c
+export function Az27(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
+ c
+export function A28(p:rops) {
+  return <div- className="x">{p.name}</div>;
+}
+
+// c
+export function A29(p: Props) {
+  return <div className="x">{p.name}</div>;
+}
+
