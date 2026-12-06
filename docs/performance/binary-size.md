@@ -99,4 +99,3 @@ What would reach #310's 20 % for the binary (proposals, not done; each trades so
 | egui's fonts stored deflated | −0.6 MB | Inflating 1.4 MB on the first frame, a few ms of start-up (G2). |
 | `panic = "abort"` | about −1.3 MB (unwind tables) | A panic in a background thread would close the editor (rejected in D39). |
 | Update check over the system's TLS instead of rustls and ring | about −0.4 MB (estimate) | New crates (G5), different certificate handling per platform. |
-

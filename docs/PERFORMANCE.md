@@ -467,7 +467,6 @@ What would reach #310's 20 % for the binary (proposals, not done; each trades so
 | `panic = "abort"` | about −1.3 MB (unwind tables) | A panic in a background thread would close the editor (rejected in D39). |
 | Update check over the system's TLS instead of rustls and ring | about −0.4 MB (estimate) | New crates (G5), different certificate handling per platform. |
 
-
 ## Over time
 
 Text³'s own start-up and memory per change are in docs/BENCHMARKS.md
