@@ -223,15 +223,17 @@ impl MdPrint {
                 && let Some(face) = text3_app::fonts::cjk_face(lang)
             {
                 super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face);
+                let first = text3_app::fonts::cjk_file(lang).map(|(path, _)| path);
+                let other = |l| text3_app::fonts::other_cjk_face(l, first.as_deref());
                 if hangul
                     && lang != "ko"
-                    && let Some(face) = text3_app::fonts::cjk_face("ko")
+                    && let Some(face) = other("ko")
                 {
                     super::install_cjk(&mut self.taken.fonts, "text3-cjk-ko", &face);
                 }
                 if han
                     && lang != "zh-CN"
-                    && let Some(face) = text3_app::fonts::cjk_face("zh-CN")
+                    && let Some(face) = other("zh-CN")
                 {
                     super::install_cjk(&mut self.taken.fonts, "text3-cjk-zh", &face);
                 }
@@ -271,17 +273,19 @@ impl MdPrint {
         if self.ctx.is_none() {
             self.add_cjk();
         }
-        let mut fonts = self.taken.fonts.clone();
-        // Each CJK face alone, to ask which one has a character (#703).
-        for name in CJK_FACES {
-            if fonts.font_data.contains_key(name) {
-                fonts
-                    .families
-                    .insert(egui::FontFamily::Name(name.into()), vec![name.into()]);
-            }
-        }
+        let taken = &self.taken.fonts;
         self.ctx
             .get_or_insert_with(|| {
+                let mut fonts = taken.clone();
+                // Each CJK face alone, to ask which one has a character
+                // (#703).
+                for name in CJK_FACES {
+                    if fonts.font_data.contains_key(name) {
+                        fonts
+                            .families
+                            .insert(egui::FontFamily::Name(name.into()), vec![name.into()]);
+                    }
+                }
                 let ctx = egui::Context::default();
                 ctx.set_fonts(fonts);
                 crate::theme::apply(&ctx, egui::Theme::Light, &crate::theme::LIGHT);
@@ -421,8 +425,8 @@ fn warm_grammars(blocks: &[Block]) {
 }
 
 /// The CJK language whose font draws most of `rope`'s CJK text: Japanese
-/// with kana, else Chinese with Chinese characters, else Korean with
-/// Hangul; `None` without CJK text. And whether there are Hangul and
+/// with kana, else Korean with Hangul, else Chinese with Chinese
+/// characters; `None` without CJK text. And whether there are Hangul and
 /// Chinese characters.
 fn cjk_language(rope: &ropey::Rope) -> (Option<&'static str>, bool, bool) {
     let (mut kana, mut han, mut hangul) = (false, false, false);
@@ -437,12 +441,14 @@ fn cjk_language(rope: &ropey::Rope) -> (Option<&'static str>, bool, bool) {
             break;
         }
     }
+    // Hangul beside Chinese characters is Korean with Hanja (#707
+    // review): the Korean face, with its forms of the punctuation.
     let lang = if kana {
         Some("ja")
-    } else if han {
-        Some("zh-CN")
     } else if hangul {
         Some("ko")
+    } else if han {
+        Some("zh-CN")
     } else {
         None
     };
@@ -1972,6 +1978,44 @@ mod tests {
         for t in ["한국어", "코드", "텍스트"] {
             assert_eq!(font(t), ko, "{t}");
         }
+    }
+
+    /// Korean with Hanja in an English interface prints with the Korean
+    /// face first (#707 review): not a Chinese one with its forms of the
+    /// Hanja and of 、。「」.
+    #[test]
+    fn korean_with_hanja_uses_the_korean_face() {
+        assert_eq!(
+            cjk_language(&ropey::Rope::from_str("한국어 漢字")),
+            (Some("ko"), true, true)
+        );
+        assert_eq!(
+            cjk_language(&ropey::Rope::from_str("日本語の漢字 한국어")).0,
+            Some("ja"),
+            "kana still means Japanese"
+        );
+        assert_eq!(
+            cjk_language(&ropey::Rope::from_str("中文")).0,
+            Some("zh-CN")
+        );
+        let Some(ko) = text3_app::fonts::cjk_face("ko") else {
+            return; // No Korean system font here.
+        };
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        md.rope = ropey::Rope::from_str("한국어 漢字 문서、「인용」。\n");
+        md.lay_out(AREA.0, AREA.1, true);
+        let fonts = md.fonts();
+        let (data, index) = fonts[CJK_FONT].bytes().expect("a CJK face");
+        assert_eq!(
+            (data.len(), index),
+            ((*ko.0).as_ref().len(), ko.1),
+            "the Korean face"
+        );
+        let found = runs(&md);
+        let font = |t: &str| found.iter().find(|r| r.text.contains(t)).map(|r| r.font);
+        assert_eq!(font("한국어"), Some(CJK_FONT));
+        assert_eq!(font("「인용」"), Some(CJK_FONT), "{found:?}");
     }
 
     /// The CJK face only for CJK that egui measured with a fallback face
