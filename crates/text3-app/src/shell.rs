@@ -702,6 +702,10 @@ pub struct Shell {
     /// `.editorconfig` indentation per tab and the indentation guessed
     /// from its text (#563), keyed by the file they were read for.
     tab_indent: HashMap<TabId, TabIndent>,
+    /// Per tab, the history entry of its last Convert Indentation and
+    /// whether it was applied when the indentation was last guessed: Undo
+    /// or Redo over it guesses again (#568).
+    indent_converts: HashMap<TabId, (u64, bool)>,
     /// Split editor: the panes, each showing a tab, and which has focus
     /// (its tab is the active tab). `None` without a split.
     split: Option<Panes<TabId>>,
@@ -909,6 +913,19 @@ impl Shell {
     fn tab_indent(&mut self, id: TabId) -> (String, usize) {
         let pos = self.ws.position(id);
         let path = pos.and_then(|i| self.ws.tabs()[i].editor.file().map(|f| f.path.clone()));
+        // Undo or Redo stepped over a Convert Indentation: guess again.
+        if let Some(&(edit, was)) = self.indent_converts.get(&id) {
+            match pos.and_then(|i| self.ws.tabs()[i].editor.document().is_applied(edit)) {
+                Some(now) if now != was => {
+                    self.indent_converts.insert(id, (edit, now));
+                    self.tab_indent.remove(&id);
+                }
+                Some(_) => {}
+                None => {
+                    self.indent_converts.remove(&id);
+                }
+            }
+        }
         let fresh = self.tab_indent.get(&id).is_some_and(|(p, ..)| *p == path);
         if !fresh {
             let makefile = path
@@ -980,6 +997,7 @@ impl Shell {
         let i = self.ws.open_as(path, encoding)?;
         let id = self.ws.tabs()[i].id;
         self.tab_indent.remove(&id);
+        self.indent_converts.remove(&id);
         Ok(i)
     }
 
@@ -1234,6 +1252,7 @@ impl Shell {
             outline_follow: false,
             recent: Default::default(),
             tab_indent: HashMap::new(),
+            indent_converts: HashMap::new(),
             split: None,
             window: WindowPlace::default(),
             pane_views: HashMap::new(),
@@ -2069,6 +2088,7 @@ impl Shell {
                     self.logs.remove(&id);
                     self.compares.remove(&id);
                     self.indent_override.remove(&id);
+                    self.indent_converts.remove(&id);
                     // Comparisons of this tab close with it (#187).
                     let gone: Vec<TabId> = self
                         .compares
@@ -7888,7 +7908,8 @@ impl Shell {
                 return;
             }
             MenuAction::Fold => {
-                let tab = usize::from(self.settings.tab_width);
+                // The width tabs are drawn at, as the gutter's fold uses.
+                let tab = self.tab_width_of(self.ws.active().id);
                 self.editor_mut().fold_at_caret(tab);
                 None
             }
@@ -7998,17 +8019,24 @@ impl Shell {
                 return;
             }
             MenuAction::IndentToSpaces | MenuAction::IndentToTabs => {
-                let (_, width) = self.indent_of(self.ws.active().id);
+                let id = self.ws.active().id;
+                let (_, width) = self.indent_of(id);
+                // Tabs in the text count as wide as they are drawn (#568).
+                let tab = self.tab_width_of(id);
                 let to_tabs = action == MenuAction::IndentToTabs;
                 let result = self.editor_mut().transform(|t| {
                     Ok::<_, std::convert::Infallible>(text3_tools::convert_indentation(
-                        t, to_tabs, width,
+                        t, to_tabs, width, tab,
                     ))
                 });
                 let changed = matches!(result, Ok(true));
                 if changed {
-                    // Guess the indentation again from the converted text.
-                    self.tab_indent.remove(&self.ws.active().id);
+                    // Guess the indentation again from the converted text,
+                    // and again when Undo or Redo steps over the conversion.
+                    self.tab_indent.remove(&id);
+                    if let Some(edit) = self.editor().document().last_edit() {
+                        self.indent_converts.insert(id, (edit, true));
+                    }
                 }
                 let msg = self.t(
                     if changed {
@@ -11543,6 +11571,10 @@ mod count_tests {
         /// Frames until the counts arrive; the count item's spoken label.
         fn settle(&mut self) -> String {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            // In the harness's language: the Finnish tests waited for
+            // nothing, and the count's name changed later (#562 on
+            // Windows CI).
+            let pending = self.shell.t("count-a11y-pending", &[]);
             loop {
                 let update = self.frame(Vec::new());
                 // Left to right: Ln/Col, then the count.
@@ -11555,9 +11587,7 @@ mod count_tests {
                             .and_then(|(_, node)| node.label().map(str::to_owned))
                     })
                     .unwrap_or_default();
-                if !label.is_empty() && !label.contains("not counted")
-                    || std::time::Instant::now() > deadline
-                {
+                if !label.is_empty() && label != pending || std::time::Instant::now() > deadline {
                     return label;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -11897,6 +11927,9 @@ mod count_tests {
         h.shell.status = Some((msg.clone(), false));
         h.settle();
         let wide = segments(&mut h);
+        // Counted before narrowing: the count keeps its name below.
+        let pending = h.shell.t("count-a11y-pending", &[]);
+        assert!(wide.iter().all(|s| s.0 != pending), "{wide:?}");
         let full = wide.iter().find(|s| s.0 == msg).unwrap().3;
         let has = |s: &[(String, Option<String>, f64, f64, f64)], name: &str| {
             s.iter().any(|x| x.0 == name && x.3 > 0.0)
@@ -12221,11 +12254,13 @@ mod count_tests {
             text3_core::indent::guess(&ropey::Rope::from_str(&make_list)),
             Some(text3_core::indent::IndentGuess::Spaces(_))
         ));
-        let samples: [(&str, &[u8], (bool, usize)); 6] = [
+        let samples: [(&str, &[u8], (bool, usize)); 7] = [
             ("main.rs", b"fn main() {\r\n    let x = 1;\r\n    if x > 0 {\r\n        go();\r\n    }\r\n}\r\n", (false, 4)),
             ("app.py", b"def f(x):\n    if x:\n        return 1\n    return 2\n", (false, 4)),
             ("ci.yml", b"jobs:\n  build:\n    steps:\n      - run: make\n", (false, 2)),
             ("Makefile", b"all: app\n\napp: main.o\n\t$(CC) -o $@ $^\n", (true, 3)),
+            // Automake and configure templates too (#568).
+            ("Makefile.am", make_list.as_bytes(), (true, 3)),
             // Makefiles: always tabs.
             ("rules.mk", make_list.as_bytes(), (true, 3)),
             ("main.go", b"package main\n\nfunc main() {\n\tfor {\n\t\tbreak\n\t}\n}\n", (true, 3)),
@@ -12293,6 +12328,96 @@ mod count_tests {
         h.shell.dispatch(MenuAction::Revert, &ctx);
         assert_eq!(h.shell.editor().document().text(), "if x:\n  y()\n");
         assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
+    }
+
+    /// Convert to Spaces counts tabs at the width they are drawn, not at
+    /// the indentation width guessed from the file's spaces (#568): a
+    /// stray tab keeps its place. Only leading whitespace changes, line
+    /// breaks stay, and Undo restores every byte.
+    #[test]
+    fn convert_to_spaces_keeps_tabs_where_they_are_drawn() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("conf.yml");
+        let bytes = "a:\r\n  b: 1\r\n  c:\r\n    d: 2\r\n\te: 3\r\n";
+        std::fs::write(&path, bytes).unwrap();
+        let mut h = Harness::new(Settings {
+            tab_width: 8,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        let tab = h.shell.ws.active().id;
+        assert_eq!(indent_label(&mut h), expected_label(&h, (false, 2)));
+        assert_eq!(h.shell.tab_width_of(tab), 8);
+        h.shell.dispatch(MenuAction::IndentToSpaces, &ctx);
+        assert_eq!(
+            h.shell.editor().document().text(),
+            "a:\r\n  b: 1\r\n  c:\r\n    d: 2\r\n        e: 3\r\n"
+        );
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), bytes);
+        h.shell.dispatch(MenuAction::Save, &ctx);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes.as_bytes());
+    }
+
+    /// View › Fold measures tabs at the width they are drawn, as the
+    /// gutter's fold does (#568), not the settings' width.
+    #[test]
+    fn menu_fold_uses_the_drawn_tab_width() {
+        let mut h = Harness::new(Settings {
+            tab_width: 8,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        // Drawn 4 wide, line 1 (one tab) opens a fold over line 2 (six
+        // spaces); at the settings' 8 it would not.
+        h.shell.dispatch(MenuAction::IndentWidth4, &ctx);
+        let tab = h.shell.ws.active().id;
+        assert_eq!(h.shell.tab_width_of(tab), 4);
+        h.shell
+            .editor_mut()
+            .replace_range(0..0, "a\n\tb\n      c\n\td\ne\n");
+        h.shell.editor_mut().go_to(1, 1);
+        assert!(h.shell.editor().is_fold_start(1, 4));
+        assert!(!h.shell.editor().is_fold_start(1, 8));
+        h.shell.dispatch(MenuAction::Fold, &ctx);
+        assert!(h.shell.editor().is_folded(1), "line 1 not folded");
+        assert!(!h.shell.editor().is_folded(0));
+    }
+
+    /// Undo and Redo over Convert Indentation guess the file's indentation
+    /// again, so the status bar and the Tab key follow the text (#568).
+    #[test]
+    fn undo_over_convert_indentation_guesses_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("conv.py");
+        std::fs::write(&path, "if x:\n    y()\n").unwrap();
+        let mut h = Harness::new(Settings {
+            insert_spaces: true,
+            tab_width: 3,
+            ..Settings::default()
+        });
+        let ctx = h.ctx.clone();
+        h.shell.open(&path);
+        let spaces = expected_label(&h, (false, 4));
+        let tabs = expected_label(&h, (true, 3));
+        assert_eq!(indent_label(&mut h), spaces);
+        h.shell.dispatch(MenuAction::IndentToTabs, &ctx);
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n    y()\n");
+        assert_eq!(indent_label(&mut h), spaces);
+        h.shell.dispatch(MenuAction::Redo, &ctx);
+        assert_eq!(h.shell.editor().document().text(), "if x:\n\ty()\n");
+        assert_eq!(indent_label(&mut h), tabs);
+        // An edit after it: the conversion stays and so does its guess.
+        let end = h.shell.editor().document().rope().len_chars();
+        h.shell.editor_mut().replace_range(end..end, "z\n");
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(indent_label(&mut h), tabs);
+        h.shell.dispatch(MenuAction::Undo, &ctx);
+        assert_eq!(indent_label(&mut h), spaces);
     }
 
     /// The status bar's indentation label after one frame.
@@ -18917,6 +19042,94 @@ mod native_dialog_tests {
 }
 
 #[cfg(test)]
+mod toolbar_picture_tests {
+    use super::*;
+
+    /// Headless pictures of the toolbar for the G1 review and for
+    /// refactors that must not change it (#572, #567): a hovered button
+    /// and the overflow menu open, in each built-in theme at 100 % and
+    /// 200 %. Not a check; run alone, as the theme is global:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// toolbar_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn toolbar_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let themes: [(&str, &'static theme::Palette); 4] = [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("hc-dark", &theme::HIGH_CONTRAST),
+            ("hc-light", &theme::LIGHT_HIGH_CONTRAST),
+        ];
+        for (name, palette) in themes {
+            for ppp in [1.0f32, 2.0] {
+                for (state, at, click) in [
+                    ("hover", egui::pos2(22.0, 12.0), false),
+                    ("more-open", egui::pos2(256.0, 12.0), true),
+                ] {
+                    let ctx = egui::Context::default();
+                    let mut textures = test_render::Textures::default();
+                    theme::install(&ctx);
+                    theme::set_override(&ctx, Some(palette));
+                    ctx.set_pixels_per_point(ppp);
+                    let mut shell = Shell::new(
+                        Workspace::new(None),
+                        Localizer::new(&["en-US"]).unwrap(),
+                        Vec::new(),
+                        0,
+                        None,
+                        Settings {
+                            toolbar_visible: true,
+                            ..Settings::default()
+                        },
+                        None,
+                    );
+                    let size = egui::vec2(300.0, 260.0);
+                    let mut last = None;
+                    for i in 0..8 {
+                        let mut events = vec![egui::Event::PointerMoved(at)];
+                        if click && i == 3 {
+                            for pressed in [true, false] {
+                                events.push(egui::Event::PointerButton {
+                                    pos: at,
+                                    button: egui::PointerButton::Primary,
+                                    pressed,
+                                    modifiers: egui::Modifiers::NONE,
+                                });
+                            }
+                        }
+                        let input = egui::RawInput {
+                            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                            time: Some(i as f64 * 0.05),
+                            events,
+                            ..Default::default()
+                        };
+                        let mut out = ctx.run_ui(input, |ui| {
+                            let ctx = ui.ctx().clone();
+                            let fill = theme::palette(&ctx).surface;
+                            egui::Panel::top("toolbar")
+                                .frame(egui::Frame::NONE.fill(fill))
+                                .show(ui, |ui| shell.toolbar_row(ui));
+                            shell.focus.end_frame(&ctx);
+                        });
+                        textures.apply(&mut out.textures_delta);
+                        last = Some(out);
+                    }
+                    let path = dir.join(format!("{name}-{}x-{state}.png", ppp as u32));
+                    let bg = palette.canvas;
+                    test_render::save(&ctx, last.unwrap(), size, bg, &textures, &path);
+                    theme::set_override(&ctx, None);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
 mod tab_glyph_picture_tests {
     use super::*;
 
@@ -18947,7 +19160,7 @@ mod tab_glyph_picture_tests {
         ];
         for (name, palette) in themes {
             for ppp in [1.0f32, 2.0] {
-                for (state, at) in [("plain", None), ("plus-hovered", Some(()))] {
+                for (state, hover_plus) in [("plain", false), ("plus-hovered", true)] {
                     let ctx = egui::Context::default();
                     let mut textures = test_render::Textures::default();
                     theme::install(&ctx);
@@ -18970,7 +19183,7 @@ mod tab_glyph_picture_tests {
                     let mut plus = egui::pos2(-10.0, -10.0);
                     let mut last = None;
                     for i in 0..8 {
-                        let pointer = if at.is_some() && i > 3 {
+                        let pointer = if hover_plus && i > 3 {
                             plus
                         } else {
                             egui::pos2(-10.0, -10.0)
