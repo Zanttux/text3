@@ -1361,35 +1361,58 @@ fn preferred_newline(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
-    /// #312: the line-ending style found while a file is read is the one
-    /// a scan of the opened text finds, also with a "\r\n" across the
-    /// loader's 1 MiB pieces and in UTF-16 and BOM files.
+    /// #312: the line-ending style found while a file is read is what a
+    /// scan of the opened text finds: LF, CRLF, CR, mixed, a lone CR,
+    /// none, an empty file, BOM, UTF-16 LE and BE, and a "\r\n" cut
+    /// between two of the loader's pieces (its first piece is 64 KiB, the
+    /// next ones 1 MiB: the cut is checked, not assumed).
     #[test]
     fn line_ending_found_while_opening_matches_the_text() {
         let dir = tempfile::tempdir().unwrap();
-        let mib = 1 << 20;
-        let mut across = "a".repeat(mib - 1).into_bytes();
+        let cut = 65_536 + (1 << 20);
+        // Only CRLF: a CR and LF read apart would make it "mixed".
+        let mut across = b"x\r\n".repeat((cut - 1) / 3);
+        across.resize(cut - 1, b'y');
         across.extend_from_slice(b"\r\nb\r\n");
+        assert_eq!(across[cut - 1], b'\r', "a piece ends in the CR");
         let mut bom = b"\xEF\xBB\xBFone\r\ntwo\n".to_vec();
         bom.extend_from_slice(b"three\r");
-        let utf16: Vec<u8> = [0xFF, 0xFE]
-            .into_iter()
-            .chain("x\r\ny\r\n".encode_utf16().flat_map(u16::to_le_bytes))
-            .collect();
-        let files: [(&str, Vec<u8>); 7] = [
-            ("lf", b"a\nb\n".to_vec()),
-            ("crlf", b"a\r\nb\r\n".to_vec()),
-            ("cr", b"a\rb\r".to_vec()),
-            ("none", b"no breaks".to_vec()),
-            ("across", across),
-            ("bom", bom),
-            ("utf16", utf16),
+        let utf16 = |be: bool| -> Vec<u8> {
+            let bom: [u8; 2] = if be { [0xFE, 0xFF] } else { [0xFF, 0xFE] };
+            bom.into_iter()
+                .chain(
+                    "x\r\ny\r\n"
+                        .encode_utf16()
+                        .flat_map(move |u| if be { u.to_be_bytes() } else { u.to_le_bytes() }),
+                )
+                .collect()
+        };
+        let files: [(&str, Vec<u8>, LineEnding); 11] = [
+            ("lf", b"a\nb\n".to_vec(), LineEnding::Lf),
+            ("crlf", b"a\r\nb\r\n".to_vec(), LineEnding::CrLf),
+            ("cr", b"a\rb\r".to_vec(), LineEnding::Cr),
+            ("mixed", b"a\r\nb\nc\r".to_vec(), LineEnding::Mixed),
+            ("lone cr", b"a\nb\rc\n".to_vec(), LineEnding::Mixed),
+            ("none", b"no breaks".to_vec(), LineEnding::None),
+            ("empty", Vec::new(), LineEnding::None),
+            ("across", across, LineEnding::CrLf),
+            ("bom", bom, LineEnding::Mixed),
+            ("utf16le", utf16(false), LineEnding::CrLf),
+            ("utf16be", utf16(true), LineEnding::CrLf),
         ];
-        for (name, bytes) in files {
+        for (name, bytes, want) in files {
             let path = dir.path().join(name);
-            std::fs::write(&path, &bytes).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            if name == "across" {
+                let mut pieces = Vec::new();
+                text3_io::load_into(&path, &mut |s| pieces.push(s.len())).unwrap();
+                assert_eq!(pieces[..2], [65_536, 1 << 20], "the loader's pieces");
+            }
             let e = Editor::open(&path).unwrap();
+            let scanned = LineEnding::detect_chunks(e.document().rope().chunks());
+            assert_eq!(scanned, want, "{name}");
             let fresh = Editor::from_rope(
                 &path,
                 e.document().rope().clone(),
@@ -1399,7 +1422,6 @@ mod tests {
             assert_eq!(e.line_ending(), fresh.line_ending(), "{name}");
         }
     }
-    use std::fs;
 
     /// Accepting a suggestion (#465): one undo step back to the typed
     /// prefix, at every caret; a recorded macro replays the inserted text.

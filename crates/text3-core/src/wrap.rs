@@ -10,6 +10,7 @@
 //! the edge.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::UnicodeSegmentation;
@@ -681,9 +682,17 @@ fn edited_span(edits: &[(Range<usize>, usize)]) -> Option<(usize, usize, usize)>
 /// Scans from `at` (a line's start) through the rope's chunks, pushing
 /// each line's rows into `b`, until the line `stop` starts or the text
 /// ends. Returns the chars and width of the last line so far (its rows
-/// are not pushed: at the end of the text, the caller ends it).
-fn scan(b: &mut Builder, at: &mut LineEnd, stop: usize) -> (usize, usize) {
+/// are not pushed: at the end of the text, the caller ends it), or
+/// `None` once `cancel` is set (looked at once a line).
+fn scan(
+    b: &mut Builder,
+    at: &mut LineEnd,
+    stop: usize,
+    cancel: &AtomicBool,
+) -> Option<(usize, usize)> {
     let rope = at.rope;
+    // The line last checked against `stop` and `cancel`.
+    let mut seen = usize::MAX;
     // The chunks from the one holding `at.start`, and where in it to start.
     let (chunks, chunk_byte, _, _) = rope.chunks_at_char(at.start);
     let mut skip = rope.char_to_byte(at.start) - chunk_byte;
@@ -707,8 +716,14 @@ fn scan(b: &mut Builder, at: &mut LineEnd, stop: usize) -> (usize, usize) {
         last = bytes.last().copied();
         let mut i = std::mem::take(&mut skip);
         while i < bytes.len() {
-            if at.line >= stop {
-                break 'chunks;
+            if at.line != seen {
+                if at.line >= stop {
+                    break 'chunks;
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                seen = at.line;
             }
             if let Some(w) = bytes.get(i..i + 8)
                 && plain8(u64::from_le_bytes(w.try_into().unwrap_or_default()))
@@ -759,7 +774,7 @@ fn scan(b: &mut Builder, at: &mut LineEnd, stop: usize) -> (usize, usize) {
             }
         }
     }
-    (chars, width)
+    Some((chars, width))
 }
 
 /// Documents from this many chars are wrapped in parts on several threads
@@ -771,16 +786,42 @@ fn scan(b: &mut Builder, at: &mut LineEnd, stop: usize) -> (usize, usize) {
 const SPLIT_CHARS: usize = 8 << 20;
 
 /// How many parts [`RowMap::build`] wraps `rope` in: one for a document
-/// under [`SPLIT_CHARS`] or with folds, else one per core up to 8.
+/// under [`SPLIT_CHARS`] or with folds, else one per core but one (the
+/// UI thread keeps a core), up to 8.
 fn split_parts(rope: &Rope, folds: &FoldMap) -> usize {
     if rope.len_chars() < SPLIT_CHARS || !folds.hidden().is_empty() {
         return 1;
     }
     let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
     cores
+        .saturating_sub(1)
         .min(8)
         .min(rope.len_chars() / (SPLIT_CHARS / 4))
         .max(1)
+}
+
+/// A split build is running ([`RowMap::build_unless`]): only one at a
+/// time in the process, so builds for several windows or quickly
+/// changing widths never add up to dozens of busy threads; the others
+/// scan on their own thread as before.
+static SPLITTING: AtomicBool = AtomicBool::new(false);
+
+/// Holds [`SPLITTING`] while a split build runs (also through a panic).
+struct Splitting;
+
+impl Splitting {
+    fn take() -> Option<Self> {
+        SPLITTING
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+            .then_some(Self)
+    }
+}
+
+impl Drop for Splitting {
+    fn drop(&mut self) {
+        SPLITTING.store(false, Ordering::Release);
+    }
 }
 
 /// Where [`RowMap::build`]'s scan is: the line being read.
@@ -868,16 +909,31 @@ impl RowMap {
     /// lines that may not fit are wrapped char by char. The rows are the
     /// same as wrapping every line ([`wrap_line`]).
     pub fn build(rope: &Rope, folds: &FoldMap, cols: usize) -> Self {
+        Self::build_unless(rope, folds, cols, &AtomicBool::new(false)).unwrap_or_default()
+    }
+
+    /// [`RowMap::build`], given up (`None`) once `cancel` is set: a wrap
+    /// for a width or text no longer wanted stops within a line (#312).
+    /// A large document without folds is wrapped in parts on several
+    /// threads, one such build at a time ([`split_parts`]).
+    pub fn build_unless(
+        rope: &Rope,
+        folds: &FoldMap,
+        cols: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
         let cols = cols.max(1);
         let parts = split_parts(rope, folds);
-        if parts > 1 {
-            return Self::build_split(rope, cols, parts);
+        if parts > 1
+            && let Some(_one) = Splitting::take()
+        {
+            return Self::build_split(rope, cols, parts, cancel);
         }
-        Self::build_whole(rope, folds, cols)
+        Self::build_whole(rope, folds, cols, cancel)
     }
 
     /// [`RowMap::build`] in one scan on this thread.
-    fn build_whole(rope: &Rope, folds: &FoldMap, cols: usize) -> Self {
+    fn build_whole(rope: &Rope, folds: &FoldMap, cols: usize, cancel: &AtomicBool) -> Option<Self> {
         let lines = rope.len_lines();
         let mut b = Builder {
             // One row per line plus one per `cols` chars: room for the
@@ -895,21 +951,23 @@ impl RowMap {
             line: 0,
             start: 0,
         };
-        let (chars, width) = scan(&mut b, &mut at, usize::MAX);
+        let (chars, width) = scan(&mut b, &mut at, usize::MAX, cancel)?;
         at.end(&mut b, chars, width, 0);
         debug_assert_eq!(b.first.len(), lines);
-        Self {
+        Some(Self {
             rows: b.rows,
             first: b.first,
             line0: 0,
             pending: None,
-        }
+        })
     }
 
     /// [`RowMap::build`] of a large document without folds in `parts`
     /// runs of lines of about the same size, each scanned on a thread of
-    /// its own, then joined (#312): the same rows, sooner.
-    fn build_split(rope: &Rope, cols: usize, parts: usize) -> Self {
+    /// its own, then joined (#312): the same rows, sooner. While they are
+    /// joined the runs' rows and the joined ones are both held: about
+    /// twice the rows' memory for a moment (docs/BENCHMARKS.md).
+    fn build_split(rope: &Rope, cols: usize, parts: usize, cancel: &AtomicBool) -> Option<Self> {
         let lines = rope.len_lines();
         // Each run starts at a line: the one holding its share of chars.
         let mut starts: Vec<usize> = (0..parts)
@@ -917,19 +975,13 @@ impl RowMap {
             .collect();
         starts.dedup();
         starts[0] = 0;
-        let run = |from: usize, to: usize| -> Builder {
-            // The first run's vectors get room for the whole document (as
-            // one scan's do): the other runs are appended to them, so only
-            // those are copied, once. Room not used costs no memory.
-            let (start, end) = if from == 0 {
-                (0, lines)
-            } else {
-                (from, to.min(lines))
-            };
-            let chars = rope.line_to_char(end) - rope.line_to_char(start);
+        let run = |from: usize, to: usize| -> Option<Builder> {
+            // Room for one row a line: most lines; a run with wrapped
+            // lines grows.
+            let n = to.min(lines) - from;
             let mut b = Builder {
-                rows: Vec::with_capacity(end - start + chars / cols),
-                first: Vec::with_capacity(end - start),
+                rows: Vec::with_capacity(n),
+                first: Vec::with_capacity(n),
                 last_visible: 0,
                 base: 0,
             };
@@ -941,11 +993,11 @@ impl RowMap {
                 line: from,
                 start: rope.line_to_char(from),
             };
-            let (chars, width) = scan(&mut b, &mut at, to);
+            let (chars, width) = scan(&mut b, &mut at, to, cancel)?;
             if to == usize::MAX {
                 at.end(&mut b, chars, width, 0);
             }
-            b
+            Some(b)
         };
         let ends: Vec<usize> = starts
             .iter()
@@ -953,7 +1005,7 @@ impl RowMap {
             .copied()
             .chain(std::iter::once(usize::MAX))
             .collect();
-        let built: Vec<Builder> = std::thread::scope(|scope| {
+        let built: Option<Vec<Builder>> = std::thread::scope(|scope| {
             let mut jobs = Vec::new();
             for (&from, &to) in starts.iter().zip(&ends).skip(1) {
                 jobs.push(
@@ -971,31 +1023,25 @@ impl RowMap {
                     _ => run(from, to),
                 });
             }
-            out
+            out.into_iter().collect()
         });
-        let mut built = built.into_iter();
-        let Builder {
-            mut rows,
-            mut first,
-            ..
-        } = built.next().unwrap_or(Builder {
-            rows: Vec::new(),
-            first: Vec::new(),
-            last_visible: 0,
-            base: 0,
-        });
+        let built = built?;
+        let total = built.iter().map(|b| b.rows.len()).sum::<usize>();
+        let mut rows = Vec::with_capacity(total);
+        let mut first = Vec::with_capacity(lines);
+        // Each run's vectors go as soon as they are copied.
         for b in built {
             let base = rows.len() as u32;
             first.extend(b.first.iter().map(|f| f + base));
             rows.extend_from_slice(&b.rows);
         }
         debug_assert_eq!(first.len(), lines);
-        Self {
+        Some(Self {
             rows,
             first,
             line0: 0,
             pending: None,
-        }
+        })
     }
 
     /// The rows of the lines `lines` only (a window around the view while
@@ -1498,6 +1544,7 @@ mod tests {
     /// boundary may fall anywhere, also in one long line.
     #[test]
     fn a_split_build_has_the_rows_of_one_scan() {
+        let never = AtomicBool::new(false);
         let pieces = [
             "plain line\n",
             "crlf line\r\n",
@@ -1527,16 +1574,31 @@ mod tests {
             }
             let rope = Rope::from_str(&text);
             for cols in [1, 7, 40, 200] {
-                let whole = RowMap::build_whole(&rope, &FoldMap::default(), cols);
+                let whole = RowMap::build_whole(&rope, &FoldMap::default(), cols, &never).unwrap();
                 for parts in 2..=6 {
                     assert_eq!(
-                        RowMap::build_split(&rope, cols, parts),
+                        RowMap::build_split(&rope, cols, parts, &never).unwrap(),
                         whole,
                         "round {round}, {cols} cols, {parts} parts"
                     );
                 }
             }
         }
+    }
+
+    /// #312 review: a build given up by its `cancel` flag gives nothing
+    /// (whole or in parts), and only one split build runs at a time.
+    #[test]
+    fn a_cancelled_build_stops_and_splits_run_one_at_a_time() {
+        let rope = Rope::from_str(&"some words on a line\n".repeat(2000));
+        let set = AtomicBool::new(true);
+        let none = FoldMap::default();
+        assert_eq!(RowMap::build_whole(&rope, &none, 10, &set), None);
+        assert_eq!(RowMap::build_split(&rope, 10, 3, &set), None);
+        let held = Splitting::take().expect("no split build runs in the tests");
+        assert!(Splitting::take().is_none(), "one at a time");
+        drop(held);
+        assert!(Splitting::take().is_some(), "free again");
     }
 
     /// Only large documents without folds are split, into at most 8 parts

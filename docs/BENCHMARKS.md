@@ -1516,6 +1516,18 @@ alone, release, 15 runs, median): the row map 15 → 5 ms (8 parts), the
 line-ending scan in 1 MiB pieces during the load 2.8 ms instead of
 4.1 ms over the finished rope in the first frame.
 
+Review changes (same PR): a split build uses one thread fewer than the
+cores (at most 8), only one split build runs in the process at a time
+(others scan on their own thread as before), and a wrap whose job was
+replaced (a new width during a window drag) stops within a line. Memory
+of the row map for 100 MB at 80 columns, bytes allocated above the rope
+(counting allocator, Apple M5): main peaks at +36.3 MiB and keeps it
+(one scan reserves a row per line plus one per 80 chars and never gives
+the rest back); the split build peaks at +42.5 MiB for a moment while
+the runs are joined and keeps +21.3 MiB (exact). Opening a file with
+Revert or Reopen with Encoding still finds its line endings in the
+first frame's status bar (lazily, as before).
+
 Reading: both changes take work off the path to *ready*, but in the VM
 the largest parts left are the load (FNV-1a) before the first frame and
 WARP's painting after it. The owner's PC with a graphics card paints
