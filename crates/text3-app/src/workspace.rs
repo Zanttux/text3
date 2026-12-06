@@ -96,11 +96,11 @@ pub struct Preload {
 
 impl Preload {
     /// Start loading `paths` in order. Without a thread they are loaded
-    /// when added. The store build loads them there too: its access to
-    /// remembered files comes back (`bookmarks::restore`) only after
-    /// this, before they are added.
-    pub fn start(paths: Vec<PathBuf>, store_build: bool) -> Self {
-        let job = if !Self::on_thread(&paths, store_build) {
+    /// when added. The Mac App Store build (`sandboxed`) loads them there
+    /// too: its access to remembered files comes back
+    /// (`bookmarks::restore`) only after this, before they are added.
+    pub fn start(paths: Vec<PathBuf>, sandboxed: bool) -> Self {
+        let job = if !Self::on_thread(&paths, sandboxed) {
             None
         } else {
             let todo = paths.clone();
@@ -113,8 +113,8 @@ impl Preload {
     }
 
     /// Whether `paths` load on a thread of their own.
-    fn on_thread(paths: &[PathBuf], store_build: bool) -> bool {
-        !paths.is_empty() && !store_build
+    fn on_thread(paths: &[PathBuf], sandboxed: bool) -> bool {
+        !paths.is_empty() && !sandboxed
     }
 }
 
