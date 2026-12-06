@@ -224,6 +224,10 @@ pub(crate) fn sort_folds(out: &mut Vec<Range<usize>>) {
 /// heading ends them.
 pub(crate) const NO_HEADING: u8 = 7;
 
+/// The "level" of a syntax error in the document: it ends all sections
+/// and folds nothing itself.
+pub(crate) const CLOSES_ALL: u8 = 0;
+
 /// A Markdown heading section at the top level.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Heading {
@@ -249,6 +253,18 @@ pub(crate) fn markdown_headings(root: Node<'_>, until: usize) -> Vec<Heading> {
     let mut cursor = root.walk();
     'walk: loop {
         let node = cursor.node();
+        // An error in the document or a section: Tree-sitter puts it in
+        // the document itself when it parses the whole text (a section
+        // only around a part of it), so it ends every section open there.
+        if node.is_error() && cursor.depth() > 0 {
+            let at = node.start_position();
+            out.push(Heading {
+                row: at.row,
+                level: CLOSES_ALL,
+                indented: at.column > 0,
+                last: None,
+            });
+        }
         if top_section(node) {
             let mut c = node.walk();
             let level = node
@@ -299,15 +315,20 @@ pub(crate) fn markdown_sections(headings: &[Heading], source: &[u8]) -> Vec<Rang
     let end_col = source.len() - starts[end_row];
     let mut out = Vec::new();
     for (i, h) in headings.iter().enumerate() {
+        if h.level == CLOSES_ALL {
+            continue;
+        }
         let first = h.row;
         let next = headings[i + 1..].iter().find(|n| n.level <= h.level);
-        let last = match (h.last, next) {
-            (Some(last), _) => last,
-            (None, Some(n)) if n.row > first && !n.indented => n.row - 1,
-            (None, Some(n)) => n.row,
-            (None, None) if end_col == 0 && end_row > first => end_row - 1,
-            (None, None) => end_row,
+        let derived = match next {
+            Some(n) if n.row > first && !n.indented => n.row - 1,
+            Some(n) => n.row,
+            None if end_col == 0 && end_row > first => end_row - 1,
+            None => end_row,
         };
+        // Seen to end earlier, or ended by an error (which a part of the
+        // text parsed alone may leave inside the section).
+        let last = h.last.map_or(derived, |l| l.min(derived));
         if last > first
             && let Some(f) = fold_of(Lang::Markdown, first, last, trimmed)
         {

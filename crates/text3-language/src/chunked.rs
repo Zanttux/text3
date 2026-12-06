@@ -24,7 +24,7 @@ use std::sync::atomic::AtomicUsize;
 
 use tree_sitter::{InputEdit, Node};
 
-use crate::{HighlightError, Highlighter, Lang, Span, folds};
+use crate::{HighlightError, Highlighter, Lang, Span, Syntax, folds};
 
 /// Markdown documents from this size are analysed in chunks.
 pub(crate) const FROM: usize = 256 * 1024;
@@ -39,14 +39,58 @@ pub(crate) const TARGET: usize = 8 * 1024;
 pub(crate) const MAX: usize = 4 * TARGET;
 
 /// What is kept of a document analysed in chunks.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub(crate) struct Chunked {
-    /// Where each chunk starts; the first at 0.
+    /// Where each chunk starts; the first at 0, the last at the tail's
+    /// start when there is one.
     starts: Vec<usize>,
     /// The folds inside chunks, in document lines.
     other: Vec<Range<usize>>,
     /// The top-level heading sections, in document lines.
     headings: Vec<folds::Heading>,
+    /// From the first chunk with a syntax error on: analysed whole, with
+    /// its trees (#647).
+    tail: Option<Box<Tail>>,
+}
+
+/// The rest of a document from a chunk with a syntax error on. How
+/// Tree-sitter recovers from an error depends on the text after it (a
+/// broken table can take in everything after it), so the chunks cannot be
+/// cut there; the text before it is not touched (a chunk starts where the
+/// parser is at the top level either way). It keeps its trees, so typing
+/// in it updates them instead of parsing it again.
+#[derive(Debug, Clone)]
+pub(crate) struct Tail {
+    /// Its first byte and line in the document.
+    start: usize,
+    line: usize,
+    syntax: Syntax,
+}
+
+impl Chunked {
+    /// Whether the tail was updated from older trees.
+    pub(crate) fn incremental(&self) -> bool {
+        self.tail.as_ref().is_some_and(|t| !t.syntax.is_fresh())
+    }
+
+    /// See [`Syntax::may_differ_from_fresh`]: only the tail can.
+    pub(crate) fn may_differ_from_fresh(&self) -> bool {
+        self.tail
+            .as_ref()
+            .is_some_and(|t| t.syntax.may_differ_from_fresh())
+    }
+
+    /// See [`Syntax::confirm_settled`].
+    pub(crate) fn confirm_settled(&mut self) {
+        if let Some(t) = &mut self.tail {
+            t.syntax.confirm_settled();
+        }
+    }
+
+    /// Whether a tail keeps trees.
+    pub(crate) fn has_tail(&self) -> bool {
+        self.tail.is_some()
+    }
 }
 
 /// What is kept of a document analysed in chunks, its spans and folds.
@@ -83,21 +127,34 @@ fn heading_line(text: &[u8], at: usize) -> bool {
         )
 }
 
-/// Where a front matter block at the start may end: after the first later
-/// line that is its delimiter (`---` or `+++`); the whole text when there
-/// is none (it may still be one, so no chunk ends inside it); 0 without
-/// one. Its meaning depends on that later line, which a chunk's parse up
-/// to a heading inside it would not see.
+/// The character of a line that may open or close front matter: three or
+/// more `-` or `+` and blanks around them (looser than the grammar, which
+/// takes ` ---` too; a chunk's own parse decides, see [`Highlighter::piece`]).
+fn delimiter(line: &[u8]) -> Option<u8> {
+    let t = line.trim_ascii();
+    let c = *t.first()?;
+    (t.len() >= 3 && matches!(c, b'-' | b'+') && t.iter().all(|&b| b == c)).then_some(c)
+}
+
+/// Whether the first line may open front matter.
+fn opens_front_matter(text: &[u8]) -> bool {
+    delimiter(&text[..line_end(text, 0)]).is_some()
+}
+
+/// Where front matter at the start ends at the earliest: after the first
+/// later line that may close it; the whole text when there is none (it
+/// may still be one, so no chunk ends inside it); 0 without one. Its
+/// meaning depends on that later line, which a chunk's parse up to a
+/// heading inside it would not see.
 fn front_matter_end(text: &[u8]) -> usize {
     let opener = line_end(text, 0);
-    let delimiter = match text[..opener].trim_ascii_end() {
-        d @ (b"---" | b"+++") => d,
-        _ => return 0,
+    let Some(c) = delimiter(&text[..opener]) else {
+        return 0;
     };
     let mut at = opener;
     while at < text.len() {
         let end = line_end(text, at);
-        if text[at..end].trim_ascii_end() == delimiter {
+        if delimiter(&text[at..end]) == Some(c) {
             return end;
         }
         at = end;
@@ -169,16 +226,23 @@ fn top_block_at(root: Node<'_>, at: usize) -> bool {
     false
 }
 
-/// Whether a parse of `len` bytes has a syntax error: an error node, or a
-/// missing one before the end (a text ending without a line break misses
-/// one there, which changes nothing before it).
-fn broken(root: Node<'_>, len: usize) -> bool {
+/// Whether a parse starts with front matter. A text whose first line may
+/// open it ends its first chunk only after it (#647: ` ---` opens it too).
+fn has_front_matter(root: Node<'_>) -> bool {
+    root.named_child(0)
+        .is_some_and(|n| matches!(n.kind(), "minus_metadata" | "plus_metadata"))
+}
+
+/// Whether a parse has an error node starting before byte `until` (not
+/// only a missing node, as at the end of a text without a final line
+/// break).
+fn has_error_node(root: Node<'_>, until: usize) -> bool {
     if !root.has_error() {
         return false;
     }
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        if n.is_error() || (n.is_missing() && n.start_byte() < len) {
+        if n.is_error() && n.start_byte() < until {
             return true;
         }
         let mut c = n.walk();
@@ -192,10 +256,23 @@ enum Parsed {
     Piece(Piece),
     /// No block starts at the top level where it was to end.
     NotHere,
-    /// A syntax error: how Tree-sitter recovers can change the tree well
-    /// before it (a heading's section ending at the error), so the
-    /// document keeps its trees.
+    /// A syntax error in the chunk: the rest of the document is its
+    /// [`Tail`].
+    Broken,
+    /// A syntax error in the last chunk of a text without a final line
+    /// break: Tree-sitter recovers from it differently with and without
+    /// the text before (a missing line break in the whole document, an
+    /// error node in the chunk), so the document keeps its trees.
     Error,
+}
+
+/// A chunk, or why there is none.
+enum Step {
+    Piece(Piece),
+    /// See [`Parsed::Broken`].
+    Broken,
+    /// Too large, or [`Parsed::Error`]: the document keeps its trees.
+    Trees,
 }
 
 impl Highlighter {
@@ -220,12 +297,18 @@ impl Highlighter {
             return Err(HighlightError::Failed("parsing failed".into()));
         };
         let root = tree.root_node();
-        if broken(root, source.len()) {
-            return Ok(Parsed::Error);
-        }
         let len = end - start;
+        if has_error_node(root, len) {
+            let open_end = end == text.len() && text.last() != Some(&b'\n');
+            return Ok(if open_end {
+                Parsed::Error
+            } else {
+                Parsed::Broken
+            });
+        }
         if end < text.len()
             && (end < front_matter_end(text)
+                || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
                 || !top_block_at(root, len)
                 || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
         {
@@ -251,17 +334,7 @@ impl Highlighter {
             .filter(|f| f.start < end_line)
             .map(|f| f.start + start_line..f.end + start_line)
             .collect();
-        // Text before the first heading is a section of its own only at
-        // the start of the document.
-        let headings = folds::markdown_headings(root, len)
-            .into_iter()
-            .filter(|h| h.row < end_line && (start == 0 || h.level != folds::NO_HEADING))
-            .map(|h| folds::Heading {
-                row: h.row + start_line,
-                last: h.last.map(|l| l + start_line),
-                ..h
-            })
-            .collect();
+        let headings = chunk_headings(root, len, start, start_line, end_line);
         Ok(Parsed::Piece(Piece {
             end,
             spans,
@@ -274,8 +347,7 @@ impl Highlighter {
     /// [`TARGET`] bytes, not after `stop` (when given, the chunk ends at
     /// `stop`, or after it at one of `later`, where old chunks start that
     /// stay, when that is near enough). A place the chunk cannot end at
-    /// takes in more, twice as much each time. `None` when the chunk would
-    /// be larger than [`MAX`] or has a syntax error.
+    /// takes in more, twice as much each time.
     fn chunk(
         &mut self,
         text: &[u8],
@@ -283,7 +355,7 @@ impl Highlighter {
         start_line: usize,
         stop: Option<(usize, &[usize])>,
         cancel: Option<&AtomicUsize>,
-    ) -> Result<Option<Piece>, HighlightError> {
+    ) -> Result<Step, HighlightError> {
         let (_, target, max) = self.md_chunks;
         let boundary = |at: usize| next_boundary(text, at).unwrap_or(text.len());
         // The first end allowed at or after `at`: a block start, before
@@ -323,7 +395,7 @@ impl Highlighter {
         }
         while end - start <= max {
             match self.piece(text, start, end, start_line, cancel)? {
-                Parsed::Piece(p) => return Ok(Some(p)),
+                Parsed::Piece(p) => return Ok(Step::Piece(p)),
                 Parsed::NotHere => {
                     let next = allowed(end + (end - start).max(1));
                     // Near `max`, one block start at a time.
@@ -333,10 +405,58 @@ impl Highlighter {
                         next
                     };
                 }
-                Parsed::Error => return Ok(None),
+                Parsed::Broken => return Ok(Step::Broken),
+                Parsed::Error => return Ok(Step::Trees),
             }
         }
-        Ok(None)
+        Ok(Step::Trees)
+    }
+
+    /// `text[start..]` analysed whole, with trees, from `prev` (its
+    /// earlier version) when given: a [`Tail`], its spans in the document,
+    /// and its folds and headings in document lines.
+    #[allow(clippy::type_complexity)]
+    fn tail(
+        &mut self,
+        text: &str,
+        start: usize,
+        line: usize,
+        prev: Option<&Syntax>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<(Tail, Vec<Span>, Vec<Range<usize>>, Vec<folds::Heading>), HighlightError> {
+        // With trees: not in chunks again.
+        let chunks = self.md_chunks;
+        self.md_chunks.0 = usize::MAX;
+        let syntax = self.analyze(Lang::Markdown, text[start..].to_string(), prev, cancel);
+        self.md_chunks = chunks;
+        let syntax = syntax?;
+        let source = syntax.text().as_bytes();
+        let Some(root) = syntax.tree_root() else {
+            return Err(HighlightError::Failed("parsing failed".into()));
+        };
+        let other = folds::collect_with(Lang::Markdown, root, source, true)
+            .into_iter()
+            .map(|f| f.start + line..f.end + line)
+            .collect();
+        let headings = chunk_headings(root, source.len(), start, line, usize::MAX);
+        let spans = syntax
+            .spans()
+            .iter()
+            .map(|s| Span {
+                range: s.range.start + start..s.range.end + start,
+                style: s.style,
+            })
+            .collect();
+        Ok((
+            Tail {
+                start,
+                line,
+                syntax,
+            },
+            spans,
+            other,
+            headings,
+        ))
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
@@ -363,12 +483,23 @@ impl Highlighter {
             starts: Vec::new(),
             other: Vec::new(),
             headings: Vec::new(),
+            tail: None,
         };
         let mut spans: Vec<Span> = Vec::new();
         let (mut at, mut line) = (0, 0);
         loop {
-            let Some(p) = self.chunk(b, at, line, None, cancel)? else {
-                return Ok(None);
+            let p = match self.chunk(b, at, line, None, cancel)? {
+                Step::Piece(p) => p,
+                Step::Trees => return Ok(None),
+                Step::Broken => {
+                    let (tail, s, other, headings) = self.tail(text, at, line, None, cancel)?;
+                    kept.starts.push(at);
+                    append(&mut spans, s);
+                    kept.other.extend(other);
+                    kept.headings.extend(headings);
+                    kept.tail = Some(Box::new(tail));
+                    break;
+                }
             };
             kept.starts.push(at);
             append(&mut spans, p.spans);
@@ -386,9 +517,9 @@ impl Highlighter {
 
     /// `prev` (of the text before `edit`) updated for `text`: the chunks
     /// the edit reaches analysed again, and the previous chunk too when
-    /// the edit is on a chunk's first line. Also the region analysed
-    /// again. `None` when a chunk would be larger than [`MAX`] or has a
-    /// syntax error.
+    /// the edit is on a chunk's first line; the tail updated when the edit
+    /// is in it after its first line. Also the region analysed again.
+    /// `None` when a chunk would be larger than [`MAX`].
     pub(crate) fn chunked_update(
         &mut self,
         prev: &Chunked,
@@ -399,6 +530,41 @@ impl Highlighter {
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<(Analysis, Range<usize>)>, HighlightError> {
         let (old_b, b) = (old.as_bytes(), text.as_bytes());
+        if let Some(t) = &prev.tail
+            && edit.start_byte >= line_end(old_b, t.start)
+        {
+            let (tail, tail_spans, other, headings) =
+                self.tail(text, t.start, t.line, Some(&t.syntax), cancel)?;
+            let region = tail.syntax.rehighlighted();
+            let region = region.start + t.start..region.end + t.start;
+            let before = prev_spans.partition_point(|s| s.range.start < t.start);
+            let mut spans = prev_spans[..before].to_vec();
+            // A span joined over the tail's start ends there.
+            if let Some(last) = spans.last_mut() {
+                last.range.end = last.range.end.min(t.start);
+            }
+            append(&mut spans, tail_spans);
+            let kept = Chunked {
+                starts: prev.starts.clone(),
+                other: prev
+                    .other
+                    .iter()
+                    .filter(|f| f.start < t.line)
+                    .cloned()
+                    .chain(other)
+                    .collect(),
+                headings: prev
+                    .headings
+                    .iter()
+                    .filter(|h| h.row < t.line)
+                    .copied()
+                    .chain(headings)
+                    .collect(),
+                tail: Some(Box::new(tail)),
+            };
+            let folds = kept.folds(b);
+            return Ok(Some(((kept, spans, folds), region)));
+        }
         let starts = &prev.starts;
         let mut first = starts.partition_point(|&s| s <= edit.start_byte).max(1) - 1;
         if first > 0 && edit.start_byte < line_end(old_b, starts[first]) {
@@ -415,14 +581,28 @@ impl Highlighter {
             starts: starts[..first].to_vec(),
             other: Vec::new(),
             headings: Vec::new(),
+            tail: None,
         };
         let mut fresh: Vec<Span> = Vec::new();
         let (mut other, mut headings) = (Vec::new(), Vec::new());
         let (mut at, mut line) = (start, start_line);
+        // A new tail from a chunk with a syntax error.
+        let mut new_tail = None;
         loop {
             let ends: &[usize] = if later.is_empty() { &[] } else { &later };
-            let Some(p) = self.chunk(b, at, line, Some((stop, ends)), cancel)? else {
-                return Ok(None);
+            let p = match self.chunk(b, at, line, Some((stop, ends)), cancel)? {
+                Step::Piece(p) => p,
+                Step::Trees => return Ok(None),
+                Step::Broken => {
+                    let (tail, s, o, h) = self.tail(text, at, line, None, cancel)?;
+                    kept.starts.push(at);
+                    append(&mut fresh, s);
+                    other.extend(o);
+                    headings.extend(h);
+                    new_tail = Some(Box::new(tail));
+                    at = b.len();
+                    break;
+                }
             };
             kept.starts.push(at);
             append(&mut fresh, p.spans);
@@ -434,8 +614,13 @@ impl Highlighter {
                 break;
             }
         }
-        // The old chunks from `at` on stay.
-        let reused = later.iter().position(|&s| s == at);
+        // The old chunks from `at` on stay (and the old tail with them).
+        let reused = if new_tail.is_some() {
+            None
+        } else {
+            later.iter().position(|&s| s == at)
+        };
+        let keep_tail = reused.is_some();
         let old_end = match reused {
             Some(k) => starts[last + 1 + k],
             None => old_b.len(),
@@ -452,6 +637,15 @@ impl Highlighter {
         };
         let new_end_line = line;
         let moved = |l: usize| (l + new_end_line).saturating_sub(old_end_line);
+        // The old tail stays with the old chunks, its start moved.
+        kept.tail = new_tail.or_else(|| {
+            let t = prev.tail.as_ref().filter(|_| keep_tail)?;
+            Some(Box::new(Tail {
+                start: *later.last()?,
+                line: moved(t.line),
+                syntax: t.syntax.clone(),
+            }))
+        });
         kept.other = prev
             .other
             .iter()
@@ -487,6 +681,28 @@ impl Highlighter {
         let folds = kept.folds(b);
         Ok(Some(((kept, spans, folds), region)))
     }
+}
+
+/// The top-level heading sections of a chunk's (or the tail's) parse, up
+/// to byte `len` and line `end_line` of it, in document lines. Text before
+/// the first heading is a section of its own only at the start of the
+/// document (or after a syntax error).
+fn chunk_headings(
+    root: Node<'_>,
+    len: usize,
+    start: usize,
+    start_line: usize,
+    end_line: usize,
+) -> Vec<folds::Heading> {
+    folds::markdown_headings(root, len)
+        .into_iter()
+        .filter(|h| h.row < end_line && (start == 0 || h.level != folds::NO_HEADING || h.row > 0))
+        .map(|h| folds::Heading {
+            row: h.row + start_line,
+            last: h.last.map(|l| l + start_line),
+            ..h
+        })
+        .collect()
 }
 
 /// Add spans after the last one, joining one of the same style that
@@ -533,9 +749,16 @@ mod tests {
             let fresh = whole
                 .analyze(Lang::Markdown, (*t).into(), None, None)
                 .unwrap();
-            assert!(syn.is_chunked() && !fresh.is_chunked());
+            assert!(!fresh.is_chunked());
             assert_eq!(syn.spans(), fresh.spans(), "spans of text {i}: {t:?}");
             assert_eq!(syn.folds(), fresh.folds(), "folds of text {i}: {t:?}");
+            if !syn.is_chunked() {
+                // Only a syntax error at the end of a text without a final
+                // line break keeps the trees (`Parsed::Error`).
+                assert!(!t.ends_with('\n'), "trees for text {i}: {t:?}");
+                prev = None;
+                continue;
+            }
             assert!(syn.is_fresh() && !syn.may_differ_from_fresh());
             prev = Some(syn);
         }
@@ -626,7 +849,7 @@ mod tests {
 
     /// Markdown that is easy to get wrong at a chunk's edge, one
     /// construct per document (#642 review).
-    const ADVERSARIAL: [&str; 34] = [
+    const ADVERSARIAL: [&str; 39] = [
         // Setext headings, also right after a blank line.
         "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
         "a\n\nb\n---\nc\n\n---\n\nd\n",
@@ -661,6 +884,14 @@ mod tests {
         // Front matter, YAML and TOML.
         "---\ntitle: x\n\nlist:\n  - a\n---\n\n# A\n\ntext\n",
         "+++\ntitle = \"x\"\n\n[t]\n+++\n\n# A\n\ntext\n",
+        // Front matter opened by an indented line (#647).
+        " ---\n\nintro\n\n# A #\n\nafter\n\nlist:\n * - a\n---\n\n> # A\n\ny\n",
+        // Syntax errors (#647): a broken table, the error ending sections.
+        "# A\n\ntext\n\n## B\n\nx a *b\n\n| `y |\n|--\n```\n**b\n*\n# C ###\n# D\n\nmore\n",
+        "a\n<\n<>\n\n[t](u)\n``| \n\nx a *b\n\n| `y |\n|--\n```\n**b\n*\n# C ###\n# A\n\na\n\nx\n]]`>\n\n>text[^1]\n\n```md\n#x not<\n\ntext\n",
+        "# A\n\n| a | b |\n|--\n| c |\n\nafter\n\n## B\n\n| x |\n|-|-|-|\n\nend\n",
+        // A syntax error in the last line without a final line break.
+        "$$\nx\n\nax\n\n-c\nx\"\n\n---\n\n## I<!-- c\n>\na\n\n## ",
         // A thematic break first, then YAML up to the next one.
         "***\nkey: v\n\nmore\n***\n\ntext\n\n# A\n\nb\n",
         "___\n<span>\n\nSome `code` and [l](u)\n```rust\n```\n***\n",
@@ -710,7 +941,10 @@ mod tests {
         let mut rng = Rng(0x2545_f491_4f6c_dd1d);
         let mut h = Highlighter::new();
         let mut whole = Highlighter::new();
-        let mut chunked = 0;
+        let (mut errors, mut trees, mut tails, mut unsettled) = (0, 0, 0, 0);
+        let (language, _) = Lang::Markdown.grammar().unwrap();
+        let mut parser = tree_sitter::Parser::new();
+        parser.set_language(&language).unwrap();
         for round in 0..60 {
             h.set_markdown_chunks(0, [1, 16, 64][round % 3], usize::MAX);
             let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
@@ -754,17 +988,91 @@ mod tests {
                     .analyze(Lang::Markdown, text.clone(), None, None)
                     .unwrap();
                 let at = format!("round {round} step {step}: {text:?}");
-                // A syntax error keeps the trees (`Parsed::Error`).
-                if syn.is_chunked() {
+                // Syntax errors stay in chunks too (#647), but for one in
+                // the last chunk of a text without a final line break
+                // (trees, kept while typing goes on).
+                let was_chunked = prev.as_ref().is_none_or(|p: &crate::Syntax| p.is_chunked());
+                assert!(
+                    syn.is_chunked() || !text.ends_with('\n') || !was_chunked,
+                    "{at}"
+                );
+                if !syn.is_chunked() {
+                    trees += 1;
+                    prev = None;
+                    continue;
+                }
+                // A tail updated from older trees with a syntax error may
+                // differ until the worker settles it: analysed again from
+                // scratch, it must not.
+                if syn.may_differ_from_fresh() {
+                    let settled = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+                    assert_eq!(settled.spans(), fresh.spans(), "settled spans, {at}");
+                    assert_eq!(settled.folds(), fresh.folds(), "settled folds, {at}");
+                    unsettled += 1;
+                } else {
                     assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
                     assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
-                    chunked += 1;
+                }
+                if parser.parse(&text, None).unwrap().root_node().has_error() {
+                    errors += 1;
+                }
+                if syn.has_tail() {
+                    tails += 1;
                 }
                 prev = Some(syn);
             }
         }
-        // Most results are in chunks (60 × 25 in all).
-        assert!(chunked > 1000, "{chunked} results in chunks");
+        // Some of them with syntax errors (60 × 25 results in all).
+        println!(
+            "{errors} results with syntax errors, {tails} with a tail ({unsettled} to settle), {trees} with trees"
+        );
+        assert!(errors > 5, "{errors} results with syntax errors");
+    }
+
+    #[test]
+    #[ignore = "temporary"]
+    fn tmp_typing_errors() {
+        // Type each sample one byte at a time into the middle of a document
+        // and report which states have errors, and where.
+        let samples = [
+            "| a | b |\n|---|---|\n| 1 | 2 |\n",
+            "| Name | `code` |\n|------|--------|\n| x | `y` |\n",
+            "Some `code` and **bold** and [link](http://x) and <span>x</span>.\n",
+            "```rust\nfn f() {}\n```\n",
+            "- item\n  - nested\n1. one\n",
+            "> quote\n> more\n",
+            "<div>\n<p>x</p>\n</div>\n",
+            "# Heading\n\nSetext\n======\n",
+            "[ref]: http://x \"t\"\n",
+            "Text[^1]\n\n[^1]: note\n",
+            "$$\nx\n$$\n",
+        ];
+        let (language, _) = Lang::Markdown.grammar().unwrap();
+        let mut p = tree_sitter::Parser::new();
+        p.set_language(&language).unwrap();
+        let before = "# A\n\nSome text.\n\n## B\n\nMore text here.\n\n";
+        let after = "\n\n## C\n\nEnd text.\n";
+        for s in samples {
+            let mut states = std::collections::BTreeMap::new();
+            for i in 1..=s.len() {
+                if !s.is_char_boundary(i) { continue; }
+                let t = format!("{before}{}{after}", &s[..i]);
+                let tree = p.parse(&t, None).unwrap();
+                let mut stack = vec![tree.root_node()];
+                while let Some(n) = stack.pop() {
+                    if n.is_error() || n.is_missing() {
+                        let mut chain = vec![if n.is_error() { "ERROR".to_string() } else { format!("MISSING {}", n.kind()) }];
+                        let mut a = n.parent();
+                        while let Some(x) = a { chain.push(x.kind().to_string()); a = x.parent(); }
+                        *states.entry(chain.join("<")).or_insert(0) += 1;
+                        continue;
+                    }
+                    let mut c = n.walk();
+                    stack.extend(n.children(&mut c).filter(|c| c.has_error()));
+                }
+            }
+            println!("{:?}: {:?}", &s[..s.len().min(24)], states);
+        }
     }
 
     struct Rng(u64);

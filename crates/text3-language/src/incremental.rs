@@ -42,6 +42,7 @@ use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 /// Syntax state of one document: its text, language layers, highlight
 /// spans and folds. Pass it back to [`Highlighter::analyze`] with the next
 /// snapshot to update it incrementally.
+#[derive(Clone)]
 pub struct Syntax {
     lang: Language,
     text: String,
@@ -129,6 +130,9 @@ impl Syntax {
         if let Some(top) = &mut self.top {
             layers::clear_incremental(top);
         }
+        if let Some(c) = &mut self.chunked {
+            c.confirm_settled();
+        }
     }
 
     /// Whether analysing the text again from scratch could give other
@@ -143,7 +147,15 @@ impl Syntax {
     /// Markdown document analysed in chunks is parsed from scratch where
     /// it changed, so it never differs (#575).
     pub fn may_differ_from_fresh(&self) -> bool {
+        if let Some(c) = &self.chunked {
+            return c.may_differ_from_fresh();
+        }
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
+    }
+
+    /// The root of the top layer's tree, if it is kept.
+    pub(crate) fn tree_root(&self) -> Option<tree_sitter::Node<'_>> {
+        self.top.as_ref()?.tree.as_ref().map(|t| t.root_node())
     }
 
     /// Free the syntax trees, keeping the text, spans and folds: the next
@@ -152,6 +164,11 @@ impl Syntax {
     /// hold two sets of trees at once (#577).
     pub fn drop_trees(&mut self) {
         self.top = None;
+        // A Markdown document in chunks keeps trees only in its tail; the
+        // next analysis analyses it in chunks again (#647).
+        if self.chunked.as_ref().is_some_and(|c| c.has_tail()) {
+            self.chunked = None;
+        }
     }
 
     /// Whether [`Self::drop_trees`] took the trees: the next analysis
@@ -168,6 +185,13 @@ impl Syntax {
     /// Whether this is a large Markdown document analysed in chunks
     /// (#575): no trees, every chunk an edit reaches parsed from scratch,
     /// so the result is that of a fresh analysis.
+    /// Whether a Markdown document in chunks keeps trees for a tail
+    /// with a syntax error (#647).
+    #[cfg(test)]
+    pub(crate) fn has_tail(&self) -> bool {
+        self.chunked.as_ref().is_some_and(|c| c.has_tail())
+    }
+
     pub fn is_chunked(&self) -> bool {
         self.chunked.is_some()
     }
@@ -426,13 +450,14 @@ impl Highlighter {
         // until the next analysis from scratch.
         if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
             let chunked = match &change {
-                Some((p, edit)) => match &p.chunked {
+                Some((p, edit)) if p.chunked.is_some() || p.top.is_some() => match &p.chunked {
                     Some(prev) => self
                         .chunked_update(prev, &p.spans, &p.text, &text, edit, cancel)?
                         .map(|(a, region)| (a, region, true)),
                     None => None,
                 },
-                None => self
+                // From scratch (also after the trees were dropped).
+                _ => self
                     .chunked_fresh(&text, cancel)?
                     .map(|a| (a, 0..text.len(), false)),
             };
@@ -444,11 +469,11 @@ impl Highlighter {
                     lang,
                     text,
                     top: None,
+                    incremental: chunked.incremental(),
                     chunked: Some(Box::new(chunked)),
                     spans,
                     folds,
                     rehighlighted: region,
-                    incremental: false,
                 });
             }
         }
