@@ -74,8 +74,9 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle", "NSFileManager", "NSPathUtilities"] }
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
-# and eframe, only more of their features.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSMenu", "NSMenuItem", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel", "NSBezierPath", "NSPopUpButton", "NSTextField", "objc2-core-graphics"] }
+# and eframe, only more of their features. NSDocumentController: the
+# recent documents the Dock menu lists (#722), one more class binding.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSMenu", "NSMenuItem", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel", "NSBezierPath", "NSPopUpButton", "NSTextField", "NSDocumentController", "objc2-core-graphics"] }
 # The key-down monitor that skips the menu search (#649): its handler is
 # a block; already in the tree (winit, objc2-app-kit), same version.
 block2 = "0.6"
