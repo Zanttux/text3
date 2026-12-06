@@ -53,6 +53,10 @@ thread_local! {
     /// so the page can make them clickable.
     static PRINT_LINKS: std::cell::RefCell<PrintLinks> =
         const { std::cell::RefCell::new(Vec::new()) };
+    /// While printing: the galleys of code blocks (#702 review: marked
+    /// where they are made, not guessed from their fonts).
+    static PRINT_CODE: std::cell::RefCell<Vec<Arc<egui::Galley>>> =
+        const { std::cell::RefCell::new(Vec::new()) };
     /// While printing: the vertical span of each row of the last table
     /// drawn, the header first, so pages break between rows (#532).
     static TABLE_ROWS: std::cell::RefCell<Vec<egui::Rangef>> =
@@ -67,6 +71,12 @@ pub fn take_print_links() -> PrintLinks {
 /// The rows of the last table drawn for paper, header first.
 pub fn take_table_rows() -> Vec<egui::Rangef> {
     TABLE_ROWS.with(|r| std::mem::take(&mut *r.borrow_mut()))
+}
+
+/// The galleys of code blocks drawn for paper since the last call (their
+/// wrapped lines hang, #670).
+pub fn take_print_code() -> Vec<Arc<egui::Galley>> {
+    PRINT_CODE.with(|c| std::mem::take(&mut *c.borrow_mut()))
 }
 
 fn record_links(galley: &Arc<egui::Galley>, links: Links) {
@@ -1733,14 +1743,20 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     let spans = spans_for(ui.ctx(), l, code, st.print.is_none());
     let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
     let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
-    code_box(
-        ui,
-        code.len(),
-        |ui| {
-            ui.add(egui::Label::new(job).wrap_mode(code_wrap(st)));
-        },
-        st,
-    );
+    code_box(ui, code.len(), |ui| code_label(ui, job.into(), st), st);
+}
+
+/// A code block's text: on paper laid out here, so its galley is known
+/// to the page (#670).
+fn code_label(ui: &mut egui::Ui, text: egui::WidgetText, st: &Style<'_>) {
+    let label = egui::Label::new(text).wrap_mode(code_wrap(st));
+    if st.print.is_none() {
+        ui.add(label);
+        return;
+    }
+    let (pos, galley, _) = label.layout_in_ui(ui);
+    ui.painter().galley(pos, galley.clone(), st.p.text);
+    PRINT_CODE.with(|c| c.borrow_mut().push(galley));
 }
 
 /// How far a wrapped code line continues indented on paper, in the code's
@@ -1793,14 +1809,7 @@ fn code_frame(ui: &mut egui::Ui, code: &str, st: &Style<'_>) {
     let text = RichText::new(code)
         .font(FontId::monospace(code_size(st)))
         .color(st.p.text);
-    code_box(
-        ui,
-        code.len(),
-        |ui| {
-            ui.add(egui::Label::new(text).wrap_mode(code_wrap(st)));
-        },
-        st,
-    );
+    code_box(ui, code.len(), |ui| code_label(ui, text.into(), st), st);
 }
 
 /// A laid-out diagram.

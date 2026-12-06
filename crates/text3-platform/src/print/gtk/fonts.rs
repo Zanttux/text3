@@ -300,9 +300,10 @@ pub(super) fn family(font: &PrintFont) -> Option<CString> {
     {
         return named;
     }
-    let Some((data, index)) = &font.data else {
+    let Some((data, index)) = font.bytes() else {
         return named;
     };
+    let index = &index;
     let Ok(mut registered) = REGISTERED.lock() else {
         return named;
     };

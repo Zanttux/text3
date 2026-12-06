@@ -87,15 +87,69 @@ unsafe impl Send for Graphics {}
 unsafe impl Sync for Graphics {}
 
 fn face(f: &PrintFont) -> Face {
-    if let Some((data, 0)) = f.data.as_ref().filter(|(d, _)| !d.is_empty()) {
-        let data = CFData::from_bytes(data);
-        if let Some(cg) = objc2_core_graphics::CGDataProvider::with_cf_data(Some(&data))
+    if f.bytes().is_some_and(|(_, i)| i == 0)
+        && let Some(data) = shared_data(f)
+        && let Some(cg) = objc2_core_graphics::CGDataProvider::with_cf_data(Some(&data))
             .and_then(|p| objc2_core_graphics::CGFont::with_data_provider(&p))
-        {
-            return Face::Graphics(Graphics(cg));
-        }
+    {
+        return Face::Graphics(Graphics(cg));
     }
     Face::Desc(descriptor(f))
+}
+
+/// The font's bytes as a CFData without copying them (#702 review: a CJK
+/// collection is tens of MB): the CFData keeps a reference to the shared
+/// bytes, released by its deallocator when Core Text lets the data go.
+fn shared_data(f: &PrintFont) -> Option<CFRetained<CFData>> {
+    use objc2_core_foundation::{CFAllocator, CFAllocatorContext};
+    let (bytes, _) = f.data.as_ref()?;
+    let slice = (**bytes).as_ref();
+    if slice.is_empty() {
+        return None;
+    }
+    use std::ffi::c_void;
+    /// Drops the reference `info` holds.
+    // SAFETY: called by Core Foundation only, with the `info` given below.
+    #[allow(unsafe_code)]
+    unsafe extern "C-unwind" fn release(_ptr: *mut c_void, info: *mut c_void) {
+        // SAFETY: `info` is the `Box<FontBytes>` leaked below; Core
+        // Foundation calls the deallocator once, when the CFData is freed.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+    }
+    let info = Box::into_raw(Box::new(bytes.clone())).cast::<c_void>();
+    let mut context = CFAllocatorContext {
+        version: 0,
+        info,
+        retain: None,
+        release: None,
+        copyDescription: None,
+        allocate: None,
+        reallocate: None,
+        deallocate: Some(release),
+        preferredSize: None,
+    };
+    // SAFETY: a valid context; the allocator only frees (its deallocate
+    // callback drops the reference in `info`).
+    #[allow(unsafe_code)]
+    let Some(allocator) = (unsafe { CFAllocator::new(None, &raw mut context) }) else {
+        // SAFETY: not handed to Core Foundation: still ours.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+        return None;
+    };
+    // SAFETY: the bytes stay valid while `info`'s reference lives, which
+    // the deallocator drops only when the CFData no longer needs them.
+    #[allow(unsafe_code)]
+    let data = unsafe {
+        CFData::with_bytes_no_copy(None, slice.as_ptr(), slice.len() as isize, Some(&allocator))
+    };
+    if data.is_none() {
+        // SAFETY: Core Foundation did not take the bytes.
+        #[allow(unsafe_code)]
+        drop(unsafe { Box::from_raw(info.cast::<super::FontBytes>()) });
+    }
+    data
 }
 
 /// Font metrics in points: the column advance, the row height (rounded
@@ -108,8 +162,8 @@ struct Metrics {
 }
 
 fn descriptor(f: &PrintFont) -> Desc {
-    if let Some((data, index)) = f.data.as_ref().filter(|(d, _)| !d.is_empty())
-        && let Some(d) = descriptor_from_data(data, *index)
+    if let (Some(data), Some((_, index))) = (shared_data(f), f.bytes())
+        && let Some(d) = descriptor_from_data(&data, index)
     {
         return Desc(d);
     }
@@ -153,19 +207,18 @@ fn descriptor(f: &PrintFont) -> Desc {
 /// data holds no font. Face 0 is the file's default face: for a variable
 /// font (Inconsolata) the list of descriptors starts with its first named
 /// instance (UltraCondensed ExtraLight), not the default one (#636).
-fn descriptor_from_data(data: &[u8], index: u32) -> Option<CFRetained<CTFontDescriptor>> {
-    let data = CFData::from_bytes(data);
+fn descriptor_from_data(data: &CFData, index: u32) -> Option<CFRetained<CTFontDescriptor>> {
     if index == 0 {
         // SAFETY: `data` is a valid CFData; the result is a descriptor or
         // None.
         #[allow(unsafe_code)]
-        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(&data) };
+        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(data) };
     }
     // SAFETY: `data` is a valid CFData; the result is a (maybe empty)
     // CFArray of CTFontDescriptors.
     #[allow(unsafe_code)]
     let list: CFRetained<CFArray> =
-        unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorsFromData(&data) };
+        unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorsFromData(data) };
     let count = list.count();
     if count <= 0 {
         return None;
