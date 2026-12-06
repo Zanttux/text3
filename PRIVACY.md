@@ -50,11 +50,14 @@ USB and already-added printers working.
 - **File access** (Mac App Store version only): the sandbox lets Text³
   open only files and folders you chose, so it keeps a record of them
   (`bookmarks` in the settings folder) to reopen them after a restart.
-- **System recent documents** (macOS): files you open or save are also
+- **System recent documents** (macOS, Windows): files you open or save are also
   added to the recent documents macOS keeps for Text³, which the Dock
   menu lists. macOS keeps as many as its recent items setting allows;
-  Apple menu › Recent Items › Clear Menu clears them. Nothing is added in
-  the portable copy.
+  Apple menu › Recent Items › Clear Menu clears them. On Windows they go
+  to the recent files Windows keeps (the Jump List's Recent and File
+  Explorer), unless "Show recently opened items in Start, Jump Lists and
+  File Explorer" is off; right-click an item in the Jump List to remove
+  it. Nothing is added in the portable copy.
 
 These are plain, unencrypted files. On macOS and Linux the recovery and
 history folders are readable only by your user account.

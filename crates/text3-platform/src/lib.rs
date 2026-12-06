@@ -40,7 +40,7 @@
 //!   while the main thread starts (#554); [`warm_keyboard_layout`] has
 //!   the window library build its keyboard-layout table while the main
 //!   thread waits for that driver, not on the first frame.
-//! - macOS: [`note_recent_documents`] adds files the user opened or saved
+//! - macOS and Windows: [`note_recent_documents`] adds files the user opened or saved
 //!   to the system's recent documents, which the Dock menu lists (#722).
 
 use std::path::PathBuf;
