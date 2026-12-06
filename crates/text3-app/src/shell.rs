@@ -68,17 +68,17 @@ type CjkMore = (
     Option<text3_app::fonts::CjkMetrics>,
 );
 
-fn cjk_more(locale: &str) -> Vec<CjkMore> {
-    let Some((first, _)) = text3_app::fonts::cjk_file(locale) else {
+/// `first` is the interface's own CJK face (`cjk_face(locale)`), measured
+/// once here for all the others (#719 review).
+fn cjk_more(locale: &str, first: Option<&text3_app::fonts::Face>) -> Vec<CjkMore> {
+    let (Some((file, _)), Some(face)) = (text3_app::fonts::cjk_file(locale), first) else {
         return Vec::new();
     };
-    let Some(face) = text3_app::fonts::cjk_face(locale) else {
-        return Vec::new();
-    };
+    let darkness = text3_app::fonts::darkness(face);
     cjk_more_languages(locale)
         .into_iter()
         .filter_map(|(name, l)| {
-            text3_app::fonts::other_cjk_face(l, Some((&first, &face)))
+            text3_app::fonts::other_cjk_face(l, Some(&file), darkness)
                 .map(|(f, measure)| (name, f, measure))
         })
         .collect()
@@ -4660,10 +4660,13 @@ impl Shell {
     pub fn start_editor_font(&mut self, ctx: &egui::Context) {
         self.ctx = ctx.clone();
         // Before the first frame: the files are only mapped (#185).
+        let locale = self.l10n.locale();
+        let cjk = text3_app::fonts::cjk_face(&locale);
+        let cjk_more = cjk_more(&locale, cjk.as_ref());
         self.ui_fonts = UiFonts {
             ui: text3_app::fonts::ui_face(),
-            cjk: text3_app::fonts::cjk_face(&self.l10n.locale()),
-            cjk_more: cjk_more(&self.l10n.locale()),
+            cjk,
+            cjk_more,
         };
         apply_editor_font(ctx, None, &self.ui_fonts);
         if self.settings.editor_font.is_some() {
@@ -12561,7 +12564,7 @@ mod count_tests {
             let Some(cjk) = text3_app::fonts::cjk_face(locale) else {
                 continue;
             };
-            let more = cjk_more(locale);
+            let more = cjk_more(locale, Some(&cjk));
             if more.is_empty() {
                 continue; // No other CJK system font here.
             }
@@ -12586,7 +12589,7 @@ mod count_tests {
             assert_eq!(cjk[0], "text3-cjk", "{locale}: {order:?}");
         }
         // Not in other interfaces.
-        assert!(cjk_more("en-US").is_empty());
+        assert!(cjk_more("en-US", None).is_empty());
     }
 
     /// Each family has its own copy of the first CJK face, lowered onto
@@ -12653,7 +12656,7 @@ mod count_tests {
         // No face of its own (macOS has no Traditional Chinese file in
         // the list): no others are mapped either.
         if text3_app::fonts::cjk_file("zh-TW").is_none() {
-            assert!(cjk_more("zh-TW").is_empty());
+            assert!(cjk_more("zh-TW", text3_app::fonts::cjk_face("zh-TW").as_ref()).is_empty());
         }
     }
 
@@ -12690,7 +12693,11 @@ mod count_tests {
             print: None,
         };
         for locale in ["ja", "ko", "zh-CN"] {
-            for (tag, more) in [("before", Vec::new()), ("after", cjk_more(locale))] {
+            let first = text3_app::fonts::cjk_face(locale);
+            for (tag, more) in [
+                ("before", Vec::new()),
+                ("after", cjk_more(locale, first.as_ref())),
+            ] {
                 let ctx = egui::Context::default();
                 let mut textures = test_render::Textures::default();
                 theme::install(&ctx);
@@ -17462,7 +17469,7 @@ mod ui_font_tests {
             let ui = UiFonts {
                 ui: text3_app::fonts::ui_face(),
                 cjk: text3_app::fonts::cjk_face(tag),
-                cjk_more: cjk_more(tag),
+                cjk_more: cjk_more(tag, text3_app::fonts::cjk_face(tag).as_ref()),
             };
             if cjk && ui.cjk.is_none() {
                 eprintln!("{tag}: skipped, no CJK system font on this machine");
