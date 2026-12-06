@@ -351,6 +351,10 @@ fn drawn_export() {
     assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
     assert!(pages >= 3, "{pages} pages");
     assert!(count(b"/URI") >= 1, "the link is in the PDF");
+    assert!(
+        count(b"(https://example.org/)") >= 1,
+        "the link keeps its https address"
+    );
     let text = text3_platform::print::pdf_text(&path).expect("PDFKit reads the text");
     for want in ["Drawn line 0", "Drawn line 1", "Drawn line 119", "drawn.md"] {
         assert!(text.contains(want), "{want:?} in {text:?}");

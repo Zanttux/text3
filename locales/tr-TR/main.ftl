@@ -820,6 +820,7 @@ print-header-footer = Üst bilgi ve alt bilgi
 print-range = Yazdırılacak metin
 print-range-all = Tüm metin
 print-range-selection = Seçim
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Kaynak
 print-markdown-preview = Önizleme

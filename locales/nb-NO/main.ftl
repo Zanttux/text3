@@ -820,6 +820,7 @@ print-header-footer = Topptekst og bunntekst
 print-range = Tekst som skal skrives ut
 print-range-all = All tekst
 print-range-selection = Markering
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Kilde
 print-markdown-preview = Forhåndsvisning

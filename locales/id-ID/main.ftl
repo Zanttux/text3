@@ -792,6 +792,7 @@ print-header-footer = Header dan footer
 print-range = Teks yang dicetak
 print-range-all = Semua teks
 print-range-selection = Pilihan
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Sumber
 print-markdown-preview = Pratinjau

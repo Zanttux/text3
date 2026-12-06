@@ -855,8 +855,11 @@ print-range = Text to print
 print-range-all = All text
 # Windows print dialog: item of “Text to print” that prints only the selected text; its lines keep their line numbers.
 print-range-selection = Selection
-# Print and Export as PDF dialogs, Markdown files only: label of the choice between printing the
-# Markdown source text and the formatted preview (#532). "Markdown" is the file format's name.
+# Print and Export as PDF dialogs, Markdown files only: label shown before the choice between
+# printing the Markdown source text and the formatted preview (#532), with the colon your language
+# puts after a label (for example "Markdown :" in French, "Markdown：" in Chinese and Japanese).
+print-markdown-label = Markdown:
+# The same choice's name for screen readers, without the colon. "Markdown" is the file format's name.
 print-markdown = Markdown
 # The two items of that choice. Same words as View › Markdown Source / Markdown Preview.
 print-markdown-source = Source

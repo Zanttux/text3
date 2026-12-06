@@ -820,6 +820,7 @@ print-header-footer = Kop- en voettekst
 print-range = Af te drukken tekst
 print-range-all = Alle tekst
 print-range-selection = Selectie
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Bron
 print-markdown-preview = Voorvertoning

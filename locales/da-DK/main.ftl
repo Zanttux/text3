@@ -820,6 +820,7 @@ print-header-footer = Sidehoved og sidefod
 print-range = Tekst, der udskrives
 print-range-all = Al tekst
 print-range-selection = Markering
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Kilde
 print-markdown-preview = Eksempel

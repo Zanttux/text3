@@ -792,6 +792,7 @@ print-header-footer = ヘッダとフッタ
 print-range = 印刷するテキスト
 print-range-all = すべてのテキスト
 print-range-selection = 選択範囲
+print-markdown-label = Markdown：
 print-markdown = Markdown
 print-markdown-source = ソース
 print-markdown-preview = プレビュー

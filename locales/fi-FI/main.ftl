@@ -823,6 +823,7 @@ print-header-footer = Ylä- ja alatunniste
 print-range = Tulostettava teksti
 print-range-all = Koko teksti
 print-range-selection = Valinta
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Lähde
 print-markdown-preview = Esikatselu

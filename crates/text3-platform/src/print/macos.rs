@@ -543,7 +543,20 @@ impl State {
                 .faces
                 .get_or_insert_with(|| self.source.fonts().iter().map(face).collect());
             let items = self.source.items(page);
-            draw_items(&items, faces, first_row as f64 * m.line);
+            let top = first_row as f64 * m.line;
+            let bottom = if options.header_footer {
+                h - (DECOR_ROWS - first_row) as f64 * m.line
+            } else {
+                h
+            };
+            // Nothing drawn past the text area (#666 review).
+            NSGraphicsContext::saveGraphicsState_class();
+            objc2_app_kit::NSRectClip(NSRect::new(
+                NSPoint::new(0.0, top),
+                NSSize::new(w, (bottom - top).max(0.0)),
+            ));
+            draw_items(&items, faces, top);
+            NSGraphicsContext::restoreGraphicsState_class();
         } else {
             for (i, row) in self.source.rows(page, options).iter().enumerate() {
                 let y = (i + first_row) as f64 * m.line + m.pad;
@@ -860,6 +873,10 @@ fn draw_image(image: &super::Bitmap, r: NSRect) {
 /// contexts are PDF contexts; elsewhere this does nothing).
 fn link(url: &str, r: NSRect) {
     use objc2_core_graphics::{CGContext, CGPDFContextSetURLForRect};
+    // The panel's preview draws to the screen: no links there.
+    if NSGraphicsContext::currentContextDrawingToScreen() {
+        return;
+    }
     let Some(cg) = cg_context() else {
         return;
     };
@@ -912,6 +929,16 @@ pub(crate) struct AccessoryIvars {
     boxes: std::cell::RefCell<Vec<Retained<NSButton>>>,
     /// The Markdown choice (Source, Preview), for a Markdown job (#532).
     markdown: std::cell::RefCell<Option<Retained<objc2_app_kit::NSPopUpButton>>>,
+    /// The Export as PDF panel's "Selection only", after the options.
+    extra: Option<Retained<NSButton>>,
+    /// The print panel and its options, to take "Selection" away while
+    /// the preview is chosen (a selection is source text).
+    panel: std::cell::RefCell<
+        Option<(
+            objc2::rc::Weak<objc2_app_kit::NSPrintPanel>,
+            NSPrintPanelOptions,
+        )>,
+    >,
 }
 
 define_class!(
@@ -939,9 +966,23 @@ define_class!(
                 .borrow()
                 .as_ref()
                 .is_some_and(|p| p.indexOfSelectedItem() == 1);
-            // Line numbers do not apply to the preview (G1 on #532).
+            // Line numbers and a selection do not apply to the preview
+            // (G1 on #532).
             if let Some(b) = i.boxes.borrow().first() {
                 b.setEnabled(!preview);
+            }
+            if let Some(b) = &i.extra {
+                b.setEnabled(!preview);
+            }
+            if let Some((panel, shows)) = &*i.panel.borrow()
+                && let Some(panel) = panel.load()
+                && shows.contains(NSPrintPanelOptions::ShowsPrintSelection)
+            {
+                let mut now = *shows;
+                if preview {
+                    now.remove(NSPrintPanelOptions::ShowsPrintSelection);
+                }
+                panel.setOptions(now);
             }
             if let [line_numbers, syntax_colors, header_footer] = on[..] {
                 *lock(&i.options) = PrintOptions {
@@ -990,7 +1031,7 @@ define_class!(
             .collect();
             if markdown {
                 // "Preview" or "Source" first: it decides what prints.
-                on.insert(0, &i.labels.markdown[if o.preview { 2 } else { 1 }]);
+                on.insert(0, &i.labels.markdown[if o.preview { 3 } else { 2 }]);
             }
             let text = if on.is_empty() {
                 "–".to_owned()
@@ -1031,6 +1072,8 @@ impl Accessory {
             labels,
             boxes: std::cell::RefCell::new(Vec::new()),
             markdown: std::cell::RefCell::new(None),
+            extra: extra.clone(),
+            panel: std::cell::RefCell::new(None),
         });
         // SAFETY: NSViewController's designated initialiser; no nib.
         #[allow(unsafe_code)]
@@ -1071,6 +1114,9 @@ impl Accessory {
             if let Some(b) = boxes.first() {
                 b.setEnabled(!o.preview);
             }
+            if let Some(b) = &extra {
+                b.setEnabled(!o.preview);
+            }
             views.push(row);
             this.ivars().markdown.replace(Some(popup));
         }
@@ -1090,23 +1136,23 @@ impl Accessory {
 /// Preview, with `preview` chosen.
 fn markdown_choice(
     mtm: MainThreadMarker,
-    labels: &[String; 3],
+    labels: &[String; 4],
     preview: bool,
 ) -> (Retained<NSView>, Retained<objc2_app_kit::NSPopUpButton>) {
     use objc2_app_kit::{NSPopUpButton, NSTextField};
-    let label = NSTextField::labelWithString(&NSString::from_str(&format!("{}:", labels[0])), mtm);
+    let label = NSTextField::labelWithString(&NSString::from_str(&labels[0]), mtm);
     let popup = NSPopUpButton::initWithFrame_pullsDown(
         NSPopUpButton::alloc(mtm),
         NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(120.0, 26.0)),
         false,
     );
     popup.addItemsWithTitles(&NSArray::from_retained_slice(&[
-        NSString::from_str(&labels[1]),
         NSString::from_str(&labels[2]),
+        NSString::from_str(&labels[3]),
     ]));
     popup.selectItemAtIndex(isize::from(preview));
     // VoiceOver names the pop-up by its label.
-    let name = NSString::from_str(&labels[0]);
+    let name = NSString::from_str(&labels[1]);
     // SAFETY: NSView adopts NSAccessibility, whose `setAccessibilityLabel:`
     // takes an NSString.
     #[allow(unsafe_code)]
@@ -1338,6 +1384,15 @@ pub(super) fn print(
             job.markdown,
             None,
         );
+        accessory
+            .ivars()
+            .panel
+            .replace(Some((objc2::rc::Weak::from_retained(&panel), shows)));
+        if job.markdown && job.options.preview && job.has_selection {
+            let mut now = shows;
+            now.remove(NSPrintPanelOptions::ShowsPrintSelection);
+            panel.setOptions(now);
+        }
         // SAFETY: the controller adopts NSPrintPanelAccessorizing, as the
         // panel requires.
         #[allow(unsafe_code)]

@@ -820,6 +820,7 @@ print-header-footer = Sidhuvud och sidfot
 print-range = Text att skriva ut
 print-range-all = All text
 print-range-selection = Markering
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Källa
 print-markdown-preview = Förhandsvisning

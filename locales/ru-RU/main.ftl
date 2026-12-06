@@ -874,6 +874,7 @@ print-header-footer = Колонтитулы
 print-range = Текст для печати
 print-range-all = Весь текст
 print-range-selection = Выделение
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Исходный текст
 print-markdown-preview = Просмотр

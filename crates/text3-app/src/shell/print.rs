@@ -966,9 +966,10 @@ impl Shell {
         text3_platform::print::cancel();
     }
 
-    /// The Markdown choice's label and items (#532).
-    fn markdown_labels(&self) -> [String; 3] {
+    /// The Markdown choice's label, name and items (#532).
+    fn markdown_labels(&self) -> [String; 4] {
         [
+            self.t("print-markdown-label", &[]),
             self.t("print-markdown", &[]),
             self.t("print-markdown-source", &[]),
             self.t("print-markdown-preview", &[]),
@@ -1079,6 +1080,16 @@ fn prepare(
         md,
     };
     let preview = options.preview && source.md.is_some();
+    if source.md.is_some() && !preview {
+        // The preview's blocks are drawn here too, off the UI thread, so
+        // choosing Preview in the panel only puts them on pages (#666
+        // review, G2).
+        let drawn = PrintOptions {
+            preview: true,
+            ..options
+        };
+        let _ = text3_platform::print::lay_out_for_default_paper(&mut source, &font, drawn);
+    }
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let _ = tx.send(Prepared {
         source,

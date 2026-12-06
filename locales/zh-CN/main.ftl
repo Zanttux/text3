@@ -792,6 +792,7 @@ print-header-footer = 页眉和页脚
 print-range = 要打印的文本
 print-range-all = 全部文本
 print-range-selection = 所选内容
+print-markdown-label = Markdown：
 print-markdown = Markdown
 print-markdown-source = 源代码
 print-markdown-preview = 预览

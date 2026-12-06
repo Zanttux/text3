@@ -206,9 +206,11 @@ pub struct Labels {
     /// Windows: the "Text to print" choice and its two items (All text,
     /// Selection), offered when there is a selection (#536).
     pub range: [String; 3],
-    /// The Markdown choice and its two items: Markdown, Source, Preview
-    /// (#532), offered with [`Job::markdown`].
-    pub markdown: [String; 3],
+    /// The Markdown choice (#532), offered with [`Job::markdown`]: its
+    /// label as shown ("Markdown:", punctuated for the language), its name
+    /// for screen readers ("Markdown"), and its two items (Source,
+    /// Preview).
+    pub markdown: [String; 4],
 }
 
 /// The layout a source already has, made by [`lay_out_for_default_paper`]
@@ -306,9 +308,10 @@ pub struct SaveDialog {
     pub options: PrintOptions,
     /// "Selection only", offered when there is a selection.
     pub selection: Option<String>,
-    /// The Markdown choice (Markdown, Source, Preview) for a Markdown
-    /// document, with `options.preview` its value (#532).
-    pub markdown: Option<[String; 3]>,
+    /// The Markdown choice (label, name, Source, Preview as in
+    /// [`Labels::markdown`]) for a Markdown document, with
+    /// `options.preview` its value (#532).
+    pub markdown: Option<[String; 4]>,
     /// The editor window's native handle (Windows: HWND; Linux X11: XID).
     pub window: Option<isize>,
 }

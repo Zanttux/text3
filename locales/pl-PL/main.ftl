@@ -874,6 +874,7 @@ print-header-footer = Nagłówek i stopka
 print-range = Tekst do wydruku
 print-range-all = Cały tekst
 print-range-selection = Zaznaczenie
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Źródło
 print-markdown-preview = Podgląd

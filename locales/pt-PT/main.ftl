@@ -845,6 +845,7 @@ print-header-footer = Cabeçalho e rodapé
 print-range = Texto a imprimir
 print-range-all = Todo o texto
 print-range-selection = Seleção
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Código-fonte
 print-markdown-preview = Pré-visualização

@@ -792,6 +792,7 @@ print-header-footer = Đầu trang và chân trang
 print-range = Văn bản cần in
 print-range-all = Toàn bộ văn bản
 print-range-selection = Vùng chọn
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Mã nguồn
 print-markdown-preview = Xem trước

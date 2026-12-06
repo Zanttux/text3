@@ -39,10 +39,13 @@ pub struct Style<'a> {
 /// How the preview differs on paper (G1 on #532): code blocks wrap,
 /// links print their address after the text, tables fit the width, notes
 /// about images are boxed, and nothing scrolls or reacts to the pointer.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Print {
     /// Code blocks in syntax colours (else the text colour).
     pub syntax: bool,
+    /// The page's text height: no image is drawn taller (also in a list
+    /// or a quote, which may break across pages around it).
+    pub max_height: f32,
 }
 
 thread_local! {
@@ -1189,14 +1192,14 @@ pub fn slug(text: &str) -> String {
         .collect()
 }
 
-/// Show block `b`. Returns the screen span of its first line of text when
-/// it starts with one (a paragraph or heading), for a task box to centre
-/// on (#460).
 /// One top-level block as the preview draws it (printing, #532).
 pub fn print_block(ui: &mut egui::Ui, b: &Block, st: &Style<'_>) {
     block(ui, b, st, 0, &mut None);
 }
 
+/// Show block `b`. Returns the screen span of its first line of text when
+/// it starts with one (a paragraph or heading), for a task box to centre
+/// on (#460).
 fn block(
     ui: &mut egui::Ui,
     b: &Block,
@@ -1568,7 +1571,12 @@ fn image(ui: &mut egui::Ui, url: &str, alt: &str, st: &Style<'_>, ev: &mut Optio
     use crate::imagecache::ImageView;
     match (st.image)(url) {
         ImageView::Ready(tex, natural) => {
-            let size = image_size(natural, ui.ctx().pixels_per_point(), ui.available_width());
+            let mut size = image_size(natural, ui.ctx().pixels_per_point(), ui.available_width());
+            if let Some(p) = st.print
+                && size.y > p.max_height
+            {
+                size *= p.max_height / size.y;
+            }
             let mut img = egui::Image::new((tex.id(), size));
             if !alt.is_empty() {
                 img = img.alt_text(alt);
@@ -1649,6 +1657,7 @@ fn spans_for(
     ctx: &egui::Context,
     lang: text3_language::Lang,
     code: &str,
+    keep: bool,
 ) -> Option<std::rc::Rc<Vec<text3_language::Span>>> {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -1662,6 +1671,11 @@ fn spans_for(
         hl.borrow_mut()
             .highlight_loaded(lang, code.as_bytes(), move || ctx.request_repaint())
     })?);
+    // Printing does not keep its spans: on the UI thread (the print
+    // panel's preview) they would push the preview's own out.
+    if !keep {
+        return Some(spans);
+    }
     SPANS.with(|c| {
         let mut c = c.borrow_mut();
         if c.len() > 512 {
@@ -1716,7 +1730,7 @@ fn code_frame_lang(ui: &mut egui::Ui, code: &str, lang: &str, st: &Style<'_>) {
     if st.print.is_some_and(|p| !p.syntax) {
         return code_frame(ui, code, st);
     }
-    let spans = spans_for(ui.ctx(), l, code);
+    let spans = spans_for(ui.ctx(), l, code, st.print.is_none());
     let spans = spans.as_deref().map_or(&[][..], Vec::as_slice);
     let job = highlighted_job(code, spans, FontId::monospace(code_size(st)), st.p);
     code_box(
@@ -4338,7 +4352,13 @@ fn print_table(
             k += 1;
         }
         let k = k.max(1);
-        (k, scale, narrow[..k].iter().map(|w| w * scale).collect())
+        let mut w: Vec<f32> = narrow[..k].iter().map(|w| w * scale).collect();
+        // One column wider than the page even so: it is the page's width
+        // (its longest word breaks).
+        if let Some(first) = w.first_mut() {
+            *first = first.min(if k < n { room } else { avail }).max(1.0);
+        }
+        (k, scale, w)
     };
     let size = size * scale;
     let gap = gap * scale;
@@ -5094,7 +5114,7 @@ mod tests {
         // The grammar is compiled in the background (#573).
         let start = std::time::Instant::now();
         let spans = loop {
-            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code) {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code, true) {
                 break s;
             }
             assert!(start.elapsed().as_secs() < 30, "never coloured");
@@ -5111,7 +5131,7 @@ mod tests {
         // nothing moves when they arrive (#573).
         let code = "fn main() {\n    let s = \"ä\"; // note\n    s.len()\n}";
         let spans = loop {
-            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code) {
+            if let Some(s) = super::spans_for(&ctx, text3_language::Lang::Rust, code, true) {
                 break s;
             }
             std::thread::sleep(std::time::Duration::from_millis(2));

@@ -820,6 +820,7 @@ print-header-footer = Κεφαλίδα και υποσέλιδο
 print-range = Κείμενο για εκτύπωση
 print-range-all = Όλο το κείμενο
 print-range-selection = Επιλογή
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Πηγαίος κώδικας
 print-markdown-preview = Προεπισκόπηση

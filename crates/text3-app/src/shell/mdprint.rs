@@ -82,9 +82,24 @@ pub(super) struct MdTaken {
 }
 
 /// An image as loaded for printing.
+#[derive(Clone)]
 enum Loaded {
     Ready(egui::TextureHandle, egui::Vec2),
     Note(&'static str),
+}
+
+/// Decoded pixels kept for one job at most; images past it print as the
+/// preview's "too large" note (#666 review).
+const IMAGE_BYTES: usize = 256 * 1024 * 1024;
+
+/// The job's images: by Markdown URL (resolved once), by file (decoded
+/// once, whatever URLs name it), and the pixels the pages draw.
+#[derive(Default)]
+struct Images {
+    by_url: HashMap<String, Loaded>,
+    by_path: HashMap<std::path::PathBuf, Loaded>,
+    bitmaps: HashMap<egui::TextureId, Arc<Bitmap>>,
+    bytes: usize,
 }
 
 /// What a part of a unit is, vertically: text, an image or a mark that is
@@ -100,7 +115,13 @@ enum Span {
 /// is its top.
 #[derive(Debug, Clone, Default)]
 pub(super) struct Unit {
+    /// In paint order.
     items: Vec<(Item, Span)>,
+    /// The atoms' indices in `items`, by the middle of their span, so a
+    /// page finds its part of a long unit without going through all of it.
+    by_mid: Vec<u32>,
+    /// The frames' indices in `items`.
+    frames: Vec<u32>,
     height: f32,
     /// Lines (and other parts never split), top to bottom, overlapping
     /// ones merged: a page may break between two of them.
@@ -134,8 +155,7 @@ pub(super) struct MdPrint {
     taken: MdTaken,
     rope: ropey::Rope,
     ctx: Option<egui::Context>,
-    loaded: HashMap<String, Loaded>,
-    bitmaps: HashMap<egui::TextureId, Arc<Bitmap>>,
+    images: Images,
     /// Units laid out for (width, syntax colours).
     units: Option<((u32, bool), Vec<Unit>)>,
     pages: Vec<Vec<Placed>>,
@@ -156,8 +176,7 @@ impl MdPrint {
             taken,
             rope,
             ctx: None,
-            loaded: HashMap::new(),
-            bitmaps: HashMap::new(),
+            images: Images::default(),
             units: None,
             pages: Vec::new(),
         }
@@ -190,7 +209,7 @@ impl MdPrint {
     pub(super) fn lay_out(&mut self, width: f32, height: f32, syntax: bool) -> usize {
         let key = (width.to_bits(), syntax);
         if self.units.as_ref().is_none_or(|(k, _)| *k != key) {
-            let units = self.units_for(width, syntax);
+            let units = self.units_for(width, height, syntax);
             self.units = Some((key, units));
         }
         let units = self.units.as_ref().map_or(&[][..], |(_, u)| u);
@@ -237,7 +256,7 @@ impl MdPrint {
     }
 
     /// Every block drawn at `width`, as units.
-    fn units_for(&mut self, width: f32, syntax: bool) -> Vec<Unit> {
+    fn units_for(&mut self, width: f32, height: f32, syntax: bool) -> Vec<Unit> {
         let blocks = match &self.taken.blocks {
             Some(b) => b.clone(),
             None => {
@@ -274,15 +293,19 @@ impl MdPrint {
             }
             let chunk = &blocks[start..end];
             let laid = {
-                let images = std::cell::RefCell::new((&mut self.loaded, &mut self.bitmaps));
+                let images = std::cell::RefCell::new(&mut self.images);
                 let image = |url: &str| -> ImageView {
-                    let mut guard = images.borrow_mut();
-                    let (loaded, bitmaps) = &mut *guard;
-                    let found = loaded
-                        .entry(url.to_owned())
-                        .or_insert_with(|| load_image(&ctx, &self.taken, url, bitmaps));
+                    let mut images = images.borrow_mut();
+                    let found = match images.by_url.get(url) {
+                        Some(l) => l.clone(),
+                        None => {
+                            let l = load_image(&ctx, &self.taken, url, &mut images);
+                            images.by_url.insert(url.to_owned(), l.clone());
+                            l
+                        }
+                    };
                     match found {
-                        Loaded::Ready(t, n) => ImageView::Ready(t.clone(), *n),
+                        Loaded::Ready(t, n) => ImageView::Ready(t, n),
                         Loaded::Note(id) => ImageView::Note(id),
                     }
                 };
@@ -293,7 +316,10 @@ impl MdPrint {
                     format: &format,
                     image: &image,
                     generation: 0,
-                    print: Some(preview::Print { syntax }),
+                    print: Some(preview::Print {
+                        syntax,
+                        max_height: height.max(BODY),
+                    }),
                 };
                 draw_chunk(&ctx, chunk, width, &st)
             };
@@ -313,7 +339,7 @@ impl MdPrint {
                     v.push(shape);
                 }
             }
-            let bitmaps = &self.bitmaps;
+            let bitmaps = &self.images.bitmaps;
             for ((b, drawn), shapes) in chunk.iter().zip(laid.blocks).zip(mine) {
                 to_units(b, drawn, &shapes, &laid.links, bitmaps, &mut units);
             }
@@ -406,12 +432,7 @@ fn inline_bytes(inlines: &[Inline]) -> usize {
 
 /// Loads an image for printing as the preview shows it (its folder rules
 /// and limits); remote images are never fetched.
-fn load_image(
-    ctx: &egui::Context,
-    taken: &MdTaken,
-    url: &str,
-    bitmaps: &mut HashMap<egui::TextureId, Arc<Bitmap>>,
-) -> Loaded {
+fn load_image(ctx: &egui::Context, taken: &MdTaken, url: &str, images: &mut Images) -> Loaded {
     use text3_app::images::ImageSource;
     let path = match text3_app::images::resolve(url, taken.doc_dir.as_deref()) {
         ImageSource::Local(path) => path,
@@ -420,13 +441,19 @@ fn load_image(
         ImageSource::Remote => return Loaded::Note("image-remote"),
         ImageSource::Blocked => return Loaded::Note("image-blocked"),
     };
+    if let Some(l) = images.by_path.get(&path) {
+        return l.clone();
+    }
     // Large enough for the text width at 300 dpi.
-    match text3_app::images::load(&path).map(|img| text3_app::images::fit(img, 2_500)) {
+    let loaded = match text3_app::images::load(&path).map(|img| text3_app::images::fit(img, 2_500))
+    {
+        Ok(img) if images.bytes + img.pixels.len() > IMAGE_BYTES => Loaded::Note("image-too-large"),
         Ok(img) => {
+            images.bytes += img.pixels.len();
             let size = [img.width as usize, img.height as usize];
             let colour = egui::ColorImage::from_rgba_unmultiplied(size, &img.pixels);
             let tex = ctx.load_texture(url, colour, egui::TextureOptions::LINEAR);
-            bitmaps.insert(
+            images.bitmaps.insert(
                 tex.id(),
                 Arc::new(Bitmap {
                     width: img.width,
@@ -438,7 +465,9 @@ fn load_image(
             Loaded::Ready(tex, egui::vec2(w as f32, h as f32))
         }
         Err(e) => Loaded::Note(e.message_id()),
-    }
+    };
+    images.by_path.insert(path, loaded.clone());
+    loaded
 }
 
 /// One pass of blocks: what each block covers and the shapes drawn.
@@ -538,18 +567,25 @@ fn to_units(
     }
     if !drawn.rows.is_empty() {
         // A table: a unit per row, the header first; each row's shapes
-        // are those whose middle lies in it.
+        // are those whose middle lies in it. Rows and shapes go top to
+        // bottom together (#666 review: one pass, not rows × shapes).
         let header = units.len();
+        let mid = |sp: &Span| {
+            let (a, z) = span_range(*sp);
+            (a + z) / 2.0
+        };
+        items.sort_by(|a, b| mid(&a.1).total_cmp(&mid(&b.1)));
+        let mut rest = items.into_iter().peekable();
         for (k, row) in drawn.rows.iter().enumerate() {
-            let in_row: Vec<(Item, Span)> = items
-                .iter()
-                .filter(|(_, sp)| {
-                    let (a, z) = span_range(*sp);
-                    let mid = (a + z) / 2.0;
-                    mid >= row.min - 0.5 && mid <= row.max + 0.5
-                })
-                .cloned()
-                .collect();
+            let mut in_row = Vec::new();
+            while let Some((_, sp)) = rest.peek() {
+                let m = mid(sp);
+                // Shapes above this row (between rows) go with it.
+                if m > row.max + 0.5 && k + 1 < drawn.rows.len() {
+                    break;
+                }
+                in_row.extend(rest.next());
+            }
             units.push(unit(
                 in_row,
                 row.min,
@@ -601,12 +637,28 @@ fn unit(items: Vec<(Item, Span)>, top: f32, bottom: f32, base: Unit) -> Unit {
             _ => bands.push((a, z)),
         }
     }
+    let mut by_mid = Vec::new();
+    let mut frames = Vec::new();
+    for (k, (_, sp)) in items.iter().enumerate() {
+        match sp {
+            Span::Atom(..) => by_mid.push(k as u32),
+            Span::Frame(..) => frames.push(k as u32),
+        }
+    }
+    by_mid.sort_by(|a, b| mid_of(&items[*a as usize].1).total_cmp(&mid_of(&items[*b as usize].1)));
     Unit {
         items,
+        by_mid,
+        frames,
         height: (bottom - top).max(0.0),
         bands,
         ..base
     }
+}
+
+fn mid_of(s: &Span) -> f32 {
+    let (a, z) = span_range(*s);
+    (a + z) / 2.0
 }
 
 fn span_range(s: Span) -> (f32, f32) {
@@ -1003,7 +1055,12 @@ fn text(
             k = e;
         }
         // Links: one rectangle per link on this row.
-        for (range, url) in my_links {
+        // Only web and mail addresses become links in the PDF (G6): never
+        // javascript:, file:, network paths, relative files or anchors.
+        for (range, url) in my_links
+            .iter()
+            .filter(|(_, u)| text3_markdown::classify_link(u) == text3_markdown::LinkKind::External)
+        {
             let hit: Vec<&(&egui::epaint::text::Glyph, usize, Option<usize>)> = glyphs
                 .iter()
                 .filter(|(_, _, b)| b.is_some_and(|b| range.contains(&b)))
@@ -1142,32 +1199,41 @@ fn clipped(item: &Item, from: f32, to: f32) -> Option<Item> {
     }
 }
 
-/// Adds the items of `p`'s part of `u` to `out`, in page coordinates.
+/// Adds the items of `p`'s part of `u` to `out`, in page coordinates: the
+/// frames it crosses (cut to it) and the atoms whose middle is in it (the
+/// first part also takes what reaches above the unit, the last what
+/// reaches below it), in paint order.
 fn place_items(u: &Unit, p: &Placed, out: &mut Vec<Item>) {
     const EPS: f32 = 0.25;
-    for (item, span) in &u.items {
-        let it = match *span {
-            // An atom goes with the part its middle is in (the first part
-            // also takes what reaches above the unit, the last what reaches
-            // below it).
-            Span::Atom(a, z) => {
-                let mid = (a + z) / 2.0;
-                let first = p.from <= EPS;
-                let last = p.to >= u.height - EPS;
-                if (mid < p.from && !first) || (mid >= p.to && !last) {
-                    continue;
-                }
-                item.clone()
-            }
-            Span::Frame(a, z) => {
-                if z <= p.from || a >= p.to {
-                    continue;
-                }
-                match clipped(item, p.from, p.to) {
-                    Some(i) => i,
-                    None => continue,
-                }
-            }
+    let first = p.from <= EPS;
+    let last = p.to >= u.height - EPS;
+    let mid = |k: &u32| mid_of(&u.items[*k as usize].1);
+    let a = if first {
+        0
+    } else {
+        u.by_mid.partition_point(|k| mid(k) < p.from)
+    };
+    let z = if last {
+        u.by_mid.len()
+    } else {
+        u.by_mid.partition_point(|k| mid(k) < p.to)
+    };
+    let mut picked: Vec<u32> = u.by_mid[a..z.max(a)].to_vec();
+    for k in &u.frames {
+        let (fa, fz) = span_range(u.items[*k as usize].1);
+        if fz > p.from && fa < p.to {
+            picked.push(*k);
+        }
+    }
+    picked.sort_unstable();
+    for k in picked {
+        let (item, span) = &u.items[k as usize];
+        let it = match span {
+            Span::Atom(..) => item.clone(),
+            Span::Frame(..) => match clipped(item, p.from, p.to) {
+                Some(i) => i,
+                None => continue,
+            },
         };
         out.push(moved(&it, 0.0, p.at - p.from * p.scale, p.scale));
     }
@@ -1233,11 +1299,18 @@ pub(super) fn paginate(units: &[Unit], height: f32) -> Vec<Vec<Placed>> {
             }
         }
         let mut from = 0.0_f32;
+        // A part per page at most; more means something did not move on.
+        let mut parts = 0_usize;
         loop {
-            // A table row starting a page has its header above it.
+            parts += 1;
+            // A table row starting a page has its header above it, when
+            // the two fit (#666 review: a row taller than the page less
+            // its header goes alone, else the header would come back on
+            // every new page).
             if pages.y == 0.0
                 && let Some(h) = u.header
                 && let Some(hu) = units.get(h)
+                && hu.height + (u.height - from) <= pages.height
                 && !pages.page.iter().any(|pl| pl.unit == h)
             {
                 pages.put(h, 0.0, hu.height, 0.0, 1.0);
@@ -1261,7 +1334,7 @@ pub(super) fn paginate(units: &[Unit], height: f32) -> Vec<Vec<Placed>> {
                 from = cut;
                 continue;
             }
-            if pages.y > 0.0 {
+            if pages.y > 0.0 && parts < 3 {
                 pages.turn();
                 continue;
             }
@@ -1271,7 +1344,7 @@ pub(super) fn paginate(units: &[Unit], height: f32) -> Vec<Vec<Placed>> {
                 break;
             }
             // Cut where a band ends within the page, else at its foot.
-            let limit = from + room;
+            let limit = from + room.max(BODY);
             let cut = u
                 .bands
                 .iter()
@@ -1491,6 +1564,121 @@ mod tests {
             .map(|p| p.iter().filter(|pl| pl.unit >= 2).count())
             .sum();
         assert_eq!(rows, 10);
+    }
+
+    /// Runs `f` on a thread and fails if it takes longer than `secs`
+    /// (#666 review: paginating once looped for ever).
+    fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) -> T {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(f());
+        });
+        rx.recv_timeout(std::time::Duration::from_secs(secs))
+            .expect("finished in time")
+    }
+
+    /// #666 review: a table row that does not fit below its repeated
+    /// header goes alone (cut at a line end), and pagination ends.
+    #[test]
+    fn a_row_taller_than_the_page_less_its_header_ends() {
+        let pages = within(10, || {
+            let header = text_unit(
+                1,
+                20.0,
+                Unit {
+                    atomic: true,
+                    keep_with_next: true,
+                    gap: GAP,
+                    ..Unit::default()
+                },
+            );
+            let row = text_unit(
+                6,
+                15.0,
+                Unit {
+                    atomic: true,
+                    header: Some(0),
+                    ..Unit::default()
+                },
+            );
+            assert_eq!(row.height, 90.0);
+            paginate(&[header, row.clone(), row], 100.0)
+        });
+        assert!(pages.len() <= 4, "{pages:?}");
+        // Every row is printed whole once (90 pt fits a 100 pt page).
+        let rows: Vec<&Placed> = pages.iter().flatten().filter(|p| p.unit > 0).collect();
+        assert_eq!(rows.len(), 2, "{pages:?}");
+        for p in pages.iter().flatten() {
+            assert!(p.at + (p.to - p.from) * p.scale <= 100.0 + 0.01, "{p:?}");
+        }
+    }
+
+    /// #666 review: a table cell longer than a page breaks at its line ends
+    /// across pages, in bounded time.
+    #[test]
+    fn a_table_cell_longer_than_a_page_breaks() {
+        let (pages, words) = within(120, || {
+            let dir = tempfile::tempdir().expect("a folder");
+            let mut md = sample_source(dir.path());
+            md.rope = ropey::Rope::from_str(&format!(
+                "| a | b |\n|---|---|\n| {} | y |\n",
+                "word ".repeat(3000)
+            ));
+            let pages = md.lay_out(AREA.0, AREA.1, true);
+            let words: usize = (0..pages)
+                .map(|p| {
+                    md.items(p)
+                        .iter()
+                        .filter(|i| matches!(i, Item::Text(t) if t.text == "word"))
+                        .count()
+                })
+                .sum();
+            (pages, words)
+        });
+        assert!(pages >= 2, "{pages} pages");
+        assert_eq!(words, 3000, "every word printed once");
+    }
+
+    /// #666 review: a table of thousands of rows is laid out in one pass
+    /// over its shapes, not rows × shapes.
+    #[test]
+    fn a_long_table_lays_out_in_time() {
+        let pages = within(120, || {
+            let dir = tempfile::tempdir().expect("a folder");
+            let mut md = sample_source(dir.path());
+            let mut t = String::from("| name | value |\n|---|---|\n");
+            for r in 0..4000 {
+                t.push_str(&format!("| row {r} | {r} |\n"));
+            }
+            md.rope = ropey::Rope::from_str(&t);
+            let n = md.lay_out(AREA.0, AREA.1, true);
+            let last = texts(&md.items(n - 1));
+            assert!(last.contains("row 3999"), "{last}");
+            assert!(last.starts_with("name value"), "the header repeats");
+            n
+        });
+        assert!(pages > 50, "{pages}");
+    }
+
+    /// G6 (#666 review): only web and mail addresses become PDF links.
+    #[test]
+    fn only_web_and_mail_links_are_clickable() {
+        let dir = tempfile::tempdir().expect("a folder");
+        let mut md = sample_source(dir.path());
+        md.rope = ropey::Rope::from_str(
+            "[a](javascript:alert(1)) [b](file:///etc/passwd) [c](smb://host/share) \
+             [d](notes.md) [e](#top) [f](https://example.org/) [g](mailto:x@example.org)\n",
+        );
+        md.lay_out(AREA.0, AREA.1, true);
+        let urls: Vec<String> = md
+            .items(0)
+            .into_iter()
+            .filter_map(|i| match i {
+                Item::Link { url, .. } => Some(url),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(urls, ["https://example.org/", "mailto:x@example.org"]);
     }
 
     /// The G1 sample: headings, a long code block, a wide table, a long
@@ -1820,6 +2008,14 @@ mod tests {
             let items: usize = (0..pages).map(|p| md.items(p).len()).sum();
             println!(
                 "run {run}: 1 MiB: {pages} pages laid out in {laid:?}; {items} items made in {:?}",
+                t.elapsed()
+            );
+            // What the panel does on the UI thread when the drawn blocks are
+            // there: Preview chosen, header and footer toggled (#666 review).
+            let t = std::time::Instant::now();
+            md.lay_out(AREA.0, AREA.1 + 40.0, true);
+            println!(
+                "run {run}: pages again for another height in {:?}",
                 t.elapsed()
             );
             let t = std::time::Instant::now();

@@ -820,6 +820,7 @@ print-header-footer = Kopf- und Fußzeile
 print-range = Zu druckender Text
 print-range-all = Gesamter Text
 print-range-selection = Auswahl
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Quelltext
 print-markdown-preview = Vorschau

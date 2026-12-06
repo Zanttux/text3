@@ -846,6 +846,7 @@ print-header-footer = Antet și subsol
 print-range = Text de imprimat
 print-range-all = Tot textul
 print-range-selection = Selecția
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Sursă
 print-markdown-preview = Previzualizare

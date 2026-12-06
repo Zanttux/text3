@@ -820,6 +820,7 @@ print-header-footer = Élőfej és élőláb
 print-range = Nyomtatandó szöveg
 print-range-all = Teljes szöveg
 print-range-selection = Kijelölés
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Forrás
 print-markdown-preview = Előnézet

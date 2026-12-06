@@ -792,6 +792,7 @@ print-header-footer = 머리글 및 바닥글
 print-range = 인쇄할 텍스트
 print-range-all = 모든 텍스트
 print-range-selection = 선택 영역
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = 소스
 print-markdown-preview = 미리보기

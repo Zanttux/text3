@@ -874,6 +874,7 @@ print-header-footer = Záhlaví a zápatí
 print-range = Text k tisku
 print-range-all = Celý text
 print-range-selection = Výběr
+print-markdown-label = Markdown:
 print-markdown = Markdown
 print-markdown-source = Zdroj
 print-markdown-preview = Náhled
