@@ -8,11 +8,12 @@
 //! cannot print yet skip it.
 
 /// The fonts that ship with Text³, for prints that match across
-/// platforms (#636): the name the PDF embeds, the font as the shell passes
-/// it, and the pages the sample takes in it on A4 with every option, as
-/// macOS and Linux print them. Hack is egui's built-in font (the editor's
-/// default, no family name); the others are the bundled files.
-#[cfg(unix)]
+/// platforms (#636, #677): the name the PDF embeds, the font as the shell
+/// passes it, and the pages the sample takes in it on A4 with every
+/// option, the same on macOS, Linux and Windows (one row height from the
+/// font's own metrics, `text3_core::print::row_height`). Hack is egui's
+/// built-in font (the editor's default, no family name); the others are
+/// the bundled files.
 fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize)> {
     use text3_platform::print::PrintFont;
     let hack = {
@@ -100,7 +101,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -239,7 +240,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -300,7 +301,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -442,7 +443,7 @@ fn drawn_export() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -544,7 +545,7 @@ fn big_export_probe() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -643,7 +644,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -720,7 +721,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -838,7 +839,7 @@ fn main() {
                     ..Labels::default()
                 },
                 prelaid,
-                window: None,
+                window: Default::default(),
             };
             let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
             let set = got.clone();
@@ -894,29 +895,12 @@ fn main() {
     // The fonts that ship with Text³ print in their own face on A4 with
     // every option (#636, #668): Inconsolata, a variable font, in its
     // default one (its first named instance, UltraCondensed ExtraLight,
-    // took 5 pages). The pages on macOS and Linux are second: Fira Code,
-    // IBM Plex Mono and Inconsolata differ by one, as DirectWrite's row
-    // height (the font's line height rounded up to whole DIPs) fits a few
-    // rows more or fewer on a page.
-    let dir_fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    let shipped = [
-        ("JetBrainsMono", "JetBrains Mono", 11, 11),
-        ("FiraCode", "Fira Code", 10, 11),
-        ("CascadiaCode", "Cascadia Code", 9, 9),
-        ("SourceCodePro", "Source Code Pro", 10, 10),
-        ("IBMPlexMono", "IBM Plex Mono", 11, 10),
-        ("Inconsolata", "Inconsolata", 7, 8),
-    ];
-    for (file, family, want, macos) in shipped {
-        let data = std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font");
+    // took 5 pages); and on as many pages as on macOS and Linux (#677).
+    for (file, font, want) in shipped_fonts() {
         let path = dir.path().join(format!("{file}-a4.pdf"));
         let job = Job {
             source: Box::new(Source::new(snap.clone())),
-            font: PrintFont {
-                data: Some((data, 0)),
-                family: Some(family.into()),
-                size: 10.0,
-            },
+            font,
             options: all,
             has_selection: false,
             labels: Labels {
@@ -924,7 +908,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
             markdown: false,
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
@@ -956,7 +940,7 @@ fn main() {
             );
         }
         assert_eq!(outcome.pages, want, "{file}: pages on A4");
-        println!("print_pdf: {file}: {want} pages on A4 (macOS {macos}): ok");
+        println!("print_pdf: {file}: {want} pages on A4: ok");
     }
     big_export_probe();
 }
@@ -1023,7 +1007,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let (tx, rx) = channel();
         let done = Box::new(move |o| {
@@ -1183,7 +1167,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let path = dir.path().join(format!("{name}.pdf"));
         let to = Destination::File {
@@ -1237,7 +1221,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid: None,
-        window: None,
+        window: Default::default(),
     };
     let (tx, rx) = channel();
     let to = Destination::Export {
