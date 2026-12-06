@@ -771,7 +771,7 @@ fn main() {
         let defs = eframe::egui::FontDefinitions::default();
         let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
         let data = &defs.font_data[&name];
-        Some(((*data.font).as_ref().to_vec(), data.index))
+        Some((data.font.clone(), data.index))
     };
     // Combining marks, emoji sequences and a CJK page label too (#619
     // review, #620): they take the columns the layout counts.
