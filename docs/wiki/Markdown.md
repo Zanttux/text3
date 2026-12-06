@@ -19,6 +19,8 @@ is larger than about 256 KB of text or the window is too narrow for
 both: then it opens as text only, and the preview is still a menu
 choice away (for documents up to 2 MB).
 
+To print the preview or export it as a PDF, see [[Print]].
+
 ## Formatting commands
 
 **Edit › Markdown** has Bold (Ctrl+B), Italic (Ctrl+I), Inline Code

@@ -220,6 +220,8 @@ const KEPT_NAMES: u32 = 100;
 /// else an atomic rename (text3-io, which keeps permissions). A target
 /// that did not exist when planned (`existed` false) is moved in
 /// exclusively: a file that appeared there gives `AlreadyExists` (#618).
+/// Neither flushes the partial: the export has flushed it before
+/// ([`flushing`], or in [`Shell::export_ended_with`]; #660, #681).
 fn swap_in(
     partial: &std::path::Path,
     target: &std::path::Path,
@@ -227,7 +229,7 @@ fn swap_in(
 ) -> std::io::Result<()> {
     match text3_platform::print::replace_file(partial, target, existed) {
         Some(done) => done,
-        None => text3_io::replace_with(partial, target),
+        None => text3_io::replace_with_flushed(partial, target),
     }
 }
 
