@@ -40,6 +40,83 @@ enum FontMsg {
 struct UiFonts {
     ui: Option<text3_app::fonts::Face>,
     cjk: Option<text3_app::fonts::Face>,
+    /// The other CJK languages' faces, after the interface language's:
+    /// Korean in a Japanese or Chinese interface draws with a Korean face,
+    /// kana in a Korean or Chinese one with a Japanese face, simplified
+    /// Chinese characters a Japanese face lacks with a Chinese one (#703).
+    cjk_more: Vec<(&'static str, text3_app::fonts::Face)>,
+}
+
+/// Names of the faces for CJK text after the first one (`text3-cjk`), by
+/// the language whose face they are (#703).
+const CJK_MORE: [(&str, &str); 3] = [
+    ("text3-cjk-ja", "ja"),
+    ("text3-cjk-ko", "ko"),
+    ("text3-cjk-zh", "zh-CN"),
+];
+
+/// The faces of the CJK languages other than `locale`'s, for a CJK
+/// interface that has its own CJK face (none otherwise): Japanese, Korean
+/// and Simplified Chinese, as found, never another face of the first
+/// one's file (#707 review).
+fn cjk_more(locale: &str) -> Vec<(&'static str, text3_app::fonts::Face)> {
+    let Some((first, _)) = text3_app::fonts::cjk_file(locale) else {
+        return Vec::new();
+    };
+    cjk_more_languages(locale)
+        .into_iter()
+        .filter_map(|(name, l)| {
+            text3_app::fonts::other_cjk_face(l, Some(&first)).map(|f| (name, f))
+        })
+        .collect()
+}
+
+/// Which of [`CJK_MORE`] follow `locale`'s own CJK face: the other
+/// languages' (Simplified Chinese also after Traditional, whose fonts may
+/// lack some of its characters); none for an interface in another
+/// language.
+fn cjk_more_languages(locale: &str) -> Vec<(&'static str, &'static str)> {
+    let lang = locale.to_ascii_lowercase();
+    if !["ja", "ko", "zh"].iter().any(|p| lang.starts_with(p)) {
+        return Vec::new();
+    }
+    // The full tag for Chinese: zh-TW is not zh-CN.
+    let own = |l: &str| {
+        if l.starts_with("zh") {
+            ["zh-cn", "zh-sg", "zh-hans"]
+                .iter()
+                .any(|p| lang.starts_with(p))
+                || lang == "zh"
+        } else {
+            lang.starts_with(&l[..2])
+        }
+    };
+    CJK_MORE.iter().copied().filter(|(_, l)| !own(l)).collect()
+}
+
+/// Adds a CJK face as `name` after the first face of both families and the
+/// CJK faces before it, lowered onto the shared baseline.
+fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::fonts::Face) {
+    // CJK faces have a taller ascent than the Latin faces: lower their
+    // glyphs onto the shared baseline (measured on Hiragino and Apple SD
+    // Gothic Neo in the status bar; 0.2 lines kanji up with digits).
+    let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
+    data.tweak.y_offset_factor = CJK_Y_OFFSET;
+    fonts
+        .font_data
+        .insert(name.into(), std::sync::Arc::new(data));
+    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+        if let Some(list) = fonts.families.get_mut(&family) {
+            // After the main face and the CJK faces already in, before the
+            // built-in fallbacks.
+            let at = 1 + list
+                .iter()
+                .skip(1)
+                .take_while(|n| n.starts_with("text3-cjk"))
+                .count();
+            list.insert(at.min(list.len()), name.into());
+        }
+    }
 }
 
 /// See [`apply_editor_font`].
@@ -63,19 +140,9 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     if let Some(f) = &ui.cjk {
-        // CJK faces have a taller ascent than the Latin faces: lower their
-        // glyphs onto the shared baseline (measured on Hiragino and Apple
-        // SD Gothic Neo in the status bar; 0.2 lines kanji up with digits).
-        let mut cjk = egui::FontData::from_blob(f.0.clone(), f.1);
-        cjk.tweak.y_offset_factor = CJK_Y_OFFSET;
-        fonts
-            .font_data
-            .insert("text3-cjk".into(), std::sync::Arc::new(cjk));
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            if let Some(list) = fonts.families.get_mut(&family) {
-                // After the main face, before the built-in fallbacks.
-                list.insert(1.min(list.len()), "text3-cjk".into());
-            }
+        install_cjk(&mut fonts, "text3-cjk", f);
+        for (name, f) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, f);
         }
     }
     if let Some((bytes, index)) = face {
@@ -4541,6 +4608,7 @@ impl Shell {
         self.ui_fonts = UiFonts {
             ui: text3_app::fonts::ui_face(),
             cjk: text3_app::fonts::cjk_face(&self.l10n.locale()),
+            cjk_more: cjk_more(&self.l10n.locale()),
         };
         apply_editor_font(ctx, None, &self.ui_fonts);
         if self.settings.editor_font.is_some() {
@@ -12412,6 +12480,7 @@ mod count_tests {
         let fonts = UiFonts {
             ui: text3_app::fonts::ui_face(),
             cjk: text3_app::fonts::cjk_face("zh-CN"),
+            cjk_more: Vec::new(),
         };
         apply_editor_font(&ctx, None, &fonts);
         let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
@@ -12420,6 +12489,145 @@ mod count_tests {
         assert!(ctx.fonts_mut(|f| f.has_glyph(&font, '…')));
         let wrap = egui::text::TextWrapping::truncate_at_width(48.0);
         assert_eq!(wrap.overflow_character, Some('…'));
+    }
+
+    /// A Japanese or Chinese interface draws Korean with a Korean face,
+    /// and a Korean one kana with a Japanese face (#703): the other CJK
+    /// languages' faces come after the interface's.
+    #[test]
+    fn other_cjk_scripts_have_their_faces() {
+        for (locale, c) in [("ja", '한'), ("zh-CN", '한'), ("ko", 'の')] {
+            let Some(cjk) = text3_app::fonts::cjk_face(locale) else {
+                continue;
+            };
+            let more = cjk_more(locale);
+            if more.is_empty() {
+                continue; // No other CJK system font here.
+            }
+            let ctx = egui::Context::default();
+            let fonts = UiFonts {
+                ui: text3_app::fonts::ui_face(),
+                cjk: Some(cjk),
+                cjk_more: more,
+            };
+            apply_editor_font(&ctx, None, &fonts);
+            let mut out = ctx.run_ui(egui::RawInput::default(), |_| {});
+            out.textures_delta.clear();
+            let font = egui::TextStyle::Body.resolve(&ctx.global_style());
+            assert!(ctx.fonts_mut(|f| f.has_glyph(&font, c)), "{locale}: {c}");
+            // The interface's face stays first among them.
+            let order = ctx
+                .fonts_mut(|f| f.definitions().families[&egui::FontFamily::Proportional].clone());
+            let cjk: Vec<&String> = order
+                .iter()
+                .filter(|n| n.starts_with("text3-cjk"))
+                .collect();
+            assert_eq!(cjk[0], "text3-cjk", "{locale}: {order:?}");
+        }
+        // Not in other interfaces.
+        assert!(cjk_more("en-US").is_empty());
+    }
+
+    /// The CJK faces after the interface's own, by interface language
+    /// (#707 review): a Traditional Chinese one is followed by the
+    /// Simplified Chinese face as well; Simplified Chinese, Japanese and
+    /// Korean by the two others.
+    #[test]
+    fn other_cjk_faces_follow_the_full_tag() {
+        let langs = |locale| -> Vec<&str> {
+            cjk_more_languages(locale)
+                .into_iter()
+                .map(|(_, l)| l)
+                .collect()
+        };
+        assert_eq!(langs("zh-TW"), ["ja", "ko", "zh-CN"]);
+        assert_eq!(langs("zh-CN"), ["ja", "ko"]);
+        assert_eq!(langs("ja"), ["ko", "zh-CN"]);
+        assert_eq!(langs("ko-KR"), ["ja", "zh-CN"]);
+        assert!(langs("fi").is_empty());
+        // No face of its own (macOS has no Traditional Chinese file in
+        // the list): no others are mapped either.
+        if text3_app::fonts::cjk_file("zh-TW").is_none() {
+            assert!(cjk_more("zh-TW").is_empty());
+        }
+    }
+
+    /// Headless pictures of the preview with Japanese, Korean and Chinese
+    /// text and inline code, in Japanese, Chinese and Korean interfaces,
+    /// with only the interface's CJK face (before #703) and with the other
+    /// languages' faces after it. Not a check:
+    /// `TEXT3_SHOTS=<dir> cargo test -p text3-app --bin text3
+    /// cjk_preview_pictures -- --ignored --test-threads=1`.
+    #[test]
+    #[ignore = "writes pictures for review"]
+    fn cjk_preview_pictures() {
+        let Some(dir) = std::env::var_os("TEXT3_SHOTS") else {
+            return;
+        };
+        let dir = std::path::PathBuf::from(dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let md = "日本語のテキスト `コード` とテキスト。\n\n\
+                  한국어 `코드` 텍스트와 日本語。\n\n\
+                  正文里的行内代码 `代码` 和 `打印预览` 应保持完整宽度，`mixed 中文 code` 也一样。\n\n\
+                  Latin before `code` after text.\n";
+        let blocks = text3_markdown::parse(md);
+        let untranslated = |s: &str| s.to_owned();
+        let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
+        let image = |_: &str| crate::imagecache::ImageView::Note("image-remote");
+        let st = crate::preview::Style {
+            p: &theme::LIGHT,
+            size: 14.0,
+            untranslated: &untranslated,
+            format: &format,
+            image: &image,
+            generation: 0,
+            print: None,
+        };
+        for locale in ["ja", "ko", "zh-CN"] {
+            for (tag, more) in [("before", Vec::new()), ("after", cjk_more(locale))] {
+                let ctx = egui::Context::default();
+                let mut textures = test_render::Textures::default();
+                theme::install(&ctx);
+                theme::set_override(&ctx, Some(&theme::LIGHT));
+                ctx.set_pixels_per_point(2.0);
+                let fonts = UiFonts {
+                    ui: text3_app::fonts::ui_face(),
+                    cjk: text3_app::fonts::cjk_face(locale),
+                    cjk_more: more,
+                };
+                apply_editor_font(&ctx, None, &fonts);
+                let size = egui::vec2(620.0, 200.0);
+                let mut last = None;
+                for i in 0..3 {
+                    let input = egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        time: Some(i as f64 * 0.05),
+                        ..Default::default()
+                    };
+                    let mut out = ctx.run_ui(input, |ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE.fill(theme::LIGHT.canvas).inner_margin(12))
+                            .show(ui, |ui| {
+                                for b in &blocks {
+                                    crate::preview::print_block(ui, b, &st);
+                                }
+                            });
+                    });
+                    textures.apply(&mut out.textures_delta);
+                    last = Some(out);
+                }
+                let path = dir.join(format!("preview-cjk-{locale}-{tag}.png"));
+                test_render::save(
+                    &ctx,
+                    last.unwrap(),
+                    size,
+                    theme::LIGHT.canvas,
+                    &textures,
+                    &path,
+                );
+                theme::set_override(&ctx, None);
+            }
+        }
     }
 
     /// #549 review: a log tab's status bar: the message and the notice at
@@ -17193,6 +17401,7 @@ mod ui_font_tests {
             let ui = UiFonts {
                 ui: text3_app::fonts::ui_face(),
                 cjk: text3_app::fonts::cjk_face(tag),
+                cjk_more: cjk_more(tag),
             };
             if cjk && ui.cjk.is_none() {
                 eprintln!("{tag}: skipped, no CJK system font on this machine");
