@@ -977,13 +977,15 @@ mod tests {
         let deep = "[".repeat(200_000) + &"]".repeat(200_000);
         assert!(validate_json(&deep).is_ok());
         assert!(minify(&deep).is_ok());
-        // Output would be ~depth^2 bytes: refused, quickly.
-        let t = std::time::Instant::now();
-        assert_eq!(
-            format(&deep, "  ", "\n").unwrap_err().message,
-            "too deeply nested to format"
-        );
-        assert!(t.elapsed() < std::time::Duration::from_secs(5));
+        // Output would be ~depth^2 bytes (about 40 GB): refused, quickly.
+        // Counted as work, not time (a 5 s limit failed under the whole
+        // workspace's load, as #701): the refusal comes within the first
+        // tenth of the opening brackets, so the output never grew past
+        // its bound (16 bytes per input byte plus 16 MiB, reached at about
+        // 4,800 levels).
+        let err = format(&deep, "  ", "\n").unwrap_err();
+        assert_eq!(err.message, "too deeply nested to format");
+        assert!(err.offset < 20_000, "refused at {}", err.offset);
         let moderate = "[".repeat(500) + &"]".repeat(500);
         assert!(format(&moderate, "  ", "\n").is_ok());
         assert!(validate_json(&("[".repeat(100_000))).is_err());

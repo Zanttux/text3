@@ -8,18 +8,19 @@
 //! cannot print yet skip it.
 
 /// The fonts that ship with Text³, for prints that match across
-/// platforms (#636): the name the PDF embeds, the font as the shell passes
-/// it, and the pages the sample takes in it on A4 with every option, as
-/// macOS and Linux print them. Hack is egui's built-in font (the editor's
-/// default, no family name); the others are the bundled files.
-#[cfg(unix)]
+/// platforms (#636, #677): the name the PDF embeds, the font as the shell
+/// passes it, and the pages the sample takes in it on A4 with every
+/// option, the same on macOS, Linux and Windows (one row height from the
+/// font's own metrics, `text3_core::print::row_height`). Hack is egui's
+/// built-in font (the editor's default, no family name); the others are
+/// the bundled files.
 fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize)> {
     use text3_platform::print::PrintFont;
     let hack = {
         let defs = eframe::egui::FontDefinitions::default();
         let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
         let data = &defs.font_data[&name];
-        ((*data.font).as_ref().to_vec(), data.index)
+        (data.font.clone(), data.index)
     };
     let mut fonts = vec![(
         "Hack",
@@ -42,7 +43,10 @@ fn shipped_fonts() -> Vec<(&'static str, text3_platform::print::PrintFont, usize
     for (file, family, pages) in bundled {
         let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).expect("a bundled font");
         let font = PrintFont {
-            data: Some((data, 0)),
+            data: Some((
+                std::sync::Arc::new(data) as text3_platform::print::FontBytes,
+                0,
+            )),
             family: Some(family.into()),
             size: 10.0,
         };
@@ -100,7 +104,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -239,7 +243,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -255,7 +259,8 @@ fn main() {
         );
         let outcome = got.lock().expect("not poisoned").take().expect("done ran");
         assert!(outcome.printed());
-        text3_io::replace_with(&temp, &target).expect("the target is replaced");
+        text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+        text3_io::replace_with_flushed(&temp, &target).expect("the target is replaced");
         assert!(!temp.exists());
         assert_eq!(
             text3_platform::print::pdf_title(&target).as_deref(),
@@ -300,7 +305,7 @@ fn main() {
             markdown: false,
             labels: Labels::default(),
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -390,6 +395,19 @@ fn drawn_export() {
                 }));
             }
             if page == 0 {
+                // CJK in the job's CJK face, a shared collection (#702).
+                items.push(Item::Text(TextRun {
+                    x: 0.0,
+                    y: 600.0,
+                    text: "中文打印".into(),
+                    width: 44.0,
+                    font: 2,
+                    size: 11.0,
+                    rgba: [0x1f, 0x1f, 0x1c, 255],
+                    bold: false,
+                    italic: false,
+                    angle: 0.0,
+                }));
                 items.push(Item::Rect {
                     rect: [300.0, 0.0, 400.0, 50.0],
                     radius: 4.0,
@@ -412,10 +430,15 @@ fn drawn_export() {
             items
         }
         fn fonts(&self) -> Vec<PrintFont> {
-            vec![PrintFont {
+            let plain = PrintFont {
                 size: 11.0,
                 ..PrintFont::default()
-            }]
+            };
+            let cjk = PrintFont {
+                data: text3_app::fonts::cjk_face("zh-CN"),
+                ..plain.clone()
+            };
+            vec![plain.clone(), plain, cjk]
         }
     }
 
@@ -442,7 +465,7 @@ fn drawn_export() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -470,7 +493,13 @@ fn drawn_export() {
         "the link keeps its https address"
     );
     let text = text3_platform::print::pdf_text(&path).expect("PDFKit reads the text");
-    for want in ["Drawn line 0", "Drawn line 1", "Drawn line 119", "drawn.md"] {
+    for want in [
+        "Drawn line 0",
+        "Drawn line 1",
+        "Drawn line 119",
+        "drawn.md",
+        "中文打印",
+    ] {
         assert!(text.contains(want), "{want:?} in {text:?}");
     }
     assert!(!text.contains("source"), "the rows were not drawn");
@@ -544,7 +573,7 @@ fn big_export_probe() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -643,7 +672,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid,
-            window: None,
+            window: Default::default(),
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
         let set = got.clone();
@@ -720,7 +749,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid,
-        window: None,
+        window: Default::default(),
     };
     let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
     let set = got.clone();
@@ -742,7 +771,8 @@ fn main() {
         std::thread::sleep(Duration::from_millis(100));
     };
     assert!(outcome.printed());
-    text3_io::replace_with(&temp, &target).expect("the target is replaced");
+    text3_platform::print::flush_file(&temp).expect("the PDF is flushed");
+    text3_io::replace_with_flushed(&temp, &target).expect("the target is replaced");
     let pdf = std::fs::read(&target).expect("a PDF");
     assert!(pdf.starts_with(b"%PDF"), "not a PDF");
     assert!(
@@ -765,7 +795,7 @@ fn main() {
         let defs = eframe::egui::FontDefinitions::default();
         let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
         let data = &defs.font_data[&name];
-        Some(((*data.font).as_ref().to_vec(), data.index))
+        Some((data.font.clone(), data.index))
     };
     // Combining marks, emoji sequences and a CJK page label too (#619
     // review, #620): they take the columns the layout counts.
@@ -798,10 +828,15 @@ fn main() {
     parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
     // A font case: its name, embedded font bytes with a face index, or a
     // system family.
-    type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
-    let bundled = |file: &str| {
+    type FontCase = (
+        &'static str,
+        Option<(text3_platform::print::FontBytes, u32)>,
+        Option<String>,
+    );
+    let bundled = |file: &str| -> Option<(text3_platform::print::FontBytes, u32)> {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-        Some((std::fs::read(dir.join(file)).expect("a bundled font"), 0))
+        let bytes = std::fs::read(dir.join(file)).expect("a bundled font");
+        Some((Arc::new(bytes), 0))
     };
     let fonts: [FontCase; 4] = [
         ("Hack", hack, None),
@@ -838,7 +873,7 @@ fn main() {
                     ..Labels::default()
                 },
                 prelaid,
-                window: None,
+                window: Default::default(),
             };
             let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
             let set = got.clone();
@@ -894,29 +929,12 @@ fn main() {
     // The fonts that ship with Text³ print in their own face on A4 with
     // every option (#636, #668): Inconsolata, a variable font, in its
     // default one (its first named instance, UltraCondensed ExtraLight,
-    // took 5 pages). The pages on macOS and Linux are second: Fira Code,
-    // IBM Plex Mono and Inconsolata differ by one, as DirectWrite's row
-    // height (the font's line height rounded up to whole DIPs) fits a few
-    // rows more or fewer on a page.
-    let dir_fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
-    let shipped = [
-        ("JetBrainsMono", "JetBrains Mono", 11, 11),
-        ("FiraCode", "Fira Code", 10, 11),
-        ("CascadiaCode", "Cascadia Code", 9, 9),
-        ("SourceCodePro", "Source Code Pro", 10, 10),
-        ("IBMPlexMono", "IBM Plex Mono", 11, 10),
-        ("Inconsolata", "Inconsolata", 7, 8),
-    ];
-    for (file, family, want, macos) in shipped {
-        let data = std::fs::read(dir_fonts.join(format!("{file}-Regular.ttf"))).expect("a font");
+    // took 5 pages); and on as many pages as on macOS and Linux (#677).
+    for (file, font, want) in shipped_fonts() {
         let path = dir.path().join(format!("{file}-a4.pdf"));
         let job = Job {
             source: Box::new(Source::new(snap.clone())),
-            font: PrintFont {
-                data: Some((data, 0)),
-                family: Some(family.into()),
-                size: 10.0,
-            },
+            font,
             options: all,
             has_selection: false,
             labels: Labels {
@@ -924,7 +942,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
             markdown: false,
         };
         let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
@@ -956,7 +974,7 @@ fn main() {
             );
         }
         assert_eq!(outcome.pages, want, "{file}: pages on A4");
-        println!("print_pdf: {file}: {want} pages on A4 (macOS {macos}): ok");
+        println!("print_pdf: {file}: {want} pages on A4: ok");
     }
     big_export_probe();
 }
@@ -1023,7 +1041,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let (tx, rx) = channel();
         let done = Box::new(move |o| {
@@ -1183,7 +1201,7 @@ fn main() {
                 ..Labels::default()
             },
             prelaid: None,
-            window: None,
+            window: Default::default(),
         };
         let path = dir.path().join(format!("{name}.pdf"));
         let to = Destination::File {
@@ -1237,7 +1255,7 @@ fn main() {
             ..Labels::default()
         },
         prelaid: None,
-        window: None,
+        window: Default::default(),
     };
     let (tx, rx) = channel();
     let to = Destination::Export {

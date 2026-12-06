@@ -23,7 +23,11 @@ app="target/$profile/Text³.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "target/$profile/text3" "$app/Contents/MacOS/text3"
-cp packaging/icons/text3.icns packaging/icons/text3-document.icns "$app/Contents/Resources/"
+# Icons (docs/BRAND.md): Assets.car holds the icon (CFBundleIconName Text3,
+# compiled from packaging/macos/Text3.icon by scripts/make-icons.py): the
+# layered icon on macOS 26 and its flattened images on earlier systems;
+# text3.icns (CFBundleIconFile) is the fallback.
+cp packaging/icons/text3.icns packaging/icons/text3-document.icns packaging/macos/Assets.car "$app/Contents/Resources/"
 # Bundled editor fonts with their licences (#176), loaded only when chosen.
 rm -rf "$app/Contents/Resources/fonts"
 cp -R assets/fonts "$app/Contents/Resources/fonts"
