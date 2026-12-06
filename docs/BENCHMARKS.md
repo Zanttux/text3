@@ -2162,6 +2162,19 @@ Change: the bar's row is taken before the editor and its segments drawn
 after it (`status_slot` and `status_fill` in shell.rs), so a key's frame
 shows the text and the new caret position together. Same work per frame.
 
+What this does and does not speed up: the typed character was drawn as
+early on main, in the key's own frame 2–4 ms after the key was posted,
+and its time from key to screen is unchanged. The real gain is that the
+status bar no longer lags the text by a refresh. The editors.py numbers
+below move mostly because the harness now counts a key at its first
+frame (the bar changes with the character, so that frame's change passes
+the raised threshold), where before it often waited for the bar's frame;
+main's run without the noise (14.4 ms) shows what main measures when the
+threshold is not raised. So the branch against TextEdit (16.3 against
+16.7 ms) is not a typing win, and these numbers do not go into the
+comparison table until the harness leaves the title bar out of its
+noise floor (#750) and the comparison is run again.
+
 editors.py, release builds of main (2bef74e) and the branch in the same
 rounds (`--candidate`), TextEdit as reference, 5 runs × 40 keys each,
 Apple M5, LG HDR 4K at 60 Hz, owner idle ≥ 3 min before each batch:
@@ -2182,7 +2195,9 @@ Apple M5, LG HDR 4K at 60 Hz, owner idle ≥ 3 min before each batch:
 The 10 MB file has no word count in the status bar (over 8 MiB, counted
 on demand), so only the column moves into the key's frame; its typing is
 unchanged within run-to-run spread (the branch had more keys a refresh
-late, 5–9 per run against 0–6, with the same run medians; no cause found,
+late, 0–9 per run (median 5.5) against 0–6 (median 2.5), with the same
+run medians; no cause found, accepted for now and tracked to win back in
+#752,
 and the frame's own work is the same: headless `pagedown_frame_times`,
 typing `ui` p50 0.625–0.634 ms on main and 0.627–0.636 ms on the branch,
 three alternating runs). Headless `workloads.py` typing (`type-1mb`,
@@ -2193,13 +2208,13 @@ small.
 
 What is left: the word and character counts still come a refresh after
 the key (worked out off the UI thread, #512); counting them in the key's
-frame needs an incremental count (only the edited lines), not a full
-count per key. The title-bar flicker is the system's; the harness would
-measure every editor alike if its noise floor left the title bar out
-(a change to the method, for the PM: #733/#734). A key that arrives
-while the UI thread sleeps through D44's hold waits for it (up to a
-refresh); a wait that input can end would remove that (not measured here:
-editors.py waits for a still window before each key).
+frame needs an incremental count (only the edited lines, #749). The
+title-bar flicker is the system's; the harness would measure every
+editor alike if its noise floor left the title bar out (#750). A key
+that arrives while the UI thread sleeps through D44's hold waits for it
+(up to a refresh); a wait that input can end would remove that (#751;
+not measured here: editors.py waits for a still window before each
+key). The type-10mb tail: #752.
 
 ## Earlier informal observations
 Single runs, not baselines:
