@@ -27,7 +27,7 @@ const WL_SURFACE_COMMIT: u32 = 6;
 
 pub(crate) fn hide(window: WindowKind) {
     match window {
-        WindowKind::Xlib { display, window } if display != 0 && window != 0 => {
+        WindowKind::X11 { display, window } if display != 0 && window != 0 => {
             unmap_x11(display, window);
         }
         WindowKind::Wayland { display, surface } if display != 0 && surface != 0 => {
@@ -161,7 +161,7 @@ mod tests {
     #[test]
     fn unknown_or_unloaded_does_nothing() {
         hide(WindowKind::Unknown);
-        hide(WindowKind::Xlib {
+        hide(WindowKind::X11 {
             display: 0,
             window: 1,
         });
@@ -303,7 +303,7 @@ mod tests {
             map(display, window);
             assert!(wait_for(check, sync, display, window, MAP_NOTIFY), "mapped");
 
-            hide(WindowKind::Xlib {
+            hide(WindowKind::X11 {
                 display: display as usize,
                 window,
             });
