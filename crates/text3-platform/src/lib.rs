@@ -46,6 +46,9 @@ mod free_memory;
 pub use free_memory::release_free_memory;
 #[cfg(windows)]
 mod gl_warm;
+// The decision is plain Rust and tested everywhere; the monitor is macOS.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod keyfast;
 #[cfg(windows)]
 pub use gl_warm::warm_opengl;
 pub mod print;
@@ -483,6 +486,22 @@ pub fn trim_drawables_when_idle(
     drawables::frame_drawn(idle, setup);
     #[cfg(not(target_os = "macos"))]
     let _ = (idle, setup);
+}
+
+/// macOS: key downs that no menu item can take (no ⌘ or ⌃, fn only on a
+/// navigation key, not one of the menu's own key equivalents, not while
+/// text is being composed) go straight to the editor window, skipping
+/// AppKit's menu key-equivalent search, which re-populates the Window
+/// menu on every key, about 3 ms on an Apple M5 (#649). `content_view`
+/// is the editor window's content NSView as an address (only compared,
+/// never used); 0 only re-reads the menu. Call on the main thread after
+/// the menu is built and after every rebuild (the menu's key
+/// equivalents are read then). Does nothing elsewhere.
+pub fn skip_menu_search_for_plain_keys(content_view: usize) {
+    #[cfg(target_os = "macos")]
+    keyfast::install(content_view);
+    #[cfg(not(target_os = "macos"))]
+    let _ = content_view;
 }
 
 /// Hide Text³'s main window at once, before an exit that may wait for
