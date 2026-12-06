@@ -877,12 +877,16 @@ pdf-exporting = Exporting { $pdf }. Press Esc to stop.
 pdf-exported = Exported { $pdf }
 # Status bar error. $pdf is a file name, $reason one of the pdf-reason-… messages below. Says what is kept and what to do next.
 pdf-export-failed = { $pdf } was not saved: { $reason }. Your text is unchanged. Choose another place and try again.
+# Status bar: Export as PDF's save dialog was answered after the tab it was opened for had been closed. $pdf is the chosen file name.
+pdf-export-tab-closed = { $pdf } was not exported: its tab was closed.
 # Reason in pdf-export-failed, lowercase, no full stop: the folder cannot be written to.
 pdf-reason-denied = you may not save in that folder
 # Reason in pdf-export-failed, lowercase, no full stop.
 pdf-reason-full = the disk is full
 # Reason in pdf-export-failed, lowercase, no full stop: Windows writes PDFs through its built-in “Microsoft Print to PDF” printer, an optional Windows feature. Keep the printer's name in English, as Windows shows it.
 pdf-reason-no-printer = the “Microsoft Print to PDF” printer is turned off in Windows Features or not installed
+# Reason in pdf-export-failed, lowercase, no full stop: the Windows PDF printer reported an error, went offline or needs attention; the job was removed. Keep the printer's name in English.
+pdf-reason-printer = the “Microsoft Print to PDF” printer reported a problem with the job
 # Reason in pdf-export-failed, lowercase, no full stop.
 pdf-reason-other = the system could not write the PDF
 # Reason in pdf-export-failed, lowercase, no full stop: the chosen PDF name is a document open in a tab.

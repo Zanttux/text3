@@ -26,6 +26,9 @@ memmap2 = "0.9"
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# Column widths of printed characters (`text3_core::print::char_width`),
+# so the GDI export places characters as the layout counts them (#619).
+text3-core = { path = "../text3-core" }
 windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Controls_Dialogs", "Win32_Storage_Xps", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_Graphics_Printing", "Win32_System_Shutdown"] }
 # Spell check (roadmap): the Windows Spell Checking API is COM, which
 # windows-sys does not wrap. Same version as already in the tree (wgpu).
@@ -50,7 +53,10 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
 # and eframe, only more of their features.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSMenu", "NSMenuItem", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel"] }
+# The key-down monitor that skips the menu search (#649): its handler is
+# a block; already in the tree (winit, objc2-app-kit), same version.
+block2 = "0.6"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray", "CFString", "CFCGTypes"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontManager", "CTFontDescriptor", "objc2-core-graphics"] }
 

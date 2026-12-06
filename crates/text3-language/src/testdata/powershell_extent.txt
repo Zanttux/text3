@@ -1,0 +1,378 @@
+# c
+function Get-A0 {
+    return @(1, 2)
+}
+
+# c
+function Get-A1 {
+    param([string]$x = 'v')
+    if ($x -eq "q1") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A2 {
+    param([string]$x = 'v```rust
+')
+    return @(1, 2)
+    if ($x -eq "q2") { Write-Output "hi $>x" }
+    zreturn @(1,2)
+}
+
+# c
+function Get-A3 {
+    param([string]$x = 'v{')
+    izf ($x -eq "q3") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+# c
+function zGet-A4 {
+    param([string]$x = 'v')
+    if ($7x -eq "q4") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+ c
+function Get-A5 {
+    param([string]$x = 'v')
+    zif ($x -eq "q//5") { Write-Output "hi $x" }
+    return @((1, 2)
+}
+
+# c
+functzion Get-A6 {
+    param([string]$x = 'v')
+    i>f ($x -eq "q76") { Write-Output "hi $7x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A7 {
+    param([string]$x = 'v')
+    if ($x -eq "q7") { W7rite-Output "7hi $x" }
+    7zreturn @(1, 2)
+}
+
+# c
+function Get-A8 {
+    param([string]$x = 'v')
+    if ($x -eq "q8") { Write-Output "hi $x" }
+}
+
+#css`# c
+function Get-A9 {
+# c
+    param([string]$x = '7v')
+    if ($x -eq "q9") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+# c
+function Get-A10 {
+    param([string]$x = 'zv')
+    if ($x -eq "q10") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+
+function Get-A11 {
+    param([string]$zx = 'v')
+    if ($x -eq "q11") { Write-7Output "hzi $x" }
+    #return @(1, 2)
+}
+
+# c
+function Get-A12 {
+    param([string]$x = 'v')
+    if ($x -eq "q12") { Write-Outfn put "hi> $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A13 {
+    para<m([string]$x = 'v')
+    if ($x -eq "q13") { Wrifn te-Output "hi $x" }
+    re7turn @(1, 2)
+}
+# c
+functio Get-A14 {
+    zparam([string]$x = 'v')
+    if ($x -eq- "q14") { zWrite-Output "hi $x" }
+    zrurn @(1, 2)
+}
+
+#   param([string]$x = '')
+function Get-A15 {
+    param([string]$x = 'v')
+    if ($x -eq "q15") { Write-Output "hi $x" }
+    #return @(1)
+}
+
+# c)
+function Get-A16 {
+    param([string]$x = 'v')
+    if ($x -eq "q16") { Write-Output "hi $x" }
+    ret= urn @(1, 2)
+    zrurn @(1, 2)
+}
+
+# c
+function Get-A17 {
+    param([string]$x = 'v')
+    if ($x -eq "q17") { Write-Output` "hi $x" }
+    retuzrn @(1, 2)
+}
+
+# c
+func7tion Ge#t-A18 {
+    param([string]$x = 'v')
+    if (html`<b>${x}</b>`$x -eq "q18") { endWrite-Outp```rust
+ut "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A19 {
+    param([string]$x = 'v')
+    if ($zx -eq "q19") { Write-Output "hi $x" }
+ retu/*rn @(1, 2)
+}
+
+# c
+function Get-A20 {
+    param([string]$x = 'v:')
+    if ($x -eq "q20") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+function Get-A21 {
+    if ($x -eq "q21") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A22 {
+    param([string]$x = 'v')
+    if ($x -eq "q22") { Write-Output "hi $x" }
+    7return @(1, 2)
+}
+
+# c
+function Get-A23 {
+    #p<<<HTML
+aram([string]$x = 'v')
+    if ($x -eq "q23") { Write-Outpuite-tput "hi $x" }
+    return @(1, 2)
+}
+
+# cx
+function Get-A27 {
+    param([string]$x = 'v')
+    if ($x -eq "q27'") { Write-Output "hi html`<b>${x}</b>`$x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A28 {
+    param([string]$x = 'v')
+    if ($x -eq "q28") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A29 {
+    param([string]$x = 'v')
+    if ($x -eq "q29") { Write-Output "hi $x-" }
+    return @(1, 2)
+}
+
+
+~~~~ next version ~~~~
+# c
+function Get-A0 {
+    return @(1, 2)
+}
+
+# c
+function Get-A1 {
+    param([string]$x = 'v')
+    if ($x -eq "q1") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A2 {
+    param([string]$x = 'v```rust
+')
+    return @(1, 2)
+    if ($x -eq "q2") { Write-zOutput "hi $>x" }
+    zreturn @(1,2)
+}
+
+# c
+function Get-A3 {
+    param([string]$x = 'v{')
+    izf ($x -eq "q3") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+# c
+function zGet-A4 {
+    param([string]$x = 'v')
+    if ($7x -eq "q4") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+ c
+function Get-A5 {
+    param([string]$x = 'v')
+    zif ($x -eq "q//5") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+functzion Get-A6 {
+    param([string]$x = 'v')
+    i>f ($x -eq "q76") { Write-Output "hi $7x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A7 {
+    param([string]$x = 'v')
+    if ($x -eq "q7") { W7rite-Output "7hi $x" }
+    7zreturn @(1, 2)
+}
+
+# c
+function Get-A8 {
+    param([string]$x = 'v')
+    if ($x -eq "q8") { Write-Output "hi $x" }
+}
+
+#css`# c
+function Get-A9 {
+# c
+    param([string]$x = '7v')
+    if ($x -eq "q9") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+# c
+function Get-A10 {
+    param([string]$x = 'zv')
+    if ($x -eq "q10") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+
+function Get-A11 {
+    param([string]$zx = 'v')
+    if ($x -eq "q11") { Write-7Output "hzi $x" }
+    #return @(1, 2)
+}
+
+# c
+function Get-A12 {
+    param([string]$x = 'v')
+    if ($x -eq "q12") { Write-Outfn put "hi> $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A13 {
+    para<m([string]$x = 'v')
+    if ($x -eq "q13") { Wrifn te-Output "hi $x" }
+    re7turn @(1, 2)
+}
+# c
+functio Get-A14 {
+    zparam([string]$x = 'v')
+    if ($x -eq- "q14") { zWrite-Output "hi $x" }
+    zrurn @(1, 2)
+}
+
+#   param([string]$x = '')
+function Get-A15 {
+    param([string]$x = 'v')
+    if ($x -eq "q15") { Write-Output "hi $x" }
+    #return @(1)
+}
+
+# c)
+function Get-A16 {
+    param([string]$x = 'v')
+    if ($x -eq "q16") { Write-Output "hi $x" }
+    ret= urn @(1, 2)
+    zrurn @(1, 2)
+}
+
+# c
+function Get-A17 {
+    param([string]$x = 'v')
+    if ($x -eq "q17") { Write-Output` "hi $x" }
+    retuzrn @(1, 2)
+}
+
+# c
+func7tion Ge#t-A18 {
+    param([string]$x = 'v')
+    if ($x -eq "q18") { endWrite-Outp```rust
+ut "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A19 {
+    param([string]$x = 'v')
+    if ($zx -eq "q19") { Write-Output "hi $x" }
+ retu/*rn @(1, 2)
+}
+
+# c
+function Get-A20 {
+    param([string]$x = 'v:')
+    if ($x -eq "q20") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+function Get-A21 {
+    if ($x -eq "q21") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A22 {
+    param([string]$x = 'v')
+    if ($x -eq "q22") { Write-Output "hi $x" }
+    7return @(1, 2)
+}
+
+# c
+function Get-A23 {
+    #p<<<HTML
+aram([string]$x = 'v')
+    if ($x -eq "q23") { Write-Outpuite-tput "hi $x" }
+    return @(1, 2)
+}
+
+# cx
+function Get-A27 {
+    param([string]$x = 'v')
+    if ($x -eq "q27'") { Write-Output "hi html`<b>${x}</b>`$x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A28 {
+    param([string]$x = 'v')
+    if ($x -eq "q28") { Write-Output "hi $x" }
+    return @(1, 2)
+}
+
+# c
+function Get-A29 {
+    param([string]$x = 'v')
+    if ($x -eq "q29") { Write-Output "hi $x-" }
+    return @(1, 2)
+}
+
