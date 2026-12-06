@@ -812,3 +812,27 @@ pdf-reason-open = 그 파일은 Text³에서 열려 있습니다
 pdf-export-in-use = { $pdf }을(를) 다른 앱이 사용 중이어서 바꾸지 않았습니다. 새 PDF는 { $kept }입니다.
 goto-anything-moved = 이 단축키는 이제 프린트합니다. 어디로든 이동은 { $shortcut }입니다.
 macos-local-network-usage = 프린트 대화상자가 로컬 네트워크의 프린터를 찾을 수 있게 합니다. Text³는 다른 용도로 사용하지 않습니다.
+
+# Toolbar (#548)
+view-toolbar = 도구 모음
+menu-show = 표시
+settings-tab-toolbar = 도구 모음
+settings-toolbar-show = 도구 모음 표시
+settings-toolbar-items = 도구 모음 항목
+settings-toolbar-move-up = 위로 이동
+settings-toolbar-move-down = 아래로 이동
+settings-toolbar-remove = 제거
+settings-toolbar-add-command = 명령 추가…
+settings-toolbar-add-separator = 구분선 추가
+settings-toolbar-reset = 기본값으로 재설정
+settings-toolbar-hint = 명령은 선택한 항목 뒤에 추가됩니다. 항목을 끌어서 순서를 바꿀 수 있습니다.
+settings-toolbar-separator = 구분선
+settings-toolbar-empty = 도구 모음에 항목이 없습니다. 명령을 추가하거나 기본값으로 재설정하세요.
+settings-toolbar-moved = { $command }, { $count }개 중 { $position }번째
+toolbar-customize = 도구 모음 사용자 지정…
+toolbar-hide = 도구 모음 숨기기
+toolbar-remove-item = 도구 모음에서 제거
+toolbar-more = 기타 도구 모음 명령
+a11y-toolbar = 도구 모음
+palette-add-to-toolbar = 도구 모음에 추가할 명령 선택
+palette-on-toolbar = 도구 모음에 있음

@@ -56,16 +56,20 @@ struct Preparing {
 /// `target`, which it replaces once complete.
 #[derive(Debug, Clone)]
 pub(super) struct Export {
+    /// The file to replace: the chosen one, through any symlinks (#613),
+    /// so the link stays a link.
     target: std::path::PathBuf,
+    /// The name the user chose, for messages.
+    chosen: std::path::PathBuf,
     temp: std::path::PathBuf,
     selection_only: bool,
     options: PrintOptions,
 }
 
 impl Export {
-    /// The PDF's file name, for messages.
+    /// The PDF's file name as the user chose it, for messages.
     fn pdf(&self) -> String {
-        self.target
+        self.chosen
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default()
@@ -154,6 +158,9 @@ pub(super) struct PrintState {
     /// When Quit started waiting for an export (it waits at most
     /// [`QUIT_WAIT`]).
     quit_since: Option<Instant>,
+    /// Partial files that could not be removed yet (the spooler still held
+    /// them); retried at the next export (#613).
+    stale: Vec<std::path::PathBuf>,
     /// The dialog is open (or the job runs); its outcome arrives here.
     running: Option<Receiver<Outcome>>,
     /// The running job's file name, for its messages.
@@ -319,28 +326,46 @@ impl Shell {
             self.save_settings();
         }
         self.print.last_folder = choice.path.parent().map(std::path::Path::to_path_buf);
-        let plan = Export {
-            temp: std::path::PathBuf::new(),
-            target: choice.path,
-            selection_only: choice.selection_only,
-            options: choice.options,
-        };
-        if let Err(reason) = self.check_target(&plan.target) {
-            self.export_failed_with(&plan, reason);
+        let Some(plan) = self.plan_export(choice.path, choice.selection_only, choice.options)
+        else {
             return;
-        }
-        let temp = match new_partial(&plan.target) {
-            Ok(t) => t,
-            Err(e) => {
-                self.export_failed(&plan, PrintError::Io(e.kind()));
-                return;
-            }
         };
-        let plan = Export { temp, ..plan };
         self.print.export_plan = Some(plan.clone());
         if !self.prepare_taken(ctx, taken, choice.options) {
             self.print.export_plan = None;
-            remove_partial(&plan);
+            self.drop_partial(&plan);
+        }
+    }
+
+    /// The export of a chosen path: the file it resolves to (resolved once,
+    /// #613), checked, with its partial file made. `None` after showing why
+    /// it cannot be written.
+    pub(super) fn plan_export(
+        &mut self,
+        chosen: std::path::PathBuf,
+        selection_only: bool,
+        options: PrintOptions,
+    ) -> Option<Export> {
+        // Partial files an earlier export could not remove go now.
+        retry_stale_partials(&mut self.print.stale);
+        let target = text3_io::resolve_target(&chosen).unwrap_or_else(|_| chosen.clone());
+        let plan = Export {
+            target,
+            chosen,
+            temp: std::path::PathBuf::new(),
+            selection_only,
+            options,
+        };
+        if let Err(reason) = self.check_target(&plan.target) {
+            self.export_failed_with(&plan, reason);
+            return None;
+        }
+        match new_partial(&plan.target) {
+            Ok(temp) => Some(Export { temp, ..plan }),
+            Err(e) => {
+                self.export_failed(&plan, PrintError::Io(e.kind()));
+                None
+            }
         }
     }
 
@@ -578,7 +603,8 @@ impl Shell {
             if self.print.quit_after || waited_out {
                 self.print.quit_after = false;
                 text3_platform::print::cancel();
-                remove_partial(plan);
+                let plan = plan.clone();
+                self.drop_partial(&plan);
                 return false;
             }
             let pdf = plan.pdf();
@@ -721,26 +747,53 @@ impl Shell {
                     let msg = self.t("pdf-exported", &[("pdf", plan.pdf().into())]);
                     self.status = Some((msg, false));
                 }
-                Err(e) if in_use(&e) => {
-                    let kept = kept_name(&plan.target);
-                    if swap_in(&plan.temp, &kept).is_ok() {
-                        let name = kept
-                            .file_name()
-                            .map(|n| n.to_string_lossy().into_owned())
-                            .unwrap_or_default();
-                        let msg = self.t(
-                            "pdf-export-in-use",
-                            &[("pdf", plan.pdf().into()), ("kept", name.into())],
-                        );
-                        self.status = Some((msg, true));
-                    } else {
-                        self.export_failed(plan, PrintError::Io(e.kind()));
-                    }
-                }
+                // Another program holds the target, or Windows removed it
+                // but could not move the new file in (ReplaceFileW 1176):
+                // the finished PDF is kept, never deleted (#613).
+                Err(e) if in_use(&e) || !plan.target.exists() => self.keep_finished(plan, &e),
                 Err(e) => self.export_failed(plan, PrintError::Io(e.kind())),
             },
-            End::Cancelled => remove_partial(plan),
+            End::Cancelled => self.drop_partial(plan),
             End::Failed | End::RetryClassic => self.export_failed(plan, PrintError::Failed),
+        }
+    }
+
+    /// A finished PDF that could not replace the target: moved to the
+    /// target's name when the target is gone, else kept beside it under a
+    /// free name; if even that fails it stays where it is (it may be the
+    /// only copy), and the message says the PDF was not saved.
+    pub(super) fn keep_finished(&mut self, plan: &Export, err: &std::io::Error) {
+        if !plan.target.exists() && swap_in(&plan.temp, &plan.target).is_ok() {
+            let msg = self.t("pdf-exported", &[("pdf", plan.pdf().into())]);
+            self.status = Some((msg, false));
+            return;
+        }
+        let kept = kept_name(&plan.target);
+        if swap_in(&plan.temp, &kept).is_ok() {
+            let name = kept
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let msg = self.t(
+                "pdf-export-in-use",
+                &[("pdf", plan.pdf().into()), ("kept", name.into())],
+            );
+            self.status = Some((msg, true));
+            return;
+        }
+        let reason = self.t(pdf_reason(PrintError::Io(err.kind())), &[]);
+        let msg = self.t(
+            "pdf-export-failed",
+            &[("pdf", plan.pdf().into()), ("reason", reason.into())],
+        );
+        self.status = Some((msg, true));
+    }
+
+    /// Removes an export's partial file; one the spooler still holds is
+    /// retried at the next export.
+    fn drop_partial(&mut self, plan: &Export) {
+        if !remove_partial(plan) {
+            self.print.stale.push(plan.temp.clone());
         }
     }
 
@@ -751,7 +804,7 @@ impl Shell {
     }
 
     fn export_failed_with(&mut self, plan: &Export, reason: &str) {
-        remove_partial(plan);
+        self.drop_partial(plan);
         let reason = self.t(reason, &[]);
         let msg = self.t(
             "pdf-export-failed",
@@ -813,19 +866,31 @@ impl Shell {
 
 /// Removes an export's partial file, and on macOS its item-replacement
 /// folder (only when empty, and never the target's own folder), best
-/// effort.
-fn remove_partial(plan: &Export) {
+/// effort. Returns whether the partial file is gone.
+fn remove_partial(plan: &Export) -> bool {
     let path = &plan.temp;
     if path.as_os_str().is_empty() {
-        return;
+        return true;
     }
-    let _ = std::fs::remove_file(path);
+    let removed = match std::fs::remove_file(path) {
+        Ok(()) => true,
+        Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+    };
     if cfg!(target_os = "macos")
         && let Some(dir) = path.parent()
         && Some(dir) != plan.target.parent()
     {
         let _ = std::fs::remove_dir(dir);
     }
+    removed
+}
+
+/// Removes the partial files that could not be removed before; keeps those
+/// still held.
+fn retry_stale_partials(stale: &mut Vec<std::path::PathBuf>) {
+    stale.retain(
+        |p| matches!(std::fs::remove_file(p), Err(e) if e.kind() != std::io::ErrorKind::NotFound),
+    );
 }
 
 /// The message id of why an export failed.
@@ -1113,6 +1178,7 @@ mod tests {
         let mut s = shell(upgraded());
         let plan = |temp: &std::path::Path| Export {
             target: target.clone(),
+            chosen: target.clone(),
             temp: temp.to_owned(),
             selection_only: false,
             options: PrintOptions::default(),
@@ -1144,6 +1210,67 @@ mod tests {
         );
     }
 
+    /// #613: a symlinked target is resolved once; the real file is
+    /// replaced and the link stays a link; messages use the chosen name.
+    #[cfg(unix)]
+    #[test]
+    fn export_through_a_symlink_replaces_the_real_file() {
+        let d = tempfile::tempdir().unwrap();
+        let real = d.path().join("real.pdf");
+        std::fs::write(&real, b"old").unwrap();
+        let link = d.path().join("link.pdf");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(link.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        assert_eq!(plan.target, real);
+        std::fs::write(&plan.temp, b"%PDF-1.7 new %%EOF\n").unwrap();
+        s.export_ended(&plan, End::Printed);
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(std::fs::read(&real).unwrap(), b"%PDF-1.7 new %%EOF\n");
+        let (msg, error) = s.status.clone().unwrap();
+        assert!(!error && msg.contains("link.pdf"), "{msg}");
+    }
+
+    /// #613: a finished PDF that could not replace the target is never
+    /// lost: with the target gone (ReplaceFileW 1176) it takes the target's
+    /// name; with the target held it is kept beside it.
+    #[test]
+    fn a_finished_pdf_is_kept_when_it_cannot_replace() {
+        let d = tempfile::tempdir().unwrap();
+        let target = d.path().join("notes.pdf");
+        let mut s = shell(upgraded());
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF new").unwrap();
+        let held = std::io::Error::from_raw_os_error(32);
+        s.keep_finished(&plan, &held);
+        assert_eq!(
+            std::fs::read(&target).unwrap(),
+            b"%PDF new",
+            "took the name"
+        );
+        assert!(!s.status.clone().unwrap().1);
+
+        let plan = s
+            .plan_export(target.clone(), false, PrintOptions::default())
+            .expect("a plan");
+        std::fs::write(&plan.temp, b"%PDF newer").unwrap();
+        s.keep_finished(&plan, &held);
+        assert_eq!(std::fs::read(&target).unwrap(), b"%PDF new", "untouched");
+        let kept = d.path().join("notes (2).pdf");
+        assert_eq!(std::fs::read(&kept).unwrap(), b"%PDF newer");
+        let (msg, error) = s.status.clone().unwrap();
+        assert!(error && msg.contains("notes (2).pdf"), "{msg}");
+    }
+
     /// #537 review: Quit waits while an export is written and says so; a
     /// second Quit quits and removes the partial file.
     #[test]
@@ -1155,6 +1282,7 @@ mod tests {
         let (_tx, rx) = channel();
         s.print.running = Some(rx);
         s.print.exporting = Some(Export {
+            chosen: target.clone(),
             target,
             temp: partial.clone(),
             selection_only: false,
@@ -1198,6 +1326,7 @@ mod tests {
         let mut s = shell(upgraded());
         s.print.exporting = Some(Export {
             target: "x.pdf".into(),
+            chosen: "x.pdf".into(),
             temp: std::path::PathBuf::new(),
             selection_only: false,
             options: PrintOptions::default(),

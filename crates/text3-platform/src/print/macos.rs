@@ -948,7 +948,7 @@ pub(super) fn partial_for(target: &std::path::Path) -> std::io::Result<std::path
             Some(&url),
             true,
         )
-        .map_err(|e| std::io::Error::other(e.localizedDescription().to_string()))?;
+        .map_err(|e| io_error(&e))?;
     let dir = dir
         .path()
         .map(|p| std::path::PathBuf::from(p.to_string()))
@@ -963,6 +963,45 @@ pub(super) fn partial_for(target: &std::path::Path) -> std::io::Result<std::path
         .create_new(true)
         .open(&path)?;
     Ok(path)
+}
+
+/// An `NSError` from the file manager as an `io::Error` whose kind the
+/// shell maps to a reason (#613): the POSIX error itself or underneath,
+/// else Cocoa's file error codes (no permission, disk full, read-only
+/// volume, missing, exists).
+fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
+    use std::io::ErrorKind as K;
+    let posix = |e: &objc2_foundation::NSError| {
+        (e.domain().to_string() == "NSPOSIXErrorDomain").then(|| e.code() as i32)
+    };
+    let underlying = {
+        let key = NSString::from_str("NSUnderlyingError");
+        e.userInfo()
+            .objectForKey(&key)
+            .and_then(|u| u.downcast::<objc2_foundation::NSError>().ok())
+    };
+    if let Some(code) = posix(e).or_else(|| underlying.as_deref().and_then(posix)) {
+        return std::io::Error::from_raw_os_error(code);
+    }
+    let text = e.localizedDescription().to_string();
+    let kind = if e.domain().to_string() == "NSCocoaErrorDomain" {
+        match e.code() {
+            // NSFileNoSuchFileError, NSFileReadNoSuchFileError
+            4 | 260 => K::NotFound,
+            // NSFileReadNoPermissionError, NSFileWriteNoPermissionError
+            257 | 513 => K::PermissionDenied,
+            // NSFileWriteFileExistsError
+            516 => K::AlreadyExists,
+            // NSFileWriteOutOfSpaceError
+            640 => K::StorageFull,
+            // NSFileWriteVolumeReadOnlyError
+            642 => K::ReadOnlyFilesystem,
+            _ => K::Other,
+        }
+    } else {
+        K::Other
+    };
+    std::io::Error::new(kind, text)
 }
 
 /// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes);
@@ -983,15 +1022,7 @@ pub(super) fn replace_file(
                 NSFileManagerItemReplacementOptions(0),
                 None,
             )
-            .map_err(|e| {
-                // Keep the POSIX reason where there is one (permissions).
-                let code = e.code();
-                if e.domain().to_string() == "NSPOSIXErrorDomain" {
-                    std::io::Error::from_raw_os_error(code as i32)
-                } else {
-                    std::io::Error::other(e.localizedDescription().to_string())
-                }
-            })
+            .map_err(|e| io_error(&e))
     } else {
         std::fs::rename(partial, target)
     };

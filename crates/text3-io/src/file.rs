@@ -711,11 +711,14 @@ pub fn new_partial(target: &Path, suffix: &str) -> io::Result<PathBuf> {
     loop {
         let n = COUNTER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = target.with_file_name(format!(".{name}.text3-partial-{pid}-{n}{suffix}"));
-        match fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-        {
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        // Hidden on Windows too (the leading dot hides it elsewhere), so a
+        // partial file the print spooler still holds stays out of sight
+        // until it can be removed (#613).
+        #[cfg(windows)]
+        std::os::windows::fs::OpenOptionsExt::attributes(&mut options, 0x2);
+        match options.open(&path) {
             Ok(_) => return Ok(path),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(e),

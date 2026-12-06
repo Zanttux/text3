@@ -198,6 +198,11 @@ pub struct Settings {
     /// Spell check language as the engine names it ("en_US", "fi");
     /// `None` matches the interface language.
     pub spelling_language: Option<String>,
+    /// The toolbar row above the tabs is shown (#548; off by default).
+    pub toolbar_visible: bool,
+    /// The toolbar's items ([`crate::toolbar`]); `None` is the default
+    /// set, so a changed default reaches people who never customised it.
+    pub toolbar_items: Option<Vec<String>>,
     /// The print dialog's Text³ options as last left there (#468); not in
     /// the Settings window.
     pub print: text3_platform::print::PrintOptions,
@@ -234,6 +239,8 @@ impl Default for Settings {
             sidebar_open: false,
             tab_scroll_arrows: false,
             spelling_language: None,
+            toolbar_visible: false,
+            toolbar_items: None,
             print: text3_platform::print::PrintOptions::default(),
             // Only where Mod+P prints: a fresh install on a platform that
             // cannot print yet still learns of the move when it can.
@@ -321,6 +328,15 @@ impl Settings {
         }
         if let Some(l) = &self.spelling_language {
             out.push_str(&format!("spelling_language={l}\n"));
+        }
+        if self.toolbar_visible {
+            out.push_str("toolbar_visible=true\n");
+        }
+        if let Some(items) = &self.toolbar_items {
+            out.push_str(&format!(
+                "toolbar_items={}\n",
+                crate::toolbar::encode(items)
+            ));
         }
         let p = self.print;
         for (key, on) in [
@@ -414,6 +430,8 @@ impl Settings {
                 "spelling_language" if !v.is_empty() && v.len() <= 35 => {
                     s.spelling_language = Some(v.to_owned())
                 }
+                "toolbar_visible" => s.toolbar_visible = v.parse().unwrap_or(false),
+                "toolbar_items" => s.toolbar_items = Some(crate::toolbar::parse(v)),
                 other => {
                     s.keymap.read_line(other, v);
                 }
@@ -605,6 +623,8 @@ mod tests {
             sidebar_open: true,
             tab_scroll_arrows: true,
             spelling_language: Some("en_GB".into()),
+            toolbar_visible: true,
+            toolbar_items: Some(vec!["file.save".into(), "|".into(), "future.cmd".into()]),
             print: text3_platform::print::PrintOptions {
                 line_numbers: false,
                 syntax_colors: true,
@@ -723,6 +743,38 @@ mod tests {
         );
         assert!(!read("").updates_asked);
         assert!(read("updates_asked=true\n").updates_asked);
+    }
+
+    /// The toolbar (#548): hidden and the default set unless saved;
+    /// an emptied list stays empty, unknown ids survive a save.
+    #[test]
+    fn toolbar_settings_default_and_round_trip() {
+        let d = Settings::default();
+        assert!(!d.toolbar_visible);
+        assert_eq!(d.toolbar_items, None);
+        let text = d.encode();
+        assert!(!text.contains("toolbar"), "{text}");
+        let read = |t: &str| Settings::decode(&format!("text3-settings 1\n{t}")).unwrap();
+        let s = read("toolbar_visible=true\ntoolbar_items=edit.undo,|,from.newer-version\n");
+        assert!(s.toolbar_visible);
+        assert_eq!(
+            s.toolbar_items.as_deref(),
+            Some(
+                &[
+                    "edit.undo".to_owned(),
+                    "|".into(),
+                    "from.newer-version".into()
+                ][..]
+            )
+        );
+        assert!(
+            s.encode()
+                .contains("\ntoolbar_items=edit.undo,|,from.newer-version\n")
+        );
+        let empty = read("toolbar_items=\n");
+        assert_eq!(empty.toolbar_items, Some(Vec::new()));
+        assert_eq!(Settings::decode(&empty.encode()), Some(empty));
+        assert!(!read("toolbar_visible=maybe\n").toolbar_visible);
     }
 
     #[test]

@@ -319,6 +319,7 @@ fn wiki_menu_and_settings_paths_exist() {
         "settings-tab-general",
         "settings-tab-editor",
         "settings-tab-appearance",
+        "settings-tab-toolbar",
         "settings-shortcuts",
     ]
     .map(t);
