@@ -126,6 +126,93 @@ the OpenGL driver DLL, not measured), and a CPU renderer (#292) would
 remove them. Windows working set by module:
 `scripts/bench/wsmap.ps1`.
 
+### Where it goes now (2026-12-06)
+
+Issue #309 again, after #324, #325, #577 and #673 (in review). Text³ main
+`35866c7` unless noted. The question: how much of the idle memory is
+Text³'s own, and what is left to win in Text³'s code.
+
+**Text³'s own heap is 2.5–3 MiB on every system; the rest is the system's
+and the graphics driver's.**
+
+Linux VM (Ubuntu 24.04 ARM64, Xvfb, glow on Mesa llvmpipe, profiling
+build with line tables): `valgrind --tool=massif` detailed snapshot 75 s
+after start, each live allocation given to the first known component on
+its stack from the allocation outward (generic `alloc`/`std` frames
+skipped):
+
+| Owner (live heap) | Empty window | 2000-line file |
+|---|---|---|
+| **Heap total** | **43.0 MiB** | **48.7 MiB** |
+| Mesa / llvmpipe (VM only; a GPU driver takes its place) | 39.9 | 40.8 |
+| Spell checker (spellbook, en_US; only once a tab has words, #325) | – | 4.15 |
+| Font atlas and text layout (epaint; the atlas image 4096 × 32 px is 0.5) | 0.65 | 1.11 |
+| winit, X11, xkb | 0.68 | 0.67 |
+| Fluent (the en-US bundle) | 0.53 | 0.53 |
+| Window icon, decoded (256 × 256 RGBA; Linux only) | 0.25 | 0.25 |
+| System font fallback (fontique, fontconfig) | 0.15 | 0.15 |
+| Document, wrap map, decoding (text3-core, text3-io) | – | 0.16 |
+| egui state, AccessKit, async-io, glow, the shell | 0.2 | 0.2 |
+| Other (2,100 sites below 0.01 %) | 0.5 | 0.5 |
+
+`heaptrack` could not unwind this build (every allocation under `??`),
+so massif was used, as in the 2026-12-01 breakdown.
+
+macOS (Apple M5, macOS 27.2.1, release bundle of #673's branch,
+`footprint -p` 30 s after launch, empty window, 5 runs, 40.4–40.7 MiB):
+
+| Category | MiB |
+|---|---|
+| **Footprint** | **40.5** |
+| Malloc Small (all zones: AppKit, Core Foundation, Metal, Text³) | 16.5 |
+| IOSurface (one drawable after #673) | 10.1 |
+| GPU driver: "Owned physical footprint (unmapped) (graphics)" 2.0, IOAccelerator 1.5 | 3.4 |
+| Dirty `__DATA`, `__DATA_DIRTY`, `__DATA_CONST`, `__AUTH` (all loaded images) | 4.6 |
+| Core Animation 1.1, Malloc metadata 1.0, Core UI images 0.7, page tables 0.7, other | 5.9 |
+
+`heap` (with `MallocStackLogging`) counts 12.7 MB in 70,600 live blocks.
+Of these, 2.5 MB are "non-object from text3", which is all of Text³'s own
+heap, including egui, Fluent and the atlas. The rest belongs to the
+system: Core Foundation strings and dictionaries, Objective-C class
+caches, Metal shader archives, Core SVG paths (the menu's symbols). The
+malloc zones report 38 % fragmentation, but #577 found that
+`malloc_zone_pressure_relief` releases nothing more, because freed pages
+already leave the footprint. Against D45 (TextEdit + 15 MiB at 30 s;
+TextEdit 28.6–37.1 MiB, median 32.0): **met with #673**, at 40.5 MiB.
+
+Windows 11 ARM VM (no GPU driver; glow runs on OpenGLOn12 over WARP,
+wgpu on Direct3D 12 WARP), release build, 12 s after start, 3 runs per
+case, `scripts/bench/wsmap.ps1` and a `VirtualQueryEx` walk:
+
+| | glow, empty | glow, 2000 lines | wgpu, empty | wgpu, 2000 lines |
+|---|---|---|---|---|
+| Working set | 72.3 MiB | 83.5 MiB | 59.7 MiB | 70.5 MiB |
+| … loaded images (shareable) | 40.0 | 47.9 | 40.1 | – |
+| … non-image private | 22.9 | 24.7 | 11.3 | – |
+| Private bytes (commit) | 32.5 | 35.2 | 273.4 | 275.0 |
+| Largest private allocations | 8.4, 8.3, 6.0, 3.1 | 8.9, 8.3, 7.6, 2.2 | 128, 64, 61, 6.3, 4.4, 3.2 | |
+
+The images in the working set include text3.exe at 3.9 MiB, the GL and
+D3D layers (OpenGLOn12 3.9, d3d10warp 3.6, D3D12Core 1.8, DXIL 1.1, dxgi
+0.8), text input (TextInputFramework 1.1, MSCTF 0.9, CoreMessaging 0.9),
+and a group Text³ might not need at start: shell32 0.77, windows.storage
+0.71, explorerframe 0.50, UIAutomationCore 0.61 and DirectWrite 0.59
+(2.9 MiB together, nearly all shareable). On the owner's PC (AMD Radeon
+660M, glow) private bytes are 93.2 MiB against 32.5 here. So about
+60 MiB there is the vendor OpenGL driver's, which this VM does not have;
+#327 step 1 (`wsmap.ps1` on the PC) would confirm it.
+
+What is left in Text³'s own code, by measured size:
+
+| Candidate | Saving | Status |
+|---|---|---|
+| Give glibc's free heap back once start-up has settled (`release_free_memory` 5 s after the first frame) | Linux VM RSS −0.4 MiB empty (123.7 → 123.3 MB, 5 runs), −0.8 MiB with 2000 lines (132.0 → 131.2, 3 runs) | **done** (this change) |
+| Window icon decoded at 128 px instead of 256 px (Linux; Windows and the macOS bundle use the program's own icon) | −0.19 MiB | proposed; needs a look at the title bar and dock (G1) |
+| Defer shell32, windows.storage, explorerframe, UIAutomationCore and DirectWrite until first use (Windows) | up to 2.9 MiB of working set, shareable | proposed; first find who loads them at start (a loader trace) |
+| Spell checker dictionary (Linux, spellbook) | 4.15 MiB once a tab has words | none: macOS and Windows use the system's checker |
+| Font atlas 4096 → 2048 px wide | about 0.25 MiB at start (the atlas grows in rows) | not worth it after #324 |
+| Graphics driver: Mesa 40 MiB (Linux VM), about 60 MiB (Windows PC, AMD), 13.5 MiB (macOS: the drawable 10.1, driver 3.4) | the bulk of every gap to TextEdit and Notepad++ | only by not drawing on the GPU: #292 (CPU renderer) |
+
 ### Start-up GPU memory (macOS, 2026-12-04)
 
 Issue #527. Apple M5, 24 GB, macOS 27.2.1; Text³ main `0a8a591`, release
