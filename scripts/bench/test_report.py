@@ -3,6 +3,7 @@
 (#490), so a regeneration never drops a hand-added sentence. Runs with
 python3 -m unittest discover -s scripts/bench -p 'test_*.py'."""
 
+import json
 import shutil
 import subprocess
 import sys
@@ -122,46 +123,111 @@ class TextVariantsAndGpu(unittest.TestCase):
 
 class RowsBehind(unittest.TestCase):
     """#734: rows where Text³ ranks third or lower are listed under the
-    platform's table with the reason written in docs/performance/
-    row-notes.json, and marked on the scoreboard; a row back in the top
-    two drops its note; each workload's machine load is shown."""
+    platform's table with the reason from docs/performance/row-notes.json,
+    numbered on the scoreboard with a one-line reason under it; notes are
+    tied to the result they were written for and checked; each workload's
+    machine load and unseen keys are shown."""
 
     @staticmethod
-    def result():
+    def result(**extra):
         def start(*v):
             return {"summary": {"window_ms_median": v[0], "rss_mib_median": v[1]}}
         return {"platform": "linux", "date": "2026-12-06", "note": "A VM", "commit": "abc",
-                "_file": "x.json",
+                "_file": "2026-12-06-x.json",
                 "editors": [{"app": a, "version": "1", "size_mib": 1.0, "size_note": "binary"}
                             for a in ("Text³", "A", "B")],
                 "workloads": {"start": {"Text³": start(300, 10), "A": start(100, 20),
                                         "B": start(200, 30)}},
                 "load": {"start": {"before": [0.5, 0.4, 0.3], "after": [1.25, 0.5, 0.3],
-                                   "host": {"median": 3.04, "max": 7.5}}}}
+                                   "host": {"median": 3.04, "max": 7.5}}}, **extra}
 
-    def test_listed_with_note_and_marked(self):
-        notes = {"linux": {"Start-up": "Software rendering.", "Memory, small file": "stale"}}
+    @staticmethod
+    def notes(result="2026-12-06-x.json", **rows):
+        rows = rows or {"Start-up": {"short": "software rendering", "note": "Software rendering."}}
+        return {"linux": {"result": result, "rows": rows}}
+
+    def render(self, notes, result=None):
+        result = result or self.result()
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(report, "row_notes", return_value=notes):
-            md = "\n".join(report.editors_section(self.result(), Path(tmp)))
-            report.scoreboard({"linux": self.result()}, None, Path(tmp) / "s.svg")
+            md = "\n".join(report.editors_section(result, Path(tmp)))
+            report.scoreboard({"linux": result}, None, Path(tmp) / "s.svg")
             svg = (Path(tmp) / "s.svg").read_text(encoding="utf-8")
+            problems = report.note_problems({"linux": result})
+        return md, svg, problems
+
+    def test_listed_with_note_and_numbered(self):
+        md, svg, problems = self.render(self.notes())
         self.assertIn("- Start-up: 3rd of 3, 300 ms against A's 100 ms. Software rendering.", md)
-        self.assertNotIn("stale", md)  # first in memory: no row, no note
         self.assertIn("Machine load (1-minute average) before → after each workload: "
                       "start 0.5 → 1.2.", md)
         self.assertIn("during each workload, median / highest: start 3.0 / 7.5.", md)
-        self.assertIn("of 3*</tspan>", svg)
-        self.assertIn("* Why Text³ is not in the top two here", svg)
+        self.assertIn('dy="-5">\u20091</tspan>', svg)
+        self.assertIn("Linux · Start-up: software rendering</tspan>", svg)
+        self.assertEqual(problems, [])
 
     def test_without_note(self):
-        with tempfile.TemporaryDirectory() as tmp, \
-                mock.patch.object(report, "row_notes", return_value={}):
-            md = "\n".join(report.editors_section(self.result(), Path(tmp)))
-            report.scoreboard({"linux": self.result()}, None, Path(tmp) / "s.svg")
-            svg = (Path(tmp) / "s.svg").read_text(encoding="utf-8")
+        md, svg, problems = self.render({})
         self.assertIn("300 ms against A's 100 ms. Reason not recorded yet.", md)
-        self.assertNotIn("Why Text³", svg)
+        self.assertNotIn("Linux · Start-up", svg)
+        self.assertEqual(problems, ["linux, Start-up: ranked third or lower without a reason"])
+
+    def test_stale_note_dated_and_failing(self):
+        md, svg, problems = self.render(self.notes(result="2026-11-30-x.json"))
+        self.assertIn("Software rendering. (written for the 2026-11-30 result.)", md)
+        self.assertIn("software rendering (written for 2026-11-30)", svg)
+        self.assertEqual(problems, ["linux: notes written for 2026-11-30-x.json, "
+                                    "latest result is 2026-12-06-x.json"])
+
+    def test_note_keys_checked(self):
+        notes = self.notes(**{"Start-up": {"short": "s", "note": "n"},
+                              "Startup": {"short": "s", "note": "n"},
+                              "Memory, small file": {"short": "s", "note": "n"}})
+        notes["linux"]["rows"]["Typing latency"] = {"note": "no short"}
+        notes["beos"] = {"result": "x", "rows": {}}
+        problems = self.render(notes)[2]
+        self.assertIn("unknown platform 'beos'", problems)
+        self.assertIn("linux: unknown row 'Startup'", problems)
+        self.assertIn('linux, Typing latency: needs "short" and "note"', problems)
+        self.assertIn("linux, Memory, small file: now first or second; remove its note",
+                      problems)
+
+    def test_committed_notes_fit_latest_results(self):
+        self.assertEqual(report.note_problems(report.latest_editors()), [])
+
+    def test_load_none_and_unseen_keys(self):
+        r = self.result()
+        r["load"] = {"start": {"before": None, "after": None}}
+        r["workloads"]["type"] = {a: {"summary": {"latency_ms_median": 10.0,
+                                                  "latency_ms_p95": 20.0, "keys": 113,
+                                                  "missed": m}}
+                                  for a, m in (("Text³", 0), ("A", 7), ("B", 0))}
+        md = self.render(self.notes(), r)[0]
+        self.assertNotIn("Machine load", md)
+        self.assertIn("10 ms / 20 ms (7 of 120 keys not seen)", md)
+
+    def test_ordinal(self):
+        self.assertEqual([report.ordinal(n) for n in (1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 111)],
+                         ["1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd",
+                          "23rd", "111th"])
+
+
+class Compose(unittest.TestCase):
+    """#733: a result built from parts is exactly what compose.py writes
+    from the raw editors.py files, host-load log and reading in
+    bench/results/parts/<run>/."""
+
+    def test_committed_composites_match_parts(self):
+        import compose
+        manifests = sorted((report.RESULTS / "parts").glob("*/manifest.json"))
+        self.assertTrue(manifests)
+        for m in manifests:
+            out, text = compose.compose(m)
+            self.assertEqual(out.read_text(encoding="utf-8"), text, m)
+            sources = json.loads(text)["sources"]
+            for wl, src in sources.items():
+                part = json.loads((report.RESULTS / src).read_text(encoding="utf-8"))
+                self.assertEqual(part["workloads"][wl], json.loads(text)["workloads"][wl])
 
 
 if __name__ == "__main__":

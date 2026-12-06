@@ -1,12 +1,53 @@
 {
  "macos": {
-  "Typing latency": "Text³'s own work for a key is under a millisecond (#311), but 38 % of its keys reached this 60 Hz display a refresh or more later than TextEdit's (3 % for TextEdit); being worked on in #737.",
-  "Typing, 10 MB file": "The first three are within a millisecond, under one 60 Hz refresh (16.7 ms); Text³ had more keys a refresh late than TextEdit (12 against 4 of 120). #738."
+  "result": "2026-12-06-editors-macos.json",
+  "rows": {
+   "Typing latency": {
+    "short": "more of Text³'s keys reach the 60 Hz display a refresh later than TextEdit's (#737)",
+    "note": "Text³'s own work for a key is under a millisecond (#311), but more of its keys than TextEdit's reached this 60 Hz display a refresh or more later. Being worked on in #737."
+   },
+   "Typing, 10 MB file": {
+    "short": "the first three are within a millisecond, less than one 60 Hz refresh (#738)",
+    "note": "The first three are within a millisecond, less than one 60 Hz refresh; Text³ had more keys a refresh late than TextEdit. #738."
+   }
+  }
  },
  "linux": {
-  "Memory, small file": "About 70 MiB of Text³'s resident memory here is Mesa's software OpenGL (its LLVM compiler alone about 56 MiB), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740.",
-  "Typing latency": "Without a GPU every frame is drawn by Mesa's software rasteriser over the whole window: about 73 ms of processor time per key against about 2 ms for Mousepad, which redraws only what changed. Since #521 the first frame after an idle window is also slower (#741). #742; CPU renderer: #292.",
-  "Typing, 10 MB file": "The same software-rendering cost as typing in the small file (#742, #741). #743.",
-  "Page Down, 10 MB file": "Every editor redraws the whole text area here; Text³'s frame rasterised in software costs about 113 ms of processor time per Page Down against about 30 ms for Mousepad and the X server together. #744; CPU renderer: #292."
+  "result": "2026-12-06-editors-linux-vm.json",
+  "rows": {
+   "Memory, small file": {
+    "short": "about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)",
+    "note": "About half of Text³'s resident memory here is Mesa's software OpenGL (mostly its LLVM compiler), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740."
+   },
+   "Typing latency": {
+    "short": "no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)",
+    "note": "Without a GPU every frame is drawn by Mesa's software rasteriser over the whole window, while Mousepad redraws only what changed; since #521 a key's first frame after an idle window is also slower (#741). #742; a CPU renderer for machines without a GPU is #292."
+   },
+   "Typing, 10 MB file": {
+    "short": "the same software-rendering cost as typing in the small file (#743)",
+    "note": "The same software-rendering cost as typing in the small file (#742, #741). #743."
+   },
+   "Page Down, 10 MB file": {
+    "short": "no GPU: a full frame rasterised in software costs several times Mousepad's drawing (#744)",
+    "note": "Every editor redraws the whole text area here; Text³'s frame rasterised in software takes several times the processor time of Mousepad's drawing. #744; CPU renderer: #292."
+   }
+  }
+ },
+ "windows": {
+  "result": "2026-12-04-editors-windows-pc.json",
+  "rows": {
+   "Memory, small file": {
+    "short": "being broken down by module (#327, #309); measured before #662 and #726",
+    "note": "Idle memory is being broken down by module, OpenGL driver against Direct3D 12 (#327), with the goal of going below Notepad++ (#309). This result predates #662 and #726 and waits for the owner's PC run."
+   },
+   "Typing latency": {
+    "short": "0.4 ms behind Notepad++ at the median; measured before #662 and #726",
+    "note": "Text³ is 0.4 ms behind Notepad++ at the median. This result predates #662 and #726 and waits for the owner's PC run."
+   },
+   "Page Down, 10 MB file": {
+    "short": "most of the time is outside Text³'s own frame (#311, #492); measured before #662 and #726",
+    "note": "Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492). This result predates #662 and #726 and waits for the owner's PC run."
+   }
+  }
  }
 }

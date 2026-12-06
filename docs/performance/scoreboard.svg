@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="870" height="496" viewBox="0 0 870 496" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">
-<style>text{fill:#404040}.m{fill:#737373}.b{fill:#FFFFFF}@media (prefers-color-scheme:dark){text{fill:#D4D4D4}.m{fill:#A3A3A3}.b{fill:#FFFFFF}}</style>
+<svg xmlns="http://www.w3.org/2000/svg" width="870" height="650" viewBox="0 0 870 650" font-family="-apple-system,Segoe UI,sans-serif" font-size="13">
+<style>text{fill:#404040}.m{fill:#737373}.r1{fill:#E5A13B}.r1t{fill:#25251F}.r2{fill:none;stroke:#865410}@media (prefers-color-scheme:dark){text{fill:#D4D4D4}.m{fill:#A3A3A3}.r2{stroke:#E5A13B}}</style>
 <text x="0" y="18" font-weight="600" font-size="15">Text³ against other editors</text>
 <text x="0" y="36" class="m" font-size="11">Rank among the editors measured on each system; lower time and memory is better.</text>
 <text x="180" y="70" font-weight="600">Windows</text>
@@ -10,115 +10,123 @@
 <text x="640" y="86" class="m" font-size="11">8 editors · VM, no GPU</text>
 <line x1="0" y1="98" x2="870" y2="98" stroke="#D4D4D4"/>
 <text x="0" y="126">Start-up</text>
-<circle cx="192" cy="121" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="192" cy="121" r="11" class="r2" stroke-width="2"/>
 <text x="192" y="126" text-anchor="middle" font-weight="700">2</text>
 <text x="212" y="118" font-weight="600">321 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
 <text x="212" y="134" class="m" font-size="11">best: Sublime Text 190 ms</text>
-<circle cx="422" cy="121" r="12" fill="#788B53"/>
-<text x="422" y="126" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="422" cy="121" r="12" class="r1"/>
+<text x="422" y="126" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="442" y="118" font-weight="600">276 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="134" class="m" font-size="11">next: TextEdit 296 ms</text>
-<circle cx="652" cy="121" r="12" fill="#788B53"/>
-<text x="652" y="126" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="652" cy="121" r="12" class="r1"/>
+<text x="652" y="126" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="672" y="118" font-weight="600">124 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
 <text x="672" y="134" class="m" font-size="11">next: Geany 126 ms</text>
 <line x1="0" y1="144" x2="870" y2="144" stroke="#D4D4D4"/>
 <text x="0" y="172">Memory, small file</text>
 <circle cx="192" cy="167" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="192" y="172" text-anchor="middle">3</text>
-<text x="212" y="164" font-weight="600">88 MiB<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
+<text x="212" y="164" font-weight="600">88 MiB<tspan font-size="10" font-weight="700" dy="-5"> 1</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 5</tspan></text>
 <text x="212" y="180" class="m" font-size="11">best: Notepad++ 58 MiB</text>
-<circle cx="422" cy="167" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="422" cy="167" r="11" class="r2" stroke-width="2"/>
 <text x="422" y="172" text-anchor="middle" font-weight="700">2</text>
 <text x="442" y="164" font-weight="600">106 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="180" class="m" font-size="11">best: TextEdit 66 MiB</text>
 <circle cx="652" cy="167" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="652" y="172" text-anchor="middle">5</text>
-<text x="672" y="164" font-weight="600">145 MiB<tspan class="m" font-weight="400" font-size="11"> of 8*</tspan></text>
+<text x="672" y="164" font-weight="600">145 MiB<tspan font-size="10" font-weight="700" dy="-5"> 2</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 8</tspan></text>
 <text x="672" y="180" class="m" font-size="11">best: Geany 77 MiB</text>
 <line x1="0" y1="190" x2="870" y2="190" stroke="#D4D4D4"/>
 <text x="0" y="218">Open a 10 MB file</text>
-<circle cx="192" cy="213" r="12" fill="#788B53"/>
-<text x="192" y="218" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="192" cy="213" r="12" class="r1"/>
+<text x="192" y="218" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="212" y="210" font-weight="600">368 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
 <text x="212" y="226" class="m" font-size="11">next: Notepad++ 498 ms</text>
-<circle cx="422" cy="213" r="12" fill="#788B53"/>
-<text x="422" y="218" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="422" cy="213" r="12" class="r1"/>
+<text x="422" y="218" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="442" y="210" font-weight="600">295 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="226" class="m" font-size="11">next: TextEdit 309 ms</text>
-<circle cx="652" cy="213" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="652" cy="213" r="11" class="r2" stroke-width="2"/>
 <text x="652" y="218" text-anchor="middle" font-weight="700">2</text>
 <text x="672" y="210" font-weight="600">284 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
 <text x="672" y="226" class="m" font-size="11">best: Geany 150 ms</text>
 <line x1="0" y1="236" x2="870" y2="236" stroke="#D4D4D4"/>
 <text x="0" y="264">Open a 100 MB file</text>
-<circle cx="192" cy="259" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="192" cy="259" r="11" class="r2" stroke-width="2"/>
 <text x="192" y="264" text-anchor="middle" font-weight="700">2</text>
 <text x="212" y="256" font-weight="600">877 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
 <text x="212" y="272" class="m" font-size="11">best: Notepad++ 626 ms</text>
-<circle cx="422" cy="259" r="12" fill="#788B53"/>
-<text x="422" y="264" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="422" cy="259" r="12" class="r1"/>
+<text x="422" y="264" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="442" y="256" font-weight="600">404 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="272" class="m" font-size="11">next: TextEdit 538 ms</text>
-<circle cx="652" cy="259" r="12" fill="#788B53"/>
-<text x="652" y="264" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="652" cy="259" r="12" class="r1"/>
+<text x="652" y="264" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="672" y="256" font-weight="600">366 ms<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
 <text x="672" y="272" class="m" font-size="11">next: Geany 520 ms</text>
 <line x1="0" y1="282" x2="870" y2="282" stroke="#D4D4D4"/>
 <text x="0" y="310">Memory, 100 MB file</text>
-<circle cx="192" cy="305" r="12" fill="#788B53"/>
-<text x="192" y="310" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="192" cy="305" r="12" class="r1"/>
+<text x="192" y="310" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="212" y="302" font-weight="600">233 MiB<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
 <text x="212" y="318" class="m" font-size="11">next: Notepad++ 274 MiB</text>
-<circle cx="422" cy="305" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="422" cy="305" r="11" class="r2" stroke-width="2"/>
 <text x="422" y="310" text-anchor="middle" font-weight="700">2</text>
 <text x="442" y="302" font-weight="600">244 MiB<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="318" class="m" font-size="11">best: TextEdit 168 MiB</text>
-<circle cx="652" cy="305" r="12" fill="#788B53"/>
-<text x="652" y="310" text-anchor="middle" class="b" font-weight="700">1</text>
+<circle cx="652" cy="305" r="12" class="r1"/>
+<text x="652" y="310" text-anchor="middle" class="r1t" font-weight="700">1</text>
 <text x="672" y="302" font-weight="600">281 MiB<tspan class="m" font-weight="400" font-size="11"> of 8</tspan></text>
 <text x="672" y="318" class="m" font-size="11">next: Geany 298 MiB</text>
 <line x1="0" y1="328" x2="870" y2="328" stroke="#D4D4D4"/>
 <text x="0" y="356">Typing latency</text>
 <circle cx="192" cy="351" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="192" y="356" text-anchor="middle">3</text>
-<text x="212" y="348" font-weight="600">16 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
+<text x="212" y="348" font-weight="600">16 ms<tspan font-size="10" font-weight="700" dy="-5"> 3</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 5</tspan></text>
 <text x="212" y="364" class="m" font-size="11">best: Notepad++ 15 ms</text>
 <circle cx="422" cy="351" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="422" y="356" text-anchor="middle">3</text>
-<text x="442" y="348" font-weight="600">20 ms<tspan class="m" font-weight="400" font-size="11"> of 4*</tspan></text>
+<text x="442" y="348" font-weight="600">20 ms<tspan font-size="10" font-weight="700" dy="-5"> 4</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 4</tspan></text>
 <text x="442" y="364" class="m" font-size="11">best: TextEdit 17 ms</text>
 <circle cx="652" cy="351" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="652" y="356" text-anchor="middle">7</text>
-<text x="672" y="348" font-weight="600">18 ms<tspan class="m" font-weight="400" font-size="11"> of 8*</tspan></text>
+<text x="672" y="348" font-weight="600">18 ms<tspan font-size="10" font-weight="700" dy="-5"> 5</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 8</tspan></text>
 <text x="672" y="364" class="m" font-size="11">best: Mousepad 7.2 ms</text>
 <line x1="0" y1="374" x2="870" y2="374" stroke="#D4D4D4"/>
 <text x="0" y="402">Typing, 10 MB file</text>
-<circle cx="192" cy="397" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="192" cy="397" r="11" class="r2" stroke-width="2"/>
 <text x="192" y="402" text-anchor="middle" font-weight="700">2</text>
 <text x="212" y="394" font-weight="600">16 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
 <text x="212" y="410" class="m" font-size="11">best: Sublime Text 15 ms</text>
 <circle cx="422" cy="397" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="422" y="402" text-anchor="middle">3</text>
-<text x="442" y="394" font-weight="600">17 ms<tspan class="m" font-weight="400" font-size="11"> of 4*</tspan></text>
+<text x="442" y="394" font-weight="600">17 ms<tspan font-size="10" font-weight="700" dy="-5"> 6</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 4</tspan></text>
 <text x="442" y="410" class="m" font-size="11">best: Visual Studio Code 16 ms</text>
 <circle cx="652" cy="397" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="652" y="402" text-anchor="middle">7</text>
-<text x="672" y="394" font-weight="600">20 ms<tspan class="m" font-weight="400" font-size="11"> of 8*</tspan></text>
+<text x="672" y="394" font-weight="600">20 ms<tspan font-size="10" font-weight="700" dy="-5"> 7</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 8</tspan></text>
 <text x="672" y="410" class="m" font-size="11">best: Mousepad 7.9 ms</text>
 <line x1="0" y1="420" x2="870" y2="420" stroke="#D4D4D4"/>
 <text x="0" y="448">Page Down, 10 MB file</text>
 <circle cx="192" cy="443" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="192" y="448" text-anchor="middle">4</text>
-<text x="212" y="440" font-weight="600">16 ms<tspan class="m" font-weight="400" font-size="11"> of 5</tspan></text>
+<text x="212" y="440" font-weight="600">16 ms<tspan font-size="10" font-weight="700" dy="-5"> 8</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 5</tspan></text>
 <text x="212" y="456" class="m" font-size="11">best: Notepad++ 15 ms</text>
-<circle cx="422" cy="443" r="11" fill="none" stroke="#788B53" stroke-width="2"/>
+<circle cx="422" cy="443" r="11" class="r2" stroke-width="2"/>
 <text x="422" y="448" text-anchor="middle" font-weight="700">2</text>
 <text x="442" y="440" font-weight="600">19 ms<tspan class="m" font-weight="400" font-size="11"> of 4</tspan></text>
 <text x="442" y="456" class="m" font-size="11">best: Visual Studio Code 9.4 ms</text>
 <circle cx="652" cy="443" r="11" fill="none" stroke="#A3A3A3" stroke-width="1.5"/>
 <text x="652" y="448" text-anchor="middle">7</text>
-<text x="672" y="440" font-weight="600">22 ms<tspan class="m" font-weight="400" font-size="11"> of 8*</tspan></text>
+<text x="672" y="440" font-weight="600">22 ms<tspan font-size="10" font-weight="700" dy="-5"> 9</tspan><tspan class="m" font-weight="400" font-size="11" dy="5"> of 8</tspan></text>
 <text x="672" y="456" class="m" font-size="11">best: Mousepad 8.9 ms</text>
-<text x="0" y="488" class="m" font-size="11">* Why Text³ is not in the top two here: docs/PERFORMANCE.md.</text>
+<text x="0" y="488" font-size="11"><tspan font-weight="700">1</tspan><tspan class="m" dx="6">Windows · Memory, small file: being broken down by module (#327, #309); measured before #662 and #726</tspan></text>
+<text x="0" y="506" font-size="11"><tspan font-weight="700">2</tspan><tspan class="m" dx="6">Linux · Memory, small file: about half is Mesa's software OpenGL, not loaded with a graphics driver (#740)</tspan></text>
+<text x="0" y="524" font-size="11"><tspan font-weight="700">3</tspan><tspan class="m" dx="6">Windows · Typing latency: 0.4 ms behind Notepad++ at the median; measured before #662 and #726</tspan></text>
+<text x="0" y="542" font-size="11"><tspan font-weight="700">4</tspan><tspan class="m" dx="6">macOS · Typing latency: more of Text³'s keys reach the 60 Hz display a refresh later than TextEdit's (#737)</tspan></text>
+<text x="0" y="560" font-size="11"><tspan font-weight="700">5</tspan><tspan class="m" dx="6">Linux · Typing latency: no GPU: Mesa redraws the whole window in software; slower first frame since #521 (#742, #741)</tspan></text>
+<text x="0" y="578" font-size="11"><tspan font-weight="700">6</tspan><tspan class="m" dx="6">macOS · Typing, 10 MB file: the first three are within a millisecond, less than one 60 Hz refresh (#738)</tspan></text>
+<text x="0" y="596" font-size="11"><tspan font-weight="700">7</tspan><tspan class="m" dx="6">Linux · Typing, 10 MB file: the same software-rendering cost as typing in the small file (#743)</tspan></text>
+<text x="0" y="614" font-size="11"><tspan font-weight="700">8</tspan><tspan class="m" dx="6">Windows · Page Down, 10 MB file: most of the time is outside Text³'s own frame (#311, #492); measured before #662 and #726</tspan></text>
+<text x="0" y="632" font-size="11"><tspan font-weight="700">9</tspan><tspan class="m" dx="6">Linux · Page Down, 10 MB file: no GPU: a full frame rasterised in software costs several times Mousepad's drawing (#744)</tspan></text>
 </svg>
