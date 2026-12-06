@@ -1221,6 +1221,57 @@ change's build there: run Text³ with `TEXT3_MEASURE_STARTUP` set,
 alternating with and without `TEXT3_GL_WARM=0`, or
 `scripts/bench/run-windows.ps1 -Only start` once a nightly has it.
 
+### Showing the window: winit's keyboard table (2026-12-06, #554)
+After #574 the largest step on the main thread after the driver was
+showing the window with the first frame (`set_visible`, 20 ms in the
+VM). Method: as above, local copies of eframe and winit that add
+wall-clock marks and time every message winit's window procedure
+handles (measurement only, not committed). Inside the show,
+`WM_ACTIVATE` took 15–16 ms, 10 ms of it winit's `WM_SETFOCUS`: on its
+first focus winit 0.30 builds a table of the keyboard layout (every key
+in every modifier state, thousands of `ToUnicodeEx` calls), timed
+directly at 9.9–10.6 ms. The text input framework loading in the same
+step costs about 1 ms (preloading it on the driver thread gained
+nothing measurable, so it was dropped). Icon decoding, the title-bar
+theme calls, DPI and fonts are not on this path.
+
+Change: `text3_platform::warm_keyboard_layout`, a CBT hook on the main
+thread for the start only. When glutin creates its helper window
+("WglDummy Window", just before the main thread waits for the driver),
+the hook sends winit's main window ("Window Class") a `WM_KILLFOCUS`,
+which winit answers by building the table and by sending key releases
+for any keys held down at that moment (egui ignores releases of keys it
+never saw pressed). The window is still hidden and has not had focus
+(both checked first), so focus does not change. If either class name
+changes, the hook does nothing and the table is built on first focus as
+before; the `keys_table` start-up mark shows whether it ran, and a test
+reading Cargo.lock fails on a winit other than 0.30 or glutin other
+than 0.32. Same switch as the driver warm-up (`TEXT3_GL_WARM=0`).
+
+| Instrumented builds, quiet VM, 20 alternating rounds, medians, ms after `main()` | without | with |
+|---|---|---|
+| keyboard table built at | 91–94 (inside `set_visible`) | 33–35 (while waiting for the driver) |
+| `set_visible` | 25.8–26.6 | 12.9–14.0 |
+| `window` | 74.1–77.7 | 71.8–73.1 |
+| `first_frame` | 108.4–113.6 | 93.6–96.5 (−13 %) |
+
+Two clean release A/B series (main `54e7113` against the change, 25
+and 30 alternating runs, empty window and a 2000-line file) ran while
+other builds loaded the host, so the VM was 2–5× slower than usual:
+`first_frame` medians −12.8 % and −12.2 % (empty), `text_frame` −11.7 %
+and −6.3 % (file), with wide spread (paired medians −2.5 to −44 ms). At
+worst the change is neutral: the same table is built once on the main
+thread before the first frame either way, now at a moment when that
+thread would otherwise wait. Real key presses typed into a CRLF file in
+both builds saved identical bytes. The owner's PC decides; on a native
+CPU the table probably takes a few ms rather than 10.
+
+Still on the main thread after the driver (VM): glutin's helper context
+and WGL extensions 7.6 ms, the real context 6.8, shaders 5.0, AccessKit
+2.2, the rest of the window activation about 4 ms. Upstream ideas: winit
+could build the table on the first key instead of on focus; glutin
+could skip its helper context when the extensions are already known.
+
 ## Memory of a large highlighted file (2026-12-04, #570)
 Why a 2 MiB Markdown file in Source view sat at ~387 MiB RSS in the
 headless test process (found while measuring #387's split view). New bench `preview_bench::source_memory`
@@ -1667,6 +1718,32 @@ differences. The wider re-highlight costs nothing measurable
 = #621 d28aaee → branch): Markdown 2 MiB 64.7 → 65.1 ms, 512 KiB 13.3 →
 13.3 ms, HTML 512 KiB 2.44 → 2.44 ms, PHP 512 KiB 5.49 → 5.77 ms (the
 runs alternate between 5.49 and 5.77 on both).
+
+Follow-up (2026-12-06, #626): the PowerShell, Diff and Tsx cases,
+minimised to 6–58 bytes, all need a syntax error that a later edit fixes
+(Tree-sitter keeps what its error recovery built). Those grammars are now
+settled only after a syntax error, until a fresh parse; JavaScript stays
+always settled. CPU in a typing pause after five keystrokes
+(`bench_settle_cpu` with temporary 512 KiB cases, base = #634 9003d55,
+Apple M5, load 5–14, 1/3/6 s pauses, two runs each): PowerShell 100–110 →
+0 ms, Diff 60–80 → 0–10 ms; Tsx 80–100 → 30–120 ms because that
+benchmark's keystroke lands in JSX and makes a syntax error (settled on
+both). Typing (`bench_one_char_edit`, same runs, edit median, base →
+branch): JSON 512 KiB 3.36 → 3.05 ms, Markdown 2 MiB 71.1 → 67.0 ms,
+HTML 2.74 → 2.77 ms, PHP 6.09 → 5.50 ms, PowerShell 5.48 → 5.18 ms; a
+third pair of runs at load 55–63 (other builds) was dropped. The
+keystroke after a pause (12 per language, load 25–65) was within the
+noise of that load.
+
+Review of #661: the first version kept every grammar settled after a
+fixed syntax error. `bench_settle_cpu` now has typo cases (a `(` at the
+start of a line typed and deleted twice). CPU per pause at 1/3/6 s, two
+runs each, load 3–15, main (fa02ec0) / first version / fixed: Rust 1 MiB
+typo 0 / 0–150 / 0 ms, Python 512 KiB typo 0 / 90–110 / 0 ms,
+PowerShell 512 KiB letters 80–100 / 0 / 0–10 ms, PowerShell typo
+60–100 / 70–100 / 70–100 ms (settled after the error on all three), Tsx
+512 KiB typo 70–110 on all three, Markdown and Rust letters 0–10 on all
+three. The lingering mark is now kept only for PowerShell, Diff and Tsx.
 
 ## Large Markdown in chunks without trees (2026-12-06, #575)
 Markdown from 256 KiB is analysed in chunks of about 8 KiB (at most
