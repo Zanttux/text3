@@ -285,16 +285,21 @@ impl Editor {
     }
 
     /// Open a file. The rope is built while the file is read, so the text
-    /// is never held twice (#220).
+    /// is never held twice (#220). Its line-ending style is found in the
+    /// same pass, while each piece is still in the cache, instead of in
+    /// the first frame's status bar over the whole rope (#312).
     pub fn open(path: &Path) -> Result<Self, LoadError> {
         let mut builder = ropey::RopeBuilder::new();
-        let info = text3_io::load_into(path, &mut |s| builder.append(s))?;
-        Ok(Self::from_rope(
-            path,
-            builder.finish(),
-            info.encoding,
-            info.fingerprint,
-        ))
+        let mut endings = text3_core::LineEndingScan::default();
+        let info = text3_io::load_into(path, &mut |s| {
+            endings.feed(s);
+            builder.append(s);
+        })?;
+        let editor = Self::from_rope(path, builder.finish(), info.encoding, info.fingerprint);
+        editor
+            .line_ending_cache
+            .set(Some((editor.doc.revision(), endings.finish())));
+        Ok(editor)
     }
 
     /// Open with an encoding the user chose.
@@ -1356,6 +1361,44 @@ fn preferred_newline(text: &str) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #312: the line-ending style found while a file is read is the one
+    /// a scan of the opened text finds, also with a "\r\n" across the
+    /// loader's 1 MiB pieces and in UTF-16 and BOM files.
+    #[test]
+    fn line_ending_found_while_opening_matches_the_text() {
+        let dir = tempfile::tempdir().unwrap();
+        let mib = 1 << 20;
+        let mut across = "a".repeat(mib - 1).into_bytes();
+        across.extend_from_slice(b"\r\nb\r\n");
+        let mut bom = b"\xEF\xBB\xBFone\r\ntwo\n".to_vec();
+        bom.extend_from_slice(b"three\r");
+        let utf16: Vec<u8> = [0xFF, 0xFE]
+            .into_iter()
+            .chain("x\r\ny\r\n".encode_utf16().flat_map(u16::to_le_bytes))
+            .collect();
+        let files: [(&str, Vec<u8>); 7] = [
+            ("lf", b"a\nb\n".to_vec()),
+            ("crlf", b"a\r\nb\r\n".to_vec()),
+            ("cr", b"a\rb\r".to_vec()),
+            ("none", b"no breaks".to_vec()),
+            ("across", across),
+            ("bom", bom),
+            ("utf16", utf16),
+        ];
+        for (name, bytes) in files {
+            let path = dir.path().join(name);
+            std::fs::write(&path, &bytes).unwrap();
+            let e = Editor::open(&path).unwrap();
+            let fresh = Editor::from_rope(
+                &path,
+                e.document().rope().clone(),
+                e.encoding(),
+                e.file().unwrap().fingerprint.clone(),
+            );
+            assert_eq!(e.line_ending(), fresh.line_ending(), "{name}");
+        }
+    }
     use std::fs;
 
     /// Accepting a suggestion (#465): one undo step back to the typed
