@@ -575,9 +575,10 @@ fn drawn_export() {
         for (route, pdf) in [("GDI", &path), ("Direct2D", &d2d)] {
             match pdf_objects(pdf) {
                 Some((_, images, shown, sizes)) => {
-                    // The 2 × 2 test image; Direct2D's PDF may hold the
-                    // rocket as a picture too.
-                    let ours = sizes.iter().filter(|s| *s == "2 2").count();
+                    // The 2 × 2 test image (Direct2D's PDF adds a soft
+                    // mask for its alpha, and may hold the rocket as a
+                    // picture too).
+                    let ours = sizes.iter().filter(|s| *s == "2 2 colour").count();
                     assert_eq!(ours, 1, "{route}: the image once: {sizes:?}");
                     assert!(shown > 0, "{route}: text in the PDF");
                     println!(
@@ -702,11 +703,16 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
     );
 }
 
+/// Link rectangles, images, text-showing operators and each image's
+/// "width height colour|mask" in a PDF ([`pdf_objects`]).
+#[cfg(not(target_os = "macos"))]
+type PdfObjects = (Vec<[f64; 4]>, usize, usize, Vec<String>);
+
 /// The link rectangles, the number of images and the number of text-showing
 /// operators in the PDF at `path`, from its objects as Python's zlib reads
 /// them (`None` without Python).
 #[cfg(not(target_os = "macos"))]
-fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize, usize, Vec<String>)> {
+fn pdf_objects(path: &std::path::Path) -> Option<PdfObjects> {
     const SCRIPT: &str = r#"
 import re, sys, zlib
 d = open(sys.argv[1], 'rb').read()
@@ -724,10 +730,13 @@ for m in re.finditer(rb'/Rect\s*\[([^\]]*)\]', t):
 print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
 print('text', len(re.findall(rb'\bT[Jj]\b', t)))
 for m in re.finditer(rb'/Subtype\s*/Image', t):
-    d = t[max(0, m.start() - 400):m.end() + 400]
+    a = t.rfind(b'obj', 0, m.start())
+    e = t.find(b'stream', m.end())
+    d = t[a if a >= 0 else max(0, m.start() - 400):e if e >= 0 else m.end() + 400]
     w = re.search(rb'/Width\s+(\d+)', d)
     h = re.search(rb'/Height\s+(\d+)', d)
-    print('image', w.group(1).decode() if w else '?', h.group(1).decode() if h else '?')
+    gray = re.search(rb'/ColorSpace\s*/DeviceGray', d) is not None
+    print('image', w.group(1).decode() if w else '?', h.group(1).decode() if h else '?', 'mask' if gray else 'colour')
 "#;
     // Windows installs Python as `python`.
     let out = ["python3", "python"].iter().find_map(|python| {
