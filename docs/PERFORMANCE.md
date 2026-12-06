@@ -6,6 +6,14 @@ results in `bench/results/`; every number comes from a real run, with
 the machine, versions and method beside it. Run the measurements
 yourself with the scripts named below.
 
+Rule (owner, 2026-12-06, #734): Never cheat or misstate performance.
+Every published rank comes from a real measured run with the same method
+for every editor; no benchmark-specific special cases in the product, no
+cherry-picked runs, no hand-edited numbers, no dropped rows or editors.
+The goal is rank 1–2 in every row of the editor comparison; where an
+honest top 2 isn't reachable, the reason is recorded next to the row and
+reported to the owner.
+
 ## Compared with other editors (2026-11-28)
 
 macOS 27.2.1, Apple M5, 24 GB. Text³ commit `576262a`. Method: `scripts/bench/compare.py`: each app opens the same 4 KB plain text file through Launch Services (`open -n -a`, as a double-click does), 10 alternating runs after one warm-up, scratch profiles. *Window* is the time until the app's first window is on screen (window server, polled every millisecond; no in-app probe). *Memory* is the resident memory of all the app's processes after 5 s idle. *Size* is the app bundle on disk.

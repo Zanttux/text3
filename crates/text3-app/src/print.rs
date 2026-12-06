@@ -166,6 +166,18 @@ impl PrintSource for Source {
 mod tests {
     use super::*;
 
+    /// Hack, egui's built-in font and the editor's default, prints with
+    /// 12 pt rows at 10 pt on every system (#677): its `hhea` line height
+    /// is 11.64 pt, as Core Text measures it.
+    #[test]
+    fn hacks_printed_row() {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        let row = text3_core::print::row_height((*data.font).as_ref(), data.index, 10.0);
+        assert_eq!(row, Some(12.0));
+    }
+
     const INK: Ink = Ink {
         text: [0, 0, 0],
         number: [9, 9, 9],
