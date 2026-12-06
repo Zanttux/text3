@@ -83,19 +83,38 @@ fn heading_line(text: &[u8], at: usize) -> bool {
         )
 }
 
-/// The character of a line that may open or close front matter: three or
-/// more `-` or `+` and blanks around them (looser than the grammar, which
-/// takes ` ---` too; the first chunk's own parse decides, see
-/// [`has_front_matter`]).
-fn delimiter(line: &[u8]) -> Option<u8> {
-    let t = line.trim_ascii();
-    let c = *t.first()?;
-    (t.len() >= 3 && matches!(c, b'-' | b'+') && t.iter().all(|&b| b == c)).then_some(c)
+/// `line` (with its line break) without the line break and the blanks
+/// before it, if it ends in one.
+fn delimiter_body(line: &[u8]) -> Option<&[u8]> {
+    let line = line
+        .strip_suffix(b"\n")
+        .or_else(|| line.strip_suffix(b"\r"))?;
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
+    Some(line.trim_ascii_end())
 }
 
-/// Whether the first line may open front matter.
+/// The character of a first line that opens front matter, as
+/// tree-sitter-md's scanner takes it: up to three spaces, exactly `---`
+/// or `+++`, blanks, a line break (#678 review).
+fn opener(line: &[u8]) -> Option<u8> {
+    let body = delimiter_body(line)?;
+    let spaces = body.iter().take_while(|&&b| b == b' ').count();
+    match &body[spaces.min(body.len())..] {
+        b"---" if spaces <= 3 => Some(b'-'),
+        b"+++" if spaces <= 3 => Some(b'+'),
+        _ => None,
+    }
+}
+
+/// Whether `line` (with its line break) closes front matter opened by
+/// `c`: exactly three of it at the line's start, blanks, a line break.
+fn closer(line: &[u8], c: u8) -> bool {
+    delimiter_body(line).is_some_and(|b| b.len() == 3 && b.iter().all(|&x| x == c))
+}
+
+/// Whether the first line opens front matter.
 fn opens_front_matter(text: &[u8]) -> bool {
-    delimiter(&text[..line_end(text, 0)]).is_some()
+    opener(&text[..line_end(text, 0)]).is_some()
 }
 
 /// Whether a parse starts with front matter. A text whose first line may
@@ -105,20 +124,20 @@ fn has_front_matter(root: Node<'_>) -> bool {
         .is_some_and(|n| matches!(n.kind(), "minus_metadata" | "plus_metadata"))
 }
 
-/// Where front matter at the start ends at the earliest: after the first
-/// later line that may close it; the whole text when there is none (it
-/// may still be one, so no chunk ends inside it); 0 without one. Its
-/// meaning depends on that later line, which a chunk's parse up to a
-/// heading inside it would not see.
+/// Where front matter at the start ends: after the first later line that
+/// closes it; the whole text when there is none (it may still be one, so
+/// no chunk ends inside it); 0 without one. Its meaning depends on that
+/// later line, which a chunk's parse up to a heading inside it would not
+/// see (the first chunk's parse confirms it, [`has_front_matter`]).
 fn front_matter_end(text: &[u8]) -> usize {
-    let opener = line_end(text, 0);
-    let Some(c) = delimiter(&text[..opener]) else {
+    let first = line_end(text, 0);
+    let Some(c) = opener(&text[..first]) else {
         return 0;
     };
-    let mut at = opener;
+    let mut at = first;
     while at < text.len() {
         let end = line_end(text, at);
-        if delimiter(&text[at..end]) == Some(c) {
+        if closer(&text[at..end], c) {
             return end;
         }
         at = end;
@@ -191,14 +210,15 @@ fn top_block_at(root: Node<'_>, at: usize) -> bool {
 }
 
 /// Whether a parse of `len` bytes has a syntax error the chunk cannot
-/// keep: an error or missing node in the document or a heading's section,
-/// which Tree-sitter recovers from differently with the text around it
-/// (an error in the document takes in the sections before it, or the rest
-/// of the text after it, #647). An error inside another block (a table
-/// row being typed, the only kind typing common Markdown makes) stays in
-/// it, so the chunk keeps it; so does the missing line break at the end
-/// of a text without one, except in the last chunk (`open_end`), whose
-/// parse alone can make it an error.
+/// keep. Tree-sitter recovers from most errors differently with the text
+/// around them (an error in the document takes in the sections before it
+/// or the rest of the text after it, one in a table in a list item or in
+/// a table's delimiter row the rest of the document too, #647, #678
+/// review). Only an error in a table's data row, in a table in the
+/// document or a heading's section, stays there (a row being typed);
+/// so does the missing line break at the
+/// end of a text without one, except in the last chunk (`open_end`),
+/// whose parse alone can make it an error.
 fn broken(root: Node<'_>, len: usize, open_end: bool) -> bool {
     if !root.has_error() {
         return false;
@@ -206,15 +226,33 @@ fn broken(root: Node<'_>, len: usize, open_end: bool) -> bool {
     if root.is_error() {
         return true;
     }
+    // Whether `n` is in a table row (a data row, not the header or the
+    // delimiter row) and in errors only, up to the document or a
+    // heading's section. An error in a table's header or delimiter row
+    // can make the table run on over blank lines and take in what follows
+    // (#678 review).
+    let in_table = |n: Node<'_>| {
+        let mut row = false;
+        let mut up = n.parent();
+        while let Some(p) = up {
+            match p.kind() {
+                "document" | "section" => return row,
+                "pipe_table_row" | "pipe_table_cell" => row = true,
+                "pipe_table" if row => {}
+                _ if p.is_error() => {}
+                _ => return false,
+            }
+            up = p.parent();
+        }
+        false
+    };
     let mut stack = vec![root];
     while let Some(n) = stack.pop() {
-        let top = n
-            .parent()
-            .is_some_and(|p| matches!(p.kind(), "document" | "section"));
-        if n.is_error() && (top || open_end) {
+        if n.is_error() && (open_end || !in_table(n)) {
             return true;
         }
-        if n.is_missing() && top && n.start_byte() < len {
+        let at_end = n.start_byte() >= len && !open_end;
+        if n.is_missing() && !at_end && !in_table(n) {
             return true;
         }
         let mut c = n.walk();
@@ -666,10 +704,8 @@ mod tests {
         check(64, &[&t, &edited, &t]);
     }
 
-    /// Markdown that is easy to get wrong at a chunk's edge, one
-    /// construct per document (#642 review).
-    /// Whether the whole text parses with a syntax error outside a block
-    /// (or at the end of a text without a final line break).
+    /// Whether the whole text parses with a syntax error the chunks cannot
+    /// keep (see [`super::broken`]).
     fn has_top_error(t: &str) -> bool {
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut p = tree_sitter::Parser::new();
@@ -719,7 +755,9 @@ mod tests {
         }
     }
 
-    const ADVERSARIAL: [&str; 39] = [
+    /// Markdown that is easy to get wrong at a chunk's edge, one
+    /// construct per document (#642 review).
+    const ADVERSARIAL: [&str; 45] = [
         // Setext headings, also right after a blank line.
         "intro\n\nTitle\n=====\n\ntext\n\nSub\n---\n\nmore\n",
         "a\n\nb\n---\nc\n\n---\n\nd\n",
@@ -761,6 +799,16 @@ mod tests {
         "# A\n\n| a | b |\n|---|---|\n| 1 \n\nafter\n\n## B\n\n| x | `y\n|--|--|\n\nend\n",
         "# A\n\ntext\n\n## B\n\nx a *b\n\n| `y |\n|--\n```\n**b\n*\n# C ###\n# D\n\nmore\n",
         "# A\n\nafter\n\n| `y |\n|--\n```\nend\na\n\nx\n]]`>\n\n> # A\n\ntext\n\n\tcode\n\n## I<!-- c\n>\na\n\n---\n\n",
+        // A table in a list item with an error takes in the rest (#678
+        // review), tables in quotes and list items.
+        "- | a |\n  |--\n\nlist:\n\n| a | b |\n-c\nx\"\n\n|----|---|\n\t# not\n\n# B\n\nz\nend\n",
+        "> | a | b |\n> |---|---|\n> | 1 \n\nafter\n\n# B\n\nz\n",
+        "- | x | y |\n  |---|---|\n  | 1 | 2 |\n\nafter\n\n## C\n\nz\n",
+        // An error in a delimiter row: the table takes in the rest.
+        "| x | y |\n|---|---# H\n|\n| 1 | 2 |\n\nte|\n  |--\n\n- | a\n\nd\n---\ntitle: x\n",
+        // First lines that do not open front matter.
+        "-----\n\ntext\n\n# A\n\nmore\n---\n\nend\n",
+        "\t---\n\ntext\n\n# A\n\n++++\n\n    ---\nb\n---\n\nend\n",
         // A syntax error in the last line without a final line break.
         "$$\nx\n\nax\n\n-c\nx\"\n\n---\n\n## I<!-- c\n>\na\n\n## ",
         // A thematic break first, then YAML up to the next one.
@@ -802,6 +850,44 @@ mod tests {
     /// checked against the whole document.
     #[test]
     fn edit_fuzz_in_tiny_chunks() {
+        let (chunked, with_errors, trees) = edit_fuzz(0x2545_f491_4f6c_dd1d, 60);
+        // Most results are in chunks (60 × 25 in all), some with syntax
+        // errors the chunks keep.
+        println!(
+            "{chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+        );
+        assert!(chunked > 1000, "{chunked} results in chunks");
+        assert!(
+            with_errors > 10,
+            "{with_errors} chunked results with syntax errors"
+        );
+    }
+
+    /// [`edit_fuzz_in_tiny_chunks`] at length, reproducibly:
+    /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
+    /// cargo test --release -p text3-language --lib long_edit_fuzz --
+    /// --ignored --nocapture` (docs/TESTING.md).
+    #[test]
+    #[ignore = "slow; run in release with a seed and rounds"]
+    fn long_edit_fuzz() {
+        let var = |k: &str, d: u64| {
+            std::env::var(k).ok().map_or(d, |v| {
+                v.strip_prefix("0x").map_or_else(
+                    || v.replace('_', "").parse().unwrap(),
+                    |h| u64::from_str_radix(&h.replace('_', ""), 16).unwrap(),
+                )
+            })
+        };
+        let seed = var("TEXT3_FUZZ_SEED", 0x2545_f491_4f6c_dd1d);
+        let rounds = var("TEXT3_FUZZ_ROUNDS", 3000) as usize;
+        let (chunked, with_errors, trees) = edit_fuzz(seed, rounds);
+        println!(
+            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+        );
+    }
+
+    /// Results in chunks (with syntax errors among them) and with trees.
+    fn edit_fuzz(seed: u64, rounds: usize) -> (usize, usize, usize) {
         let pieces: Vec<&str> = ADVERSARIAL
             .iter()
             .flat_map(|t| t.split_inclusive("\n\n"))
@@ -809,14 +895,14 @@ mod tests {
         let chars = [
             "\n", "#", " ", "`", "*", "-", ">", "<", "x", "\n\n", "```\n", "# H\n",
         ];
-        let mut rng = Rng(0x2545_f491_4f6c_dd1d);
+        let mut rng = Rng(seed);
         let mut h = Highlighter::new();
         let mut whole = Highlighter::new();
         let (mut chunked, mut with_errors, mut trees) = (0, 0, 0);
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&language).unwrap();
-        for round in 0..60 {
+        for round in 0..rounds {
             h.set_markdown_chunks(0, [1, 16, 64][round % 3], usize::MAX);
             let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
             let mut prev = None;
@@ -875,16 +961,7 @@ mod tests {
                 }
             }
         }
-        // Most results are in chunks (60 × 25 in all), some with syntax
-        // errors the chunks keep.
-        println!(
-            "{chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
-        );
-        assert!(chunked > 1000, "{chunked} results in chunks");
-        assert!(
-            with_errors > 10,
-            "{with_errors} chunked results with syntax errors"
-        );
+        (chunked, with_errors, trees)
     }
 
     /// The process heap in MiB from macOS's `heap` (NaN elsewhere).
