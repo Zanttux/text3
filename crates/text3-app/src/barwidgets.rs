@@ -221,7 +221,7 @@ pub fn close_button(ui: &mut Ui, name: &str, shortcut: Option<KeyboardShortcut>)
 
 /// The hover (or, `pressed`, the press and open-menu) background of a
 /// frameless chrome target: the + and tab × buttons, a bar's × and the
-/// status-bar segments. A `border` fill, 60 % on hover; in high contrast a
+/// status-bar segments, the toolbar's buttons and its list rows. A `border` fill, 60 % on hover; in high contrast a
 /// 1 px outline in the text colour instead, as any fill there puts the
 /// text below 4.5:1 (#549).
 pub fn hover_shape(
@@ -387,8 +387,9 @@ pub fn status_segment(
     r
 }
 
-/// The menu of a [`Segment::Menu`] segment `r`, opened and closed by
-/// clicking it, styled and closed as egui's `menu_button` menus are.
+/// The menu of `r` (a [`Segment::Menu`] segment, the toolbar's overflow
+/// button), opened and closed by clicking it, styled and closed as egui's
+/// `menu_button` menus are.
 pub fn status_menu<R>(ui: &Ui, r: &Response, content: impl FnOnce(&mut Ui) -> R) -> Option<R> {
     use egui::containers::menu::MenuConfig;
     // Not in a menu bar: the default configuration.
