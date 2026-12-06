@@ -1851,9 +1851,17 @@ cargo test --release -p text3-language --lib long_edit_fuzz -- --ignored
 --nocapture` (docs/TESTING.md). Seeds 1 to 10, 3000 rounds of 25 edits
 each: 69 379–69 944 results in chunks per seed, 4 734–5 098 of them with
 syntax errors, all equal to the whole document for nine seeds. Seed 8
-stops at a bug that is already on main (#682): no syntax error, but the
-last chunk of a text without a final line break, ending inside a fence
-with C code, colours that code differently from the whole document.
+stopped at a bug that was already on main (#682, fixed since): no syntax
+error in the Markdown, but code injected into a fence parsed differently
+in a chunk. Tree-sitter counts the text before a tree's first token (its
+padding, bytes and lines from the start of the text) in what recovering
+from a syntax error costs. So one injected line of C, `lazy`, became a
+`type_identifier` after 21 lines of a document and an `identifier`
+after 5 lines or in a chunk. An injected layer parsed from scratch is
+now parsed as if it began the text (`incremental::parse`). Then its
+tree is moved to its place with an edit that grows only that padding.
+Its colours no longer depend on where it starts: not in a chunk, and
+not after an edit before it changes its line.
 
 The fuzz found two older bugs, both fixed:
 - A heading section in a section inside a block quote was left out of
