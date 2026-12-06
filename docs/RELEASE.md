@@ -18,11 +18,16 @@ read when the site is built (`website/build.py`). Release-candidate tags
 such as `v0.3.0-rc1`, and `nightly`, never move the site.
 
 Release steps:
-1. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
+1. Collate the changelog fragments in their own pull request before
+   tagging: `python3 scripts/collate-changes.py --write` moves every
+   `changelog.d` fragment into CHANGELOG.md `## [Unreleased]` and
+   docs/STATUS.md (`--dry-run` lists them first); then rename
+   `## [Unreleased]` to `## [x.y.z] — date` there.
+2. Cargo.toml version and the CHANGELOG.md `## [x.y.z]` section match the
    tag.
-2. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
-3. Update the README status line: the version and its release link.
-4. The Website workflow rebuilds the site by itself after the tag's
+3. Push the `vX.Y.Z` tag; the Package workflow publishes the pre-release.
+4. Update the README status line: the version and its release link.
+5. The Website workflow rebuilds the site by itself after the tag's
    Package run succeeds. If that run fails (for example only the Mac App
    Store job) but the release was published, run the Website workflow by
    hand (Actions › Website › Run workflow) so the site links it.

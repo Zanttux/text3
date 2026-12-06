@@ -2035,6 +2035,49 @@ change the structure (the parent of the changed node is the function
 body), and while a `(` is open Tree-sitter's own reparse takes 5–24 s a
 key (the same on main).
 
+## Windows CI: the one-paint tail of ui time (2026-12-06, #343)
+On windows-latest runners with the faster WARP (Direct3D's software
+adapter at 11-17 ms per frame; about 20 % of jobs) `ui_ms_p95` of the
+scroll, Page Down and word-typing workloads is about one paint above its
+p50; on the slower WARP runners (150-220 ms per frame) and on
+windows-11-arm it is not. Data: the `workloads-windows-*` artifacts of
+the 72 `ci.yml` pushes on main from 2026-12-04 08:00 to 2026-12-06 UTC
+(143 jobs, 3 runs each, 100 stepped frames per run), with the UI
+thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
+
+| Workload | Runner | ui_ms_p95 | ui_cpu_ms_p95 |
+|---|---|---|---|
+| scroll-50mb | faster WARP (13 jobs) | 10.5 | 2.4 |
+| | slower WARP (58) | 2.2 | 2.1 |
+| | windows-11-arm (72) | 1.9 | 1.9 |
+| pagedown-10mb | faster WARP | 11.1 | 2.5 |
+| | slower WARP | 2.3 | 2.2 |
+| type-4mb-rs | faster WARP | 12.8 | 3.4 |
+| | slower WARP | 3.1 | 2.9 |
+| type-50mb | faster WARP | 27.9 | 21.0 |
+| | slower WARP | 20.6 | 20.4 |
+
+- **Not extra work.** The UI thread's CPU time in the same span is
+  the same on both kinds of runner (2.4 against 2.1 ms); in a tail run
+  `ui_ms_p95 − ui_cpu_ms_p95` is 8-9 ms, about one paint.
+- **Not later frames.** In the tail runs `frame_ms_p95` is 0.9-3.5 ms
+  above `frame_ms_p50` (medians), not 8-10 ms: the time moves from
+  painting into `ui`, the frame does not reach the screen later.
+- **Not the timer.** The extra time follows the job's paint time
+  (8-21 ms), not the 15.6 ms timer tick (QA pass of 2026-12-04 in #343).
+- **Cause:** WARP draws the previous frame on worker threads after
+  `Present` returns; on these 4-vCPU runners it is fast enough to still
+  be drawing while the next frame's `ui` runs, and the UI thread waits
+  for a CPU (or for the renderer) meanwhile. A PC with a GPU does not
+  draw on the CPU; a PC without one sees the same frame rate either way.
+  Neither a product change nor a looser limit is called for.
+- **Measurement fix:** the Windows budgets add `ui_cpu_ms_p95` limits,
+  about 1.5x the highest job median on any Windows runner (type-50mb 37,
+  type-4mb-rs 6, scroll-50mb 5, pagedown-10mb 5 ms), which catch more
+  app work that the one-paint `ui_ms_p95` limits (70, 30, 30, 24, from
+  #338, unchanged) would hide. All 143 jobs pass them, the highest at
+  66 % of its limit.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
