@@ -41,6 +41,11 @@
 //! (in about one of four returns in #326, +10 MiB over not trimming). So
 //! the first check after a return asks the app for one more frame, which
 //! lets the window server release it.
+//!
+//! The same can happen after a trim in front when the window then goes to
+//! the background (two frames at once on switching away), and there no
+//! frame comes to release it; the first trim in the background after one
+//! in front therefore asks for one more frame too ([`away_after_front`]).
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -96,6 +101,9 @@ thread_local! {
     /// A layer was trimmed and no frame has been asked for since its
     /// window came back.
     static TRIMMED: Cell<bool> = const { Cell::new(false) };
+    /// A layer was trimmed in front and no frame has been asked for since
+    /// in the background.
+    static FRONT_TRIMMED: Cell<bool> = const { Cell::new(false) };
 }
 
 #[allow(unsafe_code)]
@@ -290,7 +298,9 @@ fn look_after_windows(in_front: bool) -> usize {
     };
     let (pending, redraw) = follow_up(trimmed, in_use, TRIMMED.get());
     TRIMMED.set(pending);
-    if redraw {
+    let (front_pending, redraw_away) = away_after_front(front, unused, FRONT_TRIMMED.get());
+    FRONT_TRIMMED.set(front_pending);
+    if redraw || redraw_away {
         APP.with_borrow(|app| app.as_ref().map(|(_, redraw)| redraw()));
     }
     in_use
@@ -305,6 +315,26 @@ pub(crate) fn follow_up(trimmed: usize, in_use: usize, pending: bool) -> (bool, 
     if trimmed > 0 {
         (true, false)
     } else if in_use > 0 && pending {
+        (false, true)
+    } else {
+        (pending, false)
+    }
+}
+
+/// After a check that trimmed `front` layers in front and `unused` in a
+/// window nobody works in, with a trim in front not yet followed up
+/// (`pending`): whether one still is, and whether to ask for a frame now.
+/// The frames after a trim in front (switching away draws two at once)
+/// can make a drawable while the window server still holds the one that
+/// was on screen, and it keeps that one until the window draws again,
+/// which in the background it does not: 30 MiB after 1 of 3 switches
+/// following the start-up trim (#526). So the first trim in the
+/// background after one in front asks for one frame, and the next check
+/// trims again.
+pub(crate) fn away_after_front(front: usize, unused: usize, pending: bool) -> (bool, bool) {
+    if front > 0 {
+        (true, false)
+    } else if unused > 0 && pending {
         (false, true)
     } else {
         (pending, false)
@@ -533,6 +563,18 @@ mod tests {
         // A hidden window trimmed while another is in use waits for the
         // check after it comes back.
         assert_eq!(follow_up(1, 1, false), (true, false));
+    }
+
+    #[test]
+    fn one_frame_is_asked_for_in_the_background_after_a_trim_in_front() {
+        // Nothing trimmed in front: nothing to do.
+        assert_eq!(away_after_front(0, 1, false), (false, false));
+        // A trim in front, then checks in front: still pending.
+        assert_eq!(away_after_front(1, 0, false), (true, false));
+        assert_eq!(away_after_front(0, 0, true), (true, false));
+        // The first trim in the background: one frame, once.
+        assert_eq!(away_after_front(0, 1, true), (false, true));
+        assert_eq!(away_after_front(0, 1, false), (false, false));
     }
 
     #[test]
