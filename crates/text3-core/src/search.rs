@@ -584,16 +584,29 @@ mod tests {
         assert_eq!(m.index_of(&(5..7)), None);
     }
 
+    /// The classic catastrophic-backtracking pattern takes linear time;
+    /// a backtracking engine would take about 2^5000 steps, i.e. never
+    /// finish. Bounded by a generous wait on a helper thread instead of
+    /// a 2 s limit, which shared CI runners under the whole workspace's
+    /// load can exceed (as #701): the search takes well under 1 ms on an
+    /// Apple M5 in a debug build, 60 s leaves a margin of about 10^5,
+    /// and a backtracking engine still fails (no hang). Not a scaling
+    /// check: the regex crate switches engines with the text's size, so
+    /// its ratios between sizes vary 4-26x on the same machine.
     #[test]
     fn pathological_pattern_is_fast() {
-        // Classic catastrophic-backtracking pattern for backtracking engines.
-        let text = "a".repeat(5_000) + "!";
-        let re = Query {
-            regex: true,
-            ..q("(a+)+$")
-        };
-        let t = std::time::Instant::now();
-        let _ = find(&text, re);
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let text = "a".repeat(5_000) + "!";
+            let re = Query {
+                regex: true,
+                ..q("(a+)+$")
+            };
+            let _ = tx.send(find(&text, re));
+        });
+        let found = rx
+            .recv_timeout(std::time::Duration::from_secs(60))
+            .expect("(a+)+$ finished: no catastrophic backtracking");
+        assert!(found.is_empty());
     }
 }
