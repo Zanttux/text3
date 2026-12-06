@@ -528,6 +528,9 @@ struct Op {
     /// An export's fixed choice; the dialog's comes from its settings.
     selection_only: Option<bool>,
     font: Ptr,
+    /// `font` is the job's font data given to fontconfig, so its metrics
+    /// are the drawn font's (#677).
+    font_from_data: bool,
     boxes: [Ptr; 3],
     m: Metrics,
     pages: usize,
@@ -887,8 +890,11 @@ fn begin(op: &mut Op, operation: Ptr, ctx: Ptr) {
         )
     };
     // The row every system prints with (#677).
-    let line =
-        super::row_points(&op.job.font).unwrap_or_else(|| text3_core::print::whole_points(natural));
+    let line = op
+        .font_from_data
+        .then(|| super::row_points(&op.job.font))
+        .flatten()
+        .unwrap_or_else(|| text3_core::print::whole_points(natural));
     op.m = Metrics {
         advance: if advance > 0.0 { advance } else { 6.0 },
         line,
@@ -989,8 +995,9 @@ fn draw(op: &Op, ctx: Ptr, page: c_int) {
 /// A Pango font description for the job's font: its family (given to
 /// fontconfig first when only Text³ has it) at its size, else the
 /// system's monospaced font.
-fn font_description(api: &Api, job: &Job) -> Ptr {
-    let family = fonts::family(&job.font).unwrap_or_else(|| c"Monospace".to_owned());
+fn font_description(api: &Api, job: &Job) -> (Ptr, bool) {
+    let (family, from_data) = fonts::family_and_source(&job.font);
+    let family = family.unwrap_or_else(|| c"Monospace".to_owned());
     let size = if job.font.size > 0.0 {
         job.font.size
     } else {
@@ -1003,7 +1010,7 @@ fn font_description(api: &Api, job: &Job) -> Ptr {
         let desc = (api.pango_font_description_new)();
         (api.pango_font_description_set_family)(desc, family.as_ptr());
         (api.pango_font_description_set_size)(desc, (size * PANGO_SCALE) as c_int);
-        desc
+        (desc, from_data)
     }
 }
 
@@ -1078,6 +1085,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
     let mut op = Box::new(Op {
         api,
         font: std::ptr::null_mut(),
+        font_from_data: false,
         options,
         selection_only,
         boxes: [std::ptr::null_mut(); 3],
@@ -1089,7 +1097,7 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
         failed: false,
         job,
     });
-    op.font = font_description(api, &op.job);
+    (op.font, op.font_from_data) = font_description(api, &op.job);
     let name = CString::new(op.job.labels.job.replace('\0', "")).unwrap_or_default();
     let tab = CString::new(op.job.labels.summary.replace('\0', "")).unwrap_or_default();
     let file = export.as_ref().and_then(|p| {

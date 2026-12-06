@@ -585,27 +585,31 @@ pub fn row_height(font: &[u8], index: u32, size: f64) -> Option<f64> {
     let hhea = tables.get(b"hhea")?;
     let units_per_em = f64::from(be_u16(font, head + 18)?);
     let ascender = f64::from(be_i16(font, hhea + 4)?);
-    let descender = f64::from(be_i16(font, hhea + 6)?);
-    let line_gap = f64::from(be_i16(font, hhea + 8)?);
-    if units_per_em <= 0.0 {
+    // Below the baseline whatever its sign: a few fonts store it positive.
+    let descender = f64::from(be_i16(font, hhea + 6)?).abs();
+    let line_gap = f64::from(be_i16(font, hhea + 8)?).max(0.0);
+    if units_per_em <= 0.0 || ascender + descender <= 0.0 {
         return None;
     }
-    let natural = (ascender - descender + line_gap.max(0.0)) * size / units_per_em;
+    let natural = (ascender + descender + line_gap) * size / units_per_em;
     (natural > 0.0).then(|| whole_points(natural))
 }
 
 /// A line height in points rounded up to a whole point, at least one:
 /// the rule of [`row_height`], also for a font only the system can
-/// measure. A hair over a whole point (float noise in a scaled metric)
-/// stays on it.
+/// measure. Up to a thousandth of a point over a whole point (float noise
+/// in a scaled metric, such as Core Text's 13.0001) stays on it.
 pub fn whole_points(natural: f64) -> f64 {
-    (natural - 1e-6).ceil().max(1.0)
+    (natural - 1e-3).ceil().max(1.0)
 }
 
 /// Offsets of the tables of face `index` of an OpenType file or
 /// collection, by tag.
 fn font_tables(font: &[u8], index: u32) -> Option<std::collections::HashMap<[u8; 4], usize>> {
     let start = if font.get(..4)? == b"ttcf" {
+        if index >= be_u32(font, 8)? {
+            return None;
+        }
         let at = 12 + 4 * usize::try_from(index).ok()?;
         usize::try_from(be_u32(font, at)?).ok()?
     } else {
@@ -682,7 +686,17 @@ mod tests {
         );
         assert_eq!(whole_points(10.49), 11.0);
         assert_eq!(whole_points(13.000_000_1), 13.0);
+        assert_eq!(whole_points(13.0009), 13.0);
+        assert_eq!(whole_points(13.002), 14.0);
         assert_eq!(whole_points(0.2), 1.0);
+        // A descender stored positive is still below the baseline.
+        assert_eq!(
+            row_height(&tiny_font(1000, 800, 200, 0), 0, 10.0),
+            Some(10.0)
+        );
+        // No height at all: no row from the font.
+        assert_eq!(row_height(&tiny_font(1000, 0, 0, 0), 0, 10.0), None);
+        assert_eq!(row_height(&tiny_font(1000, 0, 0, 300), 0, 10.0), None);
     }
 
     #[test]
@@ -705,6 +719,9 @@ mod tests {
         ttc.extend_from_slice(&moved);
         assert_eq!(row_height(&ttc, 1, 10.0), Some(12.0));
         assert_eq!(row_height(&ttc, 0, 10.0), Some(12.0));
+        // Past the collection's two faces, where the bytes after the
+        // offsets would read as a third.
+        assert_eq!(row_height(&ttc, 2, 10.0), None);
         assert_eq!(row_height(&ttc, 5, 10.0), None);
         assert_eq!(row_height(b"not a font", 0, 10.0), None);
         assert_eq!(row_height(&face[..40], 0, 10.0), None);
@@ -712,10 +729,40 @@ mod tests {
     }
 
     /// The fonts Text³ ships: the row Core Text's line height gives on
-    /// macOS (ascent + descent + leading at 10 pt, rounded up).
+    /// macOS (ascent + descent + leading at 10 pt, rounded up). Hack,
+    /// egui's built-in font, is checked in text3-app. The five that set
+    /// `USE_TYPO_METRICS` (OS/2 `fsSelection` bit 7), which DirectWrite
+    /// and Pango may follow, have typo metrics equal to `hhea`, so the
+    /// rule picks no other line height than theirs; Source Code Pro does
+    /// not set it.
     #[test]
     fn the_shipped_fonts_rows() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+        let typo = |data: &[u8]| {
+            let t = font_tables(data, 0).unwrap();
+            let os2 = t[b"OS/2"];
+            let hhea = t[b"hhea"];
+            let i = |at: usize| be_i16(data, at).unwrap();
+            let uses = be_u16(data, os2 + 62).unwrap() & 0x80 != 0;
+            let typo = i(os2 + 68) - i(os2 + 70) + i(os2 + 72);
+            let hhea = i(hhea + 4) - i(hhea + 6) + i(hhea + 8);
+            (uses, typo == hhea)
+        };
+        for (file, uses_typo) in [
+            ("CascadiaCode", true),
+            ("FiraCode", true),
+            ("IBMPlexMono", true),
+            ("Inconsolata", true),
+            ("JetBrainsMono", true),
+            ("SourceCodePro", false),
+        ] {
+            let data = std::fs::read(dir.join(format!("{file}-Regular.ttf"))).unwrap();
+            let (uses, same) = typo(&data);
+            assert_eq!(uses, uses_typo, "{file}: USE_TYPO_METRICS");
+            if uses {
+                assert!(same, "{file}: typo metrics differ from hhea");
+            }
+        }
         for (file, row) in [
             ("CascadiaCode", 12.0),
             ("FiraCode", 13.0),
