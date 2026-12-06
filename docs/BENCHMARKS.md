@@ -1662,6 +1662,16 @@ third pair of runs at load 55–63 (other builds) was dropped. The
 keystroke after a pause (12 per language, load 25–65) was within the
 noise of that load.
 
+Review of #661: the first version kept every grammar settled after a
+fixed syntax error. `bench_settle_cpu` now has typo cases (a `(` at the
+start of a line typed and deleted twice). CPU per pause at 1/3/6 s, two
+runs each, load 3–15, main (fa02ec0) / first version / fixed: Rust 1 MiB
+typo 0 / 0–150 / 0 ms, Python 512 KiB typo 0 / 90–110 / 0 ms,
+PowerShell 512 KiB letters 80–100 / 0 / 0–10 ms, PowerShell typo
+60–100 / 70–100 / 70–100 ms (settled after the error on all three), Tsx
+512 KiB typo 70–110 on all three, Markdown and Rust letters 0–10 on all
+three. The lingering mark is now kept only for PowerShell, Diff and Tsx.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

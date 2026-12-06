@@ -1345,6 +1345,42 @@ mod bench {
         s
     }
 
+    fn python_source(bytes: usize) -> String {
+        let mut s = String::from("import os\n\n");
+        let mut i = 0usize;
+        while s.len() < bytes {
+            s.push_str(&format!(
+                "class Item{i}:\n    \"\"\"Item {i}.\"\"\"\n\n    def __init__(self, name):\n        self.name = f\"{{name}}-{i}\"  # note\n        self.count = len(os.sep) + {i}\n\n"
+            ));
+            i += 1;
+        }
+        s
+    }
+
+    fn powershell_source(bytes: usize) -> String {
+        let mut s = String::new();
+        let mut i = 0usize;
+        while s.len() < bytes {
+            s.push_str(&format!(
+                "# Item {i}\nfunction Get-Item{i} {{\n    param($x)\n    if ($x -eq {i}) {{ Write-Output \"v{i}\" }}\n}}\n\n"
+            ));
+            i += 1;
+        }
+        s
+    }
+
+    fn tsx_source(bytes: usize) -> String {
+        let mut s = String::new();
+        let mut i = 0usize;
+        while s.len() < bytes {
+            s.push_str(&format!(
+                "// c\nexport function A{i}(p: Props) {{\n  return <div className=\"x\">{{p.name}}</div>;\n}}\n\n"
+            ));
+            i += 1;
+        }
+        s
+    }
+
     fn wait_for(w: &mut SyntaxWorker, rev: Revision) -> Highlighted {
         let t = Instant::now();
         loop {
@@ -1414,33 +1450,74 @@ mod bench {
         })
     }
 
-    /// CPU spent while typing pauses (#577): five keystrokes 100 ms apart,
-    /// each waited for, then a pause; the CPU used during the pause (the
-    /// worker settling). `cargo test --release -p text3-app --lib --
-    /// --ignored --nocapture bench_settle_cpu`
+    /// CPU spent while typing pauses (#577): keystrokes 100 ms apart, each
+    /// waited for, then a pause; the CPU used during the pause (the worker
+    /// settling). Five letters typed, or (`typo`) a `(` typed at the start
+    /// of a line and deleted twice: a syntax error made and fixed (#626).
+    /// `cargo test --release -p text3-app --lib -- --ignored --nocapture
+    /// bench_settle_cpu`
     #[test]
     #[ignore = "benchmark; run in release"]
     fn bench_settle_cpu() {
-        let cases: [(&str, Lang, String); 3] = [
-            ("markdown 2 MiB", Lang::Markdown, markdown_source(2 << 20)),
+        let cases: [(&str, Lang, String, bool); 9] = [
+            (
+                "markdown 2 MiB",
+                Lang::Markdown,
+                markdown_source(2 << 20),
+                false,
+            ),
             (
                 "markdown 256 KiB",
                 Lang::Markdown,
                 markdown_source(256 << 10),
+                false,
             ),
-            ("rust 1 MiB", Lang::Rust, rust_source(1 << 20)),
+            ("rust 1 MiB", Lang::Rust, rust_source(1 << 20), false),
+            ("rust 1 MiB, typo", Lang::Rust, rust_source(1 << 20), true),
+            (
+                "python 512 KiB",
+                Lang::Python,
+                python_source(512 << 10),
+                false,
+            ),
+            (
+                "python 512 KiB, typo",
+                Lang::Python,
+                python_source(512 << 10),
+                true,
+            ),
+            (
+                "powershell 512 KiB",
+                Lang::PowerShell,
+                powershell_source(512 << 10),
+                false,
+            ),
+            (
+                "powershell 512 KiB, typo",
+                Lang::PowerShell,
+                powershell_source(512 << 10),
+                true,
+            ),
+            ("tsx 512 KiB, typo", Lang::Tsx, tsx_source(512 << 10), true),
         ];
-        for (name, lang, text) in cases {
+        for (name, lang, text, typo) in cases {
             let mut w = SyntaxWorker::start(|| {});
             let mut rope = ropey::Rope::from_str(&text);
             w.submit(1, Revision(0), lang, rope.clone());
             wait_for(&mut w, Revision(0));
             let mut rev = 0u64;
             let mut line = format!("{name}:");
+            let line_start = rope.line_to_char(rope.char_to_line(rope.len_chars() / 2));
             for pause in [1.0f64, 3.0, 6.0] {
-                for _ in 0..5 {
+                for k in 0..if typo { 4 } else { 5 } {
                     rev += 1;
-                    rope.insert(rope.len_chars() / 2, "x");
+                    if !typo {
+                        rope.insert(rope.len_chars() / 2, "x");
+                    } else if k % 2 == 0 {
+                        rope.insert(line_start, "(");
+                    } else {
+                        rope.remove(line_start..line_start + 1);
+                    }
                     w.submit(1, Revision(rev), lang, rope.clone());
                     wait_for(&mut w, Revision(rev));
                     thread::sleep(Duration::from_millis(100));

@@ -119,20 +119,21 @@ impl Syntax {
     /// folds: this result counts as fresh for [`Self::may_differ_from_fresh`]
     /// from now on (its Markdown inline layers are no longer marked as
     /// updated from older trees), so the next edit does not need settling
-    /// for them again. Returns `false` when a layer had a syntax error
-    /// since its last fresh parse: its tree can still differ where the
-    /// colours do not yet (#626), so it stays marked and callers keep the
-    /// fresh analysis instead.
+    /// for them again. Returns `false` when a layer has a syntax error, or
+    /// had one since its last fresh parse in PowerShell, Diff or Tsx: its
+    /// tree can still differ where the colours do not yet (#626), so it
+    /// stays marked and callers keep the fresh analysis instead.
+    #[must_use]
     pub fn confirm_settled(&mut self) -> bool {
         self.top.as_mut().is_none_or(layers::clear_incremental)
     }
 
     /// Whether analysing the text again from scratch could give other
-    /// spans or folds: an incremental result in which a layer has had a
-    /// syntax error since it was last parsed from scratch (Tree-sitter's
-    /// changed ranges can miss changes inside error nodes, and what its
-    /// error recovery built can outlast the error: PowerShell and Diff node
-    /// bounds, Tsx comment placement, #626), JavaScript (a comment's
+    /// spans or folds: an incremental result in which a layer has a syntax
+    /// error (Tree-sitter's changed ranges can miss changes inside error
+    /// nodes) or, in PowerShell, Diff or Tsx, had one since it was last
+    /// parsed from scratch (what the error recovery built can outlast the
+    /// error: node bounds, comment placement, #626), JavaScript (a comment's
     /// placement without any error, #594), or a Markdown inline layer
     /// updated from an older tree (Tree-sitter's emphasis quirk, #594;
     /// small inline layers are parsed from scratch, #576). Every other
@@ -1281,6 +1282,33 @@ mod tests {
         assert!(fixed.may_differ_from_fresh(), "fixed in a fence");
         let clean = update(&mut h, Lang::Markdown, &md, "'a'", "'b'");
         assert!(!clean.may_differ_from_fresh(), "clean edit in a fence");
+        // A fence taken away and put back with the error fixed: its layer
+        // is built again from scratch, with nothing left of the error.
+        let plain = md
+            .replacen("```powershell\n", "", 1)
+            .replacen("'a' }", "'a'", 1);
+        let plain = h
+            .analyze(Lang::Markdown, plain, Some(&broken), None)
+            .unwrap();
+        let back = h
+            .analyze(Lang::Markdown, md.clone(), Some(&plain), None)
+            .unwrap();
+        assert!(!back.may_differ_from_fresh(), "a fence built again");
+        // Other grammars: settled while the error is there, not after the
+        // fix (the stress test finds no difference after one), so a typo
+        // fixed in Rust costs no settling.
+        let broken = update(&mut h, Lang::Rust, &rust, "{ 1 }", "{ (1 }");
+        assert!(broken.may_differ_from_fresh(), "an open parenthesis");
+        let mut fixed = h
+            .analyze(
+                Lang::Rust,
+                rust.replacen("{ 1 }", "{ 2 }", 1),
+                Some(&broken),
+                None,
+            )
+            .unwrap();
+        assert!(!fixed.may_differ_from_fresh(), "Rust after the fix");
+        assert!(fixed.confirm_settled());
         let css = "a { color: red; }\n".repeat(20);
         let css = update(&mut h, Lang::Css, &css, "red", "blue");
         assert!(!css.may_differ_from_fresh(), "clean CSS edit");
