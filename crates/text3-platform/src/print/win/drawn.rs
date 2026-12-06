@@ -11,7 +11,9 @@
 //! private memory font. DirectWrite falls back to system fonts for
 //! characters a face lacks and draws colour emoji; GDI draws an emoji run
 //! as DirectWrite shapes it, by glyph index (#668). Bold is the face's
-//! bold weight (simulated where it has none), italic a slant, and a run
+//! glyph outlines stroked over them on both routes, as on macOS and
+//! Linux, more for a light face ([`bold_stroke`]); colour emoji are not
+//! stroked. Italic is a slant, and a run
 //! drawn wider than measured is narrowed to fit. GDI has no alpha: a
 //! translucent colour is blended onto the white paper. "Microsoft Print
 //! to PDF" ignores GDI clipping (#623), so the GDI route leaves out what
@@ -28,14 +30,15 @@ use windows::Win32::Graphics::Direct2D::Common::{
 use windows::Win32::Graphics::Direct2D::{
     D2D1_ANTIALIAS_MODE_ALIASED, D2D1_BITMAP_OPTIONS_NONE, D2D1_BITMAP_PROPERTIES1,
     D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT, D2D1_DRAW_TEXT_OPTIONS_NO_SNAP,
-    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, ID2D1DeviceContext, ID2D1SolidColorBrush,
+    D2D1_INTERPOLATION_MODE_LINEAR, D2D1_ROUNDED_RECT, ID2D1Bitmap1, ID2D1DeviceContext,
+    ID2D1SolidColorBrush,
 };
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FONT_SIMULATIONS_NONE, DWRITE_FONT_STRETCH, DWRITE_FONT_STRETCH_NORMAL,
     DWRITE_FONT_STYLE, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT, DWRITE_FONT_WEIGHT_NORMAL,
     DWRITE_GLYPH_OFFSET, DWRITE_LINE_METRICS, DWRITE_TEXT_METRICS, IDWriteFactory, IDWriteFactory5,
-    IDWriteFontCollection, IDWriteFontSetBuilder1, IDWriteInMemoryFontFileLoader,
-    IDWriteTextFormat, IDWriteTextLayout,
+    IDWriteFontCollection, IDWriteFontFace, IDWriteFontFace2, IDWriteFontSetBuilder1,
+    IDWriteInMemoryFontFileLoader, IDWriteTextFormat, IDWriteTextLayout,
 };
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::LOGFONTW;
@@ -44,12 +47,14 @@ use windows_numerics::{Matrix3x2, Vector2};
 
 use windows_sys::Win32::Foundation::{POINT, SIZE};
 use windows_sys::Win32::Graphics::Gdi::{
-    AddFontMemResourceEx, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreatePen, CreateSolidBrush,
-    DIB_RGB_COLORS, DeleteObject, ETO_GLYPH_INDEX, ExtTextOutW, GM_ADVANCED, GM_COMPATIBLE,
-    GetCurrentObject, GetStockObject, GetTextExtentPoint32W, GetTextFaceW, HDC, HFONT, HGDIOBJ,
-    MWT_IDENTITY, ModifyWorldTransform, NULL_BRUSH, NULL_PEN, OBJ_FONT, PS_SOLID, Polygon,
-    Polyline, RemoveFontMemResourceEx, RoundRect, SRCCOPY, SelectObject, SetGraphicsMode,
-    SetTextColor, SetWorldTransform, StretchDIBits, XFORM,
+    AddFontMemResourceEx, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BS_SOLID, BeginPath, CreatePen,
+    CreateSolidBrush, DIB_RGB_COLORS, DeleteObject, ETO_GLYPH_INDEX, EndPath, ExtCreatePen,
+    ExtTextOutW, GM_ADVANCED, GM_COMPATIBLE, GetCurrentObject, GetStockObject,
+    GetTextExtentPoint32W, GetTextFaceW, HDC, HFONT, HGDIOBJ, LOGBRUSH, MWT_IDENTITY,
+    ModifyWorldTransform, NULL_BRUSH, NULL_PEN, OBJ_FONT, PS_ENDCAP_ROUND, PS_GEOMETRIC,
+    PS_JOIN_ROUND, PS_SOLID, Polygon, Polyline, RemoveFontMemResourceEx, RoundRect, SRCCOPY,
+    SelectObject, SetGraphicsMode, SetTextColor, SetWorldTransform, StretchDIBits, StrokePath,
+    XFORM,
 };
 
 use super::{first_string, lock};
@@ -234,7 +239,8 @@ impl Faces {
     /// A text format for font `i` at `size` (in the units it is drawn
     /// in). Bold is the face's outline stroked over its glyphs, as on
     /// macOS and Linux ([`embolden`]): DirectWrite does not embolden a
-    /// collection of one face.
+    /// collection of one face, and GDI strokes the same way, so both
+    /// routes print bold alike.
     fn format(&self, i: usize, size: f32) -> Option<IDWriteTextFormat> {
         let key = (i, size.to_bits());
         if let Some(f) = lock(&self.formats).get(&key) {
@@ -267,6 +273,11 @@ impl Faces {
         let i = if i < self.fonts.len() { i } else { 0 };
         let data = self.fonts.get(i).and_then(|f| f.data.clone()).map(|d| d.0);
         family.logfont.map(|l| (l, data))
+    }
+
+    /// The width of font `i`'s bold stroke, in ems ([`bold_stroke`]).
+    fn bold_stroke(&self, i: usize) -> f32 {
+        bold_stroke(self.family(i).map_or(400, |f| f.weight.0))
     }
 
     /// `text` laid out in font `i` at `size`, bold or not.
@@ -394,6 +405,7 @@ pub(super) fn draw_d2d(
     ctx: &ID2D1DeviceContext,
     items: &[Item],
     faces: &Faces,
+    images: &mut Images,
     origin: (f32, f32),
     area: (f32, f32),
 ) -> windows::core::Result<()> {
@@ -537,7 +549,7 @@ pub(super) fn draw_d2d(
                         }
                     }
                 }
-                Item::Image { rect: r, image } => image_d2d(ctx, image, &rect(r))?,
+                Item::Image { rect: r, image } => image_d2d(ctx, images, image, &rect(r))?,
                 // "Microsoft Print to PDF" keeps no links.
                 Item::Link { .. } => {}
             }
@@ -553,9 +565,29 @@ pub(super) fn draw_d2d(
     drawn
 }
 
-/// Strokes the outlines of `layout`'s glyphs over them, 4 % of the size
-/// wide, in the run's own coordinates (the baseline at y 0): the text stays
-/// text, only heavier, and keeps the advances it was measured with.
+/// The width of a bold stroke in ems for a face of OS/2 `weight`: 4 % of
+/// the size, more for a light face (#713), so a heading in a light face
+/// still looks bold. The same on both Windows routes.
+pub(super) fn bold_stroke(weight: i32) -> f32 {
+    0.04 + 0.0002 * (400 - weight).max(0) as f32
+}
+
+/// Whether DirectWrite's `face` is a colour font (emoji), whose glyphs a
+/// bold stroke would outline in the text's colour.
+pub(super) fn is_colour_font(face: &IDWriteFontFace) -> bool {
+    let Ok(face) = face.cast::<IDWriteFontFace2>() else {
+        return false;
+    };
+    // SAFETY: a plain query on a valid face.
+    #[allow(unsafe_code)]
+    let colour = unsafe { face.IsColorFont() };
+    colour.as_bool()
+}
+
+/// Strokes the outlines of `layout`'s glyphs over them ([`bold_stroke`]
+/// of the size wide), in the run's own coordinates (the baseline at y 0):
+/// the text stays text, only heavier, and keeps the advances it was
+/// measured with. Glyphs of colour fonts (emoji) are left as they are.
 fn embolden(
     ctx: &ID2D1DeviceContext,
     faces: &Faces,
@@ -563,7 +595,11 @@ fn embolden(
     run: &TextRun,
     brush: &ID2D1SolidColorBrush,
 ) -> windows::core::Result<()> {
+    let width = run.size * faces.bold_stroke(run.font);
     for g in faces.glyphs(layout) {
+        if is_colour_font(&g.face) {
+            continue;
+        }
         let offsets: Vec<DWRITE_GLYPH_OFFSET> = g
             .offsets
             .iter()
@@ -594,23 +630,48 @@ fn embolden(
             let mut at = Matrix3x2::default();
             ctx.GetTransform(&mut at);
             ctx.SetTransform(&(Matrix3x2::translation(g.x, 0.0) * at));
-            ctx.DrawGeometry(&geometry, brush, run.size * 0.04, None);
+            ctx.DrawGeometry(&geometry, brush, width, None);
             ctx.SetTransform(&at);
         }
     }
     Ok(())
 }
 
-/// Draws `image` into `r` (points), within the device's largest bitmap.
+/// The Direct2D bitmaps made for one device context's pages, one per
+/// image (by its address; the `Arc` keeps that address from being reused):
+/// an image drawn on many pages goes into the document once.
+pub(super) type Images = HashMap<usize, (Arc<Bitmap>, ID2D1Bitmap1)>;
+
+/// Draws `image` into `r` (points), within the device's largest bitmap,
+/// with the bitmap made for it before on this context if there is one.
 fn image_d2d(
     ctx: &ID2D1DeviceContext,
-    image: &Bitmap,
+    images: &mut Images,
+    image: &Arc<Bitmap>,
     r: &D2D_RECT_F,
 ) -> windows::core::Result<()> {
     let (w, h) = (image.width, image.height);
     if w == 0 || h == 0 || image.rgba.len() < (w as usize) * (h as usize) * 4 {
         return Ok(());
     }
+    let key = Arc::as_ptr(image) as usize;
+    if let Some((_, bitmap)) = images.get(&key) {
+        // SAFETY: the context is drawing; a bitmap made on it.
+        #[allow(unsafe_code)]
+        unsafe {
+            ctx.DrawBitmap(
+                bitmap,
+                Some(r),
+                1.0,
+                D2D1_INTERPOLATION_MODE_LINEAR,
+                None,
+                None,
+            );
+        }
+        return Ok(());
+    }
+    let source = image;
+    let image: &Bitmap = image;
     // SAFETY: a plain query.
     #[allow(unsafe_code)]
     let max = unsafe { ctx.GetMaximumBitmapSize() };
@@ -653,6 +714,7 @@ fn image_d2d(
             None,
             None,
         );
+        images.insert(key, (source.clone(), bitmap));
     }
     Ok(())
 }
@@ -716,41 +778,44 @@ pub(super) fn inside(item: &Item, height: f32) -> Option<Item> {
 const TW: f32 = 20.0;
 
 /// The GDI fonts of one export's drawn pages: by font, height (logical
-/// units) and weight; GDI's fonts for shaped emoji runs; and the private
+/// units); GDI's fonts for shaped emoji runs; and the private
 /// memory fonts added for faces GDI does not have installed.
 #[derive(Default)]
 pub(super) struct GdiFonts {
-    fonts: HashMap<(usize, i32, bool), HFONT>,
+    fonts: HashMap<(usize, i32), HFONT>,
     shaped: HashMap<super::classic::FontKey, Option<HFONT>>,
     memory: HashMap<usize, windows_sys::Win32::Foundation::HANDLE>,
 }
 
-impl GdiFonts {
-    /// Deletes the fonts (none may be selected any more) and removes the
-    /// memory fonts.
-    pub(super) fn release(self) {
+impl Drop for GdiFonts {
+    /// Deletes the fonts (none may be selected any more: [`draw_gdi`]
+    /// selects the DC's own font back after each page) and removes the
+    /// memory fonts, also when a page panicked.
+    fn drop(&mut self) {
         // SAFETY: fonts made here and no longer selected; memory fonts
         // added here.
         #[allow(unsafe_code)]
         unsafe {
-            for f in self
-                .fonts
-                .into_values()
-                .chain(self.shaped.into_values().flatten())
-            {
+            for (_, f) in self.fonts.drain() {
                 DeleteObject(f);
             }
-            for m in self.memory.into_values() {
+            for f in self.shaped.drain().filter_map(|(_, f)| f) {
+                DeleteObject(f);
+            }
+            for (_, m) in self.memory.drain() {
                 RemoveFontMemResourceEx(m);
             }
         }
     }
+}
 
-    /// The GDI font for font `i` at `height` (negative: the em), bold or
-    /// not: the face as GDI describes it, added from its data first when
-    /// GDI picks another one.
-    fn font(&mut self, dc: HDC, faces: &Faces, i: usize, height: i32, bold: bool) -> HFONT {
-        if let Some(f) = self.fonts.get(&(i, height, bold)) {
+impl GdiFonts {
+    /// The GDI font for font `i` at `height` (negative: the em): the face
+    /// as GDI describes it, added from its data first when GDI picks
+    /// another one. Bold is stroked over it ([`stroke_gdi`]), as Direct2D
+    /// does, not GDI's bold face or simulation.
+    fn font(&mut self, dc: HDC, faces: &Faces, i: usize, height: i32) -> HFONT {
+        if let Some(f) = self.fonts.get(&(i, height)) {
             return *f;
         }
         let (mut lf, data) = faces.gdi_face(i).unwrap_or_default();
@@ -759,9 +824,6 @@ impl GdiFonts {
         lf.lfEscapement = 0;
         lf.lfOrientation = 0;
         lf.lfItalic = 0;
-        if bold {
-            lf.lfWeight = lf.lfWeight.max(700);
-        }
         let want: Vec<u16> = lf
             .lfFaceName
             .iter()
@@ -807,7 +869,7 @@ impl GdiFonts {
             }
             font
         };
-        self.fonts.insert((i, height, bold), font);
+        self.fonts.insert((i, height), font);
         font
     }
 }
@@ -871,23 +933,29 @@ pub(super) fn draw_gdi(
                     if has_emoji(&run.text) && shaped_gdi(dc, run, faces, fonts, &set) {
                         continue;
                     }
-                    let font = fonts.font(dc, faces, run.font, -tw(run.size), run.bold);
+                    let font = fonts.font(dc, faces, run.font, -tw(run.size));
                     SelectObject(dc, font);
                     let u: Vec<u16> = run.text.encode_utf16().collect();
                     let mut size = SIZE { cx: 0, cy: 0 };
                     GetTextExtentPoint32W(dc, u.as_ptr(), u.len() as i32, &mut size);
                     let k = squeeze(run.width * TW, size.cx as f32);
                     set(&run_matrix_in(run, k, TW));
-                    ExtTextOutW(
-                        dc,
-                        0,
-                        0,
-                        0,
-                        std::ptr::null(),
-                        u.as_ptr(),
-                        u.len() as u32,
-                        std::ptr::null(),
-                    );
+                    let text = || {
+                        ExtTextOutW(
+                            dc,
+                            0,
+                            0,
+                            0,
+                            std::ptr::null(),
+                            u.as_ptr(),
+                            u.len() as u32,
+                            std::ptr::null(),
+                        );
+                    };
+                    text();
+                    if run.bold {
+                        stroke_gdi(dc, run, faces.bold_stroke(run.font), text);
+                    }
                 }
                 Item::Rect {
                     rect,
@@ -1015,24 +1083,69 @@ fn shaped_gdi(
     unsafe {
         for (r, font) in runs.iter().zip(chosen) {
             let previous = SelectObject(dc, font);
-            let mut pen = r.x;
-            for ((g, a), (along, up)) in r.indices.iter().zip(&r.advances).zip(&r.offsets) {
-                ExtTextOutW(
-                    dc,
-                    ((pen + along) * TW).round() as i32,
-                    (-up * TW).round() as i32,
-                    ETO_GLYPH_INDEX,
-                    std::ptr::null(),
-                    g,
-                    1,
-                    std::ptr::null(),
-                );
-                pen += a;
+            let glyphs = || {
+                let mut pen = r.x;
+                for ((g, a), (along, up)) in r.indices.iter().zip(&r.advances).zip(&r.offsets) {
+                    ExtTextOutW(
+                        dc,
+                        ((pen + along) * TW).round() as i32,
+                        (-up * TW).round() as i32,
+                        ETO_GLYPH_INDEX,
+                        std::ptr::null(),
+                        g,
+                        1,
+                        std::ptr::null(),
+                    );
+                    pen += a;
+                }
+            };
+            glyphs();
+            // Bold as on the Direct2D route: the text's own glyphs
+            // stroked, colour emoji left as they are.
+            if run.bold && !is_colour_font(&r.face) {
+                stroke_gdi(dc, run, faces.bold_stroke(run.font), glyphs);
             }
             SelectObject(dc, previous);
         }
     }
     true
+}
+
+/// Strokes the outlines of the text `draw` puts down (under the run's world
+/// transform, in [`TW`] units) with a round pen `stroke` ems of the run's
+/// size wide, in the run's colour: Direct2D's bold ([`embolden`]) on GDI.
+/// The path takes the glyphs' outlines, so the text drawn before stays
+/// text.
+fn stroke_gdi(dc: HDC, run: &TextRun, stroke: f32, draw: impl Fn()) {
+    let width = (run.size * stroke * TW).round().max(1.0) as u32;
+    let brush = LOGBRUSH {
+        lbStyle: BS_SOLID,
+        lbColor: on_white(run.rgba),
+        lbHatch: 0,
+    };
+    // SAFETY: a geometric pen made from a filled LOGBRUSH, selected around
+    // the path and deleted after; the path is begun and ended around the
+    // caller's text calls on the same DC.
+    #[allow(unsafe_code)]
+    unsafe {
+        let pen = ExtCreatePen(
+            PS_GEOMETRIC | PS_SOLID | PS_ENDCAP_ROUND | PS_JOIN_ROUND,
+            width,
+            &brush,
+            0,
+            std::ptr::null(),
+        );
+        if pen.is_null() {
+            return;
+        }
+        let previous = SelectObject(dc, pen);
+        BeginPath(dc);
+        draw();
+        EndPath(dc);
+        StrokePath(dc);
+        SelectObject(dc, previous);
+        DeleteObject(pen);
+    }
 }
 
 /// A pen for `stroke` (none: the null pen) and a brush for `fill` (none:
@@ -1132,6 +1245,15 @@ mod tests {
                 stroke: None,
             })
         );
+    }
+
+    /// #714 review: both routes stroke bold alike, more for a light face.
+    #[test]
+    fn bold_is_heavier_for_light_faces() {
+        assert!((bold_stroke(400) - 0.04).abs() < 1e-6);
+        assert!((bold_stroke(700) - 0.04).abs() < 1e-6);
+        assert!((bold_stroke(300) - 0.06).abs() < 1e-6);
+        assert!(bold_stroke(100) > bold_stroke(300));
     }
 
     #[test]

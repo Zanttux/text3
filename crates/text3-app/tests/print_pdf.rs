@@ -397,6 +397,20 @@ fn drawn_export() {
             }
             if page == 0 {
                 // CJK in the job's CJK face, a shared collection (#702).
+                // A bold heading with a colour emoji: its letters are
+                // stroked, the rocket is not (#714 review).
+                items.push(Item::Text(TextRun {
+                    x: 0.0,
+                    y: 640.0,
+                    text: "Launch 🚀".into(),
+                    width: 70.0,
+                    font: 0,
+                    size: 16.0,
+                    rgba: [0x1f, 0x1f, 0x1c, 255],
+                    bold: true,
+                    italic: false,
+                    angle: 0.0,
+                }));
                 items.push(Item::Text(TextRun {
                     x: 0.0,
                     y: 600.0,
@@ -556,6 +570,18 @@ fn drawn_export() {
             let _ = std::fs::copy(&path, std::path::Path::new(&keep).join("drawn-gdi.pdf"));
             let _ = std::fs::copy(&d2d, std::path::Path::new(&keep).join("drawn-d2d.pdf"));
         }
+        // The image shown on two pages is in each PDF once, and the text is
+        // text (#714 review), read with Python's zlib where there is one.
+        for (route, pdf) in [("GDI", &path), ("Direct2D", &d2d)] {
+            match pdf_objects(pdf) {
+                Some((_, images, shown)) => {
+                    assert_eq!(images, 1, "{route}: the image once");
+                    assert!(shown > 0, "{route}: text in the PDF");
+                    println!("print_pdf: drawn {route}: one image, {shown} text operators: ok");
+                }
+                None => println!("print_pdf: drawn {route}: no Python, objects not read"),
+            }
+        }
         println!(
             "print_pdf: drawn export {} pages, Direct2D {} pages: ok",
             outcome.pages, drawn.pages
@@ -621,7 +647,7 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
                 .find_map(|l| l.strip_prefix("Page size:"))
                 .and_then(|v| v.split_whitespace().nth(2)?.parse().ok())
                 .expect("the page height");
-            if let Some((rects, images)) = pdf_objects(&path) {
+            if let Some((rects, images, _)) = pdf_objects(&path) {
                 assert_eq!(images, 1, "the image once");
                 let bbox = poppler(&["pdftotext", "-bbox"]).expect("words and boxes");
                 let word = bbox
@@ -671,10 +697,11 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
     );
 }
 
-/// The link rectangles and the number of images in the PDF at `path`,
-/// from its objects as Python's zlib reads them (`None` without Python).
-#[cfg(all(unix, not(target_os = "macos")))]
-fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize)> {
+/// The link rectangles, the number of images and the number of text-showing
+/// operators in the PDF at `path`, from its objects as Python's zlib reads
+/// them (`None` without Python).
+#[cfg(not(target_os = "macos"))]
+fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize, usize)> {
     const SCRIPT: &str = r#"
 import re, sys, zlib
 d = open(sys.argv[1], 'rb').read()
@@ -690,16 +717,20 @@ for m in re.finditer(rb'/Rect\s*\[([^\]]*)\]', t):
     if b'/Link' in t[max(0, m.start() - 300):m.end() + 300]:
         print('rect', m.group(1).decode())
 print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
+print('text', len(re.findall(rb'\bT[Jj]\b', t)))
 "#;
-    let out = std::process::Command::new("python3")
-        .args(["-I", "-c", SCRIPT])
-        .arg(path)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
+    // Windows installs Python as `python`.
+    let out = ["python3", "python"].iter().find_map(|python| {
+        std::process::Command::new(python)
+            .args(["-I", "-c", SCRIPT])
+            .arg(path)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    })?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut rects = Vec::new();
-    let mut images = 0;
+    let (mut images, mut shown) = (0, 0);
     for line in text.lines() {
         if let Some(r) = line.strip_prefix("rect ") {
             let v: Vec<f64> = r
@@ -711,9 +742,11 @@ print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
             }
         } else if let Some(n) = line.strip_prefix("images ") {
             images = n.trim().parse().ok()?;
+        } else if let Some(n) = line.strip_prefix("text ") {
+            shown = n.trim().parse().ok()?;
         }
     }
-    Some((rects, images))
+    Some((rects, images, shown))
 }
 
 #[cfg(any(target_os = "macos", windows))]

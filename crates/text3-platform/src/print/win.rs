@@ -812,7 +812,12 @@ impl Doc {
 
     /// Draws page `page` (0-based) in paper DIPs on `ctx` (between
     /// `BeginDraw` and `EndDraw`).
-    fn draw(&self, ctx: &ID2D1DeviceContext, page: usize) -> windows::core::Result<()> {
+    fn draw(
+        &self,
+        ctx: &ID2D1DeviceContext,
+        page: usize,
+        images: &mut drawn::Images,
+    ) -> windows::core::Result<()> {
         let options = *lock(&self.options);
         let s = lock(&self.state);
         let page = page.min(s.pages.saturating_sub(1));
@@ -910,7 +915,7 @@ impl Doc {
             let (origin, (w, h)) = text_area(&g, &m, options.header_footer);
             let items = s.source.items(page);
             let faces = self.faces(&s);
-            return drawn::draw_d2d(ctx, &items, &faces, origin, (w as f32, h as f32));
+            return drawn::draw_d2d(ctx, &items, &faces, images, origin, (w as f32, h as f32));
         }
         for (i, row) in s.source.rows(page, options).iter().enumerate() {
             let y = g.top + (i + first_row) as f32 * m.line;
@@ -955,6 +960,8 @@ impl Doc {
             let ctx = gpu
                 .d2d
                 .CreateDeviceContext(D2D1_DEVICE_CONTEXT_OPTIONS_NONE)?;
+            // One bitmap per image for the whole document (#714 review).
+            let mut images = drawn::Images::new();
             for &page in pages {
                 if CANCEL.load(Ordering::Acquire) {
                     return Err(windows::Win32::Foundation::E_ABORT.into());
@@ -962,7 +969,7 @@ impl Doc {
                 let list = ctx.CreateCommandList()?;
                 ctx.SetTarget(&list);
                 ctx.BeginDraw();
-                let drawn = self.draw(&ctx, page);
+                let drawn = self.draw(&ctx, page, &mut images);
                 ctx.EndDraw(None, None)?;
                 drawn?;
                 list.Close()?;
@@ -1030,7 +1037,7 @@ impl Doc {
             ctx.SetTarget(&bitmap);
             ctx.SetDpi(dpi, dpi);
             ctx.BeginDraw();
-            let drawn = self.draw(&ctx, page.max(1) as usize - 1);
+            let drawn = self.draw(&ctx, page.max(1) as usize - 1, &mut drawn::Images::new());
             ctx.EndDraw(None, None)?;
             drawn?;
             if let Some(p) = lock(&self.preview).as_ref() {
@@ -2443,6 +2450,9 @@ pub(super) fn write_pdf_for_tests(
         path: path.to_owned(),
         selection_only: false,
     })?;
+    // The export's file is hidden while the spooler writes it (#613);
+    // the app replaces the target with it, a test keeps it: shown again.
+    let _ = <WinOps as super::swap::Ops>::set_hidden(&WinOps, path, false);
     outcome.printed().then_some(outcome.pages)
 }
 
@@ -3132,7 +3142,7 @@ mod classic {
             }
             SelectObject(dc, old);
             DeleteObject(hfont);
-            drawn_fonts.release();
+            drop(drawn_fonts);
             for f in fonts.into_inner().into_values().flatten() {
                 DeleteObject(f);
             }
@@ -3452,6 +3462,31 @@ mod tests {
         assert_eq!(never("e\u{301}"), None);
         assert_eq!(never("日本"), None);
         assert_eq!(never("\u{2764}\u{fe0e}"), None);
+    }
+
+    /// #714 review: a bold heading with an emoji strokes its letters but
+    /// not the colour emoji (Direct2D and GDI skip colour fonts).
+    #[test]
+    fn bold_skips_colour_emoji() {
+        let text = Text::new(&PrintFont {
+            size: 10.0,
+            ..PrintFont::default()
+        })
+        .expect("DirectWrite");
+        let runs = text.shape("Launch 🚀");
+        assert!(
+            runs.len() >= 2,
+            "letters and the emoji in runs of their own"
+        );
+        let colour: Vec<bool> = runs
+            .iter()
+            .map(|r| drawn::is_colour_font(&r.face))
+            .collect();
+        assert!(!colour[0], "the letters are stroked");
+        assert!(
+            *colour.last().unwrap(),
+            "the rocket is a colour glyph: {colour:?}"
+        );
     }
 
     /// #668: DirectWrite joins an emoji ZWJ sequence (Segoe UI Emoji

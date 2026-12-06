@@ -76,13 +76,13 @@ Code blocks wrap instead of scrolling, a link prints its address after
 its text, wide tables are drawn smaller (and cut, with "…", if they are
 still too wide), and a heading is never the last line of a page. Images
 fit the page and never break across pages; images from the web print
-as their description. On Windows, links in an exported PDF are not
-clickable.
+as their description. On Windows, links in a printed or exported PDF
+are not clickable.
 
 **Line numbers** does not apply to Preview. Where a dialog cannot turn
 the box off for you (Windows, and Export as PDF… on Linux), it simply
-has no effect. A selection does not
-apply to Preview either: the whole document prints.
+has no effect. A selection does not apply to Preview either: the whole
+document prints, also when the dialog offers to print the selection.
 
 ## Spell check
 

@@ -383,17 +383,28 @@ PM decision 2026-12-06: the Markdown choice starts on what the tab shows
   (`IFileDialogCustomize`). The print dialog draws the items with
   Direct2D and DirectWrite (`print/win/drawn.rs`): each font's data is a
   DirectWrite collection of its own, read in place (an owner object holds
-  the shared bytes, nothing is copied), bold is the family's bold weight
-  (simulated where it has none), italic a slant matrix, colour emoji and
-  system fallback from DirectWrite, images as Direct2D bitmaps, clipped
-  to the text area. Export as PDF draws them with GDI into "Microsoft
+  the shared bytes, nothing is copied), bold is the face's glyph outlines
+  stroked over them (4 % of the size, more for a face lighter than 400,
+  as #713 asks for Linux; colour emoji are not stroked), italic a slant
+  matrix, colour emoji and system fallback from DirectWrite, images as
+  Direct2D bitmaps made once per image for a document, clipped to the
+  text area. Export as PDF draws them with GDI into "Microsoft
   Print to PDF" (#612): the same faces through `ConvertFontFaceToLOGFONT`
   (a private memory font only when GDI does not have the face), world
   transforms in twentieths of a point, emoji runs by glyph index as
-  DirectWrite shapes them (#668), translucent colours blended onto white,
-  and, since that printer ignores clipping (#623), items outside the text
-  area left out (rectangles cut to it). Links are not kept: neither route
-  writes PDF links on Windows.
+  DirectWrite shapes them (#668), bold stroked the same way as on the
+  Direct2D route (a path of the glyphs stroked with a round geometric
+  pen; not GDI's bold face or simulation, so both routes print bold
+  alike), translucent colours blended onto white, and, since that printer
+  ignores clipping (#623), items outside the text area left out
+  (rectangles cut to it). Links are not kept: neither route writes PDF
+  links on Windows. Measured on the Windows 11 ARM VM (#714): a 1 MiB
+  Markdown document lays out in 0.69–0.74 s (1,862 pages); printing it
+  to PDF through Direct2D (the print dialog's route) took about 88 s and
+  gave 37.9 MB, through GDI (Export as PDF) about 28 s and 5.1 MB. The
+  Direct2D route was not profiled; it makes a DirectWrite text layout
+  for every run (and an outline geometry for every bold one), the first
+  thing to cache if it needs to be faster.
 - **Not tagged:** no system path writes a tagged (accessible) PDF; none
   is claimed.
 
