@@ -440,6 +440,13 @@ fn drawn_export() {
                     image: self.image.clone(),
                 });
             }
+            // The same image twice on the first page (#714 review).
+            if page == 0 {
+                items.push(Item::Image {
+                    rect: [350.0, 60.0, 390.0, 100.0],
+                    image: self.image.clone(),
+                });
+            }
             items
         }
         fn fonts(&self) -> Vec<PrintFont> {
@@ -575,11 +582,20 @@ fn drawn_export() {
         for (route, pdf) in [("GDI", &path), ("Direct2D", &d2d)] {
             match pdf_objects(pdf) {
                 Some((_, images, shown, sizes)) => {
-                    // The 2 × 2 test image (Direct2D's PDF adds a soft
-                    // mask for its alpha, and may hold the rocket as a
-                    // picture too).
+                    // The 2 × 2 test image, shown three times on two
+                    // pages: GDI's PDF holds it once; Direct2D's print
+                    // control writes a page's resources with the page, so
+                    // once a page, however often the page shows it (one
+                    // bitmap a document). Its PDF may also hold the rocket
+                    // as a picture, with a soft mask.
                     let ours = sizes.iter().filter(|s| *s == "2 2 colour").count();
-                    assert_eq!(ours, 1, "{route}: the image once: {sizes:?}");
+                    let want = if route == "GDI" { 1 } else { 2 };
+                    assert_eq!(
+                        ours,
+                        want,
+                        "{route}: the image once a {}: {sizes:?}",
+                        if want == 1 { "document" } else { "page" }
+                    );
                     assert!(shown > 0, "{route}: text in the PDF");
                     println!(
                         "print_pdf: drawn {route}: the image once ({images} images: {sizes:?}), {shown} text operators: ok"
