@@ -24,7 +24,12 @@ use super::Shell;
 
 /// How long an exit waits for the last files to reach the system (the
 /// Windows shell writes a shortcut per file; usually milliseconds).
-const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+pub(super) const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// What is left of a deadline `until` at `now`, at most [`EXIT_WAIT`].
+fn recent_wait(until: std::time::Instant, now: std::time::Instant) -> std::time::Duration {
+    until.saturating_duration_since(now).min(EXIT_WAIT)
+}
 
 impl Shell {
     /// Send files the user opens or saves to the system's recent
@@ -50,11 +55,19 @@ impl Shell {
     }
 
     /// At exit: hand over what is still queued (a file saved in the last
-    /// frame), whatever the frame, and wait up to [`EXIT_WAIT`] for it to
-    /// reach the system.
-    pub(super) fn finish_system_recent(&mut self) {
+    /// frame), whatever the frame. Does not wait: unsaved text is kept
+    /// first, then [`Self::wait_system_recent`].
+    pub(super) fn hand_over_system_recent(&mut self) {
         self.flush_system_recent_now(text3_platform::note_recent_documents);
-        text3_platform::finish_recent_documents(EXIT_WAIT);
+    }
+
+    /// At exit, after the unsaved text is kept: wait until `until` (at
+    /// most [`EXIT_WAIT`]) for the files handed over to reach the system.
+    pub(super) fn wait_system_recent(until: std::time::Instant) {
+        let wait = recent_wait(until, std::time::Instant::now());
+        if !wait.is_zero() {
+            text3_platform::finish_recent_documents(wait);
+        }
     }
 
     /// Hand all queued files to `send` now.
@@ -167,6 +180,22 @@ mod tests {
         s.flush_system_recent_now(|p| out.extend_from_slice(p));
         assert_eq!(out, [a.canonicalize().unwrap()]);
         assert!(flushed(&mut s, 1).is_empty(), "sent once");
+    }
+
+    /// The wait at exit never goes past the session end's deadline.
+    #[test]
+    fn the_exit_wait_fits_in_what_is_left() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        assert_eq!(recent_wait(now + Duration::from_secs(4), now), EXIT_WAIT);
+        assert_eq!(
+            recent_wait(now + Duration::from_millis(100), now),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            recent_wait(now, now + Duration::from_secs(1)),
+            Duration::ZERO
+        );
     }
 
     #[test]

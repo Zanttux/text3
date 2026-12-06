@@ -1994,14 +1994,16 @@ impl Shell {
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
         // A file saved in the last frame still reaches the system's
-        // recent documents (#722).
-        self.finish_system_recent();
+        // recent documents (#722): handed over now, waited for only
+        // after the unsaved text is kept.
+        self.hand_over_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
             HISTORY_EXIT_WAIT
         };
         self.exit_by(history_wait, None);
+        Self::wait_system_recent(std::time::Instant::now() + system_recent::EXIT_WAIT);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -2013,12 +2015,15 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
-        self.finish_system_recent();
+        // Handed over now; waited for only with time left after the
+        // unsaved text is kept, within the same bound (#722).
+        self.hand_over_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
             let until = std::time::Instant::now() + END_SESSION_WAIT;
             self.exit_by(END_SESSION_WAIT, Some(until));
+            Self::wait_system_recent(until);
         }
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
