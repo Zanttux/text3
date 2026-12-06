@@ -11560,6 +11560,10 @@ mod count_tests {
         /// Frames until the counts arrive; the count item's spoken label.
         fn settle(&mut self) -> String {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            // In the harness's language: the Finnish tests waited for
+            // nothing, and the count's name changed later (#562 on
+            // Windows CI).
+            let pending = self.shell.t("count-a11y-pending", &[]);
             loop {
                 let update = self.frame(Vec::new());
                 // Left to right: Ln/Col, then the count.
@@ -11572,9 +11576,7 @@ mod count_tests {
                             .and_then(|(_, node)| node.label().map(str::to_owned))
                     })
                     .unwrap_or_default();
-                if !label.is_empty() && !label.contains("not counted")
-                    || std::time::Instant::now() > deadline
-                {
+                if !label.is_empty() && label != pending || std::time::Instant::now() > deadline {
                     return label;
                 }
                 std::thread::sleep(std::time::Duration::from_millis(5));
@@ -11914,6 +11916,9 @@ mod count_tests {
         h.shell.status = Some((msg.clone(), false));
         h.settle();
         let wide = segments(&mut h);
+        // Counted before narrowing: the count keeps its name below.
+        let pending = h.shell.t("count-a11y-pending", &[]);
+        assert!(wide.iter().all(|s| s.0 != pending), "{wide:?}");
         let full = wide.iter().find(|s| s.0 == msg).unwrap().3;
         let has = |s: &[(String, Option<String>, f64, f64, f64)], name: &str| {
             s.iter().any(|x| x.0 == name && x.3 > 0.0)
