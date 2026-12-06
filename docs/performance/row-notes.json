@@ -1,0 +1,12 @@
+{
+ "macos": {
+  "Typing latency": "Text³'s own work for a key is under a millisecond (#311), but 38 % of its keys reached this 60 Hz display a refresh or more later than TextEdit's (3 % for TextEdit); being worked on in #737.",
+  "Typing, 10 MB file": "The first three are within a millisecond, under one 60 Hz refresh (16.7 ms); Text³ had more keys a refresh late than TextEdit (12 against 4 of 120). #738."
+ },
+ "linux": {
+  "Memory, small file": "About 70 MiB of Text³'s resident memory here is Mesa's software OpenGL (its LLVM compiler alone about 56 MiB), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740.",
+  "Typing latency": "Without a GPU every frame is drawn by Mesa's software rasteriser over the whole window: about 73 ms of processor time per key against about 2 ms for Mousepad, which redraws only what changed. Since #521 the first frame after an idle window is also slower (#741). #742; CPU renderer: #292.",
+  "Typing, 10 MB file": "The same software-rendering cost as typing in the small file (#742, #741). #743.",
+  "Page Down, 10 MB file": "Every editor redraws the whole text area here; Text³'s frame rasterised in software costs about 113 ms of processor time per Page Down against about 30 ms for Mousepad and the X server together. #744; CPU renderer: #292."
+ }
+}

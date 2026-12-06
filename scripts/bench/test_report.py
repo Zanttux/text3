@@ -120,5 +120,49 @@ class TextVariantsAndGpu(unittest.TestCase):
                          "Text³ commit `abc1234`")
 
 
+class RowsBehind(unittest.TestCase):
+    """#734: rows where Text³ ranks third or lower are listed under the
+    platform's table with the reason written in docs/performance/
+    row-notes.json, and marked on the scoreboard; a row back in the top
+    two drops its note; each workload's machine load is shown."""
+
+    @staticmethod
+    def result():
+        def start(*v):
+            return {"summary": {"window_ms_median": v[0], "rss_mib_median": v[1]}}
+        return {"platform": "linux", "date": "2026-12-06", "note": "A VM", "commit": "abc",
+                "_file": "x.json",
+                "editors": [{"app": a, "version": "1", "size_mib": 1.0, "size_note": "binary"}
+                            for a in ("Text³", "A", "B")],
+                "workloads": {"start": {"Text³": start(300, 10), "A": start(100, 20),
+                                        "B": start(200, 30)}},
+                "load": {"start": {"before": [0.5, 0.4, 0.3], "after": [1.25, 0.5, 0.3],
+                                   "host": {"median": 3.04, "max": 7.5}}}}
+
+    def test_listed_with_note_and_marked(self):
+        notes = {"linux": {"Start-up": "Software rendering.", "Memory, small file": "stale"}}
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(report, "row_notes", return_value=notes):
+            md = "\n".join(report.editors_section(self.result(), Path(tmp)))
+            report.scoreboard({"linux": self.result()}, None, Path(tmp) / "s.svg")
+            svg = (Path(tmp) / "s.svg").read_text(encoding="utf-8")
+        self.assertIn("- Start-up: 3rd of 3, 300 ms against A's 100 ms. Software rendering.", md)
+        self.assertNotIn("stale", md)  # first in memory: no row, no note
+        self.assertIn("Machine load (1-minute average) before → after each workload: "
+                      "start 0.5 → 1.2.", md)
+        self.assertIn("during each workload, median / highest: start 3.0 / 7.5.", md)
+        self.assertIn("of 3*</tspan>", svg)
+        self.assertIn("* Why Text³ is not in the top two here", svg)
+
+    def test_without_note(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(report, "row_notes", return_value={}):
+            md = "\n".join(report.editors_section(self.result(), Path(tmp)))
+            report.scoreboard({"linux": self.result()}, None, Path(tmp) / "s.svg")
+            svg = (Path(tmp) / "s.svg").read_text(encoding="utf-8")
+        self.assertIn("300 ms against A's 100 ms. Reason not recorded yet.", md)
+        self.assertNotIn("Why Text³", svg)
+
+
 if __name__ == "__main__":
     unittest.main()

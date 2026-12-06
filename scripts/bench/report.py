@@ -18,6 +18,10 @@ REPO = Path(__file__).resolve().parents[2]
 RESULTS = REPO / "bench" / "results"
 OUT = REPO / "docs" / "PERFORMANCE.md"
 CHARTS = REPO / "docs" / "performance"
+# Hand-written reasons why Text³ is not in the top two of a scoreboard row
+# (#734): {"linux": {"Typing latency": "why"}}. A note is shown only while
+# the latest result still ranks Text³ third or lower in that row.
+ROW_NOTES = CHARTS / "row-notes.json"
 
 def write(path, text):
     """UTF-8 with LF line endings on every system, so a run on Windows
@@ -243,6 +247,33 @@ def gpu_name(e):
     return None
 
 
+def row_notes():
+    try:
+        return json.loads(ROW_NOTES.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def ordinal(n):
+    return f"{n}{'th' if 10 <= n % 100 <= 20 else {1: 'st', 2: 'nd', 3: 'rd'}.get(n % 10, 'th')}"
+
+
+def behind_rows(e):
+    """[(row label, rank, n, Text³'s value, unit, (best app, value), note)]
+    for the scoreboard rows where Text³ ranks third or lower."""
+    plat = e["platform"]
+    title = EDITOR_TITLES[plat]
+    cells = score_cells({plat: e}, None).get(title, (None, None, {}))[2]
+    notes = row_notes().get(plat, {})
+    out = []
+    for label, *_rest in SCORE_ROWS:
+        c = cells.get(label)
+        if c and c[0] >= 3:
+            rank, n, v, unit, best = c
+            out.append((label, rank, n, v, unit, best, notes.get(label)))
+    return out
+
+
 def measured_build(e):
     """Text³'s commit, or its version when the commit was not recorded."""
     if e.get("commit"):
@@ -331,6 +362,25 @@ def editors_section(e, charts_dir):
         md += ["", "Not installed here: " + ", ".join(e["skipped"]) + "."]
     if e.get("reading"):
         md += ["", e["reading"]]
+    behind = behind_rows(e)
+    if behind:
+        md += ["", "Rows where Text³ is third or lower (goal: first or second, #734):", ""]
+        for label, rank, n, v, unit, (oname, ov), note in behind:
+            # One decimal below 100: latencies a millisecond apart.
+            f1 = lambda x: f"{x:.1f} {unit}" if x < 100 else fmt(x, unit)
+            md.append(f"- {label}: {ordinal(rank)} of {n}, {f1(v)} against "
+                      f"{oname}'s {f1(ov)}. {note or 'Reason not recorded yet.'}")
+    if e.get("load"):
+        loads = [f"{wl} {x['before'][0]:.1f} → {x['after'][0]:.1f}"
+                 for wl, x in e["load"].items() if x.get("before") and x.get("after")]
+        if loads:
+            md += ["", "Machine load (1-minute average) before → after each workload: "
+                   + ", ".join(loads) + "."]
+        hosts = [f"{wl} {x['host']['median']:.1f} / {x['host']['max']:.1f}"
+                 for wl, x in e["load"].items() if x.get("host")]
+        if hosts:
+            md += ["", "Load of the host running the VM (1-minute average, sampled every "
+                   "30 s) during each workload, median / highest: " + ", ".join(hosts) + "."]
     md += ["", f"Raw data: `bench/results/{e['_file']}`.", ""]
     return md
 
@@ -467,9 +517,17 @@ def fmt(v, unit):
 def scoreboard(editors, mac, path):
     cols = score_cells(editors, mac)
     names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    plats = {v: k for k, v in EDITOR_TITLES.items()}
+    notes = row_notes()
+
+    def noted(n, label):
+        cell = cols[n][2].get(label)
+        return bool(cell and cell[0] >= 3 and notes.get(plats[n], {}).get(label))
+
+    any_note = any(noted(n, label) for n in names for label, *_r in SCORE_ROWS)
     left, colw, rowh, top = 180, 230, 46, 98
     width = left + colw * len(names)
-    height = top + rowh * len(SCORE_ROWS) + 8
+    height = top + rowh * len(SCORE_ROWS) + 8 + (22 if any_note else 0)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" font-family="-apple-system,Segoe UI,sans-serif" '
@@ -509,11 +567,16 @@ def scoreboard(editors, mac, path):
                 out.append(f'<circle cx="{cx}" cy="{cy}" r="11" fill="none" '
                            f'stroke="#A3A3A3" stroke-width="1.5"/>')
                 out.append(f'<text x="{cx}" y="{cy + 5}" text-anchor="middle">{rank}</text>')
+            mark = "*" if noted(n, label) else ""
             out.append(f'<text x="{x + 32}" y="{y + 20}" font-weight="600">{fmt(v, unit)}'
-                       f'<tspan class="m" font-weight="400" font-size="11"> of {total}</tspan></text>')
+                       f'<tspan class="m" font-weight="400" font-size="11"> of {total}{mark}</tspan></text>')
             word = "next" if rank == 1 else "best"
             out.append(f'<text x="{x + 32}" y="{y + 36}" class="m" font-size="11">'
                        f'{word}: {escape(oname)} {fmt(ov, unit)}</text>')
+    if any_note:
+        y = top + rowh * len(SCORE_ROWS) + 22
+        out.append(f'<text x="0" y="{y}" class="m" font-size="11">* Why Text³ is not in the '
+                   "top two here: docs/PERFORMANCE.md.</text>")
     out.append("</svg>")
     write(path, "\n".join(out) + "\n")
 
