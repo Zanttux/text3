@@ -671,8 +671,11 @@ fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) 
                 .find_map(|l| l.strip_prefix("Page size:"))
                 .and_then(|v| v.split_whitespace().nth(2)?.parse().ok())
                 .expect("the page height");
-            if let Some((rects, images, _, _)) = pdf_objects(&path) {
-                assert_eq!(images, 1, "the image once");
+            if let Some((rects, _, _, sizes)) = pdf_objects(&path) {
+                // The 2 × 2 image once; other images may be glyphs of a
+                // bitmap fallback font (CI has no CJK font for 中文打印).
+                let ours = sizes.iter().filter(|s| s.starts_with("2 2 ")).count();
+                assert_eq!(ours, 1, "the image once: {sizes:?}");
                 let bbox = poppler(&["pdftotext", "-bbox"]).expect("words and boxes");
                 let word = bbox
                     .lines()
