@@ -35,7 +35,9 @@ windows-sys = { version = "0.59", default-features = false, features = ["Win32_S
 # Printing (docs/adr/0005-printing.md, #536): the modern print dialog
 # (WinRT PrintManager and its option details), Direct2D/DirectWrite pages
 # and the XPS print control; only more features of the same crate.
-windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Foundation", "Graphics_Printing", "Graphics_Printing_OptionDetails", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing", "Win32_System_WinRT", "Win32_System_WinRT_Printing", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
+# Win32_Graphics_Gdi: DirectWrite's font face as a GDI font for the GDI
+# export (#668); the tree already builds the crate with it (accesskit).
+windows = { version = "0.62", features = ["Win32_Globalization", "Win32_System_Com", "Foundation", "Graphics_Printing", "Graphics_Printing_OptionDetails", "Win32_Graphics_Direct2D", "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_DirectWrite", "Win32_Graphics_Gdi", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Imaging", "Win32_Graphics_Printing", "Win32_Storage_Xps", "Win32_Storage_Xps_Printing", "Win32_System_WinRT", "Win32_System_WinRT_Printing", "Win32_UI_Shell", "Win32_UI_Shell_Common"] }
 # The windows crate's own async and vector types (IAsyncOperation,
 # Vector2), which it does not re-export, and the core crate that its
 # `#[implement]` macro names; all already in the tree through it.

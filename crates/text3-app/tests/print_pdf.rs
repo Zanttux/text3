@@ -257,11 +257,17 @@ fn big_export_probe() {
     else {
         return;
     };
+    // TEXT3_PRINT_BIG_EMOJI: emoji on every line (#668).
+    let emoji = if std::env::var_os("TEXT3_PRINT_BIG_EMOJI").is_some() {
+        " ✅ 👍🏽 👨\u{200d}👩\u{200d}👧 😀"
+    } else {
+        ""
+    };
     let mut text = String::with_capacity(mb << 20);
     let mut i = 0usize;
     while text.len() < mb << 20 {
         text.push_str(&format!(
-            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7\n"
+            "2026-12-04T10:00:00Z INFO request {i} served in 12 ms from cache shard 7{emoji}\n"
         ));
         i += 1;
     }
@@ -510,7 +516,9 @@ fn main() {
     // review, #620): they take the columns the layout counts.
     let mut parity = snap.clone();
     let mut text = parity.rope.to_string();
-    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok\n");
+    text.push_str(
+        "caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} 👍🏽 👨\u{200d}👩\u{200d}👧 ok 😀 ✅ 👍 1\u{fe0f}\u{20e3} end\n",
+    );
     parity.rope = ropey::Rope::from_str(&text);
     // GDI places each character by `char_advances`: across a row they add
     // up to where the next cell starts, an emoji sequence two columns.
