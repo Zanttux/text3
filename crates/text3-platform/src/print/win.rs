@@ -191,6 +191,7 @@ impl Geom {
 pub(super) const A4: (f32, f32) = (793.7, 1122.5);
 pub(super) const LETTER: (f32, f32) = (816.0, 1056.0);
 
+#[cfg(feature = "test-support")]
 pub(super) fn default_paper_is_letter() -> bool {
     us_measure()
 }

@@ -31,20 +31,25 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       # Each library crate also builds on its own, without Cargo features
-      # unified in from other workspace members (#483). One cargo call per
-      # crate on purpose; all failures are reported, then the step fails.
+      # unified in from other workspace members (#483), and is linted that
+      # way with -D warnings (#658): code used only under a feature another
+      # member turns on (such as a test-support feature) must not warn when
+      # the feature is off. One cargo call per crate on purpose; all
+      # failures are reported, then the step fails.
       # text3-app is skipped here because it is already built on its own
       # by the disk-full drill below (`cargo test -p text3-app --test
       # disk_full`, all three OS) and by the workloads job's
-      # `cargo build --release -p text3-app`; keep those -p builds.
-      - name: per-crate check
+      # `cargo build --release -p text3-app`; keep those -p builds. No
+      # other member depends on text3-app, so the workspace clippy above
+      # already lints it with only its own features.
+      - name: per-crate clippy
         shell: bash
         run: |
           rc=0
           for dir in crates/*/; do
             crate=$(basename "$dir")
             [ "$crate" = text3-app ] && continue
-            cargo check -p "$crate" --all-targets --locked || { echo "::error::$crate does not build on its own"; rc=1; }
+            cargo clippy -p "$crate" --all-targets --locked -- -D warnings || { echo "::error::$crate does not build or lint cleanly on its own"; rc=1; }
           done
           exit $rc
       # Disk-full drill (crates/text3-app/tests/disk_full.rs) on a real
