@@ -42,8 +42,8 @@ use objc2_foundation::{
 };
 
 use super::{
-    BUSY, DECOR_RGB, DECOR_ROWS, Destination, End, Job, LayoutKey, Outcome, Prelaid, PrintError,
-    PrintFont, PrintOptions, PrintSource, Run,
+    BUSY, DECOR_RGB, DECOR_ROWS, Destination, DrawnKey, End, Item, Job, LayoutKey, Outcome,
+    Prelaid, PrintError, PrintFont, PrintOptions, PrintSource, Run, TextRun,
 };
 
 /// The side margin Text³ asks for: 0.5 in (PM decision on #540: about 82
@@ -64,6 +64,39 @@ unsafe impl Send for Desc {}
 // SAFETY: as above.
 #[allow(unsafe_code)]
 unsafe impl Sync for Desc {}
+
+/// A drawn page's font (#532): font file data as Core Graphics reads it
+/// (the default instance of a variable font, as egui measured it), else a
+/// descriptor.
+#[derive(Clone)]
+enum Face {
+    Graphics(Graphics),
+    Desc(Desc),
+}
+
+/// A Core Graphics font that can cross threads.
+#[derive(Clone)]
+struct Graphics(CFRetained<objc2_core_graphics::CGFont>);
+
+// SAFETY: CGFont objects are immutable once made; Quartz documents its
+// object types other than contexts as safe to use from any thread.
+#[allow(unsafe_code)]
+unsafe impl Send for Graphics {}
+// SAFETY: as above.
+#[allow(unsafe_code)]
+unsafe impl Sync for Graphics {}
+
+fn face(f: &PrintFont) -> Face {
+    if let Some((data, 0)) = f.data.as_ref().filter(|(d, _)| !d.is_empty()) {
+        let data = CFData::from_bytes(data);
+        if let Some(cg) = objc2_core_graphics::CGDataProvider::with_cf_data(Some(&data))
+            .and_then(|p| objc2_core_graphics::CGFont::with_data_provider(&p))
+        {
+            return Face::Graphics(Graphics(cg));
+        }
+    }
+    Face::Desc(descriptor(f))
+}
 
 /// Font metrics in points: the column advance, the row height (rounded
 /// up) and the space above the glyphs inside a row.
@@ -117,9 +150,17 @@ fn descriptor(f: &PrintFont) -> Desc {
 }
 
 /// The descriptor of face `index` in font file `data`; `None` when the
-/// data holds no font.
+/// data holds no font. Face 0 is the file's default face: for a variable
+/// font (Inconsolata) the list of descriptors starts with its first named
+/// instance (UltraCondensed ExtraLight), not the default one (#636).
 fn descriptor_from_data(data: &[u8], index: u32) -> Option<CFRetained<CTFontDescriptor>> {
     let data = CFData::from_bytes(data);
+    if index == 0 {
+        // SAFETY: `data` is a valid CFData; the result is a descriptor or
+        // None.
+        #[allow(unsafe_code)]
+        return unsafe { objc2_core_text::CTFontManagerCreateFontDescriptorFromData(&data) };
+    }
     // SAFETY: `data` is a valid CFData; the result is a (maybe empty)
     // CFArray of CTFontDescriptors.
     #[allow(unsafe_code)]
@@ -251,6 +292,68 @@ fn grid(info: &NSPrintInfo, m: Metrics, header_footer: bool) -> Grid {
     }
 }
 
+/// The text area of a drawn page (#532) in the units it is laid out in
+/// (paper points divided by the scale): the grid's page less the header
+/// and footer rows.
+fn text_area(g: &Grid, m: Metrics, header_footer: bool) -> (f64, f64) {
+    let decor = if header_footer {
+        DECOR_ROWS as f64 * m.line
+    } else {
+        0.0
+    };
+    (
+        g.page.width / g.scale,
+        (g.page.height / g.scale - decor).max(m.line),
+    )
+}
+
+/// The layout a source has: rows on a grid, or drawn pages (#532).
+#[derive(Clone, Copy, Debug, Default)]
+struct Laid {
+    rows: Option<LayoutKey>,
+    drawn: Option<DrawnKey>,
+    pages: usize,
+}
+
+impl Laid {
+    /// Lays `source` out for grid `g` unless it already is: drawn pages
+    /// when the options ask for the preview and the source has them, else
+    /// rows.
+    fn update(
+        &mut self,
+        source: &mut dyn PrintSource,
+        g: &Grid,
+        m: Metrics,
+        options: PrintOptions,
+        selection_only: bool,
+    ) {
+        if options.preview {
+            let (w, h) = text_area(g, m, options.header_footer);
+            let key = (w.to_bits(), h.to_bits(), options.syntax_colors);
+            if self.drawn == Some(key) {
+                return;
+            }
+            if let Some(pages) = source.lay_out_drawn(w, h, options) {
+                *self = Self {
+                    rows: None,
+                    drawn: Some(key),
+                    pages: pages.max(1),
+                };
+                return;
+            }
+        }
+        let key = (g.cols, g.rows, options.line_numbers, selection_only);
+        if self.rows != Some(key) {
+            let pages = source.layout(g.cols, g.rows, options, selection_only);
+            *self = Self {
+                rows: Some(key),
+                drawn: None,
+                pages: pages.max(1),
+            };
+        }
+    }
+}
+
 pub(super) fn lay_out_for_default_paper(
     source: &mut dyn PrintSource,
     font: &PrintFont,
@@ -262,10 +365,13 @@ pub(super) fn lay_out_for_default_paper(
     apply_margins(&info);
     info.setScalingFactor(1.0);
     let g = grid(&info, m, options.header_footer);
-    let (cols, rows) = (g.cols, g.rows);
-    let key = (cols, rows, options.line_numbers, false);
-    let pages = source.layout(cols, rows, options, false).max(1);
-    Prelaid { key, pages }
+    let mut laid = Laid::default();
+    laid.update(source, &g, m, options, false);
+    Prelaid {
+        key: laid.rows.unwrap_or_default(),
+        pages: laid.pages,
+        drawn: laid.drawn,
+    }
 }
 
 fn apply_margins(info: &NSPrintInfo) {
@@ -286,8 +392,9 @@ struct State {
     /// The page's text area in paper units, and the scale it is drawn at.
     page: NSSize,
     scale: f64,
-    pages: usize,
-    laid_out: Option<LayoutKey>,
+    laid: Laid,
+    /// The source's fonts for drawn pages, made when first drawn.
+    faces: Option<Vec<Face>>,
 }
 
 type Shared<T> = Arc<Mutex<T>>;
@@ -377,20 +484,19 @@ impl PrintView {
     /// the same inputs reuse the last layout.
     fn paginate(&self) -> usize {
         let Some(info) = current_info() else {
-            return lock(&self.ivars().state).pages;
+            return lock(&self.ivars().state).laid.pages;
         };
         let options = *lock(&self.ivars().options);
         let (size, pages) = {
             let mut s = lock(&self.ivars().state);
             let g = grid(&info, s.m, options.header_footer);
-            let key = (g.cols, g.rows, options.line_numbers, info.isSelectionOnly());
-            if s.laid_out != Some(key) {
-                s.pages = s.source.layout(g.cols, g.rows, options, key.3).max(1);
-                s.laid_out = Some(key);
-            }
+            let s = &mut *s;
+            let m = s.m;
+            s.laid
+                .update(&mut *s.source, &g, m, options, info.isSelectionOnly());
             s.page = g.page;
             s.scale = g.scale;
-            (g.page, s.pages)
+            (g.page, s.laid.pages)
         };
         self.setFrameSize(NSSize::new(size.width, size.height * pages as f64));
         pages
@@ -400,9 +506,10 @@ impl PrintView {
     /// from the rect, not from the current operation's page number.
     fn draw_page(&self, dirty: NSRect) {
         let options = *lock(&self.ivars().options);
-        let s = lock(&self.ivars().state);
+        let mut s = lock(&self.ivars().state);
+        let pages = s.laid.pages.max(1);
         let mid = dirty.origin.y + dirty.size.height / 2.0;
-        let page = ((mid / s.page.height).floor().max(0.0) as usize).min(s.pages - 1);
+        let page = ((mid / s.page.height).floor().max(0.0) as usize).min(pages - 1);
         let top = page as f64 * s.page.height;
         // White paper whatever the editor's theme is.
         NSColor::whiteColor().setFill();
@@ -414,13 +521,23 @@ impl PrintView {
         t.translateXBy_yBy(0.0, top);
         t.scaleBy(s.scale);
         t.concat();
-        let (w, h) = (s.page.width / s.scale, s.page.height / s.scale);
-        let ct = ct_font(&s.font, s.size);
+        s.draw(page, options);
+        NSGraphicsContext::restoreGraphicsState_class();
+    }
+}
+
+impl State {
+    /// Draws page `page` in the current context, whose origin is the top
+    /// left corner of the page's text area (flipped), in layout units.
+    fn draw(&mut self, page: usize, options: PrintOptions) {
+        let pages = self.laid.pages.max(1);
+        let (w, h) = (self.page.width / self.scale, self.page.height / self.scale);
+        let ct = ct_font(&self.font, self.size);
         let font = ns_font(&ct);
-        let m = s.m;
+        let m = self.m;
         let mut first_row = 0;
         if options.header_footer {
-            let d = s.source.decor(page, s.pages);
+            let d = self.source.decor(page, pages);
             draw(font, &d.left, DECOR_RGB, NSPoint::new(0.0, m.pad));
             let rw = attributed(&d.right, font, DECOR_RGB).size().width;
             draw(font, &d.right, DECOR_RGB, NSPoint::new(w - rw, m.pad));
@@ -429,14 +546,358 @@ impl PrintView {
             draw(font, &d.footer, DECOR_RGB, NSPoint::new((w - fw) / 2.0, y));
             first_row = DECOR_ROWS / 2;
         }
-        for (i, row) in s.source.rows(page, options).iter().enumerate() {
-            let y = (i + first_row) as f64 * m.line + m.pad;
-            for Run { col, text, rgb } in row {
-                draw(font, text, *rgb, NSPoint::new(*col as f64 * m.advance, y));
+        if self.laid.drawn.is_some() {
+            let faces = self
+                .faces
+                .get_or_insert_with(|| self.source.fonts().iter().map(face).collect());
+            let items = self.source.items(page);
+            let top = first_row as f64 * m.line;
+            let bottom = if options.header_footer {
+                h - (DECOR_ROWS - first_row) as f64 * m.line
+            } else {
+                h
+            };
+            // Nothing drawn past the text area (#666 review).
+            NSGraphicsContext::saveGraphicsState_class();
+            objc2_app_kit::NSRectClip(NSRect::new(
+                NSPoint::new(0.0, top),
+                NSSize::new(w, (bottom - top).max(0.0)),
+            ));
+            draw_items(&items, faces, top);
+            NSGraphicsContext::restoreGraphicsState_class();
+        } else {
+            for (i, row) in self.source.rows(page, options).iter().enumerate() {
+                let y = (i + first_row) as f64 * m.line + m.pad;
+                for Run { col, text, rgb } in row {
+                    draw(font, text, *rgb, NSPoint::new(*col as f64 * m.advance, y));
+                }
             }
         }
+    }
+}
+
+/// Writes `source`'s pages straight into a PDF at `path` through a Core
+/// Graphics PDF context, on A4 with the print path's default margins, from
+/// any thread: no print operation, so tests of drawn pages (#532) need no
+/// main thread. Returns the number of pages.
+#[cfg(feature = "test-support")]
+pub(super) fn write_pdf(
+    source: Box<dyn PrintSource>,
+    font: &PrintFont,
+    options: PrintOptions,
+    path: &std::path::Path,
+) -> Option<usize> {
+    use objc2_core_graphics::{
+        CGContext, CGPDFContextBeginPage, CGPDFContextClose, CGPDFContextCreateWithURL,
+        CGPDFContextEndPage,
+    };
+    let (paper_w, paper_h) = (595.28, 841.89);
+    // NSPrintInfo's default top and bottom margins, Text³'s sides.
+    let (side, top_margin) = (SIDE, 72.0);
+    let desc = descriptor(font);
+    let m = metrics(&desc, font.size);
+    let page = NSSize::new(paper_w - 2.0 * side, paper_h - 2.0 * top_margin);
+    let decor = if options.header_footer { DECOR_ROWS } else { 0 };
+    let g = Grid {
+        page,
+        scale: 1.0,
+        cols: (page.width / m.advance).floor().max(1.0) as usize,
+        rows: ((page.height / m.line).floor() as usize)
+            .saturating_sub(decor)
+            .max(1),
+    };
+    let mut state = State {
+        source,
+        font: desc,
+        size: font.size,
+        m,
+        page,
+        scale: 1.0,
+        laid: Laid::default(),
+        faces: None,
+    };
+    state.laid.update(&mut *state.source, &g, m, options, false);
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    // SAFETY: NSURL and CFURL are toll-free bridged; the reference lives as
+    // long as `url`.
+    #[allow(unsafe_code)]
+    let cf = unsafe { &*(&*url as *const NSURL).cast::<objc2_core_foundation::CFURL>() };
+    let media = objc2_core_foundation::CGRect::new(
+        objc2_core_foundation::CGPoint::new(0.0, 0.0),
+        objc2_core_foundation::CGSize::new(paper_w, paper_h),
+    );
+    // SAFETY: a valid file URL and media box; no auxiliary dictionary.
+    #[allow(unsafe_code)]
+    let ctx = unsafe { CGPDFContextCreateWithURL(Some(cf), &media, None) }?;
+    let ns = NSGraphicsContext::graphicsContextWithCGContext_flipped(&ctx, true);
+    let pages = state.laid.pages;
+    for page in 0..pages {
+        // SAFETY: a PDF context; no page dictionary.
+        #[allow(unsafe_code)]
+        unsafe {
+            CGPDFContextBeginPage(Some(&ctx), None);
+        }
+        NSGraphicsContext::saveGraphicsState_class();
+        NSGraphicsContext::setCurrentContext(Some(&ns));
+        // Flipped, with the origin at the text area's top left corner.
+        CGContext::translate_ctm(Some(&ctx), side, paper_h - top_margin);
+        CGContext::scale_ctm(Some(&ctx), 1.0, -1.0);
+        state.draw(page, options);
+        NSGraphicsContext::restoreGraphicsState_class();
+        CGPDFContextEndPage(Some(&ctx));
+    }
+    CGPDFContextClose(Some(&ctx));
+    Some(pages)
+}
+
+/// Draws a drawn page's items (#532) with their text area's top at `top`,
+/// in the page's flipped coordinates.
+fn draw_items(items: &[Item], faces: &[Face], top: f64) {
+    let mut fonts: std::collections::HashMap<(usize, u32, bool), CFRetained<CTFont>> =
+        std::collections::HashMap::new();
+    let pt = |x: f32, y: f32| NSPoint::new(f64::from(x), top + f64::from(y));
+    let rect = |r: &super::Area| {
+        NSRect::new(
+            pt(r[0], r[1]),
+            NSSize::new(f64::from(r[2] - r[0]), f64::from(r[3] - r[1])),
+        )
+    };
+    for item in items {
+        match item {
+            Item::Text(run) => {
+                let Some(face) = faces.get(run.font).or_else(|| faces.first()) else {
+                    continue;
+                };
+                let font = fonts
+                    .entry((run.font, run.size.to_bits(), run.italic))
+                    .or_insert_with(|| styled_font(face, f64::from(run.size), run.italic));
+                draw_run(ns_font(font), run, pt(run.x, run.y));
+            }
+            Item::Rect {
+                rect: r,
+                radius,
+                fill,
+                stroke,
+            } => {
+                let r = rect(r);
+                let radius = f64::from(*radius);
+                let path = objc2_app_kit::NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(
+                    r, radius, radius,
+                );
+                paint(&path, *fill, *stroke);
+            }
+            Item::Path {
+                points,
+                closed,
+                fill,
+                stroke,
+            } => {
+                let Some((first, rest)) = points.split_first() else {
+                    continue;
+                };
+                let path = objc2_app_kit::NSBezierPath::bezierPath();
+                path.moveToPoint(pt(first[0], first[1]));
+                for p in rest {
+                    path.lineToPoint(pt(p[0], p[1]));
+                }
+                if *closed {
+                    path.closePath();
+                }
+                paint(&path, if *closed { *fill } else { None }, *stroke);
+            }
+            Item::Image { rect: r, image } => draw_image(image, rect(r)),
+            Item::Link { rect: r, url } => link(url, rect(r)),
+        }
+    }
+}
+
+fn rgba_colour(c: super::Rgba) -> Retained<NSColor> {
+    let f = |v: u8| f64::from(v) / 255.0;
+    NSColor::colorWithSRGBRed_green_blue_alpha(f(c[0]), f(c[1]), f(c[2]), f(c[3]))
+}
+
+fn paint(
+    path: &objc2_app_kit::NSBezierPath,
+    fill: Option<super::Rgba>,
+    stroke: Option<(f32, super::Rgba)>,
+) {
+    if let Some(c) = fill {
+        rgba_colour(c).setFill();
+        path.fill();
+    }
+    if let Some((w, c)) = stroke.filter(|(w, _)| *w > 0.0) {
+        rgba_colour(c).setStroke();
+        path.setLineWidth(f64::from(w));
+        path.stroke();
+    }
+}
+
+/// The face at `size`, slanted for italic (as egui draws it: the
+/// advances stay those of the upright face).
+fn styled_font(f: &Face, size: f64, italic: bool) -> CFRetained<CTFont> {
+    let skew = objc2_core_foundation::CGAffineTransform {
+        a: 1.0,
+        b: 0.0,
+        c: 0.2,
+        d: 1.0,
+        tx: 0.0,
+        ty: 0.0,
+    };
+    let matrix: *const objc2_core_foundation::CGAffineTransform =
+        if italic { &skew } else { std::ptr::null() };
+    // SAFETY: a valid font or descriptor, and a matrix that lives for the
+    // call (or none).
+    #[allow(unsafe_code)]
+    unsafe {
+        match f {
+            Face::Graphics(g) => CTFont::with_graphics_font(&g.0, size, matrix, None),
+            Face::Desc(d) => CTFont::with_font_descriptor(&d.0, size, matrix),
+        }
+    }
+}
+
+/// Draws a run with its baseline starting at `at` (flipped view), bold as
+/// a stroked outline, which keeps the advances the layout measured.
+fn draw_run(font: &NSFont, run: &TextRun, at: NSPoint) {
+    use objc2_app_kit::{
+        NSAttributedStringNSExtendedStringDrawing, NSStringDrawingOptions,
+        NSStrokeColorAttributeName, NSStrokeWidthAttributeName,
+    };
+    if run.text.is_empty() {
+        return;
+    }
+    let colour = rgba_colour(run.rgba);
+    let width = NSNumber::new_f64(-4.0);
+    // SAFETY: AppKit's attribute name statics are valid NSStrings.
+    #[allow(unsafe_code)]
+    let (font_key, colour_key, stroke_key, stroke_colour_key) = unsafe {
+        (
+            NSFontAttributeName,
+            NSForegroundColorAttributeName,
+            NSStrokeWidthAttributeName,
+            NSStrokeColorAttributeName,
+        )
+    };
+    let mut keys: Vec<&NSAttributedStringKey> = vec![font_key, colour_key];
+    let mut values: Vec<&AnyObject> = vec![font.as_ref(), colour.as_ref()];
+    if run.bold {
+        keys.extend([stroke_key, stroke_colour_key]);
+        values.extend([width.as_ref() as &AnyObject, colour.as_ref()]);
+    }
+    let attrs = NSDictionary::from_slices(&keys, &values);
+    // SAFETY: the values are an NSFont, NSColors and an NSNumber, the types
+    // these attribute names take.
+    #[allow(unsafe_code)]
+    let text =
+        unsafe { NSAttributedString::new_with_attributes(&NSString::from_str(&run.text), &attrs) };
+    // Narrowed to the width the layout measured when the font draws it
+    // wider (its tracking or optical size differ from egui's).
+    let drawn = text.size().width;
+    let fit = f64::from(run.width);
+    let squeeze = if fit > 0.0 && drawn > fit * 1.005 {
+        (fit / drawn).max(0.5)
+    } else {
+        1.0
+    };
+    let moved = run.angle != 0.0 || squeeze < 1.0;
+    if moved {
+        NSGraphicsContext::saveGraphicsState_class();
+        let t = NSAffineTransform::transform();
+        t.translateXBy_yBy(at.x, at.y);
+        t.rotateByRadians(f64::from(run.angle));
+        t.scaleXBy_yBy(squeeze, 1.0);
+        t.concat();
+    }
+    let origin = if moved { NSPoint::new(0.0, 0.0) } else { at };
+    // Without "uses line fragment origin" the rectangle's origin is the
+    // start of the baseline.
+    text.drawWithRect_options_context(
+        NSRect::new(origin, NSSize::new(0.0, 0.0)),
+        NSStringDrawingOptions(0),
+        None,
+    );
+    if moved {
         NSGraphicsContext::restoreGraphicsState_class();
     }
+}
+
+/// The current graphics context's Core Graphics context.
+fn cg_context() -> Option<Retained<objc2_core_graphics::CGContext>> {
+    NSGraphicsContext::currentContext().map(|c| c.CGContext())
+}
+
+/// Draws `image` into `r` (flipped view: upright).
+fn draw_image(image: &super::Bitmap, r: NSRect) {
+    use objc2_core_graphics::{
+        CGBitmapInfo, CGColorRenderingIntent, CGColorSpace, CGContext, CGDataProvider, CGImage,
+        CGImageAlphaInfo,
+    };
+    let (w, h) = (image.width as usize, image.height as usize);
+    if w == 0 || h == 0 || image.rgba.len() < w * h * 4 {
+        return;
+    }
+    let Some(cg) = cg_context() else {
+        return;
+    };
+    let data = CFData::from_bytes(&image.rgba[..w * h * 4]);
+    let Some(provider) = CGDataProvider::with_cf_data(Some(&data)) else {
+        return;
+    };
+    let Some(space) = CGColorSpace::new_device_rgb() else {
+        return;
+    };
+    // SAFETY: `provider` holds w × h × 4 bytes of RGBA8 rows, as the
+    // sizes and the (unpremultiplied, alpha last) format say.
+    #[allow(unsafe_code)]
+    let Some(img) = (unsafe {
+        CGImage::new(
+            w,
+            h,
+            8,
+            32,
+            w * 4,
+            Some(&space),
+            CGBitmapInfo(CGImageAlphaInfo::Last.0),
+            Some(&provider),
+            std::ptr::null(),
+            true,
+            CGColorRenderingIntent::RenderingIntentDefault,
+        )
+    }) else {
+        return;
+    };
+    CGContext::save_g_state(Some(&cg));
+    CGContext::translate_ctm(Some(&cg), r.origin.x, r.origin.y + r.size.height);
+    CGContext::scale_ctm(Some(&cg), 1.0, -1.0);
+    let at = objc2_core_foundation::CGRect::new(
+        objc2_core_foundation::CGPoint::new(0.0, 0.0),
+        objc2_core_foundation::CGSize::new(r.size.width, r.size.height),
+    );
+    CGContext::draw_image(Some(&cg), at, Some(&img));
+    CGContext::restore_g_state(Some(&cg));
+}
+
+/// Makes `r` a link to `url` in a PDF (the print system's and exports'
+/// contexts are PDF contexts; elsewhere this does nothing).
+fn link(url: &str, r: NSRect) {
+    use objc2_core_graphics::{CGContext, CGPDFContextSetURLForRect};
+    // The panel's preview draws to the screen: no links there.
+    if NSGraphicsContext::currentContextDrawingToScreen() {
+        return;
+    }
+    let Some(cg) = cg_context() else {
+        return;
+    };
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(url)) else {
+        return;
+    };
+    // SAFETY: NSURL and CFURL are toll-free bridged; the reference lives
+    // as long as `url`.
+    #[allow(unsafe_code)]
+    let cf = unsafe { &*(&*url as *const NSURL).cast::<objc2_core_foundation::CFURL>() };
+    // The rectangle in the PDF page's own (default user) space.
+    let device = CGContext::convert_rect_to_device_space(Some(&cg), r);
+    CGPDFContextSetURLForRect(Some(&cg), cf, device);
 }
 
 fn colour(rgb: [u8; 3]) -> Retained<NSColor> {
@@ -474,6 +935,18 @@ pub(crate) struct AccessoryIvars {
     options: Shared<PrintOptions>,
     labels: super::Labels,
     boxes: std::cell::RefCell<Vec<Retained<NSButton>>>,
+    /// The Markdown choice (Source, Preview), for a Markdown job (#532).
+    markdown: std::cell::RefCell<Option<Retained<objc2_app_kit::NSPopUpButton>>>,
+    /// The Export as PDF panel's "Selection only", after the options.
+    extra: Option<Retained<NSButton>>,
+    /// The print panel and its options, to take "Selection" away while
+    /// the preview is chosen (a selection is source text).
+    panel: std::cell::RefCell<
+        Option<(
+            objc2::rc::Weak<objc2_app_kit::NSPrintPanel>,
+            NSPrintPanelOptions,
+        )>,
+    >,
 }
 
 define_class!(
@@ -489,24 +962,53 @@ define_class!(
     impl Accessory {
         #[unsafe(method(toggleOption:))]
         fn toggle_option(&self, _sender: Option<&AnyObject>) {
-            let on: Vec<bool> = self
-                .ivars()
+            let i = self.ivars();
+            let on: Vec<bool> = i
                 .boxes
                 .borrow()
                 .iter()
                 .map(|b| b.state() == NSControlStateValueOn)
                 .collect();
+            let preview = i
+                .markdown
+                .borrow()
+                .as_ref()
+                .is_some_and(|p| p.indexOfSelectedItem() == 1);
+            // Line numbers and a selection do not apply to the preview
+            // (G1 on #532).
+            if let Some(b) = i.boxes.borrow().first() {
+                b.setEnabled(!preview);
+            }
+            if let Some(b) = &i.extra {
+                b.setEnabled(!preview);
+            }
+            if let Some((panel, shows)) = &*i.panel.borrow()
+                && let Some(panel) = panel.load()
+                && shows.contains(NSPrintPanelOptions::ShowsPrintSelection)
+            {
+                let mut now = *shows;
+                if preview {
+                    now.remove(NSPrintPanelOptions::ShowsPrintSelection);
+                }
+                panel.setOptions(now);
+            }
             if let [line_numbers, syntax_colors, header_footer] = on[..] {
-                *lock(&self.ivars().options) = PrintOptions {
+                *lock(&i.options) = PrintOptions {
                     line_numbers,
                     syntax_colors,
                     header_footer,
+                    preview,
                 };
             }
             // The panel observes this key path with KVO (below) and redraws
             // its preview when it changes; `representedObject` is
             // KVO-compliant.
-            let n = NSNumber::new_isize(on.iter().filter(|b| **b).count() as isize);
+            let bits = on
+                .iter()
+                .chain([&preview])
+                .enumerate()
+                .fold(0, |n, (k, b)| n | (isize::from(*b) << k));
+            let n = NSNumber::new_isize(bits);
             // SAFETY: representedObject takes any object.
             #[allow(unsafe_code)]
             unsafe {
@@ -524,12 +1026,21 @@ define_class!(
         ) -> Retained<NSArray<NSDictionary<NSPrintPanelAccessorySummaryKey, NSString>>> {
             let i = self.ivars();
             let o = *lock(&i.options);
-            let on: Vec<&str> = [o.line_numbers, o.syntax_colors, o.header_footer]
-                .iter()
-                .zip(&i.labels.options)
-                .filter(|(on, _)| **on)
-                .map(|(_, l)| l.as_str())
-                .collect();
+            let markdown = i.markdown.borrow().is_some();
+            let mut on: Vec<&str> = [
+                o.line_numbers && !(markdown && o.preview),
+                o.syntax_colors,
+                o.header_footer,
+            ]
+            .iter()
+            .zip(&i.labels.options)
+            .filter(|(on, _)| **on)
+            .map(|(_, l)| l.as_str())
+            .collect();
+            if markdown {
+                // "Preview" or "Source" first: it decides what prints.
+                on.insert(0, &i.labels.markdown[if o.preview { 3 } else { 2 }]);
+            }
             let text = if on.is_empty() {
                 "–".to_owned()
             } else {
@@ -561,11 +1072,16 @@ impl Accessory {
         mtm: MainThreadMarker,
         options: Shared<PrintOptions>,
         labels: super::Labels,
+        markdown: bool,
+        extra: Option<Retained<NSButton>>,
     ) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(AccessoryIvars {
             options,
             labels,
             boxes: std::cell::RefCell::new(Vec::new()),
+            markdown: std::cell::RefCell::new(None),
+            extra: extra.clone(),
+            panel: std::cell::RefCell::new(None),
         });
         // SAFETY: NSViewController's designated initialiser; no nib.
         #[allow(unsafe_code)]
@@ -593,21 +1109,85 @@ impl Accessory {
             b.setState(if on { NSControlStateValueOn } else { 0 });
             boxes.push(b);
         }
-        let views: Vec<&NSView> = boxes.iter().map(|b| b.as_ref()).collect();
-        let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
-        stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-        stack.setAlignment(NSLayoutAttribute::Leading);
-        stack.setSpacing(8.0);
-        stack.setEdgeInsets(NSEdgeInsets {
-            top: 12.0,
-            left: 20.0,
-            bottom: 12.0,
-            right: 20.0,
-        });
-        this.setView(&stack);
+        let mut views: Vec<Retained<NSView>> = Vec::new();
+        if markdown {
+            let (row, popup) = markdown_choice(mtm, &this.ivars().labels.markdown, o.preview);
+            // SAFETY: `this` implements `toggleOption:` and outlives the
+            // pop-up (the controller owns the view).
+            #[allow(unsafe_code)]
+            unsafe {
+                popup.setTarget(Some(&this));
+                popup.setAction(Some(sel!(toggleOption:)));
+            }
+            if let Some(b) = boxes.first() {
+                b.setEnabled(!o.preview);
+            }
+            if let Some(b) = &extra {
+                b.setEnabled(!o.preview);
+            }
+            views.push(row);
+            this.ivars().markdown.replace(Some(popup));
+        }
+        views.extend(
+            boxes
+                .iter()
+                .chain(&extra)
+                .map(|b| Retained::into_super(Retained::into_super(b.clone()))),
+        );
+        this.setView(&option_stack(mtm, &views));
         this.ivars().boxes.replace(boxes);
         this
     }
+}
+
+/// The Markdown choice (#532): "Markdown:" and a pop-up of Source and
+/// Preview, with `preview` chosen.
+fn markdown_choice(
+    mtm: MainThreadMarker,
+    labels: &[String; 4],
+    preview: bool,
+) -> (Retained<NSView>, Retained<objc2_app_kit::NSPopUpButton>) {
+    use objc2_app_kit::{NSPopUpButton, NSTextField};
+    let label = NSTextField::labelWithString(&NSString::from_str(&labels[0]), mtm);
+    let popup = NSPopUpButton::initWithFrame_pullsDown(
+        NSPopUpButton::alloc(mtm),
+        NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(120.0, 26.0)),
+        false,
+    );
+    popup.addItemsWithTitles(&NSArray::from_retained_slice(&[
+        NSString::from_str(&labels[2]),
+        NSString::from_str(&labels[3]),
+    ]));
+    popup.selectItemAtIndex(isize::from(preview));
+    // VoiceOver names the pop-up by its label.
+    let name = NSString::from_str(&labels[1]);
+    // SAFETY: NSView adopts NSAccessibility, whose `setAccessibilityLabel:`
+    // takes an NSString.
+    #[allow(unsafe_code)]
+    unsafe {
+        let _: () = msg_send![&*popup, setAccessibilityLabel: &*name];
+    }
+    let views: [&NSView; 2] = [label.as_ref(), popup.as_ref()];
+    let row = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
+    row.setOrientation(NSUserInterfaceLayoutOrientation::Horizontal);
+    row.setSpacing(8.0);
+    (Retained::into_super(row), popup)
+}
+
+/// Text³'s options stacked one per row, so longer labels widen the view.
+fn option_stack(mtm: MainThreadMarker, views: &[Retained<NSView>]) -> Retained<NSStackView> {
+    let views: Vec<&NSView> = views.iter().map(|v| &**v).collect();
+    let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(NSLayoutAttribute::Leading);
+    stack.setSpacing(8.0);
+    stack.setEdgeInsets(NSEdgeInsets {
+        top: 12.0,
+        left: 20.0,
+        bottom: 12.0,
+        right: 20.0,
+    });
+    stack
 }
 
 // The end of a sheet: AppKit calls the delegate, maybe on the operation's
@@ -721,8 +1301,18 @@ pub(super) fn print(
         m,
         page: NSSize::new(1.0, 1.0),
         scale: 1.0,
-        pages: job.prelaid.as_ref().map_or(1, |p| p.pages),
-        laid_out: job.prelaid.as_ref().map(|p| p.key),
+        laid: job.prelaid.as_ref().map_or(
+            Laid {
+                pages: 1,
+                ..Laid::default()
+            },
+            |p| Laid {
+                rows: p.drawn.is_none().then_some(p.key),
+                drawn: p.drawn,
+                pages: p.pages,
+            },
+        ),
+        faces: None,
     }));
     let view = PrintView::new(
         mtm,
@@ -775,7 +1365,7 @@ pub(super) fn print(
     op.setJobTitle(Some(&NSString::from_str(&job.labels.job)));
 
     let finish: Finish = Box::new(move |end: End| {
-        let pages = lock(&state).pages;
+        let pages = lock(&state).laid.pages;
         done(Outcome {
             end,
             pages,
@@ -795,7 +1385,22 @@ pub(super) fn print(
             shows |= NSPrintPanelOptions::ShowsPrintSelection;
         }
         panel.setOptions(shows);
-        let accessory = Accessory::new(mtm, view.ivars().options.clone(), job.labels);
+        let accessory = Accessory::new(
+            mtm,
+            view.ivars().options.clone(),
+            job.labels,
+            job.markdown,
+            None,
+        );
+        accessory
+            .ivars()
+            .panel
+            .replace(Some((objc2::rc::Weak::from_retained(&panel), shows)));
+        if job.markdown && job.options.preview && job.has_selection {
+            let mut now = shows;
+            now.remove(NSPrintPanelOptions::ShowsPrintSelection);
+            panel.setOptions(now);
+        }
         // SAFETY: the controller adopts NSPrintPanelAccessorizing, as the
         // panel requires.
         #[allow(unsafe_code)]
@@ -870,62 +1475,42 @@ pub(super) fn save_dialog(d: &super::SaveDialog) -> Option<super::SaveChoice> {
         let url = NSURL::fileURLWithPath(&NSString::from_str(&dir.to_string_lossy()));
         panel.setDirectoryURL(Some(&url));
     }
-    let o = d.options;
-    let mut labels: Vec<(&str, bool)> = d
-        .labels
-        .iter()
-        .map(String::as_str)
-        .zip([o.line_numbers, o.syntax_colors, o.header_footer])
-        .collect();
-    if let Some(sel) = &d.selection {
-        labels.push((sel.as_str(), false));
-    }
-    let boxes: Vec<Retained<NSButton>> = labels
-        .iter()
-        .map(|(label, on)| {
-            // SAFETY: a check box with no target or action; its state is
-            // read after the panel closes.
-            #[allow(unsafe_code)]
-            let b = unsafe {
-                NSButton::checkboxWithTitle_target_action(
-                    &NSString::from_str(label),
-                    None,
-                    None,
-                    mtm,
-                )
-            };
-            b.setState(if *on { NSControlStateValueOn } else { 0 });
-            b
-        })
-        .collect();
-    let views: Vec<&NSView> = boxes.iter().map(|b| b.as_ref()).collect();
-    let stack = NSStackView::stackViewWithViews(&NSArray::from_slice(&views), mtm);
-    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
-    stack.setAlignment(NSLayoutAttribute::Leading);
-    stack.setSpacing(8.0);
-    stack.setEdgeInsets(NSEdgeInsets {
-        top: 12.0,
-        left: 20.0,
-        bottom: 12.0,
-        right: 20.0,
+    // The print panel's accessory, reused: the same options, the Markdown
+    // choice that turns Line numbers off for the preview, and "Selection
+    // only" after them.
+    let options: Shared<PrintOptions> = Arc::new(Mutex::new(d.options));
+    let labels = super::Labels {
+        options: d.labels.clone(),
+        markdown: d.markdown.clone().unwrap_or_default(),
+        ..super::Labels::default()
+    };
+    let selection = d.selection.as_ref().map(|label| {
+        // SAFETY: a check box with no target or action; its state is read
+        // after the panel closes.
+        #[allow(unsafe_code)]
+        unsafe {
+            NSButton::checkboxWithTitle_target_action(&NSString::from_str(label), None, None, mtm)
+        }
     });
-    panel.setAccessoryView(Some(&stack));
+    let accessory = Accessory::new(
+        mtm,
+        options.clone(),
+        labels,
+        d.markdown.is_some(),
+        selection.clone(),
+    );
+    panel.setAccessoryView(Some(&accessory.view()));
     if panel.runModal() != NSModalResponseOK {
         return None;
     }
     let path = std::path::PathBuf::from(panel.URL()?.path()?.to_string());
-    let on: Vec<bool> = boxes
-        .iter()
-        .map(|b| b.state() == NSControlStateValueOn)
-        .collect();
+    let options = *lock(&options);
+    let selected = selection.is_some_and(|b| b.state() == NSControlStateValueOn);
     Some(super::SaveChoice {
         path,
-        options: PrintOptions {
-            line_numbers: on[0],
-            syntax_colors: on[1],
-            header_footer: on[2],
-        },
-        selection_only: on.get(3).copied().unwrap_or(false),
+        options,
+        // A selection is source text: the preview prints all (G1 on #532).
+        selection_only: !options.preview && selected,
     })
 }
 
@@ -1006,7 +1591,10 @@ fn io_error(e: &objc2_foundation::NSError) -> std::io::Error {
 
 /// `replaceItemAtURL:withItemAtURL:` (keeps the target's attributes) for
 /// a target that existed and still does; otherwise the new file is moved
-/// in exclusively ([`move_new`]). The replacement folder goes afterwards.
+/// in exclusively ([`move_new`]). The caller has flushed the partial
+/// ([`super::flush_file`]); the target's folder is flushed after the swap
+/// ([`super::then_flush_folder`], #660). The replacement folder goes
+/// afterwards.
 pub(super) fn replace_file(
     partial: &std::path::Path,
     target: &std::path::Path,
@@ -1015,19 +1603,21 @@ pub(super) fn replace_file(
     use objc2_foundation::{NSFileManager, NSFileManagerItemReplacementOptions};
     let url =
         |p: &std::path::Path| NSURL::fileURLWithPath(&NSString::from_str(&p.to_string_lossy()));
-    let done = if existed && target.exists() {
-        NSFileManager::defaultManager()
-            .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
-                &url(target),
-                &url(partial),
-                None,
-                NSFileManagerItemReplacementOptions(0),
-                None,
-            )
-            .map_err(|e| io_error(&e))
-    } else {
-        move_new(partial, target)
-    };
+    let done = super::then_flush_folder(target, || {
+        if existed && target.exists() {
+            NSFileManager::defaultManager()
+                .replaceItemAtURL_withItemAtURL_backupItemName_options_resultingItemURL_error(
+                    &url(target),
+                    &url(partial),
+                    None,
+                    NSFileManagerItemReplacementOptions(0),
+                    None,
+                )
+                .map_err(|e| io_error(&e))
+        } else {
+            move_new(partial, target)
+        }
+    });
     // The replacement folder, now empty (never the target's own folder,
     // and never anything that is not empty).
     if done.is_ok()
@@ -1245,6 +1835,24 @@ mod tests {
         assert_eq!(e.kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read(&target).unwrap(), b"new");
         assert_eq!(std::fs::read(&partial).unwrap(), b"newer");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// #660: `replaceItemAtURL:` swaps a finished PDF in over an existing
+    /// one, and a new one is moved in; a failed swap leaves the old PDF.
+    #[test]
+    fn replace_file_swaps_over_an_existing_pdf() {
+        let dir = std::env::temp_dir().join(format!("text3-replace-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (partial, target) = (dir.join("partial.pdf"), dir.join("notes.pdf"));
+        std::fs::write(&target, b"old").unwrap();
+        std::fs::write(&partial, b"new").unwrap();
+        super::replace_file(&partial, &target, true).unwrap();
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
+        assert!(!partial.exists());
+        let e = super::replace_file(&partial, &target, true).unwrap_err();
+        assert_ne!(e.kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read(&target).unwrap(), b"new");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
