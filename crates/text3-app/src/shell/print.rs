@@ -1229,11 +1229,14 @@ mod tests {
     /// left behind and the message says it was not saved.
     #[test]
     fn a_new_pdf_that_cannot_be_moved_in_leaves_nothing() {
-        for (code, reason) in [
-            (13, "pdf-reason-denied"),
-            (18, "pdf-reason-other"),
-            (if cfg!(windows) { 112 } else { 28 }, "pdf-reason-full"),
-        ] {
+        // Access denied, not the same device, disk full.
+        let codes = if cfg!(windows) {
+            [5, 17, 112]
+        } else {
+            [13, 18, 28]
+        };
+        let reasons = ["pdf-reason-denied", "pdf-reason-other", "pdf-reason-full"];
+        for (code, reason) in codes.into_iter().zip(reasons) {
             let d = tempfile::tempdir().unwrap();
             let target = d.path().join("notes.pdf");
             let mut s = shell(upgraded());
