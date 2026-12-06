@@ -331,8 +331,9 @@ fn main() {
 
 /// Drawn pages (the Markdown preview, #532) through the real export path:
 /// a source whose Preview choice lays out items; its text, a link and an
-/// image reach the PDF, and its pages are those laid out.
-#[cfg(target_os = "macos")]
+/// image reach the PDF, and its pages are those laid out. On Linux the
+/// PDF is read with poppler's tools (pdfinfo, pdftotext), where installed.
+#[cfg(unix)]
 fn drawn_export() {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -473,24 +474,67 @@ fn drawn_export() {
         selection_only: false,
     };
     text3_platform::print::print(job, to, done).expect("the export starts");
+    #[cfg(target_os = "macos")]
     assert!(
         text3_platform::print::wait(Duration::from_secs(60)),
         "the export ended"
     );
-    let outcome = got.lock().expect("not poisoned").take().expect("done ran");
+    let start = std::time::Instant::now();
+    let outcome = loop {
+        if let Some(o) = got.lock().expect("not poisoned").take() {
+            break o;
+        }
+        assert!(start.elapsed() < Duration::from_secs(120), "done ran");
+        std::thread::sleep(Duration::from_millis(10));
+    };
     assert!(outcome.printed());
     assert!(outcome.options.preview, "the choice comes back");
-    let pdf = std::fs::read(&path).expect("a PDF");
-    let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
-    let pages = count(b"/Type /Page") - count(b"/Type /Pages");
-    assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
-    assert!(pages >= 3, "{pages} pages");
-    assert!(count(b"/URI") >= 1, "the link is in the PDF");
-    assert!(
-        count(b"(https://example.org/)") >= 1,
-        "the link keeps its https address"
-    );
-    let text = text3_platform::print::pdf_text(&path).expect("PDFKit reads the text");
+    assert!(outcome.pages >= 3, "{} pages", outcome.pages);
+    #[cfg(target_os = "macos")]
+    let text = {
+        let pdf = std::fs::read(&path).expect("a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") - count(b"/Type /Pages");
+        assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
+        assert!(count(b"/URI") >= 1, "the link is in the PDF");
+        assert!(
+            count(b"(https://example.org/)") >= 1,
+            "the link keeps its https address"
+        );
+        text3_platform::print::pdf_text(&path).expect("PDFKit reads the text")
+    };
+    // Cairo keeps objects in compressed streams: poppler reads them.
+    #[cfg(not(target_os = "macos"))]
+    let text = {
+        let poppler = |args: &[&str]| {
+            std::process::Command::new(args[0])
+                .args(&args[1..])
+                .arg(&path)
+                .args(args[0].eq("pdftotext").then_some("-"))
+                .output()
+                .ok()
+                .filter(|o| o.status.success())
+                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        };
+        let Some(info) = poppler(&["pdfinfo"]) else {
+            println!(
+                "print_pdf: drawn export {} pages (no poppler): ok",
+                outcome.pages
+            );
+            return;
+        };
+        let pages: usize = info
+            .lines()
+            .find_map(|l| l.strip_prefix("Pages:"))
+            .and_then(|n| n.trim().parse().ok())
+            .expect("pdfinfo counts the pages");
+        assert_eq!(outcome.pages, pages, "pages laid out = pages in the PDF");
+        // Links: Cairo 1.16 and later (pdfinfo -url: poppler 21.10).
+        if let Some(urls) = poppler(&["pdfinfo", "-url"]) {
+            assert!(urls.contains("https://example.org/"), "the link: {urls}");
+        }
+        poppler(&["pdftotext"]).expect("pdftotext reads the text")
+    };
     for want in [
         "Drawn line 0",
         "Drawn line 1",
@@ -498,10 +542,21 @@ fn drawn_export() {
         "drawn.md",
         "中文打印",
     ] {
-        assert!(text.contains(want), "{want:?} in {text:?}");
+        // Linux: only where a Chinese font is installed (fontconfig).
+        let cjk_font = cfg!(target_os = "macos")
+            || std::process::Command::new("fc-list")
+                .arg(":lang=zh-cn")
+                .output()
+                .is_ok_and(|o| !o.stdout.is_empty());
+        if want.is_ascii() || cjk_font {
+            assert!(text.contains(want), "{want:?} in {text:?}");
+        }
     }
     assert!(!text.contains("source"), "the rows were not drawn");
-    println!("print_pdf: drawn export {pages} pages, text, link: ok");
+    println!(
+        "print_pdf: drawn export {} pages, text, link: ok",
+        outcome.pages
+    );
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -903,6 +958,10 @@ fn main() {
         Destination, Job, Labels, Outcome, PrintError, PrintFont, PrintOptions,
     };
 
+    if let Some(which) = std::env::var_os("TEXT3_DIALOG_SHOT") {
+        dialog_for_pictures(&which.to_string_lossy());
+        return;
+    }
     // CI sets TEXT3_REQUIRE_GTK=1: there a missing GTK or display fails.
     let required = std::env::var_os("TEXT3_REQUIRE_GTK").is_some_and(|v| v == "1");
     if !text3_platform::print::available() {
@@ -1042,6 +1101,7 @@ fn main() {
         "print_pdf: A4 {}, Letter {}, without decor {} pages: ok",
         a4.pages, letter.pages, without.pages
     );
+    drawn_export();
     // Export as PDF: the text comes back out (poppler's pdftotext, where
     // installed), the line after the CJK comment's wrap included.
     let export = dir.path().join("export.pdf");
@@ -1202,6 +1262,75 @@ fn main() {
     assert!(!text3_platform::print::making(), "flag cleared");
     assert!(!text3_platform::print::busy(), "guard released");
     println!("print_pdf: making() during an export, cancel(): ok");
+}
+
+/// TEXT3_DIALOG_SHOT=print|export: opens the print dialog or the Export
+/// as PDF dialog for a Markdown document with English labels and leaves
+/// it open for 60 s, for pictures of the Markdown choice (#532; G1).
+#[cfg(all(unix, not(target_os = "macos")))]
+fn dialog_for_pictures(which: &str) {
+    use text3_app::print::{Ink, Snapshot, Source};
+    use text3_platform::print::{Destination, Job, Labels, PrintFont, PrintOptions, SaveDialog};
+    let words = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+    let options: [String; 3] = words(&["Line numbers", "Syntax colors", "Header and footer"])
+        .try_into()
+        .expect("three");
+    let markdown: [String; 4] = words(&["Markdown:", "Markdown", "Source", "Preview"])
+        .try_into()
+        .expect("four");
+    let preview = PrintOptions {
+        preview: true,
+        ..PrintOptions::default()
+    };
+    if which == "export" {
+        let d = SaveDialog {
+            title: "Export as PDF".into(),
+            button: "Export".into(),
+            cancel: "Cancel".into(),
+            file_name: "notes.pdf".into(),
+            labels: options,
+            options: preview,
+            markdown: Some(markdown),
+            ..SaveDialog::default()
+        };
+        text3_platform::print::save_dialog_then(&d, Box::new(|_| {}));
+    } else {
+        let snap = Snapshot {
+            rope: ropey::Rope::from_str("# Notes\n"),
+            name: "notes.md".into(),
+            date: "2026-12-06".into(),
+            page_label: "Page 1".into(),
+            tab: 4,
+            selections: Vec::new(),
+            colors: Vec::new(),
+            ink: Ink {
+                text: [0x1f, 0x1f, 0x1c],
+                number: [0x5a, 0x5a, 0x55],
+            },
+        };
+        let job = Job {
+            source: Box::new(Source::new(snap)),
+            font: PrintFont {
+                size: 10.0,
+                ..PrintFont::default()
+            },
+            options: preview,
+            has_selection: false,
+            markdown: true,
+            labels: Labels {
+                job: "notes.md".into(),
+                options,
+                summary: "Text³".into(),
+                markdown,
+                ..Labels::default()
+            },
+            prelaid: None,
+            window: None,
+        };
+        let to = Destination::Dialog;
+        text3_platform::print::print(job, to, Box::new(|_| {})).expect("the dialog opens");
+    }
+    std::thread::sleep(std::time::Duration::from_secs(60));
 }
 
 #[cfg(not(any(unix, windows)))]

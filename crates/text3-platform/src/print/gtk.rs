@@ -42,6 +42,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Mutex, OnceLock};
 
+mod drawn;
 mod fonts;
 mod xdg_foreign;
 
@@ -63,6 +64,7 @@ const RESULT_APPLY: c_int = 1;
 const RESULT_CANCEL: c_int = 2;
 const PRINT_PAGES_ALL: c_int = 0;
 const PRINT_PAGES_SELECTION: c_int = 3;
+const ORIENTATION_HORIZONTAL: c_int = 0;
 const ORIENTATION_VERTICAL: c_int = 1;
 const FILE_CHOOSER_ACTION_SAVE: c_int = 1;
 const RESPONSE_ACCEPT: c_int = -3;
@@ -202,6 +204,7 @@ api! {
         pango_font_description_new: fn() -> Ptr;
         pango_font_description_set_family: fn(Ptr, *const c_char);
         pango_font_description_set_size: fn(Ptr, c_int);
+        pango_font_description_set_weight: fn(Ptr, c_int);
         pango_font_description_free: fn(Ptr);
         pango_layout_set_font_description: fn(Ptr, Ptr);
         pango_layout_set_text: fn(Ptr, *const c_char, c_int);
@@ -211,6 +214,39 @@ api! {
         cairo_set_source_rgb: fn(Ptr, f64, f64, f64);
         cairo_get_target: fn(Ptr) -> Ptr;
         cairo_surface_get_type: fn(Ptr) -> c_int;
+        // Drawn pages (#532).
+        gtk_radio_button_new_with_label: fn(Ptr, *const c_char) -> Ptr;
+        gtk_radio_button_new_with_label_from_widget: fn(Ptr, *const c_char) -> Ptr;
+        gtk_label_new: fn(*const c_char) -> Ptr;
+        gtk_widget_set_sensitive: fn(Ptr, c_int);
+        pango_layout_get_baseline: fn(Ptr) -> c_int;
+        pango_cairo_layout_path: fn(Ptr, Ptr);
+        cairo_save: fn(Ptr);
+        cairo_restore: fn(Ptr);
+        cairo_translate: fn(Ptr, f64, f64);
+        cairo_rotate: fn(Ptr, f64);
+        cairo_scale: fn(Ptr, f64, f64);
+        cairo_transform: fn(Ptr, *const [f64; 6]);
+        cairo_set_source_rgba: fn(Ptr, f64, f64, f64, f64);
+        cairo_set_line_width: fn(Ptr, f64);
+        cairo_new_path: fn(Ptr);
+        cairo_line_to: fn(Ptr, f64, f64);
+        cairo_close_path: fn(Ptr);
+        cairo_arc: fn(Ptr, f64, f64, f64, f64, f64);
+        cairo_rectangle: fn(Ptr, f64, f64, f64, f64);
+        cairo_clip: fn(Ptr);
+        cairo_fill_preserve: fn(Ptr);
+        cairo_stroke: fn(Ptr);
+        cairo_stroke_preserve: fn(Ptr);
+        cairo_paint: fn(Ptr);
+        cairo_set_source_surface: fn(Ptr, Ptr, f64, f64);
+        cairo_image_surface_create: fn(c_int, c_int, c_int) -> Ptr;
+        cairo_image_surface_get_data: fn(Ptr) -> *mut u8;
+        cairo_image_surface_get_stride: fn(Ptr) -> c_int;
+        cairo_surface_status: fn(Ptr) -> c_int;
+        cairo_surface_flush: fn(Ptr);
+        cairo_surface_mark_dirty: fn(Ptr);
+        cairo_surface_destroy: fn(Ptr);
     }
     optional {
         // GDK built with X11 (dialogs transient for the Text³ window).
@@ -221,6 +257,9 @@ api! {
         gdk_wayland_window_set_transient_for_exported: fn(Ptr, *mut c_char) -> c_int;
         // Cairo 1.16 and later: the exported PDF's Title.
         cairo_pdf_surface_set_metadata: fn(Ptr, c_int, *const c_char);
+        // Cairo 1.16 and later: links in an exported PDF (#532).
+        cairo_tag_begin: fn(Ptr, *const c_char, *const c_char);
+        cairo_tag_end: fn(Ptr, *const c_char);
     }
 }
 
@@ -529,9 +568,16 @@ struct Op {
     selection_only: Option<bool>,
     font: Ptr,
     boxes: [Ptr; 3],
+    /// The Markdown choice's Preview button (#532), when offered.
+    preview_button: Ptr,
     m: Metrics,
     pages: usize,
     laid_out: Option<LayoutKey>,
+    /// A drawn layout's key instead: the text area's width and height
+    /// (as bits) and syntax colours (#532).
+    drawn: Option<(u64, u64, bool)>,
+    /// The drawn pages' fonts, from the source at the first drawn layout.
+    faces: Option<drawn::Faces>,
     /// The Text³ window, for the dialog's transient parent.
     parent: Option<Parent>,
     /// The dialog's realize handler is connected.
@@ -787,12 +833,22 @@ extern "C" fn create_custom_widget(_operation: Ptr, data: Ptr) -> Ptr {
         unsafe {
             let b = (api.gtk_box_new)(ORIENTATION_VERTICAL, 6);
             (api.gtk_container_set_border_width)(b, 12);
+            if op.job.markdown {
+                (api.gtk_box_pack_start)(b, markdown_choice(op, data), 0, 0, 0);
+            }
             for (i, label) in op.job.labels.options.iter().enumerate() {
                 let label = CString::new(label.replace('\0', "")).unwrap_or_default();
                 let check = (api.gtk_check_button_new_with_label)(label.as_ptr());
                 (api.gtk_toggle_button_set_active)(check, c_int::from(on[i]));
                 (api.gtk_box_pack_start)(b, check, 0, 0, 0);
                 op.boxes[i] = check;
+            }
+            // Line numbers do not apply to the preview (G1 on #532).
+            if !op.boxes[0].is_null() {
+                (api.gtk_widget_set_sensitive)(
+                    op.boxes[0],
+                    c_int::from(!(op.job.markdown && op.options.preview)),
+                );
             }
             (api.g_signal_connect_data)(
                 b,
@@ -815,6 +871,60 @@ extern "C" fn create_custom_widget(_operation: Ptr, data: Ptr) -> Ptr {
     })
 }
 
+/// The Markdown choice (#532): "Markdown:" and two radio buttons, Source
+/// and Preview, in a row; Preview's button is kept in the Op.
+///
+/// # Safety
+/// On the GTK thread inside `create_custom_widget`; `data` is the Op.
+#[allow(unsafe_code)]
+unsafe fn markdown_choice(op: &mut Op, data: Ptr) -> Ptr {
+    let api = op.api;
+    let c = |s: &str| CString::new(s.replace('\0', "")).unwrap_or_default();
+    let [label, _, source, preview] = &op.job.labels.markdown;
+    let (label, source, preview) = (c(label), c(source), c(preview));
+    // SAFETY: GTK widget calls on the GTK thread with NUL-terminated
+    // labels (copied); the row owns its children once packed; the
+    // handler's data is the Op, alive for the run.
+    unsafe {
+        let row = (api.gtk_box_new)(ORIENTATION_HORIZONTAL, 12);
+        (api.gtk_box_pack_start)(row, (api.gtk_label_new)(label.as_ptr()), 0, 0, 0);
+        let first = (api.gtk_radio_button_new_with_label)(std::ptr::null_mut(), source.as_ptr());
+        let second = (api.gtk_radio_button_new_with_label_from_widget)(first, preview.as_ptr());
+        (api.gtk_toggle_button_set_active)(if op.options.preview { second } else { first }, 1);
+        (api.gtk_box_pack_start)(row, first, 0, 0, 0);
+        (api.gtk_box_pack_start)(row, second, 0, 0, 0);
+        (api.g_signal_connect_data)(
+            second,
+            c"toggled".as_ptr(),
+            preview_toggled as extern "C" fn(Ptr, Ptr) as Ptr,
+            data,
+            std::ptr::null_mut(),
+            0,
+        );
+        op.preview_button = second;
+        row
+    }
+}
+
+/// Preview chosen or not: Line numbers follow (they apply to Source).
+extern "C" fn preview_toggled(button: Ptr, data: Ptr) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        // SAFETY: see `op`.
+        #[allow(unsafe_code)]
+        let op = unsafe { op(data) };
+        if op.boxes[0].is_null() {
+            return;
+        }
+        // SAFETY: the radio button and the check button made in
+        // `create_custom_widget`, alive with the dialog.
+        #[allow(unsafe_code)]
+        unsafe {
+            let preview = (op.api.gtk_toggle_button_get_active)(button) != 0;
+            (op.api.gtk_widget_set_sensitive)(op.boxes[0], c_int::from(!preview));
+        }
+    }));
+}
+
 extern "C" fn custom_widget_apply(_operation: Ptr, _widget: Ptr, data: Ptr) {
     let _ = catch_unwind(AssertUnwindSafe(|| {
         // SAFETY: see `op`.
@@ -828,7 +938,7 @@ extern "C" fn custom_widget_apply(_operation: Ptr, _widget: Ptr, data: Ptr) {
             line_numbers: on(op.boxes[0]),
             syntax_colors: on(op.boxes[1]),
             header_footer: on(op.boxes[2]),
-            preview: false,
+            preview: op.job.markdown && on(op.preview_button),
         };
     }));
 }
@@ -909,20 +1019,59 @@ fn begin(op: &mut Op, operation: Ptr, ctx: Ptr) {
     let rows = ((h.max(72.0) / line).floor() as usize)
         .saturating_sub(decor)
         .max(1);
-    let key = (cols, rows, op.options.line_numbers, selection_only);
-    if op.laid_out != Some(key) {
-        op.pages = op
-            .job
-            .source
-            .layout(cols, rows, op.options, selection_only)
-            .max(1);
-        op.laid_out = Some(key);
+    if !lay_out_drawn(op, w, h) {
+        let key = (cols, rows, op.options.line_numbers, selection_only);
+        if op.laid_out != Some(key) {
+            op.pages = op
+                .job
+                .source
+                .layout(cols, rows, op.options, selection_only)
+                .max(1);
+            op.laid_out = Some(key);
+            op.drawn = None;
+        }
     }
     // SAFETY: the running operation.
     #[allow(unsafe_code)]
     unsafe {
         (api.gtk_print_operation_set_n_pages)(operation, op.pages as c_int);
     }
+}
+
+/// The text area of a drawn page in a context of `w` × `h`: its width,
+/// height and top (below the header).
+fn text_area(op: &Op, w: f64, h: f64) -> (f64, f64, f64) {
+    let line = op.m.line;
+    if op.options.header_footer {
+        let top = (DECOR_ROWS / 2) as f64 * line;
+        (w, (h - DECOR_ROWS as f64 * line).max(line), top)
+    } else {
+        (w, h.max(line), 0.0)
+    }
+}
+
+/// Lays out drawn pages (#532) when the options ask for the preview and
+/// the source has them; false when it prints rows. A selection does not
+/// apply: the whole document is drawn (G1 on #532).
+fn lay_out_drawn(op: &mut Op, w: f64, h: f64) -> bool {
+    if !op.options.preview {
+        return false;
+    }
+    let (w, h, _) = text_area(op, w, h);
+    let key = (w.to_bits(), h.to_bits(), op.options.syntax_colors);
+    if op.drawn == Some(key) {
+        return true;
+    }
+    let Some(pages) = op.job.source.lay_out_drawn(w, h, op.options) else {
+        return false;
+    };
+    op.pages = pages.max(1);
+    op.drawn = Some(key);
+    op.laid_out = None;
+    if op.faces.is_none() {
+        op.faces = Some(drawn::Faces::new(op.job.source.fonts()));
+    }
+    true
 }
 
 extern "C" fn draw_page(operation: Ptr, ctx: Ptr, page: c_int, data: Ptr) {
@@ -946,7 +1095,7 @@ extern "C" fn draw_page(operation: Ptr, ctx: Ptr, page: c_int, data: Ptr) {
     }
 }
 
-fn draw(op: &Op, ctx: Ptr, page: c_int) {
+fn draw(op: &mut Op, ctx: Ptr, page: c_int) {
     let api = op.api;
     let page = (page.max(0) as usize).min(op.pages.saturating_sub(1));
     let m = op.m;
@@ -971,16 +1120,51 @@ fn draw(op: &Op, ctx: Ptr, page: c_int) {
         show(api, cr, l, &d.footer, DECOR_RGB, (w - fw) / 2.0, y);
         first_row = DECOR_ROWS / 2;
     }
-    for (i, row) in op.job.source.rows(page, op.options).iter().enumerate() {
-        let y = (i + first_row) as f64 * m.line + m.pad;
-        for Run { col, text, rgb } in row {
-            show(api, cr, l, text, *rgb, *col as f64 * m.advance, y);
+    if op.drawn.is_some() {
+        draw_drawn(op, cr, l, page, w, h);
+    } else {
+        for (i, row) in op.job.source.rows(page, op.options).iter().enumerate() {
+            let y = (i + first_row) as f64 * m.line + m.pad;
+            for Run { col, text, rgb } in row {
+                show(api, cr, l, text, *rgb, *col as f64 * m.advance, y);
+            }
         }
     }
     // SAFETY: the layout made above.
     #[allow(unsafe_code)]
     unsafe {
         (api.g_object_unref)(l);
+    }
+}
+
+/// Draws drawn page `page`'s items in its text area, clipped to it.
+fn draw_drawn(op: &mut Op, cr: Ptr, l: Ptr, page: usize, w: f64, h: f64) {
+    let api = op.api;
+    let (aw, ah, top) = text_area(op, w, h);
+    let items = op.job.source.items(page);
+    // SAFETY: the context's target surface, only asked its type.
+    #[allow(unsafe_code)]
+    let pdf = unsafe {
+        let surface = (api.cairo_get_target)(cr);
+        !surface.is_null() && (api.cairo_surface_get_type)(surface) == CAIRO_SURFACE_TYPE_PDF
+    };
+    let faces = op
+        .faces
+        .get_or_insert_with(|| drawn::Faces::new(op.job.source.fonts()));
+    // SAFETY: the page's Cairo context; save and restore pair. Nothing is
+    // drawn past the text area (as on macOS, #666 review).
+    #[allow(unsafe_code)]
+    unsafe {
+        (api.cairo_save)(cr);
+        (api.cairo_new_path)(cr);
+        (api.cairo_rectangle)(cr, 0.0, top, aw, ah);
+        (api.cairo_clip)(cr);
+    }
+    drawn::draw_items(api, cr, l, &items, faces, top, pdf);
+    // SAFETY: as above.
+    #[allow(unsafe_code)]
+    unsafe {
+        (api.cairo_restore)(cr);
     }
 }
 
@@ -1079,9 +1263,12 @@ fn run(api: &'static Api, job: Job, to: Destination) -> Outcome {
         options,
         selection_only,
         boxes: [std::ptr::null_mut(); 3],
+        preview_button: std::ptr::null_mut(),
         m: Metrics::default(),
         pages: 1,
         laid_out: None,
+        drawn: None,
+        faces: None,
         parent,
         parented: false,
         failed: false,
@@ -1224,6 +1411,46 @@ pub(super) fn print(
     Ok(())
 }
 
+/// Writes `source`'s pages into a PDF at `path` on A4 (tests of drawn
+/// pages, #532), through GTK's export as an export does; waits for it.
+#[cfg(feature = "test-support")]
+pub(super) fn write_pdf(
+    source: Box<dyn super::PrintSource>,
+    font: &super::PrintFont,
+    options: PrintOptions,
+    path: &std::path::Path,
+) -> Option<usize> {
+    let job = Job {
+        source,
+        font: font.clone(),
+        options,
+        has_selection: false,
+        markdown: true,
+        labels: super::Labels {
+            job: path
+                .file_stem()
+                .map(|s| s.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            ..super::Labels::default()
+        },
+        prelaid: None,
+        window: None,
+    };
+    let to = Destination::File {
+        path: path.to_owned(),
+        letter: false,
+        scale: 1.0,
+        sheet: false,
+    };
+    let (tx, rx) = channel();
+    let done = Box::new(move |o: Outcome| {
+        let _ = tx.send(o);
+    });
+    print(job, to, done).ok()?;
+    let outcome = rx.recv_timeout(std::time::Duration::from_secs(300)).ok()?;
+    outcome.printed().then_some(outcome.pages)
+}
+
 /// The Export as PDF save dialog: GTK's file chooser with the options as
 /// its choices (GTK 3.22), on the GTK thread; `done` gets the choice
 /// there. False when GTK is not running (`done` is not called).
@@ -1258,6 +1485,11 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
     ];
     let labels: Vec<CString> = d.labels.iter().map(|l| c(l)).collect();
     let selection = d.selection.as_deref().map(c);
+    // The Markdown choice (#532): a combo of Source and Preview.
+    let markdown = d
+        .markdown
+        .as_ref()
+        .map(|[label, _, source, preview]| [c(label), c(source), c(preview)]);
     let on = |v: bool| if v { c"true" } else { c"false" };
     // SAFETY: GTK calls on the GTK thread with NUL-terminated strings
     // (copied by GTK); the variadic button list ends with a null pointer;
@@ -1293,6 +1525,23 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
         (api.gtk_file_filter_add_pattern)(filter, c"*.pdf".as_ptr());
         (api.gtk_file_filter_add_pattern)(filter, c"*.PDF".as_ptr());
         (api.gtk_file_chooser_add_filter)(dialog, filter);
+        if let Some([label, source, preview]) = &markdown {
+            let ids = [c"source".as_ptr(), c"preview".as_ptr(), std::ptr::null()];
+            let names = [source.as_ptr(), preview.as_ptr(), std::ptr::null()];
+            (api.gtk_file_chooser_add_choice)(
+                dialog,
+                c"markdown".as_ptr(),
+                label.as_ptr(),
+                ids.as_ptr(),
+                names.as_ptr(),
+            );
+            let chosen = if d.options.preview {
+                c"preview"
+            } else {
+                c"source"
+            };
+            (api.gtk_file_chooser_set_choice)(dialog, c"markdown".as_ptr(), chosen.as_ptr());
+        }
         for (i, id) in ids.iter().enumerate() {
             (api.gtk_file_chooser_add_choice)(
                 dialog,
@@ -1338,7 +1587,10 @@ fn file_chooser(api: &Api, d: &super::SaveDialog) -> Option<super::SaveChoice> {
                     line_numbers: choice(ids[0]),
                     syntax_colors: choice(ids[1]),
                     header_footer: choice(ids[2]),
-                    preview: false,
+                    preview: markdown.is_some() && {
+                        let v = (api.gtk_file_chooser_get_choice)(dialog, c"markdown".as_ptr());
+                        !v.is_null() && CStr::from_ptr(v).to_bytes() == b"preview"
+                    },
                 },
                 selection_only: selection.is_some() && choice(c"selection"),
             })

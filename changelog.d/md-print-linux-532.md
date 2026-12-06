@@ -1,0 +1,5 @@
+### Added
+- Linux: a Markdown document prints and exports as its rendered preview. The print dialog's Text³ tab and the Export as PDF dialog offer "Markdown: Source / Preview", starting on what the tab shows.
+
+## Status
+- Markdown preview printing, slice 2a: Linux (part of #532; G1 design https://github.com/Zanttux/text3/issues/532#issuecomment-7448796766). `prints_preview()` is true off Windows. GTK: radio buttons Source/Preview on the Text³ tab (Line numbers insensitive with Preview), a "Markdown:" combo in the file chooser; `begin-print` lays out drawn pages for the text area below the header (`lay_out_drawn`), `draw-page` draws the items with Cairo and Pango (`print/gtk/drawn.rs`: faces given to fontconfig on first use, bold as a filled and stroked path, italic as a slant, runs narrowed to their measured width, images as Cairo-owned ARGB32 surfaces, links as Cairo link tags on a PDF target), clipped to the text area. `write_pdf` works on Linux through GTK's export (`TEXT3_MD_PDF` sample pages). `print_pdf`'s drawn export runs on Linux too (pages by pdfinfo, link by `pdfinfo -url`, text by pdftotext). Windows is slice 2b.

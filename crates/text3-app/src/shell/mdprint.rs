@@ -2419,7 +2419,7 @@ mod tests {
     }
 
     /// TEXT3_MD_PDF=<folder>: writes the sample's pages as PDFs (A4) through
-    /// the platform's drawing (macOS), for looking at; with
+    /// the platform's drawing (macOS, Linux), for looking at; with
     /// TEXT3_MD_FILE=<file.md> that file's instead (beside its images).
     #[test]
     fn sample_pdf() {
