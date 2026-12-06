@@ -585,7 +585,7 @@ impl Shell {
             }
             let name = std::mem::take(&mut self.print.name);
             match outcome.end {
-                End::Failed => self.print_failed(&name),
+                End::Failed | End::PrinterProblem => self.print_failed(&name),
                 End::RetryClassic => self.retry_classic(name, ctx),
                 End::Printed | End::Cancelled => {}
             }
@@ -620,7 +620,8 @@ impl Shell {
                 .is_some_and(|t| t.elapsed() >= QUIT_WAIT);
             if self.print.quit_after || waited_out {
                 self.print.quit_after = false;
-                text3_platform::print::cancel();
+                // The spooler job goes first, synchronously; then the file.
+                text3_platform::print::abort_export();
                 let plan = plan.clone();
                 self.drop_partial(&plan);
                 return false;
@@ -773,6 +774,7 @@ impl Shell {
             },
             End::Cancelled => self.drop_partial(plan),
             End::Failed | End::RetryClassic => self.export_failed(plan, PrintError::Failed),
+            End::PrinterProblem => self.export_failed_with(plan, "pdf-reason-printer"),
         }
     }
 
@@ -1176,6 +1178,7 @@ mod tests {
             "pdf-reason-full",
             "pdf-reason-other",
             "pdf-reason-open",
+            "pdf-reason-printer",
         ] {
             assert_ne!(s.t(id, &[]), id, "{id} is a message");
         }

@@ -321,6 +321,25 @@ pub fn replace_file(
     }
 }
 
+/// Stops a running export now (a forced Quit), before its partial file is
+/// removed: on Windows its spooler job is deleted too; elsewhere it is
+/// [`cancel`].
+pub fn abort_export() {
+    #[cfg(windows)]
+    win::abort_export();
+    #[cfg(not(windows))]
+    cancel();
+}
+
+/// Whether US Letter is this machine's default paper (Windows; tests).
+#[doc(hidden)]
+pub fn default_paper_is_letter() -> bool {
+    #[cfg(windows)]
+    return win::default_paper_is_letter();
+    #[cfg(not(windows))]
+    false
+}
+
 /// Stops a running export (Windows, Linux; macOS has its progress
 /// panel's Stop). Its `done` then reports [`End::Cancelled`].
 pub fn cancel() {
@@ -355,6 +374,10 @@ pub enum End {
     Cancelled,
     /// The system could not print it.
     Failed,
+    /// Windows: the printer reported a problem with the job (error,
+    /// offline, out of paper, needs the user, queue blocked); the job was
+    /// removed from the queue.
+    PrinterProblem,
     /// Windows: the modern dialog could not be shown; the caller retries
     /// on the UI thread with [`retry_classic`], which keeps the job.
     RetryClassic,
@@ -481,7 +504,9 @@ pub fn wait(timeout: std::time::Duration) -> bool {
 }
 
 /// Where text lies in a PDF file, read back with the system's PDF reader
-/// (tests of the print path, #540).
+/// (tests of the print path, #540). Only with the `test-support` feature
+/// (#544).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PdfTextBox {
@@ -497,6 +522,7 @@ pub struct PdfTextBox {
 
 /// The Title of the PDF at `path`, from the system's PDF reader (tests of
 /// Export as PDF); `None` where there is none.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_title(path: &std::path::Path) -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -510,6 +536,7 @@ pub fn pdf_title(path: &std::path::Path) -> Option<String> {
 
 /// The text of the PDF at `path`, from the system's PDF reader (tests of
 /// Export as PDF); `None` where there is none (Windows, Linux).
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_text(path: &std::path::Path) -> Option<String> {
     #[cfg(target_os = "macos")]
@@ -523,6 +550,7 @@ pub fn pdf_text(path: &std::path::Path) -> Option<String> {
 
 /// [`PdfTextBox`] of the PDF at `path`; `None` where there is no system
 /// PDF reader (other platforms) or the file is not a PDF.
+#[cfg(feature = "test-support")]
 #[doc(hidden)]
 pub fn pdf_text_box(path: &std::path::Path) -> Option<PdfTextBox> {
     #[cfg(target_os = "macos")]

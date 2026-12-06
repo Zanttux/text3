@@ -462,6 +462,107 @@ fn main() {
         - count(b"/Type/Pages");
     assert_eq!(outcome.pages, pages);
     println!("print_pdf: export {pages} pages: ok");
+
+    // #612 review: Export as PDF (GDI into the file) lays a document out
+    // exactly as the print path (Direct2D) does, for the editor's default
+    // font (Hack, from its data) and installed ones, CJK line included.
+    let letter = text3_platform::print::default_paper_is_letter();
+    let hack = {
+        let defs = eframe::egui::FontDefinitions::default();
+        let name = defs.families[&eframe::egui::FontFamily::Monospace][0].clone();
+        let data = &defs.font_data[&name];
+        Some(((*data.font).as_ref().to_vec(), data.index))
+    };
+    // Combining marks, an emoji with VS16 and a CJK page label too (#619
+    // review): they take the columns the layout counts.
+    let mut parity = snap.clone();
+    let mut text = parity.rope.to_string();
+    text.push_str("caf\u{65}\u{301} na\u{ef}ve \u{2764}\u{fe0f} ok\n");
+    parity.rope = ropey::Rope::from_str(&text);
+    parity.page_label = format!("第 {PAGE_MARK} 页，共 {PAGES_MARK} 页");
+    // A font case: its name, embedded font bytes with a face index, or a
+    // system family.
+    type FontCase = (&'static str, Option<(Vec<u8>, u32)>, Option<String>);
+    let fonts: [FontCase; 3] = [
+        ("Hack", hack, None),
+        ("Consolas", None, Some("Consolas".into())),
+        ("Cascadia Mono", None, Some("Cascadia Mono".into())),
+    ];
+    for (name, data, family) in fonts {
+        let font = PrintFont {
+            data,
+            family,
+            size: 10.0,
+        };
+        let run = |to: Destination| -> (Outcome, std::path::PathBuf) {
+            let path = match &to {
+                Destination::File { path, .. } | Destination::Export { path, .. } => path.clone(),
+                Destination::Dialog => unreachable!(),
+            };
+            let mut source = Source::new(parity.clone());
+            let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, all);
+            let job = Job {
+                source: Box::new(source),
+                font: font.clone(),
+                options: all,
+                has_selection: false,
+                labels: Labels {
+                    job: "sample.rs".into(),
+                    ..Labels::default()
+                },
+                prelaid,
+                window: None,
+            };
+            let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+            let set = got.clone();
+            let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+            text3_platform::print::print(job, to, done).expect("printing starts");
+            let start = Instant::now();
+            loop {
+                if let Some(o) = got.lock().expect("not poisoned").take() {
+                    return (o, path);
+                }
+                assert!(
+                    start.elapsed() < Duration::from_secs(120),
+                    "{name}: it ended"
+                );
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let file = dir.path().join(format!("{name}-d2d.pdf"));
+        let (d2d, _) = run(Destination::File {
+            path: file,
+            letter,
+            scale: 1.0,
+            sheet: false,
+        });
+        let gdi_path = dir.path().join(format!("{name}-gdi.pdf"));
+        let (gdi, gdi_path) = run(Destination::Export {
+            path: gdi_path,
+            selection_only: false,
+        });
+        assert!(d2d.printed() && gdi.printed(), "{name}");
+        assert_eq!(gdi.pages, d2d.pages, "{name}: the same pages either way");
+        let pdf = std::fs::read(&gdi_path).expect("a PDF");
+        let count = |needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages = count(b"/Type /Page") + count(b"/Type/Page")
+            - count(b"/Type /Pages")
+            - count(b"/Type/Pages");
+        assert_eq!(pages, gdi.pages, "{name}: pages in the exported PDF");
+        // TEXT3_PRINT_KEEP=<folder>: keep both PDFs to compare by eye.
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let keep = std::path::PathBuf::from(keep);
+            let _ = std::fs::copy(
+                dir.path().join(format!("{name}-d2d.pdf")),
+                keep.join(format!("{name}-d2d.pdf")),
+            );
+            let _ = std::fs::copy(&gdi_path, keep.join(format!("{name}-gdi.pdf")));
+        }
+        println!(
+            "print_pdf: {name}: {} pages through Direct2D and through GDI: ok",
+            d2d.pages
+        );
+    }
     big_export_probe();
 }
 
