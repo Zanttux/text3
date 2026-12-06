@@ -1,0 +1,2 @@
+## Status
+- Editor comparison, key latency (#750): only the content area counts, the same way for every editor. The title bar is left out (macOS: the top 32 pt; X11 and Win32 already grab the client area), and so is every byte that changed during 2 s of idle (caret blink, the system's flicker); a key counts at more than 48 other changed bytes. The comparison before #750 is kept per key (`full_*`). Method in docs/BENCHMARKS.md; macOS idle probe in `bench/results/diagnostics/`.

@@ -29,6 +29,17 @@ until it shows at most two images for 0.7 s (the caret on and off, any
 animation over): their difference is the noise floor, and only a larger
 change counts as the response. Before
 each key the window must be still for 30 ms; keys are 120–190 ms apart.
+Since #750 only the window's content area is compared, the same way for
+every editor: the window without its title bar (Linux and Windows grab
+the client area; macOS leaves out the top rows a titled window's title
+bar takes, NSWindow.frameRect, 32 pt on macOS 27) and without every byte
+that changed while the window was idle for IDLE_S after it settled (the
+caret blinking, the system's ±1 flicker of the window buttons); a change
+of more than 48 other bytes is the response. Before #750 the whole grab
+counted, with the largest idle change in 0.7 s as the noise floor, so a
+run that caught the title bar's flicker needed a larger change than one
+typed character; results keep that comparison of the same keys (full_*)
+for comparison only.
 
 Every launch gets a fresh scratch profile (Linux: HOME and XDG folders,
 its own D-Bus session; Windows: Text³'s TEXT3_* folders, Notepad++
@@ -729,6 +740,9 @@ class Mac:
                         str(Path(__file__).with_name("mac-helper.swift"))], check=True)
         self.h = subprocess.Popen([str(helper)], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, text=True, bufsize=1)
+        # Title bar rows left out of the comparison (#750).
+        self.top = round(self.call("titlebar")["pt"])
+        self.extra = {}
 
     def call(self, line):
         self.h.stdin.write(line + "\n")
@@ -852,9 +866,12 @@ class Mac:
         return (w["x"], w["y"], w["w"], w["h"], w["id"])
 
     def latencies(self, rect, key, count):
-        r = self.call(f"keys {rect[4]} {key} {count}")
+        r = self.call(f"keys {rect[4]} {key} {count} {self.top}")
         if "error" in r:
+            self.extra = {}
             return [], count, 0
+        self.extra = {k: r[k] for k in ("top", "masked", "full_latency_ms", "full_missed",
+                                        "full_noise")}
         return r["latency_ms"], r["missed"], r["noise"]
 
     def ctrl_home(self):
@@ -906,10 +923,15 @@ def wait_quiet(be, run, timeout):
     return None
 
 
+IDLE_S = 2.0  # idle observation for the content-area mask (#750)
+NONZERO = bytes([0] + [255] * 255)  # bytes.translate: changed byte -> 0xFF
+
+
 def settle_screen(be, rect, timeout=6.0):
     """Wait until the window shows at most two images over 0.7 s (the caret
     on and off; animations such as fading scroll bars have ended). Returns
-    the difference between those two images: the noise floor."""
+    the difference between those two images (the noise floor before #750)
+    and the images."""
     end = now() + timeout
     while True:
         imgs = []
@@ -920,7 +942,36 @@ def settle_screen(be, rect, timeout=6.0):
                 imgs.append(img)
             time.sleep(0.02)
         if len(imgs) <= 2 or now() > end:
-            return max((diff_bytes(imgs[0], b) for b in imgs[1:]), default=0)
+            return max((diff_bytes(imgs[0], b) for b in imgs[1:]), default=0), imgs
+
+
+def changed(a, b):
+    """0xFF for each byte that differs between two equal-length images, as
+    an int (bit masks over whole windows are fast as Python ints)."""
+    x = (int.from_bytes(a, "little") ^ int.from_bytes(b, "little")).to_bytes(len(a), "little")
+    return int.from_bytes(x.translate(NONZERO), "little")
+
+
+def idle_mask(be, rect, imgs, seconds=IDLE_S):
+    """Every byte that changed while the window was idle (#750)."""
+    first, mask = imgs[0], 0
+    for img in imgs[1:]:
+        mask |= changed(first, img)
+    end = now() + seconds
+    while now() < end:
+        mask |= changed(first, be.grab(rect))
+        time.sleep(0.02)
+    return mask
+
+
+def masked_diff(a, b, keep):
+    """Differing bytes outside the idle mask (`keep` = its complement)."""
+    if a == b:
+        return 0
+    if len(a) != len(b):
+        return len(a)
+    x = (changed(a, b) & keep).to_bytes(len(a), "little")
+    return len(x) - x.count(0)
 
 
 def wait_still(be, rect, timeout=1.0):
@@ -936,25 +987,44 @@ def wait_still(be, rect, timeout=1.0):
 
 
 def key_latencies(be, rect, key, count):
-    noise = settle_screen(be, rect)
+    """Content area (#750) and, for comparison, the method before it, on
+    the same keys: (latencies, missed, noise, extra)."""
+    full_noise, imgs = settle_screen(be, rect)
+    full_threshold = full_noise + max(48, full_noise // 2)
+    mask = idle_mask(be, rect, imgs)
+    keep = ((1 << (8 * len(imgs[0]))) - 1) ^ mask
+    noise = masked_diff(imgs[0], be.grab(rect), keep)
     threshold = noise + max(48, noise // 2)
-    lat, missed = [], 0
+    lat, missed, full_lat, full_missed = [], 0, [], 0
     for i in range(count):
         time.sleep(0.12 + (i % 5) * 0.017)
         base = wait_still(be, rect)
         t0 = now()
         be.key(key)
-        while True:
+        hit = full_hit = None
+        while hit is None or full_hit is None:
             img = be.grab(rect)
             t = now()  # before comparing: a full diff of a window takes ms
-            if img != base and diff_bytes(img, base) > threshold:
-                lat.append(round((t - t0) * 1000, 2))
-                break
+            full = diff_bytes(img, base)
+            if full_hit is None and full > full_threshold:
+                full_hit = t
+            # The content area is part of the grab: no larger than `full`.
+            if hit is None and full > threshold and masked_diff(img, base, keep) > threshold:
+                hit = t
             if now() - t0 > KEY_TIMEOUT_S:
-                missed += 1
                 break
             time.sleep(0.0005)
-    return lat, missed, noise
+        if hit is None:
+            missed += 1
+        else:
+            lat.append(round((hit - t0) * 1000, 2))
+        if full_hit is None:
+            full_missed += 1
+        else:
+            full_lat.append(round((full_hit - t0) * 1000, 2))
+    extra = {"top": 0, "masked": bin(mask).count("1") // 8, "full_latency_ms": full_lat,
+             "full_missed": full_missed, "full_noise": full_noise}
+    return lat, missed, noise, extra
 
 
 def measure(be, ed, file, kind, extra, settle, profile_seed):
@@ -1002,12 +1072,14 @@ def measure(be, ed, file, kind, extra, settle, profile_seed):
         try:
             if hasattr(be, "latencies"):
                 lat, missed, noise = be.latencies(rect, extra["key"], extra["count"])
+                more = be.extra
             else:
-                lat, missed, noise = key_latencies(be, rect, extra["key"], extra["count"])
+                lat, missed, noise, more = key_latencies(be, rect, extra["key"], extra["count"])
         except FocusLost:
             out["error"] = "another window took the keyboard"
             return out, profile
         out.update(latency_ms=lat, missed=missed, noise=noise, rect=list(rect))
+        out.update(more)
         if missed * 2 > extra["count"]:
             # Most keys changed nothing on screen: the measurement failed
             # (keys went elsewhere, or the grab saw something else), and
@@ -1087,6 +1159,11 @@ def summarize(kind, runs):
         s["latency_ms_p95"] = nearest_rank(lat, 0.95)
         s["keys"] = len(lat)
         s["missed"] = sum(r["missed"] for r in ok)
+        full = [x for r in ok for x in r.get("full_latency_ms", [])]
+        if full:  # the whole-window comparison (before #750), for comparison only
+            s["full_latency_ms_median"] = med(full)
+            s["full_latency_ms_p95"] = nearest_rank(full, 0.95)
+            s["full_missed"] = sum(r.get("full_missed", 0) for r in ok)
     for k in ("rss_mib", "footprint_mib", "ws_mib", "private_mib"):
         if any(k in r for r in ok):
             s[k + "_median"] = med([r.get(k) for r in ok])
