@@ -1013,10 +1013,11 @@ mod tests {
         assert_eq!(empty.len(), 1);
     }
 
-    /// Only a normal build with files named loads them on a thread; the
-    /// store build waits for its file access to come back (bookmarks).
+    /// Files named at start-up load on a thread except in the Mac App
+    /// Store build (`sandboxed`), which waits for its file access to come
+    /// back (bookmarks); the Microsoft Store MSIX preloads too (#687).
     #[test]
-    fn preload_thread_only_outside_the_store_build_and_with_files() {
+    fn preload_thread_only_outside_the_mac_app_store_and_with_files() {
         let some = vec![PathBuf::from("a.txt")];
         assert!(Preload::on_thread(&some, false));
         assert!(!Preload::on_thread(&some, true));
