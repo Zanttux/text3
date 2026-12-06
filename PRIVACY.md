@@ -54,10 +54,11 @@ USB and already-added printers working.
   added to the recent documents macOS keeps for Text³, which the Dock
   menu lists. macOS keeps as many as its recent items setting allows;
   Apple menu › Recent Items › Clear Menu clears them. On Windows they go
-  to the recent files Windows keeps (the Jump List's Recent and File
-  Explorer), unless "Show recently opened items in Start, Jump Lists and
-  File Explorer" is off; right-click an item in the Jump List to remove
-  it. Nothing is added in the portable copy.
+  to the recent files Windows keeps: the Jump List's Recent and File
+  Explorer's Recent (Home), unless "Show recently opened items in Start,
+  Jump Lists and File Explorer" is off. Right-click an item in the Jump
+  List to remove it; File Explorer › Options › Clear clears them all.
+  Nothing is added in the portable copy.
 
 These are plain, unencrypted files. On macOS and Linux the recovery and
 history folders are readable only by your user account.

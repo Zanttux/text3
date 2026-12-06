@@ -1993,6 +1993,9 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722).
+        self.finish_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
@@ -2010,6 +2013,7 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        self.finish_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));

@@ -22,6 +22,10 @@ use std::path::PathBuf;
 
 use super::Shell;
 
+/// How long an exit waits for the last files to reach the system (the
+/// Windows shell writes a shortcut per file; usually milliseconds).
+const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
 impl Shell {
     /// Send files the user opens or saves to the system's recent
     /// documents from now on (off by default), starting with the files
@@ -45,6 +49,21 @@ impl Shell {
         }
     }
 
+    /// At exit: hand over what is still queued (a file saved in the last
+    /// frame), whatever the frame, and wait up to [`EXIT_WAIT`] for it to
+    /// reach the system.
+    pub(super) fn finish_system_recent(&mut self) {
+        self.flush_system_recent_now(text3_platform::note_recent_documents);
+        text3_platform::finish_recent_documents(EXIT_WAIT);
+    }
+
+    /// Hand all queued files to `send` now.
+    fn flush_system_recent_now(&mut self, send: impl FnOnce(&[PathBuf])) {
+        if let Some(queue) = self.system_recent.as_mut().filter(|q| !q.is_empty()) {
+            send(&std::mem::take(queue));
+        }
+    }
+
     /// At the start of a frame: hand the files queued in earlier frames
     /// to `send`, oldest first, except in the first frame (`frame_nr`
     /// counts from 0).
@@ -57,9 +76,7 @@ impl Shell {
             }
             return;
         }
-        if let Some(queue) = self.system_recent.as_mut().filter(|q| !q.is_empty()) {
-            send(&std::mem::take(queue));
-        }
+        self.flush_system_recent_now(send);
     }
 }
 
@@ -135,6 +152,21 @@ mod tests {
         s.init_recent();
         assert!(flushed(&mut s, 1).is_empty());
         assert_eq!(s.recent.existing(), [a.canonicalize().unwrap()]);
+    }
+
+    #[test]
+    fn a_file_saved_in_the_last_frame_is_sent_at_exit() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a.txt");
+        std::fs::write(&a, "a").unwrap();
+        let mut s = shell(d.path());
+        s.share_recent_with_system(&[]);
+        s.open(&a);
+        // No frame follows: the exit hands it over, frame 0 or not.
+        let mut out = Vec::new();
+        s.flush_system_recent_now(|p| out.extend_from_slice(p));
+        assert_eq!(out, [a.canonicalize().unwrap()]);
+        assert!(flushed(&mut s, 1).is_empty(), "sent once");
     }
 
     #[test]

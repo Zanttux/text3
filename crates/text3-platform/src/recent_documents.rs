@@ -22,6 +22,11 @@
 //!   (`text3.exe "%1"`). Windows honours "Show recently opened items in
 //!   Start, Jump Lists and File Explorer" and its policies itself. The
 //!   shell writes a shortcut per file, so this runs on a helper thread.
+//!   The files go to the process's own application ID, which Windows
+//!   derives from the executable's path (the package's for the MSIX);
+//!   an explicit AppUserModelID would also need `SHARD_APPIDINFO` here
+//!   and `AppUserModelID` on the ProgID, or the Jump List and the files
+//!   would not meet.
 //! - Linux: nothing yet (a later slice of #722).
 
 use std::path::Path;
@@ -40,46 +45,81 @@ pub fn note(paths: &[impl AsRef<Path>]) {
             .map(|p| p.as_ref().to_owned())
             .filter(|p| p.is_absolute())
             .collect(),
-        windows::note,
     );
     #[cfg(not(any(target_os = "macos", windows)))]
     let _ = paths;
 }
 
-/// Run `work` with `paths` on the one helper thread, started at the
-/// first call, so the batches keep their order.
-#[cfg(windows)]
-fn in_background(paths: Vec<std::path::PathBuf>, work: fn(Vec<std::path::PathBuf>)) {
-    use std::sync::Mutex;
-    use std::sync::mpsc::{Sender, channel};
+/// Wait up to `timeout` until the files handed to [`note`] so far have
+/// reached the system, before the process exits. At once where [`note`]
+/// already works on the calling thread (macOS) or nothing was sent.
+pub fn finish(timeout: std::time::Duration) {
+    #[cfg(windows)]
+    {
+        let (tx, rx) = std::sync::mpsc::channel();
+        if send(Job::Wait(tx)) {
+            let _ = rx.recv_timeout(timeout);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = timeout;
+}
 
-    type Batch = Vec<std::path::PathBuf>;
-    static WORKER: Mutex<Option<Sender<Batch>>> = Mutex::new(None);
-    if paths.is_empty() {
-        return;
+/// Work for the helper thread.
+#[cfg(windows)]
+enum Job {
+    Files(Vec<std::path::PathBuf>),
+    /// Answer once the jobs before have been done.
+    Wait(std::sync::mpsc::Sender<()>),
+}
+
+#[cfg(windows)]
+static WORKER: std::sync::Mutex<Option<std::sync::mpsc::Sender<Job>>> = std::sync::Mutex::new(None);
+
+/// Hand `paths` to the one helper thread, started at the first call, so
+/// the batches keep their order.
+#[cfg(windows)]
+fn in_background(paths: Vec<std::path::PathBuf>) {
+    if !paths.is_empty() {
+        let Ok(mut worker) = WORKER.lock() else {
+            return;
+        };
+        // A worker that stopped gives the batch back; start a new one.
+        let job = match worker.as_ref() {
+            Some(tx) => match tx.send(Job::Files(paths)) {
+                Ok(()) => return,
+                Err(e) => e.0,
+            },
+            None => Job::Files(paths),
+        };
+        let (tx, rx) = std::sync::mpsc::channel::<Job>();
+        let started = std::thread::Builder::new()
+            .name("text3-recent-documents".into())
+            .spawn(move || {
+                windows::start_thread();
+                for job in rx {
+                    match job {
+                        Job::Files(paths) => windows::note(paths),
+                        Job::Wait(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            });
+        if started.is_ok() && tx.send(job).is_ok() {
+            *worker = Some(tx);
+        }
     }
-    let Ok(mut worker) = WORKER.lock() else {
-        return;
-    };
-    // A worker that stopped gives the batch back; start a new one.
-    let paths = match worker.as_ref() {
-        Some(tx) => match tx.send(paths) {
-            Ok(()) => return,
-            Err(e) => e.0,
-        },
-        None => paths,
-    };
-    let (tx, rx) = channel::<Batch>();
-    let started = std::thread::Builder::new()
-        .name("text3-recent-documents".into())
-        .spawn(move || {
-            for batch in rx {
-                work(batch);
-            }
-        });
-    if started.is_ok() && tx.send(paths).is_ok() {
-        *worker = Some(tx);
-    }
+}
+
+/// Send `job` to a running helper thread; false when there is none.
+#[cfg(windows)]
+fn send(job: Job) -> bool {
+    WORKER
+        .lock()
+        .ok()
+        .and_then(|w| w.as_ref().map(|tx| tx.send(job).is_ok()))
+        .unwrap_or(false)
 }
 
 /// `path` as the shell writes it: without the `\\?\` prefix that
@@ -105,20 +145,25 @@ mod windows {
     use std::path::PathBuf;
 
     use windows_sys::Win32::System::Com::{
-        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx,
     };
     use windows_sys::Win32::UI::Shell::{SHARD_PATHW, SHAddToRecentDocs};
 
-    pub(super) fn note(paths: Vec<PathBuf>) {
-        // SAFETY: called on this helper thread only, which owns its COM
-        // apartment; uninitialized below when initialized here.
+    /// Once, as the helper thread starts: its own COM apartment for the
+    /// shell, kept for the thread's life (it ends with the process).
+    pub(super) fn start_thread() {
+        // SAFETY: called once, first thing on the helper thread, which no
+        // other code uses; a failure only leaves COM uninitialized there.
         #[allow(unsafe_code)]
-        let com = unsafe {
+        unsafe {
             CoInitializeEx(
                 std::ptr::null(),
                 (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
-            )
-        } >= 0;
+            );
+        }
+    }
+
+    pub(super) fn note(paths: Vec<PathBuf>) {
         for path in &paths {
             let shown = match path.to_str() {
                 Some(s) => PathBuf::from(&*super::shell_path(s)),
@@ -131,14 +176,6 @@ mod windows {
             unsafe {
                 SHAddToRecentDocs(SHARD_PATHW as u32, wide.as_ptr().cast());
             }
-        }
-        if com {
-            // SAFETY: balances the successful CoInitializeEx above, on
-            // the same thread.
-            #[allow(unsafe_code)]
-            unsafe {
-                CoUninitialize()
-            };
         }
     }
 }
