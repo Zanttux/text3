@@ -838,6 +838,7 @@ pdf-reason-printer = der Drucker „Microsoft Print to PDF“ hat ein Problem mi
 pdf-reason-other = das System konnte das PDF nicht schreiben
 pdf-reason-open = diese Datei ist in Text³ geöffnet
 pdf-export-in-use = { $pdf } wird von einer anderen App verwendet und wurde daher nicht ersetzt. Das neue PDF ist { $kept }.
+pdf-export-appeared = { $pdf } wurde während des Exports angelegt und daher nicht ersetzt. Das neue PDF ist { $kept }.
 goto-anything-moved = Dieses Tastenkürzel druckt jetzt. Gehe zu beliebigem Ziel ist { $shortcut }.
 macos-local-network-usage = Damit findet der Druckdialog Drucker in Ihrem lokalen Netzwerk. Text³ nutzt dies für nichts anderes.
 

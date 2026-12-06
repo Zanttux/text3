@@ -481,5 +481,7 @@ pub const DECOR_RGB: [u8; 3] = [0x5a, 0x5a, 0x55];
 
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(any(windows, test))]
+mod swap;
 #[cfg(windows)]
 mod win;

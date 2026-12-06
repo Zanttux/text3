@@ -864,6 +864,7 @@ pdf-reason-printer = imprimanta „Microsoft Print to PDF” a raportat o proble
 pdf-reason-other = sistemul nu a putut scrie PDF-ul
 pdf-reason-open = acel fișier este deschis în Text³
 pdf-export-in-use = { $pdf } este folosit de altă aplicație, așa că nu a fost înlocuit. Noul PDF este { $kept }.
+pdf-export-appeared = { $pdf } a fost creat în timpul exportului, așa că nu a fost înlocuit. Noul PDF este { $kept }.
 goto-anything-moved = Această scurtătură tipărește acum. Salt la orice este { $shortcut }.
 macos-local-network-usage = Permite ferestrei de tipărire să găsească imprimantele din rețeaua locală. Text³ nu folosește acest lucru pentru nimic altceva.
 

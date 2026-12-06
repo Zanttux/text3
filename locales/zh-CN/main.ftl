@@ -810,6 +810,7 @@ pdf-reason-printer = “Microsoft Print to PDF”打印机报告了作业问题
 pdf-reason-other = 系统无法写入 PDF
 pdf-reason-open = 该文件已在 Text³ 中打开
 pdf-export-in-use = { $pdf } 正被其他应用使用，因此未被替换。新的 PDF 为 { $kept }。
+pdf-export-appeared = { $pdf } 是在导出期间创建的，因此未被替换。新的 PDF 为 { $kept }。
 goto-anything-moved = 此快捷键现在用于打印。转到任意位置为 { $shortcut }。
 macos-local-network-usage = 让打印对话框找到你本地网络上的打印机。Text³ 不会将其用于其他任何用途。
 
