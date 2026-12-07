@@ -2197,6 +2197,86 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
 
+## Typing on macOS: the status bar a refresh behind (2026-12-07, #737)
+`scripts/bench/editors.py --only type` showed Text³'s typing runs on the
+LG 60 Hz display in two states (run medians 17.7 against 24.5 and 27.6 ms
+in #733). The state is the harness's noise floor, not presenting: before
+the keys, editors.py takes the largest change between the window's idle
+frames as noise and counts a key only when a frame differs from the
+window before the key by more than that plus half of it (`noise +
+max(48, noise / 2)` bytes). In Text³'s window the system title
+bar (and the edge just below it) changes by ±1 in each channel about once
+a second while nothing is drawn (ScreenCaptureKit, 6,300 pixels at 2x,
+no frame from Text³): noise 8,632 bytes, against 270–310 for TextEdit.
+In a run whose noise window catches that flicker the threshold rises above
+the change of one typed character, and a key counts only when a later
+frame adds to it. That later frame was the status bar: egui lays panels
+out before the central area, so the bar was drawn before the editor took
+the key, and Ln/Col (and the request for new counts) followed with the
+next frame, which D44 holds for a refresh. Traced (#492 patch plus a mark
+per frame): key frame 2–4 ms after the key is posted, the held frame
+presented about 21 ms after it, then the key-up (posted with the key, but taken
+only after the held frame: the UI thread sleeps through D44's wait), then
+two or three frames for the counts.
+
+Change: the bar's row is taken before the editor and its segments drawn
+after it (`status_slot` and `status_fill` in shell.rs), so a key's frame
+shows the text and the new caret position together. Same work per frame.
+
+What this does and does not speed up: the typed character was drawn as
+early on main, in the key's own frame 2–4 ms after the key was posted,
+and its time from key to screen is unchanged. The real gain is that the
+status bar no longer lags the text by a refresh. The editors.py numbers
+below move mostly because the harness now counts a key at its first
+frame (the bar changes with the character, so that frame's change passes
+the raised threshold), where before it often waited for the bar's frame;
+main's run without the noise (14.4 ms) shows what main measures when the
+threshold is not raised. So the branch against TextEdit (16.3 against
+16.7 ms) is not a typing win, and these numbers do not go into the
+comparison table until the harness leaves the title bar out of its
+noise floor (#750) and the comparison is run again.
+
+editors.py, release builds of main (2bef74e) and the branch in the same
+rounds (`--candidate`), TextEdit as reference, 5 runs × 40 keys each,
+Apple M5, LG HDR 4K at 60 Hz, owner idle ≥ 3 min before each batch:
+
+| `type` (2000-line file) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 20.7 ms | 41.2 ms | 83 of 200 | 14.4 (noise 0), 21.5, 27.2, 26.5, 25.0 |
+| branch | **16.3 ms** | 28.2 ms | 17 of 200 | 16.5, 16.4, 18.4, 15.8, 13.9 |
+| TextEdit | 16.7 ms | 22.5 ms | 1 of 200 | 16.8, 18.4, 16.0, 15.2, 15.9 |
+
+| `type-10mb` (10 runs each) | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| main | 17.7 ms | 25.5 ms | 26 of 400 | 16.0, 19.2, 17.6, 15.1, 13.5 (noise 0), 18.4, 18.8, 18.6, 19.0, 18.9 |
+| branch | 18.0 ms | 28.1 ms | 51 of 400 | 17.6, 18.8, 19.1, 14.0, 17.7, 14.8 (noise 0), 18.5, 17.9, 18.9, 19.1 |
+| TextEdit | 17.4 ms | 24.3 ms | 13 of 400 | 15.0–18.5 |
+| VS Code (5 runs) | 16.4 ms | 29.9 ms | 37 of 192 (8 missed) | 15.1–18.1 |
+
+The 10 MB file has no word count in the status bar (over 8 MiB, counted
+on demand), so only the column moves into the key's frame; its typing is
+unchanged within run-to-run spread (the branch had more keys a refresh
+late, 0–9 per run (median 5.5) against 0–6 (median 2.5), with the same
+run medians; no cause found, accepted for now and tracked to win back in
+#752,
+and the frame's own work is the same: headless `pagedown_frame_times`,
+typing `ui` p50 0.625–0.634 ms on main and 0.627–0.636 ms on the branch,
+three alternating runs). Headless `workloads.py` typing (`type-1mb`,
+`type-10mb`, `type-4mb-rs`, `type-50mb`, alternating) moved by up to
+±25 % between batches of the same build, with frame times in the two
+display states (8 or 16.7 ms), so it does not resolve a difference this
+small.
+
+What is left: the word and character counts still come a refresh after
+the key (worked out off the UI thread, #512); counting them in the key's
+frame needs an incremental count (only the edited lines, #749). The
+title-bar flicker is the system's; the harness would measure every
+editor alike if its noise floor left the title bar out (#750). A key
+that arrives while the UI thread sleeps through D44's hold waits for it
+(up to a refresh); a wait that input can end would remove that (#751;
+not measured here: editors.py waits for a still window before each
+key). The type-10mb tail: #752.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
