@@ -1,0 +1,6 @@
+{
+ "out": "2026-12-06-editors-macos.json",
+ "parts": ["start.json", "open-10mb.json", "open-100mb.json", "type.json", "type-10mb.json", "pagedown-10mb.json"],
+ "host_load": null,
+ "reading": "reading.txt"
+}
