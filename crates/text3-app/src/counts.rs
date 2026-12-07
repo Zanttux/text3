@@ -31,6 +31,10 @@ use text3_io::{EncodedLen, TextEncoding};
 
 use crate::workspace::TabId;
 
+/// An edit: the char range it replaced and the number of chars it put
+/// there (`Document::edits_since`).
+pub type Edit = (Range<usize>, usize);
+
 /// Text larger than this is counted only on demand (UTF-8 bytes for the
 /// document, chars for the selection).
 pub const LAZY_BYTES: usize = 8 * 1024 * 1024;
@@ -95,6 +99,8 @@ struct Done {
     kind: Kind,
     key: Key,
     stats: Stats,
+    /// The text counted: the next revision's counts are updated from it.
+    rope: ropey::Rope,
 }
 
 /// What the status bar shows for the active tab.
@@ -116,6 +122,10 @@ pub struct View {
 #[derive(Debug, Default)]
 struct TabState {
     doc: Option<(Key, Stats)>,
+    /// The text `doc` counts (a clone, which shares the editor's
+    /// unchanged chunks): the lines an edit changed are counted again in
+    /// it and in the edited text (#749).
+    doc_rope: Option<ropey::Rope>,
     sel: Option<(Key, Stats)>,
     /// A large document whose counts the user asked for.
     on_demand: bool,
@@ -180,25 +190,40 @@ impl Counter {
 
     fn take(&mut self, d: Done) {
         let i = slot(d.kind);
-        if self.in_flight[i].as_ref() == Some(&d.key) {
+        let latest = self.in_flight[i].as_ref() == Some(&d.key);
+        if latest {
             self.in_flight[i] = None;
         }
         let t = self.tabs.entry(d.key.tab).or_default();
-        let entry = Some((d.key, d.stats));
         match d.kind {
-            Kind::Doc => t.doc = entry,
-            Kind::Sel => t.sel = entry,
+            Kind::Doc => {
+                // Counts of an earlier revision than the ones already
+                // worked out in a frame (#749) are no use.
+                let newer = t
+                    .doc
+                    .as_ref()
+                    .is_some_and(|(k, _)| k.revision > d.key.revision);
+                if latest || !newer {
+                    t.doc = Some((d.key, d.stats));
+                    t.doc_rope = Some(d.rope);
+                }
+            }
+            Kind::Sel => t.sel = Some((d.key, d.stats)),
         }
     }
 
     /// The counts to show for `tab`, queueing whatever is out of date.
+    /// `edits` gives the edits made since a revision (as
+    /// `Document::edits_since`), for counting a small edit at once;
     /// `ranges` are the selections' char ranges; `demand` is true while
     /// the counts summary is open (counts large text too).
+    #[allow(clippy::too_many_arguments)]
     pub fn view(
         &mut self,
         tab: TabId,
         rope: &ropey::Rope,
         revision: Revision,
+        edits: &dyn Fn(Revision) -> Option<Vec<Edit>>,
         encoding: TextEncoding,
         ranges: impl IntoIterator<Item = Range<usize>>,
         demand: bool,
@@ -223,7 +248,30 @@ impl Counter {
         let doc_fresh = state.doc.as_ref().is_some_and(|(k, _)| *k == doc_key);
         let doc_ok = allowed(large);
         if !doc_fresh && doc_ok {
-            want.push((Kind::Doc, doc_key));
+            // An edit: counted at once from the last counts, when it
+            // changed few lines (#749); otherwise in the background.
+            let quick =
+                state
+                    .doc
+                    .as_ref()
+                    .zip(state.doc_rope.as_ref())
+                    .and_then(|(last, before)| {
+                        let edits = edits(last.0.revision)?;
+                        updated(last, before, &edits, &doc_key, rope)
+                    });
+            if let Some(stats) = quick {
+                state.doc = Some((doc_key, stats));
+                state.doc_rope = Some(rope.clone());
+                // A count still running or queued is of an older text.
+                if self.in_flight[0].take().is_some() {
+                    self.shared.doc_gen.fetch_add(1, Ordering::Relaxed);
+                    if let Ok(mut s) = self.shared.slots.lock() {
+                        s.doc = None;
+                    }
+                }
+            } else {
+                want.push((Kind::Doc, doc_key));
+            }
         }
         let sel_ok = allowed(sel_large);
         if selected {
@@ -339,12 +387,58 @@ fn run(shared: &Shared, out: &Sender<Done>, wake: &dyn Fn()) {
             kind,
             key: job.key,
             stats,
+            rope: job.rope,
         };
         if out.send(done).is_err() {
             return;
         }
         wake();
     }
+}
+
+/// Text an edit changed that is counted in the frame (#749): about a
+/// quarter of a millisecond on an Apple M5. More (a paste, Replace All,
+/// a reload) is counted in the background.
+const INLINE_BYTES: usize = 16 * 1024;
+
+/// The counts of `rope` (`key`), worked out from the counts `last` of
+/// `before` by counting only the lines `edits` changed, or `None` when that
+/// would mean more than [`INLINE_BYTES`] or the size in the file's
+/// encoding cannot be updated that way.
+fn updated(
+    last: &(Key, Stats),
+    before: &ropey::Rope,
+    edits: &[Edit],
+    key: &Key,
+    rope: &ropey::Rope,
+) -> Option<Stats> {
+    let (last_key, last_stats) = last;
+    if last_key.tab != key.tab
+        || last_key.encoding != key.encoding
+        || !key.ranges.is_empty()
+        || !EncodedLen::additive(key.encoding)
+    {
+        return None;
+    }
+    let last_bytes = last_stats.bytes?;
+    let changed = stats::changed_lines(before, rope, edits, INLINE_BYTES)?;
+    let size = |r: &ropey::Rope, lines: &Range<usize>| {
+        let mut len = EncodedLen::new(key.encoding, false);
+        for chunk in stats::lines_slice(r, lines.clone()).chunks() {
+            len.feed(chunk);
+        }
+        len.finish()
+    };
+    let bytes = match (size(before, &changed.old), size(rope, &changed.new)) {
+        (Some(old), Some(new)) => last_bytes.checked_sub(old).map(|b| b + new),
+        // A character the encoding lacks: so does the whole text.
+        (Some(_), None) => None,
+        (None, _) => return None,
+    };
+    Some(Stats {
+        counts: stats::update(last_stats.counts, before, rope, &changed),
+        bytes,
+    })
 }
 
 /// Count the document (no ranges) or the ranges of `rope`.
@@ -387,15 +481,30 @@ mod tests {
         Revision(n)
     }
 
+    impl Counter {
+        /// `view` without the edits since: counted in the background.
+        fn view_plain(
+            &mut self,
+            tab: TabId,
+            rope: &ropey::Rope,
+            revision: Revision,
+            encoding: TextEncoding,
+            ranges: impl IntoIterator<Item = Range<usize>>,
+            demand: bool,
+        ) -> View {
+            self.view(tab, rope, revision, &|_| None, encoding, ranges, demand)
+        }
+    }
+
     #[test]
     fn counts_document_and_selection_in_the_background() {
         let mut c = Counter::start(|| {});
         let rope = ropey::Rope::from_str("Hello wörld\r\nsecond line\r\n");
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8Bom, [], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8Bom, [], false);
         // Nothing yet: queued.
         assert!(v.pending && v.doc.is_none() && !v.selected);
         c.settle();
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8Bom, [], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8Bom, [], false);
         assert!(!v.pending && !v.deferred);
         let doc = v.doc.unwrap();
         assert_eq!(doc.counts.chars, 22);
@@ -405,10 +514,10 @@ mod tests {
         assert_eq!(doc.bytes, Some(rope.len_bytes() as u64 + 3));
         // Two selections (a caret is ignored): "Hello" and "second".
         let sels = [0..5, 13..19, 3..3];
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8Bom, sels.clone(), false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8Bom, sels.clone(), false);
         assert!(v.selected && v.pending);
         c.settle();
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8Bom, sels, false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8Bom, sels, false);
         let sel = v.sel.unwrap();
         assert_eq!((sel.counts.chars, sel.counts.words), (11, 2));
         // A part of a file has no BOM.
@@ -416,25 +525,162 @@ mod tests {
         assert_eq!(v.doc, Some(doc));
     }
 
+    /// #749: a small edit is counted at once, from the last counts and
+    /// only the lines it changed; a large one keeps the old count until
+    /// the background count arrives.
     #[test]
-    fn edits_keep_the_old_count_until_the_new_one_arrives() {
+    fn small_edits_are_counted_at_once_large_ones_in_the_background() {
         let mut c = Counter::start(|| {});
         let mut rope = ropey::Rope::from_str("one two");
-        c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
+        c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], false);
         c.settle();
         rope.insert(7, " three");
-        let v = c.view(1, &rope, rev(2), TextEncoding::Utf8, [], false);
-        assert!(v.pending);
-        assert_eq!(v.doc.unwrap().counts.words, 2);
-        c.settle();
-        let v = c.view(1, &rope, rev(2), TextEncoding::Utf8, [], false);
+        let since = |e: Vec<Edit>| move |_: Revision| Some(e.clone());
+        let v = c.view(
+            1,
+            &rope,
+            rev(2),
+            &since(vec![(7..7, 6)]),
+            TextEncoding::Utf8,
+            [],
+            false,
+        );
+        assert!(!v.pending, "counted in the frame");
         assert_eq!(v.doc.unwrap().counts.words, 3);
+        assert_eq!(v.doc.unwrap().bytes, Some(13));
+        // Replace All, a paste, a reload: more than a frame's worth.
+        let big = "\nfour".repeat(INLINE_BYTES / 5 + 1);
+        let end = rope.len_chars();
+        rope.insert(end, &big);
+        let edit = vec![(end..end, big.chars().count())];
+        let v = c.view(
+            1,
+            &rope,
+            rev(3),
+            &since(edit),
+            TextEncoding::Utf8,
+            [],
+            false,
+        );
+        assert!(v.pending);
+        assert_eq!(v.doc.unwrap().counts.words, 3, "the old count meanwhile");
+        c.settle();
+        let v = c.view_plain(1, &rope, rev(3), TextEncoding::Utf8, [], false);
+        assert_eq!(
+            v.doc.unwrap().counts.words,
+            3 + (INLINE_BYTES / 5 + 1) as u64
+        );
+        // And the next small edit is counted at once from that.
+        rope.insert(0, "zero ");
+        let v = c.view(
+            1,
+            &rope,
+            rev(4),
+            &since(vec![(0..0, 5)]),
+            TextEncoding::Utf8,
+            [],
+            false,
+        );
+        assert!(!v.pending);
+        assert_eq!(
+            v.doc.unwrap().counts.words,
+            4 + (INLINE_BYTES / 5 + 1) as u64
+        );
         // Another tab never shows this tab's numbers.
-        let v = c.view(2, &rope, rev(2), TextEncoding::Utf8, [], false);
+        let v = c.view_plain(2, &rope, rev(4), TextEncoding::Utf8, [], false);
         assert_eq!(v.doc, None);
         c.forget(1);
-        let v = c.view(1, &rope, rev(2), TextEncoding::Utf8, [], false);
+        let v = c.view_plain(1, &rope, rev(4), TextEncoding::Utf8, [], false);
         assert_eq!(v.doc, None);
+    }
+
+    /// #749: a background count of an older text that finishes after an
+    /// edit was counted at once does not replace the newer counts.
+    #[test]
+    fn a_late_background_count_does_not_replace_newer_counts() {
+        let mut c = Counter::start(|| {});
+        let mut rope = ropey::Rope::from_str(&"word\n".repeat(INLINE_BYTES));
+        c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], false);
+        // Before that finishes: an edit, counted from nothing yet, so queued.
+        rope.insert(0, "a ");
+        c.view_plain(1, &rope, rev(2), TextEncoding::Utf8, [], false);
+        c.settle();
+        rope.insert(0, "b ");
+        let edits = |_: Revision| Some(vec![(0..0, 2)]);
+        let v = c.view(1, &rope, rev(3), &edits, TextEncoding::Utf8, [], false);
+        assert!(!v.pending);
+        let words = INLINE_BYTES as u64 + 2;
+        assert_eq!(v.doc.unwrap().counts.words, words);
+        // An old result arriving now (as a race would deliver it).
+        c.take(Done {
+            kind: Kind::Doc,
+            key: Key {
+                tab: 1,
+                revision: rev(1),
+                encoding: TextEncoding::Utf8,
+                ranges: Vec::new(),
+            },
+            stats: Stats {
+                counts: Counts::default(),
+                bytes: Some(0),
+            },
+            rope: ropey::Rope::new(),
+        });
+        let v = c.view_plain(1, &rope, rev(3), TextEncoding::Utf8, [], false);
+        assert_eq!(v.doc.unwrap().counts.words, words);
+    }
+
+    /// #749: the size in the file's encoding is updated with the counts
+    /// where it adds up part by part, and counted in the background where
+    /// it does not (ISO-2022-JP) or was unknown (a character the encoding
+    /// lacks, which an edit may have removed).
+    #[test]
+    fn the_size_in_the_encoding_follows_an_edit() {
+        let full = |rope: &ropey::Rope, enc| {
+            let mut c = Counter::start(|| {});
+            c.view_plain(9, rope, rev(1), enc, [], false);
+            c.settle();
+            c.view_plain(9, rope, rev(1), enc, [], false).doc.unwrap()
+        };
+        let cases = [
+            (TextEncoding::Utf16LeBom, true),
+            (TextEncoding::Legacy(encoding_rs::SHIFT_JIS), true),
+            (TextEncoding::Utf8Bom, true),
+            (TextEncoding::Legacy(encoding_rs::ISO_2022_JP), false),
+        ];
+        for (enc, at_once) in cases {
+            let mut c = Counter::start(|| {});
+            let mut rope = ropey::Rope::from_str("abc 日本語\nline two\n");
+            c.view_plain(1, &rope, rev(1), enc, [], false);
+            c.settle();
+            rope.insert(4, "漢字 ");
+            let edits = |_: Revision| Some(vec![(4..4, 3)]);
+            let v = c.view(1, &rope, rev(2), &edits, enc, [], false);
+            assert_eq!(!v.pending, at_once, "{enc:?}");
+            c.settle();
+            let v = c.view_plain(1, &rope, rev(2), enc, [], false);
+            assert_eq!(v.doc.unwrap(), full(&rope, enc), "{enc:?}");
+        }
+        // Windows-1252 lacks 日: unknown size until the character is gone.
+        let enc = TextEncoding::Legacy(encoding_rs::WINDOWS_1252);
+        let mut c = Counter::start(|| {});
+        let mut rope = ropey::Rope::from_str("abc 日\n");
+        c.view_plain(1, &rope, rev(1), enc, [], false);
+        c.settle();
+        assert_eq!(
+            c.view_plain(1, &rope, rev(1), enc, [], false)
+                .doc
+                .unwrap()
+                .bytes,
+            None
+        );
+        rope.remove(4..5);
+        let edits = |_: Revision| Some(vec![(4..5, 0)]);
+        let v = c.view(1, &rope, rev(2), &edits, enc, [], false);
+        assert!(v.pending, "not from an unknown size");
+        c.settle();
+        let v = c.view_plain(1, &rope, rev(2), enc, [], false);
+        assert_eq!(v.doc.unwrap().bytes, Some(5));
     }
 
     #[test]
@@ -442,20 +688,20 @@ mod tests {
         let mut c = Counter::start(|| {});
         let rope = ropey::Rope::from_str(&"word ".repeat(LAZY_BYTES / 5 + 1));
         assert!(rope.len_bytes() > LAZY_BYTES);
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], false);
         assert!(v.deferred && !v.pending && v.doc.is_none());
         // A small selection in it is still counted right away.
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [0..9], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [0..9], false);
         assert!(v.deferred && v.pending);
         c.settle();
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [0..9], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [0..9], false);
         assert_eq!(v.sel.unwrap().counts.words, 2);
         assert_eq!(v.doc, None);
         // Opening the summary counts it, and the tab stays counted.
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [], true);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], true);
         assert!(v.pending && !v.deferred);
         c.settle();
-        let v = c.view(1, &rope, rev(2), TextEncoding::Utf8, [], false);
+        let v = c.view_plain(1, &rope, rev(2), TextEncoding::Utf8, [], false);
         assert!(!v.deferred);
         assert_eq!(v.doc.unwrap().counts.words, (LAZY_BYTES / 5 + 1) as u64);
     }
@@ -471,7 +717,7 @@ mod tests {
         });
         let rope = ropey::Rope::from_str("one two");
         assert!(
-            c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false)
+            c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], false)
                 .pending
         );
         c.settle();
@@ -480,7 +726,7 @@ mod tests {
             assert!(std::time::Instant::now() < deadline, "no wake");
             thread::sleep(std::time::Duration::from_millis(5));
         }
-        let v = c.view(1, &rope, rev(1), TextEncoding::Utf8, [], false);
+        let v = c.view_plain(1, &rope, rev(1), TextEncoding::Utf8, [], false);
         assert!(!v.pending);
         assert_eq!(v.doc.unwrap().counts.words, 2);
         thread::sleep(std::time::Duration::from_millis(50));

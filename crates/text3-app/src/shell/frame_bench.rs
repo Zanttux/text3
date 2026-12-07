@@ -963,3 +963,66 @@ fn next_spelling_error_long_line_times() {
         next(&mut h, last + 3000, false, "previous from near the end");
     }
 }
+
+/// Typing with the word and character count on (#749): the `ui` time of
+/// each key's frame in a 60 KB and a 1 MB text file, 200 keys each, the
+/// window left to settle between keys (background counts, as when typing
+/// at a person's pace; a busy thread keeps the clock the same for every
+/// key), and the `ui` time of all frames each key brings
+/// (the key's and the ones until the window waits 100 ms or more). Run
+/// with `--release --ignored --nocapture`.
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn typing_with_counts_frame_times() {
+    // A thread kept busy throughout, so the cores run at the same clock
+    // for every key whether or not a background count just ran.
+    let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let spinner = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                std::hint::spin_loop();
+            }
+        })
+    };
+    for lines in [2_000, 34_000] {
+        let text: String = (0..lines)
+            .map(|i| format!("line {i}: the quick brown fox\n"))
+            .collect();
+        // What main's background thread does for every key: a full count.
+        let rope = ropey::Rope::from_str(&text);
+        let full: Vec<f64> = (0..20)
+            .map(|_| {
+                let t0 = Instant::now();
+                std::hint::black_box(text3_core::stats::document(&rope, &|| false));
+                t0.elapsed().as_secs_f64() * 1e3
+            })
+            .collect();
+        report(&format!("full count, {} KB", text.len() / 1024), full);
+        let mut h = Harness::with_file("notes.txt", &text, Settings::default());
+        let idle = std::time::Duration::from_millis(500);
+        let t = h.frame(Vec::new());
+        h.until_idle(t, idle);
+        let (mut ui, mut all) = (Vec::new(), Vec::new());
+        for i in 0..200 {
+            let c = char::from(b'a' + (i % 26) as u8);
+            let mut t = h.frame(vec![Event::Text(c.to_string())]);
+            ui.push(t.ui);
+            // The key's frame and the ones after it until the window
+            // asks for none sooner than 100 ms (the counts' frame).
+            let mut sum = t.ui;
+            let t0 = Instant::now();
+            while t.repaint < std::time::Duration::from_millis(100) && t0.elapsed() < idle {
+                std::thread::sleep(t.repaint);
+                t = h.frame(Vec::new());
+                sum += t.ui;
+            }
+            all.push(sum);
+        }
+        let kb = text.len() / 1024;
+        report(&format!("typing ui, key frame, {kb} KB"), ui);
+        report(&format!("typing ui, all frames per key, {kb} KB"), all);
+    }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    spinner.join().unwrap();
+}
