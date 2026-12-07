@@ -987,9 +987,12 @@ fn typing_with_counts_frame_times() {
             }
         })
     };
-    // Short lines (60 KB and 1 MB), and paragraphs of about 2 KB, 3.8 KB
-    // (the most the key's frame counts: the typed line stays under 4 KiB)
-    // and 8 KB (over it: counted in the background), each about 60 KB.
+    // Short lines (60 KB, 1 MB and 10 MB), and paragraphs of about 2 KB,
+    // 3.8 KB (the most the key's frame counts: the typed line stays under
+    // 4 KiB) and 8 KB (over it: counted in the background), each about
+    // 60 KB. The 10 MB file is over the counts' 8 MiB, so it shows no word
+    // count, as in editors.py's type-10mb; its line-ending style is still
+    // worked out for the status bar, from the changed lines since #752.
     let short = |lines: usize| -> String {
         (0..lines)
             .map(|i| format!("line {i}: the quick brown fox\n"))
@@ -1003,8 +1006,6 @@ fn typing_with_counts_frame_times() {
     let cases = [
         ("short lines".to_owned(), short(2_000)),
         ("short lines".to_owned(), short(34_000)),
-        // Over the counts' 8 MiB: no word count, as in editors.py's
-        // type-10mb; the line-ending style is still looked at (#752).
         ("short lines".to_owned(), short(340_000)),
         ("2 KB lines".to_owned(), paragraphs(2_000)),
         ("3.8 KB lines".to_owned(), paragraphs(3_800)),

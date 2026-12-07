@@ -2299,8 +2299,8 @@ Change: the editor keeps how many LF, CRLF and CR breaks the text has
 (`LineEndingCounts`) with the text they were counted in, and after an
 edit counts only the lines it changed again (`stats::changed_lines` from
 `Document::edits_since`, as for the word count, #749), up to 64 KiB of
-them; a larger change and the first edit after opening count the whole
-text once. A property test checks the counts and the style against a
+them; a larger change counts the whole text once, and the counts of a
+file are taken while it is read. A property test checks the counts and the style against a
 full scan after random edits with every kind of break.
 
 Headless (`typing_with_counts_frame_times`, release, 200 keys typed at
@@ -2315,8 +2315,19 @@ alternating runs), `ui` of the key's frame, p50 (the three runs):
 | 60 KB, 30-byte lines | 0.087, 0.283, 0.296 ms | 0.122, 0.278, 0.285 ms |
 
 (The runs came in two clock states, the first fast and the other two
-about three times slower, in both builds alike.) Smaller files and
-files of long lines are unchanged within run-to-run spread.
+about three times slower, in both builds alike.) Files of long lines are
+unchanged within run-to-run spread. In the 60 KB file the first run was
+slower on #752 (0.087 → 0.122 ms); the other two were the same within
+0.01 ms.
+
+Counting the breaks of a whole text (`LineEndingCounts::of`, counting
+'\n' 64 bytes at a time) takes 0.54–0.57 ms for 10 MB and 5.6 ms for 109 MB,
+against 0.39–0.40 and 4.1–4.3 ms for the scan it replaces (#762 review, release,
+Apple M5). The count is now taken while a file is read, so the first
+edit after opening counts only its lines; a text not read from a file,
+a change over 64 KiB and an edit older than the document's log count
+the whole text once, about 1.4 times the old scan. Opening adds the
+difference: about 1.4 ms per 100 MB.
 
 editors.py (`--only type-10mb`, #749 and this change as release bundles
 in the same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5,

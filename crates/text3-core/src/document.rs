@@ -134,42 +134,11 @@ impl LineEndingCounts {
     /// The breaks in `text`, a whole number of lines (or a whole text):
     /// a CR at the very end counts as a CR.
     pub fn of(text: RopeSlice<'_>) -> Self {
-        let mut n = Self::default();
-        let mut pending_cr = false;
+        let mut counter = LineEndingCounter::default();
         for chunk in text.chunks() {
-            let bytes = chunk.as_bytes();
-            let mut i = 0;
-            if pending_cr && !bytes.is_empty() {
-                if bytes[0] == b'\n' {
-                    n.crlf += 1;
-                    i = 1;
-                } else {
-                    n.cr += 1;
-                }
-                pending_cr = false;
-            }
-            let rest = &bytes[i..];
-            // Most chunks hold no '\r': count the '\n's alone.
-            if !rest.contains(&b'\r') {
-                n.lf += rest.iter().filter(|&&b| b == b'\n').count() as u64;
-                continue;
-            }
-            while i < bytes.len() {
-                match bytes[i] {
-                    b'\r' if i + 1 == bytes.len() => pending_cr = true,
-                    b'\r' if bytes[i + 1] == b'\n' => {
-                        n.crlf += 1;
-                        i += 1;
-                    }
-                    b'\r' => n.cr += 1,
-                    b'\n' => n.lf += 1,
-                    _ => {}
-                }
-                i += 1;
-            }
+            counter.feed(chunk);
         }
-        n.cr += u64::from(pending_cr);
-        n
+        counter.finish()
     }
 
     /// The style these breaks make: as [`LineEnding::detect`] of the text.
@@ -189,6 +158,10 @@ impl LineEndingCounts {
     pub fn update(self, before: &Rope, after: &Rope, changed: &crate::stats::Changed) -> Self {
         let old = Self::of(crate::stats::lines_slice(before, changed.old.clone()));
         let new = Self::of(crate::stats::lines_slice(after, changed.new.clone()));
+        debug_assert!(
+            self.lf >= old.lf && self.crlf >= old.crlf && self.cr >= old.cr,
+            "counts {self:?} are not of `before`"
+        );
         let apply = |total: u64, minus: u64, plus: u64| total.saturating_sub(minus) + plus;
         Self {
             lf: apply(self.lf, old.lf, new.lf),
@@ -196,6 +169,73 @@ impl LineEndingCounts {
             cr: apply(self.cr, old.cr, new.cr),
         }
     }
+}
+
+/// [`LineEndingCounts`] of a text given in pieces (rope chunks, or a file
+/// as it is read), however it is cut: a CR ending one piece is matched
+/// with an LF starting the next.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingCounter {
+    counts: LineEndingCounts,
+    pending_cr: bool,
+}
+
+impl LineEndingCounter {
+    /// Count the next piece of the text.
+    pub fn feed(&mut self, chunk: &str) {
+        let n = &mut self.counts;
+        let bytes = chunk.as_bytes();
+        let mut i = 0;
+        if self.pending_cr && !bytes.is_empty() {
+            if bytes[0] == b'\n' {
+                n.crlf += 1;
+                i = 1;
+            } else {
+                n.cr += 1;
+            }
+            self.pending_cr = false;
+        }
+        let rest = &bytes[i..];
+        // Most pieces hold no '\r': count the '\n's alone, 64 bytes at a
+        // time into a byte (at most 64 fits), which compiles to vector
+        // code (#762 review: about as fast as the `contains` scan it
+        // replaced, four times faster than counting one at a time).
+        if !rest.contains(&b'\r') {
+            n.lf += count_lf(rest);
+            return;
+        }
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if i + 1 == bytes.len() => self.pending_cr = true,
+                b'\r' if bytes[i + 1] == b'\n' => {
+                    n.crlf += 1;
+                    i += 1;
+                }
+                b'\r' => n.cr += 1,
+                b'\n' => n.lf += 1,
+                _ => {}
+            }
+            i += 1;
+        }
+    }
+
+    /// The counts of the whole text fed; a CR at its very end is a CR.
+    pub fn finish(self) -> LineEndingCounts {
+        let mut n = self.counts;
+        n.cr += u64::from(self.pending_cr);
+        n
+    }
+}
+
+/// How many '\n' bytes `bytes` holds.
+fn count_lf(bytes: &[u8]) -> u64 {
+    let (blocks, tail) = bytes.as_chunks::<64>();
+    let mut n: u64 = blocks
+        .iter()
+        .map(|b| u64::from(b.iter().fold(0u8, |a, &x| a + u8::from(x == b'\n'))))
+        .sum();
+    n += tail.iter().filter(|&&b| b == b'\n').count() as u64;
+    n
 }
 
 #[derive(Debug, Clone)]
@@ -503,6 +543,31 @@ impl Document {
 mod tests {
     use super::*;
     use crate::Change;
+
+    /// #762 review: the counter gives the same counts however the text
+    /// is cut into pieces (a CR ending one piece and an LF starting the
+    /// next are one CRLF), and counts '\n' right across 64-byte blocks.
+    #[test]
+    fn line_ending_counts_in_pieces_equal_the_whole() {
+        let text = "a\nb\r\nc\rd\r\r\n\n".repeat(37) + &"x\n".repeat(100) + "\r";
+        let whole = {
+            let mut c = LineEndingCounter::default();
+            c.feed(&text);
+            c.finish()
+        };
+        assert_eq!(whole.lf, 37 * 2 + 100);
+        assert_eq!(whole.crlf, 37 * 2);
+        assert_eq!(whole.cr, 37 * 2 + 1);
+        for cut in [1, 2, 3, 63, 64, 65, 200] {
+            let mut c = LineEndingCounter::default();
+            let bytes = text.as_bytes();
+            for piece in bytes.chunks(cut) {
+                c.feed(std::str::from_utf8(piece).unwrap());
+            }
+            assert_eq!(c.finish(), whole, "pieces of {cut}");
+        }
+        assert_eq!(LineEndingCounts::of(Rope::from_str(&text).slice(..)), whole);
+    }
 
     /// #312: the line-ending scan of a file read piece by piece gives what
     /// detecting over the whole text gives, wherever the pieces are cut

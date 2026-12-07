@@ -303,15 +303,19 @@ impl Editor {
     /// the first frame's status bar over the whole rope (#312).
     pub fn open(path: &Path) -> Result<Self, LoadError> {
         let mut builder = ropey::RopeBuilder::new();
-        let mut endings = text3_core::LineEndingScan::default();
+        let mut endings = text3_core::LineEndingCounter::default();
         let info = text3_io::load_into(path, &mut |s| {
             endings.feed(s);
             builder.append(s);
         })?;
         let editor = Self::from_rope(path, builder.finish(), info.encoding, info.fingerprint);
+        // The breaks counted while reading (#762 review): the first edit
+        // then counts only its lines too.
+        let counts = endings.finish();
+        let rev = editor.doc.revision();
         editor.line_ending_cache.replace(LineEndingCache {
-            style: Some((editor.doc.revision(), endings.finish())),
-            counts: None,
+            style: Some((rev, counts.style())),
+            counts: Some((rev, counts, editor.doc.rope().clone())),
         });
         Ok(editor)
     }
@@ -400,9 +404,13 @@ impl Editor {
     /// The document's line-ending style, cached per revision (the status
     /// bar asks every frame). After an edit only the lines it changed are
     /// counted again (#752): scanning the whole text, linear in its size
-    /// (half a millisecond for 10 MB), sat in the frame of every key once
-    /// the status bar was drawn after the editor (#748). The first edit
-    /// after opening counts the whole text once.
+    /// (0.39 ms for 10 MB on an Apple M5), sat in the frame of every key
+    /// once the status bar was drawn after the editor (#748). The breaks
+    /// are counted while a file is read, so its first edit counts only its
+    /// lines too. A text not read from a file, a change of more than
+    /// [`LINE_ENDING_INLINE_BYTES`] and an edit the document's log no
+    /// longer holds count the whole text once: 0.55 ms for 10 MB, against
+    /// the 0.39 ms scan before.
     pub fn line_ending(&self) -> LineEnding {
         let rev = self.doc.revision();
         let mut cache = self.line_ending_cache.borrow_mut();
@@ -414,6 +422,11 @@ impl Editor {
                     .counts
                     .as_ref()
                     .and_then(|(r, counts, before)| {
+                        // A cheap bound first, as for the word count: a
+                        // large paste's edits are not collected.
+                        if self.doc.inserted_bytes_since(*r)? > LINE_ENDING_INLINE_BYTES {
+                            return None;
+                        }
                         let edits = self.doc.edits_since(*r)?;
                         let changed = text3_core::stats::changed_lines(
                             before,
@@ -1764,6 +1777,8 @@ mod tests {
         };
         let counted = |ed: &Editor| ed.line_ending_cache.borrow().counts.as_ref().map(|c| c.0);
         check(&ed, LineEnding::Lf);
+        // Counted while the file was read (#762 review).
+        assert_eq!(counted(&ed), Some(ed.document().revision()));
         let steps: Vec<(std::ops::Range<usize>, &str, LineEnding)> = vec![
             (0..0, "x", LineEnding::Lf),
             (5..5, "\r", LineEnding::Mixed),
