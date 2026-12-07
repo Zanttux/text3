@@ -29,6 +29,102 @@ docs/PERFORMANCE.md. Decided before a workload's results are read:
   with a `sources` map (workload → raw file). Nothing is dropped because
   of its numbers, only by this rule.
 
+## Editor comparison: content area for key latency (#750, from 2026-12-07)
+Written before any run that counts with it. It applies to `type`,
+`type-10mb` and `pagedown-10mb` of `scripts/bench/editors.py`, the same
+way for every editor. Start-up, open and memory are unchanged. A first
+macOS attempt with an earlier draft of this method was stopped after
+review and does not count. Its files are not in the repository.
+
+**Before #750.**
+- Before the first key, the harness waited until the window showed at
+  most two different images within 0.7 s. The difference between them
+  was the noise floor.
+- A key counted at the first frame that differed from the one before
+  the key by more than `noise + max(48, noise/2)` bytes. On macOS the
+  capture is the whole window, title bar included.
+- *Asymmetry.* An editor with a blinking caret already shows two
+  images (caret on and off). So a 0.7 s window that also caught another
+  change showed three images, was rejected, and was tried again.
+  Text³'s caret does not blink. Any single change made two images,
+  which were accepted at once, so that change became its noise floor.
+- In the 2026-12-06 macOS run this gave Text³ a floor of 7,891–8,632
+  bytes in 8 of its 9 key runs. The other editors stayed at 280–452
+  bytes, their caret blink. With the high floor a typed character's
+  change was too small, and those keys counted only on a later frame.
+  The captures were not kept, only these numbers.
+
+**Probe (idle only, no keys, no latency).** Each macOS editor was
+opened as in `type`, and its window was watched for 8 s, twice. The
+data is in `bench/results/diagnostics/2026-12-07-macos-idle-rows.json`
+(helper command `idle`). 1 row = 1 pt; the title bar is 32 pt. Per row,
+the largest change from the first frame:
+- **Text³** changed in three bands:
+  - rows 0–28 (the title bar): 3,982 / 7,106 bytes, up to 492 per row;
+  - rows 31–35: 1,272 bytes;
+  - rows 676–699 (the status bar's rows): 254 bytes.
+
+  In the second round the three add up to 8,632, the old floor. No
+  caret blink shows. Whether Text³ itself redraws rows 31–35 or 676–699
+  while idle is not known yet (issue filed by the PM); this text does
+  not call them system flicker.
+- **TextEdit and VS Code** changed in title-bar rows 3–28, up to about
+  200 bytes per row, plus their caret blink.
+- **CotEditor** changed in rows 13–38, its taller title bar and
+  toolbar, plus its caret blink.
+
+**From #750 the content area counts:**
+- **Title bar.**
+  - macOS leaves out the top rows of a titled window's title bar
+    (`NSWindow.frameRect`: 32 pt on macOS 27, asked from the helper).
+    The offset is that many rows of the capture's bytes per row.
+  - X11 and Win32 already grab only the client area. That leaves out
+    the title bar the window manager or system draws, but keeps bars
+    an editor draws itself (GTK header bars, VS Code's title bar).
+  - So "title bar" does not mean the same pixels on every OS. Within
+    one platform it is the same rule for every editor.
+- **Idle changes.**
+  - After the window settles, it is watched for 2 s more. Every byte
+    that changes in that time is left out of every comparison of that
+    run: caret blink, the bands above, whatever their cause.
+  - A run is an error if more than 1 % of its content area is left out
+    this way (`masked` > 0.01 × `content_bytes`).
+  - A frame whose size differs from the mask is compared without the
+    mask and counted in `mask_skipped`.
+- **Threshold, as written in the code.**
+  - A key counts at the first frame whose content area, outside the
+    left-out bytes, differs from the frame before the key by more than
+    `noise + max(48, noise/2)`.
+  - Here `noise` is the change outside the left-out bytes between the
+    first settled frame and the frame after the 2 s watch. It is 0
+    unless the window changed in between, which makes the threshold
+    48 bytes.
+  - The bytes at the hit are recorded per key (`hit_bytes`).
+- **Old comparison, kept for reference.**
+  - The content-area hit alone ends each key's wait (at most 2 s).
+  - The comparison before #750 is recorded on the same frames only if
+    it fired by then (`full_latency_ms`). Otherwise the key counts as
+    `full_late`, or as `full_missed` when the content area saw nothing
+    either.
+  - `report.py` publishes only the content-area result.
+- **Risk.** A caret blinking at a new position, after a typed key, is
+  not left out. An editor that blinks within 120–190 ms of a key could
+  be counted early; `hit_bytes` and the old comparison show whether
+  that happens.
+
+**Checks.**
+- `report.py --check` and `compose.py` fail when one result's key runs
+  mix the two methods, or use different title-bar rows. Failed runs
+  kept in `raw` (no comparison made) do not count.
+- Each editor table in docs/PERFORMANCE.md names its method.
+- A platform's table changes only after a full re-run of every editor
+  there:
+  - macOS first;
+  - the Linux VM after the #747 decisions;
+  - Windows on the owner's PC.
+
+  Until then each platform keeps its last result, measured before #750.
+
 ## Start-up and memory (2026-11-27)
 Method: `scripts/measure-startup.py --baseline <old build>` (TESTING.md),
 release profile (thin LTO), Rust 1.100.0, macOS 27.2.1, Apple M5 MacBook
