@@ -2239,6 +2239,37 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
 
+## A block too large for a chunk, large Markdown (2026-12-07, #647)
+A Markdown block larger than a chunk (32 KiB) with no place inside where
+a block starts at the top level (a long list, table, quote or HTML
+block, or a fence left open while typing) made the whole document keep
+its syntax trees, about 80 MiB of heap per MiB of Markdown. Such a block
+is now a chunk of its own: analysed as a document of its own, with the
+line after it as every chunk is, and its trees kept; the rest of the
+document stays in chunks without trees. An edit in it updates it from its
+trees. Fenced blocks have their own kind of chunk (#716).
+
+`chunked::tests::bench_typing_in_large_block`: 1 MiB of headings and
+paragraphs, a 256 KiB list or table, 1 MiB more; 17 characters typed in
+the middle of the block, or before it, each version analysed from the
+one before. Release, Apple M5, the #728 head (bd245f74) and this change
+in turns, load 5–15:
+
+| Case | #728: median / slowest / heap held | this change |
+|---|---|---|
+| list, in the block | 124.1 / 222.9 ms / 183.0 MiB | **10.7** / 18.2 ms / **29.6 MiB** |
+| list, before it | 131.4 / 236.7 ms / 184.0 MiB | 5.1 / 10.7 ms / 29.6 MiB |
+| table, in the block | 107.3 / 228.8 ms / 178.7 MiB | **4.8** / 9.3 ms / **22.6 MiB** |
+| table, before it | 99.5 / 218.6 ms / 177.7 MiB | 4.8 / 6.1 ms / 22.6 MiB |
+
+The first analysis takes the same time (0.90–1.0 s). `bench_markdown_syntax_error`
+is unchanged (6.1–6.2 ms a key; broken table settled in 1.3 s, heap then
+12.2 MiB). `long_edit_fuzz`, 16 seeds of 3000 rounds (7, 0x2545f4914f6cdd1d,
+0xdeadbeef, 0xae9940244c0ed75c, 1–3 and 9 random): every one of the 75 000
+results per seed is in chunks (before, about a fifth kept whole-document
+trees), equal to the whole document's analysis or flagged and equal once
+settled.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
