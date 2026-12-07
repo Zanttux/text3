@@ -2277,6 +2277,135 @@ that arrives while the UI thread sleeps through D44's hold waits for it
 not measured here: editors.py waits for a still window before each
 key). The type-10mb tail: #752.
 
+## Word and character counts in the key's frame (2026-12-07, #749)
+After #748 the status bar's Ln/Col came with the key, but its word and
+character counts were worked out by the background thread for every key
+(a full count: 0.84 ms for a 60 KB file, 14.9 ms for 1 MB on an Apple
+M5) and shown in the frame after, which D44 holds for a refresh. Now a
+document's counts are updated in the key's frame from the last counts:
+its counts are the sum of its lines', so the lines the edits since the
+counted revision changed (`Document::edits_since`; from the line holding
+the first edited character to the line holding the last, in whichever of
+the two texts they reach further, so a CR joined to or split from an LF
+is in them) are subtracted as they were and added as they are. The
+limit is 4 KiB of such lines before and after the edit each (so at most
+8 KiB read); a larger change, typing in a longer line, encodings whose
+size does not add up part by part (ISO-2022-JP) and texts with a
+character the encoding lacks are counted in the background as before.
+Checked against a full count by unit tests, a property test (any edits,
+several between two counts, every line break, CRLF joined and split,
+combining marks, emoji, CJK) and a real document driven through the
+counter (column edit, undo, redo, grouped undo, more edits than the log
+keeps, a large paste, CRLF).
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys per file
+typed at the start of its first line, the window left to settle between
+keys, a busy thread holding the clock the same for every key; #748
+against this change, three alternating runs). `ui` of the key's frame,
+p50, lowest of the three runs (in brackets the three runs; single runs
+still land in a slower clock state now and then):
+
+| File | #748 | #749 |
+|---|---|---|
+| 60 KB, 30-byte lines | 0.086 (0.086–0.214) ms | 0.106 (0.106–0.293) ms |
+| 1 MB, 30-byte lines | 0.149 (0.149–0.330) ms | 0.152 (0.152–0.405) ms |
+| 60 KB, 2 KB lines | 0.281 (0.281–0.296) ms | 0.342 (0.342–0.850) ms |
+| 55 KB, 3.8 KB lines | 0.384 (0.384–0.911) ms | 0.509 (0.509–1.205) ms |
+| 54 KB, 8 KB lines | 0.323 (0.323–0.785) ms | 0.323 (0.323–0.344) ms |
+| full count per key in the background | 0.68–0.84 ms (60 KB), 14.9 ms (1 MB) | only for the 8 KB lines |
+
+So the key's frame grows by the count update and the new label's layout,
+which before came in the following frame: +0.02 ms with short lines and
+up to +0.13 ms (+33 %) with lines just under the 4 KiB limit, the worst
+case; with longer lines it counts in the background as #748 did. In
+return the background recount per key (0.7–0.8 ms for 60 KB, 15 ms for
+1 MB) is gone wherever the key's frame counts. An earlier version
+counted up to 16 KiB and one more line each side: the review measured
++0.31 ms at 5 KB lines, hence the 4 KiB limit.
+
+editors.py (`--only type`, #748 and this change as release bundles in the
+same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5, LG HDR 4K
+at 60 Hz, owner idle ≥ 3 min, alone on the Mac under the shared GUI
+benchmark lock; measured before the review changes above, which leave
+this file's 30-byte lines counted in the key's frame as before). Two
+earlier attempts were discarded: one overlapped QA's #750 run (both typed
+into windows at once), and one was stopped by its own watchdog when
+QA's runner started during it.
+
+| `type` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #748 | 16.3 ms | 22.4 ms | 8 of 200 | 15.9 (noise 0), 16.9, 16.4, 15.1, 15.0 |
+| #749 | 15.7 ms | 20.3 ms | 1 of 200 | 15.3, 16.5, 16.1, 16.5, 14.4 |
+| TextEdit | 16.5 ms | 20.3 ms | 0 of 200 | 16.8, 14.6, 16.5, 17.1, 13.0 |
+
+As for #748, this is not faster typing: the character is drawn in the
+key's frame either way. With the counts in that frame too, the frame
+changes enough to pass the threshold the title-bar noise raises (#750),
+so the harness's late keys fall from 8 to 1 of 200. Not for the
+comparison table until #750 changes the method and the comparison is run
+again.
+
+## Typing in a 10 MB file: the line-ending scan in the key's frame (2026-12-07, #752)
+#748 drew the status bar after the editor. On the 10 MB file of
+`editors.py --only type-10mb` that left more keys a refresh late (26 → 51
+of 400, p95 25.5 → 28.1 ms) with the frame's own work unchanged headless
+when keys come every frame. The cause is the status bar's line-ending
+style: it was found by scanning the whole text whenever the revision
+changed (about 0.5 ms for 10 MB on an Apple M5 at full clock, more at a
+low one). Before #748 the bar was drawn before the editor took the key,
+so that scan ran in the frame after the key's; since #748 it runs in the
+key's own frame, before it is presented.
+
+Change: the editor keeps how many LF, CRLF and CR breaks the text has
+(`LineEndingCounts`) with the text they were counted in, and after an
+edit counts only the lines it changed again (`stats::changed_lines` from
+`Document::edits_since`, as for the word count, #749), up to 64 KiB of
+them; a larger change counts the whole text once, and the counts of a
+file are taken while it is read. A property test checks the counts and the style against a
+full scan after random edits with every kind of break.
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys typed at
+the start of the first line, the window left to settle between keys, a
+busy thread holding the clock; #749 against this change, three
+alternating runs), `ui` of the key's frame, p50 (the three runs):
+
+| File | #749 | #752 |
+|---|---|---|
+| 10 MB, 30-byte lines | 0.582, 1.653, 1.577 ms | 0.169, 0.555, 0.460 ms |
+| 1 MB, 30-byte lines | 0.136, 0.418, 0.422 ms | 0.127, 0.308, 0.311 ms |
+| 60 KB, 30-byte lines | 0.087, 0.283, 0.296 ms | 0.122, 0.278, 0.285 ms |
+
+(The runs came in two clock states, the first fast and the other two
+about three times slower, in both builds alike.) Files of long lines are
+unchanged within run-to-run spread. In the 60 KB file the first run was
+slower on #752 (0.087 → 0.122 ms); the other two were the same within
+0.01 ms.
+
+Counting the breaks of a whole text (`LineEndingCounts::of`, counting
+'\n' 64 bytes at a time) takes 0.54–0.57 ms for 10 MB and 5.6 ms for 109 MB,
+against 0.39–0.40 and 4.1–4.3 ms for the scan it replaces (#762 review, release,
+Apple M5). The count is now taken while a file is read, so the first
+edit after opening counts only its lines; a text not read from a file,
+a change over 64 KiB and an edit older than the document's log count
+the whole text once, about 1.4 times the old scan. Opening adds the
+difference: about 1.4 ms per 100 MB.
+
+editors.py (`--only type-10mb`, #749 and this change as release bundles
+in the same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5,
+LG HDR 4K at 60 Hz, owner idle ≥ 3 min, under the shared GUI lock; one
+earlier attempt was stopped by its own watchdog when another agent's
+waiting runner restarted and was discarded):
+
+| `type-10mb` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #749 | 18.6 ms | 27.4 ms | 23 of 200 | 17.8, 18.7, 18.4, 17.2 (noise 0), 20.0 |
+| #752 | 17.6 ms | 26.4 ms | 18 of 200 | 16.0, 19.0, 17.8, 18.4, 17.3 |
+| TextEdit | 17.4 ms | 24.7 ms | 8 of 200 | 17.1, 17.8, 16.8, 18.0, 18.2 |
+
+The key's frame is shorter, but on screen the difference is within the
+spread of five runs (late keys per run 1–7 against 1–5). Main before
+#748 had 26 of 400 (two batches). One batch only: GUI runs were paused
+for QA's #750 table run; a second batch would tell more.
 ## Markdown preview after opening: fewer measuring frames (2026-12-07, #766)
 After a Markdown file opens in Split, the preview measures the heights
 of the blocks below the view for the scroll bar, 3 ms a frame, asking
