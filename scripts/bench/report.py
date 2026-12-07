@@ -617,11 +617,10 @@ def fmt(v, unit):
     return f"{v:,.0f} {unit}" if v >= 10 else f"{v:.1f} {unit}"
 
 
-def scoreboard(editors, mac, path):
-    cols = score_cells(editors, mac)
-    names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+def score_reasons(cols, names, editors):
+    """Numbered reasons for the cells ranked third or lower, row by row:
+    ({(system, row label): number}, [(system, row label, reason)])."""
     plats = {v: k for k, v in EDITOR_TITLES.items()}
-    # Numbered reasons for the cells ranked third or lower, row by row.
     marks, reasons = {}, []
     for label, *_r in SCORE_ROWS:
         for n in names:
@@ -629,9 +628,51 @@ def scoreboard(editors, mac, path):
             e = editors.get(plats[n])
             note = cell and cell[0] >= 3 and e and note_for(plats[n], label, e.get("_file"))
             if note:
-                reasons.append(f"{n} · {label}: {note[0]}"
-                               + (f" (written for {note[2]})" if note[2] else ""))
+                reasons.append((n, label, note[0] + (f" (written for {note[2]})"
+                                                     if note[2] else "")))
                 marks[(n, label)] = len(reasons)
+    return marks, reasons
+
+
+def scoreboard_json(editors, mac, path):
+    """The scoreboard as data (#739): the website renders it as a table,
+    so the README image and the website always show the same results."""
+    cols = score_cells(editors, mac)
+    names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    plats = {v: k for k, v in EDITOR_TITLES.items()}
+    marks, reasons = score_reasons(cols, names, editors)
+    systems = []
+    for n in names:
+        e = editors.get(plats[n])
+        if e:
+            t3 = next((x for x in e["editors"] if x["app"] == "Text³"), {})
+            date, version, commit = e["date"], t3.get("version"), e.get("commit")
+        else:  # the older macOS start-up comparison (compare.py)
+            date, version = mac["date"], mac["apps"]["Text³"]["version"]
+            commit = mac.get("text3_commit")
+        cells = {}
+        for label, *_r in SCORE_ROWS:
+            c = cols[n][2].get(label)
+            if c:
+                rank, total, v, unit, (oname, ov) = c
+                cells[label] = {"rank": rank, "of": total, "value": fmt(v, unit),
+                                "other_word": "next" if rank == 1 else "best",
+                                "other": oname, "other_value": fmt(ov, unit),
+                                "reason": marks.get((n, label))}
+        systems.append({"name": n, "editors": int(cols[n][1].split()[0]),
+                        "machine": cols[n][1].split(" · ", 1)[1], "date": date,
+                        "version": version, "commit": commit, "cells": cells})
+    data = {"rows": [r[0] for r in SCORE_ROWS], "systems": systems,
+            "reasons": [{"system": n, "row": label, "text": why} for n, label, why in reasons],
+            "page": "docs/PERFORMANCE.md"}
+    write(path, json.dumps(data, indent=1, ensure_ascii=False) + "\n")
+
+
+def scoreboard(editors, mac, path):
+    cols = score_cells(editors, mac)
+    names = [c for c in ("Windows", "macOS", "Linux") if c in cols]
+    marks, reasons = score_reasons(cols, names, editors)
+    reasons = [f"{n} · {label}: {why}" for n, label, why in reasons]
     left, colw, rowh, top = 180, 230, 46, 98
     width = left + colw * len(names)
     table_end = top + rowh * len(SCORE_ROWS)
@@ -783,6 +824,7 @@ def generate(out, charts_dir):
                   charts_dir / "compare-memory.svg", log=True)
     editors = latest_editors()
     scoreboard(editors, compares[-1] if compares else None, charts_dir / "scoreboard.svg")
+    scoreboard_json(editors, compares[-1] if compares else None, charts_dir / "scoreboard.json")
     for plat in ("macos", "linux", "windows"):
         if plat in editors:
             md += editors_section(editors[plat], charts_dir)

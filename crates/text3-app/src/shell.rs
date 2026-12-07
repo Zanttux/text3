@@ -94,18 +94,66 @@ fn cjk_more_languages(locale: &str) -> Vec<(&'static str, &'static str)> {
     CJK_MORE.iter().copied().filter(|(_, l)| !own(l)).collect()
 }
 
-/// Adds a CJK face as `name` after the first face of both families and the
-/// CJK faces before it, lowered onto the shared baseline.
-fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::fonts::Face) {
-    // CJK faces have a taller ascent than the Latin faces: lower their
-    // glyphs onto the shared baseline (measured on Hiragino and Apple SD
-    // Gothic Neo in the status bar; 0.2 lines kanji up with digits).
-    let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
-    data.tweak.y_offset_factor = CJK_Y_OFFSET;
-    fonts
-        .font_data
-        .insert(name.into(), std::sync::Arc::new(data));
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+/// The name of CJK face `name`'s copy for the monospaced family: each
+/// family gets its own, lowered onto that family's first face (#711).
+pub(super) fn mono_name(name: &str) -> String {
+    format!("{name}-mono")
+}
+
+/// Adds a CJK face as `name` (and as [`mono_name`] for the monospaced
+/// family) after the first face of each family and the CJK faces before
+/// it, lowered onto the shared baseline: the first CJK face so that its
+/// ideographs centre on that family's first face's capitals (#711; 0.2
+/// when either cannot be measured, as tuned on Hiragino and SF Pro), a
+/// later face, whose first face's measure is `first`, sized and lowered
+/// to match the first (#708). The bytes are shared, not copied. Returns
+/// the face's measure (once per face, #717 review), for the faces after it.
+fn install_cjk(
+    fonts: &mut egui::FontDefinitions,
+    name: &str,
+    face: &text3_app::fonts::Face,
+    first: Option<&text3_app::fonts::CjkMetrics>,
+) -> Option<text3_app::fonts::CjkMetrics> {
+    let measured = text3_app::fonts::cjk_metrics(face);
+    for (family, key) in [
+        (egui::FontFamily::Proportional, name.to_owned()),
+        (egui::FontFamily::Monospace, mono_name(name)),
+    ] {
+        let latin = fonts
+            .families
+            .get(&family)
+            .and_then(|l| l.first())
+            .and_then(|n| fonts.font_data.get(n))
+            .map(|d| (d.font.clone(), d.index));
+        let first_key = if family == egui::FontFamily::Proportional {
+            "text3-cjk".to_owned()
+        } else {
+            mono_name("text3-cjk")
+        };
+        let first_offset = match first {
+            // The first face, installed before this one.
+            Some(_) => fonts
+                .font_data
+                .get(&first_key)
+                .map_or(CJK_Y_OFFSET, |d| d.tweak.y_offset_factor),
+            None => latin
+                .as_ref()
+                .zip(measured.as_ref())
+                .and_then(|(l, m)| text3_app::fonts::cjk_first_offset(l, m))
+                .unwrap_or(CJK_Y_OFFSET),
+        };
+        let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
+        data.tweak.y_offset_factor = first_offset;
+        if let Some((scale, offset)) = first
+            .zip(measured.as_ref())
+            .and_then(|(f, m)| text3_app::fonts::cjk_fallback_tweak(f, m, first_offset))
+        {
+            data.tweak.scale = scale;
+            data.tweak.y_offset_factor = offset;
+        }
+        fonts
+            .font_data
+            .insert(key.clone(), std::sync::Arc::new(data));
         if let Some(list) = fonts.families.get_mut(&family) {
             // After the main face and the CJK faces already in, before the
             // built-in fallbacks.
@@ -114,9 +162,10 @@ fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::
                 .skip(1)
                 .take_while(|n| n.starts_with("text3-cjk"))
                 .count();
-            list.insert(at.min(list.len()), name.into());
+            list.insert(at.min(list.len()), key);
         }
     }
+    measured
 }
 
 /// See [`apply_editor_font`].
@@ -139,12 +188,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
             prop.insert(0, "text3-ui".into());
         }
     }
-    if let Some(f) = &ui.cjk {
-        install_cjk(&mut fonts, "text3-cjk", f);
-        for (name, f) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, f);
-        }
-    }
+    // The editor's face first: the CJK faces are lowered onto it (#711).
     if let Some((bytes, index)) = face {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
@@ -155,8 +199,38 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
             mono.insert(0, "text3-editor".into());
         }
     }
+    if let Some(f) = &ui.cjk {
+        // The first face measured once for all the others (#709 review).
+        let measured = install_cjk(&mut fonts, "text3-cjk", f, None);
+        for (name, more) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, measured.as_ref());
+        }
+    }
     ctx.set_fonts(fonts);
     FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long after the first frame the allocator's free memory is given
+/// back (#309): start-up's transient allocations (glyph rasterizing, first
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
+/// (`text3_platform::release_free_memory`, #577).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Gives the allocator's free memory back after
+/// [`RELEASE_FREE_MEMORY_AFTER`], on a short-lived thread of its own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_memory_later() {
+    let _ = std::thread::Builder::new()
+        .name("text3-release-memory".into())
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            std::thread::sleep(RELEASE_FREE_MEMORY_AFTER);
+            text3_platform::release_free_memory();
+        });
 }
 
 /// Sections of the Settings window.
@@ -965,6 +1039,17 @@ pub struct Shell {
     display_hold: Option<(pacing::HoldKey, std::time::Instant, std::time::Duration)>,
 }
 
+/// The status bar's row, taken before the editor and drawn after it
+/// (#737): the panel's rect, its content rect and clip, its layer and
+/// its `Ui` (the segments' parent in the accessibility tree).
+struct StatusSlot {
+    panel: egui::Rect,
+    rect: egui::Rect,
+    clip: egui::Rect,
+    layer: egui::LayerId,
+    parent: egui::Id,
+}
+
 impl Shell {
     /// Install the native menu bar where supported. Set
     /// `TEXT3_IN_WINDOW_MENU=1` to force the
@@ -1463,7 +1548,7 @@ impl Shell {
             quit_wait: None,
             quit_history_done: false,
             history_name: None,
-            native_window: None,
+            native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
@@ -2072,12 +2157,17 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722): handed over now, waited for only
+        // after the unsaved text is kept.
+        self.hand_over_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
             HISTORY_EXIT_WAIT
         };
         self.exit_by(history_wait, None);
+        Self::wait_system_recent(std::time::Instant::now() + system_recent::EXIT_WAIT);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -2089,11 +2179,15 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        // Handed over now; waited for only with time left after the
+        // unsaved text is kept, within the same bound (#722).
+        self.hand_over_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
             let until = std::time::Instant::now() + END_SESSION_WAIT;
             self.exit_by(END_SESSION_WAIT, Some(until));
+            Self::wait_system_recent(until);
         }
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
@@ -9384,20 +9478,60 @@ impl Shell {
     }
 
     /// The status bar (#549): one 24 px row of flat segments on the
-    /// surface, a border line above it, 4 px side margins.
-    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Response {
+    /// surface, a border line above it, 4 px side margins. Both steps at
+    /// once; the window itself takes the row before the editor and draws
+    /// it after ([`Self::status_slot`], #737).
+    #[cfg(test)]
+    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        let slot = self.status_slot(ui);
+        self.status_fill(ui, &slot);
+        slot.panel
+    }
+
+    /// Takes the status bar's row at the bottom of the window, empty.
+    /// The segments are drawn by [`Self::status_fill`] after the editor
+    /// has taken this frame's keys and clicks, so Ln/Col and the count
+    /// request follow a key in the frame that shows it. Drawn before the
+    /// editor, as egui lays panels out, they showed the caret of the
+    /// frame before and caught up a refresh (16.7 ms at 60 Hz) later
+    /// (#737).
+    fn status_slot(&self, ui: &mut egui::Ui) -> StatusSlot {
         let p = theme::palette(ui.ctx());
         // The size includes the border line above (the frame's outer
         // margin).
-        egui::Panel::bottom("status")
+        let r = egui::Panel::bottom("status")
             .exact_size(crate::barwidgets::STATUS_HEIGHT + 1.0)
             .frame(
                 egui::Frame::NONE
                     .fill(p.surface)
                     .inner_margin(egui::Margin::symmetric(4, 0)),
             )
-            .show(ui, |ui| self.status_bar(ui))
-            .response
+            .show(ui, |ui| {
+                (ui.max_rect(), ui.clip_rect(), ui.layer_id(), ui.unique_id())
+            });
+        let (rect, clip, layer, parent) = r.inner;
+        StatusSlot {
+            panel: r.response.rect,
+            rect,
+            clip,
+            layer,
+            parent,
+        }
+    }
+
+    /// Draws the status bar's segments into the row [`Self::status_slot`]
+    /// took, with the panel as their parent in the accessibility tree.
+    fn status_fill(&mut self, ui: &mut egui::Ui, slot: &StatusSlot) {
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(egui::Id::unique("text3-status-bar"))
+                .max_rect(slot.rect)
+                .layer_id(slot.layer)
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .accessibility_parent(slot.parent),
+        );
+        row.set_clip_rect(slot.clip);
+        self.status_bar(&mut row);
     }
 
     /// The status bar's segments (#549), left to right: [macro recording]
@@ -9452,6 +9586,13 @@ impl Shell {
                 tab.id,
                 doc.rope(),
                 doc.revision(),
+                &|since, max| {
+                    // A cheap bound first: collecting a large paste's
+                    // edits every frame while it is counted would not be.
+                    (doc.inserted_bytes_since(since)? <= max)
+                        .then(|| doc.edits_since(since))
+                        .flatten()
+                },
                 ed.encoding(),
                 ed.selections().iter().map(|s| s.range()),
                 self.counts_open,
@@ -9787,12 +9928,16 @@ impl Shell {
         if open_notice {
             self.open_update_notice();
         }
+        // A choice here changes what the editor, drawn before the bar
+        // (#737), showed this frame: one more frame shows it.
         if let Some(a) = action {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
+            ctx.request_repaint();
         }
         if let Some(c) = choice {
             self.choose_language(id, c);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -10158,10 +10303,14 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326). Only this window's: its content view
-        // (an address, only compared) picks it out.
+        // window is hidden (#326); in front 4 s after start-up and after
+        // 30 s idle (#526).
+        // Only this window's: its content view (an address, only
+        // compared) picks it out.
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+        let input = ctx.input(|i| pacing::user_input(&i.events) || !i.raw.dropped_files.is_empty());
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), input, || {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let view = match frame.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
@@ -10182,6 +10331,15 @@ impl eframe::App for Shell {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if ctx.cumulative_frame_nr() == 0 {
             self.fit_to_screen(&ctx);
+        }
+        // Once start-up has settled, the allocator gives back the free
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if ctx.cumulative_frame_nr() == 0 {
+            release_free_memory_later();
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
@@ -10387,11 +10545,13 @@ impl eframe::App for Shell {
         }
         self.update_syntax(&ctx);
         self.update_words();
+        let mut status_slot = None;
         if focus_mode {
             self.status_chip(&ctx);
         } else {
-            let r = self.status_panel(ui);
-            self.focus.now.rects.push((Region::Status, r.rect));
+            let slot = self.status_slot(ui);
+            self.focus.now.rects.push((Region::Status, slot.panel));
+            status_slot = Some(slot);
         }
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
@@ -10491,6 +10651,11 @@ impl eframe::App for Shell {
                     rect,
                 });
             });
+        // After the editor: the bar shows the caret and text this frame's
+        // keys left (#737).
+        if let Some(slot) = status_slot {
+            self.status_fill(ui, &slot);
+        }
         self.take_focus_go();
         if let Some(rule) = self.toolbar_surrender.take() {
             ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
@@ -11732,7 +11897,7 @@ mod count_tests {
             let panel = &mut self.panel;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                *panel = shell.status_panel(ui).rect;
+                *panel = shell.status_panel(ui);
                 shell.focus.end_frame(&ctx);
             });
             out.textures_delta.clear();
@@ -12545,6 +12710,50 @@ mod count_tests {
         assert!(cjk_more("en-US").is_empty());
     }
 
+    /// Each family has its own copy of the first CJK face, lowered onto
+    /// that family's first face (#711): the interface face for
+    /// proportional text, the editor font for monospaced text.
+    #[test]
+    fn cjk_faces_are_lowered_per_family() {
+        let (Some(ui), Some(cjk)) = (
+            text3_app::fonts::ui_face(),
+            text3_app::fonts::cjk_face("ja"),
+        ) else {
+            return;
+        };
+        let m = text3_app::fonts::cjk_metrics(&cjk).expect("an ideograph");
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "text3-ui".into(),
+            std::sync::Arc::new(egui::FontData::from_blob(ui.0.clone(), ui.1)),
+        );
+        if let Some(p) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            p.insert(0, "text3-ui".into());
+        }
+        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None);
+        let offset = |name: &str| fonts.font_data[name].tweak.y_offset_factor;
+        let first = |family| {
+            let name = fonts.families[&family][0].clone();
+            let d = &fonts.font_data[&name];
+            (d.font.clone(), d.index)
+        };
+        let want =
+            |family| text3_app::fonts::cjk_first_offset(&first(family), &m).unwrap_or(CJK_Y_OFFSET);
+        assert_eq!(offset("text3-cjk"), want(egui::FontFamily::Proportional));
+        assert_eq!(
+            offset(&mono_name("text3-cjk")),
+            want(egui::FontFamily::Monospace)
+        );
+        assert_eq!(
+            fonts.families[&egui::FontFamily::Proportional][1],
+            "text3-cjk"
+        );
+        assert_eq!(
+            fonts.families[&egui::FontFamily::Monospace][1],
+            mono_name("text3-cjk")
+        );
+    }
+
     /// The CJK faces after the interface's own, by interface language
     /// (#707 review): a Traditional Chinese one is followed by the
     /// Simplified Chinese face as well; Simplified Chinese, Japanese and
@@ -12586,7 +12795,8 @@ mod count_tests {
         let md = "日本語のテキスト `コード` とテキスト。\n\n\
                   한국어 `코드` 텍스트와 日本語。\n\n\
                   正文里的行内代码 `代码` 和 `打印预览` 应保持完整宽度，`mixed 中文 code` 也一样。\n\n\
-                  Latin before `code` after text.\n";
+                  Latin before `code` after text.\n\n\
+                  ```\nlet 名前 = \"日本語\"; // コメント HJ\nfn main() { println!(\"你好 世界\"); } // 中文\n```\n";
         let blocks = text3_markdown::parse(md);
         let untranslated = |s: &str| s.to_owned();
         let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
@@ -12613,7 +12823,7 @@ mod count_tests {
                     cjk_more: more,
                 };
                 apply_editor_font(&ctx, None, &fonts);
-                let size = egui::vec2(620.0, 200.0);
+                let size = egui::vec2(620.0, 260.0);
                 let mut last = None;
                 for i in 0..3 {
                     let input = egui::RawInput {
@@ -19746,5 +19956,193 @@ mod tab_glyph_picture_tests {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod status_same_frame_tests {
+    use super::*;
+
+    /// The whole window, headless, with the accessibility tree on.
+    struct Win {
+        shell: Shell,
+        ctx: egui::Context,
+        frame: eframe::Frame,
+        time: f64,
+    }
+
+    /// What one frame put out: its repaint delay and its accessibility
+    /// nodes (label, centre).
+    struct Out {
+        repaint: std::time::Duration,
+        nodes: Vec<(String, egui::Pos2)>,
+    }
+
+    impl Win {
+        fn new() -> Self {
+            let shell = Shell::new(
+                Workspace::new(None),
+                Localizer::new(&["en-US"]).unwrap(),
+                Vec::new(),
+                0,
+                None,
+                Settings::default(),
+                None,
+            );
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            ctx.enable_accesskit();
+            let mut w = Self {
+                shell,
+                ctx,
+                frame: eframe::Frame::_new_kittest(),
+                time: 0.0,
+            };
+            for _ in 0..5 {
+                w.frame(Vec::new());
+            }
+            w
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) -> Out {
+            self.time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1000.0, 600.0),
+                )),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let (shell, frame) = (&mut self.shell, &mut self.frame);
+            let mut out = self
+                .ctx
+                .run_ui(input, |ui| eframe::App::ui(shell, ui, frame));
+            out.textures_delta.clear();
+            let repaint = out
+                .viewport_output
+                .get(&egui::ViewportId::ROOT)
+                .map_or(std::time::Duration::MAX, |v| v.repaint_delay);
+            let nodes = out
+                .platform_output
+                .accesskit_update
+                .map(|u| {
+                    u.nodes
+                        .into_iter()
+                        .filter_map(|(_, n)| {
+                            let b = n.bounds()?;
+                            let c = egui::pos2(
+                                ((b.x0 + b.x1) / 2.0) as f32,
+                                ((b.y0 + b.y1) / 2.0) as f32,
+                            );
+                            n.label().map(|l| (l.to_owned(), c))
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            Out { repaint, nodes }
+        }
+
+        /// Labels starting with `prefix` in a frame without input.
+        fn labels(&mut self, prefix: &str) -> Vec<String> {
+            let out = self.frame(Vec::new());
+            Self::starting(&out, prefix)
+        }
+
+        fn starting(out: &Out, prefix: &str) -> Vec<String> {
+            out.nodes
+                .iter()
+                .filter(|(l, _)| l.starts_with(prefix))
+                .map(|(l, _)| l.clone())
+                .collect()
+        }
+
+        /// Clicks the node labelled `label`; the release frame's output.
+        fn click(&mut self, label: &str) -> Out {
+            let at = self
+                .frame(Vec::new())
+                .nodes
+                .into_iter()
+                .find(|(l, _)| l == label)
+                .unwrap_or_else(|| panic!("no {label:?}"))
+                .1;
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            self.frame(vec![egui::Event::PointerMoved(at)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)])
+        }
+    }
+
+    /// #737: the status bar is drawn after the editor, so the frame that
+    /// shows a typed character also shows the caret's new column. Drawn
+    /// before it, the bar showed the column of the frame before and caught
+    /// up a frame (a held refresh, 16.7 ms at 60 Hz) later.
+    #[test]
+    fn a_typed_key_moves_the_column_in_its_own_frame() {
+        let mut w = Win::new();
+        assert_eq!(w.shell.caret_line_column(), (0, 0));
+        let out = w.frame(vec![egui::Event::Text("m".into())]);
+        assert_eq!(
+            w.shell.editor().document().text(),
+            "m",
+            "the key reached the editor"
+        );
+        assert_eq!(Win::starting(&out, "Ln "), vec!["Ln 1, Col 2".to_owned()]);
+    }
+
+    /// #749: the word and character counts change in the frame of the
+    /// key too, counted from the last counts and the edited line; before,
+    /// they came from the background a frame (a held refresh) later.
+    #[test]
+    fn a_typed_word_is_counted_in_its_own_frame() {
+        let mut w = Win::new();
+        w.shell.editor_mut().replace_range(0..0, "one two\nthree\n");
+        w.shell
+            .editor_mut()
+            .execute(text3_app::Command::PlaceCaret {
+                at: 7,
+                extend: false,
+            });
+        // The first count of the document comes from the background.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while w.labels("Characters: 12 · Words: 3").is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "never counted: {:?}",
+                w.frame(Vec::new()).nodes
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let out = w.frame(vec![egui::Event::Text(" four".into())]);
+        assert_eq!(w.shell.editor().document().text(), "one two four\nthree\n");
+        assert_eq!(
+            Win::starting(&out, "Characters:"),
+            vec!["Characters: 17 · Words: 4".to_owned()]
+        );
+    }
+
+    /// #748 review: a choice in a status bar menu changes the document
+    /// after the editor was drawn in that frame, so that frame asks for
+    /// another at once, which shows the change in the bar and the editor.
+    /// (egui asks for one here already, as the menu closes; the bar's own
+    /// request keeps it so for choices that close nothing.)
+    #[test]
+    fn a_status_menu_choice_draws_one_more_frame() {
+        let mut w = Win::new();
+        w.shell.editor_mut().replace_range(0..0, "one\ntwo\n");
+        assert_eq!(w.labels("LF"), vec!["LF".to_owned()]);
+        w.click("LF");
+        w.frame(Vec::new());
+        let out = w.click("CRLF");
+        assert_eq!(out.repaint, std::time::Duration::ZERO, "one more frame");
+        assert_eq!(w.shell.editor().line_ending(), LineEnding::CrLf);
+        assert_eq!(w.shell.editor().document().text(), "one\r\ntwo\r\n");
+        assert_eq!(w.labels("CRLF"), vec!["CRLF".to_owned()]);
     }
 }

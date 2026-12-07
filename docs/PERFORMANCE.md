@@ -302,11 +302,95 @@ after it is back. Switch-away-and-back test (Finder and back, 2.5 s each,
 Text³ 20 MiB in 60 of 60 returns on the LG 4K (60 Hz) and 60 of 60 on
 the built-in ProMotion panel, in the other app 10 MiB in all 120.
 
+In front (#526, D48): the spare drawable is also freed while Text³ is
+the active app, 4 s after the last frame during start-up (until that
+first pause or the first input) and after 30 s with no frame later on.
+Apple M5, macOS 27.2.1, release bundles of main `e919487` and the
+branch, scratch profiles, `footprint -p` (IOSurface row), alternating
+launches.
+
+`scripts/measure-startup.py --runs 10 --idle-runs 5` against main (load
+average 3–5): first frame, warm, empty window 113.7 → 117.4 ms (+3.3 %),
+with Menlo 113.8 → 113.5 ms, 1 MB text 136.9 → 136.2 ms; idle footprint
+at 30 s, empty 50.3 → 40.0 MiB, 4 KB Rust file 53.3 → 43.4, 1 MB text
+53.2 → 43.8, 16 KB Markdown 63.1 → 51.3; at 5 s, empty 53.2 → 43.2.
+
+| 8 s after launch, no input (1 s start-up rule, 20 launches each) | main | branch |
+|---|---|---|
+| Executable started directly | 20.2 MiB in 18, 10.1 in 2; footprint 54.1 MiB | 10.1 MiB in 20 of 20; 43.9 MiB |
+| `open -n -a` | 10.1 MiB in 18, 20.2 in 2; 43.6 MiB | 10.1 MiB in 20 of 20; 43.7 MiB |
+
+Full screen (one key, then the trim; long idle shortened to 1.5 s in a
+traced build, 5 cycles each): LG 4K at 2560 × 1440 pt (5120 × 2880 px)
+114.5 → 57.2 MiB of IOSurface; built-in panel 1512 × 982 pt 44.4 → 22.2
+MiB.
+
+Idle wake-ups (`proc_pid_rusage` interrupt wake-ups; package-idle
+wake-ups were 0–16 on both; 5 launches each, load 4–21), main → branch:
+
+| Phase | Wake-ups | CPU |
+|---|---|---|
+| One key after the start-up trim, then 40 s with nothing (branch trims at 30 s) | 34 → 33 | 0.2 → 0.2 ms |
+| 60 s of editing: 5 keys 150 ms apart, then 3 s pause | 494 → 494 | 10.6 → 12.0 ms |
+| Switching to Finder, first 5 s | 14 → 16 | 0.4 → 0.5 ms |
+| In the background, the 60 s after that | 34 → 34 | 0.2 → 0.2 ms |
+
+The checks run on one libdispatch timer source that frames move at
+most every 50 ms; it fires once per pause, not every second while
+frames keep coming. The two extra wake-ups on switching away are the
+one frame and check described below.
+
+The drawable on screen is no longer counted by the layer once the pool
+is emptied. When two frames then come at once (switching to another app
+draws two), the second makes another drawable while the window server
+still holds the old one, and it holds it until the window draws again.
+After a trim in front, switching away left 30.3 MiB in the background in
+1 of 3 probe runs (and 1 of 1 measured above). So the first trim in the
+background after a trim in front asks for one more frame, and the next
+check trims again. After that: start-up trim then Finder 20 of 20, key,
+trim, Finder 10 of 10, and key, trim, five keys, Finder 10 of 10 back to
+10.1 MiB within 3 s. In the wake-up runs it was 10.1 MiB in 4 of 5 and
+20.2 MiB in 1. Drawing once right after each trim in front instead was
+tried and rejected: the window server then kept the old drawable, and
+the window stayed at 20.2 MiB in front in 10 of 10.
+
+Unlike after a return (#516), a trim in front gets no extra frame of its
+own. Over 60 cycles of key → trim (long idle 1.5 s, LG, load 2–17) it
+was 20.2 MiB after the key and 10.1 after the trim in 60 of 60 without
+the frame, and the same with it (load 2–7). Switch-away-and-back test on
+the final build (Finder and back, 2.5 s each, 60 returns, load 4–21):
+10.1 MiB in Finder and 20.2 MiB back in 60 of 60. `screencapture -l`
+before and after a trim gave identical files in 6 of 6.
+
+Key to screen (Page Down at the HID tap, 10 MB log; traced build with
+the trim switchable, `docs/performance/present-latency-492.patch`):
+
+- Keys 300 ms apart, no trim in between (drawable `presentedTime`, 3
+  runs × 22 keys per case, final build): ProMotion 13.9 → 14.4 ms median
+  (p95 25.3 → 28.2), LG 4K 60 Hz 24.2 → 21.4 ms (p95 47.5 → 46.9).
+- After an idle, `presentedTime` cannot be used: the presented handler
+  reports 0 ("not shown") for the key's frames in almost every case even
+  though ScreenCaptureKit sees the window change 20–45 ms after the key.
+  These rows use ScreenCaptureKit (`displayTime` of the first captured
+  frame that changed, key-up 300 ms after key-down).
+- Key 4 s after the previous one, 1.5 s after a trim (3 runs × 7 keys):
+  ProMotion 28.0 → 12.9 ms median (p95 46.2 → 28.9), LG 20.5 → 20.7 ms
+  (p95 60.7 → 37.9). No cost.
+- The same in full screen (2 runs × 7 keys), where the key's frame makes
+  the whole new drawable: LG 4K (56 MiB) 30.8 → 34.1 ms (p95 49.4 →
+  51.2), built-in panel (22 MiB) 33.0 → 32.7 ms (p95 43.2 → 39.1).
+- Key 0.2 s after a trim, 1.5 s after the previous key (3 runs × 10
+  keys): ProMotion 10.8 → 12.8 ms (p95 28.2 → 46.1), LG 18.3 → 20.6 ms
+  (p95 28.6 → 29.1). The 4 s and 30 s pauses make this case rare.
+- First key after launch, about 3.6 s after the start-up trim (5 runs per
+  case, 5 s rule): ProMotion 92.4 → 89.7 ms, LG 80.6 → 73.3 ms; the first
+  key of a process is slow either way.
+
 Fix candidates, ranked by expected saving on the target systems:
 
 | # | Candidate | Saving | Risk |
 |---|---|---|---|
-| #326 | macOS: the spare Metal drawable is freed while Text³ is in the background (done); two stay while it is in front; footprint breakdown still open | measured −10 MiB in the background at the default size (width × height × 4 B: 56 MiB full screen on 5K); none in front | low: one extra frame a second after each return |
+| #326, #526 | macOS: the spare Metal drawable is freed while Text³ is in the background (done), and in front 4 s after start-up and after 30 s idle (#526, D48); footprint breakdown still open | measured −10 MiB in the background and when idle in front at the default size (width × height × 4 B: 56 MiB full screen on 5K) | low: one extra frame a second after each return |
 | #327 | Windows PC: working set by module, OpenGL against Direct3D 12 | unknown; the OpenGL driver DLL is the likely bulk of the 20 MiB above the VM | medium: renderer default (#95 flicker) |
 | #324 | Cap the glyph atlas at 2048–4096 px wide | measured −3.5 MiB Linux, −1.9/−2.5 MiB Windows; est. −3 to −7 MiB macOS | low: more atlas rows, overflow with many glyphs |
 | #325 | Load the spell checker only when a tab has words | measured −4.2 MiB Linux, −1.4 MiB Windows, empty window only | low: first word marked a moment later |
@@ -316,6 +400,95 @@ driver; on a GPU desktop the driver takes their place (on the Windows PC
 the OpenGL driver DLL, not measured), and a CPU renderer (#292) would
 remove them. Windows working set by module:
 `scripts/bench/wsmap.ps1`.
+
+### Where it goes now (2026-12-06)
+
+Issue #309 again, after #324, #325, #577 and #673 (in review). Text³ main
+`35866c7` unless noted. The question: how much of the idle memory is
+Text³'s own, and what is left to win in Text³'s code.
+
+**Text³'s own heap is 2.5–3 MiB before the spell checker, measured on
+Linux and macOS (Windows has no heap breakdown); the spell checker adds
+4.15 MiB on Linux once a tab has words. The rest is the system's and the
+graphics driver's.**
+
+Linux VM (Ubuntu 24.04 ARM64, Xvfb, glow on Mesa llvmpipe, profiling
+build with line tables): `valgrind --tool=massif` detailed snapshot 75 s
+after start, each live allocation given to the first known component on
+its stack from the allocation outward (generic `alloc`/`std` frames
+skipped):
+
+| Owner (live heap) | Empty window | 2000-line file |
+|---|---|---|
+| **Heap total** | **43.0 MiB** | **48.7 MiB** |
+| Mesa / llvmpipe (VM only; a GPU driver takes its place) | 39.9 | 40.8 |
+| Spell checker (spellbook, en_US; only once a tab has words, #325) | – | 4.15 |
+| Font atlas and text layout (epaint; the atlas image 4096 × 32 px is 0.5) | 0.65 | 1.11 |
+| winit, X11, xkb | 0.68 | 0.67 |
+| Fluent (the en-US bundle) | 0.53 | 0.53 |
+| Window icon, decoded (256 × 256 RGBA; Linux only) | 0.25 | 0.25 |
+| System font fallback (fontique, fontconfig) | 0.15 | 0.15 |
+| Document, wrap map, decoding (text3-core, text3-io) | – | 0.16 |
+| egui state, AccessKit, async-io, glow, the shell | 0.2 | 0.2 |
+| Other (2,100 sites below 0.01 %) | 0.5 | 0.5 |
+
+`heaptrack` could not unwind this build (every allocation under `??`),
+so massif was used, as in the 2026-12-01 breakdown.
+
+macOS (Apple M5, macOS 27.2.1, release bundle of #673's branch,
+`footprint -p` 30 s after launch, empty window, 5 runs, 40.4–40.7 MiB):
+
+| Category | MiB |
+|---|---|
+| **Footprint** | **40.5** |
+| Malloc Small (all zones: AppKit, Core Foundation, Metal, Text³) | 16.5 |
+| IOSurface (one drawable after #673) | 10.1 |
+| GPU driver: "Owned physical footprint (unmapped) (graphics)" 2.0, IOAccelerator 1.5 | 3.4 |
+| Dirty `__DATA`, `__DATA_DIRTY`, `__DATA_CONST`, `__AUTH` (all loaded images) | 4.6 |
+| Core Animation 1.1, Malloc metadata 1.0, Core UI images 0.7, page tables 0.7, other | 5.9 |
+
+`heap` (with `MallocStackLogging`) counts 12.7 MB in 70,600 live blocks.
+Of these, 2.5 MB are "non-object from text3", which is all of Text³'s own
+heap, including egui, Fluent and the atlas. The rest belongs to the
+system: Core Foundation strings and dictionaries, Objective-C class
+caches, Metal shader archives, Core SVG paths (the menu's symbols). The
+malloc zones report 38 % fragmentation, but #577 found that
+`malloc_zone_pressure_relief` releases nothing more, because freed pages
+already leave the footprint. Against D45 (TextEdit + 15 MiB at 30 s;
+TextEdit 28.6–37.1 MiB, median 32.0): **met with #673**, at 40.5 MiB.
+
+Windows 11 ARM VM (no GPU driver; glow runs on OpenGLOn12 over WARP,
+wgpu on Direct3D 12 WARP), release build, 12 s after start, 3 runs per
+case, `scripts/bench/wsmap.ps1` and a `VirtualQueryEx` walk:
+
+| | glow, empty | glow, 2000 lines | wgpu, empty | wgpu, 2000 lines |
+|---|---|---|---|---|
+| Working set | 72.3 MiB | 83.5 MiB | 59.7 MiB | 70.5 MiB |
+| … loaded images (shareable) | 40.0 | 47.9 | 40.1 | – |
+| … non-image private | 22.9 | 24.7 | 11.3 | – |
+| Private bytes (commit) | 32.5 | 35.2 | 273.4 | 275.0 |
+| Largest private allocations | 8.4, 8.3, 6.0, 3.1 | 8.9, 8.3, 7.6, 2.2 | 128, 64, 61, 6.3, 4.4, 3.2 | |
+
+The images in the working set include text3.exe at 3.9 MiB, the GL and
+D3D layers (OpenGLOn12 3.9, d3d10warp 3.6, D3D12Core 1.8, DXIL 1.1, dxgi
+0.8), text input (TextInputFramework 1.1, MSCTF 0.9, CoreMessaging 0.9),
+and a group Text³ might not need at start: shell32 0.77, windows.storage
+0.71, explorerframe 0.50, UIAutomationCore 0.61 and DirectWrite 0.59
+(2.9 MiB together, nearly all shareable). On the owner's PC (AMD Radeon
+660M, glow) private bytes are 93.2 MiB against 32.5 here. So about
+60 MiB there is the vendor OpenGL driver's, which this VM does not have;
+#327 step 1 (`wsmap.ps1` on the PC) would confirm it.
+
+What is left in Text³'s own code, by measured size:
+
+| Candidate | Saving | Status |
+|---|---|---|
+| Give glibc's free heap back once start-up has settled (`release_free_memory` 5 s after the first frame) | marginal: Linux VM RSS 120.82 → 120.45 MiB empty (spread 120.72–120.94 → 120.40–120.51, 5 runs; anonymous 36.51 → 36.07), 128.92 → 128.10 MiB with 2000 lines (128.78–128.93 → 128.06–128.14, 3 runs) | **done** (#706) |
+| Window icon decoded at 128 px instead of 256 px (Linux; Windows and the macOS bundle use the program's own icon) | −0.19 MiB | proposed; needs a look at the title bar and dock (G1) |
+| Defer shell32, windows.storage, explorerframe, UIAutomationCore and DirectWrite until first use (Windows) | up to 2.9 MiB of working set, shareable | proposed; first find who loads them at start (a loader trace) |
+| Spell checker dictionary (Linux, spellbook) | 4.15 MiB once a tab has words | none: macOS and Windows use the system's checker |
+| Font atlas 4096 → 2048 px wide | about 0.25 MiB at start (the atlas grows in rows) | not worth it after #324 |
+| Graphics driver: Mesa 40 MiB (Linux VM), about 60 MiB (Windows PC, AMD), 13.5 MiB (macOS: the drawable 10.1, driver 3.4) | the bulk of every gap to TextEdit and Notepad++ | only by not drawing on the GPU: #292 (CPU renderer) |
 
 ### Start-up GPU memory (macOS, 2026-12-04)
 
