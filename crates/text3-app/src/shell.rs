@@ -159,6 +159,29 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How long after the first frame the allocator's free memory is given
+/// back (#309): start-up's transient allocations (glyph rasterizing, first
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
+/// (`text3_platform::release_free_memory`, #577).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Gives the allocator's free memory back after
+/// [`RELEASE_FREE_MEMORY_AFTER`], on a short-lived thread of its own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_memory_later() {
+    let _ = std::thread::Builder::new()
+        .name("text3-release-memory".into())
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            std::thread::sleep(RELEASE_FREE_MEMORY_AFTER);
+            text3_platform::release_free_memory();
+        });
+}
+
 /// Sections of the Settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
@@ -10191,6 +10214,15 @@ impl eframe::App for Shell {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if ctx.cumulative_frame_nr() == 0 {
             self.fit_to_screen(&ctx);
+        }
+        // Once start-up has settled, the allocator gives back the free
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if ctx.cumulative_frame_nr() == 0 {
+            release_free_memory_later();
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
