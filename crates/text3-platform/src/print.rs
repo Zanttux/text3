@@ -48,9 +48,9 @@ impl Default for PrintOptions {
 }
 
 /// Whether this platform can print a Markdown preview's drawn pages
-/// (#532): macOS so far; Windows and Linux print the source.
+/// (#532): macOS, Windows and Linux.
 pub fn prints_preview() -> bool {
-    cfg!(target_os = "macos")
+    true
 }
 
 /// A colour with alpha, unpremultiplied sRGB.
@@ -256,7 +256,7 @@ pub struct Prelaid {
     key: LayoutKey,
     pages: usize,
     /// A drawn layout's key instead (#532).
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     drawn: Option<DrawnKey>,
     #[cfg(windows)]
     text: Option<win::Text>,
@@ -268,7 +268,7 @@ type LayoutKey = (usize, usize, bool, bool);
 
 /// What a drawn layout depends on: the text area's width and height (as
 /// bits) and syntax colours.
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 type DrawnKey = (u64, u64, bool);
 
 /// A print job.
@@ -752,7 +752,11 @@ pub fn write_pdf(
 ) -> Option<usize> {
     #[cfg(target_os = "macos")]
     return macos::write_pdf(source, font, options, path);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::write_pdf(source, font, options, path);
+    #[cfg(windows)]
+    return win::write_pdf_for_tests(source, font, options, path);
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = (source, font, options, path);
         None

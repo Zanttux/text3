@@ -50,6 +50,19 @@ verification and the public launch.
   passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
+- #722 (2026-12-06): recent files in the app icon's menu, in three PRs
+  (#723 macOS, #727 Windows, then Linux). Open Recent stays the single
+  source; each file the user opens or saves (and `text3 FILE`) is also
+  handed to the system from the frame after it, never on the first
+  frame. macOS: `NSDocumentController noteNewRecentDocumentURL:` (Dock
+  menu; a choice arrives as the existing `odoc` event). Windows:
+  `SHAddToRecentDocs` on a helper thread (Jump List Recent where Text³
+  is registered for the type: installer "Open with", Default apps,
+  MSIX file types). Linux: `recently-used.xbel` written directly, no
+  GTK, honouring GNOME's File History and GTK's `settings.ini`. Nothing
+  in portable mode, benchmarks or with `TEXT3_CONFIG_DIR`. Not yet seen
+  by hand: the Dock menu, the Jump List, the MSIX and Mac App Store
+  builds.
 - #402 (2026-12-03): minimap drag jitter, three causes. (1) The drag
   sent egui a scroll delta measured against this frame's offset, but
   egui applies a delta through its animation target a frame late, so

@@ -94,18 +94,66 @@ fn cjk_more_languages(locale: &str) -> Vec<(&'static str, &'static str)> {
     CJK_MORE.iter().copied().filter(|(_, l)| !own(l)).collect()
 }
 
-/// Adds a CJK face as `name` after the first face of both families and the
-/// CJK faces before it, lowered onto the shared baseline.
-fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::fonts::Face) {
-    // CJK faces have a taller ascent than the Latin faces: lower their
-    // glyphs onto the shared baseline (measured on Hiragino and Apple SD
-    // Gothic Neo in the status bar; 0.2 lines kanji up with digits).
-    let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
-    data.tweak.y_offset_factor = CJK_Y_OFFSET;
-    fonts
-        .font_data
-        .insert(name.into(), std::sync::Arc::new(data));
-    for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
+/// The name of CJK face `name`'s copy for the monospaced family: each
+/// family gets its own, lowered onto that family's first face (#711).
+pub(super) fn mono_name(name: &str) -> String {
+    format!("{name}-mono")
+}
+
+/// Adds a CJK face as `name` (and as [`mono_name`] for the monospaced
+/// family) after the first face of each family and the CJK faces before
+/// it, lowered onto the shared baseline: the first CJK face so that its
+/// ideographs centre on that family's first face's capitals (#711; 0.2
+/// when either cannot be measured, as tuned on Hiragino and SF Pro), a
+/// later face, whose first face's measure is `first`, sized and lowered
+/// to match the first (#708). The bytes are shared, not copied. Returns
+/// the face's measure (once per face, #717 review), for the faces after it.
+fn install_cjk(
+    fonts: &mut egui::FontDefinitions,
+    name: &str,
+    face: &text3_app::fonts::Face,
+    first: Option<&text3_app::fonts::CjkMetrics>,
+) -> Option<text3_app::fonts::CjkMetrics> {
+    let measured = text3_app::fonts::cjk_metrics(face);
+    for (family, key) in [
+        (egui::FontFamily::Proportional, name.to_owned()),
+        (egui::FontFamily::Monospace, mono_name(name)),
+    ] {
+        let latin = fonts
+            .families
+            .get(&family)
+            .and_then(|l| l.first())
+            .and_then(|n| fonts.font_data.get(n))
+            .map(|d| (d.font.clone(), d.index));
+        let first_key = if family == egui::FontFamily::Proportional {
+            "text3-cjk".to_owned()
+        } else {
+            mono_name("text3-cjk")
+        };
+        let first_offset = match first {
+            // The first face, installed before this one.
+            Some(_) => fonts
+                .font_data
+                .get(&first_key)
+                .map_or(CJK_Y_OFFSET, |d| d.tweak.y_offset_factor),
+            None => latin
+                .as_ref()
+                .zip(measured.as_ref())
+                .and_then(|(l, m)| text3_app::fonts::cjk_first_offset(l, m))
+                .unwrap_or(CJK_Y_OFFSET),
+        };
+        let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
+        data.tweak.y_offset_factor = first_offset;
+        if let Some((scale, offset)) = first
+            .zip(measured.as_ref())
+            .and_then(|(f, m)| text3_app::fonts::cjk_fallback_tweak(f, m, first_offset))
+        {
+            data.tweak.scale = scale;
+            data.tweak.y_offset_factor = offset;
+        }
+        fonts
+            .font_data
+            .insert(key.clone(), std::sync::Arc::new(data));
         if let Some(list) = fonts.families.get_mut(&family) {
             // After the main face and the CJK faces already in, before the
             // built-in fallbacks.
@@ -114,9 +162,10 @@ fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::
                 .skip(1)
                 .take_while(|n| n.starts_with("text3-cjk"))
                 .count();
-            list.insert(at.min(list.len()), name.into());
+            list.insert(at.min(list.len()), key);
         }
     }
+    measured
 }
 
 /// See [`apply_editor_font`].
@@ -139,12 +188,7 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
             prop.insert(0, "text3-ui".into());
         }
     }
-    if let Some(f) = &ui.cjk {
-        install_cjk(&mut fonts, "text3-cjk", f);
-        for (name, f) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, f);
-        }
-    }
+    // The editor's face first: the CJK faces are lowered onto it (#711).
     if let Some((bytes, index)) = face {
         let mut data = egui::FontData::from_owned(bytes);
         data.index = index;
@@ -155,8 +199,38 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
             mono.insert(0, "text3-editor".into());
         }
     }
+    if let Some(f) = &ui.cjk {
+        // The first face measured once for all the others (#709 review).
+        let measured = install_cjk(&mut fonts, "text3-cjk", f, None);
+        for (name, more) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, measured.as_ref());
+        }
+    }
     ctx.set_fonts(fonts);
     FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long after the first frame the allocator's free memory is given
+/// back (#309): start-up's transient allocations (glyph rasterizing, first
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
+/// (`text3_platform::release_free_memory`, #577).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Gives the allocator's free memory back after
+/// [`RELEASE_FREE_MEMORY_AFTER`], on a short-lived thread of its own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_memory_later() {
+    let _ = std::thread::Builder::new()
+        .name("text3-release-memory".into())
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            std::thread::sleep(RELEASE_FREE_MEMORY_AFTER);
+            text3_platform::release_free_memory();
+        });
 }
 
 /// Sections of the Settings window.
@@ -1474,7 +1548,7 @@ impl Shell {
             quit_wait: None,
             quit_history_done: false,
             history_name: None,
-            native_window: None,
+            native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
@@ -2083,12 +2157,17 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722): handed over now, waited for only
+        // after the unsaved text is kept.
+        self.hand_over_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
             HISTORY_EXIT_WAIT
         };
         self.exit_by(history_wait, None);
+        Self::wait_system_recent(std::time::Instant::now() + system_recent::EXIT_WAIT);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -2100,11 +2179,15 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        // Handed over now; waited for only with time left after the
+        // unsaved text is kept, within the same bound (#722).
+        self.hand_over_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
             let until = std::time::Instant::now() + END_SESSION_WAIT;
             self.exit_by(END_SESSION_WAIT, Some(until));
+            Self::wait_system_recent(until);
         }
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
@@ -10220,10 +10303,14 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326). Only this window's: its content view
-        // (an address, only compared) picks it out.
+        // window is hidden (#326); in front 4 s after start-up and after
+        // 30 s idle (#526).
+        // Only this window's: its content view (an address, only
+        // compared) picks it out.
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+        let input = ctx.input(|i| pacing::user_input(&i.events) || !i.raw.dropped_files.is_empty());
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), input, || {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let view = match frame.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
@@ -10244,6 +10331,15 @@ impl eframe::App for Shell {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if ctx.cumulative_frame_nr() == 0 {
             self.fit_to_screen(&ctx);
+        }
+        // Once start-up has settled, the allocator gives back the free
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if ctx.cumulative_frame_nr() == 0 {
+            release_free_memory_later();
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
@@ -12614,6 +12710,50 @@ mod count_tests {
         assert!(cjk_more("en-US").is_empty());
     }
 
+    /// Each family has its own copy of the first CJK face, lowered onto
+    /// that family's first face (#711): the interface face for
+    /// proportional text, the editor font for monospaced text.
+    #[test]
+    fn cjk_faces_are_lowered_per_family() {
+        let (Some(ui), Some(cjk)) = (
+            text3_app::fonts::ui_face(),
+            text3_app::fonts::cjk_face("ja"),
+        ) else {
+            return;
+        };
+        let m = text3_app::fonts::cjk_metrics(&cjk).expect("an ideograph");
+        let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "text3-ui".into(),
+            std::sync::Arc::new(egui::FontData::from_blob(ui.0.clone(), ui.1)),
+        );
+        if let Some(p) = fonts.families.get_mut(&egui::FontFamily::Proportional) {
+            p.insert(0, "text3-ui".into());
+        }
+        let _ = install_cjk(&mut fonts, "text3-cjk", &cjk, None);
+        let offset = |name: &str| fonts.font_data[name].tweak.y_offset_factor;
+        let first = |family| {
+            let name = fonts.families[&family][0].clone();
+            let d = &fonts.font_data[&name];
+            (d.font.clone(), d.index)
+        };
+        let want =
+            |family| text3_app::fonts::cjk_first_offset(&first(family), &m).unwrap_or(CJK_Y_OFFSET);
+        assert_eq!(offset("text3-cjk"), want(egui::FontFamily::Proportional));
+        assert_eq!(
+            offset(&mono_name("text3-cjk")),
+            want(egui::FontFamily::Monospace)
+        );
+        assert_eq!(
+            fonts.families[&egui::FontFamily::Proportional][1],
+            "text3-cjk"
+        );
+        assert_eq!(
+            fonts.families[&egui::FontFamily::Monospace][1],
+            mono_name("text3-cjk")
+        );
+    }
+
     /// The CJK faces after the interface's own, by interface language
     /// (#707 review): a Traditional Chinese one is followed by the
     /// Simplified Chinese face as well; Simplified Chinese, Japanese and
@@ -12655,7 +12795,8 @@ mod count_tests {
         let md = "日本語のテキスト `コード` とテキスト。\n\n\
                   한국어 `코드` 텍스트와 日本語。\n\n\
                   正文里的行内代码 `代码` 和 `打印预览` 应保持完整宽度，`mixed 中文 code` 也一样。\n\n\
-                  Latin before `code` after text.\n";
+                  Latin before `code` after text.\n\n\
+                  ```\nlet 名前 = \"日本語\"; // コメント HJ\nfn main() { println!(\"你好 世界\"); } // 中文\n```\n";
         let blocks = text3_markdown::parse(md);
         let untranslated = |s: &str| s.to_owned();
         let format = |id: &str, _: &[(&str, text3_i18n::FluentValue<'_>)]| id.to_owned();
@@ -12682,7 +12823,7 @@ mod count_tests {
                     cjk_more: more,
                 };
                 apply_editor_font(&ctx, None, &fonts);
-                let size = egui::vec2(620.0, 200.0);
+                let size = egui::vec2(620.0, 260.0);
                 let mut last = None;
                 for i in 0..3 {
                     let input = egui::RawInput {
