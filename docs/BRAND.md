@@ -86,6 +86,10 @@ Tokens (`assets/brand/tokens.json`):
 
 Retired: paper #FFF7E5, meadow #D4E4B4 and the mascot's artwork palette.
 
+The performance scoreboard (README, website) ranks with ochre, not green:
+rank 1 an `ochre` disc with an `ink` numeral (7:1), rank 2 a ring in
+`ochre-text-light` (`ochre-text-dark` on dark), lower ranks a grey ring.
+
 Website and UI surfaces are neutral white #FFFFFF or light gray #F4F4F4
 with #D4D4D4 borders. Text is ink on white; links use a darker green or
 `ochre-text-light`, both meeting WCAG AA. System UI typography (Segoe

@@ -47,6 +47,29 @@ pub(crate) struct Chunked {
     other: Vec<Range<usize>>,
     /// The top-level heading sections, in document lines.
     headings: Vec<folds::Heading>,
+    /// The document had a syntax error its chunks cannot keep (see
+    /// [`broken`]) when it was last analysed (#680): its spans and folds
+    /// were then those of the whole document, analysed with trees that
+    /// were dropped at once. Until an analysis from scratch finds none,
+    /// an edit is analysed in chunks all the same, [`Self::approximate`].
+    has_error: bool,
+    /// Analysed in chunks though the document has such an error: the
+    /// colours and folds may differ from the whole document's until the
+    /// worker analyses it again from scratch (it settles results that
+    /// [`crate::Syntax::may_differ_from_fresh`]).
+    approximate: bool,
+}
+
+impl Chunked {
+    /// See [`Chunked::approximate`].
+    pub(crate) fn approximate(&self) -> bool {
+        self.approximate
+    }
+
+    /// After an analysis from scratch found the same colours and folds.
+    pub(crate) fn confirm_settled(&mut self) {
+        self.approximate = false;
+    }
 }
 
 /// What is kept of a document analysed in chunks, its spans and folds.
@@ -266,9 +289,17 @@ enum Parsed {
     Piece(Piece),
     /// No block starts at the top level where it was to end.
     NotHere,
-    /// A syntax error the chunk cannot keep (see [`broken`]): the
-    /// document keeps its trees until its next analysis from scratch.
+    /// A syntax error the chunk cannot keep (see [`broken`]).
     Error,
+}
+
+/// A chunk, or why there is none.
+enum Step {
+    Piece(Piece),
+    /// [`Parsed::Error`].
+    Broken,
+    /// Larger than [`MAX`]: the document keeps its trees.
+    TooBig,
 }
 
 impl Highlighter {
@@ -280,6 +311,7 @@ impl Highlighter {
         start: usize,
         end: usize,
         start_line: usize,
+        lenient: bool,
         cancel: Option<&AtomicUsize>,
     ) -> Result<Parsed, HighlightError> {
         let ahead = if end < text.len() {
@@ -294,11 +326,15 @@ impl Highlighter {
         };
         let root = tree.root_node();
         let open_end = ahead == text.len() && text.last() != Some(&b'\n');
-        if broken(root, source.len(), open_end) {
+        if !lenient && broken(root, source.len(), open_end) {
             return Ok(Parsed::Error);
         }
         let len = end - start;
+        // Leniently (the result is approximate anyway, #680), any place a
+        // block may start ends a chunk: an error that takes in the rest of
+        // the text would otherwise make one chunk of it.
         if end < text.len()
+            && !lenient
             && (end < front_matter_end(text)
                 || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
                 || !top_block_at(root, len)
@@ -357,8 +393,9 @@ impl Highlighter {
         start: usize,
         start_line: usize,
         stop: Option<(usize, &[usize])>,
+        lenient: bool,
         cancel: Option<&AtomicUsize>,
-    ) -> Result<Option<Piece>, HighlightError> {
+    ) -> Result<Step, HighlightError> {
         let (_, target, max) = self.md_chunks;
         let boundary = |at: usize| next_boundary(text, at).unwrap_or(text.len());
         // The first end allowed at or after `at`: a block start, before
@@ -397,8 +434,8 @@ impl Highlighter {
             }
         }
         while end - start <= max {
-            match self.piece(text, start, end, start_line, cancel)? {
-                Parsed::Piece(p) => return Ok(Some(p)),
+            match self.piece(text, start, end, start_line, lenient, cancel)? {
+                Parsed::Piece(p) => return Ok(Step::Piece(p)),
                 Parsed::NotHere => {
                     let next = allowed(end + (end - start).max(1));
                     // Near `max`, one block start at a time.
@@ -408,10 +445,10 @@ impl Highlighter {
                         next
                     };
                 }
-                Parsed::Error => return Ok(None),
+                Parsed::Error => return Ok(Step::Broken),
             }
         }
-        Ok(None)
+        Ok(Step::TooBig)
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
@@ -438,12 +475,16 @@ impl Highlighter {
             starts: Vec::new(),
             other: Vec::new(),
             headings: Vec::new(),
+            has_error: false,
+            approximate: false,
         };
         let mut spans: Vec<Span> = Vec::new();
         let (mut at, mut line) = (0, 0);
         loop {
-            let Some(p) = self.chunk(b, at, line, None, cancel)? else {
-                return Ok(None);
+            let p = match self.chunk(b, at, line, None, false, cancel)? {
+                Step::Piece(p) => p,
+                Step::TooBig => return Ok(None),
+                Step::Broken => return self.whole(text, cancel),
             };
             kept.starts.push(at);
             append(&mut spans, p.spans);
@@ -486,18 +527,29 @@ impl Highlighter {
         let later: Vec<usize> = starts[last + 1..].iter().map(|&s| shift(s)).collect();
         let stop = later.first().copied().unwrap_or(b.len());
         let start_line = lines(&b[..start]);
+        // With such an error in the document, the chunks the edit reaches
+        // are analysed all the same (#680), and the result is approximate.
+        let mut lenient = prev.has_error;
         let mut kept = Chunked {
             starts: starts[..first].to_vec(),
             other: Vec::new(),
             headings: Vec::new(),
+            has_error: false,
+            approximate: false,
         };
         let mut fresh: Vec<Span> = Vec::new();
         let (mut other, mut headings) = (Vec::new(), Vec::new());
         let (mut at, mut line) = (start, start_line);
         loop {
             let ends: &[usize] = if later.is_empty() { &[] } else { &later };
-            let Some(p) = self.chunk(b, at, line, Some((stop, ends)), cancel)? else {
-                return Ok(None);
+            let p = match self.chunk(b, at, line, Some((stop, ends)), lenient, cancel)? {
+                Step::Piece(p) => p,
+                Step::TooBig => return Ok(None),
+                // A new such error: this chunk and the rest leniently.
+                Step::Broken => {
+                    lenient = true;
+                    continue;
+                }
             };
             kept.starts.push(at);
             append(&mut fresh, p.spans);
@@ -557,10 +609,61 @@ impl Highlighter {
                     }),
             )
             .collect();
+        kept.has_error = lenient;
+        kept.approximate = lenient;
         let region = start..at;
         let spans = crate::incremental::splice(prev_spans, fresh, &region, edit);
         let folds = kept.folds(b);
         Ok(Some(((kept, spans, folds), region)))
+    }
+
+    /// A document with a syntax error its chunks cannot keep, analysed
+    /// whole from scratch for its spans and folds, as without chunks; its
+    /// trees are dropped once those are taken (#680). The chunks for later
+    /// edits are cut where the whole document's tree has a block at the
+    /// top level, else (after an error that takes in the rest) at the next
+    /// place one may start. `None` when the trees cannot be parsed.
+    fn whole(
+        &mut self,
+        text: &str,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Option<Analysis>, HighlightError> {
+        let b = text.as_bytes();
+        let (top, mut spans) = self.analyze_fresh(Lang::Markdown, b, cancel)?;
+        let Some(tree) = top.tree.as_ref() else {
+            return Ok(None);
+        };
+        let root = tree.root_node();
+        let mut folds = folds::collect(Lang::Markdown, root, b);
+        let (_, target, max) = self.md_chunks;
+        let mut starts = vec![0];
+        let mut at = 0;
+        while let Some(first) = next_boundary(b, at + target.max(1)) {
+            // The first place the whole tree confirms within `max`, else
+            // the first candidate.
+            let mut end = first;
+            let mut c = Some(first);
+            while let Some(x) = c.filter(|&x| x - at <= max) {
+                let after_break = at > 0 || !opens_with_break(root) || heading_line(b, x);
+                if top_block_at(root, x) && after_break {
+                    end = x;
+                    break;
+                }
+                c = next_boundary(b, x + 1);
+            }
+            starts.push(end);
+            at = end;
+        }
+        let kept = Chunked {
+            starts,
+            other: folds::collect_with(Lang::Markdown, root, b, true),
+            headings: folds::markdown_headings(root, b.len()),
+            has_error: true,
+            approximate: false,
+        };
+        spans.shrink_to_fit();
+        folds.shrink_to_fit();
+        Ok(Some((kept, spans, folds)))
     }
 }
 
@@ -609,15 +712,30 @@ mod tests {
                 .analyze(Lang::Markdown, (*t).into(), None, None)
                 .unwrap();
             assert!(!fresh.is_chunked());
-            assert_eq!(syn.spans(), fresh.spans(), "spans of text {i}: {t:?}");
-            assert_eq!(syn.folds(), fresh.folds(), "folds of text {i}: {t:?}");
-            // Only a syntax error the chunks cannot keep keeps the trees.
-            assert!(
-                syn.is_chunked() || has_top_error(t),
-                "trees for text {i}: {t:?}"
-            );
-            assert!(!syn.is_chunked() || (syn.is_fresh() && !syn.may_differ_from_fresh()));
-            prev = syn.is_chunked().then_some(syn);
+            // In chunks whatever the syntax errors (#680), and equal to the
+            // whole document's analysis, or flagged until settled: then
+            // the analysis from scratch is.
+            assert!(syn.is_chunked(), "trees for text {i}: {t:?}");
+            if syn.may_differ_from_fresh() {
+                assert!(has_top_error(t) || prev.is_some(), "text {i}: {t:?}");
+                let settled = h.analyze(Lang::Markdown, (*t).into(), None, None).unwrap();
+                assert!(settled.is_chunked() && !settled.may_differ_from_fresh());
+                assert_eq!(
+                    settled.spans(),
+                    fresh.spans(),
+                    "settled spans of text {i}: {t:?}"
+                );
+                assert_eq!(
+                    settled.folds(),
+                    fresh.folds(),
+                    "settled folds of text {i}: {t:?}"
+                );
+            } else {
+                assert_eq!(syn.spans(), fresh.spans(), "spans of text {i}: {t:?}");
+                assert_eq!(syn.folds(), fresh.folds(), "folds of text {i}: {t:?}");
+                assert!(syn.is_fresh());
+            }
+            prev = Some(syn);
         }
     }
 
@@ -900,11 +1018,11 @@ mod tests {
     /// checked against the whole document.
     #[test]
     fn edit_fuzz_in_tiny_chunks() {
-        let (chunked, with_errors, trees) = edit_fuzz(0x2545_f491_4f6c_dd1d, 60);
+        let (chunked, with_errors, trees, approximate) = edit_fuzz(0x2545_f491_4f6c_dd1d, 60);
         // Most results are in chunks (60 × 25 in all), some with syntax
         // errors the chunks keep.
         println!(
-            "{chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+            "{chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle), {trees} with trees"
         );
         assert!(chunked > 1000, "{chunked} results in chunks");
         assert!(
@@ -930,14 +1048,14 @@ mod tests {
         };
         let seed = var("TEXT3_FUZZ_SEED", 0x2545_f491_4f6c_dd1d);
         let rounds = var("TEXT3_FUZZ_ROUNDS", 3000) as usize;
-        let (chunked, with_errors, trees) = edit_fuzz(seed, rounds);
+        let (chunked, with_errors, trees, approximate) = edit_fuzz(seed, rounds);
         println!(
-            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors), {trees} with trees"
+            "seed {seed:#x}, {rounds} rounds: {chunked} results in chunks ({with_errors} with syntax errors, {approximate} to settle), {trees} with trees"
         );
     }
 
     /// Results in chunks (with syntax errors among them) and with trees.
-    fn edit_fuzz(seed: u64, rounds: usize) -> (usize, usize, usize) {
+    fn edit_fuzz(seed: u64, rounds: usize) -> (usize, usize, usize, usize) {
         let pieces: Vec<&str> = ADVERSARIAL
             .iter()
             .flat_map(|t| t.split_inclusive("\n\n"))
@@ -948,7 +1066,7 @@ mod tests {
         let mut rng = Rng(seed);
         let mut h = Highlighter::new();
         let mut whole = Highlighter::new();
-        let (mut chunked, mut with_errors, mut trees) = (0, 0, 0);
+        let (mut chunked, mut with_errors, mut trees, mut approximate) = (0, 0, 0, 0);
         let (language, _) = Lang::Markdown.grammar().unwrap();
         let mut parser = tree_sitter::Parser::new();
         parser.set_language(&language).unwrap();
@@ -998,8 +1116,20 @@ mod tests {
                 // A syntax error the chunks cannot keep keeps the trees
                 // (`Parsed::Error`) until the next analysis from scratch.
                 if syn.is_chunked() {
-                    assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
-                    assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
+                    // Flagged until settled with a syntax error the chunks
+                    // cannot keep (#680): then the analysis from scratch
+                    // equals the whole document's.
+                    if syn.may_differ_from_fresh() {
+                        let settled = h.analyze(Lang::Markdown, text.clone(), None, None).unwrap();
+                        assert!(settled.is_chunked(), "settled in chunks, {at}");
+                        assert!(!settled.may_differ_from_fresh(), "{at}");
+                        assert_eq!(settled.spans(), fresh.spans(), "settled spans, {at}");
+                        assert_eq!(settled.folds(), fresh.folds(), "settled folds, {at}");
+                        approximate += 1;
+                    } else {
+                        assert_eq!(syn.spans(), fresh.spans(), "spans, {at}");
+                        assert_eq!(syn.folds(), fresh.folds(), "folds, {at}");
+                    }
                     chunked += 1;
                     if parser.parse(&text, None).unwrap().root_node().has_error() {
                         with_errors += 1;
@@ -1011,7 +1141,7 @@ mod tests {
                 }
             }
         }
-        (chunked, with_errors, trees)
+        (chunked, with_errors, trees, approximate)
     }
 
     /// The process heap in MiB from macOS's `heap` (NaN elsewhere).
@@ -1059,7 +1189,8 @@ mod tests {
                 "table",
                 "| a | b |\n|---|---|\n| 1 | 2 |\n| Name | `code` |\n",
             ),
-            ("broken table", "| `y |\n|--\n```\n**b\n"),
+            ("broken table", "| `y |\n|--\n**b\n"),
+            ("open fence", "```\ncode\n"),
         ] {
             let mut h = Highlighter::new();
             let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
@@ -1076,11 +1207,20 @@ mod tests {
             let end = heap_mib();
             let mut sorted = times.clone();
             sorted.sort_by(f64::total_cmp);
+            // The worker's check once typing pauses: from scratch.
+            let flagged = syn.may_differ_from_fresh();
+            let text = syn.text().to_owned();
+            let t = std::time::Instant::now();
+            let settled = h.analyze(Lang::Markdown, text, None, None).unwrap();
+            let settle_ms = t.elapsed().as_secs_f64() * 1e3;
+            drop(syn);
+            let after_settle = heap_mib();
             println!(
-                "{name}: {} keys, median {:.1} ms, max {:.1} ms; heap before {base:.1} MiB, peak {peak:.1}, after {end:.1}",
+                "{name}: {} keys, median {:.1} ms, max {:.1} ms; heap before {base:.1} MiB, peak {peak:.1}, after {end:.1}; flagged {flagged}, settled in {settle_ms:.0} ms (in chunks {}), heap then {after_settle:.1}",
                 times.len(),
                 sorted[sorted.len() / 2],
-                sorted[sorted.len() - 1]
+                sorted[sorted.len() - 1],
+                settled.is_chunked()
             );
         }
     }
