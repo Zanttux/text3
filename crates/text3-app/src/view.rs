@@ -42,8 +42,9 @@ pub struct ViewOptions {
 }
 
 /// `ranges` (ascending, at revision `since`) where they are in `doc` now;
-/// none when the edits since are no longer known.
-fn moved_through_edits<'a>(
+/// none when the edits since are no longer known. Ranges emptied by the
+/// edits are dropped.
+pub(crate) fn moved_through_edits<'a>(
     doc: &text3_core::Document,
     since: text3_core::Revision,
     ranges: &'a [std::ops::Range<usize>],
@@ -3809,6 +3810,77 @@ mod tests {
         let after = drawn_paths(&p.frame(Vec::new()));
         assert_eq!(typed, after);
         assert_eq!(before, after, "the word did not move on screen");
+    }
+
+    /// The underlines a frame draws with `spelling`, without edits.
+    fn drawn_with(p: &mut Probe, spelling: Vec<std::ops::Range<usize>>) -> Vec<Vec<Pos2>> {
+        p.opts.spelling = spelling;
+        drawn_paths(&p.frame(Vec::new()))
+    }
+
+    /// #753 review: a key typed at several carets moves each underline by
+    /// the characters typed before it.
+    #[test]
+    fn spelling_underlines_follow_typing_at_several_carets() {
+        let mut p = Probe::new("aaa\nbbb wrold\nccc wrold\n", false, SCREEN);
+        p.editor.execute(Command::AddCaret { at: 4 });
+        p.opts.spelling = vec![8..13, 18..23];
+        p.frame(Vec::new());
+        let typed = drawn_paths(&p.frame(vec![Event::Text("x".into())]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "xaaa\nxbbb wrold\nccc wrold\n"
+        );
+        assert_eq!(typed, drawn_with(&mut p, vec![10..15, 20..25]));
+    }
+
+    /// #753 review: a deletion that takes the start of an underlined word
+    /// keeps the rest of the underline on the rest of the word.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one underlined word
+    fn spelling_underlines_follow_a_deletion_into_the_word() {
+        let mut p = Probe::new("aaa\nab wrold cd\n", false, SCREEN);
+        p.editor.execute(Command::PlaceCaret {
+            at: 5,
+            extend: false,
+        });
+        p.editor.execute(Command::PlaceCaret {
+            at: 9,
+            extend: true,
+        });
+        p.opts.spelling = vec![7..12];
+        p.frame(Vec::new());
+        let deleted = drawn_paths(&p.frame(vec![key_event(Key::Backspace, NONE)]));
+        assert_eq!(p.editor.document().rope().to_string(), "aaa\naold cd\n");
+        assert_eq!(deleted, drawn_with(&mut p, vec![5..8]));
+    }
+
+    /// #753 review: typing and undoing (and redoing) in one frame maps the
+    /// underlines through every step.
+    #[test]
+    #[allow(clippy::single_range_in_vec_init)] // one underlined word
+    fn spelling_underlines_follow_undo_and_redo_in_the_same_frame() {
+        let mut p = Probe::new("aaa\nbbb wrold\nccc", false, SCREEN);
+        p.opts.spelling = vec![8..13];
+        let before = drawn_paths(&p.frame(Vec::new()));
+        let undone = drawn_paths(&p.frame(vec![
+            Event::Text("x".into()),
+            key_event(Key::Z, egui::Modifiers::COMMAND),
+        ]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "aaa\nbbb wrold\nccc"
+        );
+        assert_eq!(undone, before);
+        let redone = drawn_paths(&p.frame(vec![key_event(
+            Key::Z,
+            egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
+        )]));
+        assert_eq!(
+            p.editor.document().rope().to_string(),
+            "xaaa\nbbb wrold\nccc"
+        );
+        assert_eq!(redone, drawn_with(&mut p, vec![9..14]));
     }
 
     /// The text of every row drawn, top to bottom (line numbers and fold
