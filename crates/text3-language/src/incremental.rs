@@ -518,9 +518,8 @@ impl Highlighter {
             let lexed = crate::lexer::lex(spec, source, cancel)?;
             return Ok(Syntax::lexed(lang, text, lexed));
         }
-        // Large Markdown documents: in chunks, keeping no trees (#575);
-        // with trees as before when a block is too large for a chunk,
-        // until the next analysis from scratch.
+        // Large Markdown documents: in chunks, keeping no trees (#575)
+        // but for blocks too large for a chunk (#716, #647).
         if builtin == Lang::Markdown && text.len() >= self.md_chunks.0 {
             let chunked = match &change {
                 Some((p, edit)) => match &p.chunked {

@@ -34,9 +34,10 @@ pub(crate) const FROM: usize = 256 * 1024;
 pub(crate) const TARGET: usize = 8 * 1024;
 
 /// The largest chunk: an edit in it parses it again (about 15 ms at this
-/// size). A document with a larger block (a long list or table, or a
-/// fence left open while typing) keeps its trees instead, as smaller
-/// Markdown does, until its next analysis from scratch.
+/// size). A larger block is a chunk of its own with its trees: a fenced
+/// block's content parsed by its language (#716), any other block (a long
+/// list or table, a fence left open while typing) as a document of its
+/// own (#647).
 pub(crate) const MAX: usize = 4 * TARGET;
 
 /// A chunk holding a fenced block too large for a chunk (#716): the
@@ -626,7 +627,9 @@ enum Step {
     Piece(Piece),
     /// [`Parsed::Error`].
     Broken,
-    /// Larger than [`MAX`]: the document keeps its trees.
+    /// Larger than [`MAX`] even as a chunk of its own (it is not followed
+    /// by a block start at the top level anywhere): the document keeps its
+    /// trees.
     TooBig,
 }
 
@@ -1082,7 +1085,8 @@ impl Highlighter {
             let mut end = allowed(close_end);
             while end - start - hole.len() <= max {
                 let fence = (open, mark, hole.clone());
-                match self.fence_piece(text, start, end, start_line, fence, lenient, reuse, cancel)?
+                match self
+                    .fence_piece(text, start, end, start_line, fence, lenient, reuse, cancel)?
                 {
                     Parsed::Piece(p) => return Ok(Step::Piece(p)),
                     Parsed::NotHere => end = allowed(end + 1),
@@ -1725,8 +1729,8 @@ mod tests {
             assert_eq!(fences(&syn), 1, "{to:?}");
         }
         // A line that closes the block early (the old closing line then
-        // opens a block to the end, too large for a chunk: trees, as
-        // before) and taken back; another language; the closing line gone
+        // opens a block to the end, too large for a chunk: a chunk of its
+        // own, #647) and taken back; another language; the closing line gone
         // and back. From scratch in between, as the worker settles.
         for (from, to) in [
             ("fn f60(", "```\nfn f60("),
@@ -2088,7 +2092,8 @@ mod tests {
         parser.set_language(&language).unwrap();
         for round in 0..rounds {
             // Every other round with blocks too large for a chunk: a fenced
-            // block then is a chunk of its own (#716), others keep trees.
+            // block then is a chunk of its own (#716), so is any other
+            // (#647).
             let max = if round % 2 == 1 { 160 } else { usize::MAX };
             h.set_markdown_chunks(0, [1, 16, 64][round % 3], max);
             let mut text: String = (0..12).map(|_| pieces[rng.below(pieces.len())]).collect();
@@ -2291,7 +2296,10 @@ mod tests {
             let doc = format!("{filler}{block}\n{filler}");
             let mid = filler.len() + block.len() / 2;
             let in_block = mid + doc[mid..].find('\n').unwrap() - 1;
-            for (place, at) in [("in the block", in_block), ("before it", doc.find("Some").unwrap())] {
+            for (place, at) in [
+                ("in the block", in_block),
+                ("before it", doc.find("Some").unwrap()),
+            ] {
                 let base = heap_mib();
                 let mut h = Highlighter::new();
                 let t = std::time::Instant::now();
@@ -2303,7 +2311,9 @@ mod tests {
                 for (k, c) in typed.chars().enumerate() {
                     text.insert(at + k, c);
                     let t = std::time::Instant::now();
-                    syn = h.analyze(Lang::Markdown, text.clone(), Some(&syn), None).unwrap();
+                    syn = h
+                        .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                        .unwrap();
                     times.push(t.elapsed().as_secs_f64() * 1e3);
                 }
                 let after = heap_mib() - base;
