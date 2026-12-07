@@ -1003,6 +1003,9 @@ fn typing_with_counts_frame_times() {
     let cases = [
         ("short lines".to_owned(), short(2_000)),
         ("short lines".to_owned(), short(34_000)),
+        // Over the counts' 8 MiB: no word count, as in editors.py's
+        // type-10mb; the line-ending style is still looked at (#752).
+        ("short lines".to_owned(), short(340_000)),
         ("2 KB lines".to_owned(), paragraphs(2_000)),
         ("3.8 KB lines".to_owned(), paragraphs(3_800)),
         ("8 KB lines".to_owned(), paragraphs(8_000)),

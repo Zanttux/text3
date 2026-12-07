@@ -1,4 +1,4 @@
-use ropey::Rope;
+use ropey::{Rope, RopeSlice};
 
 use crate::transaction::{EditError, Transaction};
 
@@ -116,6 +116,84 @@ impl LineEndingScan {
             (false, true, false) => LineEnding::CrLf,
             (false, false, true) => LineEnding::Cr,
             _ => LineEnding::Mixed,
+        }
+    }
+}
+
+/// How many line breaks of each kind a text has (#752): kept for the
+/// status bar's line-ending style, so an edit is accounted for by counting
+/// the lines it changed again instead of scanning the whole text.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LineEndingCounts {
+    pub lf: u64,
+    pub crlf: u64,
+    pub cr: u64,
+}
+
+impl LineEndingCounts {
+    /// The breaks in `text`, a whole number of lines (or a whole text):
+    /// a CR at the very end counts as a CR.
+    pub fn of(text: RopeSlice<'_>) -> Self {
+        let mut n = Self::default();
+        let mut pending_cr = false;
+        for chunk in text.chunks() {
+            let bytes = chunk.as_bytes();
+            let mut i = 0;
+            if pending_cr && !bytes.is_empty() {
+                if bytes[0] == b'\n' {
+                    n.crlf += 1;
+                    i = 1;
+                } else {
+                    n.cr += 1;
+                }
+                pending_cr = false;
+            }
+            let rest = &bytes[i..];
+            // Most chunks hold no '\r': count the '\n's alone.
+            if !rest.contains(&b'\r') {
+                n.lf += rest.iter().filter(|&&b| b == b'\n').count() as u64;
+                continue;
+            }
+            while i < bytes.len() {
+                match bytes[i] {
+                    b'\r' if i + 1 == bytes.len() => pending_cr = true,
+                    b'\r' if bytes[i + 1] == b'\n' => {
+                        n.crlf += 1;
+                        i += 1;
+                    }
+                    b'\r' => n.cr += 1,
+                    b'\n' => n.lf += 1,
+                    _ => {}
+                }
+                i += 1;
+            }
+        }
+        n.cr += u64::from(pending_cr);
+        n
+    }
+
+    /// The style these breaks make: as [`LineEnding::detect`] of the text.
+    pub fn style(&self) -> LineEnding {
+        match (self.lf > 0, self.crlf > 0, self.cr > 0) {
+            (false, false, false) => LineEnding::None,
+            (true, false, false) => LineEnding::Lf,
+            (false, true, false) => LineEnding::CrLf,
+            (false, false, true) => LineEnding::Cr,
+            _ => LineEnding::Mixed,
+        }
+    }
+
+    /// These counts of `before`, for `after`, counting only the `changed`
+    /// lines again (whole lines, so a CR and an LF never part at their
+    /// edges; [`crate::stats::changed_lines`]).
+    pub fn update(self, before: &Rope, after: &Rope, changed: &crate::stats::Changed) -> Self {
+        let old = Self::of(crate::stats::lines_slice(before, changed.old.clone()));
+        let new = Self::of(crate::stats::lines_slice(after, changed.new.clone()));
+        let apply = |total: u64, minus: u64, plus: u64| total.saturating_sub(minus) + plus;
+        Self {
+            lf: apply(self.lf, old.lf, new.lf),
+            crlf: apply(self.crlf, old.crlf, new.crlf),
+            cr: apply(self.cr, old.cr, new.cr),
         }
     }
 }

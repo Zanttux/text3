@@ -2284,6 +2284,57 @@ so the harness's late keys fall from 8 to 1 of 200. Not for the
 comparison table until #750 changes the method and the comparison is run
 again.
 
+## Typing in a 10 MB file: the line-ending scan in the key's frame (2026-12-07, #752)
+#748 drew the status bar after the editor. On the 10 MB file of
+`editors.py --only type-10mb` that left more keys a refresh late (26 → 51
+of 400, p95 25.5 → 28.1 ms) with the frame's own work unchanged headless
+when keys come every frame. The cause is the status bar's line-ending
+style: it was found by scanning the whole text whenever the revision
+changed (about 0.5 ms for 10 MB on an Apple M5 at full clock, more at a
+low one). Before #748 the bar was drawn before the editor took the key,
+so that scan ran in the frame after the key's; since #748 it runs in the
+key's own frame, before it is presented.
+
+Change: the editor keeps how many LF, CRLF and CR breaks the text has
+(`LineEndingCounts`) with the text they were counted in, and after an
+edit counts only the lines it changed again (`stats::changed_lines` from
+`Document::edits_since`, as for the word count, #749), up to 64 KiB of
+them; a larger change and the first edit after opening count the whole
+text once. A property test checks the counts and the style against a
+full scan after random edits with every kind of break.
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys typed at
+the start of the first line, the window left to settle between keys, a
+busy thread holding the clock; #749 against this change, three
+alternating runs), `ui` of the key's frame, p50 (the three runs):
+
+| File | #749 | #752 |
+|---|---|---|
+| 10 MB, 30-byte lines | 0.582, 1.653, 1.577 ms | 0.169, 0.555, 0.460 ms |
+| 1 MB, 30-byte lines | 0.136, 0.418, 0.422 ms | 0.127, 0.308, 0.311 ms |
+| 60 KB, 30-byte lines | 0.087, 0.283, 0.296 ms | 0.122, 0.278, 0.285 ms |
+
+(The runs came in two clock states, the first fast and the other two
+about three times slower, in both builds alike.) Smaller files and
+files of long lines are unchanged within run-to-run spread.
+
+editors.py (`--only type-10mb`, #749 and this change as release bundles
+in the same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5,
+LG HDR 4K at 60 Hz, owner idle ≥ 3 min, under the shared GUI lock; one
+earlier attempt was stopped by its own watchdog when another agent's
+waiting runner restarted and was discarded):
+
+| `type-10mb` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #749 | 18.6 ms | 27.4 ms | 23 of 200 | 17.8, 18.7, 18.4, 17.2 (noise 0), 20.0 |
+| #752 | 17.6 ms | 26.4 ms | 18 of 200 | 16.0, 19.0, 17.8, 18.4, 17.3 |
+| TextEdit | 17.4 ms | 24.7 ms | 8 of 200 | 17.1, 17.8, 16.8, 18.0, 18.2 |
+
+The key's frame is shorter, but on screen the difference is within the
+spread of five runs (late keys per run 1–7 against 1–5). Main before
+#748 had 26 of 400 (two batches). One batch only: GUI runs were paused
+for QA's #750 table run; a second batch would tell more.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
