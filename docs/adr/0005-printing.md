@@ -367,8 +367,24 @@ PM decision 2026-12-06: the Markdown choice starts on what the tab shows
   lays out to 1,745 A4 pages in 0.44–0.55 s on the job's thread (0.40 s
   again for another paper width); drawing every page into a PDF 8.1 s.
   Binary +114 KB (+0.28 %). No new crate.
-- **Windows and Linux:** slice 2. Until then `prints_preview()` is
-  false there and Markdown prints its source, as before.
+- **Linux (slice 2a):** the GTK print dialog's Text³ tab gets
+  "Markdown:" with two radio buttons, Source and Preview, above the check
+  boxes (Line numbers insensitive with Preview), and Export as PDF's file
+  chooser a "Markdown:" combo (`gtk_file_chooser_add_choice` with two
+  options). The items are drawn with Cairo and Pango on the print
+  context (`print/gtk/drawn.rs`): each run's face is given to fontconfig
+  as for source prints (looked up when a run first uses it, so a job
+  without CJK never hashes its CJK faces), Pango substitutes fonts for
+  characters a face lacks, bold is the layout's path filled and stroked
+  (4 % of the size, as on macOS), italic a slant matrix, and a run Pango
+  draws wider than measured is narrowed; images go through an ARGB32
+  image surface Cairo owns; links are Cairo link tags (PDF link
+  annotations, Cairo 1.16 and later, only on a PDF target). Each page is
+  clipped to its text area. The dialog's Selection range does not apply
+  with Preview (GTK reads `support-selection` only when the dialog
+  opens, so it stays offered; the whole document is drawn).
+- **Windows:** slice 2b. Until then `prints_preview()` is false there and
+  Markdown prints its source, as before.
 - **Not tagged:** no system path writes a tagged (accessible) PDF; none
   is claimed.
 

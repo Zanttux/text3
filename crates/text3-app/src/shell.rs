@@ -1503,7 +1503,7 @@ impl Shell {
             quit_wait: None,
             quit_history_done: false,
             history_name: None,
-            native_window: None,
+            native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),

@@ -48,9 +48,9 @@ impl Default for PrintOptions {
 }
 
 /// Whether this platform can print a Markdown preview's drawn pages
-/// (#532): macOS so far; Windows and Linux print the source.
+/// (#532): macOS and Linux so far; Windows prints the source.
 pub fn prints_preview() -> bool {
-    cfg!(target_os = "macos")
+    !cfg!(windows)
 }
 
 /// A colour with alpha, unpremultiplied sRGB.
@@ -752,7 +752,9 @@ pub fn write_pdf(
 ) -> Option<usize> {
     #[cfg(target_os = "macos")]
     return macos::write_pdf(source, font, options, path);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(all(unix, not(target_os = "macos")))]
+    return gtk::write_pdf(source, font, options, path);
+    #[cfg(not(unix))]
     {
         let _ = (source, font, options, path);
         None
