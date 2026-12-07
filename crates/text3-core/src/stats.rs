@@ -121,6 +121,109 @@ pub fn ranges(rope: &Rope, ranges: &[Range<usize>], cancel: &dyn Fn() -> bool) -
     Some(out)
 }
 
+/// The lines an edit changed, as line ranges of the text before and after
+/// it (#749). Counting is line by line, so a document's counts after an
+/// edit are its counts before, less those of `old` in the text before,
+/// plus those of `new` in the text after ([`update`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Changed {
+    pub old: Range<usize>,
+    pub new: Range<usize>,
+}
+
+/// The char range of the text after `edits` that holds everything they
+/// changed: each edit is the char range it replaced (in the text as it was
+/// then) and how many chars it put there, in order, as
+/// `Document::edits_since` gives them. `None` for no edits.
+fn edited_hull(edits: &[(Range<usize>, usize)]) -> Option<Range<usize>> {
+    let mut hull: Option<Range<usize>> = None;
+    for (range, inserted) in edits {
+        let put = range.start..range.start + inserted;
+        // Where a position of the text before this edit is after it.
+        let map = |p: usize| {
+            if p <= range.start {
+                p
+            } else if p >= range.end {
+                p - range.len() + inserted
+            } else {
+                put.end
+            }
+        };
+        hull = Some(match hull {
+            None => put,
+            Some(h) => map(h.start).min(put.start)..map(h.end).max(put.end),
+        });
+    }
+    hull
+}
+
+/// The lines that `edits` (as for [`edited_hull`]) changed in turning
+/// `before` into `after`: from the line holding the first edited char to
+/// the line holding the last, taking whichever of the two texts starts
+/// that line earlier and ends it later, so a CR that an edit joins to an
+/// LF (or splits from it) is in them. `None` when more than `max_bytes`
+/// of either text would be counted again (the limit holds for each text,
+/// so up to twice `max_bytes` are read in all). The text before the
+/// first and after the last edited char is the same in both, which is all
+/// this relies on.
+pub fn changed_lines(
+    before: &Rope,
+    after: &Rope,
+    edits: &[(Range<usize>, usize)],
+    max_bytes: usize,
+) -> Option<Changed> {
+    let hull = edited_hull(edits).unwrap_or(0..0);
+    let (old_len, new_len) = (before.len_chars(), after.len_chars());
+    if hull.end > new_len || new_len - hull.end > old_len || hull.start > old_len {
+        return None;
+    }
+    // The same text before `hull.start` and after the hull's end in both;
+    // a CR at either edge may end a line in one and join an LF in the
+    // other: the wider line span of the two.
+    let old_end = old_len - (new_len - hull.end);
+    let start = before
+        .char_to_line(hull.start)
+        .min(after.char_to_line(hull.start));
+    let tail = |r: &Rope, at: usize| r.len_lines().saturating_sub(r.char_to_line(at) + 1);
+    let tail = tail(before, old_end).min(tail(after, hull.end));
+    let (old, new) = (
+        start..before.len_lines() - tail,
+        start..after.len_lines() - tail,
+    );
+    let bytes = |r: &Rope, l: &Range<usize>| r.line_to_byte(l.end) - r.line_to_byte(l.start);
+    (bytes(before, &old) <= max_bytes && bytes(after, &new) <= max_bytes)
+        .then_some(Changed { old, new })
+}
+
+/// The whole lines `lines` of `rope`.
+pub fn lines_slice(rope: &Rope, lines: Range<usize>) -> RopeSlice<'_> {
+    rope.slice(rope.line_to_char(lines.start)..rope.line_to_char(lines.end))
+}
+
+/// `counts` of the document `before`, updated for `after` by counting
+/// only the lines in `changed` again (#749): the same result as
+/// [`document`] of `after`.
+pub fn update(counts: Counts, before: &Rope, after: &Rope, changed: &Changed) -> Counts {
+    let never = || false;
+    let pass_of =
+        |r: &Rope, l: &Range<usize>| pass(lines_slice(r, l.clone()), &never).unwrap_or_default();
+    let (old, new) = (pass_of(before, &changed.old), pass_of(after, &changed.new));
+    debug_assert!(
+        counts.chars >= old.chars
+            && counts.non_space >= old.non_space
+            && counts.words >= old.words
+            && counts.lines > old.breaks,
+        "counts {counts:?} are not of `before`"
+    );
+    let apply = |total: u64, minus: u64, plus: u64| total.saturating_sub(minus) + plus;
+    Counts {
+        chars: apply(counts.chars, old.chars, new.chars),
+        non_space: apply(counts.non_space, old.non_space, new.non_space),
+        words: apply(counts.words, old.words, new.words),
+        lines: apply(counts.lines, old.breaks, new.breaks),
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::single_range_in_vec_init)]
 mod tests {
@@ -212,5 +315,83 @@ mod tests {
         assert_eq!(document(&rope, &|| true), None);
         assert_eq!(ranges(&rope, &[0..2], &|| true), None);
         assert_eq!(ranges(&rope, &[], &|| true), Some(Counts::default()));
+    }
+
+    /// #749: counting only the changed lines gives the full count, for
+    /// edits anywhere in a text of many chunks, including ones that join
+    /// or split a CRLF and ones that add or remove line breaks.
+    #[test]
+    fn counting_changed_lines_matches_a_full_count() {
+        let mut text = String::new();
+        for i in 0..3000 {
+            text.push_str(match i % 5 {
+                0 => "plain words here\n",
+                1 => "e\u{301}t\u{e9} \u{65e5}\u{672c}\u{8a9e} don't 3.14\r\n",
+                2 => "\n",
+                3 => "tabs\tand  spaces \u{2028}",
+                _ => "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467} family\r",
+            });
+        }
+        let base = Rope::from_str(&text);
+        assert!(base.chunks().count() > 50, "many chunks");
+        let edits: Vec<(usize, usize, &str)> = vec![
+            (0, 0, "m"),
+            (0, 1, ""),
+            (5, 0, "\n"),
+            (17, 0, "x"),
+            (17, 1, ""),
+            (40_000, 0, "\r"),
+            (40_000, 3, "\n\nnew lines\n"),
+            (base.len_chars() / 2, 0, "\u{301}"),
+            (base.len_chars() - 1, 1, ""),
+            (base.len_chars(), 0, " end"),
+            (1000, 200, "replaced"),
+        ];
+        for (at, del, ins) in edits {
+            let at = at.min(base.len_chars());
+            let del = del.min(base.len_chars() - at);
+            let mut after = base.clone();
+            after.remove(at..at + del);
+            after.insert(at, ins);
+            let before_counts = document(&base, &never).unwrap();
+            let edits = [(at..at + del, ins.chars().count())];
+            let changed = changed_lines(&base, &after, &edits, 64 * 1024)
+                .unwrap_or_else(|| panic!("small edit at {at}"));
+            assert!(
+                changed.old.len() <= 20 && changed.new.len() <= 8,
+                "{changed:?}"
+            );
+            assert_eq!(
+                update(before_counts, &base, &after, &changed),
+                document(&after, &never).unwrap(),
+                "edit at {at}, -{del} +{ins:?}"
+            );
+        }
+        // CR then LF typed next to each other: one break.
+        let crlf = Rope::from_str("a\rb");
+        let mut joined = crlf.clone();
+        joined.remove(2..3);
+        joined.insert(2, "\n");
+        let ch = changed_lines(&crlf, &joined, &[(2..3, 1)], 1024).unwrap();
+        assert_eq!(
+            update(doc("a\rb"), &crlf, &joined, &ch),
+            document(&joined, &never).unwrap()
+        );
+    }
+
+    /// A change of more than `max_bytes` of lines is left to a full
+    /// count; no edits change nothing.
+    #[test]
+    fn large_changes_are_left_to_a_full_count() {
+        let a = Rope::from_str(&"line\n".repeat(50_000));
+        let mut b = a.clone();
+        b.remove(0..200_000);
+        assert_eq!(changed_lines(&a, &b, &[(0..200_000, 0)], 64 * 1024), None);
+        let ch = changed_lines(&a, &a.clone(), &[], 1024).unwrap();
+        assert!(ch.old.len() <= 2, "{ch:?}");
+        assert_eq!(
+            update(doc(&a.to_string()), &a, &a, &ch),
+            doc(&a.to_string())
+        );
     }
 }
