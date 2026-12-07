@@ -1,0 +1,299 @@
+{
+ "kind": "editors",
+ "tool": "scripts/bench/editors.py",
+ "format": 1,
+ "note": "Apple M5 MacBook, 24 GB, macOS 27.2.1; editor windows on the main display, an LG HDR 4K at 60 Hz (Metal); each workload a separate editors.py run, started only after the owner had been idle 3 min; key latency from the content area (#750)",
+ "commit": "3d68a9b",
+ "date": "2026-12-07",
+ "settle_s": 5,
+ "platform": "macos",
+ "os": "macOS-27.2.1-arm64-arm-64bit-Mach-O",
+ "machine": "arm64",
+ "cpus": 10,
+ "screen": "5120 x 2880 (5K/UHD+ - Ultra High Definition Plus)",
+ "editors": [
+  {
+   "app": "Text³",
+   "version": "0.2.4",
+   "size_mib": 43.0,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "TextEdit",
+   "version": "1.21",
+   "size_mib": 0.9,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "CotEditor",
+   "version": "7.2.0",
+   "size_mib": 136.1,
+   "size_note": "app bundle"
+  },
+  {
+   "app": "Visual Studio Code",
+   "version": "1.138.0",
+   "size_mib": 1464.9,
+   "size_note": "app bundle"
+  }
+ ],
+ "skipped": [
+  "Sublime Text"
+ ],
+ "workloads": {
+  "open-10mb": {
+   "Text³": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 256.7,
+     "window_ms_p95": 302.04120883718133,
+     "ready_ms_median": 256.7,
+     "ready_ms_p95": 302.04883380793035,
+     "rss_mib_median": 122.6,
+     "footprint_mib_median": 63.2,
+     "marks_ms_median": {
+      "settings": 0.4,
+      "files": 7.6,
+      "options": 7.6,
+      "window": 132.6,
+      "app": 132.7,
+      "first_ui": 165.0,
+      "first_frame": 176.8,
+      "text_frame": 176.8
+     }
+    },
+    "raw": [
+     {
+      "window_ms": 253.22166713885963,
+      "ready_ms": 253.22675006464124,
+      "rss_mib": 122.6,
+      "footprint_mib": 63.2,
+      "marks_ms": {
+       "settings": 0.371,
+       "files": 7.559,
+       "options": 7.637,
+       "window": 131.22,
+       "app": 131.544,
+       "first_ui": 162.779,
+       "first_frame": 173.896,
+       "text_frame": 173.896
+      }
+     },
+     {
+      "window_ms": 302.04120883718133,
+      "ready_ms": 302.04883380793035,
+      "rss_mib": 122.5,
+      "footprint_mib": 63.1,
+      "marks_ms": {
+       "settings": 0.439,
+       "files": 8.208,
+       "options": 8.326,
+       "window": 167.382,
+       "app": 167.71,
+       "first_ui": 198.694,
+       "first_frame": 209.675,
+       "text_frame": 209.675
+      }
+     },
+     {
+      "window_ms": 256.7407500464469,
+      "ready_ms": 256.7450830247253,
+      "rss_mib": 122.8,
+      "footprint_mib": 63.5,
+      "marks_ms": {
+       "settings": 0.117,
+       "files": 6.091,
+       "options": 6.115,
+       "window": 132.568,
+       "app": 132.729,
+       "first_ui": 163.707,
+       "first_frame": 176.754,
+       "text_frame": 176.754
+      }
+     },
+     {
+      "window_ms": 265.7007079105824,
+      "ready_ms": 265.7055410090834,
+      "rss_mib": 125.1,
+      "footprint_mib": 65.8,
+      "marks_ms": {
+       "settings": 0.42,
+       "files": 8.785,
+       "options": 8.891,
+       "window": 139.23,
+       "app": 139.534,
+       "first_ui": 170.746,
+       "first_frame": 182.145,
+       "text_frame": 182.145
+      }
+     },
+     {
+      "window_ms": 255.75537490658462,
+      "ready_ms": 255.75941684655845,
+      "rss_mib": 122.5,
+      "footprint_mib": 63.1,
+      "marks_ms": {
+       "settings": 0.162,
+       "files": 6.864,
+       "options": 6.888,
+       "window": 129.493,
+       "app": 129.646,
+       "first_ui": 165.017,
+       "first_frame": 176.042,
+       "text_frame": 176.042
+      }
+     }
+    ]
+   },
+   "TextEdit": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 294.3,
+     "window_ms_p95": 322.96687504276633,
+     "ready_ms_median": 294.3,
+     "ready_ms_p95": 322.97666696831584,
+     "rss_mib_median": 78.5,
+     "footprint_mib_median": 41.7
+    },
+    "raw": [
+     {
+      "window_ms": 290.35633290186524,
+      "ready_ms": 290.3626668266952,
+      "rss_mib": 78.1,
+      "footprint_mib": 41.3
+     },
+     {
+      "window_ms": 322.96687504276633,
+      "ready_ms": 322.97666696831584,
+      "rss_mib": 78.3,
+      "footprint_mib": 41.5
+     },
+     {
+      "window_ms": 303.69304097257555,
+      "ready_ms": 303.700165823102,
+      "rss_mib": 78.5,
+      "footprint_mib": 41.7
+     },
+     {
+      "window_ms": 269.2063341382891,
+      "ready_ms": 269.21137515455484,
+      "rss_mib": 78.5,
+      "footprint_mib": 41.8
+     },
+     {
+      "window_ms": 294.33691687881947,
+      "ready_ms": 294.34074996970594,
+      "rss_mib": 78.6,
+      "footprint_mib": 41.8
+     }
+    ]
+   },
+   "CotEditor": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 475.9,
+     "window_ms_p95": 492.81216715462506,
+     "ready_ms_median": 616.3,
+     "ready_ms_p95": 631.7735419142991,
+     "rss_mib_median": 257.6,
+     "footprint_mib_median": 181.1
+    },
+    "raw": [
+     {
+      "window_ms": 481.81508388370275,
+      "ready_ms": 631.7735419142991,
+      "rss_mib": 258.6,
+      "footprint_mib": 182.1
+     },
+     {
+      "window_ms": 492.81216715462506,
+      "ready_ms": 629.8597501590848,
+      "rss_mib": 257.5,
+      "footprint_mib": 181.0
+     },
+     {
+      "window_ms": 474.70337501727045,
+      "ready_ms": 616.3066658191383,
+      "rss_mib": 257.6,
+      "footprint_mib": 181.1
+     },
+     {
+      "window_ms": 475.9110000450164,
+      "ready_ms": 607.0819580927491,
+      "rss_mib": 256.9,
+      "footprint_mib": 180.4
+     },
+     {
+      "window_ms": 468.7939998693764,
+      "ready_ms": 605.1497079897672,
+      "rss_mib": 259.6,
+      "footprint_mib": 183.2
+     }
+    ]
+   },
+   "Visual Studio Code": {
+    "summary": {
+     "runs": 5,
+     "failed": 0,
+     "window_ms_median": 835.2,
+     "window_ms_p95": 850.4837499931455,
+     "ready_ms_median": 2823.3,
+     "ready_ms_p95": 4171.305334195495,
+     "rss_mib_median": 1572.9,
+     "footprint_mib_median": 936.7
+    },
+    "raw": [
+     {
+      "window_ms": 813.1620001513511,
+      "ready_ms": 2651.8919579684734,
+      "rss_mib": 1572.9,
+      "footprint_mib": 936.7
+     },
+     {
+      "window_ms": 850.4837499931455,
+      "ready_ms": 4171.305334195495,
+      "rss_mib": 1557.2,
+      "footprint_mib": 932.2
+     },
+     {
+      "window_ms": 837.8655000124127,
+      "ready_ms": 2870.904125040397,
+      "rss_mib": 1583.6,
+      "footprint_mib": 952.9
+     },
+     {
+      "window_ms": 811.2504580058157,
+      "ready_ms": 2581.0831249691546,
+      "rss_mib": 1569.4,
+      "footprint_mib": 918.4
+     },
+     {
+      "window_ms": 835.1594160776585,
+      "ready_ms": 2823.26408312656,
+      "rss_mib": 1585.9,
+      "footprint_mib": 946.6
+     }
+    ]
+   }
+  }
+ },
+ "load": {
+  "open-10mb": {
+   "before": [
+    3.13,
+    3.24,
+    4.24
+   ],
+   "after": [
+    5.83,
+    4.07,
+    4.47
+   ],
+   "start": 1796605014,
+   "end": 1796605089
+  }
+ }
+}

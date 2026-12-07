@@ -1,0 +1,2 @@
+## Status
+- Editor comparison, key latency (#750): the limit is now the largest idle change of the content area (the caret blink), and a key counts at the first frame with at least half of its settled change, the same for every editor. The first macOS run with #756's rule counted caret blinks and VS Code's 800-byte partial Page Down frame; it is set aside in `bench/results/set-aside/2026-12-07-macos-750-first/`, and its ranks are not published. PERFORMANCE.md notes that VS Code's earlier first place in macOS Page Down appears to rest on that frame.

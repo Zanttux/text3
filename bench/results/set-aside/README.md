@@ -10,6 +10,7 @@ below.
 | File | What | Why set aside |
 |---|---|---|
 | 2026-12-06-editors-macos-start-1.json | macOS `start` workload, first attempt | Load 3.4 at its start, 20.0 at its end (other builds on the Mac). Set aside when it ended, before its numbers were read; repeated. Same ranks as the repeat. |
+| 2026-12-07-macos-750-first/ (6 files, one per workload) | macOS, all workloads, first run with the content-area method of #756 (02:44–06:46 EET, commit 3d68a9b) | The method was found to count caret-blink and partial-redraw frames: TextEdit 6/118 (`type`) + 4/119 (`type-10mb`) and CotEditor 6/120 + 10/116 hits of 210–310 bytes 0.04–18 ms after the key; VS Code Page Down 79/83 hits of about 800 bytes. The rule of docs/BENCHMARKS.md ("half of the settled change") was written after reading this run; the whole set is run again with it. Its ranks are not published. The `start` and open workloads do not depend on the key method; they were run again with the rest so that one run is used. |
 | 2026-12-06-editors-linux-vm-run1.json | Linux VM, all workloads, first run (19:26–20:05 EET) | The host's load reached 29 during `start` and 50 during the key workloads (`../parts/2026-12-06-linux-vm/host-load.log`; this run did not yet record each workload's times). Set aside after its start and open results had been read; the whole set was run again. |
 
 The second Linux run is `../parts/2026-12-06-linux-vm/run2.json`: four of

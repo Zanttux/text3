@@ -91,26 +91,43 @@ the largest change from the first frame:
     this way (`masked` > 0.01 × `content_bytes`).
   - A frame whose size differs from the mask is compared without the
     mask and counted in `mask_skipped`.
-- **Threshold, as written in the code.**
-  - A key counts at the first frame whose content area, outside the
-    left-out bytes, differs from the frame before the key by more than
-    `noise + max(48, noise/2)`.
-  - Here `noise` is the change outside the left-out bytes between the
-    first settled frame and the frame after the 2 s watch. It is 0
-    unless the window changed in between, which makes the threshold
-    48 bytes.
-  - The bytes at the hit are recorded per key (`hit_bytes`).
+- **Threshold and response (from 2026-12-07; written after the first
+  macOS run with this method was read, see below).**
+  - `noise` is the largest change of the content area between the first
+    settled frame and any frame during the 2 s watch, *not* masked: the
+    caret blink for the editors that blink, the idle bands for Text³.
+    It is measured per run.
+  - The limit is `noise + max(48, noise/2)`.
+  - After each key every frame is recorded with its change from the
+    frame before the key (content area, outside the left-out bytes)
+    until the window has changed by more than the limit and then shown
+    no new frame for 0.15 s (at most 2 s): the last frame is the key's
+    settled change.
+  - A key counts at the first frame whose change is over the limit and
+    at least half of the settled change. A caret blink at the caret's
+    new place, or a small partial redraw before the real one, does not
+    count when a larger change follows.
+  - Per key: `hit_bytes` (the change at the hit), `final_bytes` (the
+    settled change) and `first_latency_ms` (the first frame over the
+    limit alone, to show what the half rule moved).
+- **Why the rule changed after a run.** The first macOS run with the
+  content area (`bench/results/set-aside/2026-12-07-macos-750-first/`,
+  ranks not published) used `noise` from the masked bytes (normally 0,
+  limit 48). It counted caret-sized frames of 210–310 bytes as the
+  response 0.04–18 ms after the key: TextEdit 6 of 118 keys (`type`) and
+  4 of 119 (`type-10mb`), CotEditor 6 of 120 and 10 of 116. VS Code's
+  Page Down counted a change of about 800 bytes 0–16 ms after the key
+  in 79 of 83 keys; its whole-page redraw came later. The old method
+  counted the same 800-byte frame (its floor was about 434 bytes), so
+  VS Code's first place in the 2026-11-30 and 2026-12-06 macOS Page Down
+  rows appears to rest on that frame. Text³'s hits in that run were all
+  over 9 KB (`type`), 17 KB (`type-10mb`) and 550 KB (Page Down).
 - **Old comparison, kept for reference.**
-  - The content-area hit alone ends each key's wait (at most 2 s).
-  - The comparison before #750 is recorded on the same frames only if
-    it fired by then (`full_latency_ms`). Otherwise the key counts as
-    `full_late`, or as `full_missed` when the content area saw nothing
-    either.
+  - The comparison before #750 is computed on the same frames: the first
+    whole-grab frame over the old floor. It is recorded
+    (`full_latency_ms`) if it came no later than the hit, otherwise the
+    key counts as `full_late`, or as `full_missed` when there was no hit.
   - `report.py` publishes only the content-area result.
-- **Risk.** A caret blinking at a new position, after a typed key, is
-  not left out. An editor that blinks within 120–190 ms of a key could
-  be counted early; `hit_bytes` and the old comparison show whether
-  that happens.
 
 **Checks.**
 - `report.py --check` and `compose.py` fail when one result's key runs
