@@ -411,6 +411,7 @@ fn save_as(list: &Path, paths: &[PathBuf], now: SystemTime, euid: u32) -> std::i
     // The list as read: (device, inode, length, change time), or None.
     let stamp = |m: &std::fs::Metadata| (m.dev(), m.ino(), m.len(), m.mtime(), m.mtime_nsec());
     let dir = list.parent().unwrap_or(Path::new("/"));
+    remove_stale_temps(dir, euid);
     for _ in 0..3 {
         let (text, before) = match std::fs::symlink_metadata(list) {
             Ok(m) if !m.is_file() || m.permissions().readonly() || m.len() > MAX_BYTES => {
@@ -435,7 +436,6 @@ fn save_as(list: &Path, paths: &[PathBuf], now: SystemTime, euid: u32) -> std::i
             .create(dir)?;
         // Written beside it and renamed over it, as GLib does, so a
         // reader never sees half a list.
-        remove_stale_temps(dir, euid);
         let tmp = dir.join(format!("{TEMP_PREFIX}{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         let written = std::fs::OpenOptions::new()
@@ -488,9 +488,11 @@ fn remove_stale_temps(dir: &Path, euid: u32) {
     };
     for entry in entries.flatten() {
         let name = entry.file_name();
+        // Digits only: `parse` would also take "+123".
         let Some(pid) = name
             .to_str()
             .and_then(|n| n.strip_prefix(TEMP_PREFIX))
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
             .and_then(|p| p.parse::<i32>().ok())
             .filter(|&p| p > 0)
         else {
@@ -829,13 +831,15 @@ mod tests {
         let stale = d.path().join(format!("{TEMP_PREFIX}{ended}"));
         let live = d.path().join(format!("{TEMP_PREFIX}{running}"));
         let other = d.path().join(".recently-used.xbel.gedit-1");
-        for f in [&stale, &live, &other] {
+        let signed = d.path().join(format!("{TEMP_PREFIX}+{ended}"));
+        for f in [&stale, &live, &other, &signed] {
             std::fs::write(f, "half a list").unwrap();
         }
         assert!(save(&list, &[d.path().join("a.txt")], SystemTime::now()).unwrap());
         assert!(!stale.exists(), "left by an ended Text³");
         assert!(live.exists(), "a running Text³'s");
         assert!(other.exists(), "another program's");
+        assert!(signed.exists(), "not a name Text³ writes");
         assert!(list.exists());
     }
 

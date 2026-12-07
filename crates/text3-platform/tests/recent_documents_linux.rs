@@ -16,11 +16,13 @@ fn noted_files_are_in_the_list_when_finish_returns() {
     std::fs::create_dir_all(&config).unwrap();
     // SAFETY: the only test in this binary, and no other thread of it
     // reads the environment yet (the worker starts with the first
-    // `note` below).
+    // `note` below). GSETTINGS_BACKEND=memory gives `gsettings` its
+    // defaults (File History on), whatever this machine's setting is.
     #[allow(unsafe_code)]
     unsafe {
         std::env::set_var("XDG_DATA_HOME", &data);
         std::env::set_var("XDG_CONFIG_HOME", &config);
+        std::env::set_var("GSETTINGS_BACKEND", "memory");
     }
     let a = d.path().join("a.txt");
     let b = d.path().join("dir with space/b.md");
