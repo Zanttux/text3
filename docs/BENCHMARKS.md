@@ -2219,43 +2219,57 @@ key). The type-10mb tail: #752.
 ## Word and character counts in the key's frame (2026-12-07, #749)
 After #748 the status bar's Ln/Col came with the key, but its word and
 character counts were worked out by the background thread for every key
-(a full count: 0.79 ms for a 60 KB file, 13.6–15.5 ms for 1 MB on an
-Apple M5) and shown in the frame after, which D44 holds for a refresh.
-Now a document's counts are updated in the key's frame from the last
-counts: its counts are the sum of its lines', so the lines the edits since
-the counted revision changed (`Document::edits_since`, one line more on
-each side for a CR joined to or split from an LF) are subtracted as they
-were and added as they are. Up to 16 KiB of lines; larger changes, and
-encodings whose size does not add up part by part (ISO-2022-JP) or texts
-with a character the encoding lacks, are counted in the background as
-before. Checked against a full count by unit tests and a property test
-(any edits, several between two counts, every line break, CRLF joined and
-split, combining marks, emoji, CJK).
+(a full count: 0.84 ms for a 60 KB file, 14.9 ms for 1 MB on an Apple
+M5) and shown in the frame after, which D44 holds for a refresh. Now a
+document's counts are updated in the key's frame from the last counts:
+its counts are the sum of its lines', so the lines the edits since the
+counted revision changed (`Document::edits_since`; from the line holding
+the first edited character to the line holding the last, in whichever of
+the two texts they reach further, so a CR joined to or split from an LF
+is in them) are subtracted as they were and added as they are. The
+limit is 4 KiB of such lines before and after the edit each (so at most
+8 KiB read); a larger change, typing in a longer line, encodings whose
+size does not add up part by part (ISO-2022-JP) and texts with a
+character the encoding lacks are counted in the background as before.
+Checked against a full count by unit tests, a property test (any edits,
+several between two counts, every line break, CRLF joined and split,
+combining marks, emoji, CJK) and a real document driven through the
+counter (column edit, undo, redo, grouped undo, more edits than the log
+keeps, a large paste, CRLF).
 
-Headless (`typing_with_counts_frame_times`, release, 200 keys per size, the
-window left to settle between keys, a busy thread holding the clock the
-same for every key; #748 against this change, three alternating runs):
+Headless (`typing_with_counts_frame_times`, release, 200 keys per file
+typed at the start of its first line, the window left to settle between
+keys, a busy thread holding the clock the same for every key; #748
+against this change, three alternating runs). `ui` of the key's frame,
+p50, lowest of the three runs (in brackets the three runs; single runs
+still land in a slower clock state now and then):
 
-| `ui` of the key's frame, p50 | #748 | #749 |
+| File | #748 | #749 |
 |---|---|---|
-| 60 KB text file | 0.105–0.133 ms | 0.126–0.142 ms |
-| 1 MB text file | 0.158–0.197 ms | 0.179–0.182 ms |
-| background count per key | 0.79 ms (60 KB), 13.6–15.5 ms (1 MB) | none |
+| 60 KB, 30-byte lines | 0.086 (0.086–0.214) ms | 0.106 (0.106–0.293) ms |
+| 1 MB, 30-byte lines | 0.149 (0.149–0.330) ms | 0.152 (0.152–0.405) ms |
+| 60 KB, 2 KB lines | 0.281 (0.281–0.296) ms | 0.342 (0.342–0.850) ms |
+| 55 KB, 3.8 KB lines | 0.384 (0.384–0.911) ms | 0.509 (0.509–1.205) ms |
+| 54 KB, 8 KB lines | 0.323 (0.323–0.785) ms | 0.323 (0.323–0.344) ms |
+| full count per key in the background | 0.68–0.84 ms (60 KB), 14.9 ms (1 MB) | only for the 8 KB lines |
 
-The key's frame now does the count update (edits, two or three lines
-counted again) and lays out the new count label, which before came in the
-following frame: about +0.02 ms at 60 KB (+20 %), within run-to-run
-spread at 1 MB. The full background count per key, and the frame it woke,
-are gone. Without the busy thread the key frames ran at different clocks
-in the two builds (the background count warms the cores before the next
-key on #748), and single runs read up to 0.75 against 0.15 ms; those runs
-compare clocks, not work.
+So the key's frame grows by the count update and the new label's layout,
+which before came in the following frame: +0.02 ms with short lines and
+up to +0.13 ms (+33 %) with lines just under the 4 KiB limit, the worst
+case; with longer lines it counts in the background as #748 did. In
+return the background recount per key (0.7–0.8 ms for 60 KB, 15 ms for
+1 MB) is gone wherever the key's frame counts. An earlier version
+counted up to 16 KiB and one more line each side: the review measured
++0.31 ms at 5 KB lines, hence the 4 KiB limit.
 
 editors.py (`--only type`, #748 and this change as release bundles in the
 same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5, LG HDR 4K
 at 60 Hz, owner idle ≥ 3 min, alone on the Mac under the shared GUI
-benchmark lock; an earlier attempt that overlapped another agent's GUI run
-was discarded):
+benchmark lock; measured before the review changes above, which leave
+this file's 30-byte lines counted in the key's frame as before). Two
+earlier attempts were discarded: one overlapped QA's #750 run (both typed
+into windows at once), and one was stopped by its own watchdog when
+QA's runner started during it.
 
 | `type` | median | p95 | keys ≥ 25 ms | run medians |
 |---|---|---|---|---|

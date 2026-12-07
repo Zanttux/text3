@@ -9503,7 +9503,13 @@ impl Shell {
                 tab.id,
                 doc.rope(),
                 doc.revision(),
-                &|since| doc.edits_since(since),
+                &|since, max| {
+                    // A cheap bound first: collecting a large paste's
+                    // edits every frame while it is counted would not be.
+                    (doc.inserted_bytes_since(since)? <= max)
+                        .then(|| doc.edits_since(since))
+                        .flatten()
+                },
                 ed.encoding(),
                 ed.selections().iter().map(|s| s.range()),
                 self.counts_open,

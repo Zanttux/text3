@@ -158,11 +158,14 @@ fn edited_hull(edits: &[(Range<usize>, usize)]) -> Option<Range<usize>> {
 }
 
 /// The lines that `edits` (as for [`edited_hull`]) changed in turning
-/// `before` into `after`, one line more on each side, so a line break that
-/// an edit joins to or splits from its neighbour (CR + LF) is counted
-/// again too. `None` when more than `max_bytes` of either text would be
-/// counted again. The text before the first and after the last edited
-/// char is the same in both, which is all this relies on.
+/// `before` into `after`: from the line holding the first edited char to
+/// the line holding the last, taking whichever of the two texts starts
+/// that line earlier and ends it later, so a CR that an edit joins to an
+/// LF (or splits from it) is in them. `None` when more than `max_bytes`
+/// of either text would be counted again (the limit holds for each text,
+/// so up to twice `max_bytes` are read in all). The text before the
+/// first and after the last edited char is the same in both, which is all
+/// this relies on.
 pub fn changed_lines(
     before: &Rope,
     after: &Rope,
@@ -176,13 +179,12 @@ pub fn changed_lines(
     }
     // The same text before `hull.start` and after the hull's end in both;
     // a CR at either edge may end a line in one and join an LF in the
-    // other: from the earlier line of the two.
+    // other: the wider line span of the two.
     let old_end = old_len - (new_len - hull.end);
     let start = before
         .char_to_line(hull.start)
-        .min(after.char_to_line(hull.start))
-        .saturating_sub(1);
-    let tail = |r: &Rope, at: usize| r.len_lines().saturating_sub(r.char_to_line(at) + 2);
+        .min(after.char_to_line(hull.start));
+    let tail = |r: &Rope, at: usize| r.len_lines().saturating_sub(r.char_to_line(at) + 1);
     let tail = tail(before, old_end).min(tail(after, hull.end));
     let (old, new) = (
         start..before.len_lines() - tail,
@@ -206,6 +208,13 @@ pub fn update(counts: Counts, before: &Rope, after: &Rope, changed: &Changed) ->
     let pass_of =
         |r: &Rope, l: &Range<usize>| pass(lines_slice(r, l.clone()), &never).unwrap_or_default();
     let (old, new) = (pass_of(before, &changed.old), pass_of(after, &changed.new));
+    debug_assert!(
+        counts.chars >= old.chars
+            && counts.non_space >= old.non_space
+            && counts.words >= old.words
+            && counts.lines > old.breaks,
+        "counts {counts:?} are not of `before`"
+    );
     let apply = |total: u64, minus: u64, plus: u64| total.saturating_sub(minus) + plus;
     Counts {
         chars: apply(counts.chars, old.chars, new.chars),

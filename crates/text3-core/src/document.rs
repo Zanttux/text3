@@ -378,6 +378,24 @@ impl Document {
         true
     }
 
+    /// How many bytes of text the edits since revision `since` put in,
+    /// without collecting them: a cheap bound to check before
+    /// [`Self::edits_since`]. `None` as there.
+    pub fn inserted_bytes_since(&self, since: Revision) -> Option<usize> {
+        if since == self.revision {
+            return Some(0);
+        }
+        let first = self.log.iter().position(|(r, _)| r.0 == since.0 + 1)?;
+        Some(
+            self.log
+                .iter()
+                .skip(first)
+                .flat_map(|(_, txs)| txs.iter())
+                .map(Transaction::text_len)
+                .sum(),
+        )
+    }
+
     /// The edits made since revision `since`, in order, each as the char
     /// range it replaced (in the text as it was then) and the number of
     /// chars it put there. `None` when those edits are no longer known
