@@ -20,9 +20,11 @@
 //                                that changed while the window was idle for
 //                                IDLE_S. The response is the first frame
 //                                over noise + max(48, noise/2) (noise: the
-//                                largest idle change of the content area)
-//                                with at least half of the key's settled
-//                                change (docs/BENCHMARKS.md). The comparison
+//                                largest idle change of the content area).
+//                                Frames are recorded until the window
+//                                settles, for diagnostics (settled change
+//                                and time, timeouts, half_latency_ms: not
+//                                ranked; docs/BENCHMARKS.md). The comparison
 //                                before #750 (whole window, old noise floor)
 //                                is recorded on the same frames (full_*).
 //   titlebar                     height of a titled window's title bar, pt
@@ -199,14 +201,17 @@ func contentOffset(top: Int, rowBytes: Int, count: Int) -> Int {
 
 /// The response to one key from the frames after it (#750, docs/
 /// BENCHMARKS.md): the first frame whose content change is over `limit`
-/// and at least half of the settled (last) frame's change. Also the first
-/// frame over `limit` alone, and the first whole-window frame over
-/// `fullLimit` (the method before #750). Times are frame times.
+/// (Typometer's first change; this is what is ranked), its bytes, the
+/// settled (last) frame's change and time, the first frame over `limit`
+/// with at least half of the settled change (a diagnostic, not ranked),
+/// and the first whole-window frame over `fullLimit` (the method before
+/// #750).
 func response(_ seen: [(UInt64, Int, Int)], limit: Int, fullLimit: Int)
-    -> (hit: UInt64?, bytes: Int, final: Int, first: UInt64?, full: UInt64?) {
+    -> (hit: UInt64?, bytes: Int, final: Int, settled: UInt64?, half: UInt64?, full: UInt64?) {
     let final = seen.last?.1 ?? 0
-    let hit = seen.first { $0.1 > limit && 2 * $0.1 >= final }
-    return (hit?.0, hit?.1 ?? 0, final, seen.first { $0.1 > limit }?.0,
+    let first = seen.first { $0.1 > limit }
+    return (first?.0, first?.1 ?? 0, final, seen.last?.0,
+            seen.first { $0.1 > limit && 2 * $0.1 >= final }?.0,
             seen.first { $0.2 > fullLimit }?.0)
 }
 
@@ -238,10 +243,12 @@ func selftest() -> [String: Any] {
         && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
         // A caret-sized frame first, then the full redraw: the redraw is the
         // response; the first frame over the limit is the small one.
+        // A caret-sized frame first, then the full redraw: the first change
+        // over the limit is the hit; the half rule (diagnostic) is the redraw.
         && { let r = response([(10, 300, 300), (20, 9000, 9000), (30, 9600, 9700)],
                               limit: 100, fullLimit: 1000)
-             return r.hit == 20 && r.bytes == 9000 && r.final == 9600 && r.first == 10
-                 && r.full == 20 }()
+             return r.hit == 10 && r.bytes == 300 && r.final == 9600 && r.settled == 30
+                 && r.half == 20 && r.full == 20 }()
         && response([(10, 50, 60)], limit: 100, fullLimit: 100).hit == nil
     a = []
     return ["ok": ok]
@@ -312,7 +319,7 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     let limit = noise + max(48, noise / 2)
     let fullLimit = fullNoise + max(48, fullNoise / 2)  // the method before #750
     var lat: [Double] = [], missed = 0, hitBytes: [Int] = [], finalBytes: [Int] = []
-    var firstLat: [Double] = []
+    var halfLat: [Double] = [], settledLat: [Double] = [], timeouts = 0
     var fullLat: [Double] = [], fullMissed = 0, fullLate = 0
     for i in 0..<count {
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
@@ -333,12 +340,12 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         // Until the window has changed by more than the limit and then shown
         // no new frame for SETTLE_S (at most 2 s): the settled change.
         let end = Date().addingTimeInterval(2)
-        var lastCount = 0, lastChange = Date()
+        var lastCount = 0, lastChange = Date(), settled = false
         while Date() < end {
             frames.lock.lock(); let seen = frames.seen; frames.lock.unlock()
             if seen.count != lastCount { lastCount = seen.count; lastChange = Date() }
             if seen.contains(where: { $0.1 > limit }),
-               Date().timeIntervalSince(lastChange) >= SETTLE_S { break }
+               Date().timeIntervalSince(lastChange) >= SETTLE_S { settled = true; break }
             Thread.sleep(forTimeInterval: 0.002)
         }
         frames.lock.lock(); frames.base = nil; let seen = frames.seen; frames.lock.unlock()
@@ -347,9 +354,10 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             guard let t, t > t0 else { return nil }
             return (ms(t - t0) * 100).rounded() / 100
         }
+        if !settled { timeouts += 1 }
         if let h = after(r.hit) {
             lat.append(h); hitBytes.append(r.bytes); finalBytes.append(r.final)
-            firstLat.append(after(r.first) ?? h)
+            halfLat.append(after(r.half) ?? -1); settledLat.append(after(r.settled) ?? -1)
         } else { missed += 1 }
         if let f = after(r.full), r.hit == nil || r.full! <= r.hit! {
             fullLat.append(f)
@@ -359,7 +367,8 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     frames.lock.lock(); let skipped = frames.maskSkipped; frames.lock.unlock()
     return ["latency_ms": lat, "missed": missed, "noise": noise, "top": top, "masked": maskedBytes,
             "content_bytes": max(0, mask.count - from), "hit_bytes": hitBytes,
-            "final_bytes": finalBytes, "first_latency_ms": firstLat,
+            "final_bytes": finalBytes, "settled_ms": settledLat, "timeouts": timeouts,
+            "half_latency_ms": halfLat, "limit_rule": "idle-content",
             "mask_skipped": skipped,
             "full_latency_ms": fullLat, "full_missed": fullMissed, "full_late": fullLate,
             "full_noise": fullNoise]

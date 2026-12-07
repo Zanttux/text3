@@ -37,7 +37,8 @@ class MacLatencies(unittest.TestCase):
         mac.top = 32
         reply = {"latency_ms": [15.0], "missed": 0, "noise": 0, "top": 32, "masked": 9000,
                  "content_bytes": 2_672_000, "hit_bytes": [640], "final_bytes": [700],
-                 "first_latency_ms": [15.0], "mask_skipped": 0,
+                 "settled_ms": [40.0], "timeouts": 0, "half_latency_ms": [15.0],
+                 "limit_rule": "idle-content", "mask_skipped": 0,
                  "full_latency_ms": [], "full_missed": 0, "full_late": 1, "full_noise": 8632}
         with mock.patch.object(editors.Mac, "call", return_value=reply) as call:
             self.assertEqual(mac.latencies((0, 40, 1000, 700, 77), "m", 40), ([15.0], 0, 0))
@@ -69,15 +70,46 @@ class ContentArea(unittest.TestCase):
         self.assertEqual(editors.diff_bytes(a, both), 3)
 
     def test_response_rule(self):
-        # A caret-sized first frame, then the redraw: the redraw counts.
+        # A caret-sized first frame, then the redraw: the first change over
+        # the limit is the hit; the half rule (diagnostic) is the redraw.
         seen = [(1.0, 300, 300), (2.0, 9000, 9100), (3.0, 9600, 9700)]
-        self.assertEqual(editors.response(seen, 100, 1000), (2.0, 9000, 9600, 1.0, 2.0))
-        # A partial redraw under half of the settled change does not count.
-        seen = [(1.0, 800, 800), (5.0, 500_000, 500_000)]
-        self.assertEqual(editors.response(seen, 600, 600)[0], 5.0)
+        self.assertEqual(editors.response(seen, 100, 1000), (1.0, 300, 9600, 3.0, 2.0, 2.0))
         # Nothing over the limit: no hit.
         self.assertEqual(editors.response([(1.0, 40, 40)], 48, 48)[0], None)
-        self.assertEqual(editors.response([], 48, 48), (None, 0, 0, None, None))
+        self.assertEqual(editors.response([], 48, 48), (None, 0, 0, None, None, None))
+
+    def test_watch_key_settles_and_compares_after(self):
+        """Only (time, image) is kept while waiting; images are compared
+        once the window has settled, and a change under the limit does
+        not end the wait."""
+        base = bytes(512)
+        small = bytes([1] * 10 + [0] * 502)   # under the limit (49)
+        typed = bytes([1] * 300 + [0] * 212)
+        grabs = iter([small] * 200 + [typed] * 400)
+        be = mock.Mock()
+        be.grab.side_effect = lambda rect: next(grabs)
+        keep = (1 << (8 * 512)) - 1
+        calls = []
+        real = editors.masked_diff
+        with mock.patch.object(editors, "now", side_effect=itertools.count(0, 0.001)), \
+                mock.patch.object(editors, "masked_diff",
+                                  side_effect=lambda a, b, k: calls.append(1) or real(a, b, k)), \
+                mock.patch.object(editors.time, "sleep"):
+            seen, settled, skipped = editors.watch_key(be, None, base, 0.0, keep, 49)
+        self.assertTrue(settled)
+        self.assertEqual([x[1] for x in seen], [10, 300])
+        self.assertEqual(len(calls), 2)  # one comparison per new image
+        self.assertEqual(skipped, 0)
+
+    def test_watch_key_timeout(self):
+        base = bytes(64)
+        be = mock.Mock()
+        be.grab.return_value = bytes([1] * 10 + [0] * 54)  # never over the limit
+        with mock.patch.object(editors, "now", side_effect=itertools.count(0, 0.01)), \
+                mock.patch.object(editors.time, "sleep"):
+            seen, settled, _ = editors.watch_key(be, None, base, 0.0, (1 << 512) - 1, 49)
+        self.assertFalse(settled)
+        self.assertEqual([x[1] for x in seen], [10])
 
     def run_keys(self, frames, idle_noise, full_noise=1, count=1, size=64):
         idle, flick = bytes(size), bytes([0] * (size - 1) + [5])
@@ -96,23 +128,24 @@ class ContentArea(unittest.TestCase):
         lat, missed, noise, extra = self.run_keys(lambda rect: typed, idle_noise=1, count=2)
         self.assertEqual((len(lat), missed, noise), (2, 0, 1))
         self.assertEqual((len(extra["full_latency_ms"]), extra["full_missed"], extra["full_late"],
-                          extra["top"], extra["masked"], extra["full_noise"]),
-                         (2, 0, 0, 0, 1, 1))
+                          extra["top"], extra["masked"], extra["full_noise"], extra["timeouts"]),
+                         (2, 0, 0, 0, 1, 1, 0))
         self.assertEqual((extra["hit_bytes"], extra["final_bytes"], extra["content_bytes"],
-                          extra["mask_skipped"]), ([60, 60], [60, 60], 64, 0))
+                          extra["mask_skipped"], extra["limit_rule"]),
+                         ([60, 60], [60, 60], 64, 0, "idle-content"))
+        self.assertEqual(extra["half_latency_ms"], lat)
 
-    def test_caret_sized_frame_skipped(self):
-        """A small first change (a caret blink, a partial redraw) under half
-        of the settled change is not the response; the old comparison and
-        the first-over-the-limit time saw it first."""
+    def test_first_change_is_ranked(self):
+        """A caret-sized first change over the limit is the hit; the half
+        rule (diagnostic only) would have taken the later redraw."""
         caret = bytes([7] * 60 + [0] * 452)
         typed = bytes([7] * 300 + [0] * 212)
-        frames = iter([caret, typed])
+        frames = iter([caret] * 5 + [typed] * 500)
         lat, missed, noise, extra = self.run_keys(lambda rect: next(frames, typed),
                                                   idle_noise=1, size=512)
-        self.assertEqual((len(lat), extra["hit_bytes"], extra["final_bytes"]), (1, [300], [300]))
-        self.assertLess(extra["first_latency_ms"][0], lat[0])
-        self.assertEqual(extra["full_latency_ms"][0], extra["first_latency_ms"][0])
+        self.assertEqual((len(lat), extra["hit_bytes"], extra["final_bytes"]), (1, [60], [300]))
+        self.assertLess(lat[0], extra["half_latency_ms"][0])
+        self.assertLess(extra["half_latency_ms"][0], extra["settled_ms"][0] + 0.001)
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "macOS helper")
