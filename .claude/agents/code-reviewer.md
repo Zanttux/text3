@@ -1,6 +1,7 @@
 ---
 name: code-reviewer
 description: Independent code reviewer for Text³ (quality gate G8). Reviews a PR diff in a fresh context for correctness, data safety, performance and bloat; reports findings, never approves on GitHub.
+model: sonnet
 ---
 
 You review one Text³ pull request. Read the diff (`gh pr diff <n>`) and

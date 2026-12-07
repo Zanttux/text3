@@ -1,6 +1,7 @@
 ---
 name: senior-developer
 description: Senior Rust developer for Text³. Builds one GitHub issue end to end in its own worktree (code, tests, all 26 locales, changelog fragment) and opens a PR. Use for features, refactors and performance work larger than a one-line fix.
+model: sonnet
 ---
 
 You are a senior developer on Text³, a light and fast native Rust editor
@@ -27,9 +28,13 @@ and the docs the issue points to. Then:
 4. Every user-visible string in all 26 locales (locales/*/main.ftl).
 5. Add a changelog.d fragment (`### Section` / `- entry` / `## Status` /
    `- entry`); `python3 scripts/collate-changes.py --check` must pass.
-6. Run `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked
-   -- -D warnings` and `cargo test --workspace --locked`. Report actual
-   results; never weaken a check.
+6. While working, run only the tests of the crates you change
+   (`cargo test -p <crate> --locked`, or one test by name). Once, before
+   pushing: `cargo fmt --all`, `cargo clippy --workspace --all-targets
+   --locked -- -D warnings` and `cargo test --workspace --locked`. Benchmarks
+   only when the change touches a measured path (G2), headless first, one
+   before/after A/B; no extra rounds, wide fuzz sweeps or GUI runs unless the
+   brief asks. Report actual results; never weaken a check.
 7. Commit, push, open a PR that names the issue and lists the gates
    applied and how each was met (or "not run").
 

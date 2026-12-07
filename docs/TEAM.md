@@ -73,8 +73,21 @@ Rules:
   or asks, not on a 30-minute timer.
 - **Long sessions.** Start a fresh main session (or compact) when its
   context grows large, after writing the state to STATUS.md.
-- **Heavy runs are rare.** Full editor-comparison runs, wide fuzz sweeps and
-  GUI benchmark batches only when a PR or release needs them, once.
+- **Right model for the job.** Agents default to Sonnet (marketing to
+  Haiku; set in `.claude/agents/*.md`). The PM picks Opus only for hard
+  work: concurrency, data safety (G4), incremental parsing or rendering
+  internals, or a Sonnet attempt that failed. Small fixes, docs, merges of
+  main into a branch and conflict fixes go to Sonnet or Haiku, or the PM
+  does them directly when they are a few lines.
+- **Only the tests a change needs.** During work, the tests of the changed
+  crates; the full workspace suite once before pushing; CI covers all
+  platforms, so no local repeats of what CI runs. Reviewers run what the
+  diff touches, not the whole suite again.
+- **Only the measurements a change needs.** Benchmarks only when a change
+  touches a measured path (G2): headless first, one before/after A/B on the
+  affected workloads. Full editor-comparison runs, wide fuzz sweeps and GUI
+  benchmark batches only for a release, the comparison table, or a change
+  to parsing/rendering internals — once, not repeated for confidence.
 
 ## Briefing an agent
 A brief names: the issue number, the goal and acceptance criteria, the
