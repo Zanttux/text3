@@ -261,6 +261,19 @@ pub struct Digest {
     links: Vec<usize>,
     /// The blocks' screen reader text, when asked for.
     spoken: Option<Arc<Spoken>>,
+    /// The edit this digest was made from another by (#765).
+    edit: Option<Edit>,
+}
+
+/// How a digest's blocks differ from those of the digest it was made
+/// from: the layout that describes those keeps the heights of the blocks
+/// around the edit as they are instead of looking each up (#765).
+#[derive(Debug)]
+struct Edit {
+    base: std::sync::Weak<Digest>,
+    /// The base's blocks that were replaced, and by how many.
+    range: Range<usize>,
+    added: usize,
 }
 
 impl Digest {
@@ -268,6 +281,16 @@ impl Digest {
     #[cfg(test)]
     pub fn spoken(&self) -> Option<&str> {
         self.spoken.as_deref().map(|s| s.text.as_str())
+    }
+
+    /// Whether `other` describes the same blocks (tests).
+    #[cfg(test)]
+    pub fn same_as(&self, other: &Digest) -> bool {
+        self.hashes == other.hashes
+            && self.present == other.present
+            && self.images == other.images
+            && self.links == other.links
+            && self.spoken() == other.spoken()
     }
 }
 
@@ -279,18 +302,64 @@ pub fn digest(blocks: &[Block], spoken: bool) -> Digest {
         spoken: spoken.then(|| Arc::new(Spoken::new(blocks))),
         present: hashes.iter().copied().collect(),
         hashes,
+        edit: None,
         images: (0..blocks.len())
-            .filter(|&i| {
-                any_block(
-                    &blocks[i],
-                    &|b| matches!(&b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
-                )
-            })
+            .filter(|&i| shows_image(&blocks[i]))
             .collect(),
         links: (0..blocks.len())
             .filter(|&i| any_block(&blocks[i], &has_link))
             .collect(),
     }
+}
+
+/// The [`Digest`] of `blocks`, which are `splice` applied to the blocks
+/// `old` describes: the blocks before and after the splice keep their
+/// hashes, so only the spliced ones are hashed (#765).
+pub fn digest_after(
+    old: &Arc<Digest>,
+    splice: &text3_markdown::Splice,
+    blocks: &[Block],
+    spoken: bool,
+) -> Digest {
+    let r = &splice.range;
+    let added = r.start..r.start + splice.blocks.len();
+    debug_assert_eq!(
+        blocks.len(),
+        old.hashes.len() - r.len() + splice.blocks.len()
+    );
+    let mut hashes = Vec::with_capacity(blocks.len());
+    hashes.extend_from_slice(&old.hashes[..r.start]);
+    hashes.extend(splice.blocks.iter().map(block_hash));
+    hashes.extend_from_slice(&old.hashes[r.end..]);
+    // The old indexes before and after the splice, those after moved.
+    let respliced = |list: &[usize], has: &dyn Fn(&Block) -> bool| -> Vec<usize> {
+        let (before, rest) = list.split_at(list.partition_point(|&i| i < r.start));
+        let after = &rest[rest.partition_point(|&i| i < r.end)..];
+        let mut out = before.to_vec();
+        out.extend(added.clone().filter(|&i| has(&blocks[i])));
+        out.extend(after.iter().map(|&i| i - r.end + added.end));
+        out
+    };
+    Digest {
+        spoken: spoken.then(|| Arc::new(Spoken::new(blocks))),
+        present: hashes.iter().copied().collect(),
+        hashes,
+        images: respliced(&old.images, &shows_image),
+        links: respliced(&old.links, &|b| any_block(b, &has_link)),
+        edit: Some(Edit {
+            base: Arc::downgrade(old),
+            range: r.clone(),
+            added: splice.blocks.len(),
+        }),
+    }
+}
+
+/// Whether `b` or a block in it is a paragraph of images.
+fn shows_image(b: &Block) -> bool {
+    any_block(
+        b,
+        &|b| matches!(&*b.kind, BlockKind::Paragraph(inl) if is_image_paragraph(inl)),
+    )
 }
 
 /// The languages of the code blocks in `blocks` that get syntax colours,
@@ -299,7 +368,7 @@ pub fn code_langs(blocks: &[Block]) -> Vec<text3_language::Lang> {
     let langs = std::cell::RefCell::new(Vec::new());
     for b in blocks {
         any_block(b, &|b| {
-            if let BlockKind::Code { lang, text } = &b.kind
+            if let BlockKind::Code { lang, text } = &*b.kind
                 && text.len() <= HIGHLIGHT_MAX
                 && let Some(l) = text3_language::Lang::from_fence(lang)
                 && !langs.borrow().contains(&l)
@@ -330,21 +399,46 @@ impl Layout {
             return changed;
         }
         debug_assert_eq!(digest.hashes.len(), blocks.len());
-        self.digest = digest.clone();
+        // Made by an edit from the blocks described: those around the
+        // edit keep their heights (#765).
+        let edit = digest.edit.as_ref().filter(|e| {
+            std::ptr::eq(e.base.as_ptr(), Arc::as_ptr(&self.digest))
+                && self.known.len() == self.digest.hashes.len()
+        });
         let present = &digest.present;
-        self.heights.retain(|h, _| present.contains(h));
-        self.stale.retain(|h, _| present.contains(h));
-        self.known = self
-            .digest
-            .hashes
-            .iter()
-            .map(|h| self.heights.get(h).copied())
-            .collect();
+        if let Some(e) = edit {
+            // Unsettled heights are measured again, as they would be
+            // looked up: only settled ones are kept by hash.
+            for &u in &self.unsettled {
+                self.known[u] = None;
+            }
+            let heights = &self.heights;
+            let added = e.range.start..e.range.start + e.added;
+            self.known.splice(
+                e.range.clone(),
+                added.map(|i| heights.get(&digest.hashes[i]).copied()),
+            );
+            self.next = self.next.min(e.range.start);
+            // The heights of blocks the edits replaced, now and then.
+            if self.heights.len() > 2 * blocks.len() + 1024 {
+                self.heights.retain(|h, _| present.contains(h));
+                self.stale.retain(|h, _| present.contains(h));
+            }
+        } else {
+            self.heights.retain(|h, _| present.contains(h));
+            self.stale.retain(|h, _| present.contains(h));
+            self.known = digest
+                .hashes
+                .iter()
+                .map(|h| self.heights.get(h).copied())
+                .collect();
+            self.next = 0;
+        }
+        self.digest = digest.clone();
         self.unsettled.clear();
         self.texts = digest.spoken.clone();
         self.focus = None;
         self.blocks = Arc::downgrade(blocks);
-        self.next = 0;
         self.dirty = true;
         changed
     }
@@ -563,7 +657,7 @@ fn measure_with(ui: &mut egui::Ui, i: usize, b: &Block, st: &Style<'_>) -> f32 {
             .invisible(),
     );
     block(&mut child, b, st, 0, &mut None);
-    if any_block(b, &|b| matches!(b.kind, BlockKind::Table { .. })) {
+    if any_block(b, &|b| matches!(*b.kind, BlockKind::Table { .. })) {
         // A grid seen for the first time lays out a narrower sizing pass;
         // the second layout uses the column widths it stored.
         child = ui.new_child(
@@ -587,7 +681,7 @@ fn has_link(b: &Block) -> bool {
             _ => false,
         })
     }
-    match &b.kind {
+    match &*b.kind {
         BlockKind::Heading { inlines, .. } | BlockKind::Paragraph(inlines) => inl(inlines),
         BlockKind::Table { header, rows, .. } => {
             header.iter().any(|c| inl(c)) || rows.iter().flatten().any(|c| inl(c))
@@ -598,7 +692,7 @@ fn has_link(b: &Block) -> bool {
 
 /// Whether `b` or a block nested in it matches `f`.
 fn any_block(b: &Block, f: &dyn Fn(&Block) -> bool) -> bool {
-    f(b) || match &b.kind {
+    f(b) || match &*b.kind {
         BlockKind::Quote(children) => children.iter().any(|c| any_block(c, f)),
         BlockKind::List { items, .. } => items
             .iter()
@@ -622,7 +716,7 @@ fn block_text(b: &Block) -> (Option<u8>, String) {
         if depth > MAX_DEPTH {
             return;
         }
-        match &b.kind {
+        match &*b.kind {
             BlockKind::Heading { inlines, .. } | BlockKind::Paragraph(inlines) => {
                 push(out, &text3_markdown::inline_text(inlines));
             }
@@ -641,7 +735,7 @@ fn block_text(b: &Block) -> (Option<u8>, String) {
             BlockKind::Rule => {}
         }
     }
-    let level = match &b.kind {
+    let level = match &*b.kind {
         BlockKind::Heading { level, .. } => Some(*level),
         _ => None,
     };
@@ -852,7 +946,7 @@ pub fn show(
     layout.move_by = None;
     layout.retop(blocks, st.size, stride);
     let target = match anchor {
-        Some(a) => blocks.iter().rposition(|b| match &b.kind {
+        Some(a) => blocks.iter().rposition(|b| match &*b.kind {
             BlockKind::Heading { inlines, .. } => slug(&text3_markdown::inline_text(inlines)) == a,
             _ => false,
         }),
@@ -1222,7 +1316,7 @@ fn block(
     }
     let p = st.p;
     let mut first = None;
-    match &b.kind {
+    match &*b.kind {
         BlockKind::Heading { level, inlines } => {
             let scale = match level {
                 1 => 1.8,
@@ -1475,7 +1569,7 @@ fn item_text(item: &text3_markdown::Item) -> String {
     tests::ITEM_NAMES.with(|n| n.set(n.get() + 1));
     let mut out = String::new();
     for b in &item.blocks {
-        if matches!(b.kind, BlockKind::List { .. }) {
+        if matches!(*b.kind, BlockKind::List { .. }) {
             continue;
         }
         let (_, text) = block_text(b);
@@ -4456,6 +4550,35 @@ fn print_table(
 #[cfg(test)]
 mod tests {
     use eframe::egui;
+
+    /// A digest made from an edit's splice equals the digest of the
+    /// edited blocks, images, links and screen reader text too (#765).
+    #[test]
+    fn digest_after_an_edit_equals_a_new_digest() {
+        let text: String = (0..40)
+            .map(|i| match i % 4 {
+                0 => format!("# H{i}\n\n"),
+                1 => format!("![pic](p{i}.png)\n\n"),
+                2 => format!("- [link](https://x.org/{i})\n\n"),
+                _ => format!("> text {i}\n\n"),
+            })
+            .collect();
+        let old = text3_markdown::parse(&text);
+        let old_digest = std::sync::Arc::new(super::digest(&old, true));
+        for (from, to) in [
+            ("# H8\n", "# H8\n\n![a](b.png)\n\n[c](https://d)\n"),
+            ("![pic](p9.png)\n", ""),
+            ("> text 11", "> text"),
+            ("- [link](https://x.org/30)", "```\n"),
+        ] {
+            let edited = text.replacen(from, to, 1);
+            let splice = text3_markdown::reparse(&text, &old, &edited).unwrap();
+            let new = splice.apply(&old);
+            assert_eq!(new, text3_markdown::parse(&edited));
+            let after = super::digest_after(&old_digest, &splice, &new, true);
+            assert!(after.same_as(&super::digest(&new, true)), "{from:?}");
+        }
+    }
 
     /// Lay out `md` as the preview does at text `size` in a pane `width`
     /// wide (accessibility on) and return the frame's output.

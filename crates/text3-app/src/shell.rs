@@ -13665,6 +13665,49 @@ mod page_key_tests {
         );
     }
 
+    /// A model made by parsing only around an edit (#765) keeps the
+    /// heights of the blocks around it: once measured they are those of
+    /// a preview of the edited text made afresh.
+    #[test]
+    fn preview_heights_after_an_edit_equal_a_fresh_preview() {
+        fn measured(shell: &mut Shell, ctx: &egui::Context) -> Vec<Option<f32>> {
+            let mut time = 0.0;
+            let id = shell.ws.active().id;
+            until_current(shell, ctx, &mut time);
+            while !shell.md_layout[&(id, 0)].measured() {
+                preview_frame(shell, ctx, &mut time, Vec::new());
+            }
+            let layout = &shell.md_layout[&(id, 0)];
+            (0..shell.md_cache[&id].1.len())
+                .map(|i| layout.height(i))
+                .collect()
+        }
+        let context = || {
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            ctx
+        };
+        let text = uneven_markdown();
+        let mut shell = shell_with(&text);
+        let ctx = context();
+        measured(&mut shell, &ctx);
+        // The first edit's model is the worker's first for the tab.
+        let mut edited = text.clone();
+        for (k, insert) in [(150, "Edited.\n\n"), (40, "```\nnew code\n```\n\n")] {
+            let at = edited.find(&format!("## Heading {k}\n")).unwrap();
+            shell.editor_mut().replace_range(at..at, insert);
+            edited.insert_str(at, insert);
+            measured(&mut shell, &ctx);
+        }
+        let heights = measured(&mut shell, &ctx);
+        assert_eq!(
+            shell.md_cache[&shell.ws.active().id].1.as_slice(),
+            text3_markdown::parse(&edited).as_slice()
+        );
+        let fresh = measured(&mut shell_with(&edited), &context());
+        assert_eq!(heights, fresh);
+    }
+
     fn shell_with(text: &str) -> Shell {
         let mut shell = Shell::new(
             Workspace::new(None),
@@ -13937,7 +13980,7 @@ mod page_key_tests {
         let update = until_current(&mut shell, &ctx, &mut time);
         let id = shell.ws.active().id;
         assert!(matches!(
-            &shell.md_cache[&id].1[0].kind,
+            &*shell.md_cache[&id].1[0].kind,
             text3_markdown::BlockKind::Heading { level: 1, .. }
         ));
         let drawn = update
@@ -14522,7 +14565,7 @@ mod page_key_tests {
         let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
         let id = shell.ws.active().id;
         let pic = block_index(&shell, |b| {
-            matches!(&b.kind, text3_markdown::BlockKind::Paragraph(i)
+            matches!(&*b.kind, text3_markdown::BlockKind::Paragraph(i)
                 if matches!(i.first(), Some(text3_markdown::Inline::Image { .. })))
         });
         let height = |s: &Shell| s.md_layout[&(id, 0)].height(pic).unwrap();
@@ -14559,7 +14602,7 @@ mod page_key_tests {
         let (mut shell, ctx, mut time) = deep_preview(dir.path(), &text, 40);
         let id = shell.ws.active().id;
         let table = block_index(&shell, |b| {
-            matches!(b.kind, text3_markdown::BlockKind::Table { .. })
+            matches!(*b.kind, text3_markdown::BlockKind::Table { .. })
         });
         let measured = shell.md_layout[&(id, 0)].height(table).unwrap();
         // Back to the top: the table is drawn, which records its height.
@@ -18271,7 +18314,7 @@ mod markdown_command_tests {
             until_current(&mut s);
             assert!(
                 matches!(
-                    &s.md_cache[&id].1[0].kind,
+                    &*s.md_cache[&id].1[0].kind,
                     text3_markdown::BlockKind::Heading { level: 1, .. }
                 ),
                 "{kib} KiB: the edit is not in the model"
