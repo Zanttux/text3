@@ -1,5 +1,6 @@
 //! Files the user opened or saved go to the system's recent documents
-//! too, so the app icon's menu lists them (#722; macOS Dock first).
+//! too, so the app icon's menu lists them (#722: the macOS Dock,
+//! the Windows Jump List, Linux's recently-used.xbel).
 //!
 //! Open Recent's own list (`recent.rs`) stays the single source inside
 //! Text³; the system only gets each file as it is opened or saved, never
@@ -20,6 +21,15 @@
 use std::path::PathBuf;
 
 use super::Shell;
+
+/// How long an exit waits for the last files to reach the system (the
+/// Windows shell writes a shortcut per file; usually milliseconds).
+pub(super) const EXIT_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// What is left of a deadline `until` at `now`, at most [`EXIT_WAIT`].
+fn recent_wait(until: std::time::Instant, now: std::time::Instant) -> std::time::Duration {
+    until.saturating_duration_since(now).min(EXIT_WAIT)
+}
 
 impl Shell {
     /// Send files the user opens or saves to the system's recent
@@ -44,6 +54,29 @@ impl Shell {
         }
     }
 
+    /// At exit: hand over what is still queued (a file saved in the last
+    /// frame), whatever the frame. Does not wait: unsaved text is kept
+    /// first, then [`Self::wait_system_recent`].
+    pub(super) fn hand_over_system_recent(&mut self) {
+        self.flush_system_recent_now(text3_platform::note_recent_documents);
+    }
+
+    /// At exit, after the unsaved text is kept: wait until `until` (at
+    /// most [`EXIT_WAIT`]) for the files handed over to reach the system.
+    pub(super) fn wait_system_recent(until: std::time::Instant) {
+        let wait = recent_wait(until, std::time::Instant::now());
+        if !wait.is_zero() {
+            text3_platform::finish_recent_documents(wait);
+        }
+    }
+
+    /// Hand all queued files to `send` now.
+    fn flush_system_recent_now(&mut self, send: impl FnOnce(&[PathBuf])) {
+        if let Some(queue) = self.system_recent.as_mut().filter(|q| !q.is_empty()) {
+            send(&std::mem::take(queue));
+        }
+    }
+
     /// At the start of a frame: hand the files queued in earlier frames
     /// to `send`, oldest first, except in the first frame (`frame_nr`
     /// counts from 0).
@@ -56,9 +89,7 @@ impl Shell {
             }
             return;
         }
-        if let Some(queue) = self.system_recent.as_mut().filter(|q| !q.is_empty()) {
-            send(&std::mem::take(queue));
-        }
+        self.flush_system_recent_now(send);
     }
 }
 
@@ -134,6 +165,37 @@ mod tests {
         s.init_recent();
         assert!(flushed(&mut s, 1).is_empty());
         assert_eq!(s.recent.existing(), [a.canonicalize().unwrap()]);
+    }
+
+    #[test]
+    fn a_file_saved_in_the_last_frame_is_sent_at_exit() {
+        let d = tempfile::tempdir().unwrap();
+        let a = d.path().join("a.txt");
+        std::fs::write(&a, "a").unwrap();
+        let mut s = shell(d.path());
+        s.share_recent_with_system(&[]);
+        s.open(&a);
+        // No frame follows: the exit hands it over, frame 0 or not.
+        let mut out = Vec::new();
+        s.flush_system_recent_now(|p| out.extend_from_slice(p));
+        assert_eq!(out, [a.canonicalize().unwrap()]);
+        assert!(flushed(&mut s, 1).is_empty(), "sent once");
+    }
+
+    /// The wait at exit never goes past the session end's deadline.
+    #[test]
+    fn the_exit_wait_fits_in_what_is_left() {
+        use std::time::{Duration, Instant};
+        let now = Instant::now();
+        assert_eq!(recent_wait(now + Duration::from_secs(4), now), EXIT_WAIT);
+        assert_eq!(
+            recent_wait(now + Duration::from_millis(100), now),
+            Duration::from_millis(100)
+        );
+        assert_eq!(
+            recent_wait(now, now + Duration::from_secs(1)),
+            Duration::ZERO
+        );
     }
 
     #[test]

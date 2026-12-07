@@ -95,13 +95,26 @@ fn cjk_more_languages(locale: &str) -> Vec<(&'static str, &'static str)> {
 }
 
 /// Adds a CJK face as `name` after the first face of both families and the
-/// CJK faces before it, lowered onto the shared baseline.
-fn install_cjk(fonts: &mut egui::FontDefinitions, name: &str, face: &text3_app::fonts::Face) {
+/// CJK faces before it, lowered onto the shared baseline; a face after
+/// the first CJK face, whose measure is `first`, sized and lowered to
+/// match it (#708).
+fn install_cjk(
+    fonts: &mut egui::FontDefinitions,
+    name: &str,
+    face: &text3_app::fonts::Face,
+    first: Option<&text3_app::fonts::CjkMetrics>,
+) {
     // CJK faces have a taller ascent than the Latin faces: lower their
     // glyphs onto the shared baseline (measured on Hiragino and Apple SD
     // Gothic Neo in the status bar; 0.2 lines kanji up with digits).
     let mut data = egui::FontData::from_blob(face.0.clone(), face.1);
     data.tweak.y_offset_factor = CJK_Y_OFFSET;
+    if let Some((scale, offset)) =
+        first.and_then(|f| text3_app::fonts::cjk_fallback_tweak(f, face, CJK_Y_OFFSET))
+    {
+        data.tweak.scale = scale;
+        data.tweak.y_offset_factor = offset;
+    }
     fonts
         .font_data
         .insert(name.into(), std::sync::Arc::new(data));
@@ -140,9 +153,13 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
         }
     }
     if let Some(f) = &ui.cjk {
-        install_cjk(&mut fonts, "text3-cjk", f);
-        for (name, f) in &ui.cjk_more {
-            install_cjk(&mut fonts, name, f);
+        install_cjk(&mut fonts, "text3-cjk", f, None);
+        // The first face measured once for all the others (#709 review).
+        let measured = (!ui.cjk_more.is_empty())
+            .then(|| text3_app::fonts::cjk_metrics(f))
+            .flatten();
+        for (name, more) in &ui.cjk_more {
+            install_cjk(&mut fonts, name, more, measured.as_ref());
         }
     }
     if let Some((bytes, index)) = face {
@@ -157,6 +174,29 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     }
     ctx.set_fonts(fonts);
     FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How long after the first frame the allocator's free memory is given
+/// back (#309): start-up's transient allocations (glyph rasterizing, first
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
+/// (`text3_platform::release_free_memory`, #577).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Gives the allocator's free memory back after
+/// [`RELEASE_FREE_MEMORY_AFTER`], on a short-lived thread of its own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_memory_later() {
+    let _ = std::thread::Builder::new()
+        .name("text3-release-memory".into())
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            std::thread::sleep(RELEASE_FREE_MEMORY_AFTER);
+            text3_platform::release_free_memory();
+        });
 }
 
 /// Sections of the Settings window.
@@ -1474,7 +1514,7 @@ impl Shell {
             quit_wait: None,
             quit_history_done: false,
             history_name: None,
-            native_window: None,
+            native_window: Default::default(),
             terminating: false,
             deferred_opens: Vec::new(),
             hot_exited: Vec::new(),
@@ -2083,12 +2123,17 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722): handed over now, waited for only
+        // after the unsaved text is kept.
+        self.hand_over_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
             HISTORY_EXIT_WAIT
         };
         self.exit_by(history_wait, None);
+        Self::wait_system_recent(std::time::Instant::now() + system_recent::EXIT_WAIT);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -2100,11 +2145,15 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        // Handed over now; waited for only with time left after the
+        // unsaved text is kept, within the same bound (#722).
+        self.hand_over_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
             let until = std::time::Instant::now() + END_SESSION_WAIT;
             self.exit_by(END_SESSION_WAIT, Some(until));
+            Self::wait_system_recent(until);
         }
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
@@ -10213,10 +10262,14 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326). Only this window's: its content view
-        // (an address, only compared) picks it out.
+        // window is hidden (#326); in front 4 s after start-up and after
+        // 30 s idle (#526).
+        // Only this window's: its content view (an address, only
+        // compared) picks it out.
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+        let input = ctx.input(|i| pacing::user_input(&i.events) || !i.raw.dropped_files.is_empty());
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), input, || {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let view = match frame.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
@@ -10237,6 +10290,15 @@ impl eframe::App for Shell {
         #[cfg(any(target_os = "windows", target_os = "macos"))]
         if ctx.cumulative_frame_nr() == 0 {
             self.fit_to_screen(&ctx);
+        }
+        // Once start-up has settled, the allocator gives back the free
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if ctx.cumulative_frame_nr() == 0 {
+            release_free_memory_later();
         }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);

@@ -67,7 +67,7 @@ network.
 
 ## Print and export as PDF
 
-On macOS, **File › Print…** and **File › Export as PDF…** offer a
+On macOS and Linux, **File › Print…** and **File › Export as PDF…** offer a
 **Markdown** choice for a Markdown file: **Source** prints the text as
 you type it (with line numbers if you like), **Preview** prints the
 formatted document. It starts on what the tab shows: Preview when you
@@ -78,7 +78,11 @@ Code blocks wrap instead of scrolling, a link prints its address after
 its text, wide tables are drawn smaller (and cut, with "…", if they are
 still too wide), and a heading is never the last line of a page. Images
 fit the page and never break across pages; images from the web print
-as their description. Windows and Linux print the source for now.
+as their description. Windows prints the source for now.
+
+On Linux, Export as PDF… cannot turn **Line numbers** off for you when
+you choose Preview; it simply has no effect there. A selection does not
+apply to Preview either: the whole document prints.
 
 ## Spell check
 
