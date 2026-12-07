@@ -27,7 +27,14 @@
 //!   an explicit AppUserModelID would also need `SHARD_APPIDINFO` here
 //!   and `AppUserModelID` on the ProgID, or the Jump List and the files
 //!   would not meet.
-//! - Linux: nothing yet (a later slice of #722).
+//! - Linux and other freedesktop systems: `recently-used.xbel`, written
+//!   directly (`xbel.rs`, no GTK) on the same helper thread. GTK's file
+//!   chooser, Files (Recent) and other programs that read the list show
+//!   the files; GNOME's File History switch, GTK's `settings.ini` and a
+//!   list made read-only or linked to `/dev/null` turn it off. GNOME's
+//!   dash and Ubuntu's dock have no per-app recent files; KDE Plasma's
+//!   task manager lists recent files from its own activity database,
+//!   which can import this list (not checked).
 
 use std::path::Path;
 
@@ -38,7 +45,7 @@ use std::path::Path;
 pub fn note(paths: &[impl AsRef<Path>]) {
     #[cfg(target_os = "macos")]
     macos::note(paths);
-    #[cfg(windows)]
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     in_background(
         paths
             .iter()
@@ -46,7 +53,7 @@ pub fn note(paths: &[impl AsRef<Path>]) {
             .filter(|p| p.is_absolute())
             .collect(),
     );
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(not(any(unix, windows)))]
     let _ = paths;
 }
 
@@ -54,31 +61,31 @@ pub fn note(paths: &[impl AsRef<Path>]) {
 /// reached the system, before the process exits. At once where [`note`]
 /// already works on the calling thread (macOS) or nothing was sent.
 pub fn finish(timeout: std::time::Duration) {
-    #[cfg(windows)]
+    #[cfg(any(windows, all(unix, not(target_os = "macos"))))]
     {
         let (tx, rx) = std::sync::mpsc::channel();
         if send(Job::Wait(tx)) {
             let _ = rx.recv_timeout(timeout);
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, all(unix, not(target_os = "macos")))))]
     let _ = timeout;
 }
 
 /// Work for the helper thread.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 enum Job {
     Files(Vec<std::path::PathBuf>),
     /// Answer once the jobs before have been done.
     Wait(std::sync::mpsc::Sender<()>),
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 static WORKER: std::sync::Mutex<Option<std::sync::mpsc::Sender<Job>>> = std::sync::Mutex::new(None);
 
 /// Hand `paths` to the one helper thread, started at the first call, so
 /// the batches keep their order.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 fn in_background(paths: Vec<std::path::PathBuf>) {
     if !paths.is_empty() {
         let Ok(mut worker) = WORKER.lock() else {
@@ -96,10 +103,16 @@ fn in_background(paths: Vec<std::path::PathBuf>) {
         let started = std::thread::Builder::new()
             .name("text3-recent-documents".into())
             .spawn(move || {
+                #[cfg(windows)]
                 windows::start_thread();
                 for job in rx {
                     match job {
-                        Job::Files(paths) => windows::note(paths),
+                        Job::Files(paths) => {
+                            #[cfg(windows)]
+                            windows::note(paths);
+                            #[cfg(all(unix, not(target_os = "macos")))]
+                            crate::xbel::note(paths);
+                        }
                         Job::Wait(done) => {
                             let _ = done.send(());
                         }
@@ -113,7 +126,7 @@ fn in_background(paths: Vec<std::path::PathBuf>) {
 }
 
 /// Send `job` to a running helper thread; false when there is none.
-#[cfg(windows)]
+#[cfg(any(windows, all(unix, not(target_os = "macos"))))]
 fn send(job: Job) -> bool {
     WORKER
         .lock()

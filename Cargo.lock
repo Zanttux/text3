@@ -3856,6 +3856,7 @@ dependencies = [
  "objc2-core-text",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
+ "tempfile",
  "text3-core",
  "wayland-backend",
  "wayland-client",
