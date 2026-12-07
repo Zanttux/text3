@@ -435,7 +435,8 @@ fn save_as(list: &Path, paths: &[PathBuf], now: SystemTime, euid: u32) -> std::i
             .create(dir)?;
         // Written beside it and renamed over it, as GLib does, so a
         // reader never sees half a list.
-        let tmp = dir.join(format!(".recently-used.xbel.text3-{}", std::process::id()));
+        remove_stale_temps(dir, euid);
+        let tmp = dir.join(format!("{TEMP_PREFIX}{}", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         let written = std::fs::OpenOptions::new()
             .write(true)
@@ -468,6 +469,52 @@ fn save_as(list: &Path, paths: &[PathBuf], now: SystemTime, euid: u32) -> std::i
         }
     }
     Ok(false)
+}
+
+/// Text³'s temporary list beside the real one is this and the writing
+/// process's id.
+const TEMP_PREFIX: &str = ".recently-used.xbel.text3-";
+
+/// Removes the temporary lists that Text³ processes which have ended left
+/// in `dir` (#754): a quit stops the helper thread after half a second,
+/// possibly between writing the temporary list and renaming it. Only
+/// plain files of the user `euid`, named for a process that no longer
+/// exists; a running Text³'s file (another window, another session) is
+/// left to it.
+fn remove_stale_temps(dir: &Path, euid: u32) {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix(TEMP_PREFIX))
+            .and_then(|p| p.parse::<i32>().ok())
+            .filter(|&p| p > 0)
+        else {
+            continue;
+        };
+        if u32::try_from(pid).ok() == Some(std::process::id()) || process_exists(pid) {
+            continue;
+        }
+        let path = entry.path();
+        let ours = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.uid() == euid);
+        if ours {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// Whether a process `pid` exists (of any user).
+fn process_exists(pid: i32) -> bool {
+    // SAFETY: kill with signal 0 sends nothing; it only checks that the
+    // process exists and may be signalled. No memory is involved.
+    #[allow(unsafe_code)]
+    let r = unsafe { libc::kill(pid, 0) };
+    // EPERM: it exists but belongs to someone else.
+    r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
 }
 
 /// Whether `list` (or, while it does not exist, the nearest folder
@@ -760,6 +807,36 @@ mod tests {
         assert_eq!(update(&comment, &[(uri.clone(), "text/plain")], NOW), None);
         let entity = GTK.replacen("a%20b&amp;c", "a%20b&nbsp;c", 1);
         assert_eq!(update(&entity, &[(uri, "text/plain")], NOW), None);
+    }
+
+    /// #754: a temporary list left by a Text³ that ended mid-write is
+    /// removed with the next write; one of a running process is not.
+    #[test]
+    fn temporary_lists_of_ended_processes_are_removed() {
+        let d = tempfile::tempdir().unwrap();
+        let list = d.path().join("recently-used.xbel");
+        // A process that has ended: a child that was waited for.
+        let mut child = std::process::Command::new("/bin/sh")
+            .args(["-c", "exit 0"])
+            .spawn()
+            .unwrap();
+        let ended = child.id();
+        child.wait().unwrap();
+        assert!(!process_exists(i32::try_from(ended).unwrap()));
+        // A process that runs: our parent.
+        let running = std::os::unix::process::parent_id();
+        assert!(process_exists(i32::try_from(running).unwrap()));
+        let stale = d.path().join(format!("{TEMP_PREFIX}{ended}"));
+        let live = d.path().join(format!("{TEMP_PREFIX}{running}"));
+        let other = d.path().join(".recently-used.xbel.gedit-1");
+        for f in [&stale, &live, &other] {
+            std::fs::write(f, "half a list").unwrap();
+        }
+        assert!(save(&list, &[d.path().join("a.txt")], SystemTime::now()).unwrap());
+        assert!(!stale.exists(), "left by an ended Text³");
+        assert!(live.exists(), "a running Text³'s");
+        assert!(other.exists(), "another program's");
+        assert!(list.exists());
     }
 
     #[test]
