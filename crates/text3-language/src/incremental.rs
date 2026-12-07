@@ -160,7 +160,10 @@ impl Syntax {
     /// (`stress_incremental_equals_fresh` checks this for every
     /// Tree-sitter grammar), so there is nothing to settle (#577). A large
     /// Markdown document analysed in chunks is parsed from scratch where
-    /// it changed, so it never differs (#575).
+    /// it changed (#575), except in its chunks that keep trees: a large
+    /// fenced block's content (#716) and other large blocks (#647), which
+    /// may differ as above; and while it has a syntax error its chunks
+    /// cannot keep, it may differ until settled (#680).
     pub fn may_differ_from_fresh(&self) -> bool {
         if let Some(c) = &self.chunked {
             return c.may_differ();
