@@ -42,8 +42,9 @@ The store app and the download are separate apps with separate settings.
 - Not in the store build yet: File › Export as PDF… (#537). It writes
   through `NSItemReplacementDirectory` and `replaceItemAtURL:` so that
   it stays within the save panel's grant, but it has not been checked in
-  the sandbox yet; `menu::EXPORTS` hides it until then. Printing itself
-  is in the store build (`com.apple.security.print`).
+  the sandbox yet; `menu::exports` hides it there until then
+  (`text3_app::MAC_STORE`; the Microsoft Store MSIX has it, #687).
+  Printing itself is in the store build (`com.apple.security.print`).
 
 ## Still to do
 Engineering (Claude):

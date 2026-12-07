@@ -1,6 +1,7 @@
 /* Text³ website. Brand: docs/BRAND.md, assets/brand/tokens.json.
-   Neutral white and light-gray surfaces, ink text, green as an accent
-   only (never a page background), system fonts, no bundled fonts. */
+   Neutral white and light-gray surfaces, ink text, ochre for the main
+   button (ink on ochre 7:1), green as a secondary accent never next to
+   ochre, system fonts, no bundled fonts. */
 :root {
   color-scheme: light;
   --background: #ffffff;
@@ -9,7 +10,8 @@
   --ink: #25251f;
   --muted: #55554c;
   --green: #788b53;
-  --meadow: #d4e4b4;
+  --ochre: #e5a13b;
+  --ochre-text: #865410;
   --link: #344b23;
   --mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -32,9 +34,10 @@ nav.top a:hover { text-decoration: underline; }
 h1 { font-size: clamp(28px, 5vw, 42px); line-height: 1.15; margin: 28px 0 12px; }
 .lede { color: var(--muted); font-size: 19px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin: 22px 0 8px; }
-.btn { display: inline-block; padding: 10px 18px; border-radius: 4px; background: var(--meadow); color: var(--ink); border: 1px solid #52683b; font-weight: 650; text-decoration: none; }
+.btn { display: inline-block; padding: 10px 18px; border-radius: 4px; background: var(--ochre); color: var(--ink); border: 1px solid var(--ochre-text); font-weight: 650; text-decoration: none; }
 .btn.ghost { background: var(--background); border-color: var(--border); font-weight: 550; }
 .btn:hover { border-color: var(--ink); }
+.btn:focus-visible { outline-color: var(--ink); }
 .note { color: var(--muted); font-size: 14.5px; }
 
 section { padding: 48px 0; border-top: 1px solid var(--border); }
@@ -71,6 +74,42 @@ footer a { color: var(--link); }
   table.dl th:nth-child(3), table.dl td:nth-child(3) { display: none; }
 }
 
-/* Speed chart (#179): the SVG scales down on narrow screens. */
-.chart { margin: 1rem 0; }
-.chart img { max-width: 100%; height: auto; }
+/* Editor comparison (#739), from docs/performance/scoreboard.json: the
+   README scoreboard as a table; one card per system on narrow screens.
+   Ranks as on the scoreboard (BRAND.md): 1st an ochre disc with an ink
+   numeral, 2nd a dark ochre ring, lower a grey ring; the rank is also in
+   text, never colour only. */
+table.score { width: 100%; border-collapse: collapse; font-size: 15px; margin: 8px 0 0; }
+table.score caption { text-align: left; color: var(--muted); font-size: 14px; padding: 0 0 10px; }
+table.score th, table.score td { text-align: left; padding: 10px 12px 10px 0; border-bottom: 1px solid var(--border); vertical-align: top; }
+table.score thead th { font-size: 16px; }
+table.score tbody th { font-weight: 550; }
+.sub { display: block; color: var(--muted); font-weight: 400; font-size: 13px; }
+.rank { float: left; width: 26px; height: 26px; margin: 1px 10px 0 0; border-radius: 50%; text-align: center; font: 700 14px/26px var(--sans); color: var(--ink); box-sizing: border-box; }
+.rank.r1 { background: #e5a13b; }
+.rank.r2 { border: 2px solid #865410; line-height: 22px; }
+.rank.rn { border: 1.5px solid #8c8c8c; line-height: 23px; font-weight: 500; }
+.val { display: block; overflow: hidden; }
+.val strong { font-weight: 650; }
+.val .of { color: var(--muted); font-size: 13px; }
+.val sup { font-size: 12px; margin-left: 2px; }
+.val .other { display: block; color: var(--muted); font-size: 13px; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.score-cards, .score-cap { display: none; }
+.why-h { margin: 22px 0 6px; }
+ol.why { margin: 0; padding-left: 22px; font-size: 14.5px; color: var(--muted); max-width: 80ch; }
+ol.why li { margin: 0 0 4px; }
+ol.why strong { color: var(--ink); font-weight: 600; }
+@media (max-width: 640px) {
+  table.score { display: none; }
+  .score-cards { display: block; }
+  .score-cap { display: block; color: var(--muted); font-size: 14px; }
+  .score-cards .os { border: 1px solid var(--border); border-radius: 6px; padding: 14px 16px 4px; margin: 0 0 14px; }
+  .score-cards h3 { margin: 0; }
+  .score-cards .sub { margin: 0 0 6px; }
+  .score-cards dl { margin: 0; }
+  .score-cards dl > div { display: flex; gap: 12px; padding: 8px 0; border-top: 1px solid var(--border); font-size: 15px; }
+  .score-cards dt { flex: 0 0 42%; font-weight: 550; }
+  .score-cards dd { margin: 0; flex: 1; min-width: 0; }
+  .score-cards dt { overflow-wrap: anywhere; }
+}

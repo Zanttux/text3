@@ -18,12 +18,15 @@ Without arguments (every CI run, any platform):
     size Windows stretches the nearest image, #321, #598), and every size below
     256 px is a classic bitmap (DIB): Windows showed no icon for the
     installer with PNG-compressed small sizes (#313), and each image is
-    as large as its directory entry says.
+    as large as its directory entry says;
+  - text3.rc embeds the document icon as resource 2 (the file icon,
+    DefaultIcon "text3.exe",-2, #725) from an .ico with the sizes Explorer
+    shows files at (16, 20, 24, 32, 40, 48, 64 and 256 px), same rules.
 
 With paths (the Package workflow, after building): each .exe, or text3.exe
 inside each .zip or .msix, must hold an icon group with the same sizes,
-smaller ones as bitmaps; a text3.exe must also hold a manifest with the
-entries above. This reads the PE resources directly, so it runs anywhere.
+smaller ones as bitmaps; a text3.exe must also hold the document icon
+group 2 and a manifest with the entries above. This reads the PE resources directly, so it runs anywhere.
 
 Usage: python3 scripts/check-windows-icon.py [setup.exe | portable.zip |
        package.msix | text3.exe ...]
@@ -43,6 +46,9 @@ RC = os.path.join(ROOT, "packaging", "windows", "text3.rc")
 # Mirrors ICO_SIZES and MSIX_TARGET_SIZES in scripts/make-icons.py (128 px
 # is in the .ico too but Windows never asks for it).
 SIZES = (16, 20, 24, 28, 30, 32, 36, 40, 42, 48, 60, 64, 72, 256)
+# Mirrors DOCUMENT_ICO_SIZES in scripts/make-icons.py.
+DOCUMENT_SIZES = (16, 20, 24, 32, 40, 48, 64, 256)
+DOCUMENT_ICON_ID = 2
 MSIX_TARGET_SIZES = (16, 20, 24, 30, 32, 36, 40, 48, 60, 64, 72, 80, 96, 256)
 MSIX_ASSETS = os.path.join(ROOT, "packaging", "windows", "msix", "Assets")
 PNG = b"\x89PNG\r\n\x1a\n"
@@ -65,11 +71,11 @@ def image_size(data):
     return None
 
 
-def image_problems(images, where):
+def image_problems(images, where, sizes=SIZES):
     """images: [(size, data)] -> list of problems."""
     out = []
     have = {n for n, _ in images}
-    for n in SIZES:
+    for n in sizes:
         if n not in have:
             out.append(f"{where}: no {n} px image")
     for n, data in images:
@@ -184,6 +190,7 @@ def check_sources():
     with open(RC, encoding="utf-8") as f:
         rc = f.read()
     m = re.search(r'^\s*\w+\s+ICON\s+"([^"]+)"', rc, re.M)
+    doc = re.search(rf'^\s*{DOCUMENT_ICON_ID}\s+ICON\s+"([^"]+)"', rc, re.M)
     man = re.search(r'^\s*1\s+(?:24|RT_MANIFEST)\s+"([^"]+)"', rc, re.M)
     if not man:
         problems.append("text3.rc: no manifest resource (1 24 \"...\")")
@@ -198,13 +205,19 @@ def check_sources():
         problems.append("text3.rc: no ICON resource")
     else:
         paths.setdefault(os.path.normpath(os.path.join(os.path.dirname(RC), m.group(1))), "text3.rc ICON")
-    for path, where in paths.items():
+    checks = [(path, where, SIZES) for path, where in paths.items()]
+    if not doc:
+        problems.append(f"text3.rc: no document icon ({DOCUMENT_ICON_ID} ICON \"...\")")
+    else:
+        checks.append((os.path.normpath(os.path.join(os.path.dirname(RC), doc.group(1))),
+                       "text3.rc document ICON", DOCUMENT_SIZES))
+    for path, where, sizes in checks:
         if not os.path.isfile(path):
             problems.append(f"{where}: {os.path.relpath(path, ROOT)} does not exist")
             continue
         with open(path, "rb") as f:
             try:
-                problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT))
+                problems += image_problems(ico_images(f.read()), os.path.relpath(path, ROOT), sizes)
             except (ValueError, struct.error) as e:
                 problems.append(f"{os.path.relpath(path, ROOT)}: {e}")
     return problems + msix_problems()
@@ -282,7 +295,31 @@ def check_executable(data, where, program=False):
             out.append(f"{where}: no application manifest")
         else:
             out += manifest_problems(res[(RT_MANIFEST, 1)], f"{where} manifest")
+        out += document_icon_problems(res, where)
     return out + icon_problems(res, where)
+
+
+def group_images(res, grp, where):
+    """[(size, data)] of an icon group resource, or a problem string."""
+    _, _, count = struct.unpack_from("<HHH", grp, 0)
+    images = []
+    for i in range(count):
+        w, *_rest, nid = struct.unpack_from("<BBBBHHIH", grp, 6 + 14 * i)
+        if (RT_ICON, nid) not in res:
+            return f"{where}: icon image {nid} is missing"
+        images.append((w or 256, res[(RT_ICON, nid)]))
+    return images
+
+
+def document_icon_problems(res, where):
+    """The file icon: icon group DOCUMENT_ICON_ID (DefaultIcon ",-2")."""
+    grp = res.get((RT_GROUP_ICON, DOCUMENT_ICON_ID))
+    if grp is None:
+        return [f"{where}: no document icon (group {DOCUMENT_ICON_ID})"]
+    images = group_images(res, grp, f"{where} document icon")
+    if isinstance(images, str):
+        return [images]
+    return image_problems(images, f"{where} document icon", DOCUMENT_SIZES)
 
 
 def icon_problems(res, where):
@@ -292,13 +329,9 @@ def icon_problems(res, where):
     if not groups:
         return [f"{where}: no icon"]
     grp = res[groups[0]]
-    _, _, count = struct.unpack_from("<HHH", grp, 0)
-    images = []
-    for i in range(count):
-        w, *_rest, nid = struct.unpack_from("<BBBBHHIH", grp, 6 + 14 * i)
-        if (RT_ICON, nid) not in res:
-            return [f"{where}: icon image {nid} is missing"]
-        images.append((w or 256, res[(RT_ICON, nid)]))
+    images = group_images(res, grp, where)
+    if isinstance(images, str):
+        return [images]
     return image_problems(images, where)
 
 
