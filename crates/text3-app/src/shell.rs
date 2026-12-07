@@ -9586,6 +9586,13 @@ impl Shell {
                 tab.id,
                 doc.rope(),
                 doc.revision(),
+                &|since, max| {
+                    // A cheap bound first: collecting a large paste's
+                    // edits every frame while it is counted would not be.
+                    (doc.inserted_bytes_since(since)? <= max)
+                        .then(|| doc.edits_since(since))
+                        .flatten()
+                },
                 ed.encoding(),
                 ed.selections().iter().map(|s| s.range()),
                 self.counts_open,
@@ -20087,6 +20094,37 @@ mod status_same_frame_tests {
             "the key reached the editor"
         );
         assert_eq!(Win::starting(&out, "Ln "), vec!["Ln 1, Col 2".to_owned()]);
+    }
+
+    /// #749: the word and character counts change in the frame of the
+    /// key too, counted from the last counts and the edited line; before,
+    /// they came from the background a frame (a held refresh) later.
+    #[test]
+    fn a_typed_word_is_counted_in_its_own_frame() {
+        let mut w = Win::new();
+        w.shell.editor_mut().replace_range(0..0, "one two\nthree\n");
+        w.shell
+            .editor_mut()
+            .execute(text3_app::Command::PlaceCaret {
+                at: 7,
+                extend: false,
+            });
+        // The first count of the document comes from the background.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while w.labels("Characters: 12 · Words: 3").is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "never counted: {:?}",
+                w.frame(Vec::new()).nodes
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let out = w.frame(vec![egui::Event::Text(" four".into())]);
+        assert_eq!(w.shell.editor().document().text(), "one two four\nthree\n");
+        assert_eq!(
+            Win::starting(&out, "Characters:"),
+            vec!["Characters: 17 · Words: 4".to_owned()]
+        );
     }
 
     /// #748 review: a choice in a status bar menu changes the document
