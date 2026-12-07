@@ -2216,6 +2216,60 @@ that arrives while the UI thread sleeps through D44's hold waits for it
 not measured here: editors.py waits for a still window before each
 key). The type-10mb tail: #752.
 
+## Word and character counts in the key's frame (2026-12-07, #749)
+After #748 the status bar's Ln/Col came with the key, but its word and
+character counts were worked out by the background thread for every key
+(a full count: 0.79 ms for a 60 KB file, 13.6–15.5 ms for 1 MB on an
+Apple M5) and shown in the frame after, which D44 holds for a refresh.
+Now a document's counts are updated in the key's frame from the last
+counts: its counts are the sum of its lines', so the lines the edits since
+the counted revision changed (`Document::edits_since`, one line more on
+each side for a CR joined to or split from an LF) are subtracted as they
+were and added as they are. Up to 16 KiB of lines; larger changes, and
+encodings whose size does not add up part by part (ISO-2022-JP) or texts
+with a character the encoding lacks, are counted in the background as
+before. Checked against a full count by unit tests and a property test
+(any edits, several between two counts, every line break, CRLF joined and
+split, combining marks, emoji, CJK).
+
+Headless (`typing_with_counts_frame_times`, release, 200 keys per size, the
+window left to settle between keys, a busy thread holding the clock the
+same for every key; #748 against this change, three alternating runs):
+
+| `ui` of the key's frame, p50 | #748 | #749 |
+|---|---|---|
+| 60 KB text file | 0.105–0.133 ms | 0.126–0.142 ms |
+| 1 MB text file | 0.158–0.197 ms | 0.179–0.182 ms |
+| background count per key | 0.79 ms (60 KB), 13.6–15.5 ms (1 MB) | none |
+
+The key's frame now does the count update (edits, two or three lines
+counted again) and lays out the new count label, which before came in the
+following frame: about +0.02 ms at 60 KB (+20 %), within run-to-run
+spread at 1 MB. The full background count per key, and the frame it woke,
+are gone. Without the busy thread the key frames ran at different clocks
+in the two builds (the background count warms the cores before the next
+key on #748), and single runs read up to 0.75 against 0.15 ms; those runs
+compare clocks, not work.
+
+editors.py (`--only type`, #748 and this change as release bundles in the
+same rounds, TextEdit as reference, 5 runs × 40 keys, Apple M5, LG HDR 4K
+at 60 Hz, owner idle ≥ 3 min, alone on the Mac under the shared GUI
+benchmark lock; an earlier attempt that overlapped another agent's GUI run
+was discarded):
+
+| `type` | median | p95 | keys ≥ 25 ms | run medians |
+|---|---|---|---|---|
+| #748 | 16.3 ms | 22.4 ms | 8 of 200 | 15.9 (noise 0), 16.9, 16.4, 15.1, 15.0 |
+| #749 | 15.7 ms | 20.3 ms | 1 of 200 | 15.3, 16.5, 16.1, 16.5, 14.4 |
+| TextEdit | 16.5 ms | 20.3 ms | 0 of 200 | 16.8, 14.6, 16.5, 17.1, 13.0 |
+
+As for #748, this is not faster typing: the character is drawn in the
+key's frame either way. With the counts in that frame too, the frame
+changes enough to pass the threshold the title-bar noise raises (#750),
+so the harness's late keys fall from 8 to 1 of 200. Not for the
+comparison table until #750 changes the method and the comparison is run
+again.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch
