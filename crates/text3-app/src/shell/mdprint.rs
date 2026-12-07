@@ -222,20 +222,31 @@ impl MdPrint {
             if let Some(lang) = lang
                 && let Some(face) = text3_app::fonts::cjk_face(lang)
             {
-                super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face);
+                super::install_cjk(&mut self.taken.fonts, CJK_FACE, &face, None);
+                let measured = text3_app::fonts::cjk_metrics(&face);
                 let first = text3_app::fonts::cjk_file(lang).map(|(path, _)| path);
                 let other = |l| text3_app::fonts::other_cjk_face(l, first.as_deref());
                 if hangul
                     && lang != "ko"
-                    && let Some(face) = other("ko")
+                    && let Some(ko) = other("ko")
                 {
-                    super::install_cjk(&mut self.taken.fonts, "text3-cjk-ko", &face);
+                    super::install_cjk(
+                        &mut self.taken.fonts,
+                        "text3-cjk-ko",
+                        &ko,
+                        measured.as_ref(),
+                    );
                 }
                 if han
                     && lang != "zh-CN"
-                    && let Some(face) = other("zh-CN")
+                    && let Some(zh) = other("zh-CN")
                 {
-                    super::install_cjk(&mut self.taken.fonts, "text3-cjk-zh", &face);
+                    super::install_cjk(
+                        &mut self.taken.fonts,
+                        "text3-cjk-zh",
+                        &zh,
+                        measured.as_ref(),
+                    );
                 }
             }
             self.taken.add_cjk = false;
@@ -472,6 +483,10 @@ struct CjkFaces {
     ctx: egui::Context,
     /// The faces there are: indexes into [`CJK_FACES`].
     present: Vec<usize>,
+    /// Each face's egui scale and downward offset (a fraction of the
+    /// size), by [`CJK_FACES`] index: a fallback face is sized to the
+    /// first one (#708), and the page draws it so.
+    tweaks: [(f32, f32); CJK_FACES.len()],
     found: std::cell::RefCell<HashMap<char, Option<usize>>>,
 }
 
@@ -480,11 +495,26 @@ impl CjkFaces {
         let present: Vec<usize> = (0..CJK_FACES.len())
             .filter(|&i| fonts.font_data.contains_key(CJK_FACES[i]))
             .collect();
+        let tweaks = CJK_FACES.map(|name| {
+            fonts
+                .font_data
+                .get(name)
+                .map_or((1.0, 0.0), |d| (d.tweak.scale, d.tweak.y_offset_factor))
+        });
         (!present.is_empty()).then(|| Self {
             ctx: ctx.clone(),
             present,
+            tweaks,
             found: std::cell::RefCell::default(),
         })
+    }
+
+    /// The scale and downward offset of the face with font index `font`.
+    fn tweak(&self, font: usize) -> (f32, f32) {
+        self.tweaks
+            .get(font.wrapping_sub(CJK_FONT))
+            .copied()
+            .unwrap_or((1.0, 0.0))
     }
 
     /// The font index of the face egui took `c` from.
@@ -1211,14 +1241,14 @@ fn text(
                 continue;
             };
             let mono = f.font_id.family == egui::FontFamily::Monospace;
-            // egui lowers its CJK face's glyphs onto the shared baseline
-            // when it draws them (`CJK_Y_OFFSET`, not in their position):
+            // egui draws its CJK faces' glyphs scaled and lowered onto the
+            // shared baseline (their `FontTweak`, not in their position):
             // so does the page.
-            let lower = if wide.is_some() {
-                super::CJK_Y_OFFSET * f.font_id.size
-            } else {
-                0.0
+            let (scale, offset) = match (wide, &marks.cjk) {
+                (Some(font), Some(c)) => c.tweak(font),
+                _ => (1.0, 0.0),
             };
+            let lower = offset * f.font_id.size * scale;
             let p = at(egui::vec2(x + glyph.pos.x, row_top + glyph.pos.y + lower));
             let last = glyphs[e - 1].0;
             let run = TextRun {
@@ -1240,7 +1270,7 @@ fn text(
                 },
                 width: last.pos.x + last.advance_width - glyph.pos.x,
                 font: wide.unwrap_or(usize::from(mono)),
-                size: f.font_id.size,
+                size: f.font_id.size * scale,
                 rgba: c,
                 // egui has no bold face: strong text is the full text
                 // colour (the preview's body is softer); on paper it is
@@ -1981,6 +2011,19 @@ mod tests {
         for t in ["한국어", "코드", "텍스트"] {
             assert_eq!(font(t), ko, "{t}");
         }
+        // Drawn at the size egui measured the Korean face with: scaled to
+        // the Japanese face's ideographs (#708).
+        let size = |t: &str| found.iter().find(|r| r.text == t).map(|r| r.size).unwrap();
+        if let (Some(ja), Some(kof)) = (
+            text3_app::fonts::cjk_face("ja")
+                .as_ref()
+                .and_then(text3_app::fonts::cjk_metrics),
+            text3_app::fonts::cjk_face("ko"),
+        ) && let Some((scale, _)) =
+            text3_app::fonts::cjk_fallback_tweak(&ja, &kof, super::super::CJK_Y_OFFSET)
+        {
+            assert!((size("한국어") / size("日本語のテキスト") - scale).abs() < 1e-3);
+        }
     }
 
     /// Korean with Hanja in an English interface prints with the Korean
@@ -2065,7 +2108,7 @@ mod tests {
         let Some(face) = text3_app::fonts::cjk_face("zh-CN") else {
             return;
         };
-        super::super::install_cjk(&mut fonts, CJK_FACE, &face);
+        super::super::install_cjk(&mut fonts, CJK_FACE, &face, None);
         let mut md = sample_source_with(dir.path(), fonts);
         md.taken.add_cjk = false;
         md.rope = ropey::Rope::from_str("Price ５０％ off 〈x〉 ＡＢ\n");
