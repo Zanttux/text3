@@ -100,8 +100,9 @@ struct Big {
     /// Where the chunk starts.
     start: usize,
     /// The chunk and the line after it (when one follows), analysed with
-    /// trees.
-    syn: Box<crate::Syntax>,
+    /// trees. Shared: a result is copied for every edit elsewhere, and a
+    /// deep copy of a large block's analysis took milliseconds (#760).
+    syn: std::sync::Arc<crate::Syntax>,
 }
 
 /// What is kept of a document analysed in chunks.
@@ -156,7 +157,7 @@ impl Chunked {
             f.inherited = false;
         }
         for g in &mut self.bigs {
-            clean &= g.syn.confirm_settled();
+            clean &= std::sync::Arc::make_mut(&mut g.syn).confirm_settled();
         }
         clean
     }
@@ -178,7 +179,7 @@ impl Chunked {
             f.layer = None;
         }
         for g in &mut self.bigs {
-            g.syn.drop_trees();
+            std::sync::Arc::make_mut(&mut g.syn).drop_trees();
         }
     }
 }
@@ -796,7 +797,7 @@ impl Highlighter {
             fence: None,
             big: Some(Big {
                 start,
-                syn: Box::new(syn),
+                syn: std::sync::Arc::new(syn),
             }),
         }))
     }
@@ -2326,6 +2327,97 @@ mod tests {
                     times[times.len() - 1],
                 );
             }
+        }
+    }
+
+    /// Typing in a 512 KiB fenced block next to a 256 KiB list (#760):
+    /// each key copied the list chunk's analysis with the result. `cargo
+    /// test --release -p text3-language --lib bench_fence_beside_large_block
+    /// -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_fence_beside_large_block() {
+        let mut list = String::new();
+        let mut code = String::new();
+        let mut i = 0;
+        while list.len() < 256 << 10 {
+            list.push_str(&format!("- item {i} with *emphasis* and `code {i}`\n"));
+            i += 1;
+        }
+        while code.len() < 512 << 10 {
+            code.push_str(&format!("let x{i} = {i};\n"));
+            i += 1;
+        }
+        let doc = format!("# A\n\n{list}\n# B\n\n```rust\n{code}```\n\nend\n");
+        let mid = doc.find("```rust").unwrap() + code.len() / 2;
+        let at = mid + doc[mid..].find('\n').unwrap() + 1;
+        let mut h = Highlighter::new();
+        let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        let mut text = doc.clone();
+        let mut times = Vec::new();
+        for (k, c) in "let typed = 1; // x".chars().enumerate() {
+            text.insert(at + k, c);
+            let t = std::time::Instant::now();
+            syn = h
+                .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                .unwrap();
+            times.push(t.elapsed().as_secs_f64() * 1e3);
+        }
+        times.sort_by(f64::total_cmp);
+        println!(
+            "fence beside a list: fences {}, large blocks {}, {} keys median {:.2} ms, slowest {:.2} ms",
+            syn.fence_chunks(),
+            syn.big_chunks(),
+            times.len(),
+            times[times.len() / 2],
+            times[times.len() - 1]
+        );
+    }
+
+    /// Typing into a document that is one 2 MiB block quote (#760): time
+    /// per key, the first analysis, and the heap held. `cargo test
+    /// --release -p text3-language --lib bench_typing_in_large_quote --
+    /// --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_typing_in_large_quote() {
+        for (name, sep) in [("paragraphs", ">\n"), ("one paragraph", "")] {
+            let mut doc = String::new();
+            let mut i = 0;
+            while doc.len() < 2 << 20 {
+                doc.push_str(&format!(
+                "> Paragraph {i} with *emphasis*, `code {i}` and a [link](u{i}).\n> More text on a second line.\n{sep}"
+            ));
+                i += 1;
+            }
+            let mid = doc.len() / 2;
+            let at = mid + doc[mid..].find("\n> More").unwrap() + 3;
+            let typed = "typed *text* here";
+            let base = heap_mib();
+            let mut h = Highlighter::new();
+            let t = std::time::Instant::now();
+            let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+            let first = t.elapsed().as_secs_f64() * 1e3;
+            let held = heap_mib() - base;
+            let mut text = doc.clone();
+            let mut times = Vec::new();
+            for (k, c) in typed.chars().enumerate() {
+                text.insert(at + k, c);
+                let t = std::time::Instant::now();
+                syn = h
+                    .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+                    .unwrap();
+                times.push(t.elapsed().as_secs_f64() * 1e3);
+            }
+            times.sort_by(f64::total_cmp);
+            println!(
+                "quote, {name}: first {first:.0} ms (in chunks {}, large blocks {}), {} keys median {:.1} ms, slowest {:.1} ms; heap held {held:.1} MiB",
+                syn.is_chunked(),
+                syn.big_chunks(),
+                times.len(),
+                times[times.len() / 2],
+                times[times.len() - 1],
+            );
         }
     }
 
