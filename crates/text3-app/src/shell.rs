@@ -1086,6 +1086,17 @@ pub struct Shell {
     display_hold: Option<(pacing::HoldKey, std::time::Instant, std::time::Duration)>,
 }
 
+/// The status bar's row, taken before the editor and drawn after it
+/// (#737): the panel's rect, its content rect and clip, its layer and
+/// its `Ui` (the segments' parent in the accessibility tree).
+struct StatusSlot {
+    panel: egui::Rect,
+    rect: egui::Rect,
+    clip: egui::Rect,
+    layer: egui::LayerId,
+    parent: egui::Id,
+}
+
 impl Shell {
     /// Install the native menu bar where supported. Set
     /// `TEXT3_IN_WINDOW_MENU=1` to force the
@@ -9517,20 +9528,60 @@ impl Shell {
     }
 
     /// The status bar (#549): one 24 px row of flat segments on the
-    /// surface, a border line above it, 4 px side margins.
-    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Response {
+    /// surface, a border line above it, 4 px side margins. Both steps at
+    /// once; the window itself takes the row before the editor and draws
+    /// it after ([`Self::status_slot`], #737).
+    #[cfg(test)]
+    fn status_panel(&mut self, ui: &mut egui::Ui) -> egui::Rect {
+        let slot = self.status_slot(ui);
+        self.status_fill(ui, &slot);
+        slot.panel
+    }
+
+    /// Takes the status bar's row at the bottom of the window, empty.
+    /// The segments are drawn by [`Self::status_fill`] after the editor
+    /// has taken this frame's keys and clicks, so Ln/Col and the count
+    /// request follow a key in the frame that shows it. Drawn before the
+    /// editor, as egui lays panels out, they showed the caret of the
+    /// frame before and caught up a refresh (16.7 ms at 60 Hz) later
+    /// (#737).
+    fn status_slot(&self, ui: &mut egui::Ui) -> StatusSlot {
         let p = theme::palette(ui.ctx());
         // The size includes the border line above (the frame's outer
         // margin).
-        egui::Panel::bottom("status")
+        let r = egui::Panel::bottom("status")
             .exact_size(crate::barwidgets::STATUS_HEIGHT + 1.0)
             .frame(
                 egui::Frame::NONE
                     .fill(p.surface)
                     .inner_margin(egui::Margin::symmetric(4, 0)),
             )
-            .show(ui, |ui| self.status_bar(ui))
-            .response
+            .show(ui, |ui| {
+                (ui.max_rect(), ui.clip_rect(), ui.layer_id(), ui.unique_id())
+            });
+        let (rect, clip, layer, parent) = r.inner;
+        StatusSlot {
+            panel: r.response.rect,
+            rect,
+            clip,
+            layer,
+            parent,
+        }
+    }
+
+    /// Draws the status bar's segments into the row [`Self::status_slot`]
+    /// took, with the panel as their parent in the accessibility tree.
+    fn status_fill(&mut self, ui: &mut egui::Ui, slot: &StatusSlot) {
+        let mut row = ui.new_child(
+            egui::UiBuilder::new()
+                .scope_id(egui::Id::unique("text3-status-bar"))
+                .max_rect(slot.rect)
+                .layer_id(slot.layer)
+                .layout(egui::Layout::top_down(egui::Align::Min))
+                .accessibility_parent(slot.parent),
+        );
+        row.set_clip_rect(slot.clip);
+        self.status_bar(&mut row);
     }
 
     /// The status bar's segments (#549), left to right: [macro recording]
@@ -9927,12 +9978,16 @@ impl Shell {
         if open_notice {
             self.open_update_notice();
         }
+        // A choice here changes what the editor, drawn before the bar
+        // (#737), showed this frame: one more frame shows it.
         if let Some(a) = action {
             let ctx = ui.ctx().clone();
             self.dispatch(a, &ctx);
+            ctx.request_repaint();
         }
         if let Some(c) = choice {
             self.choose_language(id, c);
+            ui.ctx().request_repaint();
         }
     }
 
@@ -10540,11 +10595,13 @@ impl eframe::App for Shell {
         }
         self.update_syntax(&ctx);
         self.update_words();
+        let mut status_slot = None;
         if focus_mode {
             self.status_chip(&ctx);
         } else {
-            let r = self.status_panel(ui);
-            self.focus.now.rects.push((Region::Status, r.rect));
+            let slot = self.status_slot(ui);
+            self.focus.now.rects.push((Region::Status, slot.panel));
+            status_slot = Some(slot);
         }
         if self.folder.open && !focus_mode {
             let l10n = &self.l10n;
@@ -10644,6 +10701,11 @@ impl eframe::App for Shell {
                     rect,
                 });
             });
+        // After the editor: the bar shows the caret and text this frame's
+        // keys left (#737).
+        if let Some(slot) = status_slot {
+            self.status_fill(ui, &slot);
+        }
         self.take_focus_go();
         if let Some(rule) = self.toolbar_surrender.take() {
             ctx.options_mut(|o| o.input_options.surrender_focus_on = rule);
@@ -11885,7 +11947,7 @@ mod count_tests {
             let panel = &mut self.panel;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let ctx = ui.ctx().clone();
-                *panel = shell.status_panel(ui).rect;
+                *panel = shell.status_panel(ui);
                 shell.focus.end_frame(&ctx);
             });
             out.textures_delta.clear();
@@ -19996,8 +20058,6 @@ mod tab_glyph_picture_tests {
         }
     }
 }
-<<<<<<< ours
-=======
 
 #[cfg(test)]
 mod status_same_frame_tests {
@@ -20186,4 +20246,3 @@ mod status_same_frame_tests {
         assert_eq!(w.labels("CRLF"), vec!["CRLF".to_owned()]);
     }
 }
->>>>>>> theirs
