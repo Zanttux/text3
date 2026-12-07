@@ -88,7 +88,7 @@ block2 = "0.6"
 objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFData", "CFArray", "CFString", "CFCGTypes", "CFURL", "CFDictionary"] }
 # Printing the Markdown preview (#532): images and PDF links on the page's
 # Core Graphics context; already in the tree through objc2-core-text.
-objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGContext", "CGImage", "CGColorSpace", "CGDataProvider", "CGPDFContext", "CGFont"] }
+objc2-core-graphics = { version = "0.3.2", default-features = false, features = ["std", "CGContext", "CGImage", "CGColorSpace", "CGDataProvider", "CGPDFContext", "CGFont", "CGEventSource", "CGEventTypes"] }
 objc2-core-text = { version = "0.3.2", default-features = false, features = ["std", "CTFont", "CTFontManager", "CTFontDescriptor", "objc2-core-graphics"] }
 
 # Same as the workspace lints, except that unsafe code is denied rather

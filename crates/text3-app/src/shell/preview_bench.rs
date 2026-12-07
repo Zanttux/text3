@@ -897,3 +897,60 @@ fn preview_open_times() {
         );
     }
 }
+
+/// #766: a frame without input measures blocks below the view for up to
+/// 8 ms, but stops as soon as input waits, so a key that arrives during
+/// it is taken within about a millisecond; a frame with input keeps to
+/// 3 ms.
+#[test]
+fn a_long_measuring_frame_gives_way_to_input() {
+    use crate::preview::tests::INPUT_AT;
+    // Short paragraphs, each quick to measure even in a debug build, so
+    // a frame's measuring ends close to where it is told to.
+    let text: String = (0..20_000)
+        .map(|i| format!("Paragraph {i} with a few words in it.\n\n"))
+        .collect();
+    let mut h = Harness::with_text(format!("# Title\n\n{text}"), Settings::default());
+    let t0 = Instant::now();
+    while !h.preview_current() {
+        assert!(t0.elapsed().as_secs() < 60, "the preview never came");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        h.frame(Vec::new());
+    }
+    h.frame(Vec::new());
+    let id = h.shell.ws.active().id;
+    let spent = |h: &Harness| h.shell.md_layout[&(id, 0)].spent().1;
+    let measured = |h: &Harness| h.shell.md_layout[&(id, 0)].measured();
+    // Nothing waits: the frame measures for the long budget. (An instant
+    // far ahead stands for no input, whatever this machine's.)
+    let never = Instant::now() + std::time::Duration::from_secs(3600);
+    INPUT_AT.with(|t| t.set(Some(never)));
+    h.frame(Vec::new());
+    assert!(!measured(&h), "measured all already: use a larger document");
+    assert!(
+        spent(&h) >= std::time::Duration::from_millis(6),
+        "{:?}",
+        spent(&h)
+    );
+    // A key arrives 2 ms into the next frame: it stops within a check.
+    let arrives = Instant::now() + std::time::Duration::from_millis(2);
+    INPUT_AT.with(|t| t.set(Some(arrives)));
+    h.frame(Vec::new());
+    let ended = Instant::now();
+    INPUT_AT.with(|t| t.set(None));
+    assert!(!measured(&h));
+    assert!(
+        spent(&h) <= std::time::Duration::from_micros(3_200),
+        "measured on for {:?}",
+        spent(&h)
+    );
+    assert!(ended >= arrives);
+    // A frame with input keeps to the short budget.
+    h.frame(vec![Event::PointerMoved(egui::pos2(300.0, 400.0))]);
+    assert!(!measured(&h));
+    assert!(
+        spent(&h) <= std::time::Duration::from_micros(3_500),
+        "{:?}",
+        spent(&h)
+    );
+}
