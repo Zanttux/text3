@@ -220,6 +220,12 @@ fn find_fence(text: &[u8], from: usize, to: usize) -> Option<Found> {
             while l < text.len() {
                 if fence_closer(text, l, mark) {
                     let close_end = line_end(text, l);
+                    // Lines are read up to `\n` here; a lone `\r` also ends
+                    // a line for Markdown, and could hide the real closing
+                    // line inside one of ours. Such a block keeps the trees.
+                    if bare_cr(&text[at..close_end]) {
+                        return None;
+                    }
                     // A closing line without a line break at the end.
                     return (text.get(close_end - 1) == Some(&b'\n')).then_some(Found {
                         open: at,
@@ -285,6 +291,13 @@ fn ts_range(text: &[u8], from: usize, row: usize, r: Range<usize>) -> TsRange {
         start_point: point(text, from, row, r.start),
         end_point: point(text, from, row, r.end),
     }
+}
+
+/// Whether `text` has a `\r` that is not followed by `\n`.
+fn bare_cr(text: &[u8]) -> bool {
+    text.iter()
+        .enumerate()
+        .any(|(i, &b)| b == b'\r' && text.get(i + 1) != Some(&b'\n'))
 }
 
 /// Where the line containing `at` ends (after its line break).
@@ -1758,6 +1771,18 @@ mod tests {
     /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
     /// cargo test --release -p text3-language --lib long_edit_fuzz --
     /// --ignored --nocapture` (docs/TESTING.md).
+    /// A lone `\r` ends a line for Markdown: `x\r````` closes the block
+    /// there, not at the later `````` line, so the block is not taken as a
+    /// chunk of its own (found by `long_edit_fuzz`, round 2651).
+    #[test]
+    fn a_lone_carriage_return_keeps_a_fence_whole() {
+        let text = b"````js\nconst a = 1;\nx\r````\n```\n# no\n````\n";
+        assert!(super::find_fence(text, 0, text.len()).is_none());
+        let crlf = b"````js\r\nconst a = 1;\r\n````\r\nafter\r\n";
+        let found = super::find_fence(crlf, 0, crlf.len()).expect("CRLF is a line break");
+        assert_eq!(&crlf[found.hole.clone()], b"const a = 1;\r\n");
+    }
+
     #[test]
     #[ignore = "slow; run in release with a seed and rounds"]
     fn long_edit_fuzz() {
