@@ -95,6 +95,15 @@ def now():
     return time.perf_counter()
 
 
+def load_average():
+    """1, 5 and 15 minute load averages (None on Windows): recorded with
+    each workload so a busy machine shows in the results (#733)."""
+    try:
+        return [round(x, 2) for x in os.getloadavg()]
+    except (AttributeError, OSError):
+        return None
+
+
 def diff_bytes(a, b):
     """Number of differing bytes between two equal-length images."""
     if a == b:
@@ -1232,6 +1241,7 @@ def main():
         spec, kind, runs, extra = WORKLOADS[wl]
         file = small if spec == "small" else dataset(a.data, spec)
         raw = {e["app"]: [] for e in editors}
+        load_before, began = load_average(), time.time()
         for r in range(a.runs or runs):
             order = editors if r % 2 == 0 else list(reversed(editors))
             for ed in order:
@@ -1246,6 +1256,9 @@ def main():
         result["workloads"][wl] = {
             app: {"summary": summarize(kind, rs), "raw": rs} for app, rs in raw.items()
         }
+        # Wall-clock times too: a VM's host load can be matched to them.
+        result.setdefault("load", {})[wl] = {"before": load_before, "after": load_average(),
+                                             "start": round(began), "end": round(time.time())}
         if a.json:  # keep what is done if a later workload breaks
             a.json.parent.mkdir(parents=True, exist_ok=True)
             a.json.write_text(json.dumps(result, indent=1, ensure_ascii=False) + "\n",

@@ -10,6 +10,7 @@
 //! the edge.
 
 use std::ops::Range;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use ropey::{Rope, RopeSlice};
 use unicode_segmentation::UnicodeSegmentation;
@@ -678,6 +679,151 @@ fn edited_span(edits: &[(Range<usize>, usize)]) -> Option<(usize, usize, usize)>
     span.map(|(lo, hi, delta)| (lo, (hi as isize - delta) as usize, hi))
 }
 
+/// Scans from `at` (a line's start) through the rope's chunks, pushing
+/// each line's rows into `b`, until the line `stop` starts or the text
+/// ends. Returns the chars and width of the last line so far (its rows
+/// are not pushed: at the end of the text, the caller ends it), or
+/// `None` once `cancel` is set (looked at once a line).
+fn scan(
+    b: &mut Builder,
+    at: &mut LineEnd,
+    stop: usize,
+    cancel: &AtomicBool,
+) -> Option<(usize, usize)> {
+    let rope = at.rope;
+    // The line last checked against `stop` and `cancel`.
+    let mut seen = usize::MAX;
+    // The chunks from the one holding `at.start`, and where in it to start.
+    let (chunks, chunk_byte, _, _) = rope.chunks_at_char(at.start);
+    let mut skip = rope.char_to_byte(at.start) - chunk_byte;
+    // The line's chars so far, and an upper bound of their width:
+    // ASCII as it is drawn (controls count one column and take none),
+    // any other char its own width but at least 1. A cluster of
+    // several chars takes at most that: only a zero-width selector or
+    // keycap mark adds a column to the char before it (`❤️`: 1 + 1),
+    // and an emoji sequence is 2 in all (#624).
+    let (mut chars, mut width) = (0usize, 0usize);
+    // Ropey never splits a "\r\n" pair between two chunks (its
+    // chunks keep CRLF whole), so a "\r" is read with what follows it
+    // in the same chunk.
+    let mut last: Option<u8> = None;
+    'chunks: for chunk in chunks {
+        let bytes = chunk.as_bytes();
+        debug_assert!(
+            !(last == Some(b'\r') && bytes.first() == Some(&b'\n')),
+            "Ropey split a CRLF pair between chunks"
+        );
+        last = bytes.last().copied();
+        let mut i = std::mem::take(&mut skip);
+        while i < bytes.len() {
+            if at.line != seen {
+                if at.line >= stop {
+                    break 'chunks;
+                }
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                seen = at.line;
+            }
+            if let Some(w) = bytes.get(i..i + 8)
+                && plain8(u64::from_le_bytes(w.try_into().unwrap_or_default()))
+            {
+                chars += 8;
+                width += 8;
+                i += 8;
+                continue;
+            }
+            let c = bytes[i];
+            if c < 0x80 {
+                i += 1;
+                match c {
+                    b'\n' | 0x0B | 0x0C => {}
+                    b'\r' => {
+                        if bytes.get(i) == Some(&b'\n') {
+                            i += 1;
+                            at.end(b, chars, width, 2);
+                            (chars, width) = (0, 0);
+                            continue;
+                        }
+                    }
+                    b'\t' => {
+                        chars += 1;
+                        width += 4;
+                        continue;
+                    }
+                    _ => {
+                        chars += 1;
+                        width += 1;
+                        continue;
+                    }
+                }
+                at.end(b, chars, width, 1);
+                (chars, width) = (0, 0);
+            } else {
+                // `i` is at a char boundary: only whole chars and
+                // ASCII bytes are stepped over.
+                let ch = chunk[i..].chars().next().unwrap_or_default();
+                i += ch.len_utf8().max(1);
+                if matches!(ch, '\u{85}' | '\u{2028}' | '\u{2029}') {
+                    at.end(b, chars, width, 1);
+                    (chars, width) = (0, 0);
+                } else {
+                    chars += 1;
+                    width += ch.width().unwrap_or(0).max(1);
+                }
+            }
+        }
+    }
+    Some((chars, width))
+}
+
+/// Documents from this many chars are wrapped in parts on several threads
+/// ([`RowMap::build`], #312). A part has at least a quarter of it (2 Mi
+/// chars, about half a millisecond of ASCII on an Apple M5 and 1.5 ms in
+/// the Windows VM), so starting its thread (tens of microseconds) is
+/// small beside its work. Smaller documents are wrapped on one thread as
+/// before.
+const SPLIT_CHARS: usize = 8 << 20;
+
+/// How many parts [`RowMap::build`] wraps `rope` in: one for a document
+/// under [`SPLIT_CHARS`] or with folds, else one per core but one (the
+/// UI thread keeps a core), up to 8.
+fn split_parts(rope: &Rope, folds: &FoldMap) -> usize {
+    if rope.len_chars() < SPLIT_CHARS || !folds.hidden().is_empty() {
+        return 1;
+    }
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    cores
+        .saturating_sub(1)
+        .min(8)
+        .min(rope.len_chars() / (SPLIT_CHARS / 4))
+        .max(1)
+}
+
+/// A split build is running ([`RowMap::build_unless`]): only one at a
+/// time in the process, so builds for several windows or quickly
+/// changing widths never add up to dozens of busy threads; the others
+/// scan on their own thread as before.
+static SPLITTING: AtomicBool = AtomicBool::new(false);
+
+/// Holds [`SPLITTING`] while a split build runs (also through a panic).
+struct Splitting;
+
+impl Splitting {
+    fn take() -> Option<Self> {
+        SPLITTING
+            .compare_exchange(false, true, Ordering::Acquire, Ordering::Relaxed)
+            .is_ok()
+            .then_some(Self)
+    }
+}
+
+impl Drop for Splitting {
+    fn drop(&mut self) {
+        SPLITTING.store(false, Ordering::Release);
+    }
+}
+
 /// Where [`RowMap::build`]'s scan is: the line being read.
 struct LineEnd<'a> {
     rope: &'a Rope,
@@ -763,7 +909,33 @@ impl RowMap {
     /// lines that may not fit are wrapped char by char. The rows are the
     /// same as wrapping every line ([`wrap_line`]).
     pub fn build(rope: &Rope, folds: &FoldMap, cols: usize) -> Self {
+        Self::build_unless(rope, folds, cols, &AtomicBool::new(false)).unwrap_or_default()
+    }
+
+    /// [`RowMap::build`], given up (`None`) once `cancel` is set: a wrap
+    /// for a width or text no longer wanted stops within a line (#312).
+    /// The flag is read between lines, so one very long line is wrapped
+    /// to its end first.
+    /// A large document without folds is wrapped in parts on several
+    /// threads, one such build at a time ([`split_parts`]).
+    pub fn build_unless(
+        rope: &Rope,
+        folds: &FoldMap,
+        cols: usize,
+        cancel: &AtomicBool,
+    ) -> Option<Self> {
         let cols = cols.max(1);
+        let parts = split_parts(rope, folds);
+        if parts > 1
+            && let Some(_one) = Splitting::take()
+        {
+            return Self::build_split(rope, cols, parts, cancel);
+        }
+        Self::build_whole(rope, folds, cols, cancel)
+    }
+
+    /// [`RowMap::build`] in one scan on this thread.
+    fn build_whole(rope: &Rope, folds: &FoldMap, cols: usize, cancel: &AtomicBool) -> Option<Self> {
         let lines = rope.len_lines();
         let mut b = Builder {
             // One row per line plus one per `cols` chars: room for the
@@ -781,83 +953,102 @@ impl RowMap {
             line: 0,
             start: 0,
         };
-        // The line's chars so far, and an upper bound of their width:
-        // ASCII as it is drawn (controls count one column and take none),
-        // any other char its own width but at least 1. A cluster of
-        // several chars takes at most that: only a zero-width selector or
-        // keycap mark adds a column to the char before it (`❤️`: 1 + 1),
-        // and an emoji sequence is 2 in all (#624).
-        let (mut chars, mut width) = (0usize, 0usize);
-        // Ropey never splits a "\r\n" pair between two chunks (its
-        // chunks keep CRLF whole), so a "\r" is read with what follows it
-        // in the same chunk.
-        let mut last: Option<u8> = None;
-        for chunk in rope.chunks() {
-            let bytes = chunk.as_bytes();
-            debug_assert!(
-                !(last == Some(b'\r') && bytes.first() == Some(&b'\n')),
-                "Ropey split a CRLF pair between chunks"
-            );
-            last = bytes.last().copied();
-            let mut i = 0;
-            while i < bytes.len() {
-                if let Some(w) = bytes.get(i..i + 8)
-                    && plain8(u64::from_le_bytes(w.try_into().unwrap_or_default()))
-                {
-                    chars += 8;
-                    width += 8;
-                    i += 8;
-                    continue;
-                }
-                let c = bytes[i];
-                if c < 0x80 {
-                    i += 1;
-                    match c {
-                        b'\n' | 0x0B | 0x0C => {}
-                        b'\r' => {
-                            if bytes.get(i) == Some(&b'\n') {
-                                i += 1;
-                                at.end(&mut b, chars, width, 2);
-                                (chars, width) = (0, 0);
-                                continue;
-                            }
-                        }
-                        b'\t' => {
-                            chars += 1;
-                            width += 4;
-                            continue;
-                        }
-                        _ => {
-                            chars += 1;
-                            width += 1;
-                            continue;
-                        }
-                    }
-                    at.end(&mut b, chars, width, 1);
-                    (chars, width) = (0, 0);
-                } else {
-                    // `i` is at a char boundary: only whole chars and
-                    // ASCII bytes are stepped over.
-                    let ch = chunk[i..].chars().next().unwrap_or_default();
-                    i += ch.len_utf8().max(1);
-                    if matches!(ch, '\u{85}' | '\u{2028}' | '\u{2029}') {
-                        at.end(&mut b, chars, width, 1);
-                        (chars, width) = (0, 0);
-                    } else {
-                        chars += 1;
-                        width += ch.width().unwrap_or(0).max(1);
-                    }
-                }
-            }
-        }
+        let (chars, width) = scan(&mut b, &mut at, usize::MAX, cancel)?;
         at.end(&mut b, chars, width, 0);
         debug_assert_eq!(b.first.len(), lines);
-        Self {
+        Some(Self {
             rows: b.rows,
             first: b.first,
             line0: 0,
             pending: None,
+        })
+    }
+
+    /// [`RowMap::build`] of a large document without folds in `parts`
+    /// runs of lines of about the same size, each scanned on a thread of
+    /// its own, then joined (#312): the same rows, sooner. While they are
+    /// joined the runs' rows and the joined ones are both held: about
+    /// twice the rows' memory for a moment (docs/BENCHMARKS.md).
+    fn build_split(rope: &Rope, cols: usize, parts: usize, cancel: &AtomicBool) -> Option<Self> {
+        let lines = rope.len_lines();
+        // Each run starts at a line: the one holding its share of chars.
+        let mut starts: Vec<usize> = (0..parts)
+            .map(|k| rope.char_to_line(rope.len_chars() / parts * k))
+            .collect();
+        starts.dedup();
+        starts[0] = 0;
+        let run = |from: usize, to: usize| -> Option<Builder> {
+            // Room for one row a line: most lines; a run with wrapped
+            // lines grows.
+            let n = to.min(lines) - from;
+            let mut b = Builder {
+                rows: Vec::with_capacity(n),
+                first: Vec::with_capacity(n),
+                last_visible: 0,
+                base: 0,
+            };
+            let mut at = LineEnd {
+                rope,
+                hidden: &[],
+                cols,
+                h: 0,
+                line: from,
+                start: rope.line_to_char(from),
+            };
+            let (chars, width) = scan(&mut b, &mut at, to, cancel)?;
+            if to == usize::MAX {
+                at.end(&mut b, chars, width, 0);
+            }
+            Some(b)
+        };
+        let ends: Vec<usize> = starts
+            .iter()
+            .skip(1)
+            .copied()
+            .chain(std::iter::once(usize::MAX))
+            .collect();
+        let built: Option<Vec<Builder>> = std::thread::scope(|scope| {
+            let mut jobs = Vec::new();
+            for (&from, &to) in starts.iter().zip(&ends).skip(1) {
+                jobs.push(
+                    std::thread::Builder::new()
+                        .name("text3-wrap-part".into())
+                        .spawn_scoped(scope, move || run(from, to)),
+                );
+            }
+            let mut out = vec![run(starts[0], ends[0])];
+            for (job, (&from, &to)) in jobs.into_iter().zip(starts.iter().zip(&ends).skip(1)) {
+                // A run whose thread could not start, or failed, is
+                // scanned here instead.
+                out.push(match job.map(|j| j.join()) {
+                    Ok(Ok(b)) => b,
+                    _ => run(from, to),
+                });
+            }
+            out.into_iter().collect()
+        });
+        let built = built?;
+        // A build no longer wanted stops before the join: the split slot is
+        // free sooner for the one that replaced it.
+        if cancel.load(Ordering::Relaxed) {
+            return None;
         }
+        let total = built.iter().map(|b| b.rows.len()).sum::<usize>();
+        let mut rows = Vec::with_capacity(total);
+        let mut first = Vec::with_capacity(lines);
+        // Each run's vectors go as soon as they are copied.
+        for b in built {
+            let base = rows.len() as u32;
+            first.extend(b.first.iter().map(|f| f + base));
+            rows.extend_from_slice(&b.rows);
+        }
+        debug_assert_eq!(first.len(), lines);
+        Some(Self {
+            rows,
+            first,
+            line0: 0,
+            pending: None,
+        })
     }
 
     /// The rows of the lines `lines` only (a window around the view while
@@ -1353,6 +1544,81 @@ mod tests {
     }
 
     use super::*;
+
+    /// #312: a document wrapped in parts on several threads has exactly the
+    /// rows of one scan, whatever its line breaks (LF, CRLF, CR, VT, FF,
+    /// NEL, LS, PS), wide and wrapped lines, tabs and part count; a part
+    /// boundary may fall anywhere, also in one long line.
+    #[test]
+    fn a_split_build_has_the_rows_of_one_scan() {
+        let never = AtomicBool::new(false);
+        let pieces = [
+            "plain line\n",
+            "crlf line\r\n",
+            "cr line\r",
+            "tab\there\n",
+            "a long line that wraps several times at narrow widths, with words and spaces\n",
+            "nowhitespaceatallinthisverylonglinesoitbreaksanywhere\n",
+            "wide 日本語のテキスト and 👨‍👩‍👧 emoji\n",
+            "vt\u{0B}ff\u{0C}nel\u{85}ls\u{2028}ps\u{2029}",
+            "\n",
+            "",
+        ];
+        let mut seed = 0x2545_f491_4f6c_dd1du64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for round in 0..60 {
+            let mut text = String::new();
+            for _ in 0..(next() % 400) {
+                text.push_str(pieces[(next() % pieces.len() as u64) as usize]);
+            }
+            if round % 7 == 0 {
+                text.push_str(&"x".repeat(5000));
+            }
+            let rope = Rope::from_str(&text);
+            for cols in [1, 7, 40, 200] {
+                let whole = RowMap::build_whole(&rope, &FoldMap::default(), cols, &never).unwrap();
+                for parts in 2..=6 {
+                    assert_eq!(
+                        RowMap::build_split(&rope, cols, parts, &never).unwrap(),
+                        whole,
+                        "round {round}, {cols} cols, {parts} parts"
+                    );
+                }
+            }
+        }
+    }
+
+    /// #312 review: a build given up by its `cancel` flag gives nothing
+    /// (whole or in parts), and only one split build runs at a time.
+    #[test]
+    fn a_cancelled_build_stops_and_splits_run_one_at_a_time() {
+        let rope = Rope::from_str(&"some words on a line\n".repeat(2000));
+        let set = AtomicBool::new(true);
+        let none = FoldMap::default();
+        assert_eq!(RowMap::build_whole(&rope, &none, 10, &set), None);
+        assert_eq!(RowMap::build_split(&rope, 10, 3, &set), None);
+        let held = Splitting::take().expect("no split build runs in the tests");
+        assert!(Splitting::take().is_none(), "one at a time");
+        drop(held);
+        assert!(Splitting::take().is_some(), "free again");
+    }
+
+    /// Only large documents without folds are split, into at most 8 parts
+    /// of at least a quarter of [`SPLIT_CHARS`].
+    #[test]
+    fn only_large_unfolded_documents_are_split() {
+        let none = FoldMap::default();
+        assert_eq!(split_parts(&Rope::from_str("small\n"), &none), 1);
+        let big = Rope::from_str(&"0123456789 abcd\n".repeat(SPLIT_CHARS / 16));
+        let parts = split_parts(&big, &none);
+        assert!((1..=4).contains(&parts), "{parts}");
+        assert_eq!(split_parts(&big, &FoldMap::new(vec![1..3, 5..6])), 1);
+    }
 
     fn wrap(s: &str, cols: usize) -> Vec<&str> {
         let chars: Vec<char> = s.chars().collect();

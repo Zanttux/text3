@@ -19,6 +19,10 @@ publish.workspace = true
 test-support = []
 
 [dependencies]
+# Print layout shared by every system: the printed row height from the
+# font's own metrics (#677) and, on Windows, the advances of printed
+# characters for the GDI export (#619, #620).
+text3-core = { path = "../text3-core" }
 # Memory-maps system font files for the interface font (#185); already
 # in the tree through egui's font fallback (fontique).
 memmap2 = "0.9"
@@ -45,9 +49,6 @@ wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
 
 [target.'cfg(windows)'.dependencies]
-# Advances of printed characters (`text3_core::print::char_advances`),
-# so the GDI export places characters as the layout counts them (#619, #620).
-text3-core = { path = "../text3-core" }
 windows-sys = { version = "0.59", default-features = false, features = ["Win32_System_Console", "Win32_System_SystemInformation", "Win32_Foundation", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_Graphics_Gdi", "Win32_Graphics_Dwm", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_Controls", "Win32_Storage_Packaging_Appx", "Win32_System_Registry", "Win32_Security", "Win32_System_Threading", "Win32_System_WindowsProgramming", "Win32_UI_Controls_Dialogs", "Win32_Storage_Xps", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_UI_Shell", "Win32_Graphics_Printing", "Win32_System_Shutdown", "Win32_UI_Input_KeyboardAndMouse"] }
 # Spell check (roadmap): the Windows Spell Checking API is COM, which
 # windows-sys does not wrap. Same version as already in the tree (wgpu).
@@ -73,8 +74,9 @@ objc2 = "0.6"
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSAppleEventManager", "NSAppleEventDescriptor", "NSString", "NSURL", "NSArray", "NSEnumerator", "NSData", "NSError", "NSObject", "NSNotification", "NSRange", "NSGeometry", "objc2-core-foundation", "objc2-core-services", "NSAttributedString", "NSDictionary", "NSSet", "NSValue", "NSCalendar", "NSDate", "NSRunLoop", "NSAffineTransform", "NSBundle", "NSFileManager", "NSPathUtilities"] }
 # Printing (docs/adr/0005-printing.md): AppKit's print classes and Core
 # Text for the editor's font data; both already in the tree through winit
-# and eframe, only more of their features.
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSMenu", "NSMenuItem", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel", "NSBezierPath", "NSPopUpButton", "NSTextField", "objc2-core-graphics"] }
+# and eframe, only more of their features. NSDocumentController: the
+# recent documents the Dock menu lists (#722), one more class binding.
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "block2", "NSMenu", "NSMenuItem", "objc2-core-foundation", "NSApplication", "NSEvent", "NSResponder", "NSView", "NSViewController", "NSWindow", "NSPrintOperation", "NSPrintInfo", "NSPrintPanel", "NSFont", "NSFontDescriptor", "NSColor", "NSStringDrawing", "NSAttributedString", "NSGraphics", "NSButton", "NSControl", "NSCell", "NSButtonCell", "NSStackView", "NSUserInterfaceLayout", "NSLayoutConstraint", "NSAffineTransform", "NSGraphicsContext", "NSSavePanel", "NSPanel", "NSBezierPath", "NSPopUpButton", "NSTextField", "NSDocumentController", "objc2-core-graphics"] }
 # The key-down monitor that skips the menu search (#649): its handler is
 # a block; already in the tree (winit, objc2-app-kit), same version.
 block2 = "0.6"
