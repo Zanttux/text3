@@ -97,7 +97,10 @@ impl super::Shell {
             hold,
         );
         if !wait.is_zero() {
-            std::thread::sleep(wait);
+            // A key, click or scroll arriving meanwhile ends the wait: this
+            // frame is drawn at once and the input in the next one, instead
+            // of a refresh later (#751).
+            text3_platform::wait_for_input(wait);
         }
         self.last_frame = Some(Instant::now());
         self.last_input = input;
