@@ -2107,6 +2107,48 @@ Fuzz: `long_edit_fuzz`, seeds 1 to 12, 3000 rounds of 25 edits each:
 analysis, or flagged with its settled analysis from scratch equal to it.
 The release stress test passes (920 chunked Markdown results).
 
+## A fenced block too large for a chunk (2026-12-06, #716)
+
+A fenced block larger than a chunk (32 KiB) sent a large Markdown
+document back to full trees: at every key the block grammar parsed the
+fence again (150 ms at 1 MiB, little reuse inside a fence) and folded
+its tree (22 ms), on top of the fence's language. Such a block is now a
+chunk of its own: the block grammar parses that chunk without the
+block's content, the content is parsed by its language as the whole
+document's injection would, and both trees are kept; a key in the
+content parses only the content again, a key elsewhere in that chunk
+takes the content's tree and colours over.
+
+`text3-language` `chunked::tests::bench_typing_in_large_fence` (60
+characters typed in the middle of a 1 MiB fence, or before it, in
+`# Title / text / fence / text`; release, Rust 1.100.0, macOS 27.2,
+Apple M5, base = #704's branch 77f87441, one run each, load 8–12, so the
+base's numbers are noisy; median per key / total / first analysis /
+heap held with the analysis):
+
+| Case | base (trees) | branch (fence chunk) |
+|---|---|---|
+| JavaScript, in the fence | 1683 ms / 126 s / 1534 ms / 118.8 MiB | 11.5 ms / 1.3 s / 196 ms / 52.5 MiB |
+| JavaScript, before it | 72 ms / 4.8 s / 1005 ms / 118.7 MiB | 9.1 ms / 0.6 s / 170 ms / 52.4 MiB |
+| Rust, in the fence | 1047 ms / 84 s / 3043 ms / 124.1 MiB | 69 ms / 11.5 s / 133 ms / 53.9 MiB |
+| Rust, before it | 23 ms / 1.7 s / 415 ms / 124.1 MiB | 10.4 ms / 0.7 s / 188 ms / 53.8 MiB |
+
+The typed line is not valid Rust at item level; what is left in the Rust
+fence is Rust's own error recovery (#692 territory). Large Markdown
+without such a fence is unchanged: `bench_markdown_syntax_error` (2 MiB,
+two runs each in turns) holds 14.9 MiB of heap on both, peaks 16.9 /
+17.1 / 17.4 MiB on both, typing medians within noise (7.1–10.6 against
+7.8–9.0 ms for a table); `bench_markdown_chunks` likewise.
+
+Equality with the whole document: the edit fuzz (`long_edit_fuzz`) now
+limits blocks to 160 bytes in every other round and seeds a large fence
+(Rust, Python, JavaScript with backtick lines inside); seeds 1–12 at
+1000 rounds pass, each with about 4400–5000 results holding a fence
+chunk. Two things it found are in the code: a fence inside front matter
+whose closing line is in the content (now not taken), and the content's
+first line edited at the very start of the content. The release stress
+test passes as before (Markdown: 4549 checked, 994 in chunks).
+
 ## Typing in large embedded code (2026-12-06, #685)
 
 Typing 60 characters (`let typed = compute(alpha, beta) + 42; // …`)

@@ -133,10 +133,10 @@ impl Syntax {
     /// stays marked and callers keep the fresh analysis instead.
     #[must_use]
     pub fn confirm_settled(&mut self) -> bool {
-        let clean = self.top.as_mut().is_none_or(layers::clear_incremental);
+        let mut clean = self.top.as_mut().is_none_or(layers::clear_incremental);
         if let Some(c) = &mut self.chunked {
-            c.confirm_settled();
-            self.incremental = false;
+            clean &= c.confirm_settled();
+            self.incremental = c.may_differ();
         }
         clean
     }
@@ -157,7 +157,7 @@ impl Syntax {
     /// it changed, so it never differs (#575).
     pub fn may_differ_from_fresh(&self) -> bool {
         if let Some(c) = &self.chunked {
-            return c.approximate();
+            return c.may_differ();
         }
         self.incremental && self.top.as_ref().is_none_or(layers::may_differ_from_fresh)
     }
@@ -168,6 +168,9 @@ impl Syntax {
     /// hold two sets of trees at once (#577).
     pub fn drop_trees(&mut self) {
         self.top = None;
+        if let Some(c) = &mut self.chunked {
+            c.drop_trees();
+        }
     }
 
     /// Whether [`Self::drop_trees`] took the trees: the next analysis
@@ -186,6 +189,12 @@ impl Syntax {
     /// so the result is that of a fresh analysis.
     pub fn is_chunked(&self) -> bool {
         self.chunked.is_some()
+    }
+
+    /// The chunks holding a large fenced block (#716).
+    #[cfg(test)]
+    pub(crate) fn fence_chunks(&self) -> usize {
+        self.chunked.as_ref().map_or(0, |c| c.fence_count())
     }
 }
 
@@ -520,7 +529,7 @@ impl Highlighter {
                     lang,
                     text,
                     top: None,
-                    incremental: chunked.approximate(),
+                    incremental: chunked.may_differ(),
                     chunked: Some(Box::new(chunked)),
                     spans,
                     folds,
