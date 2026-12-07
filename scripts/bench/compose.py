@@ -62,7 +62,8 @@ def compose(manifest):
         dates.append(d["date"])
     res["date"] = max(dates)
     # One screen comparison for every key run of a result (#750).
-    methods = {("masked" in r, r.get("top")) for wl in ("type", "type-10mb", "pagedown-10mb")
+    methods = {("masked" in r, r.get("top"), r.get("limit_rule"))
+               for wl in ("type", "type-10mb", "pagedown-10mb")
                for app in res["workloads"].get(wl, {}).values() for r in app.get("raw", [])
                # failed runs kept in raw carry no method
                if "latency_ms" in r and ("masked" in r or "error" not in r)}

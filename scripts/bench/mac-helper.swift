@@ -18,11 +18,15 @@
 //                                title bar macOS draws; X11 and Win32 grab
 //                                the client area) and without the pixels
 //                                that changed while the window was idle for
-//                                IDLE_S; the response is a change of more
-//                                than noise + max(48, noise/2) other bytes
-//                                (docs/BENCHMARKS.md). The comparison before
-//                                #750 (whole window, old noise floor) is
-//                                recorded up to that hit (full_*).
+//                                IDLE_S. The response is the first frame
+//                                over noise + max(48, noise/2) (noise: the
+//                                largest idle change of the content area).
+//                                Frames are recorded until the window
+//                                settles, for diagnostics (settled change
+//                                and time, timeouts, half_latency_ms: not
+//                                ranked; docs/BENCHMARKS.md). The comparison
+//                                before #750 (whole window, old noise floor)
+//                                is recorded on the same frames (full_*).
 //   titlebar                     height of a titled window's title bar, pt
 //   idle <wid> <seconds>         per row, the most bytes that changed
 //                                between idle frames and the first one
@@ -131,18 +135,13 @@ final class Frames: NSObject, SCStreamOutput {
     var latestTime: UInt64 = 0
     var rowBytes = 0
     var count = 0
-    // Armed: report the first frame whose content area (bytes from `from`
-    // on, outside `mask`) differs from base by more than limit, and the
-    // first whose whole window differs by more than fullLimit (the method
-    // before #750).
+    // Armed: every frame after the key, with how many bytes of its content
+    // area (from `from` on, outside `mask`) and of the whole window differ
+    // from base (#750).
     var base: [UInt8]? = nil
     var from = 0
     var mask: [UInt8] = []
-    var limit = 0
-    var fullLimit = 0
-    var hit: UInt64? = nil
-    var hitBytes = 0
-    var fullHit: UInt64? = nil
+    var seen: [(UInt64, Int, Int)] = []
     var maskSkipped = 0
 
     func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
@@ -163,11 +162,9 @@ final class Frames: NSObject, SCStreamOutput {
         CVPixelBufferUnlockBaseAddress(px, .readOnly)
         lock.lock()
         latest = img; latestTime = when; rowBytes = w4; count += 1
-        if let b = base, hit == nil {
+        if let b = base {
             if mask.count != img.count { maskSkipped += 1 }
-            let n = diff(b, img, from: from, mask: mask)
-            if n > limit { hit = when; hitBytes = n }
-            if fullHit == nil, diff(b, img) > fullLimit { fullHit = when }
+            seen.append((when, diff(b, img, from: from, mask: mask), diff(b, img)))
         }
         lock.unlock()
     }
@@ -202,6 +199,25 @@ func contentOffset(top: Int, rowBytes: Int, count: Int) -> Int {
     max(0, min(top * rowBytes, count))
 }
 
+/// The response to one key from the frames after it (#750, docs/
+/// BENCHMARKS.md): the first frame whose content change is over `limit`
+/// (Typometer's first change; this is what is ranked), its bytes, the
+/// settled (last) frame's change and time, the first frame over `limit`
+/// with at least half of the settled change (a diagnostic, not ranked),
+/// and the first whole-window frame over `fullLimit` (the method before
+/// #750).
+func response(_ seen: [(UInt64, Int, Int)], limit: Int, fullLimit: Int)
+    -> (hit: UInt64?, bytes: Int, final: Int, settled: UInt64?, half: UInt64?, full: UInt64?) {
+    let final = seen.last?.1 ?? 0
+    let first = seen.first { $0.1 > limit }
+    return (first?.0, first?.1 ?? 0, final, seen.last?.0,
+            seen.first { $0.1 > limit && 2 * $0.1 >= final }?.0,
+            seen.first { $0.2 > fullLimit }?.0)
+}
+
+/// Settled: no new frame for this long after a change over the limit.
+let SETTLE_S = 0.15
+
 func titlebar() -> Double {
     let r = NSRect(x: 0, y: 0, width: 400, height: 400)
     return Double(NSWindow.frameRect(forContentRect: r, styleMask: [.titled, .closable,
@@ -225,6 +241,15 @@ func selftest() -> [String: Any] {
         && contentOffset(top: 32, rowBytes: 4000, count: 2_800_000) == 128_000
         && contentOffset(top: 32, rowBytes: 4000, count: 1000) == 1000
         && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
+        // A caret-sized frame first, then the full redraw: the redraw is the
+        // response; the first frame over the limit is the small one.
+        // A caret-sized frame first, then the full redraw: the first change
+        // over the limit is the hit; the half rule (diagnostic) is the redraw.
+        && { let r = response([(10, 300, 300), (20, 9000, 9000), (30, 9600, 9700)],
+                              limit: 100, fullLimit: 1000)
+             return r.hit == 10 && r.bytes == 300 && r.final == 9600 && r.settled == 30
+                 && r.half == 20 && r.full == 20 }()
+        && response([(10, 50, 60)], limit: 100, fullLimit: 100).hit == nil
     a = []
     return ["ok": ok]
 }
@@ -273,22 +298,28 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             from = contentOffset(top: top, rowBytes: rowBytes, count: imgs.first?.count ?? 0)
             fullNoise = imgs.count > 1 ? imgs.dropFirst().map { diff(imgs[0], $0) }.max()! : 0
             // Content area (#750): every byte that changes while idle for
-            // IDLE_S more is left out; what is left must not change at all.
+            // IDLE_S more is left out of the comparison, and the largest
+            // idle change of the content area (the caret blink) is the
+            // noise floor, so a blink at the caret's new place is no hit.
             let first = imgs.first ?? snapshot().0
             mask = [UInt8](repeating: 0, count: first.count)
-            for img in imgs.dropFirst() { accumulate(&mask, first, img) }
+            for img in imgs.dropFirst() {
+                accumulate(&mask, first, img); noise = max(noise, diff(first, img, from: from))
+            }
             let idleEnd = Date().addingTimeInterval(IDLE_S)
             while Date() < idleEnd {
-                accumulate(&mask, first, snapshot().0)
+                let img = snapshot().0
+                accumulate(&mask, first, img)
+                if img.count == first.count { noise = max(noise, diff(first, img, from: from)) }
                 Thread.sleep(forTimeInterval: 0.02)
             }
-            noise = diff(first, snapshot().0, from: from, mask: mask)
             break
         }
     }
     let limit = noise + max(48, noise / 2)
-    let fullLimit = fullNoise + max(48, fullNoise / 2)
-    var lat: [Double] = [], missed = 0, hitBytes: [Int] = []
+    let fullLimit = fullNoise + max(48, fullNoise / 2)  // the method before #750
+    var lat: [Double] = [], missed = 0, hitBytes: [Int] = [], finalBytes: [Int] = []
+    var halfLat: [Double] = [], settledLat: [Double] = [], timeouts = 0
     var fullLat: [Double] = [], fullMissed = 0, fullLate = 0
     for i in 0..<count {
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
@@ -302,33 +333,42 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             n = m
         }
         frames.lock.lock()
-        frames.base = frames.latest; frames.from = from; frames.mask = mask; frames.limit = limit
-        frames.fullLimit = fullLimit; frames.hit = nil; frames.fullHit = nil
+        frames.base = frames.latest; frames.from = from; frames.mask = mask; frames.seen = []
         frames.lock.unlock()
         let t0 = mach_absolute_time()
         post(key)
-        // The content-area hit alone ends the wait (at most 2 s); the old
-        // comparison counts only if it fired by then (else full_late).
+        // Until the window has changed by more than the limit and then shown
+        // no new frame for SETTLE_S (at most 2 s): the settled change.
         let end = Date().addingTimeInterval(2)
-        var got: UInt64? = nil, fullGot: UInt64? = nil, bytes = 0
+        var lastCount = 0, lastChange = Date(), settled = false
         while Date() < end {
-            frames.lock.lock(); got = frames.hit; fullGot = frames.fullHit; bytes = frames.hitBytes
-            frames.lock.unlock()
-            if got != nil { break }
-            Thread.sleep(forTimeInterval: 0.0005)
+            frames.lock.lock(); let seen = frames.seen; frames.lock.unlock()
+            if seen.count != lastCount { lastCount = seen.count; lastChange = Date() }
+            if seen.contains(where: { $0.1 > limit }),
+               Date().timeIntervalSince(lastChange) >= SETTLE_S { settled = true; break }
+            Thread.sleep(forTimeInterval: 0.002)
         }
-        frames.lock.lock(); frames.base = nil; fullGot = frames.fullHit; frames.lock.unlock()
-        if let g = got, g > t0 {
-            lat.append((ms(g - t0) * 100).rounded() / 100); hitBytes.append(bytes)
+        frames.lock.lock(); frames.base = nil; let seen = frames.seen; frames.lock.unlock()
+        let r = response(seen, limit: limit, fullLimit: fullLimit)
+        let after = { (t: UInt64?) -> Double? in
+            guard let t, t > t0 else { return nil }
+            return (ms(t - t0) * 100).rounded() / 100
+        }
+        if !settled { timeouts += 1 }
+        if let h = after(r.hit) {
+            lat.append(h); hitBytes.append(r.bytes); finalBytes.append(r.final)
+            halfLat.append(after(r.half) ?? -1); settledLat.append(after(r.settled) ?? -1)
         } else { missed += 1 }
-        if let g = fullGot, g > t0 {
-            fullLat.append((ms(g - t0) * 100).rounded() / 100)
-        } else if got != nil { fullLate += 1 } else { fullMissed += 1 }
+        if let f = after(r.full), r.hit == nil || r.full! <= r.hit! {
+            fullLat.append(f)
+        } else if r.hit != nil { fullLate += 1 } else { fullMissed += 1 }
     }
     let maskedBytes = mask.dropFirst(from).reduce(0) { $0 + Int($1) }
     frames.lock.lock(); let skipped = frames.maskSkipped; frames.lock.unlock()
     return ["latency_ms": lat, "missed": missed, "noise": noise, "top": top, "masked": maskedBytes,
             "content_bytes": max(0, mask.count - from), "hit_bytes": hitBytes,
+            "final_bytes": finalBytes, "settled_ms": settledLat, "timeouts": timeouts,
+            "half_latency_ms": halfLat, "limit_rule": "idle-content",
             "mask_skipped": skipped,
             "full_latency_ms": fullLat, "full_missed": fullMissed, "full_late": fullLate,
             "full_noise": fullNoise]

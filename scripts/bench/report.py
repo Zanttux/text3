@@ -331,7 +331,7 @@ KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb")
 def key_methods(e):
     """The screen comparisons a result's key runs used: {(content area?,
     title-bar rows left out)}; more than one is a mixed table (#750)."""
-    return {("masked" in r, r.get("top")) for wl in KEY_WORKLOADS
+    return {("masked" in r, r.get("top"), r.get("limit_rule")) for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
             if measured_keys(r)}
 
@@ -356,6 +356,11 @@ def key_method(e):
     """Which screen comparison the result's key latencies used (#750)."""
     runs = [r for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
+    if any(r.get("limit_rule") == "idle-content" for r in runs):
+        return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
+                "the window without its title bar and without the bytes that changed "
+                "while it was idle; a key counts at the first frame that changed more "
+                "than the largest idle change of the content area allows.")
     if any("masked" in r for r in runs):
         return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
                 "the window without its title bar and without the bytes that changed "

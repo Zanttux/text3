@@ -34,13 +34,17 @@ for every editor on a platform (docs/BENCHMARKS.md): without the title
 bar (Linux and Windows grab the client area, which still has bars an
 editor draws itself; macOS leaves out the rows of a titled window's
 title bar, NSWindow.frameRect, 32 pt on macOS 27) and without every byte
-that changed while the window was idle for IDLE_S after it settled. A key
-counts at the first frame whose remaining content differs by more than
-noise + max(48, noise/2) bytes (noise: what changed outside the left-out
-bytes during the watch, normally 0); a run fails if more than MASK_LIMIT
-of its content area was left out. The comparison before #750 (whole
-grab, largest idle change in 0.7 s as the noise floor) is recorded on
-the same frames up to the content-area hit (full_*), for comparison only.
+that changed while the window was idle for IDLE_S after it settled. The
+limit is noise + max(48, noise/2), noise being the largest idle change of
+the content area (unmasked); a key counts at the first frame whose
+content change is over the limit (Typometer's first change). The frames
+are recorded until the window settles (SETTLE_S without a new frame) for
+diagnostics: the settled change, its time, timeouts, and the first frame
+with at least half of the settled change (half_latency_ms, not ranked).
+A run fails if more than MASK_LIMIT of its content area was left out.
+The comparison before #750 (whole grab, largest idle change in 0.7 s as
+the noise floor) is recorded on the same frames (full_*), for comparison
+only.
 
 Every launch gets a fresh scratch profile (Linux: HOME and XDG folders,
 its own D-Bus session; Windows: Text³'s TEXT3_* folders, Notepad++
@@ -872,8 +876,10 @@ class Mac:
             self.extra = {}
             return [], count, 0
         self.extra = {k: r[k] for k in ("top", "masked", "content_bytes", "hit_bytes",
-                                        "mask_skipped", "full_latency_ms", "full_missed",
-                                        "full_late", "full_noise")}
+                                        "final_bytes", "settled_ms", "timeouts",
+                                        "half_latency_ms", "limit_rule", "mask_skipped",
+                                        "full_latency_ms", "full_missed", "full_late",
+                                        "full_noise")}
         return r["latency_ms"], r["missed"], r["noise"]
 
     def ctrl_home(self):
@@ -956,15 +962,20 @@ def changed(a, b):
 
 
 def idle_mask(be, rect, imgs, seconds=IDLE_S):
-    """Every byte that changed while the window was idle (#750)."""
-    first, mask = imgs[0], 0
+    """Every byte that changed while the window was idle (#750), and the
+    largest idle change of the content area (the noise floor)."""
+    first, mask, most = imgs[0], 0, 0
     for img in imgs[1:]:
         mask |= changed(first, img)
+        most = max(most, diff_bytes(first, img))
     end = now() + seconds
     while now() < end:
-        mask |= changed(first, be.grab(rect))
+        img = be.grab(rect)
+        mask |= changed(first, img)
+        if len(img) == len(first):
+            most = max(most, diff_bytes(first, img))
         time.sleep(0.02)
-    return mask
+    return mask, most
 
 
 def masked_diff(a, b, keep):
@@ -989,55 +1000,95 @@ def wait_still(be, rect, timeout=1.0):
     return img
 
 
+SETTLE_S = 0.15  # settled: no new image for this long after a change over the limit
+
+
+def response(seen, limit, full_limit):
+    """The response to one key from the images after it (#750, docs/
+    BENCHMARKS.md): seen = [(time, content change, whole-grab change)].
+    Returns (time of the first image whose content change is over `limit`
+    (Typometer's first change; this is what is ranked), its bytes, the
+    settled (last) image's change, the settled time, the first image over
+    `limit` with at least half of the settled change (a diagnostic, not
+    ranked), the first whole-grab image over full_limit (the method before
+    #750))."""
+    final = seen[-1][1] if seen else 0
+    first = next((x for x in seen if x[1] > limit), None)
+    half = next((x[0] for x in seen if x[1] > limit and 2 * x[1] >= final), None)
+    full = next((x[0] for x in seen if x[2] > full_limit), None)
+    return ((first[0] if first else None), (first[1] if first else 0), final,
+            (seen[-1][0] if seen else None), half, full)
+
+
+def watch_key(be, rect, base, t0, keep, threshold):
+    """Images after a key until the window settles: changed by more than
+    the threshold, then the same image for SETTLE_S (at most
+    KEY_TIMEOUT_S). Only (time, image) is kept while waiting, so every
+    grab takes the same time; the images are compared after. Returns
+    ([(time, content change, whole-grab change)], settled?, mask skips)."""
+    images, last, last_change, seen, skipped = [], base, t0, [], 0
+    while now() - t0 <= KEY_TIMEOUT_S:
+        img = be.grab(rect)
+        t = now()
+        if img != last:
+            images.append((t, img))
+            last, last_change = img, t
+        elif images and t - last_change >= SETTLE_S:
+            for ti, im in images[len(seen):]:  # compare what is new
+                if len(im) != len(base):
+                    skipped += 1
+                seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+            if any(x[1] > threshold for x in seen):
+                return seen, True, skipped
+            last_change = t  # only small changes so far: keep waiting
+        time.sleep(0.0005)
+    for ti, im in images[len(seen):]:
+        if len(im) != len(base):
+            skipped += 1
+        seen.append((ti, masked_diff(im, base, keep), diff_bytes(im, base)))
+    return seen, False, skipped
+
+
 def key_latencies(be, rect, key, count):
     """Content area (#750) and, for comparison, the method before it, on
     the same keys: (latencies, missed, noise, extra)."""
     full_noise, imgs = settle_screen(be, rect)
     full_threshold = full_noise + max(48, full_noise // 2)
-    mask = idle_mask(be, rect, imgs)
+    mask, noise = idle_mask(be, rect, imgs)
     keep = ((1 << (8 * len(imgs[0]))) - 1) ^ mask
-    noise = masked_diff(imgs[0], be.grab(rect), keep)
     threshold = noise + max(48, noise // 2)
-    lat, missed, hit_bytes, skipped = [], 0, [], 0
+    lat, missed, hit_bytes, final_bytes, half_lat, settled_lat = [], 0, [], [], [], []
+    timeouts, skipped = 0, 0
     full_lat, full_missed, full_late = [], 0, 0
     for i in range(count):
         time.sleep(0.12 + (i % 5) * 0.017)
         base = wait_still(be, rect)
         t0 = now()
         be.key(key)
-        hit = full_hit = None
-        # The content-area hit alone ends the wait; the old comparison
-        # counts only if it fired by then (else full_late).
-        while hit is None:
-            img = be.grab(rect)
-            t = now()  # before comparing: a full diff of a window takes ms
-            full = diff_bytes(img, base)
-            if full_hit is None and full > full_threshold:
-                full_hit = t
-            # The content area is part of the grab: no larger than `full`.
-            if full > threshold:
-                if len(img) != len(imgs[0]):
-                    skipped += 1
-                n = masked_diff(img, base, keep)
-                if n > threshold:
-                    hit = t
-                    hit_bytes.append(n)
-            if hit is None and now() - t0 > KEY_TIMEOUT_S:
-                break
-            time.sleep(0.0005)
+        seen, settled, skips = watch_key(be, rect, base, t0, keep, threshold)
+        skipped += skips
+        timeouts += not settled
+        hit, nbytes, final, last, half, full = response(seen, threshold, full_threshold)
+        ms = lambda t: round((t - t0) * 1000, 2)
         if hit is None:
             missed += 1
         else:
-            lat.append(round((hit - t0) * 1000, 2))
-        if full_hit is not None:
-            full_lat.append(round((full_hit - t0) * 1000, 2))
+            lat.append(ms(hit))
+            hit_bytes.append(nbytes)
+            final_bytes.append(final)
+            half_lat.append(ms(half) if half is not None else -1)
+            settled_lat.append(ms(last))
+        if full is not None and (hit is None or full <= hit):
+            full_lat.append(ms(full))
         elif hit is not None:
             full_late += 1
         else:
             full_missed += 1
     extra = {"top": 0, "masked": bin(mask).count("1") // 8, "content_bytes": len(imgs[0]),
-             "hit_bytes": hit_bytes, "mask_skipped": skipped, "full_latency_ms": full_lat,
-             "full_missed": full_missed, "full_late": full_late, "full_noise": full_noise}
+             "hit_bytes": hit_bytes, "final_bytes": final_bytes, "settled_ms": settled_lat,
+             "timeouts": timeouts, "half_latency_ms": half_lat, "limit_rule": "idle-content",
+             "mask_skipped": skipped, "full_latency_ms": full_lat, "full_missed": full_missed,
+             "full_late": full_late, "full_noise": full_noise}
     return lat, missed, noise, extra
 
 
