@@ -176,6 +176,29 @@ fn apply_editor_font(ctx: &egui::Context, face: Option<(Vec<u8>, u32)>, ui: &UiF
     FONTS_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// How long after the first frame the allocator's free memory is given
+/// back (#309): start-up's transient allocations (glyph rasterizing, first
+/// layouts, file decoding) are freed by then. glibc keeps them resident
+/// otherwise; in the Linux VM the trim gave back a marginal 0.4 MiB of RSS
+/// with an empty window and 0.8 MiB with a 2000-line file. macOS and
+/// Windows give freed memory back themselves
+/// (`text3_platform::release_free_memory`, #577).
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+const RELEASE_FREE_MEMORY_AFTER: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Gives the allocator's free memory back after
+/// [`RELEASE_FREE_MEMORY_AFTER`], on a short-lived thread of its own.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+fn release_free_memory_later() {
+    let _ = std::thread::Builder::new()
+        .name("text3-release-memory".into())
+        .stack_size(64 * 1024)
+        .spawn(|| {
+            std::thread::sleep(RELEASE_FREE_MEMORY_AFTER);
+            text3_platform::release_free_memory();
+        });
+}
+
 /// Sections of the Settings window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SettingsTab {
@@ -229,6 +252,7 @@ mod quit_wait;
 mod spelling;
 #[cfg(test)]
 mod syntax_tests;
+mod system_recent;
 mod terminate;
 #[cfg(test)]
 mod test_render;
@@ -799,6 +823,9 @@ pub struct Shell {
     /// Scroll the outline to the current heading on the next frame.
     outline_follow: bool,
     recent: text3_app::recent::Recent,
+    /// Files waiting for the system's recent documents; `None` when they
+    /// are not shared (system_recent.rs, #722).
+    system_recent: Option<Vec<std::path::PathBuf>>,
     /// `.editorconfig` indentation per tab and the indentation guessed
     /// from its text (#563), keyed by the file they were read for.
     tab_indent: HashMap<TabId, TabIndent>,
@@ -1159,13 +1186,21 @@ impl Shell {
         Ok(i)
     }
 
-    /// Remember a file in Open Recent.
+    /// Remember a file the user opened or saved in Open Recent and in
+    /// the system's recent documents.
     fn note_recent(&mut self, path: &Path) {
-        self.recent.push(path);
+        let path = self.remember_recent(path);
+        self.queue_system_recent(path);
+    }
+
+    /// Remember a file in Open Recent. Returns its canonical path.
+    fn remember_recent(&mut self, path: &Path) -> std::path::PathBuf {
+        let canonical = self.recent.push(path);
         if let Some(dir) = &self.settings_dir {
             let _ = self.recent.save(dir);
             text3_app::bookmarks::remember(dir, path);
         }
+        canonical
     }
 
     /// The open panel for a folder, started at `at`, with `message` above
@@ -1235,7 +1270,7 @@ impl Shell {
             .filter_map(|t| t.editor.file().map(|f| f.path.clone()))
             .collect();
         for p in paths.iter().rev() {
-            self.note_recent(p);
+            self.remember_recent(p);
         }
     }
 
@@ -1409,6 +1444,7 @@ impl Shell {
             allowed_image_dirs: Vec::new(),
             outline_follow: false,
             recent: Default::default(),
+            system_recent: None,
             tab_indent: HashMap::new(),
             indent_converts: HashMap::new(),
             position: std::cell::Cell::new(None),
@@ -2076,12 +2112,17 @@ impl Shell {
         // its windows (and with them winit's X11 or Wayland connection),
         // and the Windows session end (`end_session`) does not hide.
         text3_platform::hide_window(self.native_window.unwrap_or_default());
+        // A file saved in the last frame still reaches the system's
+        // recent documents (#722): handed over now, waited for only
+        // after the unsaved text is kept.
+        self.hand_over_system_recent();
         let history_wait = if self.quit_history_done {
             std::time::Duration::ZERO
         } else {
             HISTORY_EXIT_WAIT
         };
         self.exit_by(history_wait, None);
+        Self::wait_system_recent(std::time::Instant::now() + system_recent::EXIT_WAIT);
         // Other instances may restore what is left once this one is gone.
         drop(self.owner.take());
     }
@@ -2093,11 +2134,15 @@ impl Shell {
     /// ends the process once this returns, without `on_exit`. `block` is
     /// given the reason Windows shows while this waits.
     pub fn end_session(&mut self, close_app: bool, block: &dyn Fn(&str)) {
+        // Handed over now; waited for only with time left after the
+        // unsaved text is kept, within the same bound (#722).
+        self.hand_over_system_recent();
         let plan = session_end(close_app, self.settings.hot_exit);
         if plan != SessionEnd::Close {
             block(&self.tr("end-session-saving"));
             let until = std::time::Instant::now() + END_SESSION_WAIT;
             self.exit_by(END_SESSION_WAIT, Some(until));
+            Self::wait_system_recent(until);
         }
         match plan {
             SessionEnd::Exit => drop(self.owner.take()),
@@ -10162,10 +10207,14 @@ impl eframe::App for Shell {
         self.pace_frame(&ctx);
         // The Metal drawable that waits for the next frame is freed a
         // second after the last frame while another app is active or the
-        // window is hidden (#326). Only this window's: its content view
-        // (an address, only compared) picks it out.
+        // window is hidden (#326); in front 4 s after start-up and after
+        // 30 s idle (#526).
+        // Only this window's: its content view (an address, only
+        // compared) picks it out.
         #[cfg(target_os = "macos")]
-        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), || {
+        let input = ctx.input(|i| pacing::user_input(&i.events) || !i.raw.dropped_files.is_empty());
+        #[cfg(target_os = "macos")]
+        text3_platform::trim_drawables_when_idle(std::time::Duration::from_secs(1), input, || {
             use raw_window_handle::{HasWindowHandle, RawWindowHandle};
             let view = match frame.window_handle().map(|h| h.as_raw()) {
                 Ok(RawWindowHandle::AppKit(h)) => h.ns_view.as_ptr() as usize,
@@ -10187,6 +10236,15 @@ impl eframe::App for Shell {
         if ctx.cumulative_frame_nr() == 0 {
             self.fit_to_screen(&ctx);
         }
+        // Once start-up has settled, the allocator gives back the free
+        // memory start-up left behind (#309). Started on the first frame,
+        // since an idle window may never draw a second one; the thread
+        // only sleeps until then. Only glibc keeps that memory
+        // (`release_free_memory` does nothing elsewhere).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        if ctx.cumulative_frame_nr() == 0 {
+            release_free_memory_later();
+        }
         self.track_window(&ctx);
         self.poll_fonts(&ctx);
         self.poll_user_languages();
@@ -10203,6 +10261,10 @@ impl eframe::App for Shell {
                 .iter()
                 .map(|f| f.path().to_path_buf())
                 .collect()
+        });
+        // Before this frame's opens, which wait for the next frame.
+        self.flush_system_recent(ctx.cumulative_frame_nr(), |paths| {
+            text3_platform::note_recent_documents(paths)
         });
         for p in self.files_to_open(dropped) {
             if p.is_file() {

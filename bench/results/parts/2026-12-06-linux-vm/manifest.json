@@ -1,0 +1,6 @@
+{
+ "out": "2026-12-06-editors-linux-vm.json",
+ "parts": ["run2.json", "open-100mb-repeat.json", "type-repeat.json"],
+ "host_load": "host-load.log",
+ "reading": "reading.txt"
+}
