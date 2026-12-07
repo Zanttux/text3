@@ -212,6 +212,25 @@ class RowsBehind(unittest.TestCase):
                           "23rd", "111th"])
 
 
+class ScoreboardJson(unittest.TestCase):
+    """#739: scoreboard.json carries what the SVG shows, for the website."""
+
+    def test_committed_json_matches_cells(self):
+        data = json.loads((report.CHARTS / "scoreboard.json").read_text(encoding="utf-8"))
+        editors = report.latest_editors()
+        cols = report.score_cells(editors, None)
+        self.assertEqual(data["rows"], [r[0] for r in report.SCORE_ROWS])
+        marks = 0
+        for s in data["systems"]:
+            for label, c in s["cells"].items():
+                rank, total, v, unit, (oname, ov) = cols[s["name"]][2][label]
+                self.assertEqual((c["rank"], c["of"], c["value"], c["other"]),
+                                 (rank, total, report.fmt(v, unit), oname))
+                self.assertEqual(c["reason"] is not None, rank >= 3)
+                marks += c["reason"] is not None
+        self.assertEqual(marks, len(data["reasons"]))
+
+
 class Compose(unittest.TestCase):
     """#733: a result built from parts is exactly what compose.py writes
     from the raw editors.py files, host-load log and reading in
