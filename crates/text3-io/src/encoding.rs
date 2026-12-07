@@ -268,6 +268,19 @@ impl EncodedLen {
         }
     }
 
+    /// Whether the size of a text in `encoding` is the sum of the sizes of
+    /// its parts (without the byte order mark), so a count can be updated
+    /// by the parts an edit changed (#749): UTF-8, UTF-16 and every legacy
+    /// encoding whose encoder keeps no state from one character to the
+    /// next, which is all but ISO-2022-JP (its escape sequences depend on
+    /// the text before).
+    pub fn additive(encoding: TextEncoding) -> bool {
+        match encoding {
+            TextEncoding::Legacy(e) => e != encoding_rs::ISO_2022_JP,
+            _ => true,
+        }
+    }
+
     pub fn feed(&mut self, text: &str) {
         match self.encoding {
             TextEncoding::Utf8 | TextEncoding::Utf8Bom => self.len += text.len() as u64,
@@ -530,6 +543,48 @@ mod tests {
         let mut bad = EncodedLen::new(TextEncoding::Legacy(encoding_rs::WINDOWS_1252), true);
         bad.feed("a世");
         assert_eq!(bad.finish(), None);
+    }
+
+    /// #749: where `additive` says so, the size of a text is the sum of
+    /// the sizes of its parts, cut anywhere (lines, as the count is
+    /// updated); ISO-2022-JP is the one encoding where it is not.
+    #[test]
+    fn additive_encodings_sum_their_parts() {
+        use super::*;
+        let sample = "abc 日本語 ｶﾀｶﾅ ä\r\nxyz 한국어 é 漢字 Ωж ¤\n";
+        let size = |enc: TextEncoding, s: &str| {
+            let mut n = EncodedLen::new(enc, false);
+            n.feed(s);
+            n.finish()
+        };
+        let mut all: Vec<TextEncoding> = vec![
+            TextEncoding::Utf8,
+            TextEncoding::Utf16Le,
+            TextEncoding::Utf16BeBom,
+        ];
+        all.extend(LEGACY.iter().map(|e| TextEncoding::Legacy(e)));
+        all.push(TextEncoding::Legacy(encoding_rs::ISO_2022_JP));
+        for enc in all {
+            // The characters this encoding has.
+            let chars: Vec<char> = sample
+                .chars()
+                .filter(|c| size(enc, &c.to_string()).is_some())
+                .collect();
+            let text: String = chars.iter().collect();
+            let whole = size(enc, &text);
+            assert!(whole.is_some(), "{enc:?}");
+            let n = chars.len();
+            let cuts = [0, n / 5, n / 3, n / 2, 2 * n / 3, n];
+            let parts: Option<u64> = cuts
+                .windows(2)
+                .map(|w| size(enc, &chars[w[0]..w[1]].iter().collect::<String>()))
+                .sum();
+            if EncodedLen::additive(enc) {
+                assert_eq!(parts, whole, "{enc:?}");
+            } else {
+                assert_ne!(parts, whole, "{enc:?} said not additive");
+            }
+        }
     }
 
     #[test]
