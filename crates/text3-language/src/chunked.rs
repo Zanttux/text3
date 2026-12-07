@@ -59,6 +59,22 @@ struct Fence {
     /// The content was parsed again from its tree since the chunk was
     /// analysed from scratch.
     updated: bool,
+    /// The content's layer and colours were taken over from a result that
+    /// could differ from an analysis from scratch (#728 review, fuzz seed
+    /// 7): so can this one, until settled.
+    inherited: bool,
+}
+
+impl Fence {
+    /// Whether its colours could differ from an analysis from scratch.
+    fn may_differ(&self) -> bool {
+        self.inherited
+            || (self.updated
+                && self
+                    .layer
+                    .as_deref()
+                    .is_some_and(layers::may_differ_from_fresh))
+    }
 }
 
 impl std::fmt::Debug for Fence {
@@ -67,6 +83,7 @@ impl std::fmt::Debug for Fence {
             .field("start", &self.start)
             .field("hole", &self.hole)
             .field("updated", &self.updated)
+            .field("inherited", &self.inherited)
             .finish_non_exhaustive()
     }
 }
@@ -120,12 +137,7 @@ impl Chunked {
     pub(crate) fn may_differ(&self) -> bool {
         self.approximate
             || self.bigs.iter().any(|g| g.syn.may_differ_from_fresh())
-            || self.fences.iter().any(|f| {
-                f.updated
-                    && f.layer
-                        .as_deref()
-                        .is_some_and(layers::may_differ_from_fresh)
-            })
+            || self.fences.iter().any(Fence::may_differ)
     }
 
     /// After an analysis from scratch found the same colours and folds.
@@ -140,6 +152,7 @@ impl Chunked {
                 clean &= ok;
                 f.updated &= !ok;
             }
+            f.inherited = false;
         }
         for g in &mut self.bigs {
             clean &= g.syn.confirm_settled();
@@ -960,6 +973,7 @@ impl Highlighter {
                 mark,
                 layer: Some(Box::new(top)),
                 updated: reused.is_some_and(|(_, f)| f.updated),
+                inherited: reused.is_some_and(|(_, f)| f.may_differ()),
             }),
         }))
     }
@@ -1325,7 +1339,9 @@ impl Highlighter {
             .iter()
             .rposition(|&b| b == b'\n')
             .map_or(0, |i| i + 1);
-        if may_close(text, lines_from, line_end(text, edit.new_end_byte), mark.0) {
+        // A lone `\r` ends a line too: the lines read here end at `\n`.
+        let to = line_end(text, edit.new_end_byte);
+        if bare_cr(&text[lines_from..to]) || may_close(text, lines_from, to, mark.0) {
             return Ok(None);
         }
         let delta = |s: usize| s - edit.old_end_byte + edit.new_end_byte;
@@ -1357,7 +1373,9 @@ impl Highlighter {
         let Some(top) = kept.fences[k].layer.as_deref_mut() else {
             return Ok(None);
         };
-        let spots = layers::update_fence_chunk(self, text, cancel, top, edit)?;
+        let Some(spots) = layers::update_fence_chunk(self, text, cancel, top, edit)? else {
+            return Ok(None);
+        };
         let mut region = edit.start_byte..edit.new_end_byte;
         for s in spots {
             region.start = region.start.min(s.start);
@@ -1938,10 +1956,6 @@ mod tests {
         );
     }
 
-    /// [`edit_fuzz_in_tiny_chunks`] at length, reproducibly:
-    /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
-    /// cargo test --release -p text3-language --lib long_edit_fuzz --
-    /// --ignored --nocapture` (docs/TESTING.md).
     /// A lone `\r` ends a line for Markdown: `x\r````` closes the block
     /// there, not at the later `````` line, so the block is not taken as a
     /// chunk of its own (found by `long_edit_fuzz`, round 2651).
@@ -1954,6 +1968,69 @@ mod tests {
         assert_eq!(&crlf[found.hole.clone()], b"const a = 1;\r\n");
     }
 
+    /// A lone `\r` typed into a large fence's content can close it
+    /// there (#728 review): the edit is not taken as one inside the
+    /// content.
+    #[test]
+    fn a_lone_carriage_return_typed_into_a_fence_can_close_it() {
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 16, 64);
+        let mut whole = Highlighter::new();
+        let code: String = (0..40)
+            .map(|i| format!("fn f{i}() {{ let x = {i}; }}\n"))
+            .collect();
+        let doc = format!("# T\n\n```rust\n{code}```\n\nafter *em*\n");
+        let syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!(syn.fence_chunks(), 1);
+        let text = doc.replacen("fn f20(", "//\r```\nfn f20(", 1);
+        let syn = h
+            .analyze(Lang::Markdown, text.clone(), Some(&syn), None)
+            .unwrap();
+        let fresh = whole.analyze(Lang::Markdown, text, None, None).unwrap();
+        if !syn.may_differ_from_fresh() {
+            assert_eq!(syn.spans(), fresh.spans());
+            assert_eq!(syn.folds(), fresh.folds());
+        }
+    }
+
+    /// An edit in a large fence's content that another injected layer
+    /// also reaches (seed 0xae9940244c0ed75c, round 333): the update took
+    /// the first layer reaching the edit, a YAML layer injected into the
+    /// whole chunk, for the content's own and parsed it as the content.
+    #[test]
+    fn a_fence_update_takes_the_contents_own_layer() {
+        let mut h = Highlighter::new();
+        h.set_markdown_chunks(0, 1, 160);
+        let mut whole = Highlighter::new();
+        let t0 = "***\nkey: v\n\n~~~ py\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\n~~~\nafter\n\nax\n\ntext\n\n---\n\ni**\n# B   y\n\n[^1]: note\n\n> quote\nlazy\n\nafter\n\nb\nSub\n---";
+        let t1 = "***\nkey: v\n\n~~~ py\ndef g(x):\n    return x  # n\ndef g(x):\n    n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\ndef g(x):\n    return x  # n\n~~~\nafter\n\nax\n\ntext\n\n---\n\ni**\n# B   y\n\n[^1]: note\n\n> quote\nlazy\n\nafter\n\nb\nSub\n---";
+        let s0 = h.analyze(Lang::Markdown, t0.into(), None, None).unwrap();
+        assert_eq!(s0.fence_chunks(), 1);
+        let s1 = h
+            .analyze(Lang::Markdown, t1.into(), Some(&s0), None)
+            .unwrap();
+        let fresh = whole
+            .analyze(Lang::Markdown, t1.into(), None, None)
+            .unwrap();
+        assert!(s1.may_differ_from_fresh() || s1.spans() == fresh.spans());
+        assert!(s1.may_differ_from_fresh() || s1.folds() == fresh.folds());
+    }
+
+    /// Seed 7 failed at round 2811 (#728 review): a fenced block's
+    /// layer and colours, taken over from a result that could differ from
+    /// an analysis from scratch, were reported as not differing. In
+    /// release, about 25 s: `cargo test --release -p text3-language --lib
+    /// edit_fuzz_seed_7 -- --ignored`.
+    #[test]
+    #[ignore = "slow; run in release"]
+    fn edit_fuzz_seed_7() {
+        edit_fuzz(7, 2812);
+    }
+
+    /// [`edit_fuzz_in_tiny_chunks`] at length, reproducibly:
+    /// `TEXT3_FUZZ_SEED=<u64, 0x… or decimal> TEXT3_FUZZ_ROUNDS=<n>
+    /// cargo test --release -p text3-language --lib long_edit_fuzz --
+    /// --ignored --nocapture` (docs/TESTING.md).
     #[test]
     #[ignore = "slow; run in release with a seed and rounds"]
     fn long_edit_fuzz() {
@@ -2064,7 +2141,7 @@ mod tests {
                     .analyze(Lang::Markdown, text.clone(), None, None)
                     .unwrap();
                 let at = format!(
-                    "round {round} step {step} (target {}, max {max}): {text:?}\nfrom {before:?}",
+                    "seed {seed:#x} round {round} step {step} (target {}, max {max}): {text:?}\nfrom {before:?}",
                     [1, 16, 64][round % 3]
                 );
                 // A syntax error the chunks cannot keep keeps the trees

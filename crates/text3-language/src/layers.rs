@@ -1609,7 +1609,23 @@ pub(crate) fn update_fence_chunk(
     cancel: Option<&AtomicUsize>,
     top: &mut Layer,
     edit: &InputEdit,
-) -> Result<Vec<Range<usize>>, HighlightError> {
+) -> Result<Option<Vec<Range<usize>>>, HighlightError> {
+    // The content's own layer: the one injected from where the content
+    // starts. Another layer whose text the edit reaches (one injected into
+    // the whole chunk, #728 review) would need parsing again too: not an
+    // edit in the content alone, then (`None`).
+    let Some(hole_start) = top.ranges.first().map(|r| r.end_byte) else {
+        return Err(HighlightError::Failed("not a fence chunk".into()));
+    };
+    let reaches =
+        |i: &Injection| i.content.start <= edit.old_end_byte && edit.start_byte <= i.content.end;
+    if top
+        .injections
+        .iter()
+        .any(|i| i.content.start != hole_start && reaches(i))
+    {
+        return Ok(None);
+    }
     normalize(top);
     let Some(tree) = &mut top.tree else {
         return Err(HighlightError::Failed("no syntax tree".into()));
@@ -1636,10 +1652,11 @@ pub(crate) fn update_fence_chunk(
         start_point: before.end_point,
         end_point: after.start_point,
     };
-    let fence = top
-        .injections
-        .iter()
-        .position(|i| i.content.start <= edit.start_byte && edit.old_end_byte <= i.content.end);
+    let fence = top.injections.iter().position(|i| {
+        i.content.start == hole_start
+            && i.content.start <= edit.start_byte
+            && edit.old_end_byte <= i.content.end
+    });
     let mut fence = fence.map(|k| top.injections.remove(k));
     for i in &mut top.injections {
         shift_injection(i, edit);
@@ -1663,7 +1680,7 @@ pub(crate) fn update_fence_chunk(
                 .sort_by_key(|i| (i.content.start, i.content.end));
         }
     }
-    Ok(ctx.spots)
+    Ok(Some(ctx.spots))
 }
 
 /// Shift a layer that `edit` does not reach (it is before or after it).
