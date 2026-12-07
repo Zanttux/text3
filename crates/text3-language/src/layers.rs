@@ -1500,6 +1500,194 @@ impl Ctx<'_> {
     }
 }
 
+/// A Markdown chunk holding a fenced block too large for a chunk (#716):
+/// the block grammar parsed over `md` (the chunk without the block's
+/// content), with what it injects. `None` when Tree-sitter refuses the
+/// ranges. [`inject_fence`] adds the content's layer.
+pub(crate) fn build_fence_chunk(
+    hl: &mut Highlighter,
+    source: &[u8],
+    cancel: Option<&AtomicUsize>,
+    md: Vec<TsRange>,
+) -> Result<Option<Layer>, HighlightError> {
+    let grammar = Grammar::Lang(Lang::Markdown);
+    let config = hl
+        .config(grammar)
+        .ok_or_else(|| HighlightError::Failed("Markdown query did not compile".into()))?;
+    let mut ctx = Ctx {
+        hl,
+        source,
+        cancel,
+        host_name: Lang::Markdown.name(),
+        spots: Vec::new(),
+        changed: HashSet::new(),
+    };
+    ctx.build(config, grammar, md)
+}
+
+/// Inject the fenced block's `content` into `top` ([`build_fence_chunk`])
+/// as the whole document's fence injection would: parsed by the language
+/// its info string names, over one range (the injection includes the
+/// content's children). Whether Tree-sitter took the range.
+pub(crate) fn inject_fence(
+    hl: &mut Highlighter,
+    source: &[u8],
+    cancel: Option<&AtomicUsize>,
+    top: &mut Layer,
+    content: TsRange,
+    fence: Range<usize>,
+    language: &str,
+) -> Result<bool, HighlightError> {
+    let Some((grammar, sub)) = hl.resolve(language) else {
+        return Ok(true);
+    };
+    let mut ctx = Ctx {
+        hl,
+        source,
+        cancel,
+        host_name: Lang::Markdown.name(),
+        spots: Vec::new(),
+        changed: HashSet::new(),
+    };
+    let Some(layer) = ctx.build(sub, grammar, vec![content])? else {
+        return Ok(false);
+    };
+    top.injections.push(Injection {
+        // The fence pattern, first in the Markdown injection query; used
+        // only when injections are looked for again, which a fence
+        // chunk's are not.
+        pattern: 0,
+        root: fence,
+        content: content.start_byte..content.end_byte,
+        layer: Box::new(layer),
+    });
+    top.injections
+        .sort_by_key(|i| (i.content.start, i.content.end));
+    Ok(true)
+}
+
+/// Inject into `top` ([`build_fence_chunk`]) the content's layer of
+/// `old`, an earlier fence chunk's layers, shifted for `edit` (which
+/// lies outside the content), when it now covers `content` and is of the
+/// language its info string names. Whether it was.
+pub(crate) fn reuse_fence(
+    hl: &mut Highlighter,
+    top: &mut Layer,
+    old: &Layer,
+    edit: &InputEdit,
+    content: TsRange,
+    language: &str,
+) -> bool {
+    let Some((grammar, _)) = hl.resolve(language) else {
+        return false;
+    };
+    // The injection whose content, shifted, is the block's content now.
+    let wanted = content.start_byte..content.end_byte;
+    let Some(i) = old.injections.iter().find_map(|i| {
+        let mut i = i.clone();
+        shift_injection(&mut i, edit);
+        (i.content == wanted && i.layer.grammar == grammar && i.layer.ranges == [content])
+            .then_some(i)
+    }) else {
+        return false;
+    };
+    top.injections.push(i);
+    top.injections
+        .sort_by_key(|i| (i.content.start, i.content.end));
+    true
+}
+
+/// A fence chunk's layers ([`build_fence_chunk`]) after `edit`, which lies
+/// inside the fenced block's content and adds no line that could close
+/// it: the Markdown tree edited (nothing in it changes but positions),
+/// the content's layer parsed again from its tree, over the content
+/// between the Markdown layer's two ranges.
+/// The byte ranges whose highlights may have changed.
+pub(crate) fn update_fence_chunk(
+    hl: &mut Highlighter,
+    source: &[u8],
+    cancel: Option<&AtomicUsize>,
+    top: &mut Layer,
+    edit: &InputEdit,
+) -> Result<Option<Vec<Range<usize>>>, HighlightError> {
+    // The content's own layer: the one injected from where the content
+    // starts. Another layer whose text the edit reaches (one injected into
+    // the whole chunk, #728 review) would need parsing again too: not an
+    // edit in the content alone, then (`None`).
+    let Some(hole_start) = top.ranges.first().map(|r| r.end_byte) else {
+        return Err(HighlightError::Failed("not a fence chunk".into()));
+    };
+    let reaches =
+        |i: &Injection| i.content.start <= edit.old_end_byte && edit.start_byte <= i.content.end;
+    if top
+        .injections
+        .iter()
+        .any(|i| i.content.start != hole_start && reaches(i))
+    {
+        return Ok(None);
+    }
+    normalize(top);
+    let Some(tree) = &mut top.tree else {
+        return Err(HighlightError::Failed("no syntax tree".into()));
+    };
+    tree.edit(edit);
+    // The range before the content ends where the edit may start: it
+    // stays; the one after it moves.
+    for r in &mut top.ranges {
+        if r.end_byte > edit.start_byte {
+            *r = shift_ts_range(r, edit);
+        }
+    }
+    top.anchor = top
+        .ranges
+        .first()
+        .map_or((0, Point::new(0, 0)), |r| (r.start_byte, r.start_point));
+    // The content: between the block grammar's two ranges.
+    let (Some(before), Some(after)) = (top.ranges.first(), top.ranges.get(1)) else {
+        return Err(HighlightError::Failed("not a fence chunk".into()));
+    };
+    let content = TsRange {
+        start_byte: before.end_byte,
+        end_byte: after.start_byte,
+        start_point: before.end_point,
+        end_point: after.start_point,
+    };
+    let fence = top.injections.iter().position(|i| {
+        i.content.start == hole_start
+            && i.content.start <= edit.start_byte
+            && edit.old_end_byte <= i.content.end
+    });
+    let mut fence = fence.map(|k| top.injections.remove(k));
+    for i in &mut top.injections {
+        shift_injection(i, edit);
+    }
+    let mut ctx = Ctx {
+        hl,
+        source,
+        cancel,
+        host_name: Lang::Markdown.name(),
+        spots: Vec::new(),
+        changed: HashSet::new(),
+    };
+    ctx.spots.push(edit.start_byte..edit.new_end_byte);
+    if let Some(mut f) = fence.take() {
+        f.root = map_range(&f.root, edit);
+        f.content = content.start_byte..content.end_byte;
+        if let Some(layer) = ctx.reparse(*f.layer, vec![content], edit)? {
+            f.layer = Box::new(layer);
+            top.injections.push(f);
+            top.injections
+                .sort_by_key(|i| (i.content.start, i.content.end));
+        }
+    }
+    Ok(Some(ctx.spots))
+}
+
+/// Shift a layer that `edit` does not reach (it is before or after it).
+pub(crate) fn shift(layer: &mut Layer, edit: &InputEdit) {
+    shift_layer(layer, edit);
+}
+
 /// A highlight a layer would start: a captured node and its style.
 struct Candidate {
     start: usize,
@@ -1652,6 +1840,42 @@ pub(crate) fn highlight(
         streams
     };
     drop_trees_in(top, &region);
+    Ok((merge(&streams, region), extent))
+}
+
+/// [`highlight`] for a fence chunk updated by [`update_fence_chunk`]: the
+/// extent only of the injected layers' highlighted nodes, as the block
+/// grammar's tree did not change but for positions (#716).
+pub(crate) fn highlight_injected(
+    top: &mut Layer,
+    parser: &mut Parser,
+    cursor: &mut QueryCursor,
+    source: &[u8],
+    region: Range<usize>,
+    cancel: Option<&AtomicUsize>,
+) -> Result<(Vec<Span>, Range<usize>), HighlightError> {
+    normalize_in(top, &region);
+    restore_trees_in(top, parser, source, &region, cancel)?;
+    let streams = {
+        let mut layers = Vec::new();
+        reaching(top, 0, &region, &mut layers);
+        let mut streams = Vec::with_capacity(layers.len());
+        for (layer, depth) in &layers {
+            streams.push((
+                *depth,
+                candidates(cursor, layer, source, region.clone(), cancel)?,
+            ));
+        }
+        streams
+    };
+    drop_trees_in(top, &region);
+    let extent = streams
+        .iter()
+        .filter(|(depth, _)| *depth > 0)
+        .flat_map(|(_, c)| c)
+        .fold(region.clone(), |e, c| {
+            e.start.min(c.start)..e.end.max(c.end)
+        });
     Ok((merge(&streams, region), extent))
 }
 
