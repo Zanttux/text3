@@ -71,6 +71,9 @@ fn main() -> eframe::Result {
         .unwrap_or_default()
         .into_iter()
         .partition(|p| shell::Shell::is_large(p));
+    // Files named to edit, for the system's recent documents (#722);
+    // not the --diff sides.
+    let named = paths.clone();
     // Both sides of --diff open as tabs (so either can be edited).
     if let Some((l, r)) = &diff {
         paths.push(r.clone());
@@ -381,6 +384,15 @@ fn main() -> eframe::Result {
             let wake = cc.egui_ctx.clone();
             text3_platform::on_terminate(move || wake.request_repaint());
             shell.init_recent();
+            // Portable mode, benchmarks and runs with their own
+            // configuration folder (scripts, test machines) leave no trace
+            // in the system's recent documents (#722).
+            if text3_app::settings::portable_root().is_none()
+                && text3_app::benchprobe::config().is_none()
+                && text3_app::migrate::var_os("CONFIG_DIR").is_none()
+            {
+                shell.share_recent_with_system(&named);
+            }
             if migrated > 0 {
                 shell.notify(shell.tr("migration-copied"));
             }
@@ -601,7 +613,8 @@ fn shell_registration(l10n: &Localizer, register: bool) -> i32 {
     }
 }
 
-/// Window and taskbar icon (packaging/icons, rendered from assets/brand/text3-mascot.svg).
+/// Window and taskbar icon: the T³ tile (packaging/icons/text3-256.png, drawn by
+/// scripts/make-icons.py).
 /// Inside Text³.app the Dock already shows the bundle's icon (sharper
 /// than this 256 px one); the empty icon tells eframe to leave it alone,
 /// which also saves decoding the PNG and a 2 MB Dock image. On Windows

@@ -5,7 +5,10 @@ discover -s scripts/bench -p 'test_*.py'. No app is started."""
 import argparse
 import contextlib
 import io
+import json
 import unittest
+from pathlib import Path
+from unittest import mock
 
 import workloads as wl
 
@@ -205,6 +208,41 @@ class UiCpuTime(unittest.TestCase):
         res = {"workloads": {"scroll-50mb": {"summary": summary, "runs": runs}}}
         failed = quiet(wl.check, res, {"workloads": {"scroll-50mb": {"ui_ms_p95": 30}}})
         self.assertEqual(failed, [])
+
+
+class WindowsUiCpuLimits(unittest.TestCase):
+    """#343: on the faster WARP runners ui_ms_p95 has a tail of one paint
+    (the UI thread waits for the software renderer) while ui_cpu_ms_p95
+    does not grow. The Windows limits check the CPU time, so such a run
+    passes and a real increase of the app's own work fails."""
+
+    def windows_limits(self):
+        path = Path(__file__).resolve().parents[2] / "bench" / "budgets.json"
+        budgets = json.loads(path.read_text(encoding="utf-8"))
+        with mock.patch.object(wl, "os_key", lambda: "windows"):
+            return wl.limits_table(budgets)
+
+    def run_check(self, ui95, cpu95):
+        runs = [{"ui_ms_p95": ui95, "ui_cpu_ms_p95": cpu95, "frame_ms_p95": 15.0,
+                 "lines_moved": 4000} for _ in range(3)]
+        res = {"workloads": {"scroll-50mb": {"summary": wl.summarize(runs), "runs": runs}}}
+        return quiet(wl.check, res, {"workloads": {"scroll-50mb":
+                                                   self.windows_limits()["scroll-50mb"]}})
+
+    def test_every_windows_ui_limit_has_a_cpu_limit(self):
+        for name, limits in self.windows_limits().items():
+            if "ui_ms_p95" in limits:
+                self.assertIn("ui_cpu_ms_p95", limits, name)
+                self.assertLess(limits["ui_cpu_ms_p95"], limits["ui_ms_p95"], name)
+
+    def test_fast_runner_tail_passes(self):
+        # scroll-50mb on a fast-WARP job of 2026-12-05: ui 10.5, CPU 2.4 ms.
+        self.assertEqual(self.run_check(10.5, 2.4), [])
+
+    def test_more_app_work_fails(self):
+        failed = self.run_check(10.5, 7.0)
+        self.assertEqual(len(failed), 1)
+        self.assertIn("ui_cpu_ms_p95", failed[0])
 
 
 class HighlightedVariant(unittest.TestCase):

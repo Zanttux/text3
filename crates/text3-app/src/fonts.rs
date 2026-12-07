@@ -241,6 +241,26 @@ pub fn cjk_face(locale: &str) -> Option<Face> {
     first_mapped(cjk_font_candidates(locale))
 }
 
+/// The file (and face index) [`cjk_face`] maps for `locale`: the first
+/// candidate that is there.
+pub fn cjk_file(locale: &str) -> Option<(PathBuf, u32)> {
+    cjk_font_candidates(locale)
+        .into_iter()
+        .find(|(path, _)| path.is_file())
+}
+
+/// `locale`'s CJK face for after another CJK face from the file `first`;
+/// `None` when it is in that same file (#707 review: each face of Linux's
+/// Noto Sans CJK collection covers every script, so another face of it
+/// adds only memory) or not there.
+pub fn other_cjk_face(locale: &str, first: Option<&Path>) -> Option<Face> {
+    let (path, index) = cjk_file(locale)?;
+    if Some(path.as_path()) == first {
+        return None;
+    }
+    text3_platform::map_file(&path).ok().map(|m| (m, index))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
