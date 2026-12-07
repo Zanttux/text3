@@ -17,6 +17,7 @@ pub const STORE: bool = cfg!(feature = "store");
 /// sandbox, so these limits never apply to it (#687).
 pub const MAC_STORE: bool = STORE && cfg!(target_os = "macos");
 pub mod counts;
+pub mod damage;
 pub mod defaults;
 pub mod editor;
 pub mod editorconfig;

@@ -334,6 +334,17 @@ fn main() -> eframe::Result {
     // ignores. Done once the app is being built.
     let warm_keys = warm.then(|| text3_platform::warm_keyboard_layout(text3_app::startprobe::mark));
     text3_app::startprobe::mark("options");
+    // Linux and the BSDs under X11 without a DRM render node (Mesa can
+    // only draw in software there): OpenGL through EGL, which tells the
+    // back buffer's age (damage-limited frames, #742); GLX otherwise, and
+    // always with TEXT3_GL_API=glx.
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    let damage = matches!(chosen_renderer, eframe::Renderer::Glow)
+        && damage_wanted(text3_app::migrate::var("GL_DAMAGE").as_deref());
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    eframe::glow_damage::set_egl_for_software(
+        damage && text3_app::migrate::var("GL_API").as_deref() != Some("glx"),
+    );
     let result = eframe::run_native(
         "Text³",
         options,
@@ -347,6 +358,13 @@ fn main() -> eframe::Result {
             }
             // eframe has created the window and the renderer.
             text3_app::startprobe::mark("window");
+            #[cfg(all(unix, not(target_vendor = "apple")))]
+            if damage
+                && let Some(gl) = &cc.gl
+                && eframe::glow_damage::is_software(&eframe::glow_damage::renderer(gl))
+            {
+                damage_limited_frames();
+            }
             theme::install(&cc.egui_ctx);
             load_errors.extend(workspace.open_preloaded(preload));
             // Missing glyphs (CJK in a document, other scripts) come from the
@@ -376,6 +394,10 @@ fn main() -> eframe::Result {
             shell.set_window_start(start, saved_window, others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
+            // The chosen theme before the first frame: the window is
+            // cleared with its canvas colour (`clear_color`), which wgpu
+            // reads after the frame, so frame 0 is drawn in it.
+            shell.apply_theme(&cc.egui_ctx);
             shell.start_editor_font(&cc.egui_ctx);
             shell.start_user_languages(&cc.egui_ctx);
             let wake = cc.egui_ctx.clone();
@@ -483,6 +505,38 @@ fn place_window(
         text3_platform::place_window(hwnd, px(to), shifted.maximized);
     }
     shifted
+}
+
+/// Damage-limited frames unless `TEXT3_GL_DAMAGE=0` (exactly `0`): to
+/// compare with whole frames, and a way out should a driver keep the back
+/// buffer differently than it says.
+#[cfg_attr(not(all(unix, not(target_vendor = "apple"))), allow(dead_code))]
+fn damage_wanted(switch: Option<&str>) -> bool {
+    switch != Some("0")
+}
+
+/// OpenGL draws only what changed since the frame in the back buffer
+/// (#742): without a GPU, Mesa's software rasteriser drew the whole window
+/// for every frame, four a key. Only with a software rasteriser (llvmpipe,
+/// softpipe, swrast; on Linux and the BSDs): a GPU draws a whole frame in
+/// well under a millisecond, the tile hashes would only add CPU time.
+/// Needs the back buffer's age (EGL, or GLX with the extension); without
+/// it each frame is drawn whole as before.
+#[cfg(all(unix, not(target_vendor = "apple")))]
+fn damage_limited_frames() {
+    let mut damage = text3_app::damage::Damage::default();
+    eframe::glow_damage::set_hook(Some(Box::new(move |f| {
+        damage.frame(&text3_app::damage::Frame {
+            viewport: f.viewport_id,
+            size_px: f.size_px,
+            pixels_per_point: f.pixels_per_point,
+            clear_color: f.clear_color,
+            primitives: f.primitives,
+            texture_updates: f.texture_updates,
+            writes_elsewhere: f.writes_elsewhere,
+            buffer_age: f.buffer_age,
+        })
+    })));
 }
 
 /// An OpenGL error from starting the glow renderer.
@@ -719,7 +773,7 @@ fn remembered(version: &str) -> String {
 
 #[cfg(test)]
 mod renderer_tests {
-    use super::{glow_fallback, remembered, warm_gl};
+    use super::{damage_wanted, glow_fallback, remembered, warm_gl};
 
     #[test]
     fn a_remembered_fallback_belongs_to_one_version() {
@@ -737,6 +791,27 @@ mod renderer_tests {
         assert!(!warm_gl(true, false, None));
         // --help, --register and the other commands start no window.
         assert!(!warm_gl(false, true, None));
+    }
+
+    /// #742: damage-limited frames unless TEXT3_GL_DAMAGE is exactly 0,
+    /// and only for software rasterisers.
+    #[test]
+    fn damage_limited_frames_are_for_software_opengl() {
+        assert!(damage_wanted(None));
+        assert!(damage_wanted(Some("1")));
+        assert!(!damage_wanted(Some("0")));
+        #[cfg(not(target_os = "macos"))]
+        {
+            use eframe::glow_damage::is_software;
+            assert!(is_software("llvmpipe (LLVM 20.1.2, 128 bits)"));
+            assert!(is_software("softpipe"));
+            assert!(is_software("Software Rasterizer"));
+            assert!(!is_software("Mesa Intel(R) UHD Graphics 620 (KBL GT2)"));
+            assert!(!is_software("NVIDIA GeForce RTX 3060/PCIe/SSE2"));
+            assert!(!is_software(
+                "AMD Radeon RX 6600 (radeonsi, navi23, LLVM 17.0.6, DRM 3.54)"
+            ));
+        }
     }
 
     #[test]

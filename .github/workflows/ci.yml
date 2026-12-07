@@ -184,6 +184,19 @@ jobs:
       - name: workloads (Linux, Xvfb)
         if: runner.os == 'Linux'
         run: xvfb-run -a -s "-screen 0 1280x1024x24" python3 scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json
+      # Damage-limited frames (#742) draw what whole frames draw: a
+      # scripted session with and without them, every capture compared.
+      - name: damage-limited frames (Linux, Xvfb, llvmpipe)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get install -y --no-install-recommends openbox xdotool x11-apps imagemagick
+          scripts/ci/damage-screens.sh target/release/text3 target/damage-screens
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure() && runner.os == 'Linux'
+        with:
+          name: damage-screens
+          path: target/damage-screens
+          if-no-files-found: ignore
       - name: workloads
         if: runner.os != 'Linux'
         run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} scripts/bench/workloads.py --quick --runs 3 --no-build --check bench/budgets.json --json target/workloads.json

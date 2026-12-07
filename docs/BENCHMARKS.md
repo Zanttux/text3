@@ -2197,6 +2197,124 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
 
+## Damage-limited frames without a GPU (2026-12-07, #742, #743, #744, #741)
+Ubuntu 24.04 ARM64 UTM VM (4 vCPU) on an Apple M5, Xvfb 1280×900 +
+openbox, Mesa 25.2.8 llvmpipe (LLVM 20, no GPU), 1000 × 700 window,
+release builds of main 2bef74e and of the branch, side by side.
+Method as #733 (`scripts/bench/editors.py`, alternating editors per
+round, 3 runs); CPU time per key from `/proc/<pid>/stat` while 40 keys
+(30 Page Downs) are sent 150 ms apart with xdotool; frame times from an
+experiment-only traced build (`T3X_TRACE`, not shipped). Host load 2–4
+(other agents).
+
+**Where the time went (main).** egui draws four frames per key: the
+key press (with the character), the key release, and the frame egui
+asks for after each frame with input. llvmpipe rasterised each one
+whole: 4–5 ms warm, 7–10 ms for the first frame after the window has
+been idle (the four llvmpipe threads and their vCPUs wake up), and the
+typed key's first frame took 9.5 ms from the start of `ui` to the end
+of the swap. Overdraw is low (all triangles together 1.34 × the window
+area); the fragments are simply rasterised on the CPU. Turning egui's
+dithering off, `LP_PERF` flags and fewer llvmpipe threads did not help
+(1 thread: Page Down's first frame 30 ms instead of 14).
+
+**What changed.** Each frame's triangles are hashed into 32 px tiles
+(`text3_app::damage`); with the back buffer's age known, only changed
+tiles are cleared and drawn (patched eframe, `vendor/README.md`). GLX
+under Xvfb reports age 0 (unknown), EGL reports 1, so Linux asks for EGL
+first. An off-screen copy of the frame (FBO, GLX) was tried instead and
+rejected: 56 ms CPU per key against 25 with EGL, and an extra window-
+sized buffer. The editor area is no longer filled (the window is cleared
+with the canvas colour), and spelling underlines follow the key typed in
+the same frame (they were drawn a character off for one frame, which in
+the 10 MB log redrew 61 % of the window twice per key).
+
+| Per key | main | branch |
+|---|---|---|
+| Typing, 2000 lines: Text³ CPU | 84 ms | 14 ms |
+| Typing, 10 MB: Text³ CPU | 106 ms | 16 ms |
+| Page Down, 10 MB: Text³ CPU | 109 ms | 30 ms |
+| Xvfb CPU (typing / Page Down) | 3 / 3 ms | 8 / 6 ms |
+| Typing: first frame, `ui` start to swap end (median) | 9.5 ms | 2.6 ms |
+| Page Down: first frame (median) | 14 ms | 11.6 ms |
+| Idle 9 s | 0 | 0 |
+
+Xvfb works more because EGL's software path sends the whole frame with
+`XPutImage` without shared memory; the sum still falls from 87 to 22 ms
+per typed key. `TEXT3_RENDERER=wgpu` (lavapipe) on main: 98 ms per
+typed key, 116 per Page Down, heavier than OpenGL either way.
+
+Key to screen (`editors.py`, median / p95, 120 keys or 90 Page Downs):
+
+| Workload | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 19.3 / 27.5 | **11.7 / 18.0** | 8.2 / 13.2 | 9.4 / 14.6 |
+| Typing, 10 MB | 22.4 / 29.2 | **13.6 / 19.6** | 7.8 / 13.1 | 8.0 / 12.5 |
+| Page Down, 10 MB | 23.9 / 34.8 | 22.8 / 27.9 | 10.8 / 17.9 | 11.7 / 16.5 |
+| Start, window (ms) / RSS | 127 / 145 MiB | 127 / 146 MiB | 152 / 119 MiB | 282 / 116 MiB |
+
+A typed key now spends about 2.4 ms from the XTEST event to the start of
+the frame, 3.4 ms in the frame and 4.4 ms from the end of the swap to the
+benchmark's screen read (median of 35 keys, timestamps on one clock); the
+GTK and Qt editors take 8–9 ms for all of it. Still behind (third in
+typing among these four, Page Down unchanged): a Page Down redraws most
+of the window, which llvmpipe rasterises in 6–7 ms after idle, and the
+whole frame goes to the X server on every swap. Presenting only the
+changed rectangles (`EGL_KHR_swap_buffers_with_damage`) would cut the
+latter but needs a full present after an uncovered window (X11 without a
+compositor), which eframe cannot tell from other redraws yet. On a
+desktop with a GPU none of these costs exist (not measured here: no
+Linux desktop with a GPU was available).
+
+**Correctness.** Screenshots of main and the branch after the same
+scripted steps (typing, Return/Backspace, selection, Page Down, find bar,
+File menu, scrolling, a window covering and uncovering the editor, a
+10 MB file paged and typed in) are identical pixel for pixel, except one
+step where xdotool typed different text (characters outside the keymap).
+EGL without a vendor library falls back to GLX and draws.
+
+**After review (2026-12-07).** The hook is installed only for a software
+rasteriser (`GL_RENDERER` llvmpipe/softpipe/swrast), not with
+`TEXT3_GL_DAMAGE=0`; GLX stays first and only an X11 system without a DRM
+render node is drawn through EGL (`TEXT3_GL_API=glx` keeps GLX). Making
+the window again through EGL after GLX had found llvmpipe was tried
+first: glutin's EGL then failed to start in the same process and fell
+back to GLX, so damage tracking stayed off (age 0). Same VM, release
+builds of main 968b406 and the branch:
+
+| Per key, Text³ CPU (Xvfb) | main | branch | branch, `TEXT3_GL_DAMAGE=0` | branch, `TEXT3_GL_API=glx` |
+|---|---|---|---|---|
+| Typing, 2000 lines | 87 (3) ms | 12 (7) ms | 41 (3) ms | 43 (3) ms |
+| Typing, 10 MB | 95 (2) ms | 16 (6) ms | | |
+| Page Down, 10 MB | 96 (3) ms | 30 (5) ms | | |
+
+Without damage tracking a typed key still costs about half of main's,
+from the unfilled editor area and the underline fix. First frame
+(traced build, median): typing 1.2 ms, typing in 10 MB 4.0 ms, Page Down
+10.5 ms. Tile hashing per frame: median 0.06 ms (typing, 1000 × 700),
+0.26–0.28 ms (10 MB file); at 3840 × 2100 0.17 ms typing and 0.46 ms
+Page Down (max 1.1 ms), where a typed key costs 12 ms CPU against 365 ms
+on main (Xvfb 31 against 7 ms: EGL sends the whole 4K frame).
+
+| Key to screen (median / p95) | main | branch | Mousepad | Kate |
+|---|---|---|---|---|
+| Typing, 2000 lines | 17.2 / 24.4 | **10.8 / 16.2** | 7.2 / 13.2 | 7.3 / 11.9 |
+| Typing, 10 MB | 19.8 / 25.5 | **10.6 / 16.1** | 7.3 / 12.5 | 7.1 / 12.0 |
+| Page Down, 10 MB | 21.1 / 30.3 | 19.3 / 25.6 | 8.8 / 15.0 | 9.7 / 15.1 |
+| Start, window / RSS | 109 ms / 143 MiB | 104 ms / 145 MiB | 127 ms / 119 MiB | 248 ms / 116 MiB |
+
+CI now runs `scripts/ci/damage-screens.sh` in the Linux workloads job: 15
+captures of a scripted session with and without damage tracking under
+Xvfb/llvmpipe, compared pixel for pixel (identical on the first run).
+Xvfb's EGL always reports buffer age 1, so CI exercises only that age:
+older back buffers (age 2 and more) and the invalidation after texture
+writes (in this frame, in another viewport's or an immediate viewport's)
+are covered by the unit tests in `text3_app::damage` only. The render-node
+rule also leaves out systems that draw in software but expose a DRM
+device: VMs with a 2D-only virtual GPU (virtio-gpu without virgl,
+VirtualBox or VMware with 3D off) and VNC/RDP servers keep GLX and whole
+frames.
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

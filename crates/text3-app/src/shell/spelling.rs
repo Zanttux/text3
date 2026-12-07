@@ -930,15 +930,7 @@ impl Shell {
         let mut out = Vec::new();
         for (_, _, r, found) in self.spell.shown.iter_mut().filter(|(t, ..)| *t == id) {
             if *r != rev {
-                let mut ends: Vec<usize> = found.iter().flat_map(|x| [x.start, x.end]).collect();
-                if !doc.map_since(*r, &mut ends) {
-                    ends.clear();
-                }
-                *found = ends
-                    .chunks(2)
-                    .map(|e| e[0]..e[1])
-                    .filter(|x| x.start < x.end)
-                    .collect();
+                *found = crate::view::moved_through_edits(doc, *r, found).into_owned();
                 *r = rev;
             }
             out.extend(found.iter().filter(|x| x.start >= a && x.end <= b).cloned());
