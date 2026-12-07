@@ -335,7 +335,7 @@ fn main() {
 /// a source whose Preview choice lays out items; its text, a link and an
 /// image reach the PDF, and its pages are those laid out. On Linux the
 /// PDF is read with poppler's tools (pdfinfo, pdftotext), where installed.
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 fn drawn_export() {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -399,6 +399,20 @@ fn drawn_export() {
             }
             if page == 0 {
                 // CJK in the job's CJK face, a shared collection (#702).
+                // A bold heading with a colour emoji: its letters are
+                // stroked, the rocket is not (#714 review).
+                items.push(Item::Text(TextRun {
+                    x: 0.0,
+                    y: 640.0,
+                    text: "Launch 🚀".into(),
+                    width: 70.0,
+                    font: 0,
+                    size: 16.0,
+                    rgba: [0x1f, 0x1f, 0x1c, 255],
+                    bold: true,
+                    italic: false,
+                    angle: 0.0,
+                }));
                 items.push(Item::Text(TextRun {
                     x: 0.0,
                     y: 600.0,
@@ -425,6 +439,13 @@ fn drawn_export() {
             if page < 2 {
                 items.push(Item::Image {
                     rect: [300.0, 60.0, 340.0, 100.0],
+                    image: self.image.clone(),
+                });
+            }
+            // The same image twice on the first page (#714 review).
+            if page == 0 {
+                items.push(Item::Image {
+                    rect: [350.0, 60.0, 390.0, 100.0],
                     image: self.image.clone(),
                 });
             }
@@ -464,7 +485,7 @@ fn drawn_export() {
     let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
     let job = Job {
         source: Box::new(source),
-        font,
+        font: font.clone(),
         options,
         has_selection: false,
         markdown: true,
@@ -499,6 +520,106 @@ fn drawn_export() {
     assert!(outcome.printed());
     assert!(outcome.options.preview, "the choice comes back");
     assert!(outcome.pages >= 3, "{} pages", outcome.pages);
+    // Windows: the export (GDI) and the print dialog's route (Direct2D)
+    // make the pages laid out; their text is compressed, and Windows has no
+    // reader for it here.
+    #[cfg(windows)]
+    {
+        let count =
+            |pdf: &[u8], needle: &[u8]| pdf.windows(needle.len()).filter(|w| *w == needle).count();
+        let pages_of = |pdf: &[u8]| {
+            count(pdf, b"/Type /Page") + count(pdf, b"/Type/Page")
+                - count(pdf, b"/Type /Pages")
+                - count(pdf, b"/Type/Pages")
+        };
+        let pdf = std::fs::read(&path).expect("a PDF");
+        assert_eq!(
+            outcome.pages,
+            pages_of(&pdf),
+            "pages laid out = pages in the PDF"
+        );
+        let d2d = dir.path().join("drawn-d2d.pdf");
+        let mut source = Drawn {
+            per_page: 1,
+            image: Arc::new(Bitmap {
+                width: 2,
+                height: 2,
+                rgba: [255, 0, 0, 255].repeat(4),
+            }),
+        };
+        let prelaid = text3_platform::print::lay_out_for_default_paper(&mut source, &font, options);
+        let job = Job {
+            source: Box::new(source),
+            font: font.clone(),
+            options,
+            has_selection: false,
+            markdown: true,
+            labels: Labels {
+                job: "drawn.md".into(),
+                ..Labels::default()
+            },
+            prelaid,
+            window: Default::default(),
+        };
+        let got: Arc<Mutex<Option<Outcome>>> = Arc::default();
+        let set = got.clone();
+        let done = Box::new(move |o| *set.lock().expect("not poisoned") = Some(o));
+        let to = Destination::File {
+            path: d2d.clone(),
+            letter: false,
+            scale: 1.0,
+            sheet: false,
+        };
+        text3_platform::print::print(job, to, done).expect("the print starts");
+        let drawn = got.lock().expect("not poisoned").take().expect("done ran");
+        assert!(drawn.printed() && drawn.options.preview, "{drawn:?}");
+        let pdf = std::fs::read(&d2d).expect("a PDF");
+        assert_eq!(drawn.pages, pages_of(&pdf), "Direct2D: pages in the PDF");
+        if let Some(keep) = std::env::var_os("TEXT3_PRINT_KEEP") {
+            let _ = std::fs::copy(&path, std::path::Path::new(&keep).join("drawn-gdi.pdf"));
+            let _ = std::fs::copy(&d2d, std::path::Path::new(&keep).join("drawn-d2d.pdf"));
+        }
+        // The image shown on two pages is in each PDF once, and the text is
+        // text (#714 review), read with Python's zlib where there is one.
+        for (route, pdf) in [("GDI", &path), ("Direct2D", &d2d)] {
+            match pdf_objects(pdf) {
+                Some((_, images, shown, sizes)) => {
+                    // The 2 × 2 test image, shown three times on two
+                    // pages: GDI's PDF holds it once; Direct2D's print
+                    // control writes a page's resources with the page, so
+                    // once a page, however often the page shows it (one
+                    // bitmap a document). Its PDF may also hold the rocket
+                    // as a picture, with a soft mask.
+                    let ours = sizes.iter().filter(|s| *s == "2 2 colour").count();
+                    let want = if route == "GDI" { 1 } else { 2 };
+                    assert_eq!(
+                        ours,
+                        want,
+                        "{route}: the image once a {}: {sizes:?}",
+                        if want == 1 { "document" } else { "page" }
+                    );
+                    assert!(shown > 0, "{route}: text in the PDF");
+                    println!(
+                        "print_pdf: drawn {route}: the image {ours} times ({images} images: {sizes:?}), {shown} text operators: ok"
+                    );
+                }
+                None => println!("print_pdf: drawn {route}: no Python, objects not read"),
+            }
+        }
+        println!(
+            "print_pdf: drawn export {} pages, Direct2D {} pages: ok",
+            outcome.pages, drawn.pages
+        );
+    }
+    #[cfg(unix)]
+    drawn_text(&outcome, &path);
+}
+
+/// The drawn export's text, link and image checks (macOS: PDFKit; Linux:
+/// poppler and Python's zlib).
+#[cfg(unix)]
+fn drawn_text(outcome: &text3_platform::print::Outcome, path: &std::path::Path) {
+    let path = path.to_owned();
     #[cfg(target_os = "macos")]
     let text = {
         let pdf = std::fs::read(&path).expect("a PDF");
@@ -550,8 +671,11 @@ fn drawn_export() {
                 .find_map(|l| l.strip_prefix("Page size:"))
                 .and_then(|v| v.split_whitespace().nth(2)?.parse().ok())
                 .expect("the page height");
-            if let Some((rects, images)) = pdf_objects(&path) {
-                assert_eq!(images, 1, "the image once");
+            if let Some((rects, _, _, sizes)) = pdf_objects(&path) {
+                // The 2 × 2 image once; other images may be glyphs of a
+                // bitmap fallback font (CI has no CJK font for 中文打印).
+                let ours = sizes.iter().filter(|s| s.starts_with("2 2 ")).count();
+                assert_eq!(ours, 1, "the image once: {sizes:?}");
                 let bbox = poppler(&["pdftotext", "-bbox"]).expect("words and boxes");
                 let word = bbox
                     .lines()
@@ -600,10 +724,16 @@ fn drawn_export() {
     );
 }
 
-/// The link rectangles and the number of images in the PDF at `path`,
-/// from its objects as Python's zlib reads them (`None` without Python).
-#[cfg(all(unix, not(target_os = "macos")))]
-fn pdf_objects(path: &std::path::Path) -> Option<(Vec<[f64; 4]>, usize)> {
+/// Link rectangles, images, text-showing operators and each image's
+/// "width height colour|mask" in a PDF ([`pdf_objects`]).
+#[cfg(not(target_os = "macos"))]
+type PdfObjects = (Vec<[f64; 4]>, usize, usize, Vec<String>);
+
+/// The link rectangles, the number of images and the number of text-showing
+/// operators in the PDF at `path`, from its objects as Python's zlib reads
+/// them (`None` without Python).
+#[cfg(not(target_os = "macos"))]
+fn pdf_objects(path: &std::path::Path) -> Option<PdfObjects> {
     const SCRIPT: &str = r#"
 import re, sys, zlib
 d = open(sys.argv[1], 'rb').read()
@@ -619,16 +749,28 @@ for m in re.finditer(rb'/Rect\s*\[([^\]]*)\]', t):
     if b'/Link' in t[max(0, m.start() - 300):m.end() + 300]:
         print('rect', m.group(1).decode())
 print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
+print('text', len(re.findall(rb'\bT[Jj]\b', t)))
+for m in re.finditer(rb'/Subtype\s*/Image', t):
+    a = t.rfind(b'obj', 0, m.start())
+    e = t.find(b'stream', m.end())
+    d = t[a if a >= 0 else max(0, m.start() - 400):e if e >= 0 else m.end() + 400]
+    w = re.search(rb'/Width\s+(\d+)', d)
+    h = re.search(rb'/Height\s+(\d+)', d)
+    gray = re.search(rb'/ColorSpace\s*/DeviceGray', d) is not None
+    print('image', w.group(1).decode() if w else '?', h.group(1).decode() if h else '?', 'mask' if gray else 'colour')
 "#;
-    let out = std::process::Command::new("python3")
-        .args(["-I", "-c", SCRIPT])
-        .arg(path)
-        .output()
-        .ok()
-        .filter(|o| o.status.success())?;
+    // Windows installs Python as `python`.
+    let out = ["python3", "python"].iter().find_map(|python| {
+        std::process::Command::new(python)
+            .args(["-I", "-c", SCRIPT])
+            .arg(path)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+    })?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     let mut rects = Vec::new();
-    let mut images = 0;
+    let (mut images, mut shown, mut sizes) = (0, 0, Vec::new());
     for line in text.lines() {
         if let Some(r) = line.strip_prefix("rect ") {
             let v: Vec<f64> = r
@@ -640,9 +782,13 @@ print('images', len(re.findall(rb'/Subtype\s*/Image', t)))
             }
         } else if let Some(n) = line.strip_prefix("images ") {
             images = n.trim().parse().ok()?;
+        } else if let Some(n) = line.strip_prefix("text ") {
+            shown = n.trim().parse().ok()?;
+        } else if let Some(wh) = line.strip_prefix("image ") {
+            sizes.push(wh.trim().to_owned());
         }
     }
-    Some((rects, images))
+    Some((rects, images, shown, sizes))
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -1115,6 +1261,7 @@ fn main() {
         assert_eq!(outcome.pages, want, "{file}: pages on A4");
         println!("print_pdf: {file}: {want} pages on A4: ok");
     }
+    drawn_export();
     big_export_probe();
 }
 
