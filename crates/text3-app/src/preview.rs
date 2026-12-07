@@ -99,9 +99,16 @@ pub type Links = Vec<(Range<usize>, String)>;
 /// The link targets of each text drawn for paper, by its galley.
 pub type PrintLinks = Vec<(Arc<egui::Galley>, Links)>;
 
-/// Time a frame may spend measuring blocks below the view, so the
-/// scroll bar settles soon after opening without a long frame (#387).
+/// Time a frame with input may spend measuring blocks below the view, so
+/// the scroll bar settles soon after opening without a long frame (#387).
 const MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// The same for a frame without input (#766): nobody is waiting for it,
+/// so it measures for about a 120 Hz refresh. After a 2 MiB document
+/// opens, the measuring then takes a third of the frames, each drawn and
+/// presented for nothing but the scroll bar, and the window is idle
+/// sooner. A key pressed meanwhile waits at most this long.
+const IDLE_MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
 
 /// Heights of a preview's top-level blocks as last laid out, so a frame
 /// lays out only the blocks in view (#387): laying out every block took
@@ -785,7 +792,9 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 /// top when `scroll` is true. `anchor` scrolls to the heading with that
 /// slug.
 ///
-/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387): a
+/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387), or
+/// [`IDLE_MEASURE_BUDGET`] in a frame without input that draws the same
+/// model as the frame before (#766): a
 /// scroll target, a link reached by Tab and the end are placed by the
 /// heights known so far (estimates for blocks not measured yet), and what
 /// the view shows then stays in place on screen while the blocks above it
@@ -1008,7 +1017,17 @@ pub fn show(
     if layout.spent.0 != frame {
         layout.spent = (frame, std::time::Duration::ZERO);
     }
-    let budget = MEASURE_BUDGET.saturating_sub(layout.spent.1);
+    // Not the frame that first draws a model: it lays out the view too.
+    let quiet = same
+        && ui
+            .ctx()
+            .input(|i| i.events.is_empty() && !i.pointer.any_down());
+    let budget = if quiet {
+        IDLE_MEASURE_BUDGET
+    } else {
+        MEASURE_BUDGET
+    }
+    .saturating_sub(layout.spent.1);
     let start = std::time::Instant::now();
     let mut i = layout.next;
     while !resizing && !placing && i < n && start.elapsed() < budget {

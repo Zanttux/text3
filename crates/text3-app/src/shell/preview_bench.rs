@@ -75,6 +75,9 @@ struct Harness {
 struct Times {
     ui: f64,
     tessellate: f64,
+    /// The UI thread's CPU time for `ui` and tessellation, without frame
+    /// pacing's sleep (#766); 0 where there is no thread clock.
+    cpu: f64,
     /// egui asked for another frame right away.
     again: bool,
 }
@@ -203,6 +206,8 @@ impl Harness {
             .native_pixels_per_point = Some(2.0);
         let shell = &mut self.shell;
         let frame = &mut self.frame;
+        let clock = text3_platform::ThreadCpuClock::for_this_thread();
+        let c0 = clock.and_then(|c| c.now());
         let t0 = Instant::now();
         let mut out = self.ctx.run_ui(input, |ui| {
             eframe::App::ui(shell, ui, frame);
@@ -212,10 +217,15 @@ impl Harness {
         let prims = self.ctx.tessellate(shapes, out.pixels_per_point);
         out.textures_delta.clear();
         let t2 = Instant::now();
+        let c1 = clock.and_then(|c| c.now());
         std::hint::black_box(prims);
         Times {
             ui: (t1 - t0).as_secs_f64() * 1e3,
             tessellate: (t2 - t1).as_secs_f64() * 1e3,
+            cpu: match (clock, c0, c1) {
+                (Some(c), Some(a), Some(b)) => c.ms_between(a, b),
+                _ => 0.0,
+            },
             again: out
                 .viewport_output
                 .values()
@@ -827,5 +837,63 @@ fn source_memory() {
     {
         println!("pid {}", std::process::id());
         std::thread::sleep(std::time::Duration::from_secs(s));
+    }
+}
+
+/// Opening a Markdown file in Split (#766): the opening frame, the frames
+/// until the preview is shown, and the frames after it until the window
+/// asks for no more (the preview measuring its blocks for the scroll
+/// bar): their number and `ui` + tessellation time. 64 KiB, 256 KiB,
+/// 1 MiB and 2 MiB, each in a fresh harness, the first one also paying
+/// the process's one-off costs (run with `--release --ignored
+/// --nocapture --exact shell::preview_bench::preview_open_times`).
+#[test]
+#[ignore = "measurement; run with --release --ignored --nocapture"]
+fn preview_open_times() {
+    let sizes = [
+        ("64 KiB", 64 << 10),
+        ("256 KiB", 256 << 10),
+        ("1 MiB", 1 << 20),
+        ("2 MiB", (2 << 20) - 4096),
+        ("2 MiB again", (2 << 20) - 4096),
+    ];
+    let only = std::env::var("TEXT3_PREVIEW_BENCH").unwrap_or_default();
+    for (name, bytes) in sizes {
+        if !name.starts_with(only.as_str()) {
+            continue;
+        }
+        let mut h = Harness::new(bytes);
+        let t0 = Instant::now();
+        let opening = h.frame(Vec::new()).cpu;
+        let (mut slowest, mut frames, mut cpu) = (0.0_f64, 0, 0.0);
+        while !h.preview_current() {
+            assert!(t0.elapsed().as_secs() < 20, "the preview never came");
+            std::thread::sleep(std::time::Duration::from_micros(500));
+            let t = h.frame(Vec::new()).cpu;
+            slowest = slowest.max(t);
+            frames += 1;
+            cpu += t;
+        }
+        let drawn = h.frame(Vec::new()).cpu;
+        let shown = t0.elapsed().as_secs_f64() * 1e3;
+        // Until the window asks for no frame right away; frames are paced
+        // as in the app (no input: at most one per 8.3 ms).
+        let t1 = Instant::now();
+        let (mut after, mut after_cpu, mut longest) = (0, 0.0, 0.0_f64);
+        loop {
+            let t = h.frame(Vec::new());
+            after += 1;
+            after_cpu += t.cpu;
+            longest = longest.max(t.cpu);
+            if !t.again || after >= 5000 {
+                break;
+            }
+        }
+        let idle = t1.elapsed().as_secs_f64() * 1e3;
+        println!(
+            "{name}: opening frame {opening:.1} ms CPU; {frames} frames waiting ({cpu:.1} ms, slowest {slowest:.1}); \
+             frame that draws it {drawn:.1} ms, shown after {shown:.0} ms; then {after} frames \
+             ({after_cpu:.0} ms CPU, longest {longest:.1} ms) until idle after {idle:.0} ms"
+        );
     }
 }
