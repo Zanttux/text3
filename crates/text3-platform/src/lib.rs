@@ -765,6 +765,44 @@ pub fn work_areas() -> Vec<[f64; 4]> {
     }
 }
 
+/// Whether the user has given input (a key, a click, the pointer, the
+/// wheel) since `since`, for work on the UI thread that should stop when
+/// input waits (#766). macOS: the last input event of the login session
+/// (`CGEventSourceSecondsSinceLastEventType`; input to another app counts
+/// too, which only stops the work early). Windows: input messages waiting
+/// in the calling thread's queue (`GetQueueStatus`), whatever `since`.
+/// `None` where it cannot be told cheaply (Linux: winit owns the X11 or
+/// Wayland connection), so callers keep to short steps. A call takes
+/// about 40 µs on macOS (an Apple M5).
+pub fn input_since(since: std::time::Instant) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGEventType};
+        // kCGAnyInputEventType.
+        let secs = CGEventSource::seconds_since_last_event_type(
+            CGEventSourceStateID::CombinedSessionState,
+            CGEventType(u32::MAX),
+        );
+        Some(secs < since.elapsed().as_secs_f64())
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{GetQueueStatus, QS_INPUT};
+        let _ = since;
+        // SAFETY: GetQueueStatus only reads the calling thread's message
+        // queue state; it takes and returns plain integers.
+        #[allow(unsafe_code)]
+        let status = unsafe { GetQueueStatus(QS_INPUT) };
+        // The high word: the kinds of message in the queue now.
+        Some(status >> 16 != 0)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
+    {
+        let _ = since;
+        None
+    }
+}
+
 /// The highest refresh rate (Hz) of the display under the point `at`,
 /// given in the coordinates of [`work_areas`] (macOS: points from the
 /// top-left corner of the main display). `None` when it cannot be known:

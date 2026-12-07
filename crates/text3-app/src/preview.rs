@@ -99,9 +99,33 @@ pub type Links = Vec<(Range<usize>, String)>;
 /// The link targets of each text drawn for paper, by its galley.
 pub type PrintLinks = Vec<(Arc<egui::Galley>, Links)>;
 
-/// Time a frame may spend measuring blocks below the view, so the
-/// scroll bar settles soon after opening without a long frame (#387).
+/// Time a frame with input may spend measuring blocks below the view, so
+/// the scroll bar settles soon after opening without a long frame (#387).
 const MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(3);
+
+/// The same for a frame without input (#766), for about a 120 Hz refresh:
+/// after a 2 MiB document opens, the measuring then takes a third of the
+/// frames, each drawn and presented for nothing but the scroll bar, and
+/// the window is idle sooner. Such a frame stops as soon as input waits
+/// ([`INPUT_CHECK`]), so a key is not held up by it; where the system
+/// cannot tell (Linux), frames keep to [`MEASURE_BUDGET`].
+const IDLE_MEASURE_BUDGET: std::time::Duration = std::time::Duration::from_millis(8);
+
+/// How often a frame measuring for [`IDLE_MEASURE_BUDGET`] looks whether
+/// input waits (`text3_platform::input_since`, about 40 µs a look on
+/// macOS): a key arriving meanwhile is held up by at most about this.
+const INPUT_CHECK: std::time::Duration = std::time::Duration::from_micros(750);
+
+/// Whether input has arrived since `since` (see
+/// `text3_platform::input_since`); in tests, as [`tests::INPUT_AT`] says
+/// when a test sets it.
+fn input_waiting(since: std::time::Instant) -> Option<bool> {
+    #[cfg(test)]
+    if let Some(at) = tests::INPUT_AT.with(std::cell::Cell::get) {
+        return Some(std::time::Instant::now() >= at);
+    }
+    text3_platform::input_since(since)
+}
 
 /// Heights of a preview's top-level blocks as last laid out, so a frame
 /// lays out only the blocks in view (#387): laying out every block took
@@ -436,6 +460,12 @@ impl Layout {
     #[cfg(test)]
     pub fn spoken(&self) -> Option<&str> {
         self.texts.as_deref().map(|s| s.text.as_str())
+    }
+
+    /// The time spent measuring in the last frame, and that frame (tests).
+    #[cfg(test)]
+    pub fn spent(&self) -> (u64, std::time::Duration) {
+        self.spent
     }
 
     /// Every block has been measured (tests).
@@ -785,7 +815,9 @@ fn block_id(ui: &egui::Ui, i: usize) -> egui::Id {
 /// top when `scroll` is true. `anchor` scrolls to the heading with that
 /// slug.
 ///
-/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387): a
+/// No frame measures more than the view and [`MEASURE_BUDGET`] (#387), or
+/// [`IDLE_MEASURE_BUDGET`] in a frame without input that draws the same
+/// model as the frame before (#766): a
 /// scroll target, a link reached by Tab and the end are placed by the
 /// heights known so far (estimates for blocks not measured yet), and what
 /// the view shows then stays in place on screen while the blocks above it
@@ -1008,10 +1040,34 @@ pub fn show(
     if layout.spent.0 != frame {
         layout.spent = (frame, std::time::Duration::ZERO);
     }
-    let budget = MEASURE_BUDGET.saturating_sub(layout.spent.1);
+    // Not the frame that first draws a model: it lays out the view too.
+    // Input that came just before this frame (not in it, as it has none)
+    // counts as waiting.
     let start = std::time::Instant::now();
+    let since = start
+        .checked_sub(std::time::Duration::from_millis(2))
+        .unwrap_or(start);
+    let quiet = same
+        && ui
+            .ctx()
+            .input(|i| i.events.is_empty() && !i.pointer.any_down())
+        && input_waiting(since) == Some(false);
+    let budget = if quiet {
+        IDLE_MEASURE_BUDGET
+    } else {
+        MEASURE_BUDGET
+    }
+    .saturating_sub(layout.spent.1);
+    let mut checked = start;
     let mut i = layout.next;
     while !resizing && !placing && i < n && start.elapsed() < budget {
+        // A long measuring frame gives way to input at once (#766).
+        if quiet && checked.elapsed() >= INPUT_CHECK {
+            if input_waiting(since) != Some(false) {
+                break;
+            }
+            checked = std::time::Instant::now();
+        }
         if drawn.contains(&i) {
             i = drawn.end;
             continue;
@@ -4454,7 +4510,7 @@ fn print_table(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use eframe::egui;
 
     /// Lay out `md` as the preview does at text `size` in a pane `width`
@@ -4612,6 +4668,10 @@ mod tests {
     }
 
     thread_local! {
+        /// When input "arrives" for a measuring frame (#766); `None`:
+        /// the system says.
+        pub(crate) static INPUT_AT: std::cell::Cell<Option<std::time::Instant>> =
+            const { std::cell::Cell::new(None) };
         /// How many lists measured their task boxes (#460).
         pub(super) static TASK_BOX_MEASURES: std::cell::Cell<usize> =
             const { std::cell::Cell::new(0) };

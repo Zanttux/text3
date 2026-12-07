@@ -2502,6 +2502,42 @@ The key's frame is shorter, but on screen the difference is within the
 spread of five runs (late keys per run 1–7 against 1–5). Main before
 #748 had 26 of 400 (two batches). One batch only: GUI runs were paused
 for QA's #750 table run; a second batch would tell more.
+## Markdown preview after opening: fewer measuring frames (2026-12-07, #766)
+After a Markdown file opens in Split, the preview measures the heights
+of the blocks below the view for the scroll bar, 3 ms a frame, asking
+for the next frame at once: at 2 MiB (55 529 blocks) 115–133 frames over
+1.2–1.4 s, each drawn and presented with nothing new on screen but the
+scroll bar. Frames without input that draw the same model as the frame
+before now measure for 8 ms (`IDLE_MEASURE_BUDGET`); frames with input,
+and the first frame of a new model, keep 3 ms.
+
+`preview_open_times` (release, Apple M5, 3 alternating runs, each size
+in a fresh harness), after the preview is shown, until the window asks
+for no frame right away; frames paced as in the app (no input: one per
+8.3 ms at most). CPU is the UI thread's (`ThreadCpuClock`): the bench
+used to count frame pacing's sleep as frame time.
+
+| Size | main: frames, CPU, idle after | #766 |
+|---|---|---|
+| 64 KiB | 5, 8–9 ms, 50–54 ms | 3–4, 1–5 ms, 29–37 ms |
+| 256 KiB | 16–17, 43–50 ms, 169–183 ms | 6–7, 33–44 ms, 47–53 ms |
+| 1 MiB | 58–63, 183–205 ms, 623–664 ms | 23–31, 176–234 ms, 190–263 ms |
+| 2 MiB | 115–133, 369–445 ms, 1.23–1.39 s | 45–55, 362–450 ms, 0.38–0.47 s |
+
+The measuring work is the same (about 7 µs a block); it takes about a
+third of the frames and the window is idle about three times sooner.
+Cost: those frames take up to 9 ms of the UI thread instead of 4 ms, so
+a key pressed in the first half second after opening a large document
+waits up to 8 ms; the frames while the parse is still running are
+measured the same way (slowest 9.3–11 ms against 4.2–5.0 ms on main).
+The preview is drawn by the same code (only when blocks out of view are
+measured changes), and it is shown at the same time (88–92 ms after
+opening 2 MiB on both).
+
+The opening frame: 2.1–4.5 ms of CPU from the second document on in a
+process, 7–13 ms for the first (one-off costs). The 13–15 ms in #766
+were the bench's wall time, which included frame pacing's sleep of up to
+8.3 ms (its frames carried no input). The one-off part is left.
 
 ## Earlier informal observations
 Single runs, not baselines:
