@@ -765,6 +765,43 @@ pub fn work_areas() -> Vec<[f64; 4]> {
     }
 }
 
+/// Wait up to `max` on the main thread, ending as soon as the user presses
+/// a key or a mouse button or scrolls; the input is left for the event loop
+/// to deliver. `true` when such input came. macOS: one wait in AppKit's
+/// event queue (`nextEventMatchingMask:untilDate:inMode:dequeue:NO`) in a
+/// run-loop mode of its own, so no other run-loop work runs meanwhile;
+/// elsewhere, and off the main thread, a plain sleep (#751).
+pub fn wait_for_input(max: std::time::Duration) -> bool {
+    #[cfg(target_os = "macos")]
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        return input_wait::wait(mtm, max);
+    }
+    std::thread::sleep(max);
+    false
+}
+
+#[cfg(target_os = "macos")]
+mod input_wait {
+    use objc2::MainThreadMarker;
+    use objc2_app_kit::{NSApplication, NSEventMask};
+    use objc2_foundation::{NSDate, NSString};
+
+    pub(super) fn wait(mtm: MainThreadMarker, max: std::time::Duration) -> bool {
+        let app = NSApplication::sharedApplication(mtm);
+        let until = NSDate::dateWithTimeIntervalSinceNow(max.as_secs_f64());
+        // A mode only this wait runs in: AppKit adds its event source to
+        // it; winit's observers and timers stay on the common modes.
+        let mode = NSString::from_str("Text3InputWait");
+        let mask = NSEventMask::KeyDown
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown
+            | NSEventMask::OtherMouseDown
+            | NSEventMask::ScrollWheel;
+        app.nextEventMatchingMask_untilDate_inMode_dequeue(mask, Some(&until), &mode, false)
+            .is_some()
+    }
+}
+
 /// The highest refresh rate (Hz) of the display under the point `at`,
 /// given in the coordinates of [`work_areas`] (macOS: points from the
 /// top-left corner of the main display). `None` when it cannot be known:
@@ -2020,6 +2057,15 @@ mod tests {
         // Off the main thread, as tests run, AppKit is not asked.
         assert_eq!(refresh_rate_at([10.0, 10.0]), None);
         assert_eq!(refresh_rate_at([f64::NAN, 0.0]), None);
+    }
+
+    /// Off the main thread (tests run there), and on other systems, the
+    /// wait for input is a plain sleep of the full time (#751).
+    #[test]
+    fn waiting_for_input_off_the_main_thread_sleeps() {
+        let t = std::time::Instant::now();
+        assert!(!wait_for_input(std::time::Duration::from_millis(20)));
+        assert!(t.elapsed() >= std::time::Duration::from_millis(20));
     }
 
     /// #448: the call path works for a window on a monitor. The test
