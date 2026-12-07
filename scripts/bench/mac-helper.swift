@@ -18,12 +18,11 @@
 //                                title bar macOS draws; X11 and Win32 grab
 //                                the client area) and without the pixels
 //                                that changed while the window was idle for
-//                                IDLE_S (caret blink, the system's ±1
-//                                flicker of the window buttons); a change of
-//                                more than 48 other bytes is the response.
-//                                The whole window with the old noise floor
-//                                is also compared, as before #750, and
-//                                reported beside it (full_*).
+//                                IDLE_S; the response is a change of more
+//                                than noise + max(48, noise/2) other bytes
+//                                (docs/BENCHMARKS.md). The comparison before
+//                                #750 (whole window, old noise floor) is
+//                                recorded up to that hit (full_*).
 //   titlebar                     height of a titled window's title bar, pt
 //   idle <wid> <seconds>         per row, the most bytes that changed
 //                                between idle frames and the first one
@@ -130,6 +129,7 @@ final class Frames: NSObject, SCStreamOutput {
     let lock = NSLock()
     var latest: [UInt8] = []
     var latestTime: UInt64 = 0
+    var rowBytes = 0
     var count = 0
     // Armed: report the first frame whose content area (bytes from `from`
     // on, outside `mask`) differs from base by more than limit, and the
@@ -141,7 +141,9 @@ final class Frames: NSObject, SCStreamOutput {
     var limit = 0
     var fullLimit = 0
     var hit: UInt64? = nil
+    var hitBytes = 0
     var fullHit: UInt64? = nil
+    var maskSkipped = 0
 
     func stream(_ s: SCStream, didOutputSampleBuffer sb: CMSampleBuffer, of type: SCStreamOutputType) {
         guard type == .screen,
@@ -160,9 +162,11 @@ final class Frames: NSObject, SCStreamOutput {
         }
         CVPixelBufferUnlockBaseAddress(px, .readOnly)
         lock.lock()
-        latest = img; latestTime = when; count += 1
-        if let b = base {
-            if hit == nil, diff(b, img, from: from, mask: mask) > limit { hit = when }
+        latest = img; latestTime = when; rowBytes = w4; count += 1
+        if let b = base, hit == nil {
+            if mask.count != img.count { maskSkipped += 1 }
+            let n = diff(b, img, from: from, mask: mask)
+            if n > limit { hit = when; hitBytes = n }
             if fullHit == nil, diff(b, img) > fullLimit { fullHit = when }
         }
         lock.unlock()
@@ -192,6 +196,12 @@ func accumulate(_ mask: inout [UInt8], _ first: [UInt8], _ img: [UInt8]) {
 /// caret to blink and for the window buttons' flicker (about once a second).
 let IDLE_S = 2.0
 
+/// First byte of the content area: `top` title-bar rows of `rowBytes`
+/// each (#750), at most the image.
+func contentOffset(top: Int, rowBytes: Int, count: Int) -> Int {
+    max(0, min(top * rowBytes, count))
+}
+
 func titlebar() -> Double {
     let r = NSRect(x: 0, y: 0, width: 400, height: 400)
     return Double(NSWindow.frameRect(forContentRect: r, styleMask: [.titled, .closable,
@@ -212,6 +222,9 @@ func selftest() -> [String: Any] {
         && diff(a, [0], from: 16) == Int.max && diff(a, b, from: 1000) == 0
         && diff(a, b, mask: mask) == 2 && diff(a, b, from: 16, mask: mask) == 0
         && mask.reduce(0, +) == 1
+        && contentOffset(top: 32, rowBytes: 4000, count: 2_800_000) == 128_000
+        && contentOffset(top: 32, rowBytes: 4000, count: 1000) == 1000
+        && contentOffset(top: 0, rowBytes: 4000, count: 1000) == 0
     a = []
     return ["ok": ok]
 }
@@ -256,8 +269,8 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
             Thread.sleep(forTimeInterval: 0.02)
         }
         if imgs.count <= 2 || Date() > settleEnd {
-            from = imgs.isEmpty ? 0 : min(top * imgs[0].count / max(1, Int(win.frame.height)),
-                                          imgs[0].count)
+            frames.lock.lock(); let rowBytes = frames.rowBytes; frames.lock.unlock()
+            from = contentOffset(top: top, rowBytes: rowBytes, count: imgs.first?.count ?? 0)
             fullNoise = imgs.count > 1 ? imgs.dropFirst().map { diff(imgs[0], $0) }.max()! : 0
             // Content area (#750): every byte that changes while idle for
             // IDLE_S more is left out; what is left must not change at all.
@@ -275,7 +288,8 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
     }
     let limit = noise + max(48, noise / 2)
     let fullLimit = fullNoise + max(48, fullNoise / 2)
-    var lat: [Double] = [], missed = 0, fullLat: [Double] = [], fullMissed = 0
+    var lat: [Double] = [], missed = 0, hitBytes: [Int] = []
+    var fullLat: [Double] = [], fullMissed = 0, fullLate = 0
     for i in 0..<count {
         Thread.sleep(forTimeInterval: 0.12 + Double(i % 5) * 0.017)
         // Still: no new frame for 30 ms (at most 1 s).
@@ -293,23 +307,31 @@ func keys(_ wid: Int, _ key: String, _ count: Int, _ top: Int) -> [String: Any] 
         frames.lock.unlock()
         let t0 = mach_absolute_time()
         post(key)
-        // Until both comparisons have seen the change (at most 2 s).
+        // The content-area hit alone ends the wait (at most 2 s); the old
+        // comparison counts only if it fired by then (else full_late).
         let end = Date().addingTimeInterval(2)
-        var got: UInt64? = nil, fullGot: UInt64? = nil
+        var got: UInt64? = nil, fullGot: UInt64? = nil, bytes = 0
         while Date() < end {
-            frames.lock.lock(); got = frames.hit; fullGot = frames.fullHit; frames.lock.unlock()
-            if got != nil && fullGot != nil { break }
+            frames.lock.lock(); got = frames.hit; fullGot = frames.fullHit; bytes = frames.hitBytes
+            frames.lock.unlock()
+            if got != nil { break }
             Thread.sleep(forTimeInterval: 0.0005)
         }
-        frames.lock.lock(); frames.base = nil; frames.lock.unlock()
-        if let g = got, g > t0 { lat.append((ms(g - t0) * 100).rounded() / 100) } else { missed += 1 }
+        frames.lock.lock(); frames.base = nil; fullGot = frames.fullHit; frames.lock.unlock()
+        if let g = got, g > t0 {
+            lat.append((ms(g - t0) * 100).rounded() / 100); hitBytes.append(bytes)
+        } else { missed += 1 }
         if let g = fullGot, g > t0 {
             fullLat.append((ms(g - t0) * 100).rounded() / 100)
-        } else { fullMissed += 1 }
+        } else if got != nil { fullLate += 1 } else { fullMissed += 1 }
     }
     let maskedBytes = mask.dropFirst(from).reduce(0) { $0 + Int($1) }
+    frames.lock.lock(); let skipped = frames.maskSkipped; frames.lock.unlock()
     return ["latency_ms": lat, "missed": missed, "noise": noise, "top": top, "masked": maskedBytes,
-            "full_latency_ms": fullLat, "full_missed": fullMissed, "full_noise": fullNoise]
+            "content_bytes": max(0, mask.count - from), "hit_bytes": hitBytes,
+            "mask_skipped": skipped,
+            "full_latency_ms": fullLat, "full_missed": fullMissed, "full_late": fullLate,
+            "full_noise": fullNoise]
 }
 
 /// Idle frames of a window for `seconds`: per row, the most bytes that

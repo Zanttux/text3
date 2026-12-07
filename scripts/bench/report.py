@@ -325,9 +325,29 @@ def note_problems(editors):
     return bad
 
 
+KEY_WORKLOADS = ("type", "type-10mb", "pagedown-10mb")
+
+
+def key_methods(e):
+    """The screen comparisons a result's key runs used: {(content area?,
+    title-bar rows left out)}; more than one is a mixed table (#750)."""
+    return {("masked" in r, r.get("top")) for wl in KEY_WORKLOADS
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])}
+
+
+def method_problems():
+    """Results whose key workloads mix screen comparisons (#750)."""
+    bad = []
+    for f in sorted(RESULTS.glob("*.json")):
+        e = json.loads(f.read_text(encoding="utf-8"))
+        if e.get("kind") == "editors" and len(key_methods(e)) > 1:
+            bad.append(f"{f.name}: key runs mix screen comparisons {sorted(key_methods(e), key=str)}")
+    return bad
+
+
 def key_method(e):
     """Which screen comparison the result's key latencies used (#750)."""
-    runs = [r for wl in ("type", "type-10mb", "pagedown-10mb")
+    runs = [r for wl in KEY_WORKLOADS
             for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])]
     if any("masked" in r for r in runs):
         return ("Key latency compares the content area only (docs/BENCHMARKS.md, #750): "
@@ -843,6 +863,11 @@ def main():
         if bad:
             print("Not what scripts/bench/report.py writes (run it and commit):")
             print("\n".join(f"  {f}" for f in bad))
+            sys.exit(1)
+        mixed = method_problems()
+        if mixed:
+            print("Results that mix key-latency methods (docs/BENCHMARKS.md, #750):")
+            print("\n".join(f"  {f}" for f in mixed))
             sys.exit(1)
         notes = note_problems(latest_editors())
         if notes:

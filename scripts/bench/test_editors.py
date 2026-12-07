@@ -35,12 +35,13 @@ class MacLatencies(unittest.TestCase):
         mac = editors.Mac.__new__(editors.Mac)  # no helper process
         mac.top = 32
         reply = {"latency_ms": [15.0], "missed": 0, "noise": 0, "top": 32, "masked": 9000,
-                 "full_latency_ms": [31.0], "full_missed": 0, "full_noise": 8632}
+                 "content_bytes": 2_672_000, "hit_bytes": [640], "mask_skipped": 0,
+                 "full_latency_ms": [], "full_missed": 0, "full_late": 1, "full_noise": 8632}
         with mock.patch.object(editors.Mac, "call", return_value=reply) as call:
             self.assertEqual(mac.latencies((0, 40, 1000, 700, 77), "m", 40), ([15.0], 0, 0))
         call.assert_called_once_with("keys 77 m 40 32")
-        self.assertEqual(mac.extra, {"top": 32, "masked": 9000, "full_latency_ms": [31.0],
-                                     "full_missed": 0, "full_noise": 8632})
+        self.assertEqual(mac.extra, {k: v for k, v in reply.items()
+                                     if k not in ("latency_ms", "missed", "noise")})
 
 
 class ContentArea(unittest.TestCase):
@@ -75,8 +76,27 @@ class ContentArea(unittest.TestCase):
                 mock.patch.object(editors.time, "sleep"):
             lat, missed, noise, extra = editors.key_latencies(be, (0, 0, 4, 4), "m", 2)
         self.assertEqual((len(lat), missed, noise), (2, 0, 0))
-        self.assertEqual((len(extra["full_latency_ms"]), extra["full_missed"], extra["top"],
-                          extra["masked"], extra["full_noise"]), (2, 0, 0, 1, 1))
+        self.assertEqual((len(extra["full_latency_ms"]), extra["full_missed"], extra["full_late"],
+                          extra["top"], extra["masked"], extra["full_noise"]),
+                         (2, 0, 0, 0, 1, 1))
+        self.assertEqual((extra["hit_bytes"], extra["content_bytes"], extra["mask_skipped"]),
+                         ([60, 60], 64, 0))
+
+    def test_old_comparison_late_when_content_hit_first(self):
+        """The content-area hit ends the wait; a whole-grab threshold the
+        change did not reach by then counts as full_late."""
+        idle, flick = bytes(64), bytes([0] * 32 + [9] * 32)  # a big idle flicker
+        typed = bytes([7] * 60 + [0] * 4)  # under the old floor (32 + 48), over 48
+        be = mock.Mock()
+        be.grab.side_effect = [idle] + [typed] * 100
+        with mock.patch.object(editors, "settle_screen", return_value=(32, [idle, flick])), \
+                mock.patch.object(editors, "idle_mask", return_value=editors.changed(idle, flick)), \
+                mock.patch.object(editors, "wait_still", return_value=idle), \
+                mock.patch.object(editors, "MASK_LIMIT", 1.0), \
+                mock.patch.object(editors.time, "sleep"):
+            with mock.patch.object(editors, "masked_diff", side_effect=[0] + [60] * 10):
+                lat, missed, noise, extra = editors.key_latencies(be, (0, 0, 4, 4), "m", 1)
+        self.assertEqual((len(lat), extra["full_latency_ms"], extra["full_late"]), (1, [], 1))
 
 
 @unittest.skipUnless(sys.platform == "darwin" and shutil.which("swiftc"), "macOS helper")
