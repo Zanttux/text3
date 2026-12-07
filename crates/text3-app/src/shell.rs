@@ -2489,7 +2489,7 @@ impl Shell {
         })
     }
 
-    fn apply_theme(&mut self, ctx: &egui::Context) {
+    pub(crate) fn apply_theme(&mut self, ctx: &egui::Context) {
         let Some(key) = self.theme_to_apply(ctx) else {
             return;
         };
@@ -2516,6 +2516,12 @@ impl Shell {
             });
         }
         self.applied_theme = Some(key);
+        // The window is cleared with the canvas colour (`clear_color`),
+        // which wgpu reads after this frame's `ui`: this frame clears with
+        // the new theme behind text laid out in the old one. Draw the next
+        // frame too, also when no input comes (an edited theme file, the
+        // system's contrast setting).
+        ctx.request_repaint();
     }
 
     /// The theme choice to apply, if it differs from the applied one. On
@@ -10268,6 +10274,49 @@ impl Shell {
             }
         }
     }
+
+    /// The central area: the panes, or the log, a comparison or the active
+    /// tab, or in distraction-free mode the active pane as a column.
+    fn central_area(&mut self, ui: &mut egui::Ui, focus_mode: bool) {
+        // A viewer tab (#187) fills the area; the split returns
+        // with a document tab. Distraction-free mode shows the
+        // active pane only, as a centred column.
+        if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
+            return;
+        }
+        if focus_mode {
+            let char_w = ui.fonts_mut(|f| {
+                f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
+            });
+            let full = ui.max_rect();
+            let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
+            let col = egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
+                let id = self.ws.active().id;
+                self.pane_area(ui, id, 0);
+            });
+            return;
+        }
+        // One area: the log, a comparison or the active tab.
+        let rect = ui.max_rect();
+        let pane = Region::Pane(0);
+        self.focus.edge(ui, pane, Edge::Head);
+        let entry = if self.log_area(ui) {
+            Some(log_rows_id())
+        } else if self.compare_area(ui) {
+            None
+        } else {
+            let id = self.ws.active().id;
+            self.pane_area(ui, id, 0);
+            self.pane_entry(id, 0)
+        };
+        self.focus.edge(ui, pane, Edge::Tail);
+        self.focus.now.panes.push(crate::focus::PaneStop {
+            slot: 0,
+            entry,
+            rect,
+        });
+    }
 }
 
 impl eframe::App for Shell {
@@ -10281,6 +10330,11 @@ impl eframe::App for Shell {
     #[cfg(not(target_os = "macos"))]
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         self.exiting();
+    }
+
+    /// The editor's canvas: the central panel is not filled (#744).
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        visuals.extreme_bg_color.to_normalized_gamma_f32()
     }
 
     /// Before every `ui`, and alone while the window is minimized or
@@ -10608,48 +10662,18 @@ impl eframe::App for Shell {
         if !focus_mode {
             self.outline_panel(ui);
         }
+        // Not filled: the window is cleared with the same colour first
+        // (`clear_color`), so the canvas is not drawn twice; without a GPU
+        // every layer is rasterised on the CPU (#744). Its colour is still
+        // the background egui sees (the scroll areas' edge fades).
+        let canvas = egui::UiBuilder::new().ui_stack_info(
+            egui::UiStackInfo::new(egui::UiKind::Frame)
+                .with_frame(egui::Frame::NONE.fill(p.canvas)),
+        );
         egui::CentralPanel::default()
-            .frame(egui::Frame::NONE.fill(p.canvas))
+            .frame(egui::Frame::NONE)
             .show(ui, |ui| {
-                // A viewer tab (#187) fills the area; the split returns
-                // with a document tab. Distraction-free mode shows the
-                // active pane only, as a centred column.
-                if !focus_mode && !self.ws.active().viewer && self.split_area(ui) {
-                    return;
-                }
-                if focus_mode {
-                    let char_w = ui.fonts_mut(|f| {
-                        f.glyph_width(&egui::FontId::monospace(self.settings.font_size), '0')
-                    });
-                    let full = ui.max_rect();
-                    let w = (86.0 * char_w).min(full.width() - 48.0).max(120.0);
-                    let col =
-                        egui::Rect::from_center_size(full.center(), egui::vec2(w, full.height()));
-                    ui.scope_builder(egui::UiBuilder::new().max_rect(col), |ui| {
-                        let id = self.ws.active().id;
-                        self.pane_area(ui, id, 0);
-                    });
-                    return;
-                }
-                // One area: the log, a comparison or the active tab.
-                let rect = ui.max_rect();
-                let pane = Region::Pane(0);
-                self.focus.edge(ui, pane, Edge::Head);
-                let entry = if self.log_area(ui) {
-                    Some(log_rows_id())
-                } else if self.compare_area(ui) {
-                    None
-                } else {
-                    let id = self.ws.active().id;
-                    self.pane_area(ui, id, 0);
-                    self.pane_entry(id, 0)
-                };
-                self.focus.edge(ui, pane, Edge::Tail);
-                self.focus.now.panes.push(crate::focus::PaneStop {
-                    slot: 0,
-                    entry,
-                    rect,
-                });
+                ui.scope_builder(canvas, |ui| self.central_area(ui, focus_mode));
             });
         // After the editor: the bar shows the caret and text this frame's
         // keys left (#737).
@@ -19956,6 +19980,111 @@ mod tab_glyph_picture_tests {
                 }
             }
         }
+    }
+}
+
+/// #744: the window is cleared with the editor's canvas, which is not
+/// painted again; egui still sees it as the background (scroll fades).
+#[cfg(test)]
+mod canvas_tests {
+    use super::*;
+
+    fn shell() -> Shell {
+        Shell::new(
+            Workspace::new(None),
+            Localizer::new(&["en-US"]).unwrap(),
+            Vec::new(),
+            0,
+            None,
+            Settings::default(),
+            None,
+        )
+    }
+
+    #[test]
+    fn the_window_is_cleared_with_each_themes_canvas() {
+        let (_, user) =
+            crate::themes::parse("name = Ocean\ndark = true\ncanvas = #001122\ntext = #ddeeff\n")
+                .unwrap();
+        let user: &'static theme::Palette = Box::leak(Box::new(user));
+        let shell = shell();
+        for (name, p) in [
+            ("light", &theme::LIGHT),
+            ("dark", &theme::DARK),
+            ("high contrast", &theme::HIGH_CONTRAST),
+            ("light high contrast", &theme::LIGHT_HIGH_CONTRAST),
+            ("user", user),
+        ] {
+            let ctx = egui::Context::default();
+            theme::install(&ctx);
+            theme::set_override(&ctx, Some(p));
+            let visuals = ctx.global_style().visuals.clone();
+            assert_eq!(
+                eframe::App::clear_color(&shell, &visuals),
+                p.canvas.to_normalized_gamma_f32(),
+                "{name}"
+            );
+            theme::set_override(&ctx, None);
+        }
+    }
+
+    /// The Windows wrapper passes it on (it implements `App` itself).
+    #[test]
+    fn the_session_wrapper_clears_with_the_shells_colour() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        theme::set_override(&ctx, Some(&theme::DARK));
+        let visuals = ctx.global_style().visuals.clone();
+        let wrapped = end_session::Shared::new_for_test(shell());
+        assert_eq!(
+            eframe::App::clear_color(&wrapped, &visuals),
+            theme::DARK.canvas.to_normalized_gamma_f32()
+        );
+        theme::set_override(&ctx, None);
+    }
+
+    /// The editor's bottom edge fades into the canvas colour although the
+    /// area is not filled (egui takes the colour from the frame stack).
+    #[test]
+    fn the_editors_scroll_fade_is_drawn_in_the_canvas_colour() {
+        let ctx = egui::Context::default();
+        theme::install(&ctx);
+        let mut shell = shell();
+        let text: String = (0..500).map(|n| format!("line {n}\n")).collect();
+        shell.editor_mut().execute(Command::Insert(text));
+        shell.editor_mut().execute(Command::PlaceCaret {
+            at: 0,
+            extend: false,
+        });
+        let canvas = theme::palette(&ctx).canvas;
+        let mut frame = eframe::Frame::_new_kittest();
+        let mut out = None;
+        for i in 0..5 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(900.0, 600.0),
+                )),
+                time: Some(f64::from(i) * 0.05),
+                ..Default::default()
+            };
+            let mut o = ctx.run_ui(input, |ui| eframe::App::ui(&mut shell, ui, &mut frame));
+            o.textures_delta.clear();
+            out = Some(o);
+        }
+        let faded = canvas.gamma_multiply(ctx.global_style().spacing.scroll.fade.strength);
+        let mut found = false;
+        for c in &out.unwrap().shapes {
+            if let egui::Shape::Mesh(m) = &c.shape
+                && m.vertices.iter().any(|v| v.color == faded)
+                && m.vertices
+                    .iter()
+                    .any(|v| v.color == egui::Color32::TRANSPARENT)
+            {
+                found = true;
+            }
+        }
+        assert!(found, "no fade in {faded:?}");
     }
 }
 

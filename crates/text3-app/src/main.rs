@@ -376,6 +376,10 @@ fn main() -> eframe::Result {
             shell.set_window_start(start, saved_window, others == 0);
             shell.reveal_restored_carets();
             shell.show_restore_notes();
+            // The chosen theme before the first frame: the window is
+            // cleared with its canvas colour (`clear_color`), which wgpu
+            // reads after the frame, so frame 0 is drawn in it.
+            shell.apply_theme(&cc.egui_ctx);
             shell.start_editor_font(&cc.egui_ctx);
             shell.start_user_languages(&cc.egui_ctx);
             let wake = cc.egui_ctx.clone();
