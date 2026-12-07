@@ -38,15 +38,43 @@ D30). No bloatware:
    each with a goal, acceptance criteria, gates that apply and a size
    (S ≤ half a day, M ≤ two days, L: split it). Issues come from
    ROADMAP.md, PRODUCT.md gaps, benchmark losses and bug reports.
-3. **Assign.** Up to three agents at a time on independent issues, each
-   in its own worktree. UI work goes to the designer first, then to a
-   developer with the designer's findings in the brief.
-4. **Review.** Every PR: CI green on all platforms, reviewer pass for
+3. **Assign.** One developer agent at a time (see Token budget), in its
+   own worktree, on one issue. UI work goes to the designer first, then
+   to a developer with the designer's findings in the brief.
+4. **Review.** Every PR: CI green on all platforms, one reviewer pass for
    anything beyond a small fix, gates listed in the PR. Findings go back
    to the developer or become issues.
 5. **Merge and report.** Squash merge only after all checks pass (never
    `--admin`), check main's Package run, update STATUS. A short owner
    summary: what now works, what is next, what needs the owner.
+
+## Token budget
+The owner's weekly model budget must last the whole week (owner
+2026-12-07: 60 % of a week's budget went in one day). Measured cause: almost
+all of it was agents re-reading contexts of ~500 k tokens on every call.
+Rules:
+
+- **Daily cap.** Plan for at most about 14 % of the weekly budget a day.
+  When a day's work reaches it, stop and report; do not start new agents.
+- **One developer at a time.** At most one developer or QA agent working,
+  plus at most one reviewer. No parallel developers.
+- **Fresh agent per task.** Every issue gets a new agent with a short brief.
+  Do not send a finished agent its next task; long-lived agents carry
+  their whole history into every call.
+- **Small briefs and replies.** Briefs name files and the goal, not long
+  history. Agents reply in a few lines; findings live in the PR or issue.
+- **One review per PR.** A fix to the reviewer's findings is checked by the
+  PM against the list, not by a new full review. A second review only for
+  data-safety or security changes, or when the fix rewrites the design.
+  Text-only fixes (docs, PR body, changelog) get no re-review.
+- **No stacked PRs.** Branch each PR from main; merge one before starting
+  work that depends on it. Stacks caused repeated conflict-fixing rounds.
+- **No timed heartbeat.** The PM loop runs when the owner starts a session
+  or asks, not on a 30-minute timer.
+- **Long sessions.** Start a fresh main session (or compact) when its
+  context grows large, after writing the state to STATUS.md.
+- **Heavy runs are rare.** Full editor-comparison runs, wide fuzz sweeps and
+  GUI benchmark batches only when a PR or release needs them, once.
 
 ## Briefing an agent
 A brief names: the issue number, the goal and acceptance criteria, the
