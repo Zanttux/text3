@@ -21,7 +21,10 @@ unchanged.
   before. Type a few letters to filter.
 - On macOS, right-click Text³ in the Dock for the files you opened or
   saved lately (as many as the recent items set in System Settings;
-  none in portable mode).
+  none in portable mode). On Windows, right-click Text³ on the taskbar
+  or in Start: the Jump List's Recent lists them when Text³ is set up
+  for their file types (the installer's "Open with" task, Default apps,
+  or the Microsoft Store version), not in the portable zip.
 - **Edit › Go To › Go to Anything…** (Ctrl+T; Cmd+T on macOS; Ctrl+P on Linux for now) finds a file among your tabs,
   recent files and the open folder by a few letters of its name. Start
   with `:` for a line (`:120`), `@` for a symbol such as a function,
