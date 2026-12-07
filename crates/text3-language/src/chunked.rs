@@ -71,6 +71,21 @@ impl std::fmt::Debug for Fence {
     }
 }
 
+/// A chunk holding a block too large for a chunk, with no place in it
+/// where a block starts at the top level: a long list, table, quote or
+/// HTML block (#647). It is analysed as a document of its own, with the
+/// line after it as other chunks are, and its trees are kept, so an edit
+/// in it parses only that again, from its trees, instead of the whole
+/// document keeping trees.
+#[derive(Debug, Clone)]
+struct Big {
+    /// Where the chunk starts.
+    start: usize,
+    /// The chunk and the line after it (when one follows), analysed with
+    /// trees.
+    syn: Box<crate::Syntax>,
+}
+
 /// What is kept of a document analysed in chunks.
 #[derive(Debug, Clone)]
 pub(crate) struct Chunked {
@@ -93,6 +108,8 @@ pub(crate) struct Chunked {
     approximate: bool,
     /// The chunks holding a large fenced block, by start.
     fences: Vec<Fence>,
+    /// The chunks holding another block too large for a chunk, by start.
+    bigs: Vec<Big>,
 }
 
 impl Chunked {
@@ -102,6 +119,7 @@ impl Chunked {
     /// document with trees, `layers::may_differ_from_fresh`).
     pub(crate) fn may_differ(&self) -> bool {
         self.approximate
+            || self.bigs.iter().any(|g| g.syn.may_differ_from_fresh())
             || self.fences.iter().any(|f| {
                 f.updated
                     && f.layer
@@ -123,6 +141,9 @@ impl Chunked {
                 f.updated &= !ok;
             }
         }
+        for g in &mut self.bigs {
+            clean &= g.syn.confirm_settled();
+        }
         clean
     }
 
@@ -131,11 +152,19 @@ impl Chunked {
         self.fences.len()
     }
 
+    #[cfg(test)]
+    pub(crate) fn big_count(&self) -> usize {
+        self.bigs.len()
+    }
+
     /// Free the fenced blocks' trees: an edit in such a block then
     /// analyses its chunk again from scratch.
     pub(crate) fn drop_trees(&mut self) {
         for f in &mut self.fences {
             f.layer = None;
+        }
+        for g in &mut self.bigs {
+            g.syn.drop_trees();
         }
     }
 }
@@ -150,6 +179,7 @@ struct Piece {
     other: Vec<Range<usize>>,
     headings: Vec<folds::Heading>,
     fence: Option<Fence>,
+    big: Option<Big>,
 }
 
 /// A fence opening on the line at `at` at column 0 (one indented takes
@@ -241,29 +271,6 @@ fn find_fence(text: &[u8], from: usize, to: usize) -> Option<Found> {
         at = line_end(text, at);
     }
     None
-}
-
-/// The fenced blocks opening at column 0, from their opening line to the
-/// end of their closing line (or of the text), in order, read from the
-/// text alone: blocks in lists or quotes are not seen, and a fence in
-/// another block may be taken for one. Only a hint.
-fn fence_spans(text: &[u8]) -> Vec<Range<usize>> {
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < text.len() {
-        let Some(mark) = fence_opener(text, at) else {
-            at = line_end(text, at);
-            continue;
-        };
-        let mut l = line_end(text, at);
-        while l < text.len() && !fence_closer(text, l, mark) {
-            l = line_end(text, l);
-        }
-        let end = line_end(text, l);
-        out.push(at..end);
-        at = end;
-    }
-    out
 }
 
 /// The point (row, column in bytes) of byte `at`, counting from `from` on
@@ -501,11 +508,34 @@ fn broken(root: Node<'_>, len: usize, open_end: bool) -> bool {
     false
 }
 
+/// Whether `syn` (a large block chunk's analysis, from `start` to `end`)
+/// no longer holds a stretch longer than `max` without a place where a
+/// block starts at the top level: usual chunks could then cut it.
+fn cuttable(text: &[u8], start: usize, end: usize, max: usize, syn: &crate::Syntax) -> bool {
+    let Some(tree) = syn.tree() else {
+        return false;
+    };
+    let root = tree.root_node();
+    let mut last = start;
+    let mut at = start + 1;
+    while let Some(b) = next_boundary(text, at).filter(|&b| b < end) {
+        if top_block_at(root, b - start) {
+            if b - last > max {
+                return false;
+            }
+            last = b;
+        }
+        at = b + 1;
+    }
+    end - last <= max
+}
+
 /// What an update can take over from the chunks before it (#716): the
 /// fenced blocks' trees and the spans, of the text before `edit`.
 #[derive(Clone, Copy)]
 struct Reuse<'a> {
     fences: &'a [Fence],
+    bigs: &'a [Big],
     spans: &'a [Span],
     edit: &'a InputEdit,
 }
@@ -526,6 +556,29 @@ impl<'a> Reuse<'a> {
             };
             f.layer.is_some() && moved == *hole
         })
+    }
+
+    /// The earlier large block chunk that started where `start` is now,
+    /// unless the edit reached its first line: its analysis, to be
+    /// updated from its trees (#647).
+    fn big(self, start: usize) -> Option<&'a crate::Syntax> {
+        let e = self.edit;
+        self.bigs
+            .iter()
+            .find(|g| {
+                // Not an edit on its first line: that may end the block
+                // (an unclosed fence closed again).
+                let first_line = line_end(g.syn.text().as_bytes(), 0);
+                let moved = if e.old_end_byte <= g.start {
+                    g.start - e.old_end_byte + e.new_end_byte
+                } else if e.start_byte >= g.start + first_line {
+                    g.start
+                } else {
+                    return false;
+                };
+                moved == start
+            })
+            .map(|g| &*g.syn)
     }
 
     /// The spans of `old` (in the text before the edit), moved to `new`.
@@ -641,6 +694,94 @@ impl Highlighter {
             other,
             headings,
             fence: None,
+            big: None,
+        }))
+    }
+
+    /// [`Self::piece`] for a chunk holding a block too large for a chunk
+    /// (#647): analysed as a document of its own with its trees kept, from
+    /// `prev` (the same chunk's analysis before an edit) when given.
+    #[allow(clippy::too_many_arguments)]
+    fn big_piece(
+        &mut self,
+        text: &[u8],
+        start: usize,
+        end: usize,
+        start_line: usize,
+        lenient: bool,
+        prev: Option<&crate::Syntax>,
+        cancel: Option<&AtomicUsize>,
+    ) -> Result<Parsed, HighlightError> {
+        let ahead = if end < text.len() {
+            line_end(text, end)
+        } else {
+            end
+        };
+        let source = std::str::from_utf8(&text[start..ahead])
+            .map_err(|_| HighlightError::Failed("not at a character boundary".into()))?;
+        // As one document with trees, never in chunks itself.
+        let chunks = self.md_chunks;
+        self.md_chunks.0 = usize::MAX;
+        let syn = self.analyze(Lang::Markdown, source.to_owned(), prev, cancel);
+        self.md_chunks = chunks;
+        let syn = syn?;
+        let source = source.as_bytes();
+        let Some(tree) = syn.tree() else {
+            return Err(HighlightError::Failed("parsing failed".into()));
+        };
+        let root = tree.root_node();
+        let open_end = ahead == text.len() && text.last() != Some(&b'\n');
+        if !lenient && broken(root, source.len(), open_end) {
+            return Ok(Parsed::Error);
+        }
+        let len = end - start;
+        if end < text.len()
+            && !lenient
+            && (end < front_matter_end(text)
+                || (start == 0 && opens_front_matter(text) && !has_front_matter(root))
+                || !top_block_at(root, len)
+                || (start == 0 && opens_with_break(root) && !heading_line(text, end)))
+        {
+            return Ok(Parsed::NotHere);
+        }
+        let end_line = if end < text.len() {
+            lines(&source[..len])
+        } else {
+            usize::MAX
+        };
+        let spans = syn
+            .spans()
+            .iter()
+            .filter(|s| s.range.start < len)
+            .map(|s| Span {
+                range: s.range.start + start..s.range.end.min(len) + start,
+                style: s.style,
+            })
+            .collect();
+        let other = folds::collect_with(Lang::Markdown, root, source, true)
+            .into_iter()
+            .filter(|f| f.start < end_line)
+            .map(|f| f.start + start_line..f.end + start_line)
+            .collect();
+        let headings = folds::markdown_headings(root, len)
+            .into_iter()
+            .filter(|h| h.row < end_line && (start == 0 || h.level != folds::NO_HEADING))
+            .map(|h| folds::Heading {
+                row: h.row + start_line,
+                last: h.last.map(|l| l + start_line),
+                ..h
+            })
+            .collect();
+        Ok(Parsed::Piece(Piece {
+            end,
+            spans,
+            other,
+            headings,
+            fence: None,
+            big: Some(Big {
+                start,
+                syn: Box::new(syn),
+            }),
         }))
     }
 
@@ -812,6 +953,7 @@ impl Highlighter {
             spans,
             other,
             headings,
+            big: None,
             fence: Some(Fence {
                 start,
                 hole,
@@ -862,6 +1004,22 @@ impl Highlighter {
                 }
             }
         };
+        // An edit in a large block chunk (#647): that chunk again from its
+        // trees, when it still ends where it did.
+        // Not when the block has become small enough to cut (an unclosed
+        // fence closed again): then chunks as usual.
+        if let Some(prev) = reuse.and_then(|r| r.big(start))
+            && let Some((stop, _)) = stop
+            && stop > start
+            && let Parsed::Piece(p) =
+                self.big_piece(text, start, stop, start_line, lenient, Some(prev), cancel)?
+            && !p
+                .big
+                .as_ref()
+                .is_some_and(|g| cuttable(text, start, p.end, max, &g.syn))
+        {
+            return Ok(Step::Piece(p));
+        }
         let want = start + target.max(1);
         let mut end = match stop {
             Some((stop, _)) if want > stop && stop > start => stop,
@@ -891,6 +1049,7 @@ impl Highlighter {
                 Parsed::Error => return Ok(Step::Broken),
             }
         }
+        let big_from = end;
         // A fenced block too large for a chunk: a chunk of its own, the
         // block grammar parsing it without the content (#716).
         // Not in front matter: its closing line may be in the block's
@@ -899,29 +1058,42 @@ impl Highlighter {
         // whole document; a block that runs on to a line in the content
         // (an HTML comment) makes the parse find no fence there.
         let after_front_matter = front_matter_end(text).max(start);
-        let Some(Found {
+        if let Some(Found {
             open,
             mark,
             hole,
             close_end,
         }) = find_fence(text, after_front_matter, start + max)
-        else {
-            return Ok(Step::TooBig);
-        };
-        let mut end = allowed(close_end);
-        while end - start - hole.len() <= max {
-            let fence = (open, mark, hole.clone());
-            match self.fence_piece(text, start, end, start_line, fence, lenient, reuse, cancel)? {
-                Parsed::Piece(p) => return Ok(Step::Piece(p)),
-                Parsed::NotHere => end = allowed(end + 1),
-                Parsed::Error => return Ok(Step::Broken),
-                Parsed::NoFence => break,
-            }
-            if end >= text.len() && end - start - hole.len() > max {
-                break;
+        {
+            let mut end = allowed(close_end);
+            while end - start - hole.len() <= max {
+                let fence = (open, mark, hole.clone());
+                match self.fence_piece(text, start, end, start_line, fence, lenient, reuse, cancel)?
+                {
+                    Parsed::Piece(p) => return Ok(Step::Piece(p)),
+                    Parsed::NotHere => end = allowed(end + 1),
+                    Parsed::Error => return Ok(Step::Broken),
+                    Parsed::NoFence => break,
+                }
+                if end >= text.len() && end - start - hole.len() > max {
+                    break;
+                }
             }
         }
-        Ok(Step::TooBig)
+        // Any other block too large for a chunk (a long list, table or
+        // quote): a chunk of its own with its trees (#647), cut at the
+        // first place a block starts at the top level, looking twice as
+        // far each time.
+        let prev = reuse.and_then(|r| r.big(start));
+        let mut end = big_from;
+        loop {
+            match self.big_piece(text, start, end, start_line, lenient, prev, cancel)? {
+                Parsed::Piece(p) => return Ok(Step::Piece(p)),
+                Parsed::NotHere if end < text.len() => end = allowed(end + (end - start)),
+                Parsed::Error => return Ok(Step::Broken),
+                Parsed::NotHere | Parsed::NoFence => return Ok(Step::TooBig),
+            }
+        }
     }
 
     /// A Markdown document analysed in chunks from scratch: what is kept,
@@ -933,24 +1105,6 @@ impl Highlighter {
         cancel: Option<&AtomicUsize>,
     ) -> Result<Option<Analysis>, HighlightError> {
         let b = text.as_bytes();
-        // Without parsing: a stretch longer than `max` with no place a
-        // block may start (a long list or table) cannot be cut.
-        let max = self.md_chunks.2;
-        // Unless a fenced block reaches into it, which may be a chunk of its
-        // own (#716): the chunks decide then.
-        let fences = fence_spans(b);
-        let mut last = 0;
-        while last < b.len() {
-            let next = next_boundary(b, last + 1).unwrap_or(b.len());
-            let fenced = || {
-                let k = fences.partition_point(|f| f.end <= last);
-                fences.get(k).is_some_and(|f| f.start < next)
-            };
-            if next - last > max && !fenced() {
-                return Ok(None);
-            }
-            last = next;
-        }
         let mut kept = Chunked {
             starts: Vec::new(),
             other: Vec::new(),
@@ -958,6 +1112,7 @@ impl Highlighter {
             has_error: false,
             approximate: false,
             fences: Vec::new(),
+            bigs: Vec::new(),
         };
         let mut spans: Vec<Span> = Vec::new();
         let (mut at, mut line) = (0, 0);
@@ -972,6 +1127,7 @@ impl Highlighter {
             kept.other.extend(p.other);
             kept.headings.extend(p.headings);
             kept.fences.extend(p.fence);
+            kept.bigs.extend(p.big);
             line += lines(&b[at..p.end]);
             at = p.end;
             if at >= b.len() {
@@ -1027,6 +1183,12 @@ impl Highlighter {
                 .filter(|f| f.start < start)
                 .cloned()
                 .collect(),
+            bigs: prev
+                .bigs
+                .iter()
+                .filter(|g| g.start < start)
+                .cloned()
+                .collect(),
         };
         let mut fresh: Vec<Span> = Vec::new();
         let (mut other, mut headings) = (Vec::new(), Vec::new());
@@ -1035,6 +1197,7 @@ impl Highlighter {
             let ends: &[usize] = if later.is_empty() { &[] } else { &later };
             let reuse = Reuse {
                 fences: &prev.fences,
+                bigs: &prev.bigs,
                 spans: prev_spans,
                 edit,
             };
@@ -1060,6 +1223,7 @@ impl Highlighter {
             other.extend(p.other);
             headings.extend(p.headings);
             kept.fences.extend(p.fence);
+            kept.bigs.extend(p.big);
             line += lines(&b[at..p.end]);
             at = p.end;
             if at >= b.len() || (at >= stop && later.contains(&at)) {
@@ -1083,6 +1247,12 @@ impl Highlighter {
                     layers::shift(l, edit);
                 }
                 kept.fences.push(f);
+            }
+            // Their large blocks: analysed alone, only their place moves.
+            for g in prev.bigs.iter().filter(|g| g.start >= old_end) {
+                let mut g = g.clone();
+                g.start = shift(g.start);
+                kept.bigs.push(g);
             }
         }
         let old_start_line = start_line;
@@ -1290,6 +1460,7 @@ impl Highlighter {
             has_error: true,
             approximate: false,
             fences: Vec::new(),
+            bigs: Vec::new(),
         };
         spans.shrink_to_fit();
         folds.shrink_to_fit();
@@ -2015,6 +2186,62 @@ mod tests {
         }
     }
 
+    /// Typing into a large list and a large table, each about 256 KiB
+    /// in 2 MiB of Markdown (#647): time per key, the first analysis, and
+    /// the heap held. `cargo test --release -p text3-language --lib
+    /// bench_typing_in_large_block -- --ignored --nocapture`.
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn bench_typing_in_large_block() {
+        let mut list = String::new();
+        let mut table = String::from("| name | value | note |\n|---|---|---|\n");
+        let mut i = 0;
+        while list.len() < 256 << 10 {
+            list.push_str(&format!("- item {i} with *emphasis* and `code {i}`\n"));
+            table.push_str(&format!("| row {i} | *{i}* | `note {i}` |\n"));
+            i += 1;
+        }
+        let mut filler = String::new();
+        let mut j = 0;
+        while filler.len() < 1 << 20 {
+            filler.push_str(&format!(
+                "## Section {j}\n\nSome *emphasis*, **strong** and `code {j}`.\n\n"
+            ));
+            j += 1;
+        }
+        let typed = "typed *text* here";
+        for (name, block) in [("list", &list), ("table", &table)] {
+            let doc = format!("{filler}{block}\n{filler}");
+            let mid = filler.len() + block.len() / 2;
+            let in_block = mid + doc[mid..].find('\n').unwrap() - 1;
+            for (place, at) in [("in the block", in_block), ("before it", doc.find("Some").unwrap())] {
+                let base = heap_mib();
+                let mut h = Highlighter::new();
+                let t = std::time::Instant::now();
+                let mut syn = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+                let first = t.elapsed().as_secs_f64() * 1e3;
+                let held = heap_mib() - base;
+                let mut text = doc.clone();
+                let mut times = Vec::new();
+                for (k, c) in typed.chars().enumerate() {
+                    text.insert(at + k, c);
+                    let t = std::time::Instant::now();
+                    syn = h.analyze(Lang::Markdown, text.clone(), Some(&syn), None).unwrap();
+                    times.push(t.elapsed().as_secs_f64() * 1e3);
+                }
+                let after = heap_mib() - base;
+                times.sort_by(f64::total_cmp);
+                println!(
+                    "{name}, {place}: first {first:.0} ms (in chunks {}), {} keys median {:.1} ms, slowest {:.1} ms; heap held {held:.1} MiB, after typing {after:.1} MiB",
+                    syn.is_chunked(),
+                    times.len(),
+                    times[times.len() / 2],
+                    times[times.len() - 1],
+                );
+            }
+        }
+    }
+
     /// Typing a syntax error into 2 MiB of Markdown (#647): time per
     /// keystroke and heap with the analysis held, typing a table (errors
     /// inside its rows on the way) and a broken table (an error in the
@@ -2084,36 +2311,43 @@ mod tests {
         }
     }
 
-    /// A block larger than a chunk may be keeps the trees, as smaller
-    /// Markdown does, until the next analysis from scratch.
+    /// A block larger than a chunk may be, with no place inside where a
+    /// block starts at the top level (a long list, an unclosed fence), is
+    /// a chunk of its own with its trees (#647): the rest of the document
+    /// stays in chunks, and typing in it updates it from its trees.
     #[test]
-    fn a_block_too_large_for_a_chunk_keeps_the_trees() {
+    fn a_block_too_large_for_a_chunk_is_a_chunk_of_its_own() {
         let mut h = Highlighter::new();
         h.set_markdown_chunks(0, 16, 64);
         let mut whole = Highlighter::new();
         let short = format!("# A\n\ntext\n\n{}", "# B\n\nmore *text*\n\n".repeat(8));
         let short = short.as_str();
-        let list = format!("# A\n\n{}\n# B\n", "- item\n".repeat(20));
+        let list = format!("# A\n\n{}\n# B\n\ntext\n", "- item *x*\n".repeat(20));
         let open = short.replacen("text\n\n# B", "```\ntext\n\n# B", 1);
         let mut analyze = |h: &mut Highlighter, t: &str, prev| {
             let syn = h.analyze(Lang::Markdown, t.into(), prev, None).unwrap();
             let fresh = whole.analyze(Lang::Markdown, t.into(), None, None).unwrap();
             assert_eq!(syn.spans(), fresh.spans(), "{t:?}");
             assert_eq!(syn.folds(), fresh.folds(), "{t:?}");
+            assert!(syn.is_chunked(), "{t:?}");
             syn
         };
         let syn = analyze(&mut h, &list, None);
-        assert!(!syn.is_chunked());
+        assert_eq!(syn.big_chunks(), 1);
+        // Typing in the list, from its trees; and before it.
+        let typed = list.replacen("- item *x*\n", "- item *x* typed\n", 7);
+        let syn = analyze(&mut h, &typed, Some(&syn));
+        assert_eq!(syn.big_chunks(), 1);
+        let before = typed.replacen("# A", "# A and more", 1);
+        let syn = analyze(&mut h, &before, Some(&syn));
+        assert_eq!(syn.big_chunks(), 1);
         let syn = analyze(&mut h, short, None);
-        assert!(syn.is_chunked());
-        // A fence opened while typing: the trees, and kept while typing.
+        assert_eq!(syn.big_chunks(), 0);
+        // A fence opened while typing runs to the end: a chunk of its own.
         let syn = analyze(&mut h, &open, Some(&syn));
-        assert!(!syn.is_chunked());
+        assert_eq!(syn.big_chunks(), 1);
         let syn = analyze(&mut h, short, Some(&syn));
-        assert!(!syn.is_chunked());
-        // From scratch (the worker settling), in chunks again.
-        let syn = analyze(&mut h, short, None);
-        assert!(syn.is_chunked());
+        assert_eq!(syn.big_chunks(), 0);
     }
 
     /// Typing in Markdown analysed whole (trees kept) and in chunks, from

@@ -45,6 +45,7 @@ use crate::{HighlightError, Highlighter, Lang, Language, Span, folds};
 /// Syntax state of one document: its text, language layers, highlight
 /// spans and folds. Pass it back to [`Highlighter::analyze`] with the next
 /// snapshot to update it incrementally.
+#[derive(Clone)]
 pub struct Syntax {
     lang: Language,
     text: String,
@@ -73,6 +74,11 @@ impl std::fmt::Debug for Syntax {
 }
 
 impl Syntax {
+    /// The top layer's tree; `None` without trees.
+    pub(crate) fn tree(&self) -> Option<&Tree> {
+        self.top.as_ref().and_then(|t| t.tree.as_ref())
+    }
+
     pub fn lang(&self) -> &Language {
         &self.lang
     }
@@ -195,6 +201,12 @@ impl Syntax {
     #[cfg(test)]
     pub(crate) fn fence_chunks(&self) -> usize {
         self.chunked.as_ref().map_or(0, |c| c.fence_count())
+    }
+
+    /// The chunks holding another block too large for a chunk (#647).
+    #[cfg(test)]
+    pub(crate) fn big_chunks(&self) -> usize {
+        self.chunked.as_ref().map_or(0, |c| c.big_count())
     }
 }
 
