@@ -63,12 +63,17 @@ struct Fence {
     /// could differ from an analysis from scratch (#728 review, fuzz seed
     /// 7): so can this one, until settled.
     inherited: bool,
+    /// An update of the content highlighted only `incremental::AROUND`
+    /// each way of the edit, as in a large text with trees (#693): the
+    /// rest keeps its earlier colours until the result is settled.
+    capped: bool,
 }
 
 impl Fence {
     /// Whether its colours could differ from an analysis from scratch.
     fn may_differ(&self) -> bool {
         self.inherited
+            || self.capped
             || (self.updated
                 && self
                     .layer
@@ -84,6 +89,7 @@ impl std::fmt::Debug for Fence {
             .field("hole", &self.hole)
             .field("updated", &self.updated)
             .field("inherited", &self.inherited)
+            .field("capped", &self.capped)
             .finish_non_exhaustive()
     }
 }
@@ -134,6 +140,7 @@ impl Chunked {
                 f.updated &= !ok;
             }
             f.inherited = false;
+            f.capped = false;
         }
         clean
     }
@@ -831,6 +838,7 @@ impl Highlighter {
                 layer: Some(Box::new(top)),
                 updated: reused.is_some_and(|(_, f)| f.updated),
                 inherited: reused.is_some_and(|(_, f)| f.may_differ()),
+                capped: false,
             }),
         }))
     }
@@ -1210,7 +1218,24 @@ impl Highlighter {
             region.start = region.start.min(s.start);
             region.end = region.end.max(s.end);
         }
-        let clip = |r: Range<usize>| r.start.max(chunk_start)..r.end.min(chunk_end);
+        // In a large text, no further than `AROUND` from the edit, as
+        // with trees (#693): an open bracket in 1 MiB of fenced code
+        // otherwise highlighted the rest of the fence at every key.
+        let (cap_from, around) = self.cap;
+        let cap =
+            (text.len() > cap_from).then(|| crate::incremental::cap_around(text, edit, around));
+        let mut cut = false;
+        let mut clip = |r: Range<usize>| {
+            let r = r.start.max(chunk_start)..r.end.min(chunk_end);
+            match &cap {
+                Some(c) => {
+                    let (r, c) = crate::incremental::clamp(r, c);
+                    cut |= c;
+                    r
+                }
+                None => r,
+            }
+        };
         let mut region = clip(layers::whole_lines(text, region));
         let fresh = loop {
             let (fresh, extent) = layers::highlight_injected(
@@ -1235,6 +1260,9 @@ impl Highlighter {
             }
             region = wider;
         };
+        if cut {
+            kept.fences[k].capped = true;
+        }
         let spans = crate::incremental::splice(prev_spans, fresh, &region, edit);
         // Rows after the edit move by the lines it added or took away; the
         // block's fold reaches over it.
@@ -1842,6 +1870,62 @@ mod tests {
             .unwrap();
         assert!(s1.may_differ_from_fresh() || s1.spans() == fresh.spans());
         assert!(s1.may_differ_from_fresh() || s1.folds() == fresh.folds());
+    }
+
+    /// A fenced block's content in a large text is highlighted only
+    /// around the edit, as with trees (#693): a block comment opened in
+    /// the middle of 300 KiB of fenced Rust turns the rest of the fence
+    /// into a comment, but the update colours only `AROUND` each way of
+    /// the edit. The window is exact, and the result may differ from a
+    /// fresh analysis until it is settled, also after a later small edit.
+    #[test]
+    fn a_large_fence_is_highlighted_only_around_the_edit() {
+        use crate::Span;
+        use crate::incremental::{AROUND, CAP_FROM};
+        use std::ops::Range;
+        let unit = "fn f(x: u32) -> u32 { let y = x + 1; y * 2 } // note\n";
+        let code = unit.repeat(CAP_FROM / unit.len() + 400);
+        let doc = format!("# Title\n\nSome text.\n\n```rust\n{code}```\n\nMore text.\n");
+        let mut h = Highlighter::new();
+        let s0 = h.analyze(Lang::Markdown, doc.clone(), None, None).unwrap();
+        assert_eq!(s0.fence_chunks(), 1);
+        let fence_at = doc.find("```rust\n").unwrap() + 8;
+        let at = fence_at + code.len() / 2 / unit.len() * unit.len();
+        let mut edited = doc.clone();
+        edited.insert_str(at, "/* ");
+        let s1 = h
+            .analyze(Lang::Markdown, edited.clone(), Some(&s0), None)
+            .unwrap();
+        assert_eq!(s1.fence_chunks(), 1, "updated in the fence's chunk");
+        let window = s1.rehighlighted();
+        assert!(window.contains(&at));
+        assert!(
+            window.len() <= 2 * AROUND + 2 * unit.len() + 3,
+            "{window:?}"
+        );
+        let fresh = Highlighter::new()
+            .analyze(Lang::Markdown, edited.clone(), None, None)
+            .unwrap();
+        let clip = |spans: &[Span], w: &Range<usize>| -> Vec<Span> {
+            spans
+                .iter()
+                .filter(|sp| sp.range.end > w.start && sp.range.start < w.end)
+                .map(|sp| Span {
+                    range: sp.range.start.max(w.start)..sp.range.end.min(w.end),
+                    style: sp.style,
+                })
+                .collect()
+        };
+        assert_eq!(clip(s1.spans(), &window), clip(fresh.spans(), &window));
+        assert!(s1.may_differ_from_fresh(), "settled later");
+        assert_ne!(s1.spans(), fresh.spans(), "the rest is not yet commented");
+        // A small edit far above keeps it to be settled.
+        let mut again = edited.clone();
+        again.insert(fence_at + 10, 'x');
+        let s2 = h
+            .analyze(Lang::Markdown, again.clone(), Some(&s1), None)
+            .unwrap();
+        assert!(s2.may_differ_from_fresh(), "still capped");
     }
 
     /// Seed 7 failed at round 2811 (#728 review): a fenced block's

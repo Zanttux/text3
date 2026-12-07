@@ -2239,6 +2239,33 @@ thread's CPU time per frame (`ui_cpu_ms`, #524). Job medians:
   #338, unchanged) would hide. All 143 jobs pass them, the highest at
   66 % of its limit.
 
+## Big injected blocks: the fence path and the cap (2026-12-07, #693)
+What #693 left after #715 (a large text highlights at most 32 KiB each
+way of an edit) and #728 (a fenced block larger than a chunk is a chunk
+of its own): typing a line of code with brackets
+(`  if (alpha(beta) > 2) { gamma[delta] = { k: 1 }; }`, 52 keys) in the
+middle of 1 MiB of JavaScript, plain or fenced in Markdown. Release,
+Apple M5, the second of two runs of each build shown (main's first runs
+were up to twice as slow in total; the other builds' within 30 %; the
+plain small-function row one run each, except this change's); median /
+p90 / slowest key, total for the 52 keys:
+
+| Case | main | #715 | #728 | #715 + #728 | + this change |
+|---|---|---|---|---|---|
+| JS, one 1 MiB function | 27 / 152 / 264 ms, 3.0 s | 25 / 87 / 191 ms, 2.0 s | 22 / 148 / 255 ms, 2.7 s | 22 / 83 / 188 ms, 1.9 s | 22 / 86 / 193 ms, 1.9 s |
+| JS, 1 MiB of small functions | 11 / 120 / 4037 ms, 17.6 s | – | – | 12 / 99 / 126 ms, 1.7 s | 10 / 95 / 123 ms, 1.6 s |
+| Markdown, 1 MiB fence of small functions | 313 / 482 / 8309 ms, 34.8 s | 192 / 262 / 299 ms, 10.4 s | 11 / 120 / 4032 ms, 17.5 s | 11 / 123 / 3959 ms, 17.4 s | **10 / 95 / 123 ms, 1.6 s** |
+| Markdown, 1 MiB fence of one function | 210 / 465 / 609 ms, 15.6 s | 207 / 257 / 376 ms, 11.4 s | 21 / 149 / 254 ms, 2.7 s | 22 / 147 / 255 ms, 2.7 s | **20 / 81 / 187 ms, 1.8 s** |
+
+The four slow keys (`k: 1 ` after `{ gamma[delta] = {`) are not the
+parse: JavaScript's error recovery makes the rest of the text a change,
+and highlighting those 450 KB took 4 s per key. #715's cap stops that in
+plain JavaScript, but #728's fence path highlighted the content's changes
+without it. Now it takes the same cap, and a capped fence counts as
+possibly different from an analysis from scratch until settled. Test:
+`a_large_fence_is_highlighted_only_around_the_edit` (fails without the
+cap).
+
 ## Earlier informal observations
 Single runs, not baselines:
 - 2026-11-29, system interface font and CJK font (#185, branch

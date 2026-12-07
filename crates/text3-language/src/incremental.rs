@@ -80,7 +80,7 @@ pub(crate) const AROUND: usize = 32 * 1024;
 
 /// The bytes around `edit` (of the new text) an update highlights at
 /// most, in whole lines: `around` ([`AROUND`]) each way.
-fn cap_around(source: &[u8], edit: &InputEdit, around: usize) -> Range<usize> {
+pub(crate) fn cap_around(source: &[u8], edit: &InputEdit, around: usize) -> Range<usize> {
     whole_lines(
         source,
         edit.start_byte.saturating_sub(around)
@@ -89,7 +89,7 @@ fn cap_around(source: &[u8], edit: &InputEdit, around: usize) -> Range<usize> {
 }
 
 /// `region` within `cap`, and whether that took anything off.
-fn clamp(region: Range<usize>, cap: &Range<usize>) -> (Range<usize>, bool) {
+pub(crate) fn clamp(region: Range<usize>, cap: &Range<usize>) -> (Range<usize>, bool) {
     let clamped = region.start.max(cap.start)..region.end.min(cap.end);
     let cut = clamped != region;
     (clamped, cut)

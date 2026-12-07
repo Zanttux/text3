@@ -1,0 +1,5 @@
+### Changed
+- Typing in a large fenced code block of a large Markdown document no longer recolours the rest of the block at every key while a bracket or comment is open.
+
+## Status
+- Big injected blocks (#693, after #715 and #728): #715 caps an update in a text over 256 KiB to 32 KiB each way of the edit, and #728 makes a fenced block larger than a chunk a chunk of its own, updated from its content's tree. That fence path highlighted the content's changed ranges without the cap, so an open bracket in 1 MiB of fenced JavaScript recoloured the rest of the block at every key: four keys of the typing bench took 4.0–4.1 s each, as on main without #715 in plain JavaScript. The fence path now takes the same cap (`chunked::fence_update`), and the fence counts as capped (may differ from an analysis from scratch) until the result is settled, as with trees. Typing a line of code in the middle of a 1 MiB fence of small functions: slowest key 4.0–4.1 s → 0.12 s, total for 52 keys 17.4–18.1 s → 1.6 s; in a fence of one 1 MiB function, p90 147–150 ms → 81–84 ms (release, Apple M5, two runs each).
