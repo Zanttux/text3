@@ -63,7 +63,9 @@ def compose(manifest):
     res["date"] = max(dates)
     # One screen comparison for every key run of a result (#750).
     methods = {("masked" in r, r.get("top")) for wl in ("type", "type-10mb", "pagedown-10mb")
-               for app in res["workloads"].get(wl, {}).values() for r in app.get("raw", [])}
+               for app in res["workloads"].get(wl, {}).values() for r in app.get("raw", [])
+               # failed runs kept in raw carry no method
+               if "latency_ms" in r and ("masked" in r or "error" not in r)}
     if len(methods) > 1:
         raise SystemExit(f"{manifest}: key runs mix screen comparisons {sorted(methods, key=str)}")
     if m.get("host_load"):

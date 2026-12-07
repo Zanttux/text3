@@ -332,7 +332,14 @@ def key_methods(e):
     """The screen comparisons a result's key runs used: {(content area?,
     title-bar rows left out)}; more than one is a mixed table (#750)."""
     return {("masked" in r, r.get("top")) for wl in KEY_WORKLOADS
-            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])}
+            for app in e["workloads"].get(wl, {}).values() for r in app.get("raw", [])
+            if measured_keys(r)}
+
+
+def measured_keys(r):
+    """A key run that compared frames: failed runs kept in `raw` (focus
+    lost, a helper error) carry no method and do not count."""
+    return "latency_ms" in r and ("masked" in r or "error" not in r)
 
 
 def method_problems():

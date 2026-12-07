@@ -114,7 +114,8 @@ the largest change from the first frame:
 
 **Checks.**
 - `report.py --check` and `compose.py` fail when one result's key runs
-  mix the two methods, or use different title-bar rows.
+  mix the two methods, or use different title-bar rows. Failed runs
+  kept in `raw` (no comparison made) do not count.
 - Each editor table in docs/PERFORMANCE.md names its method.
 - A platform's table changes only after a full re-run of every editor
   there:

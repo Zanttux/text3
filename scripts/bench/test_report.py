@@ -233,6 +233,14 @@ class RowsBehind(unittest.TestCase):
         self.assertEqual(len(bad), 1)
         self.assertIn("mix screen comparisons", bad[0])
 
+    def test_failed_runs_carry_no_method(self):
+        good = {"latency_ms": [9.0], "masked": 10, "top": 32}
+        lost = {"window_ms": 300, "error": "another window took the keyboard"}
+        helper = {"window_ms": 300, "latency_ms": [], "missed": 40, "noise": 0,
+                  "error": "most keys not seen on screen"}
+        e = {"workloads": {"type": {"T": {"raw": [good, lost, helper]}}}}
+        self.assertEqual(report.key_methods(e), {(True, 32)})
+
     def test_committed_results_one_method_each(self):
         self.assertEqual(report.method_problems(), [])
 
@@ -258,6 +266,12 @@ class Compose(unittest.TestCase):
             (d / "b.json").write_text(json.dumps(dict(base, workloads={
                 "type-10mb": {"T": {"raw": [{"latency_ms": [1.0]}]}}})))
             (d / "manifest.json").write_text(json.dumps({"out": "x.json", "parts": ["a.json", "b.json"]}))
+            (d / "c.json").write_text(json.dumps(dict(base, workloads={
+                "type-10mb": {"T": {"raw": [{"window_ms": 1, "error": "no window"},
+                                            {"latency_ms": [], "error": "x"}]}}})))
+            (d / "ok.json").write_text(json.dumps({"out": "y.json", "parts": ["a.json", "c.json"]}))
+            with mock.patch.object(compose, "RESULTS", d):
+                compose.compose(d / "ok.json")  # failed runs do not make it mixed
             with mock.patch.object(compose, "RESULTS", d), self.assertRaises(SystemExit) as cm:
                 compose.compose(d / "manifest.json")
         self.assertIn("mix screen comparisons", str(cm.exception))
