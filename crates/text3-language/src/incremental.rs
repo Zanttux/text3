@@ -169,7 +169,12 @@ impl Syntax {
     #[must_use]
     pub fn confirm_settled(&mut self) -> bool {
         self.capped = false;
-        self.top.as_mut().is_none_or(layers::clear_incremental)
+        let clean = self.top.as_mut().is_none_or(layers::clear_incremental);
+        if let Some(c) = &mut self.chunked {
+            c.confirm_settled();
+            self.incremental = false;
+        }
+        clean
     }
 
     /// Whether analysing the text again from scratch could give other
@@ -187,6 +192,9 @@ impl Syntax {
     /// Markdown document analysed in chunks is parsed from scratch where
     /// it changed, so it never differs (#575).
     pub fn may_differ_from_fresh(&self) -> bool {
+        if let Some(c) = &self.chunked {
+            return c.approximate();
+        }
         self.incremental
             && (self.capped || self.top.as_ref().is_none_or(layers::may_differ_from_fresh))
     }
@@ -550,11 +558,11 @@ impl Highlighter {
                     lang,
                     text,
                     top: None,
+                    incremental: chunked.approximate(),
                     chunked: Some(Box::new(chunked)),
                     spans,
                     folds,
                     rehighlighted: region,
-                    incremental: false,
                     capped: false,
                 });
             }
@@ -1269,13 +1277,23 @@ mod tests {
                     let at = format!("{lang:?} seed {seed} step {step}");
                     if syn.is_chunked() {
                         let new = fresh.analyze(lang, text.clone(), None, None).unwrap();
+                        // With a syntax error in the document, flagged until
+                        // the worker settles it (#680): then the analysis
+                        // from scratch equals the whole document's.
+                        let settled;
+                        let got = if syn.may_differ_from_fresh() {
+                            settled = h.analyze(lang, text.clone(), None, None).unwrap();
+                            assert!(!settled.may_differ_from_fresh(), "{at}");
+                            &settled
+                        } else {
+                            &syn
+                        };
                         assert!(
-                            syn.spans() == new.spans(),
+                            got.spans() == new.spans(),
                             "{at}: chunked spans differ from the whole document's\n{}",
-                            first_difference(syn.spans(), new.spans(), &text)
+                            first_difference(got.spans(), new.spans(), &text)
                         );
-                        assert_eq!(syn.folds(), new.folds(), "{at}: chunked folds");
-                        assert!(!syn.may_differ_from_fresh(), "{at}");
+                        assert_eq!(got.folds(), new.folds(), "{at}: chunked folds");
                         counts.chunked += 1;
                         counts.checked += 1;
                         if !new.top.as_ref().unwrap().has_error(text.as_bytes()) {

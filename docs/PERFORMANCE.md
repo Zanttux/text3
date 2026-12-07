@@ -33,9 +33,9 @@ Not measured on this machine (not installed): Sublime Text, Zed, BBEdit.
 
 Machine load average at the end of the run: 6.4. Window time is not the same as the file's text being drawn: it is the one point that can be measured the same way for every app. TextEdit is part of macOS, so its libraries are already loaded and shared, which keeps its size and memory small.
 
-## Compared with other editors: macOS (2026-11-30)
+## Compared with other editors: macOS (2026-12-06)
 
-Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ commit `7a74a97`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file.
+Apple M5 MacBook, 24 GB, macOS 27.2.1; editor windows on the main display, an LG HDR 4K at 60 Hz (Metal); each workload a separate editors.py run, started only after the owner had been idle 3 min. Text³ commit `998952d`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency.
 
 ![Open a 100 MB file: ready (median)](performance/editors-macos-open-100mb-ready_ms.svg)
 
@@ -45,27 +45,34 @@ Apple M5 MacBook, 24 GB, macOS 27.2.1, built-in Retina display (Metal). Text³ c
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| **Text³** | 287 ms | 279 ms | 566 ms | 243 MiB | 22 ms / 40 ms | 16 ms / 23 ms | 20 ms / 34 ms |
-| TextEdit | 300 ms | 316 ms | 571 ms | 168 MiB | 17 ms / 24 ms | 18 ms / 23 ms | 29 ms / 42 ms |
-| CotEditor | 457 ms | 635 ms | 1,688 ms | 513 MiB | 20 ms / 36 ms | 28 ms / 47 ms | 29 ms / 45 ms |
-| Visual Studio Code | 836 ms | 2,888 ms | 4,300 ms | 1,742 MiB | 19 ms / 30 ms | 17 ms / 27 ms | 7.4 ms / 14 ms |
+| **Text³** | 276 ms | 295 ms | 404 ms | 244 MiB | 20 ms / 40 ms | 17 ms / 27 ms | 19 ms / 28 ms |
+| TextEdit | 296 ms | 309 ms | 538 ms | 168 MiB | 17 ms / 24 ms | 16 ms / 24 ms | 30 ms / 43 ms |
+| CotEditor | 453 ms | 633 ms | 1,711 ms | 513 MiB | 19 ms / 32 ms | 31 ms / 40 ms | 26 ms / 46 ms |
+| Visual Studio Code | 855 ms | 4,140 ms | 4,340 ms | 1,695 MiB | 20 ms / 30 ms | 16 ms / 29 ms (7 of 120 keys not seen) | 9.4 ms / 16 ms (13 of 90 keys not seen) |
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.2 | 45.7 MiB (app bundle) |
+| Text³ | 0.2.4 | 41.4 MiB (app bundle) |
 | TextEdit | 1.21 | 0.9 MiB (app bundle) |
 | CotEditor | 7.2.0 | 136.1 MiB (app bundle) |
 | Visual Studio Code | 1.138.0 | 1,464.9 MiB (app bundle) |
 
 Not installed here: Sublime Text.
 
-On a Mac with a GPU the four editors type within about two display refreshes (120 Hz) of each other, and a run's median moves by several milliseconds from run to run; Text³ is fastest to start and to open files. VS Code's Page Down misses (12 of 90 keys without a visible change within 2 s) make its median less comparable. Text³ commit 7a74a97 is #301 (presenting without vsync) on top of #298.
+Measured only while the owner was away (no keyboard or mouse input for 3 minutes and a load average under 5 when each workload started), each workload as its own editors.py run (bench/results/parts/2026-12-06-macos/). The rule that a workload also had to end below a load average of 10 (docs/BENCHMARKS.md) was written during this run, when the first attempt at the start workload ended at 20 (other builds on the Mac); that attempt was set aside before its numbers were read and repeated (bench/results/set-aside/). Text³ is first to start and to open files and second in memory, behind TextEdit, whose libraries macOS has already loaded. It is third in typing: in the small file 38 % of its keys reached this 60 Hz display a refresh or more later than TextEdit's (#737); in the 10 MB file the first three are within a millisecond (#738). In Page Down VS Code is first and Text³ second; VS Code did not visibly respond to 13 of 90 Page Downs and 7 of 120 keys in the 10 MB file, which its medians leave out, as the method does for every editor. The 2026-11-30 run's note named the built-in display, but it recorded this LG's resolution (5120 x 2880) as its screen, so which display that run used is not certain.
 
-Raw data: `bench/results/2026-11-30-editors-macos.json`.
+Rows where Text³ is third or lower (goal: first or second, #734):
 
-## Compared with other editors: Linux (2026-11-30)
+- Typing latency: 3rd of 4, 20.2 ms against TextEdit's 17.0 ms. Text³'s own work for a key is under a millisecond (#311), but more of its keys than TextEdit's reached this 60 Hz display a refresh or more later. Being worked on in #737.
+- Typing, 10 MB file: 3rd of 4, 17.0 ms against Visual Studio Code's 16.2 ms. The first three are within a millisecond, less than one 60 Hz refresh; Text³ had more keys a refresh late than TextEdit. #738.
 
-Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe, Linux's default since this commit (#290). Text³ commit `cecd493`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file.
+Machine load (1-minute average) before → after each workload: start 4.9 → 3.3, open-10mb 4.8 → 4.8, open-100mb 4.5 → 3.6, type 3.3 → 3.5, type-10mb 2.3 → 2.0, pagedown-10mb 2.2 → 2.3.
+
+Raw data: `bench/results/2026-12-06-editors-macos.json`.
+
+## Compared with other editors: Linux (2026-12-06)
+
+Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple M5; Xvfb 1280x900 with openbox, Mesa software rendering (no GPU); Text³ drew with OpenGL (glow) on Mesa llvmpipe. Text³ commit `998952d`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: resident memory one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency.
 
 ![Open a 100 MB file: ready (median)](performance/editors-linux-open-100mb-ready_ms.svg)
 
@@ -75,18 +82,18 @@ Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple 
 
 | Editor | Start: window | Open 10 MB: ready | Open 100 MB: ready | Memory, 100 MB | Typing | Typing, 10 MB | Page Down, 10 MB |
 |---|---|---|---|---|---|---|---|
-| **Text³** | 127 ms | 308 ms | 520 ms | 286 MiB | 10 ms / 19 ms | 11 ms / 21 ms | 23 ms / 29 ms |
-| Geany | 267 ms | 290 ms | 828 ms | 299 MiB | 5.3 ms / 8.8 ms | 6.0 ms / 13 ms | 10 ms / 15 ms |
-| Kate | 423 ms | 442 ms | 1,241 ms | 486 MiB | 5.1 ms / 9.9 ms | 5.3 ms / 8.3 ms | 11 ms / 16 ms |
-| Sublime Text | 245 ms | 611 ms | 2,566 ms | 360 MiB | 7.1 ms / 15 ms | 8.4 ms / 14 ms | 12 ms / 17 ms |
-| Visual Studio Code | 1,103 ms | 2,426 ms | 3,655 ms | 1,865 MiB | 16 ms / 24 ms | 19 ms / 31 ms | 25 ms / 32 ms |
-| Mousepad | 284 ms | 1,512 ms | 15.4 s | 508 MiB | 5.1 ms / 8.2 ms | 4.8 ms / 7.9 ms | 9.2 ms / 14 ms |
-| gedit | 302 ms | 3,223 ms | 34.4 s | 445 MiB | 6.6 ms / 12 ms | 6.9 ms / 14 ms | 12 ms / 14 ms |
-| GNOME Text Editor | 548 ms | 6,404 ms | 80.0 s | 708 MiB | 16 ms / 25 ms | 14 ms / 24 ms | 23 ms / 33 ms |
+| **Text³** | 124 ms | 284 ms | 366 ms | 281 MiB | 18 ms / 25 ms | 20 ms / 26 ms | 22 ms / 30 ms |
+| Geany | 126 ms | 150 ms | 520 ms | 298 MiB | 7.4 ms / 11 ms | 8.1 ms / 16 ms | 12 ms / 16 ms |
+| Kate | 266 ms | 299 ms | 570 ms | 486 MiB | 7.3 ms / 11 ms | 8.9 ms / 13 ms | 11 ms / 16 ms |
+| Sublime Text | 192 ms | 537 ms | 1,493 ms | 362 MiB | 12 ms / 17 ms | 12 ms / 16 ms | 14 ms / 17 ms |
+| Visual Studio Code | 927 ms | 1,675 ms | 1,944 ms | 1,710 MiB | 22 ms / 27 ms | 24 ms / 33 ms | 26 ms / 32 ms |
+| Mousepad | 142 ms | 1,249 ms | 11.1 s | 507 MiB | 7.2 ms / 11 ms | 7.9 ms / 13 ms | 8.9 ms / 16 ms |
+| gedit | 157 ms | 2,969 ms | 27.8 s | 444 MiB | 10 ms / 14 ms | 9.6 ms / 16 ms | 12 ms / 16 ms |
+| GNOME Text Editor | 434 ms | 5,810 ms | 50.0 s | 706 MiB | 16 ms / 25 ms | 18 ms / 29 ms | 22 ms / 34 ms |
 
 | Editor | Version | Size on disk |
 |---|---|---|
-| Text³ | 0.2.2 | 50.4 MiB (binary) |
+| Text³ | 0.2.4 | 43.7 MiB (binary) |
 | Sublime Text | 4215 | 69.0 MiB (package, without shared system libraries) |
 | Visual Studio Code | 1.148.0-1795525917 | 1,011.8 MiB (package, without shared system libraries) |
 | gedit | 46.2-2 | 1.7 MiB (package, without shared system libraries) |
@@ -95,13 +102,24 @@ Ubuntu 24.04 ARM64 in a UTM virtual machine (4 virtual cores, 8 GB) on an Apple 
 | Geany | 2.0-1build2 | 3.9 MiB (package, without shared system libraries) |
 | Kate | 4:23.08.5-0ubuntu3 | 8.9 MiB (package, without shared system libraries) |
 
-Reading: Text³ opens fastest or second fastest (window 127 ms; 100 MB ready in 0.5 s, against 0.8 s for Geany and 1.2 s for Kate) and uses the least memory with the 100 MB file open. It loses on typing and Page Down latency and on memory with small files: without a GPU, Text³ draws every frame with Mesa's software rasteriser (llvmpipe), redrawing the whole window, while the GTK and Qt editors redraw only what changed, and llvmpipe's JIT compiler (libLLVM, about 57 MB) counts in Text³'s resident memory. On a desktop with a graphics driver neither applies; a CPU renderer for machines without one is #292.
+The VM paints in software (Mesa llvmpipe, no GPU). Start-up is effectively a tie with Geany (medians about a millisecond apart, less than the run-to-run spread); Text³ opens the 10 MB file second and the 100 MB file first and uses the least memory with the 100 MB file open. It is behind in typing, Page Down and memory with a small file: every frame is rasterised by Mesa over the whole window (#742, #744), Mesa's LLVM-based rasteriser is about half of Text³'s resident memory with a small file (#740), and since #521 a key's first frame after an idle window is slower (#741). A desktop with a graphics driver has none of these costs; a CPU renderer for machines without one is #292. The load rule (docs/BENCHMARKS.md) was written during this run: the first complete run was set aside for its host load (up to 50) after its start and open results had been read, and two workloads of the second run (host load up to 31 and 34) were repeated alone; all of them are in bench/results/set-aside/ and bench/results/parts/2026-12-06-linux-vm/ with their ranks.
 
-Raw data: `bench/results/2026-11-30-editors-linux-vm.json`.
+Rows where Text³ is third or lower (goal: first or second, #734):
+
+- Memory, small file: 5th of 8, 145 MiB against Geany's 77.0 MiB. About half of Text³'s resident memory here is Mesa's software OpenGL (mostly its LLVM compiler), which the GTK and Qt editors do not load and a desktop with a graphics driver does not need. #740.
+- Typing latency: 7th of 8, 17.6 ms against Mousepad's 7.2 ms. Without a GPU every frame is drawn by Mesa's software rasteriser over the whole window, while Mousepad redraws only what changed; since #521 a key's first frame after an idle window is also slower (#741). #742; a CPU renderer for machines without a GPU is #292.
+- Typing, 10 MB file: 7th of 8, 20.3 ms against Mousepad's 7.9 ms. The same software-rendering cost as typing in the small file (#742, #741). #743.
+- Page Down, 10 MB file: 7th of 8, 22.3 ms against Mousepad's 8.9 ms. Every editor redraws the whole text area here; Text³'s frame rasterised in software takes several times the processor time of Mousepad's drawing. #744; CPU renderer: #292.
+
+Machine load (1-minute average) before → after each workload: start 0.1 → 0.7, open-10mb 0.7 → 1.0, open-100mb 0.4 → 0.9, type 1.0 → 0.2, type-10mb 0.1 → 0.3, pagedown-10mb 0.3 → 0.5.
+
+Load of the host running the VM (1-minute average, sampled every 30 s) during each workload, median / highest: start 2.1 / 2.6, open-10mb 2.6 / 3.1, open-100mb 2.4 / 3.0, type 2.0 / 3.4, type-10mb 2.4 / 7.8, pagedown-10mb 2.4 / 2.8.
+
+Raw data: `bench/results/2026-12-06-editors-linux-vm.json`.
 
 ## Compared with other editors: Windows (2026-12-04)
 
-Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M. Text³ commit `5e02d73`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set one second after the editor has finished loading the file.
+Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M. Text³ commit `5e02d73`. Method: `scripts/bench/editors.py`: every editor, Text³ included, is started and driven from outside in the same way, with a fresh scratch profile per launch, one warm-up, and the order of the editors alternating between rounds. *Ready* is from starting the editor with the file until it has finished loading and drawing it (its processes stop using the CPU). *Typing* and *Page Down* are from the synthetic key press until the editor's window changes on screen (read back from the screen, as Typometer does), at the start of the file in a 1000 × 700 window; median / p95 over every key. Files: a 2000-line text file and generated ASCII log files. Memory: working set one second after the editor has finished loading the file. Text³ alone is also started with `TEXT3_MEASURE_STARTUP`, which writes its own start-up marks to a file and asks for one more frame after the first to learn when that was shown; every time here is measured from outside, as for the other editors. A key that never changed the window within 2 s is counted as not seen and left out of the latency.
 
 ![Open a 100 MB file: ready (median)](performance/editors-windows-open-100mb-ready_ms.svg)
 
@@ -126,6 +144,12 @@ Owner's Windows PC: AMD Ryzen 5 7535HS with Radeon Graphics, AMD Radeon(TM) 660M
 | Sublime Text | 4215 | 65.8 MiB (portable folder) |
 | Visual Studio Code | 1.148.0 | 1,088.4 MiB (zip folder) |
 | Notepad | 11.2609.11.0 | 17.7 MiB (package folder) |
+
+Rows where Text³ is third or lower (goal: first or second, #734):
+
+- Memory, small file: 3rd of 5, 88.5 MiB against Notepad++'s 58.3 MiB. Idle memory is being broken down by module, OpenGL driver against Direct3D 12 (#327), with the goal of going below Notepad++ (#309). This result predates #662 and #726 and waits for the owner's PC run.
+- Typing latency: 3rd of 5, 15.7 ms against Notepad++'s 15.3 ms. Text³ is 0.4 ms behind Notepad++ at the median. This result predates #662 and #726 and waits for the owner's PC run.
+- Page Down, 10 MB file: 4th of 5, 15.8 ms against Notepad++'s 14.9 ms. Text³'s own frame for a Page Down takes about half a millisecond in the headless measurement (#311); most of the key-to-screen time is event delivery and presenting (#492). This result predates #662 and #726 and waits for the owner's PC run.
 
 Raw data: `bench/results/2026-12-04-editors-windows-pc.json`.
 
@@ -278,11 +302,95 @@ after it is back. Switch-away-and-back test (Finder and back, 2.5 s each,
 Text³ 20 MiB in 60 of 60 returns on the LG 4K (60 Hz) and 60 of 60 on
 the built-in ProMotion panel, in the other app 10 MiB in all 120.
 
+In front (#526, D48): the spare drawable is also freed while Text³ is
+the active app, 4 s after the last frame during start-up (until that
+first pause or the first input) and after 30 s with no frame later on.
+Apple M5, macOS 27.2.1, release bundles of main `e919487` and the
+branch, scratch profiles, `footprint -p` (IOSurface row), alternating
+launches.
+
+`scripts/measure-startup.py --runs 10 --idle-runs 5` against main (load
+average 3–5): first frame, warm, empty window 113.7 → 117.4 ms (+3.3 %),
+with Menlo 113.8 → 113.5 ms, 1 MB text 136.9 → 136.2 ms; idle footprint
+at 30 s, empty 50.3 → 40.0 MiB, 4 KB Rust file 53.3 → 43.4, 1 MB text
+53.2 → 43.8, 16 KB Markdown 63.1 → 51.3; at 5 s, empty 53.2 → 43.2.
+
+| 8 s after launch, no input (1 s start-up rule, 20 launches each) | main | branch |
+|---|---|---|
+| Executable started directly | 20.2 MiB in 18, 10.1 in 2; footprint 54.1 MiB | 10.1 MiB in 20 of 20; 43.9 MiB |
+| `open -n -a` | 10.1 MiB in 18, 20.2 in 2; 43.6 MiB | 10.1 MiB in 20 of 20; 43.7 MiB |
+
+Full screen (one key, then the trim; long idle shortened to 1.5 s in a
+traced build, 5 cycles each): LG 4K at 2560 × 1440 pt (5120 × 2880 px)
+114.5 → 57.2 MiB of IOSurface; built-in panel 1512 × 982 pt 44.4 → 22.2
+MiB.
+
+Idle wake-ups (`proc_pid_rusage` interrupt wake-ups; package-idle
+wake-ups were 0–16 on both; 5 launches each, load 4–21), main → branch:
+
+| Phase | Wake-ups | CPU |
+|---|---|---|
+| One key after the start-up trim, then 40 s with nothing (branch trims at 30 s) | 34 → 33 | 0.2 → 0.2 ms |
+| 60 s of editing: 5 keys 150 ms apart, then 3 s pause | 494 → 494 | 10.6 → 12.0 ms |
+| Switching to Finder, first 5 s | 14 → 16 | 0.4 → 0.5 ms |
+| In the background, the 60 s after that | 34 → 34 | 0.2 → 0.2 ms |
+
+The checks run on one libdispatch timer source that frames move at
+most every 50 ms; it fires once per pause, not every second while
+frames keep coming. The two extra wake-ups on switching away are the
+one frame and check described below.
+
+The drawable on screen is no longer counted by the layer once the pool
+is emptied. When two frames then come at once (switching to another app
+draws two), the second makes another drawable while the window server
+still holds the old one, and it holds it until the window draws again.
+After a trim in front, switching away left 30.3 MiB in the background in
+1 of 3 probe runs (and 1 of 1 measured above). So the first trim in the
+background after a trim in front asks for one more frame, and the next
+check trims again. After that: start-up trim then Finder 20 of 20, key,
+trim, Finder 10 of 10, and key, trim, five keys, Finder 10 of 10 back to
+10.1 MiB within 3 s. In the wake-up runs it was 10.1 MiB in 4 of 5 and
+20.2 MiB in 1. Drawing once right after each trim in front instead was
+tried and rejected: the window server then kept the old drawable, and
+the window stayed at 20.2 MiB in front in 10 of 10.
+
+Unlike after a return (#516), a trim in front gets no extra frame of its
+own. Over 60 cycles of key → trim (long idle 1.5 s, LG, load 2–17) it
+was 20.2 MiB after the key and 10.1 after the trim in 60 of 60 without
+the frame, and the same with it (load 2–7). Switch-away-and-back test on
+the final build (Finder and back, 2.5 s each, 60 returns, load 4–21):
+10.1 MiB in Finder and 20.2 MiB back in 60 of 60. `screencapture -l`
+before and after a trim gave identical files in 6 of 6.
+
+Key to screen (Page Down at the HID tap, 10 MB log; traced build with
+the trim switchable, `docs/performance/present-latency-492.patch`):
+
+- Keys 300 ms apart, no trim in between (drawable `presentedTime`, 3
+  runs × 22 keys per case, final build): ProMotion 13.9 → 14.4 ms median
+  (p95 25.3 → 28.2), LG 4K 60 Hz 24.2 → 21.4 ms (p95 47.5 → 46.9).
+- After an idle, `presentedTime` cannot be used: the presented handler
+  reports 0 ("not shown") for the key's frames in almost every case even
+  though ScreenCaptureKit sees the window change 20–45 ms after the key.
+  These rows use ScreenCaptureKit (`displayTime` of the first captured
+  frame that changed, key-up 300 ms after key-down).
+- Key 4 s after the previous one, 1.5 s after a trim (3 runs × 7 keys):
+  ProMotion 28.0 → 12.9 ms median (p95 46.2 → 28.9), LG 20.5 → 20.7 ms
+  (p95 60.7 → 37.9). No cost.
+- The same in full screen (2 runs × 7 keys), where the key's frame makes
+  the whole new drawable: LG 4K (56 MiB) 30.8 → 34.1 ms (p95 49.4 →
+  51.2), built-in panel (22 MiB) 33.0 → 32.7 ms (p95 43.2 → 39.1).
+- Key 0.2 s after a trim, 1.5 s after the previous key (3 runs × 10
+  keys): ProMotion 10.8 → 12.8 ms (p95 28.2 → 46.1), LG 18.3 → 20.6 ms
+  (p95 28.6 → 29.1). The 4 s and 30 s pauses make this case rare.
+- First key after launch, about 3.6 s after the start-up trim (5 runs per
+  case, 5 s rule): ProMotion 92.4 → 89.7 ms, LG 80.6 → 73.3 ms; the first
+  key of a process is slow either way.
+
 Fix candidates, ranked by expected saving on the target systems:
 
 | # | Candidate | Saving | Risk |
 |---|---|---|---|
-| #326 | macOS: the spare Metal drawable is freed while Text³ is in the background (done); two stay while it is in front; footprint breakdown still open | measured −10 MiB in the background at the default size (width × height × 4 B: 56 MiB full screen on 5K); none in front | low: one extra frame a second after each return |
+| #326, #526 | macOS: the spare Metal drawable is freed while Text³ is in the background (done), and in front 4 s after start-up and after 30 s idle (#526, D48); footprint breakdown still open | measured −10 MiB in the background and when idle in front at the default size (width × height × 4 B: 56 MiB full screen on 5K) | low: one extra frame a second after each return |
 | #327 | Windows PC: working set by module, OpenGL against Direct3D 12 | unknown; the OpenGL driver DLL is the likely bulk of the 20 MiB above the VM | medium: renderer default (#95 flicker) |
 | #324 | Cap the glyph atlas at 2048–4096 px wide | measured −3.5 MiB Linux, −1.9/−2.5 MiB Windows; est. −3 to −7 MiB macOS | low: more atlas rows, overflow with many glyphs |
 | #325 | Load the spell checker only when a tab has words | measured −4.2 MiB Linux, −1.4 MiB Windows, empty window only | low: first word marked a moment later |
@@ -292,6 +400,95 @@ driver; on a GPU desktop the driver takes their place (on the Windows PC
 the OpenGL driver DLL, not measured), and a CPU renderer (#292) would
 remove them. Windows working set by module:
 `scripts/bench/wsmap.ps1`.
+
+### Where it goes now (2026-12-06)
+
+Issue #309 again, after #324, #325, #577 and #673 (in review). Text³ main
+`35866c7` unless noted. The question: how much of the idle memory is
+Text³'s own, and what is left to win in Text³'s code.
+
+**Text³'s own heap is 2.5–3 MiB before the spell checker, measured on
+Linux and macOS (Windows has no heap breakdown); the spell checker adds
+4.15 MiB on Linux once a tab has words. The rest is the system's and the
+graphics driver's.**
+
+Linux VM (Ubuntu 24.04 ARM64, Xvfb, glow on Mesa llvmpipe, profiling
+build with line tables): `valgrind --tool=massif` detailed snapshot 75 s
+after start, each live allocation given to the first known component on
+its stack from the allocation outward (generic `alloc`/`std` frames
+skipped):
+
+| Owner (live heap) | Empty window | 2000-line file |
+|---|---|---|
+| **Heap total** | **43.0 MiB** | **48.7 MiB** |
+| Mesa / llvmpipe (VM only; a GPU driver takes its place) | 39.9 | 40.8 |
+| Spell checker (spellbook, en_US; only once a tab has words, #325) | – | 4.15 |
+| Font atlas and text layout (epaint; the atlas image 4096 × 32 px is 0.5) | 0.65 | 1.11 |
+| winit, X11, xkb | 0.68 | 0.67 |
+| Fluent (the en-US bundle) | 0.53 | 0.53 |
+| Window icon, decoded (256 × 256 RGBA; Linux only) | 0.25 | 0.25 |
+| System font fallback (fontique, fontconfig) | 0.15 | 0.15 |
+| Document, wrap map, decoding (text3-core, text3-io) | – | 0.16 |
+| egui state, AccessKit, async-io, glow, the shell | 0.2 | 0.2 |
+| Other (2,100 sites below 0.01 %) | 0.5 | 0.5 |
+
+`heaptrack` could not unwind this build (every allocation under `??`),
+so massif was used, as in the 2026-12-01 breakdown.
+
+macOS (Apple M5, macOS 27.2.1, release bundle of #673's branch,
+`footprint -p` 30 s after launch, empty window, 5 runs, 40.4–40.7 MiB):
+
+| Category | MiB |
+|---|---|
+| **Footprint** | **40.5** |
+| Malloc Small (all zones: AppKit, Core Foundation, Metal, Text³) | 16.5 |
+| IOSurface (one drawable after #673) | 10.1 |
+| GPU driver: "Owned physical footprint (unmapped) (graphics)" 2.0, IOAccelerator 1.5 | 3.4 |
+| Dirty `__DATA`, `__DATA_DIRTY`, `__DATA_CONST`, `__AUTH` (all loaded images) | 4.6 |
+| Core Animation 1.1, Malloc metadata 1.0, Core UI images 0.7, page tables 0.7, other | 5.9 |
+
+`heap` (with `MallocStackLogging`) counts 12.7 MB in 70,600 live blocks.
+Of these, 2.5 MB are "non-object from text3", which is all of Text³'s own
+heap, including egui, Fluent and the atlas. The rest belongs to the
+system: Core Foundation strings and dictionaries, Objective-C class
+caches, Metal shader archives, Core SVG paths (the menu's symbols). The
+malloc zones report 38 % fragmentation, but #577 found that
+`malloc_zone_pressure_relief` releases nothing more, because freed pages
+already leave the footprint. Against D45 (TextEdit + 15 MiB at 30 s;
+TextEdit 28.6–37.1 MiB, median 32.0): **met with #673**, at 40.5 MiB.
+
+Windows 11 ARM VM (no GPU driver; glow runs on OpenGLOn12 over WARP,
+wgpu on Direct3D 12 WARP), release build, 12 s after start, 3 runs per
+case, `scripts/bench/wsmap.ps1` and a `VirtualQueryEx` walk:
+
+| | glow, empty | glow, 2000 lines | wgpu, empty | wgpu, 2000 lines |
+|---|---|---|---|---|
+| Working set | 72.3 MiB | 83.5 MiB | 59.7 MiB | 70.5 MiB |
+| … loaded images (shareable) | 40.0 | 47.9 | 40.1 | – |
+| … non-image private | 22.9 | 24.7 | 11.3 | – |
+| Private bytes (commit) | 32.5 | 35.2 | 273.4 | 275.0 |
+| Largest private allocations | 8.4, 8.3, 6.0, 3.1 | 8.9, 8.3, 7.6, 2.2 | 128, 64, 61, 6.3, 4.4, 3.2 | |
+
+The images in the working set include text3.exe at 3.9 MiB, the GL and
+D3D layers (OpenGLOn12 3.9, d3d10warp 3.6, D3D12Core 1.8, DXIL 1.1, dxgi
+0.8), text input (TextInputFramework 1.1, MSCTF 0.9, CoreMessaging 0.9),
+and a group Text³ might not need at start: shell32 0.77, windows.storage
+0.71, explorerframe 0.50, UIAutomationCore 0.61 and DirectWrite 0.59
+(2.9 MiB together, nearly all shareable). On the owner's PC (AMD Radeon
+660M, glow) private bytes are 93.2 MiB against 32.5 here. So about
+60 MiB there is the vendor OpenGL driver's, which this VM does not have;
+#327 step 1 (`wsmap.ps1` on the PC) would confirm it.
+
+What is left in Text³'s own code, by measured size:
+
+| Candidate | Saving | Status |
+|---|---|---|
+| Give glibc's free heap back once start-up has settled (`release_free_memory` 5 s after the first frame) | marginal: Linux VM RSS 120.82 → 120.45 MiB empty (spread 120.72–120.94 → 120.40–120.51, 5 runs; anonymous 36.51 → 36.07), 128.92 → 128.10 MiB with 2000 lines (128.78–128.93 → 128.06–128.14, 3 runs) | **done** (#706) |
+| Window icon decoded at 128 px instead of 256 px (Linux; Windows and the macOS bundle use the program's own icon) | −0.19 MiB | proposed; needs a look at the title bar and dock (G1) |
+| Defer shell32, windows.storage, explorerframe, UIAutomationCore and DirectWrite until first use (Windows) | up to 2.9 MiB of working set, shareable | proposed; first find who loads them at start (a loader trace) |
+| Spell checker dictionary (Linux, spellbook) | 4.15 MiB once a tab has words | none: macOS and Windows use the system's checker |
+| Font atlas 4096 → 2048 px wide | about 0.25 MiB at start (the atlas grows in rows) | not worth it after #324 |
+| Graphics driver: Mesa 40 MiB (Linux VM), about 60 MiB (Windows PC, AMD), 13.5 MiB (macOS: the drawable 10.1, driver 3.4) | the bulk of every gap to TextEdit and Notepad++ | only by not drawing on the GPU: #292 (CPU renderer) |
 
 ### Start-up GPU memory (macOS, 2026-12-04)
 

@@ -21,6 +21,8 @@ NIGHTLY = REPO + "/releases/tag/nightly"
 # "v1.2.3^{}" refs; ASCII digits only.
 TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)", re.ASCII)
 USER_AGENT = "text3-website-build"
+# The editor comparison, written by scripts/bench/report.py (#739).
+SCOREBOARD = os.path.join(HERE, "..", "docs", "performance", "scoreboard.json")
 
 
 def release_key(tag):
@@ -149,8 +151,13 @@ T = {
             ("Comfort", "Light, dark, high-contrast and bundled terminal themes and your own font. Sessions are restored, and a portable mode runs from a USB stick."),
         ],
         "perf_h": "Fast and light",
-        "perf_p": "Measured, not claimed: on a Mac, Text³ shows its window sooner than TextEdit, CotEditor and VS Code, with a fraction of VS Code's memory. Every CI run also measures large files on Linux, Windows and macOS, so a slowdown is noticed.",
-        "perf_alt": "Time to first window: Text³ compared with other editors",
+        "perf_p": "Measured, not claimed: Text³'s rank in each test among the editors measured on each system, from the latest runs. Lower time and memory is better. Every CI run also measures large files on Linux, Windows and macOS, so a slowdown is noticed.",
+        "perf_caption": "Latest runs: {runs} · Text³ {version}",
+        "perf_editors": "{n} editors",
+        "perf_rank": "Rank {rank} of {of}:",
+        "perf_of": "of {of}",
+        "perf_reason": "Reason {n}",
+        "perf_why": "Where Text³ is third or lower, and why",
         "perf_more": "Method, machine, versions and all numbers",
         "shots_h": "Screenshots",
         "shots": [("markdown.png", "Markdown source and preview with a Mermaid diagram"), ("editor.png", "Editor with tabs and syntax highlighting"), ("split.png", "Split editor"), ("log.png", "Log viewer with a filter")],
@@ -184,7 +191,85 @@ T = {
 def e(s):
     return html.escape(s, quote=True)
 
-def page(t, tag):
+
+def load_scoreboard(path=SCOREBOARD):
+    """docs/performance/scoreboard.json; the site is not built without it."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        sys.exit("website/build.py: docs/performance/scoreboard.json is missing; "
+                 "run scripts/bench/report.py")
+
+
+def issue_links(text):
+    """Escape text and link its #123 issue references."""
+    return re.sub(r"#(\d+)", lambda m: f'<a href="{REPO}/issues/{m.group(1)}">#{m.group(1)}</a>',
+                  e(text))
+
+
+def nb(value):
+    """A value and its unit on one line."""
+    return e(value).replace(" ", "&nbsp;")
+
+
+def score_cell(t, c):
+    """One result: the rank (disc for 1st, ring for 2nd, grey ring below)
+    with the rank also in text for screen readers, the value, and the
+    best or next editor; a numbered link to the reason when there is one."""
+    if not c:
+        return "<span class=\"other\">–</span>"
+    rank = c["rank"]
+    cls = "r1" if rank == 1 else "r2" if rank == 2 else "rn"
+    mark = ""
+    if c.get("reason"):
+        k = c["reason"]
+        mark = (f'<sup><a href="#why-{k}" aria-label="{e(t["perf_reason"].format(n=k))}">'
+                f"{k}</a></sup>")
+    return (f'<span class="rank {cls}" aria-hidden="true">{rank}</span>'
+            f'<span class="val"><span class="vh">{e(t["perf_rank"].format(rank=rank, of=c["of"]))} </span>'
+            f'<strong>{nb(c["value"])}</strong>{mark} '
+            f'<span class="of" aria-hidden="true">{e(t["perf_of"].format(of=c["of"]))}</span>'
+            f'<span class="other">{e(c["other_word"])}: {e(c["other"])} {nb(c["other_value"])}</span>'
+            "</span>")
+
+
+def speed_section(t, sb):
+    """The editor comparison as a table (cards on narrow screens) and the
+    reasons under it, from scoreboard.json; no number is written here."""
+    systems = sb["systems"]
+    runs = ", ".join(f"{s['name']} {s['date']}" for s in systems)
+    versions = " / ".join(dict.fromkeys(s["version"] for s in systems if s.get("version")))
+    caption = t["perf_caption"].format(runs=runs, version=versions)
+
+    def sub(s):
+        return f"{e(t['perf_editors'].format(n=s['editors']))} · {e(s['machine'])}"
+
+    head = "".join(f'<th scope="col">{e(s["name"])}<span class="sub">{sub(s)}</span></th>'
+                   for s in systems)
+    body = "".join(
+        f'<tr><th scope="row">{e(row)}</th>'
+        + "".join(f"<td>{score_cell(t, s['cells'].get(row))}</td>" for s in systems)
+        + "</tr>"
+        for row in sb["rows"])
+    cards = "".join(
+        f'<section class="os"><h3>{e(s["name"])}</h3><p class="sub">{sub(s)} · {e(s["date"])}</p><dl>'
+        + "".join(f"<div><dt>{e(row)}</dt><dd>{score_cell(t, s['cells'].get(row))}</dd></div>"
+                  for row in sb["rows"])
+        + "</dl></section>"
+        for s in systems)
+    why = "".join(f'<li id="why-{i}"><strong>{e(r["system"])} · {e(r["row"])}:</strong> '
+                  f"{issue_links(r['text'])}</li>"
+                  for i, r in enumerate(sb["reasons"], 1))
+    out = (f'<table class="score"><caption>{e(caption)}</caption>'
+           f'<thead><tr><td></td>{head}</tr></thead><tbody>{body}</tbody></table>'
+           f'<p class="score-cap">{e(caption)}</p><div class="score-cards">{cards}</div>')
+    if why:
+        out += f'<h3 class="why-h">{e(t["perf_why"])}</h3><ol class="why">{why}</ol>'
+    return out
+
+def page(t, tag, sb=None):
+    sb = sb if sb is not None else load_scoreboard()
     r = t["root"]
     release = REPO + "/releases/tag/" + tag
     cta = t["cta"].replace("{version}", tag[1:])
@@ -249,7 +334,7 @@ def page(t, tag):
 <section id="speed">
   <h2>{e(t['perf_h'])}</h2>
   <p>{e(t['perf_p'])}</p>
-  <figure class="chart"><img src="performance/compare-window.svg" alt="{e(t['perf_alt'])}" loading="lazy" width="640"></figure>
+  {speed_section(t, sb)}
   <p><a href="{REPO}/blob/main/docs/PERFORMANCE.md">{e(t['perf_more'])}</a></p>
 </section>
 
