@@ -10,6 +10,21 @@ verification and the public launch.
 
 ## Issue #779 — toolbar icon coverage (2026-12-08)
 
+- Review follow-up: merged `origin/main`, including D52/CLEAN_ROOM, then
+  Codex redrew Move Tab Left/Right as horizontal shafted arrows; previous/
+  next remain shaftless chevrons. G1 designer agent reviewed before editing;
+  its high-contrast spacing concern was addressed with a 2.5 px gap between
+  tab-edge and arrow-tip centerlines. Geometry is original work from this
+  issue and existing Text³ paths (G10). Same segment/point counts, renderer,
+  colours and labels; no dependency or data-path changes.
+- Follow-up checks: `cargo fmt`, `cargo clippy -p text3-app --all-targets --
+  -D warnings`, `cargo test --locked -p text3-app toolbar` (25 passed,
+  3 explicitly ignored picture/measurement tests), and the four
+  `icons::tests` passed. Separately ran `toolbar_779_picture` successfully
+  and inspected `/tmp/text3-779-review.png` in all four themes. macOS spell
+  service emitted sandbox warnings during toolbar tests; no test failed.
+  Full workspace tests, performance measurements and cross-platform GUI/CI
+  were not run for this four-line geometry correction; no push requested.
 - Codex authored the code and geometry directly for this issue; no external
   code, icon library, artwork, new dependency or user-visible string.
 - Audit: the Add Command palette and toolbar resolve `MenuAction::ALL`,
