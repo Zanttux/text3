@@ -89,11 +89,48 @@ Rules:
   benchmark batches only for a release, the comparison table, or a change
   to parsing/rendering internals — once, not repeated for confidence.
 
+## Working rules
+Adopted 2026-12-08 (D52, #778) from a survey of another Rust project's
+agent rules, rewritten for Text³:
+
+- **Check before starting.** Before writing code, and again before
+  opening the PR, search open and closed issues, PRs and recent commits
+  on main for the same work. If it is done, report that and stop.
+- **One issue per PR.** Change only what the issue needs; other bugs
+  found on the way become issues. Moving code and changing behaviour go
+  in separate PRs, so a move can be reviewed as a move.
+- **Fix the cause a lint reports.** No new `allow` attribute or lint
+  configuration change to quiet a warning unless the PR explains why.
+  Product code returns errors instead of panicking; every `unsafe` block
+  has a `// SAFETY:` comment.
+- **Say what is unfinished.** A partial or placeholder feature is never
+  shown to users as working; it is hidden, or it tells the user what it
+  cannot do yet.
+- **Tests that earn their place.** A test guards behaviour a likely
+  change could break and no other test covers; it checks behaviour and
+  relations (inside, longer than, unchanged bytes), not constants or
+  wiring, and not timings. A bug fix brings a test that fails without
+  it, unless the fix is a few lines a reader can verify. Tests are never
+  deleted, weakened or ignored to make a check pass; removing tests is a
+  PR of its own that lists every test removed.
+- **Stop after two failed fixes.** If two different fixes for the same
+  failing check have not worked, the PR stays a draft, the agent writes
+  what fails and what it tried, and stops. A failure that also happens
+  on main is not the PR's problem; link the main run.
+- **Do not refresh branches needlessly.** Merge main into a PR only for a
+  real conflict or when the reviewer asks; every push reruns CI.
+- **Workflows separately.** A feature or fix PR does not touch
+  `.github/workflows/`; CI changes get their own PR and review.
+- **No hook bypass.** Never commit or push with `--no-verify`.
+- **Security reports in private.** A vulnerability is reported through
+  GitHub's private security advisory, never in a public issue or PR.
+
 ## Briefing an agent
 A brief names: the issue number, the goal and acceptance criteria, the
 files to start from, the gates that apply, what is already ruled out, and
 the hand-off (a pushed branch with an open PR, or a findings list). The
-agent reads CLAUDE.md, AGENTS.md and this file; nothing else is assumed.
+agent reads CLAUDE.md, AGENTS.md, this file and docs/CLEAN_ROOM.md;
+nothing else is assumed.
 
 ## Limits
 Agents never handle secrets, change repository settings, workflows'
