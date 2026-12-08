@@ -842,3 +842,14 @@ toolbar-more = Thêm lệnh của thanh công cụ
 a11y-toolbar = Thanh công cụ
 palette-add-to-toolbar = Chọn một lệnh để thêm vào thanh công cụ
 palette-on-toolbar = Trên thanh công cụ
+
+# Toolbar appearance (#780)
+toolbar-display = Hiển thị
+toolbar-icons-only = Chỉ biểu tượng
+toolbar-icons-text = Biểu tượng và văn bản
+toolbar-text-only = Chỉ văn bản
+toolbar-icon-size = Kích thước biểu tượng
+toolbar-icon-small = Nhỏ
+toolbar-icon-large = Lớn
+toolbar-change-icon = Đổi biểu tượng…
+toolbar-reset-icon = Đặt lại biểu tượng

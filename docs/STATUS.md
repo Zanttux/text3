@@ -8,6 +8,39 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Issue #780 — toolbar appearance (2026-12-09)
+
+- Owner's G1 design applied: reuse the toolbar context menu and Settings ›
+  Toolbar, radio choices for labels and size, a built-in icon picker and reset
+  for the selected action. No new chrome, dependency, image files or data path.
+  Defaults omit new settings entries and retain the compact drawing geometry.
+- G3: headless rendering and AccessKit/keyboard tests cover the modes, size,
+  persistence, picker and reset. Menu dismissal restores Settings focus;
+  Escape closes the menu alone. Picker choices scroll into view on focus.
+- G2: appearance UI is constructed only when requested; hidden toolbar still
+  returns before resolving commands. No icon catalogue or extra first-frame
+  task is created. Release A/B timing against main has not been run.
+- G7/G10: all 26 locales supplied; drawings reuse Text³'s own icons.rs.
+  This session found the initial #780 implementation already uncommitted,
+  reviewed it and authored the follow-up fixes/tests directly as Codex.
+  No external source code, assets or translation text were consulted.
+  The added argument-count exception on Bar::show keeps its borrowed inputs
+  explicit, matching row(), without another lifetime-bearing view model.
+- Checks: `scripts/check.sh --full` passed (fragments, fmt, workspace clippy
+  with warnings denied, locale consistency, cargo-deny); `cargo test -p
+  text3-app --locked` passed (324 library + 514 shell unit tests, 28 ignored
+  measurement/picture tests, integration checks; disk-full fixture not set).
+  A further drawing-override regression passes in the workspace run.
+  G8: a fresh read-only reviewer inspected the diff and reported no actionable
+  findings; this session’s implementation edits were made by the primary agent.
+  `cargo test --workspace --locked` also passed, including 515 shell unit
+  tests after the final regression was added. The first sandboxed workspace
+  run failed three unchanged macOS bookmark/default-app tests; the rerun
+  with access to system services passed them. The first check-script run
+  also required write access to Cargo’s advisory cache for cargo-deny.
+  No GUI session, cross-platform CI or native screen-reader pass run;
+  owner requested a local commit only, with no push.
+
 ## Issue #779 — toolbar icon coverage (2026-12-08)
 
 - Review follow-up: merged `origin/main`, including D52/CLEAN_ROOM, then

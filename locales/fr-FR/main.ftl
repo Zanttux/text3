@@ -895,3 +895,14 @@ toolbar-more = Autres commandes de la barre d’outils
 a11y-toolbar = Barre d’outils
 palette-add-to-toolbar = Choisissez une commande à ajouter à la barre d’outils
 palette-on-toolbar = Dans la barre d’outils
+
+# Toolbar appearance (#780)
+toolbar-display = Afficher
+toolbar-icons-only = Icônes seules
+toolbar-icons-text = Icônes et texte
+toolbar-text-only = Texte seul
+toolbar-icon-size = Taille des icônes
+toolbar-icon-small = Petite
+toolbar-icon-large = Grande
+toolbar-change-icon = Changer l’icône…
+toolbar-reset-icon = Rétablir l’icône

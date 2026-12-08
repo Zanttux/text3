@@ -870,3 +870,14 @@ toolbar-more = Diğer araç çubuğu komutları
 a11y-toolbar = Araç çubuğu
 palette-add-to-toolbar = Araç çubuğuna eklenecek bir komut seçin
 palette-on-toolbar = Araç çubuğunda
+
+# Toolbar appearance (#780)
+toolbar-display = Göster
+toolbar-icons-only = Yalnızca simgeler
+toolbar-icons-text = Simgeler ve metin
+toolbar-text-only = Yalnızca metin
+toolbar-icon-size = Simge boyutu
+toolbar-icon-small = Küçük
+toolbar-icon-large = Büyük
+toolbar-change-icon = Simgeyi değiştir…
+toolbar-reset-icon = Simgeyi sıfırla

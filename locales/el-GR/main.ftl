@@ -870,3 +870,14 @@ toolbar-more = Περισσότερες εντολές γραμμής εργαλ
 a11y-toolbar = Γραμμή εργαλείων
 palette-add-to-toolbar = Επιλέξτε μια εντολή για προσθήκη στη γραμμή εργαλείων
 palette-on-toolbar = Στη γραμμή εργαλείων
+
+# Toolbar appearance (#780)
+toolbar-display = Εμφάνιση
+toolbar-icons-only = Μόνο εικονίδια
+toolbar-icons-text = Εικονίδια και κείμενο
+toolbar-text-only = Μόνο κείμενο
+toolbar-icon-size = Μέγεθος εικονιδίων
+toolbar-icon-small = Μικρό
+toolbar-icon-large = Μεγάλο
+toolbar-change-icon = Αλλαγή εικονιδίου…
+toolbar-reset-icon = Επαναφορά εικονιδίου

@@ -842,3 +842,14 @@ toolbar-more = 기타 도구 모음 명령
 a11y-toolbar = 도구 모음
 palette-add-to-toolbar = 도구 모음에 추가할 명령 선택
 palette-on-toolbar = 도구 모음에 있음
+
+# Toolbar appearance (#780)
+toolbar-display = 표시
+toolbar-icons-only = 아이콘만
+toolbar-icons-text = 아이콘과 텍스트
+toolbar-text-only = 텍스트만
+toolbar-icon-size = 아이콘 크기
+toolbar-icon-small = 작게
+toolbar-icon-large = 크게
+toolbar-change-icon = 아이콘 변경…
+toolbar-reset-icon = 아이콘 초기화

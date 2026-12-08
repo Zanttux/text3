@@ -924,3 +924,14 @@ toolbar-more = Другие команды панели инструментов
 a11y-toolbar = Панель инструментов
 palette-add-to-toolbar = Выберите команду для добавления на панель инструментов
 palette-on-toolbar = На панели инструментов
+
+# Toolbar appearance (#780)
+toolbar-display = Показывать
+toolbar-icons-only = Только значки
+toolbar-icons-text = Значки и текст
+toolbar-text-only = Только текст
+toolbar-icon-size = Размер значков
+toolbar-icon-small = Маленький
+toolbar-icon-large = Большой
+toolbar-change-icon = Изменить значок…
+toolbar-reset-icon = Сбросить значок

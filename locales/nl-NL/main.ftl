@@ -870,3 +870,14 @@ toolbar-more = Meer werkbalkopdrachten
 a11y-toolbar = Werkbalk
 palette-add-to-toolbar = Kies een opdracht om aan de werkbalk toe te voegen
 palette-on-toolbar = Op de werkbalk
+
+# Toolbar appearance (#780)
+toolbar-display = Tonen
+toolbar-icons-only = Alleen pictogrammen
+toolbar-icons-text = Pictogrammen en tekst
+toolbar-text-only = Alleen tekst
+toolbar-icon-size = Pictogramgrootte
+toolbar-icon-small = Klein
+toolbar-icon-large = Groot
+toolbar-change-icon = Pictogram wijzigen…
+toolbar-reset-icon = Pictogram herstellen

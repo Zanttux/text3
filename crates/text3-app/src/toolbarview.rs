@@ -9,6 +9,7 @@
 //! where it was (the shell puts it back).
 
 use eframe::egui::{self, Id, Rect, Response, Role, Sense, Ui, WidgetInfo};
+use items::{Appearance, Display};
 use text3_app::keymap::Keymap;
 use text3_app::toolbar as items;
 
@@ -46,6 +47,7 @@ pub enum Event {
     Hide,
     /// Remove the item at this index of the settings list.
     Remove(usize),
+    Appearance(Display, bool),
 }
 
 /// The row's own strings.
@@ -109,9 +111,13 @@ impl Bar {
     /// Draw the row. `slots` are the shown items with their settings-list
     /// indices; `label` resolves message ids, `state` is the menus' state
     /// of each command.
+    // Keep borrowed rendering inputs explicit, as in row(); bundling them
+    // would only add a second lifetime-bearing view model.
+    #[allow(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        appearance: &Appearance,
         slots: &[(usize, Slot)],
         s: &Strings,
         label: Label<'_>,
@@ -123,7 +129,9 @@ impl Bar {
         let r = crate::barwidgets::toolbar(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = GAP;
-                self.row(ui, slots, s, label, state, keymap, &mut event, &mut drawn);
+                self.row(
+                    ui, appearance, slots, s, label, state, keymap, &mut event, &mut drawn,
+                );
                 let (name, rect) = (s.name.clone(), ui.min_rect());
                 ui.ctx().accesskit_node_builder(ui.unique_id(), |n| {
                     n.set_role(egui::accesskit::Role::Toolbar);
@@ -150,6 +158,12 @@ impl Bar {
         }
         let menu_on = self.menu_on;
         row.container_context_menu(|ui| {
+            let (mut display, mut large) = (appearance.display, appearance.large);
+            appearance_controls(ui, &mut display, &mut large, label);
+            if (display, large) != (appearance.display, appearance.large) {
+                event = Some(Event::Appearance(display, large));
+            }
+            ui.separator();
             if ui.button(&s.customize).clicked() {
                 event = Some(Event::Customize);
                 ui.close();
@@ -173,6 +187,7 @@ impl Bar {
     fn row(
         &mut self,
         ui: &mut Ui,
+        appearance: &Appearance,
         slots: &[(usize, Slot)],
         s: &Strings,
         label: Label<'_>,
@@ -186,6 +201,8 @@ impl Bar {
             action: MenuAction,
             state: ItemState,
             name: String,
+            icon: Option<&'static [icons::Seg]>,
+            width: f32,
             text: Option<std::sync::Arc<egui::Galley>>,
         }
         let mut shown: Vec<Option<Shown>> = Vec::with_capacity(slots.len());
@@ -199,22 +216,34 @@ impl Bar {
                 Slot::Command(action) => {
                     let st = state(*action);
                     let name = plain_label(&label(st.label_id));
-                    let text = icons::of(*action).is_none().then(|| {
-                        egui::WidgetText::from(name.as_str()).into_galley(
-                            ui,
-                            Some(egui::TextWrapMode::Truncate),
-                            TEXT_MAX - 2.0 * TEXT_PAD,
-                            egui::TextStyle::Body,
-                        )
-                    });
-                    widths.push(
+                    let icon = resolved_icon(appearance, *action);
+                    let show_icon = appearance.display != Display::Text;
+                    let text =
+                        (appearance.display != Display::Icons || icon.is_none()).then(|| {
+                            egui::WidgetText::from(name.as_str()).into_galley(
+                                ui,
+                                Some(egui::TextWrapMode::Truncate),
+                                TEXT_MAX - 2.0 * TEXT_PAD,
+                                egui::TextStyle::Body,
+                            )
+                        });
+                    let icon_width = if appearance.large { 24.0 } else { icons::GRID };
+                    let width =
                         text.as_ref()
-                            .map_or(BUTTON.x, |g| (g.size().x + 2.0 * TEXT_PAD).ceil()),
-                    );
+                            .map_or(if appearance.large { 36.0 } else { BUTTON.x }, |g| {
+                                (g.size().x
+                                    + 2.0 * TEXT_PAD
+                                    + if show_icon { icon_width + GAP } else { 0.0 })
+                                .ceil()
+                                .max(BUTTON.y)
+                            });
+                    widths.push(width);
                     shown.push(Some(Shown {
                         action: *action,
                         state: st,
                         name,
+                        icon: if show_icon { icon } else { None },
+                        width,
                         text,
                     }));
                 }
@@ -247,28 +276,42 @@ impl Bar {
                 continue;
             };
             let id = Id::unique(("text3-toolbar", c.action.command_id(), k));
-            let size = c.text.as_ref().map_or(BUTTON, |g| {
-                egui::vec2((g.size().x + 2.0 * TEXT_PAD).ceil(), BUTTON.y)
-            });
+            let size = egui::vec2(c.width, BUTTON.y);
             let shortcut = c.action.shortcut(keymap);
             let checked = c.action.check().map(|_| c.state.checked);
             let r = self.button(ui, id, k, size, &c.name, shortcut, c.state.enabled, checked);
             let color = icon_color(p, &r, c.state.enabled, checked == Some(true));
-            match (&c.text, icons::of(c.action)) {
-                (Some(g), _) => {
-                    let at = r.rect.left_center() + egui::vec2(TEXT_PAD, -g.size().y / 2.0);
-                    ui.painter().galley(at, g.clone(), color);
-                }
-                (None, Some(icon)) => {
-                    icons::paint(
-                        ui.painter(),
-                        r.rect,
-                        icon,
-                        color,
-                        icons::stroke_width(p.high_contrast),
-                    );
-                }
-                (None, None) => {}
+            let icon_size = if appearance.large { 24.0 } else { icons::GRID };
+            if let Some(icon) = c.icon {
+                let rect = if c.text.is_some() {
+                    Rect::from_center_size(
+                        egui::pos2(
+                            r.rect.left() + TEXT_PAD + icon_size / 2.0,
+                            r.rect.center().y,
+                        ),
+                        egui::vec2(icon_size, icon_size),
+                    )
+                } else {
+                    r.rect
+                };
+                icons::paint_scaled(
+                    ui.painter(),
+                    rect,
+                    icon,
+                    color,
+                    icons::stroke_width(p.high_contrast),
+                    icon_size / icons::GRID,
+                );
+            }
+            if let Some(g) = &c.text {
+                let offset = TEXT_PAD
+                    + if c.icon.is_some() {
+                        icon_size + GAP
+                    } else {
+                        0.0
+                    };
+                let at = r.rect.left_center() + egui::vec2(offset, -g.size().y / 2.0);
+                ui.painter().galley(at, g.clone(), color);
             }
             if r.has_focus() {
                 focused = Some(k);
@@ -504,6 +547,8 @@ impl Page {
         &mut self,
         ui: &mut Ui,
         visible: &mut bool,
+        appearance: &mut Appearance,
+        label: Label<'_>,
         items: &mut Option<Vec<String>>,
         defaults: &[String],
         known: &dyn Fn(&str) -> bool,
@@ -511,7 +556,10 @@ impl Page {
         l: &PageStrings<'_>,
     ) -> Option<PageEvent> {
         let mut event = None;
-        crate::barwidgets::check_box(ui, visible, &l.show);
+        ui.horizontal_wrapped(|ui| {
+            crate::barwidgets::check_box(ui, visible, &l.show);
+            appearance_controls(ui, &mut appearance.display, &mut appearance.large, label);
+        });
         ui.add_space(8.0);
         ui.strong(&l.items);
         ui.add_space(4.0);
@@ -521,7 +569,11 @@ impl Page {
             self.selected = rows.len().checked_sub(1);
         }
         let mut op = None;
+        let change_icon = label("toolbar-change-icon");
+        let reset_icon = label("toolbar-reset-icon");
         let labels = [
+            &change_icon,
+            &reset_icon,
             &l.move_up,
             &l.move_down,
             &l.remove,
@@ -579,7 +631,7 @@ impl Page {
                         |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             ui.set_min_height(height);
-                            self.rows(ui, &list, &rows, describe, l, &mut op)
+                            self.rows(ui, &list, &rows, appearance, describe, l, &mut op)
                         },
                     )
                     .inner;
@@ -623,6 +675,57 @@ impl Page {
                 if button(ui, &l.remove, sel.is_some()) {
                     op = sel.map(Op::Remove);
                 }
+                let selected_action = sel
+                    .and_then(|s| rows.get(s))
+                    .and_then(|&i| MenuAction::from_id(&list[i]));
+                ui.add_enabled_ui(selected_action.is_some(), |ui| {
+                    appearance_menu(ui, label("toolbar-change-icon"), |ui| {
+                        egui::ScrollArea::vertical()
+                            .max_height(240.0)
+                            .show(ui, |ui| {
+                                for action in MenuAction::ALL {
+                                    if let Some(icon) = icons::of(action) {
+                                        ui.horizontal(|ui| {
+                                            let (rect, _) =
+                                                ui.allocate_exact_size(BUTTON, Sense::hover());
+                                            icons::paint(
+                                                ui.painter(),
+                                                rect,
+                                                icon,
+                                                theme::palette(ui.ctx()).text,
+                                                icons::stroke_width(
+                                                    theme::palette(ui.ctx()).high_contrast,
+                                                ),
+                                            );
+                                            let choice =
+                                                ui.button(plain_label(&label(action.label_id())));
+                                            if choice.gained_focus() {
+                                                choice.scroll_to_me(None);
+                                            }
+                                            if choice.clicked() {
+                                                if let Some(selected) = selected_action {
+                                                    appearance.icons.insert(
+                                                        selected.command_id().to_owned(),
+                                                        action.command_id().to_owned(),
+                                                    );
+                                                }
+                                                ui.close();
+                                            }
+                                        });
+                                    }
+                                }
+                            });
+                    });
+                    if button(
+                        ui,
+                        &label("toolbar-reset-icon"),
+                        selected_action
+                            .is_some_and(|a| appearance.icons.contains_key(a.command_id())),
+                    ) && let Some(action) = selected_action
+                    {
+                        appearance.icons.remove(action.command_id());
+                    }
+                });
                 ui.add_space(8.0);
                 if button(ui, &l.add_command, true) {
                     event = Some(PageEvent::AddCommand);
@@ -724,6 +827,7 @@ impl Page {
         ui: &mut Ui,
         list: &[String],
         rows: &[usize],
+        appearance: &Appearance,
         describe: &dyn Fn(&str) -> (String, Option<MenuAction>),
         l: &PageStrings<'_>,
         op: &mut Option<Op>,
@@ -770,7 +874,7 @@ impl Page {
                     egui::vec2(icons::GRID, icons::GRID),
                 );
                 let width = icons::stroke_width(p.high_contrast);
-                match action.and_then(icons::of) {
+                match action.and_then(|a| resolved_icon(appearance, a)) {
                     _ if sep => {
                         painter.hline(icon.x_range(), cy, egui::Stroke::new(1.0, p.muted));
                     }
@@ -910,9 +1014,85 @@ fn text_width(ui: &Ui, text: &str) -> f32 {
         .x
 }
 
+/// Unknown saved icon ids fall back to the action's original drawing.
+fn resolved_icon(appearance: &Appearance, action: MenuAction) -> Option<&'static [icons::Seg]> {
+    appearance
+        .icons
+        .get(action.command_id())
+        .and_then(|id| MenuAction::from_id(id))
+        .and_then(icons::of)
+        .or_else(|| icons::of(action))
+}
+
+/// Shared settings and context-menu choices, localized only when opened.
+fn appearance_controls(ui: &mut Ui, display: &mut Display, large: &mut bool, label: Label<'_>) {
+    appearance_menu(ui, label("toolbar-display"), |ui| {
+        for (value, key) in [
+            (Display::Icons, "toolbar-icons-only"),
+            (Display::IconsAndText, "toolbar-icons-text"),
+            (Display::Text, "toolbar-text-only"),
+        ] {
+            if ui.radio_value(display, value, label(key)).clicked() {
+                ui.close();
+            }
+        }
+    });
+    appearance_menu(ui, label("toolbar-icon-size"), |ui| {
+        for (value, key) in [(false, "toolbar-icon-small"), (true, "toolbar-icon-large")] {
+            if ui.radio_value(large, value, label(key)).clicked() {
+                ui.close();
+            }
+        }
+    });
+}
+
+/// Keep keyboard navigation in Settings after choosing an item or dismissing
+/// its menu. Otherwise the disappearing menu item leaves focus in the editor.
+fn appearance_menu(ui: &mut Ui, name: String, contents: impl FnOnce(&mut Ui)) {
+    let menu = ui.menu_button(name, contents);
+    let popup = egui::Popup::default_response_id(&menu.response);
+    let open = egui::Popup::is_id_open(ui.ctx(), popup);
+    let memory = menu.response.id.with("appearance-open");
+    let was_open = ui.ctx().data_mut(|d| {
+        let previous = d.get_temp::<bool>(memory).unwrap_or(false);
+        d.insert_temp(memory, open);
+        previous
+    });
+    if (was_open || menu.inner.is_some()) && !open && !ui.input(|i| i.pointer.any_pressed()) {
+        // The enclosing Settings window must not receive the same Escape.
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        menu.response.request_focus();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn saved_icon_override_changes_the_drawing_and_reset_restores_it() {
+        use text3_app::settings::Settings;
+        let mut settings = Settings::default();
+        let action = MenuAction::from_id("file.new").unwrap();
+        let replacement = MenuAction::from_id("file.open").unwrap();
+        let original = resolved_icon(&settings.toolbar_appearance, action).unwrap();
+        settings.toolbar_appearance.read_icon("file.new:file.open");
+        let mut loaded = Settings::decode(&settings.encode()).unwrap();
+        let changed = resolved_icon(&loaded.toolbar_appearance, action).unwrap();
+        assert_eq!(changed, icons::of(replacement).unwrap());
+        assert_ne!(changed, original);
+        loaded.toolbar_appearance.icons.remove("file.new");
+        let reset = Settings::decode(&loaded.encode()).unwrap();
+        assert_eq!(
+            resolved_icon(&reset.toolbar_appearance, action),
+            Some(original)
+        );
+        loaded.toolbar_appearance.read_icon("file.new:future.icon");
+        assert_eq!(
+            resolved_icon(&loaded.toolbar_appearance, action),
+            Some(original)
+        );
+    }
 
     #[test]
     fn everything_fits_or_more_takes_the_end() {
