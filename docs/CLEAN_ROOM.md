@@ -36,8 +36,11 @@ and its version.
   (see docs/BRAND.md); we describe the feature in our own words.
 
 ## What is allowed
-- **Dependencies.** Crates from crates.io under D22 (deny.toml licence
-  list), used through Cargo and never pasted into our crates. A patched
+- **Dependencies.** Open-source libraries Text³ needs, such as egui,
+  are allowed (owner 2026-12-08: "egui on ok, samoin muut avoimet
+  kirjastot joita on pakko käyttää"): crates from crates.io under D22
+  (deny.toml licence list), used through Cargo and never pasted into
+  our crates. A new one still passes G5 (is it really needed?). A patched
   fork of a dependency (D51, eframe) stays a separate crate with its
   original licence, authors and a note of what we changed; it is not
   mixed into Text³'s own code and is removed when upstream has an
