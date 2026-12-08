@@ -38,21 +38,99 @@ D30). No bloatware:
    each with a goal, acceptance criteria, gates that apply and a size
    (S ≤ half a day, M ≤ two days, L: split it). Issues come from
    ROADMAP.md, PRODUCT.md gaps, benchmark losses and bug reports.
-3. **Assign.** Up to three agents at a time on independent issues, each
-   in its own worktree. UI work goes to the designer first, then to a
-   developer with the designer's findings in the brief.
-4. **Review.** Every PR: CI green on all platforms, reviewer pass for
+3. **Assign.** One developer agent at a time (see Token budget), in its
+   own worktree, on one issue. UI work goes to the designer first, then
+   to a developer with the designer's findings in the brief.
+4. **Review.** Every PR: CI green on all platforms, one reviewer pass for
    anything beyond a small fix, gates listed in the PR. Findings go back
    to the developer or become issues.
 5. **Merge and report.** Squash merge only after all checks pass (never
    `--admin`), check main's Package run, update STATUS. A short owner
    summary: what now works, what is next, what needs the owner.
 
+## Token budget
+The owner's weekly model budget must last the whole week (owner
+2026-12-07: 60 % of a week's budget went in one day). Measured cause: almost
+all of it was agents re-reading contexts of ~500 k tokens on every call.
+Rules:
+
+- **Daily cap.** Plan for at most about 14 % of the weekly budget a day.
+  When a day's work reaches it, stop and report; do not start new agents.
+- **One developer at a time.** At most one developer or QA agent working,
+  plus at most one reviewer. No parallel developers.
+- **Fresh agent per task.** Every issue gets a new agent with a short brief.
+  Do not send a finished agent its next task; long-lived agents carry
+  their whole history into every call.
+- **Small briefs and replies.** Briefs name files and the goal, not long
+  history. Agents reply in a few lines; findings live in the PR or issue.
+- **One review per PR.** A fix to the reviewer's findings is checked by the
+  PM against the list, not by a new full review. A second review only for
+  data-safety or security changes, or when the fix rewrites the design.
+  Text-only fixes (docs, PR body, changelog) get no re-review.
+- **No stacked PRs.** Branch each PR from main; merge one before starting
+  work that depends on it. Stacks caused repeated conflict-fixing rounds.
+- **No timed heartbeat.** The PM loop runs when the owner starts a session
+  or asks, not on a 30-minute timer.
+- **Long sessions.** Start a fresh main session (or compact) when its
+  context grows large, after writing the state to STATUS.md.
+- **Right model for the job.** Agents default to Sonnet (marketing to
+  Haiku; set in `.claude/agents/*.md`). The PM picks Opus only for hard
+  work: concurrency, data safety (G4), incremental parsing or rendering
+  internals, or a Sonnet attempt that failed. Small fixes, docs, merges of
+  main into a branch and conflict fixes go to Sonnet or Haiku, or the PM
+  does them directly when they are a few lines.
+- **Only the tests a change needs.** During work, the tests of the changed
+  crates; the full workspace suite once before pushing; CI covers all
+  platforms, so no local repeats of what CI runs. Reviewers run what the
+  diff touches, not the whole suite again.
+- **Only the measurements a change needs.** Benchmarks only when a change
+  touches a measured path (G2): headless first, one before/after A/B on the
+  affected workloads. Full editor-comparison runs, wide fuzz sweeps and GUI
+  benchmark batches only for a release, the comparison table, or a change
+  to parsing/rendering internals — once, not repeated for confidence.
+
+## Working rules
+Adopted 2026-12-08 (D52, #778) from a survey of another Rust project's
+agent rules, rewritten for Text³:
+
+- **Check before starting.** Before writing code, and again before
+  opening the PR, search open and closed issues, PRs and recent commits
+  on main for the same work. If it is done, report that and stop.
+- **One issue per PR.** Change only what the issue needs; other bugs
+  found on the way become issues. Moving code and changing behaviour go
+  in separate PRs, so a move can be reviewed as a move.
+- **Fix the cause a lint reports.** No new `allow` attribute or lint
+  configuration change to quiet a warning unless the PR explains why.
+  Product code returns errors instead of panicking; every `unsafe` block
+  has a `// SAFETY:` comment.
+- **Say what is unfinished.** A partial or placeholder feature is never
+  shown to users as working; it is hidden, or it tells the user what it
+  cannot do yet.
+- **Tests that earn their place.** A test guards behaviour a likely
+  change could break and no other test covers; it checks behaviour and
+  relations (inside, longer than, unchanged bytes), not constants or
+  wiring, and not timings. A bug fix brings a test that fails without
+  it, unless the fix is a few lines a reader can verify. Tests are never
+  deleted, weakened or ignored to make a check pass; removing tests is a
+  PR of its own that lists every test removed.
+- **Stop after two failed fixes.** If two different fixes for the same
+  failing check have not worked, the PR stays a draft, the agent writes
+  what fails and what it tried, and stops. A failure that also happens
+  on main is not the PR's problem; link the main run.
+- **Do not refresh branches needlessly.** Merge main into a PR only for a
+  real conflict or when the reviewer asks; every push reruns CI.
+- **Workflows separately.** A feature or fix PR does not touch
+  `.github/workflows/`; CI changes get their own PR and review.
+- **No hook bypass.** Never commit or push with `--no-verify`.
+- **Security reports in private.** A vulnerability is reported through
+  GitHub's private security advisory, never in a public issue or PR.
+
 ## Briefing an agent
 A brief names: the issue number, the goal and acceptance criteria, the
 files to start from, the gates that apply, what is already ruled out, and
 the hand-off (a pushed branch with an open PR, or a findings list). The
-agent reads CLAUDE.md, AGENTS.md and this file; nothing else is assumed.
+agent reads CLAUDE.md, AGENTS.md, this file and docs/CLEAN_ROOM.md;
+nothing else is assumed.
 
 ## Limits
 Agents never handle secrets, change repository settings, workflows'
