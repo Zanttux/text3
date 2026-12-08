@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+Updated 2026-12-08. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -9,6 +9,32 @@ in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
 ## Summary for the owner
+
+### State on 2026-12-08 (token-saving mode, D50)
+- Work runs in token-saving mode until Friday 2026-12-11: code changes
+  are built with Codex on the owner's Mac, Claude only briefs, reviews
+  results and merges (owner 2026-12-08). From Friday the D50 rules apply.
+- New rules merged (#770): token budget (D50), own work only / clean
+  room, quality gate G10 and docs/CLEAN_ROOM.md, working rules in
+  docs/TEAM.md (D52, #778). Open-source libraries Text³ needs, egui
+  included, stay allowed as dependencies.
+- serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 (#784): cargo-deny
+  passes again on every PR.
+- Open, waiting for a Codex review: toolbar icons for every placeable
+  action (#785, #779), Sigstore build attestations for every download
+  (#786, #781; workflow permissions approved by the owner).
+- Windows installer icon (#313): the CI-built setup .exe carries the
+  correct icon group, matching packaging/icons/text3.ico byte for byte;
+  the missing icon has to be reproduced on Windows 11 (branch
+  fix/313-installer-icon holds a resource checker, not merged).
+- Next: toolbar customisation (#780) after #785, comparison workloads
+  long line, find in 100 MB and idle CPU (#783), Flathub package (#782),
+  then the reviewed queue 753, 719, 724, 715, 728, 767, 763 and the
+  unfinished #769, #765, #768, #761, #747, #752.
+- Windows editor comparison 2026-12-07 (owner's PC, complete): Text³
+  first in opening 10 MB and 100 MB files and in 100 MB memory, second
+  in start and typing, third in small-file memory, fourth in Page Down;
+  to be published in the table with the reasons.
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
