@@ -50,6 +50,20 @@ verification and the public launch.
   passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
+- #771 (2026-12-08): quiet local CI checks and opt-in pre-push hook, written
+  directly by Codex from the issue and repository CI (G10). No product/UI,
+  dependency or measured-path changes (G1–G7/G9 not applicable). G8: shell
+  syntax and diff checks passed; 86 script tests passed, then all 8 local-check
+  regressions passed after adding staged/unstaged and docs-only coverage.
+  `scripts/check.sh --full` ran once: fragments, fmt, workspace clippy and
+  locale tests passed; cargo-deny failed on the sandbox's read-only advisory
+  lock, then `cargo deny --locked check` passed with cache access (existing
+  yanked-crate warnings). `cargo test --workspace --locked` stopped at three
+  macOS platform failures with sandbox access errors: file/folder bookmark
+  round-trips and default-editor lookup; the full suite is not green here.
+  No Rust code or tests changed.
+  CI workflow unchanged; cross-platform CI and independent review remain
+  for the PR. Install: `git config core.hooksPath scripts/hooks`.
 - #722 (2026-12-06): recent files in the app icon's menu, in three PRs
   (#723 macOS, #727 Windows, then Linux). Open Recent stays the single
   source; each file the user opens or saves (and `text3 FILE`) is also
