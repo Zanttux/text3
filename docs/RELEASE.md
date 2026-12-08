@@ -84,6 +84,12 @@ docs/APP_STORE.md); a manual run of the workflow only validates it.
 
 CI builds releases from tagged commits with the lockfile and produces
 checksums, SBOM, notices and release notes. The owner approves publishing.
+All nightly and tagged release downloads, including Linux and Windows,
+carry a GitHub/Sigstore build attestation. Verify with
+`gh attestation verify <file> -R Zanttux/text3`.
+The push-only `publish` job attests every release asset after assembling
+`SHA256SUMS` and before uploading; only that job has `id-token: write`
+and `attestations: write` (owner approval 2026-12-08, #781).
 Updates: Text³ can check GitHub for a newer release, or with the Nightly
 builds channel for a newer `nightly` (manual, or once a day if the user
 opts in; D38) and links to the release page. It never
