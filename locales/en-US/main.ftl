@@ -956,3 +956,14 @@ a11y-toolbar = Toolbar
 palette-add-to-toolbar = Choose a command to add to the toolbar
 # Shown beside a command in that palette when it is already on the toolbar.
 palette-on-toolbar = On the toolbar
+
+# Toolbar appearance (#780)
+toolbar-display = Show
+toolbar-icons-only = Icons only
+toolbar-icons-text = Icons and text
+toolbar-text-only = Text only
+toolbar-icon-size = Icon size
+toolbar-icon-small = Small
+toolbar-icon-large = Large
+toolbar-change-icon = Change Icon…
+toolbar-reset-icon = Reset Icon

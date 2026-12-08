@@ -873,3 +873,14 @@ toolbar-more = Lisää työkalurivin komentoja
 a11y-toolbar = Työkalurivi
 palette-add-to-toolbar = Valitse työkaluriville lisättävä komento
 palette-on-toolbar = Työkalurivillä
+
+# Toolbar appearance (#780)
+toolbar-display = Näytä
+toolbar-icons-only = Vain kuvakkeet
+toolbar-icons-text = Kuvakkeet ja teksti
+toolbar-text-only = Vain teksti
+toolbar-icon-size = Kuvakekoko
+toolbar-icon-small = Pieni
+toolbar-icon-large = Suuri
+toolbar-change-icon = Vaihda kuvake…
+toolbar-reset-icon = Palauta kuvake

@@ -3328,6 +3328,8 @@ impl Shell {
                                     let event = toolbar_page.show(
                                         ui,
                                         &mut s.toolbar_visible,
+                                        &mut s.toolbar_appearance,
+                                        &l,
                                         &mut s.toolbar_items,
                                         &defaults,
                                         &toolbar_knows,
@@ -7695,8 +7697,15 @@ impl Shell {
             .show(ui, |ui| {
                 let label = |id: &str| self.t(id, &[]);
                 let state = |a| self.item_state(a);
-                (event, drawn) =
-                    bar.show(ui, &slots, &strings, &label, &state, &self.settings.keymap);
+                (event, drawn) = bar.show(
+                    ui,
+                    &self.settings.toolbar_appearance,
+                    &slots,
+                    &strings,
+                    &label,
+                    &state,
+                    &self.settings.keymap,
+                );
             });
         self.toolbar = bar;
         let drawn: crate::toolbarview::Drawn = drawn;
@@ -7722,6 +7731,11 @@ impl Shell {
                 self.settings_open = true;
                 self.settings_tab = SettingsTab::Toolbar;
                 self.settings_focus = true;
+            }
+            Some(Event::Appearance(display, large)) => {
+                self.settings.toolbar_appearance.display = display;
+                self.settings.toolbar_appearance.large = large;
+                self.save_settings();
             }
             Some(Event::Hide) => {
                 self.settings.toolbar_visible = false;

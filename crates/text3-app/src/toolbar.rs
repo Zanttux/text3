@@ -175,6 +175,38 @@ pub fn insert_after(
     }
 }
 
+/// Label treatment for toolbar commands. The default retains the compact row.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum Display {
+    #[default]
+    Icons,
+    IconsAndText,
+    Text,
+}
+
+/// Persistent appearance; icon values are command ids from our own icon set.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Appearance {
+    pub display: Display,
+    pub large: bool,
+    pub icons: std::collections::BTreeMap<String, String>,
+}
+
+impl Appearance {
+    /// Keep a bounded, forward-compatible pair from the settings file.
+    pub fn read_icon(&mut self, value: &str) {
+        if let Some((action, icon)) = value.split_once(':')
+            && self.icons.len() < MAX_ITEMS
+            && action != SEPARATOR
+            && icon != SEPARATOR
+            && valid(action)
+            && valid(icon)
+        {
+            self.icons.insert(action.to_owned(), icon.to_owned());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -19,6 +19,7 @@ struct H {
     t: f64,
     width: f32,
     dir: tempfile::TempDir,
+    shapes: Vec<egui::epaint::ClippedShape>,
 }
 
 impl H {
@@ -43,6 +44,7 @@ impl H {
             t: 0.0,
             width,
             dir,
+            shapes: Vec::new(),
         };
         for _ in 0..3 {
             h.frame(Vec::new());
@@ -75,6 +77,7 @@ impl H {
         let mut out = self.ctx.run_ui(input, |ui| {
             eframe::App::ui(shell, ui, frame);
         });
+        self.shapes = std::mem::take(&mut out.shapes);
         out.textures_delta.clear();
         out.platform_output.accesskit_update.unwrap()
     }
@@ -871,4 +874,180 @@ fn toolbar_779_picture() {
         }
     }
     sheet.save(std::path::Path::new(&path)).unwrap();
+}
+
+/// The painted row (not just accessible names) follows all three modes.
+#[test]
+fn toolbar_appearance_paints_labels_and_scales_icons() {
+    use text3_app::toolbar::Display;
+    fn collect(shape: &egui::Shape, texts: &mut Vec<String>, points: &mut Vec<egui::Pos2>) {
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    collect(shape, texts, points);
+                }
+            }
+            egui::Shape::Text(text) => texts.push(text.galley.text().to_owned()),
+            egui::Shape::Path(path) => points.extend_from_slice(&path.points),
+            _ => {}
+        }
+    }
+    let mut h = H::new(
+        Settings {
+            toolbar_visible: true,
+            toolbar_items: Some(vec!["file.new".into()]),
+            ..Settings::default()
+        },
+        1000.0,
+    );
+    let mut paint = |display, large| {
+        h.shell.settings.toolbar_appearance.display = display;
+        h.shell.settings.toolbar_appearance.large = large;
+        h.frame(Vec::new());
+        let u = h.frame(Vec::new());
+        let b = node(&u, Role::Button, "New Tab").unwrap().bounds().unwrap();
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32, b.y0 as f32),
+            egui::pos2(b.x1 as f32, b.y1 as f32),
+        );
+        let mut texts = Vec::new();
+        let mut points = Vec::new();
+        for shape in &h.shapes {
+            collect(&shape.shape, &mut texts, &mut points);
+        }
+        points.retain(|p| rect.contains(*p));
+        let width = if points.is_empty() {
+            0.0
+        } else {
+            points.iter().map(|p| p.x).fold(f32::NEG_INFINITY, f32::max)
+                - points.iter().map(|p| p.x).fold(f32::INFINITY, f32::min)
+        };
+        (texts.iter().any(|t| t == "New Tab"), width, rect.width())
+    };
+    let small = paint(Display::Icons, false);
+    let large = paint(Display::Icons, true);
+    let both = paint(Display::IconsAndText, false);
+    let text = paint(Display::Text, false);
+    assert!(!small.0 && !large.0 && both.0 && text.0);
+    assert!(
+        large.1 > small.1 && large.2 > small.2,
+        "larger painted icon and target"
+    );
+    assert!(both.1 > 0.0 && text.1 == 0.0, "text only paints no icon");
+    assert!(both.2 > text.2 && text.2 > small.2);
+}
+
+/// The existing Settings page gives keyboard users the same choices as
+/// the context menu, and stores both appearance and per-action overrides.
+#[test]
+fn toolbar_appearance_controls_persist_and_reset_by_keyboard() {
+    let mut h = H::shown();
+    h.shell.settings_open = true;
+    h.shell.settings_focus = true;
+    h.shell.settings_tab = SettingsTab::Toolbar;
+    h.frame(Vec::new());
+    let mut u = h.frame(Vec::new());
+    // Focus a control by its accessible name, then operate it with keys.
+    fn focus(h: &mut H, u: &TreeUpdate, name: &str) {
+        let id = u
+            .nodes
+            .iter()
+            .rfind(|(_, n)| n.label() == Some(name))
+            .unwrap()
+            .0;
+        for _ in 0..150 {
+            if h.focused().is_some_and(|f| f.accesskit_id() == id) {
+                return;
+            }
+            h.key(Key::Tab, Modifiers::NONE);
+        }
+        panic!("Tab must reach {name}");
+    }
+    focus(&mut h, &u, "Show");
+    h.key(Key::Enter, Modifiers::NONE);
+    u = h.frame(Vec::new());
+    assert!(node(&u, Role::RadioButton, "Icons only").is_some());
+    assert!(node(&u, Role::RadioButton, "Text only").is_some());
+    focus(&mut h, &u, "Icons and text");
+    h.key(Key::Space, Modifiers::NONE);
+    assert_eq!(
+        Settings::load(h.dir.path()).toolbar_appearance.display,
+        text3_app::toolbar::Display::IconsAndText
+    );
+    u = h.frame(Vec::new());
+    focus(&mut h, &u, "Icon size");
+    h.key(Key::Enter, Modifiers::NONE);
+    u = h.frame(Vec::new());
+    assert!(node(&u, Role::RadioButton, "Small").is_some());
+    focus(&mut h, &u, "Large");
+    h.key(Key::Space, Modifiers::NONE);
+    assert!(Settings::load(h.dir.path()).toolbar_appearance.large);
+    h.shell.toolbar_page.selected = Some(0);
+    u = h.frame(Vec::new());
+    focus(&mut h, &u, "Change Icon…");
+    h.key(Key::Enter, Modifiers::NONE);
+    u = h.frame(Vec::new());
+    focus(&mut h, &u, "Open");
+    h.key(Key::Space, Modifiers::NONE);
+    let saved = Settings::load(h.dir.path()).toolbar_appearance;
+    assert_eq!(
+        saved.icons.get("file.new").map(String::as_str),
+        Some("file.open")
+    );
+    h.shell.settings.toolbar_appearance = saved;
+    u = h.frame(Vec::new());
+    focus(&mut h, &u, "Reset Icon");
+    h.key(Key::Space, Modifiers::NONE);
+    assert!(
+        Settings::load(h.dir.path())
+            .toolbar_appearance
+            .icons
+            .is_empty()
+    );
+}
+
+#[test]
+fn toolbar_appearance_menu_escape_keeps_settings_and_focus() {
+    let mut h = H::shown();
+    h.shell.settings_open = true;
+    h.shell.settings_focus = true;
+    h.shell.settings_tab = SettingsTab::Toolbar;
+    h.frame(Vec::new());
+    let u = h.frame(Vec::new());
+    let show = node(&u, Role::Button, "Show").unwrap().clone();
+    h.click(center(&show), egui::PointerButton::Primary);
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    h.key(Key::Escape, Modifiers::NONE);
+    let u = h.frame(Vec::new());
+    assert!(h.shell.settings_open);
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    let focused = h.focused().unwrap().accesskit_id();
+    assert!(
+        u.nodes
+            .iter()
+            .any(|(id, n)| *id == focused && n.label() == Some("Show"))
+    );
+}
+
+#[test]
+fn toolbar_context_menu_offers_appearance() {
+    let mut h = H::shown();
+    let u = h.frame(Vec::new());
+    let new = node(&u, Role::Button, "Word Wrap").unwrap().clone();
+    let u = h.click(center(&new), egui::PointerButton::Secondary);
+    let show = u
+        .nodes
+        .iter()
+        .find(|(_, n)| n.label() == Some("Show"))
+        .unwrap()
+        .1
+        .clone();
+    assert!(u.nodes.iter().any(|(_, n)| n.label() == Some("Icon size")));
+    let u = h.click(center(&show), egui::PointerButton::Primary);
+    let text = node(&u, Role::RadioButton, "Text only").unwrap().clone();
+    h.click(center(&text), egui::PointerButton::Primary);
+    assert_eq!(
+        Settings::load(h.dir.path()).toolbar_appearance.display,
+        text3_app::toolbar::Display::Text
+    );
 }

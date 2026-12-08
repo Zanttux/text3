@@ -924,3 +924,14 @@ toolbar-more = Інші команди панелі інструментів
 a11y-toolbar = Панель інструментів
 palette-add-to-toolbar = Виберіть команду для додавання на панель інструментів
 palette-on-toolbar = На панелі інструментів
+
+# Toolbar appearance (#780)
+toolbar-display = Показувати
+toolbar-icons-only = Лише піктограми
+toolbar-icons-text = Піктограми й текст
+toolbar-text-only = Лише текст
+toolbar-icon-size = Розмір піктограм
+toolbar-icon-small = Малий
+toolbar-icon-large = Великий
+toolbar-change-icon = Змінити піктограму…
+toolbar-reset-icon = Скинути піктограму

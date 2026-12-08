@@ -1151,11 +1151,23 @@ pub fn stroke_width(high_contrast: bool) -> f32 {
 
 /// Draw `icon` in a 16 × 16 square centred in `rect`.
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: &[Seg], color: Color32, width: f32) {
+    paint_scaled(painter, rect, icon, color, width, 1.0);
+}
+
+/// Draw our path data at a requested scale; the original renderer uses 1.
+pub fn paint_scaled(
+    painter: &egui::Painter,
+    rect: Rect,
+    icon: &[Seg],
+    color: Color32,
+    width: f32,
+    scale: f32,
+) {
     // On whole physical pixels, so the strokes land the same in every
     // button and stay sharp.
-    let o = (rect.center() - egui::vec2(GRID / 2.0, GRID / 2.0))
+    let o = (rect.center() - egui::vec2(GRID * scale / 2.0, GRID * scale / 2.0))
         .round_to_pixels(painter.pixels_per_point());
-    let at = |(x, y): P| Pos2::new(o.x + x, o.y + y);
+    let at = |(x, y): P| Pos2::new(o.x + x * scale, o.y + y * scale);
     let stroke = Stroke::new(width, color);
     for seg in icon {
         match seg {
