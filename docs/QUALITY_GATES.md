@@ -77,3 +77,10 @@ review by a fresh agent that sees the code, not the author's conclusion.
 A feature must serve everyday text, code, configuration, Markdown or data
 editing for most users. Niche features go behind existing surfaces
 (palette, menus) rather than new chrome, or stay out.
+
+## G10 Own work (clean room)
+Owner rule (2026-12-08, D52). No code, assets or wording copied from
+another application or library, whatever its licence; dependencies are
+used through Cargo (D22), never pasted in. The PR names where any
+non-obvious algorithm or format knowledge came from, and every new asset
+or fixture records its origin and licence. Details: docs/CLEAN_ROOM.md.
