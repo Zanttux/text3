@@ -783,3 +783,92 @@ fn waiting_to_quit_gates_the_toolbar() {
     }
     assert!(h.shell.settings.toolbar_visible, "not hidden");
 }
+
+/// Every offered command stays a compact icon button with its translated
+/// action name, even when its label is long or it is currently disabled.
+#[test]
+fn all_toolbar_actions_keep_translated_names_and_icon_targets() {
+    for locale in ["en-US", "fi-FI", "de-DE", "ja-JP"] {
+        let mut h = H::shown();
+        h.shell.l10n = Localizer::new(&[locale]).unwrap();
+        let actions: Vec<_> = MenuAction::ALL
+            .into_iter()
+            .filter(|a| a.available())
+            .collect();
+        for chunk in actions.chunks(20) {
+            h.shell.settings.toolbar_items =
+                Some(chunk.iter().map(|a| a.command_id().to_owned()).collect());
+            h.frame(Vec::new());
+            let u = h.frame(Vec::new());
+            for action in chunk {
+                let name = crate::toolbarview::plain_label(
+                    &h.shell.tr(h.shell.item_state(*action).label_id),
+                );
+                let button = node(&u, Role::Button, &name)
+                    .unwrap_or_else(|| panic!("{locale}: {action:?} missing {name}"));
+                let b = button.bounds().unwrap();
+                assert_eq!((b.x1 - b.x0, b.y1 - b.y0), (28.0, 24.0), "{action:?}");
+            }
+        }
+    }
+}
+
+/// Review sheet of the real toolbar rows, including every placeable command.
+/// TEXT3_TOOLBAR_779_PICTURE=./toolbar-779.png cargo test -p text3-app
+/// toolbar_779_picture -- --ignored --test-threads=1
+#[test]
+#[ignore = "writes a headless toolbar review picture"]
+fn toolbar_779_picture() {
+    let Some(path) = std::env::var_os("TEXT3_TOOLBAR_779_PICTURE") else {
+        return;
+    };
+    let mut sheet = image::RgbaImage::new(740, 928);
+    let scratch = tempfile::tempdir().unwrap();
+    let mut y = 0;
+    for (name, palette) in [
+        ("Light", &crate::theme::LIGHT),
+        ("Dark", &crate::theme::DARK),
+        ("High contrast dark", &crate::theme::HIGH_CONTRAST),
+        ("High contrast light", &crate::theme::LIGHT_HIGH_CONTRAST),
+    ] {
+        for (row, chunk) in MenuAction::ALL.chunks(20).enumerate() {
+            // Each real toolbar gets its own context: its stable widget ids
+            // intentionally identify one toolbar per application window.
+            let ctx = egui::Context::default();
+            crate::theme::install(&ctx);
+            crate::theme::set_override(&ctx, Some(palette));
+            let mut textures = super::test_render::Textures::default();
+            let mut h = H::shown();
+            h.shell.settings.toolbar_items =
+                Some(chunk.iter().map(|a| a.command_id().to_owned()).collect());
+            let size = egui::vec2(740.0, if row == 0 { 52.0 } else { 30.0 });
+            let mut last = None;
+            for frame in 0..4 {
+                let mut out = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                        time: Some(frame as f64 * 0.1),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        egui::Frame::NONE.fill(palette.surface).show(ui, |ui| {
+                            if row == 0 {
+                                ui.label(egui::RichText::new(name).color(palette.text));
+                            }
+                            h.shell.toolbar_row(ui);
+                        });
+                    },
+                );
+                textures.apply(&mut out.textures_delta);
+                last = Some(out);
+            }
+            let part = scratch.path().join("row.png");
+            super::test_render::save(&ctx, last.unwrap(), size, palette.surface, &textures, &part);
+            let pixels = image::open(part).unwrap().to_rgba8();
+            image::imageops::replace(&mut sheet, &pixels, 0, y);
+            y += i64::from(pixels.height());
+            crate::theme::set_override(&ctx, None);
+        }
+    }
+    sheet.save(std::path::Path::new(&path)).unwrap();
+}
