@@ -8,6 +8,45 @@ built, exit gates not all met (IME, screen readers, Linux runtime). Now
 in M6 (packaging, docs, beta): store releases, printing, Windows
 verification and the public launch.
 
+## Issue #779 — toolbar icon coverage (2026-12-08)
+
+- Review follow-up: merged `origin/main`, including D52/CLEAN_ROOM, then
+  Codex redrew Move Tab Left/Right as horizontal shafted arrows; previous/
+  next remain shaftless chevrons. G1 designer agent reviewed before editing;
+  its high-contrast spacing concern was addressed with a 2.5 px gap between
+  tab-edge and arrow-tip centerlines. Geometry is original work from this
+  issue and existing Text³ paths (G10). Same segment/point counts, renderer,
+  colours and labels; no dependency or data-path changes.
+- Follow-up checks: `cargo fmt`, `cargo clippy -p text3-app --all-targets --
+  -D warnings`, `cargo test --locked -p text3-app toolbar` (25 passed,
+  3 explicitly ignored picture/measurement tests), and the four
+  `icons::tests` passed. Separately ran `toolbar_779_picture` successfully
+  and inspected `/tmp/text3-779-review.png` in all four themes. macOS spell
+  service emitted sandbox warnings during toolbar tests; no test failed.
+  Full workspace tests, performance measurements and cross-platform GUI/CI
+  were not run for this four-line geometry correction; no push requested.
+- Codex authored the code and geometry directly for this issue; no external
+  code, icon library, artwork, new dependency or user-visible string.
+- Audit: the Add Command palette and toolbar resolve `MenuAction::ALL`,
+  filtered by `available()`. Of 137 actions, 31 had icons and 106 fell
+  back to their labels. The complete missing-action inventory follows.
+- G1 design review performed by Codex before implementation, per the owner's
+  request to write everything directly: retain the 16 px stroke grid and
+  existing theme colours, 1.5/2 px strokes, target sizes, tooltip shortcuts
+  and translated AccessKit names. Related actions share a silhouette with
+  distinct operation marks; standalone formatting actions use distinct paths.
+  No new controls or settings. G3/G7: headless translated-name and compact
+  target checks cover en-US, fi-FI, de-DE and ja-JP. G4/G6: no data or
+  execution changes. G5/G9: no dependencies or feature expansion.
+- G2: static path data only; default toolbar drawing and hidden startup path
+  unchanged. Main-versus-branch startup/performance measurements not run.
+  G8: local checks and screenshot results recorded below when complete;
+  cross-platform CI, real screen readers and independent review not run.
+
+Previously missing icons (Rust action names):
+
+SaveAs, Quit, SelectAll, DuplicateLine, DeleteLine, MoveLineUp, MoveLineDown, CloseTab, ReopenTab, NextTab, PrevTab, MoveTabLeft, MoveTabRight, FindNext, FindPrev, ZoomReset, JsonValidate, JsonFormat, JsonMinify, SortLines, SortLinesDesc, UniqueLines, TrimTrailing, UpperCase, LowerCase, ToLf, ToCrLf, OpenFolder, RevealInSidebar, LogFollow, CompareIgnoreWhitespace, IndentDefault, IndentSpaces, IndentTabs, IndentWidth2, IndentWidth4, IndentWidth8, IndentToSpaces, IndentToTabs, IndentSettings, ChooseLanguage, StructuredView, ReopenWithEncoding, SaveWithEncoding, Fold, Unfold, UnfoldAll, CheckUpdates, LocalHistory, ClearHistory, OpenLog, PinTab, UnpinTab, OpenLanguagesFolder, AddCursorAbove, AddCursorBelow, CheckSpelling, NextSpellingError, PrevSpellingError, DistractionFree, GoToLine, GoToHeading, NextBookmark, PrevBookmark, GoToBookmark, ClearBookmarks, SelectNextOccurrence, SkipOccurrence, InsertAtCursors, PlayMacro, PlayMacroTimes, SaveMacro, PlaySavedMacro, DeleteSavedMacro, CompareSaved, CompareClipboard, CompareFile, ClosePane, FocusNextPane, FocusPrevPane, FocusNextRegion, FocusPrevRegion, About, XmlValidate, XmlFormat, YamlValidate, OpenRecent, Revert, CompleteWord, MdBold, MdItalic, MdCode, MdLink, MdHeading, MdBullet, MdNumbered, MdTask, MdQuote, IndentLines, OutdentLines, CloseOthers, CloseAll, CopyPath, Reveal, Toolbar, ExportPdf
+
 ## Summary for the owner
 
 ### State on 2026-12-08 (token-saving mode, D50)
