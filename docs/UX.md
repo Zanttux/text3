@@ -47,8 +47,7 @@ against these before it is built.
    distraction-free mode and when empty. 28 × 24 px buttons 4 px apart
    with our own 16 px stroke icons (`icons.rs`: lines and Béziers, 1.5 px,
    2 px in high contrast, `muted` at rest, `text` on hover, checked on the
-   selection fill, 40 % when disabled); a command without an icon shows
-   its menu label (at most 160 px). Separators are 1 × 16 px `border`
+   selection fill, 40 % when disabled); every toolbar-placeable command has its own icon (#779). Separators are 1 × 16 px `border`
    lines. Too narrow: the end goes into a trailing More (⋯) menu, never a
    second row. Hover uses the shared hover shape (a `text` outline in high
    contrast). Tooltips give the label and the shortcut. Items are keymap
