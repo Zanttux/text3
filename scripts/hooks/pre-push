@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Git runs pre-push from the repository root; stdin carries pushed refs.
+exec scripts/check.sh --quick

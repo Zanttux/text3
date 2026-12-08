@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-04. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
+Updated 2026-12-08. Version 0.2.4 (pre-alpha; tagged v0.2.4). `nightly`
 pre-release published automatically from main (D23); its macOS build is
 signed and notarized, Windows and Linux builds are not signed.
 M0 complete except trademark search. M1 and M2 done. M3–M5 features
@@ -48,6 +48,32 @@ Previously missing icons (Rust action names):
 SaveAs, Quit, SelectAll, DuplicateLine, DeleteLine, MoveLineUp, MoveLineDown, CloseTab, ReopenTab, NextTab, PrevTab, MoveTabLeft, MoveTabRight, FindNext, FindPrev, ZoomReset, JsonValidate, JsonFormat, JsonMinify, SortLines, SortLinesDesc, UniqueLines, TrimTrailing, UpperCase, LowerCase, ToLf, ToCrLf, OpenFolder, RevealInSidebar, LogFollow, CompareIgnoreWhitespace, IndentDefault, IndentSpaces, IndentTabs, IndentWidth2, IndentWidth4, IndentWidth8, IndentToSpaces, IndentToTabs, IndentSettings, ChooseLanguage, StructuredView, ReopenWithEncoding, SaveWithEncoding, Fold, Unfold, UnfoldAll, CheckUpdates, LocalHistory, ClearHistory, OpenLog, PinTab, UnpinTab, OpenLanguagesFolder, AddCursorAbove, AddCursorBelow, CheckSpelling, NextSpellingError, PrevSpellingError, DistractionFree, GoToLine, GoToHeading, NextBookmark, PrevBookmark, GoToBookmark, ClearBookmarks, SelectNextOccurrence, SkipOccurrence, InsertAtCursors, PlayMacro, PlayMacroTimes, SaveMacro, PlaySavedMacro, DeleteSavedMacro, CompareSaved, CompareClipboard, CompareFile, ClosePane, FocusNextPane, FocusPrevPane, FocusNextRegion, FocusPrevRegion, About, XmlValidate, XmlFormat, YamlValidate, OpenRecent, Revert, CompleteWord, MdBold, MdItalic, MdCode, MdLink, MdHeading, MdBullet, MdNumbered, MdTask, MdQuote, IndentLines, OutdentLines, CloseOthers, CloseAll, CopyPath, Reveal, Toolbar, ExportPdf
 
 ## Summary for the owner
+
+### State on 2026-12-08 (token-saving mode, D50)
+- Work runs in token-saving mode until Friday 2026-12-11: code changes
+  are built with Codex on the owner's Mac, Claude only briefs, reviews
+  results and merges (owner 2026-12-08). From Friday the D50 rules apply.
+- New rules merged (#770): token budget (D50), own work only / clean
+  room, quality gate G10 and docs/CLEAN_ROOM.md, working rules in
+  docs/TEAM.md (D52, #778). Open-source libraries Text³ needs, egui
+  included, stay allowed as dependencies.
+- serde_json 1.0.157 for RUSTSEC-2026-0649 and -0650 (#784): cargo-deny
+  passes again on every PR.
+- Open, waiting for a Codex review: toolbar icons for every placeable
+  action (#785, #779), Sigstore build attestations for every download
+  (#786, #781; workflow permissions approved by the owner).
+- Windows installer icon (#313): the CI-built setup .exe carries the
+  correct icon group, matching packaging/icons/text3.ico byte for byte;
+  the missing icon has to be reproduced on Windows 11 (branch
+  fix/313-installer-icon holds a resource checker, not merged).
+- Next: toolbar customisation (#780) after #785, comparison workloads
+  long line, find in 100 MB and idle CPU (#783), Flathub package (#782),
+  then the reviewed queue 753, 719, 724, 715, 728, 767, 763 and the
+  unfinished #769, #765, #768, #761, #747, #752.
+- Windows editor comparison 2026-12-07 (owner's PC, complete): Text³
+  first in opening 10 MB and 100 MB files and in 100 MB memory, second
+  in start and typing, third in small-file memory, fourth in Page Down;
+  to be published in the table with the reasons.
 - 0.2.4 published (2026-12-03): installers and portable builds for
   Windows, macOS (signed and notarized) and Linux; nightly builds follow
   every change; website https://zanttux.github.io/text3/, user wiki
@@ -89,6 +115,20 @@ SaveAs, Quit, SelectAll, DuplicateLine, DeleteLine, MoveLineUp, MoveLineDown, Cl
   passes; W-8BEN tax treaty update; launch posts (#366).
 
 ## Done
+- #771 (2026-12-08): quiet local CI checks and opt-in pre-push hook, written
+  directly by Codex from the issue and repository CI (G10). No product/UI,
+  dependency or measured-path changes (G1–G7/G9 not applicable). G8: shell
+  syntax and diff checks passed; 86 script tests passed, then all 8 local-check
+  regressions passed after adding staged/unstaged and docs-only coverage.
+  `scripts/check.sh --full` ran once: fragments, fmt, workspace clippy and
+  locale tests passed; cargo-deny failed on the sandbox's read-only advisory
+  lock, then `cargo deny --locked check` passed with cache access (existing
+  yanked-crate warnings). `cargo test --workspace --locked` stopped at three
+  macOS platform failures with sandbox access errors: file/folder bookmark
+  round-trips and default-editor lookup; the full suite is not green here.
+  No Rust code or tests changed.
+  CI workflow unchanged; cross-platform CI and independent review remain
+  for the PR. Install: `git config core.hooksPath scripts/hooks`.
 - #722 (2026-12-06): recent files in the app icon's menu, in three PRs
   (#723 macOS, #727 Windows, then Linux). Open Recent stays the single
   source; each file the user opens or saves (and `text3 FILE`) is also

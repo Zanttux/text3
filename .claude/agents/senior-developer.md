@@ -32,8 +32,8 @@ licence. Then:
    `- entry`); `python3 scripts/collate-changes.py --check` must pass.
 6. While working, run only the tests of the crates you change
    (`cargo test -p <crate> --locked`, or one test by name). Once, before
-   pushing: `cargo fmt --all`, `cargo clippy --workspace --all-targets
-   --locked -- -D warnings` and `cargo test --workspace --locked`. Benchmarks
+   pushing: run `scripts/check.sh --full` (fragments, fmt, clippy, locales
+   and cargo-deny when installed) and `cargo test --workspace --locked`. Benchmarks
    only when the change touches a measured path (G2), headless first, one
    before/after A/B; no extra rounds, wide fuzz sweeps or GUI runs unless the
    brief asks. Report actual results; never weaken a check.

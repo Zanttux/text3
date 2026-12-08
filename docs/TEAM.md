@@ -121,6 +121,7 @@ agent rules, rewritten for Text³:
   real conflict or when the reviewer asks; every push reruns CI.
 - **Workflows separately.** A feature or fix PR does not touch
   `.github/workflows/`; CI changes get their own PR and review.
+- **Local checks.** Run `scripts/check.sh` before pushing (`--full` for all crates; `--quick` skips clippy); install the quick pre-push hook with `git config core.hooksPath scripts/hooks`.
 - **No hook bypass.** Never commit or push with `--no-verify`.
 - **Security reports in private.** A vulnerability is reported through
   GitHub's private security advisory, never in a public issue or PR.
