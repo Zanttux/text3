@@ -27,7 +27,7 @@ text3-language = { path = "../text3-language" }
 text3-markdown = { path = "../text3-markdown" }
 text3-tools = { path = "../text3-tools" }
 ropey.workspace = true
-eframe = { version = "0.37", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu_no_default_features", "wayland", "x11"] }
+eframe = { version = "0.38", default-features = false, features = ["accesskit", "clipboard", "links", "default_fonts", "wgpu_no_default_features", "wayland", "x11"] }
 # The system font fallback, installed by Text³ itself with the interface
 # language (#185) instead of eframe's (system locale).
 egui_system_font_provider = "0.37"
